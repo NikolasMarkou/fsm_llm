@@ -97,6 +97,9 @@ Exit 0 ok, 1 failure, 2 usage error, 130 Ctrl-C. A stopped load prints `OKF_INCO
 - `INCOMPLETE_CODES`: `max-total-bytes`, `max-files`, `load-deadline`, `check-deadline`.
 - `OKFLimits` defaults: `max_files` 5000, `max_file_bytes` 262144, `max_total_bytes` 33554432, `max_depth` 16, `max_seconds` 120.0.
 - Other caps: frontmatter 16384 bytes, YAML flow depth 64, 5000 issues per bundle, root index text 4000 chars, CLI page 1500 chars, CLI list 25 items, export body 50000 chars.
+- Search (`OKFBundle.search`): lexical, tokens of 3 or more word characters from the first 1000 characters of the query, at most 20 distinct tokens. Weights: title and tags 3, description and id 2, body 1. Score is in (0, 1], ties break by id.
+- Links (`links._body_links`, `_link_candidates`): only `[text](target.md)` links in prose (fenced and inline code ignored, at most 1000 per body). Targets are `/`-rooted, else file-relative then root-relative; fragment and query are dropped; external, non-`.md`, reserved and above-root targets resolve to nothing. `outgoing` also follows `resource` and `sources[].resource`.
+- `check_bundle` adds: `okf-version-unknown` (info, any version but `0.1` or `0.2`), `reserved-id`, `type-empty`, timestamp warnings, `link-broken` (info, at most 20 per concept), `issues-truncated`, `check-deadline`.
 - Edit refusal codes (`fsm_llm.constants.FILE_EDIT_CODES`): `bad_name`, `invalid`, `unsafe_path`, `reserved`, `too_large`, `not_text`, `exists`, `not_found`, `conflict`, `io`.
 
 ## Invariants and constraints

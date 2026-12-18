@@ -117,7 +117,7 @@ class HumanInTheLoop:
 | No `approval_callback` at `request_approval` | `ApprovalDeniedError` (subclass of `AgentError`), event reason `no_callback` |
 | Callback exceeds `approval_timeout` | WARNING logged, returns `False`, event reason `timeout` |
 | Callback raises (any `BaseException`) | Event reason `error` with the exception type name, exception re-raised unchanged |
-| Bad `approval_timeout` (not finite, not in `(0, Defaults.MAX_TOOL_TIMEOUT_S]`, a bool) | `ToolExecutionError` from `check_timeout` at construction |
+| Bad `approval_timeout` (not finite, not in `(0, MAX_TOOL_TIMEOUT_S]` of `fsm_llm.tools.constants.Defaults`, a bool) | `ToolExecutionError` from `check_timeout` at construction |
 | Policy callable raises | Propagates from `requires_approval`; not caught |
 | Event observer fails | Caught in `core/tool_observer.py`, WARNING logged; the verdict is unchanged |
 
@@ -126,7 +126,7 @@ class HumanInTheLoop:
 - Add a public name to the defining module and to `__all__` in `__init__.py`, then regenerate the public API snapshot with `make api-snapshot` and review the diff.
 - Constants in `constants.py` are mirrored into `Defaults` and `LogMessages` of `fsm_llm/agents/constants/core.py`. Add or rename a constant on both sides; `tests/test_fsm_llm_agents/test_constants_mirror.py` pins the link.
 - Read the `# DECISION` anchors in `hitl.py` before editing `request_approval`. Keep their tokens; `tests/test_fsm_llm_regression/test_decision_anchor_multiset.py` counts them.
-- Check import rules with `make lint-imports`.
+- Check import rules with `make lint-imports`. The contracts for this package are `layers-section-5-2`, `l3-layers-import-no-llm` and `policy-imports-no-sibling-layer`.
 - Tests, run from the repository root with the project venv:
   - `.venv/bin/python -m pytest tests/test_fsm_llm_agents/test_policy_layer.py tests/test_fsm_llm_agents/test_hitl.py tests/test_fsm_llm_agents/test_hitl_security.py`
   - `.venv/bin/python -m pytest tests/test_fsm_llm/test_event_log_approvals.py tests/test_fsm_llm/test_approval_suspension.py`

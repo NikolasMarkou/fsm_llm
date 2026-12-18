@@ -70,7 +70,7 @@ sequenceDiagram
 | `retention.py` | `prune_root`, `PruneReport` | Mark and sweep, logs first. Anchor D-018 (plan 5a6a1f80) |
 | `tool_events.py` | `ToolEventsMixin` of `EventLog` | `tool_begin`, `tool_end`, `approval_request`, `tool_call` |
 | `usage.py` | `usage_from_events`, `usage_by_purpose`, `usage_by_role` | Never reads a blob; never summed with an interface's meter |
-| `stores/` | Child package | `jsonl.py`: `JsonlWriter` (flock, `seq`, one `os.write` per append, torn-tail cut), `read_events`, `exclusive_lock`. `session.py`: `SessionProjection`, `fold_session` (root frame only), session migration. `stack.py`: `fold_stack` (depth-indexed frames), `turn_cut`, `NON_MOVING_TYPES` |
+| `stores/` | Child package | `jsonl.py`: `JsonlWriter` (flock, `seq`, one `os.write` per append, torn-tail cut), `read_events`, `exclusive_lock` (used by `retention.py`), `fsync_directory` (used by `blobs.py`), the conversation-id file name rule. `session.py`: `SessionProjection`, `fold_session` (root frame only), session migration. `stack.py`: `fold_stack` (depth-indexed frames), `turn_cut`, `NON_MOVING_TYPES` |
 
 ## Public interface
 
@@ -147,8 +147,8 @@ Recovery and retention:
 
 ## Dependencies
 
-- `fsm_llm.core`: `definitions.FSMError`, `definitions.role.is_role_name`, `definitions` usage models, `codes`, `redaction.redact_context`, `tool_observer`.
-- `fsm_llm.llm`: `observer`, `purpose`, `failures.classify_failure`, `usage`, `parsing`, `interface.interface_model`.
+- `fsm_llm.core`: `definitions.FSMError`, `definitions.role.is_role_name`, `definitions.LLMUsage` and `LLMCallCounts`, `codes` (`Purpose`, `_parse`), `redaction.redact_context`, `tool_observer`.
+- `fsm_llm.llm`: `observer`, `purpose` (`resolve_purpose`, `current_role`, `purpose_of`), `failures.classify_failure`, `usage` (`usage_counts`, `fold`), `parsing`, `interface.interface_model`.
 - Kernel: `fsm_llm.aio` (`SYNC`, `run_sync`), `fsm_llm.constants` (`has_internal_prefix`, `is_forbidden_context_entry`), `fsm_llm.fileio`, `fsm_llm.logging`, `fsm_llm.security.names`.
 - External: pydantic (projection models in `stores/`); otherwise the standard library.
 

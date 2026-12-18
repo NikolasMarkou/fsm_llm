@@ -1,6 +1,6 @@
 # fsm_llm.monitor
 
-A web dashboard for FSM-LLM, in `src/fsm_llm/monitor`. From a browser you can launch FSM chatbots and agents, talk to them, watch what they do, design new ones and edit knowledge files. It can also export events to OpenTelemetry.
+A web dashboard for FSM-LLM, in `src/fsm_llm/monitor`. From a browser you can launch FSM chatbots and agents, talk to them, watch what they do, design new ones, compose and run pipelines of agent steps, and edit knowledge files. It can also export events to OpenTelemetry.
 
 ## What it is for
 
@@ -22,8 +22,8 @@ FSM-LLM is a Python framework that runs chatbots as finite state machines (FSMs:
          ▼                        ▼                        ▼
 ┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
 │ knowledge.py    │     │ instance_manager/│     │ eventlog.py     │
-│ OKF and Skills  │     │ launches FSMs    │     │ read-only view  │
-│ files           │     │ and agents       │     │ of event logs   │
+│ OKF and Skills  │     │ launches FSMs,   │     │ read-only view  │
+│ files           │     │ agents, pipelines│     │ of event logs   │
 └─────────────────┘     └──────────────────┘     └─────────────────┘
                                   │  hooks and log records
                                   ▼
@@ -45,7 +45,7 @@ FSM-LLM is a Python framework that runs chatbots as finite state machines (FSMs:
 - `__main__.py` - the `fsm-llm-monitor` command: parses flags, checks them, attaches what they name and runs uvicorn.
 - `__init__.py` - public exports: `InstanceManager`, `app`, `configure`, `EventCollector`, `OTELExporter`, models, constants, exceptions.
 - `collector.py` - `EventCollector` (thread-safe bounded store of events and logs, metric counters, hook callbacks) and `redact_context`.
-- `constants.py` - event type names, defaults, size and length limits, the trusted host names.
+- `constants.py` - event type names, defaults, size and length limits, Steps pipeline bounds, the trusted host names.
 - `definitions.py` - Pydantic models for events, logs, metrics, snapshots, config and request bodies.
 - `eventlog.py` - read-only browse of a durable FSM-LLM event log: conversations, one timeline, and the runs the log holds.
 - `exceptions.py` - `MonitorError` and its subclasses.
@@ -54,7 +54,7 @@ FSM-LLM is a Python framework that runs chatbots as finite state machines (FSMs:
 - `otel.py` - `OTELExporter`: mirrors collector events as OpenTelemetry spans.
 - `__version__.py` - the version, imported from `fsm_llm`.
 - `server/` - the FastAPI app: security middleware, REST routes by topic, builder sessions and the `/ws` live push.
-- `instance_manager/` - `InstanceManager`: launching, tracking, querying and ending FSM and agent instances.
+- `instance_manager/` - `InstanceManager`: launching, tracking, querying and ending FSM, agent and pipeline-run instances.
 - `static/` - the browser app: `app.js`, `style.css` and the `pages/`, `services/`, `utils/` module folders. No build step, no npm.
 - `templates/index.html` - the one HTML page, with the markup of every screen and dialog. It has no template variables and loads `/static/style.css` and `/static/app.js`.
 
@@ -78,7 +78,7 @@ fsm-llm-monitor --otel                       # print OpenTelemetry spans
 python -m fsm_llm.monitor --info
 ```
 
-The screens are Dashboard, Control Center (instances, chat), Visualizer (FSM and agent graphs), Logs, Builder (design an FSM, workflow or agent by chatting, or compose and run a pipeline of agent steps in Steps mode), Knowledge and Settings. Keys `1` to `7` switch screens and `?` shows the shortcuts.
+The screens are Dashboard, Control Center (instances, chat), Visualizer (FSM and agent graphs), Logs, Builder (design an FSM, workflow or agent by chatting, or compose and run a pipeline of agent steps in Steps mode), Knowledge and Settings. Keys `1` Dashboard, `2` Control Center, `3` Visualizer, `4` Logs, `5` Builder, `6` Settings and `7` Knowledge switch screens; `?` shows the shortcuts.
 
 Show an `API` object from your own program:
 

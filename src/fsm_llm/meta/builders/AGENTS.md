@@ -50,12 +50,13 @@ The two modules do not import each other (contract `meta-builders-modules-are-in
 - `check_context_key(key: object) -> str`: stripped name; `BuilderError` unless it is an ASCII identifier of at most `MetaDefaults.MAX_KEY_CHARS` (64), not internal-prefixed and not secret-looking.
 - `check_role_name(name: object) -> str`: stripped name; `BuilderError` unless `core.definitions.role.is_role_name` accepts it.
 - `FSMArtifactBuilder()`:
-  - `set_overview(name, description, persona=None) -> Self`
-  - `add_state(state_id, description, purpose, extraction_instructions=None, response_instructions=None, required_context_keys=None, role=None) -> Self`: an existing id is overwritten (warning, transitions reset); the first state becomes initial; `role` must already be in `roles`.
-  - `update_state(state_id, **fields) -> Self`: allowed fields are `description`, `purpose`, `extraction_instructions`, `response_instructions`, `required_context_keys`. Unknown fields and `None` values are ignored with a warning.
-  - `add_transition(from_state, target_state, description, priority=MetaDefaults.DEFAULT_PRIORITY, conditions=None) -> Self`: both states must exist. `conditions` are stored as given.
-  - `remove_state(state_id) -> Self` (also drops edges into it; clears the initial state if it was that one), `remove_transition(from_state, target_state) -> Self` (all edges to that target). Missing items are no-ops.
-  - `set_initial_state(state_id) -> Self`, `set_role(name, role: dict) -> Self` (at most `MetaDefaults.MAX_ROLES` = 8 names; validated by `Role.model_validate`).
+  - Every mutator returns the builder (fluent) and records soft warnings for `take_warnings()`.
+  - `set_overview(name, description, persona=None)`
+  - `add_state(state_id, description, purpose, extraction_instructions=None, response_instructions=None, required_context_keys=None, role=None)`: an existing id is overwritten (warning, transitions reset); the first state becomes initial; `role` must already be in `roles`.
+  - `update_state(state_id, **fields)`: allowed fields are `description`, `purpose`, `extraction_instructions`, `response_instructions`, `required_context_keys`. Unknown fields and `None` values are ignored with a warning.
+  - `add_transition(from_state, target_state, description, priority=MetaDefaults.DEFAULT_PRIORITY, conditions=None)`: both states must exist. `conditions` are stored as given.
+  - `remove_state(state_id)` (also drops edges into it; clears the initial state if it was that one), `remove_transition(from_state, target_state)` (all edges to that target). Missing items are no-ops.
+  - `set_initial_state(state_id)`, `set_role(name, role: dict)` (at most `MetaDefaults.MAX_ROLES` = 8 names; validated by `Role.model_validate`).
   - `take_warnings() -> list[str]` returns and clears.
   - `to_dict()`, `build()` (deep copy; `BuildError` with `errors=` if incomplete).
   - `validate_partial() -> list[str]`, `validate_complete() -> list[str]` (non-raising).
@@ -81,7 +82,7 @@ The two modules do not import each other (contract `meta-builders-modules-are-in
 
 - FSM `to_dict()`: `{name, description, initial_state, version, states}` plus `persona` and `roles` only when set. `version` is the default of `FSMDefinition`. Unset name and description render as `unnamed_fsm` and `No description`.
 - A `field_extractions` entry: `{field_name, field_type, extraction_instructions}`. `field_type` is `bool` when an edge of the state compares the key with `==` or `!=` to true or false, else `str`. The text is `Extract the '<key>' field. <text> <FIELD_EXTRACTION_CLAUSE> <FIELD_NULL_SENTENCE>`; `<text>` is cut at 4000 characters, and each fixed sentence is skipped when the text already says it.
-- Workflow document: header (`schema`, `schema_version`, `id`, `name`, `description`), `contract {inputs: ["text"], outputs: [answer key of the last step]}`, `requires {tools: "none", executables: sorted targets}`, `body.fsm` from `core.definitions.call_chain.call_chain`: one silent `call` state per step, `on_failure` to `failed`, last step to `done`.
+- Workflow document: header (`schema`, `schema_version`, `id`, `name`, `description`), `contract {inputs: ["text"], outputs: [answer key of the last step]}`, `requires {tools: "none", executables: sorted targets}`, `body.fsm` from `core.definitions.call_chain.call_chain`: one silent `call` state per step (inputs read through expressions, `on_failure` `failed`, result key `step_<n>_result`), an `ok` edge at priority 100 to the next step (the last one to `done`) and a `failed` or `aborted` edge at priority 200 to `failed`; the `failed` state exists only when there is a step. The document `id` is `_slug(name)` (lower case, runs of other characters become `_`, at most 64 characters, `executable` when empty); `name` is cut at 128 characters.
 - A step reading one source gets that key as is. A step reading several gets one text of parts labelled `Original request` (for `input`) and `Result of step <id>`.
 - Agent document: header, `contract {inputs: ["task"], input_templates: {task: <text>}}`, `body {extends, options}` (`options` omitted when empty), no `requires`. `AGENT_CLOSING` is appended to the task text once, only if the result fits `MAX_TEMPLATE_CHARS` (2000).
 - `Draft(document: dict, errors: list[str], progress: BuildProgress, summary: str, review: str)`. For workflow and agent, `summary` and `review` are the same text. `Draft.errors` is what keeps the document from loading; the first element of the `assemble_*` return is the list of refused items (steps, an unknown base, a nameless option). Callers must read both.
@@ -113,7 +114,7 @@ The two modules do not import each other (contract `meta-builders-modules-are-in
 - `BuilderError(message, action=...)` (a `MetaBuilderError` and a core `BuildError`): bad state id, missing state, bad context key, bad or unknown role, too many roles.
 - `BuildError(..., errors=[...])` from `FSMArtifactBuilder.build()`.
 - `assemble_workflow` catches `BuilderError` per step, records `Step #<i> '<id>': <message>` and continues; later steps that read the refused step are refused in turn.
-- `assemble_agent` records an unknown base (and clears it) and an option with an empty name; a missing base, a missing task text or a task text without `{{request}}` goes into `Draft.errors`, and in that case `check_document` is not run.
+- `assemble_agent` records an unknown base (and clears it, only when the allowed list is non-empty) and an option with an empty name; a missing base, a missing task text or a task text without `{{request}}` goes into `Draft.errors`, and in that case `check_document` is not run.
 - `ValueError` from `workflow_targets` / `agent_bases` for a non-qualifying id in `only`.
 
 ## Working here
@@ -121,7 +122,13 @@ The two modules do not import each other (contract `meta-builders-modules-are-in
 - Name and key rules have one home each: `check_context_key` and `check_role_name` in `fsm.py`. `meta/builder/conditions.py`, `meta/builder/roles.py` and `meta/builder/assembly.py` import them; do not copy them.
 - `check_role_name` stays in `fsm.py`: moving it to `meta/builder/roles.py` would create an import cycle.
 - `meta/design/decompile_read.py` reads back what `_field_extractions` writes, and `meta/design/decompile.py` reads the workflow and agent document shapes. Change them together with any change to the generated shape.
-- `run_cli.py`, `runner.py` and `monitor/` import `default_registry` or `bases_lookup` from `executables.py`; check those callers before changing either.
+- Callers of `executables.py` outside this package (all paths under `src/fsm_llm/`). Check them before changing a signature or name:
+  - Top level: `run_cli.py` and `runner.py` (`default_registry`, `bases_lookup`; `runner.py` imports it inside a function).
+  - `monitor/`: `pipeline.py`, `server/routes_fsm.py`, `instance_manager/pipeline.py` (`answer_key`), `instance_manager/registry.py` (`default_registry`).
+  - `meta/`: `prompts.py`, `cli.py`.
+  - `meta/builder/`: `assembly.py`, `handlers.py`, `judge.py` (`Draft`, `Target`), and `surface.py` (imports `Target` only under `TYPE_CHECKING`).
+  - `meta/design/`: `ops.py`, `ops_fsm.py`, `ops_roles.py`, `ops_documents.py`, `checks.py`, `editlane.py`, `save_port.py`, `decompile.py`, `decompile_read.py`.
+- Callers of `fsm.py` outside this package: `FSMArtifactBuilder` through the package, in `meta/__init__.py` and `meta/builder/assembly.py`; `check_context_key` and `check_role_name` in `meta/builder/assembly.py`, `conditions.py`, `roles.py`; `meta/design/decompile_read.py` (also reads what `_field_extractions` writes).
 - Generated text can reach a build-request or document byte pinned by tests (`tests/fixtures/builder_prompt_bytes.json`).
 - Run from the repo root with the project virtualenv:
 

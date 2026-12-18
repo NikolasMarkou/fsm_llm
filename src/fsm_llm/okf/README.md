@@ -73,7 +73,7 @@ concept = OKFConcept(
     title="Returns policy",
     body="Items can be returned within 30 days.",
 )
-write_bundle(OKFBundle([concept]), root)  # also writes kb/index.md
+write_bundle(OKFBundle([concept]), root)  # also writes kb/index.md; a rerun needs overwrite=True
 
 bundle = load_bundle(root)
 for found, score in bundle.search("returns policy"):
@@ -107,6 +107,7 @@ fsm-llm-okf export memory.json out_dir --overwrite
 - `index.md` and `log.md` (any case, any folder) are reserved by the format and are never concepts.
 - Symlinks are skipped. Hardlinks are not detected.
 - Default limits: 5,000 files, 256 KiB per file, 32 MiB per bundle, depth 16, 120 seconds per load, 16 KiB per frontmatter block. A load that hits a stopping limit keeps what it read and reports it in `bundle.incomplete`.
+- Search is lexical (word matching on title, tags, description, id and body), not semantic. Links are read only from markdown `[text](path.md)` forms.
 - The trust tier (`unverified`, `machine-confirmed`, `human-reviewed`) is only what the bundle says about itself. Never use it to authorize anything.
 - `write_bundle` refuses to replace files unless `overwrite=True`, and writes nothing if any concept fails validation. An I/O failure midway can leave some files written.
 - `write_bundle` re-renders frontmatter. To edit a file without changing its other bytes, use `read_concept_file` and `save_concept_file`.

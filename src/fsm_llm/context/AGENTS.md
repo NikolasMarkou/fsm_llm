@@ -47,7 +47,7 @@ All three fail closed at `MAX_CONTEXT_FILTER_DEPTH` (16): a deeper container is 
 | `commit.py` | Context writes and the cut-off record | Imports only `core.definitions` from the package |
 | `compactor.py` | `ContextCompactor`, `clean_context_keys` | The only module at this level that imports `fsm_llm.llm` |
 | `filtering.py` | Tree walker, cycle pre-scan, leaf redaction, `ContextFilterError` | Read the `# DECISION` notes in `filter_context_tree` before touching memoisation or bounds |
-| `layout/` | Prompt builders: `base.py`, `extraction.py`, `classification.py`, `response.py` | Import from `fsm_llm.context.layout`. Builds strings and one JSON Schema dict, never calls a model |
+| `layout/` | Prompt builders: `base.py` (sanitizer, security filter, history limits), `extraction.py` (Pass 1 field prompt, bulk source sections), `classification.py` (classifier schema and prompt), `response.py` (Pass 2 prompt) | Import from `fsm_llm.context.layout`. Builds strings and one JSON Schema dict, never calls a model. Many prompt strings are pinned byte for byte by tests |
 
 ## Public interface
 

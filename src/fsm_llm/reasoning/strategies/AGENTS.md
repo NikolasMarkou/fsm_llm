@@ -1,7 +1,7 @@
 # fsm_llm.reasoning strategies
 
 Path: `src/fsm_llm/reasoning/strategies`
-Purpose: Package data for `fsm_llm.reasoning`: eleven `fsm-llm/executable` JSON envelopes (orchestrator, classifier, nine reasoning strategies) run by the core FSM engine.
+Purpose: Package data for `fsm_llm.reasoning` (the multi-strategy reasoning subpackage of the `fsm_llm` FSM-LLM framework): eleven `fsm-llm/executable` JSON envelopes (orchestrator, classifier, nine reasoning strategies) run by the core FSM engine.
 
 ## Scope
 
@@ -31,7 +31,7 @@ stateDiagram-v2
     solve_failed --> [*]: result status failed
 ```
 
-The diagram is `orchestrator.json`. `execute_reasoning` is a `call` with `choose.key` `classified_problem_type`, the nine `reasoning.<name>` ids as closed `targets`, and `fallback` `reasoning.analytical`.
+The diagram is `orchestrator.json`. `execute_reasoning` is a `call` with `choose.key` `classified_problem_type`, the nine `reasoning.<name>` ids as closed `targets` (plus `targets_from` `{"capability": "strategy"}`), and `fallback` `reasoning.analytical`. In a solve, Python fits the `targets` and the classifier intents to the eligible strategies; the file holds the shipped nine.
 
 ## Key files
 
@@ -53,20 +53,20 @@ The diagram is `orchestrator.json`. `execute_reasoning` is a `call` with `choose
 
 Read through `fsm_llm.reasoning.strategy_files`:
 
-- `FSM_NAMES: tuple[str, ...]` (11 file stems), `STRATEGY_ORDER: tuple[str, ...]` (9 strategy stems, written explicitly, not globbed).
+- `FSM_NAMES: tuple[str, ...]` (11 file stems), `STRATEGY_ORDER: tuple[str, ...]` (9 strategy stems, written explicitly, not globbed; the solution keys of the final answer are read in this order).
 - `load_document(name: str) -> dict`: deep copy of the envelope; `KeyError` for a name outside `FSM_NAMES`.
 - `load_fsm(name: str) -> dict`: deep copy of `body.fsm`; same `KeyError`.
-- `strategy_facts(name: str) -> dict`: `{description, aliases, results, solution_key}`; `KeyError` for a name outside `STRATEGY_ORDER`.
+- `strategy_facts(name: str) -> dict`: `{aliases, results, solution_key, description}`; `KeyError` for a name outside `STRATEGY_ORDER`.
 - `solution_keys() -> tuple[str, ...]`: in `STRATEGY_ORDER`.
 - `strategy_id(name: str) -> str`: `reasoning.<name>`.
 
 ## Data shapes
 
-Envelope: `schema` `"fsm-llm/executable"`, `schema_version` `"2.0"`, `id`, `name`, `description`, `capabilities`, `lifecycle` `"builtin"`, `body.fsm`, plus per file `contract` and `requires`.
+Envelope: `schema` `"fsm-llm/executable"`, `schema_version` `"2.0"`, `id`, `name`, `description`, `capabilities`, `lifecycle` `"builtin"`, `body.fsm`. Per file: `contract` (all but `classifier.json`) and `requires` (all but `hybrid.json`).
 
-- Strategies: `capabilities` `["strategy"]`, `contract.inputs` `["problem_statement"]`, `contract.outputs` `[]`. `body.strategy` = `{aliases, results, solution_key}`.
-- `orchestrator.json`: `contract` `problem` in, `final_solution` out; `requires.tools` `reasoning_select`, `reasoning_validate`; `requires.executables` `reasoning.classifier`.
-- `classifier.json`: no `contract`; `requires.tools` `[]`.
+- Strategies: `capabilities` `["strategy"]`, `contract.inputs` `["problem_statement"]`, `contract.outputs` `[]`. `body.strategy` = `{aliases, results, solution_key}`. `requires` is `{}` except for `simple_calculator.json` and absent in `hybrid.json`.
+- `orchestrator.json`: `capabilities` `[]`; `contract` `problem` in, `final_solution` out; `requires.tools` `reasoning_select`, `reasoning_validate`; `requires.executables` `reasoning.classifier`. No `body.strategy`. The key `problem_statement` the states read is seeded by `../solving.py`, not declared in the contract.
+- `classifier.json`: `capabilities` `[]`, no `contract`, `requires.tools` `[]`, no `body.strategy`.
 - `simple_calculator.json`: `requires.tools` `["reasoning_calculate"]`.
 
 `body.strategy.results` maps the key written into the caller's context to the key in the strategy's own context:
@@ -83,24 +83,27 @@ Envelope: `schema` `"fsm-llm/executable"`, `schema_version` `"2.0"`, `id`, `name
 | hybrid | `final_hybrid_solution`; `hybrid_synthesis_summary` <- `reasoning_synthesis` |
 | simple_calculator | `calculation_result` and `proposed_solution` <- `calculation_result`; `calculation_error_details` <- `calculation_error` |
 
+Orchestrator call wiring: `classify` passes `problem_statement`, `problem_type`, `problem_components` and nulls `recommended_reasoning_type`, `classification_justification`, `problem_domain`, `alternative_approaches` on entry. `select` applies `reasoning_select` with one `state` object holding `recommended_reasoning_type` and `preferred_reasoning_type`. `execute_reasoning` passes `problem_statement`, `problem_components`, `constraints`, `problem_type`. `validate` applies `reasoning_validate` with one `state` object and `result_key` `validation_record`.
+
 ## Invariants and constraints
 
 General:
 
 - No handler is needed by any file. Fixed steps are `set`, `clear` and `call` in the JSON.
 - State `id` equals its key. Prompts tell the model not to ask the user questions; runs are message-free.
-- File text must equal `json.dumps(json.loads(text), indent=2, ensure_ascii=True) + "\n"` (ASCII, LF).
+- File text must equal `json.dumps(json.loads(text), indent=2, ensure_ascii=True) + "\n"` (ASCII, LF). All eleven files do today.
 - Comments cannot live in JSON. The `# DECISION` anchors that bind these files are in `../strategy_files.py`; read them before editing.
 
 Orchestrator:
 
 - `handler_only_keys`: `validation_result`, `validation_checks`, `max_retries_reached`, `retry_count`, `solution_confidence`, `reasoning_type_selected`, `classified_problem_type`, `calculation_result`, `calculation_error_details`, `preferred_reasoning_type`. Do not remove one; a model reply could then pick the strategy or open the validation gate.
-- `classified_problem_type` is set only from `call_result.value.target` in `record_selection`; the verdict keys only from `validation_record.value.*` in `validate_refine`. The model-extracted `reasoning_strategy` must not drive the choice.
+- `classified_problem_type` is set only from `call_result.value.target` in `record_selection`; the verdict keys only from `validation_record.value.*` in `validate_refine`. The model-extracted `reasoning_strategy` (`strategy_selection`) must not drive the choice.
 - `execute_reasoning` clears `proposed_solution`, `key_insights`, `validation_result` and sets `calculation_result` and `calculation_error_details` to null on every entry. Do not move the clear to `synthesize_solution`.
 - A failed `classify`, `select` or `validate` goes to `solve_failed`. A failed strategy call goes on to `synthesize_solution`.
 - At most 3 attempts (2 re-runs of the strategy). `reasoning_validate` increments `retry_count` on a failed check before it computes `max_retries_reached = retry_count >= 3` (`Defaults.MAX_RETRIES` in `../constants.py`), so the third failure goes to `final_answer`. The `validate_refine` `purpose` text "max 3 times" is prompt text and does not set the limit.
 - Frame budgets: `classify` `max_steps` 10, `execute_reasoning` `max_steps` 30. The solve's total step budget is derived from these in Python.
 - `final_answer` sets `final_solution` to the calculation result as text or to `The calculation could not be completed: <reason>` when `reasoning_type_selected` is `simple_calculator`; otherwise the `set` yields null.
+- `problem_analysis` sets `reasoning_trace` to `[]` and `retry_count` to 0 on arrival; later states append their own name to `reasoning_trace` with `merge`.
 
 Classifier:
 
@@ -129,7 +132,7 @@ Calculator:
 
 - A missing or unparsable file raises its own error from `strategy_files._document`; it is treated as a packaging bug.
 - A file that is not a valid executable makes `executables._envelope` raise `ExecutableError` with the first five validation errors.
-- `fsm-llm-validate` reports warnings for `required_context_keys` with no transition condition on them; the files are still valid.
+- `fsm-llm-validate` exits valid but warns: `required_context_keys` with no transition condition on them (most files), and in the orchestrator `select` and `execute_reasoning` sharing the result key `call_result` with `classify`. The records are stamped per state, so the files work as written.
 - The `validate_refine` extraction instructions say "Handlers set validation_result and manage retry_count", but no handler exists; the state's `set` writes both.
 
 ## Working here

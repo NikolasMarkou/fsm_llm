@@ -51,7 +51,9 @@ A conversation turn needs a model twice: Pass 1 pulls data out of the user's mes
 - `generate_response` writes the reply for the user (Pass 2).
 - `generate_response_stream` writes the same reply in chunks.
 
-Each has an async twin with an `a` prefix (`acomplete`, `aextract_field`, and so on).
+Each has an async twin with an `a` prefix (`acomplete`, `aextract_field`, and so on). In `LiteLLMInterface` the async method holds the real code and the sync method runs it through `run_sync` (or `iterate_sync` for the stream). In the base `LLMInterface` it goes the other way: the async defaults run the sync method on a worker thread.
+
+All chat requests of `LiteLLMInterface` are built by one function and sent by one pair of methods (`_send` for sync mode, `_asend` for async mode). That is where each call is counted, shown to the request observer, and checked for a reply cut at `max_tokens`. `LiteLLMEmbedder` (text to vectors) is separate: it builds its own request from the same connection settings, counts it on its own meter and checks the vectors it gets back.
 
 ## Files
 
@@ -67,7 +69,13 @@ Each has an async twin with an `a` prefix (`acomplete`, `aextract_field`, and so
 - `purpose.py` - context labels for the event log: why a call was made and which role made it.
 - `failures.py` - maps a provider exception to a closed failure code, by exception class name.
 - `similarity.py` - `cosine_similarity` and the `EmbedTextsFn` type for embedding functions.
-- `providers/` - the LiteLLM implementation: `LiteLLMInterface` (chat) and `LiteLLMEmbedder` (text to vectors), the request builder, the send path and the reply reader for `complete`. It is the only place that imports `litellm`.
+- `providers/` - the LiteLLM implementation, and the only place that imports `litellm`:
+  - `litellm.py` - `LiteLLMInterface` and the provider calls `completion` and `acompletion`.
+  - `request.py` - builds the request arguments: connection settings, messages, temperature, tools or response format, Ollama adjustments.
+  - `send.py` - usage counting, the request observer and the warning for a cut reply around each provider call.
+  - `call.py` - the non-streaming call, recovery of an answer from a reasoning trace, and the warning for subclasses that override only a sync method.
+  - `reply.py` - turns a raw reply into a `CompletionResponse` and recognizes a garbled tool call.
+  - `embedder.py` - `LiteLLMEmbedder`.
 
 ## How to use it
 
@@ -95,12 +103,16 @@ Tests are in `tests/test_fsm_llm/`, run from the repo root:
 
 ## Things to know
 
-- There is no default chat model. `resolve_model(model)` uses the argument, then the `LLM_MODEL` environment variable, and otherwise raises `ModelNotConfiguredError`. `DEFAULT_EMBEDDING_MODEL` is a separate constant for embedding consumers.
-- Defaults: `DEFAULT_MAX_TOKENS` is 1000 and `DEFAULT_LLM_TIMEOUT_SECONDS` is 120.
-- Importing `fsm_llm.llm` imports litellm. That import is done with `LITELLM_MODE=PRODUCTION` unless you set the variable yourself, so it loads no `.env` file, and it turns off litellm's banner on provider errors.
-- Only model ids starting with `ollama/` or `ollama_chat/` get the Ollama adjustments.
+- There is no default chat model. `resolve_model(model)` uses the argument, then the `LLM_MODEL` environment variable, and otherwise raises `ModelNotConfiguredError`. A blank value counts as unset. `LiteLLMInterface` and `LiteLLMEmbedder` themselves need a non-blank `model` string and raise `ValueError` without one. `DEFAULT_EMBEDDING_MODEL` is a separate constant for embedding consumers.
+- Defaults: `DEFAULT_MAX_TOKENS` is 1000 and `DEFAULT_LLM_TIMEOUT_SECONDS` is 120. `temperature` must be between 0.0 and 2.0 and `max_tokens` at least 1.
+- Importing `fsm_llm.llm` imports litellm. That import is done with `LITELLM_MODE=PRODUCTION` unless you set the variable yourself, so it loads no `.env` file, and the variable is removed again afterwards. The import also turns off litellm's banner on provider errors (`suppress_debug_info`).
+- `api_key` is kept in the client's `kwargs` and passed per request; it is never written to the process environment.
+- Only model ids starting with `ollama/` or `ollama_chat/` get the Ollama adjustments. There, extraction and most structured calls run at temperature 0; a call that sends tools keeps your temperature.
+- A request carries tools or a `response_format`, never both.
 - A custom `LLMInterface` that only has sync methods works for async callers too: the async twins run it on a worker thread. A cancelled await does not stop that thread.
+- If you subclass `LiteLLMInterface` and override a sync method such as `complete`, override `acomplete` too. Async callers would otherwise skip your override, and a `RuntimeWarning` says so.
 - A tool conversation must be paired: every tool call followed by exactly one result. `tool_exchange` builds that shape and `check_tool_transcript` refuses anything else.
-- When a JSON reply is cut off at `max_tokens`, `generate_response` still returns the text of its `message` field if that field was finished before the cut. If no message can be read and the text does not parse, the user gets a "cut off" message instead. Cut prose is shown as is. All of these are flagged `truncated=True`. A stream gets no cut-off flag.
+- `generate_response` retries once, and only when the reply parses to the generic fallback message (the built-in "no usable text" apology). `generate_response_stream` never retries.
+- When a JSON reply is cut off at `max_tokens`, `generate_response` still returns the text of its `message` field if that field was finished before the cut. If no message can be read and the text does not parse, the user gets a "cut off" message instead. Cut prose is shown as is. All of these are flagged `truncated=True`. A non-streamed cut reply is also logged as a warning. A stream gets no warning and no cut-off flag.
 - `LiteLLMInterface` wraps failures of its public methods in `LLMResponseError`. `LiteLLMEmbedder` lets provider errors through unchanged.
 - In tests, patch a provider function where it is looked up: `fsm_llm.llm.providers.litellm.completion` or `fsm_llm.llm.providers.embedder.embedding`. They are not names of `fsm_llm.llm`.

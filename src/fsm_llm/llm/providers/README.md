@@ -41,10 +41,12 @@ Every chat call is built by the same function and sent through the same pair of 
 
 Each public method has an async twin with an `a` prefix (`acomplete`, `agenerate_response`, `aextract_field`, and so on). The async method holds the real code. The sync method runs that same code through `run_sync` (or `iterate_sync` for the stream).
 
+`LiteLLMEmbedder` is separate: it builds its own request from the same connection settings, calls `embedding` or `aembedding`, counts the request on its own meter and checks the returned vectors.
+
 ## Files
 
 - `__init__.py` - docstring only, imports nothing.
-- `litellm.py` - `LiteLLMInterface`, the one `import litellm`, and the two provider calls `completion` and `acompletion`.
+- `litellm.py` - `LiteLLMInterface`, the one `import litellm`, and the provider calls `completion` and `acompletion` (plus the `embedding` and `aembedding` bindings the embedder uses).
 - `request.py` - builds the request arguments: connection settings, messages, temperature, tools or response format, Ollama adjustments.
 - `send.py` - what happens around a chat provider call: usage counting, the request observer, the warning for a non-streamed reply cut at `max_tokens`.
 - `call.py` - the non-streaming call (`_make_llm_call`), recovery of an answer from a reasoning trace, and the warning for subclasses that override only a sync method.
@@ -77,9 +79,10 @@ Tests for this code are in `tests/test_fsm_llm/`, for example:
 
 ## Things to know
 
-- There is no default model. `model` must be a non-blank string.
+- There is no default model. `model` must be a non-blank string, else `ValueError`. `temperature` must be between 0.0 and 2.0 and `max_tokens` at least 1.
 - `litellm` is imported with `LITELLM_MODE=PRODUCTION` (unless you set that variable yourself), so it does not load a `.env` file on import. The variable is removed again afterwards.
 - Importing `litellm.py` sets `litellm.suppress_debug_info = True`, which hides litellm's banner on provider errors.
+- `api_key` is kept in the client's `kwargs` and passed per request; it is not written to the process environment.
 - `retries=0` leaves the provider SDK's own retry default in place. `retries` is silently ignored by Ollama.
 - On Ollama, extraction and most structured calls run at temperature 0. A call that sends tools keeps your temperature.
 - A request carries tools or a `response_format`, never both.

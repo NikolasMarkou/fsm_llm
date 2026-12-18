@@ -9,7 +9,7 @@ Purpose: Agent patterns for FSM-LLM. JSON pattern files are instantiated and run
 - No console script. `python -m fsm_llm.agents` accepts `--info` and `--version`.
 - Not here: the FSM engine (`fsm_llm.API`, state kinds, approval grants, `FsmInstance`), `ToolRegistry` and `@tool` (`fsm_llm.tools`), `HumanInTheLoop` (`fsm_llm.policy`), the OKF and skills file formats (`fsm_llm.okf`, `fsm_llm.skills`), the meta-builder (`fsm_llm.meta`, which imports this package; this package imports nothing of it).
 - No module here imports `litellm` or `fsm_llm.reasoning`. Model calls go through core's LLM layer; `reasoning_react` runs `reasoning.solve` by name through an `ExecutableRegistry`.
-- Subdirs: `patterns/` (the built-in pattern and preset JSON files), `fsm_definitions/` (Python helpers beside `debate`, `maker_checker`, `native_fc`, plus typed-field helpers), `constants/` (keys, defaults, state ids, `StopReason`), `teams/` (two graph documents for a multi-run team; described below).
+- Subdirs: `patterns/` (19 built-in pattern and preset JSON files, data only), `fsm_definitions/` (Python helpers beside `debate`, `maker_checker`, `native_fc`, plus typed-field helpers; no state machine builder, no model call), `constants/` (keys, defaults, state ids, `StopReason`, trust-boundary key sets), `teams/` (two graph documents for a multi-run team; described below).
 
 ## Architecture
 
@@ -95,6 +95,9 @@ flowchart TD
 | `executables.py` | `PatternExecutable`, `builtin_executables` | Patterns served by id; builds the agent per run |
 | `frames.py` | `frame_program`, `refuse_unframeable` | A configured agent as a `call` target |
 | `team_documents.py` | `add_team_executables` | Registers the two files of `teams/` |
+| `patterns/*.json` | The shipped pattern and preset files | Read only through `pattern_files` (`PATTERN_ORDER`, `load_document`, `load_envelope`); canonical bytes (`json.dumps(indent=2, ensure_ascii=True)` plus a final newline); a test holds `PATTERN_ORDER` equal to the stems on disk. `react.json` and `reflexion.json` build `states` with a `$each` binding `loop_edges`, so variant ops address `/$each/do/$value/<state>`; variant ops address array items by index, so reordering fields or edges retargets them |
+| `fsm_definitions/` | `loop_field_context_keys` (the only export), `_loop.py`, `debate.py`, `maker_checker.py`, `native_fc.py` | Text variables of `debate.json` and `maker_checker.json`; `native_fc` system message, step ceiling (`native_step_ceiling`), seed and options; typed fields always carry explicit `context_keys`. The `# DECISION` rules of those JSON files live in these modules because JSON has no comments |
+| `constants/` | `ContextKeys`, `Defaults`, `ErrorMessages`, `LogMessages`, `HandlerNames`, `HandlerPriorities`, `StopReason`, `FORCED_STOP_REASONS`, `RUN_OUTPUT_KEYS`, `RESULT_DROPPED_CONTEXT_KEYS`, `FRAMEWORK_ONLY_KEYS`, state-id classes | `core.py` classes use `MirroredConstants` with `mirrors=` so a value shared with `fsm_llm.tools.constants` or `fsm_llm.policy.constants` is the same object on both sides (`ValueError` at import otherwise). Values are wire strings: renaming one is a breaking change. A new `StopReason` also needs a row in `_STOP_REASON_CODES` of `core/codes.py` |
 | `teams/team.json` | `agents.team` | Inputs `goal`, `todo`; output `answer`. Spawns members `one`, `two`, `three`, waits for `call_done` (timeout 900 s), cancels with `team_cancel` on failure or timeout, writes a report |
 | `teams/team_member.json` | `agents.team_member` | Inputs `goal`, `todo`; output `taken`. Loops `team_claim`, does each claimed entry, stores it with `team_remember` |
 
@@ -176,6 +179,8 @@ Lifecycle:
 - New preset: a JSON file whose `body.extends` names a base, plus its id in `PATTERN_ORDER`.
 - Read the `# DECISION plan-.../D-NNN` comments before editing nearby code. Rules for JSON files live as comments in Python modules (`pattern_files.py`, `fsm_definitions/`, and the tails of `adapt_subtasks.py`, `pattern_chain.py`, `host_tools.py`).
 - Intermediate states keep empty `response_instructions` so core skips the reply call. Loop states need an unconditional fallback edge: a turn with no passing edge stays put.
+- New stop reason: add the member in `constants/outcomes.py`, a row in `_STOP_REASON_CODES` of `src/fsm_llm/core/codes.py`, and an entry in `FORCED_STOP_REASONS` if it is a forced stop. Never rename a context key or enum value with an identifier rename.
+- Text variables or options of `debate`, `maker_checker` or `native_fc` change request bytes that golden tests pin; edit them in `fsm_definitions/`, and keep `fsm_definitions/__init__.__all__` to `loop_field_context_keys`.
 - Do not name a typed field after an extraction envelope key (`reasoning`, `confidence`, `value`, `field_name`, `extracted_data`).
 - `.importlinter` restricts imports of the run-support modules (`agent_context`, `agent_hitl`, `outcome`, `recording`, `settings`) and forbids `fsm_llm.reasoning`.
 - A test patch aims at the module that performs the lookup (for example `fsm_llm.agents.agent_context.API`), not the package.

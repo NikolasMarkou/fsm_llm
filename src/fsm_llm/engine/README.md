@@ -138,7 +138,7 @@ with API.from_definition(
 - There is no default model. Pass `model=`, set `LLM_MODEL`, or pass `llm_interface=`.
 - One turn runs on a conversation at a time. A second turn on a busy conversation is refused with `FSMError`; it does not queue.
 - How much a failure undoes depends on where it lands. An ordinary exception in Pass 1 keeps what Pass 1 had already committed. A failure in Pass 2, a cancel or a `KeyboardInterrupt` undoes the whole turn. Side effects of handlers that already ran are never undone.
-- A tool that needs approval runs from a `call` state only if the host's approver lets it. A `parallel` state never asks and refuses such tools.
+- A tool that needs approval runs from a `call` state only if the host's approver lets it. A `parallel` state asks the approver about each such branch.
 - A tool or fan-out that started and whose end was never recorded (crash, cancel) is not run again. It ends as `run_lost`.
 - `FileSessionStore` saves the root FSM of a conversation only. `fork` and `resume` rebuild the whole stack and need `event_log=`.
 - Session files hold the full context, including values that are hidden from prompts. Keep the session directory and the event log directory private.

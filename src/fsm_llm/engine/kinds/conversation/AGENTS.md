@@ -10,7 +10,7 @@ Purpose: Pass 1 (data extraction, plus re-extraction after a transition) of the 
 
 ## Architecture
 
-`ConversationExecutor` is a stateless process-wide singleton (registered in `registry.py`, also the fallback for a kind with no executor and no `requires_executor`). Every call builds `ConversationPass1(pipeline)`, which combines five mixins over one `_PipelineServices` (protocol in `../services.py`).
+`ConversationExecutor` is a stateless process-wide singleton (`_CONVERSATION` in `registry.py`, also the fallback for a kind with no executor and no `requires_executor`). Every call builds `ConversationPass1(pipeline)`, which combines five mixins over one `_PipelineServices` (protocol in `../services.py`).
 
 ```mermaid
 flowchart TD
@@ -57,7 +57,7 @@ Either of the field pass and the classification step is skipped when the state h
 
 `ConversationPass1(services)` is internal but unit tests call its private methods directly.
 
-Services used from the pipeline: `get_state`, `fsm_resolver`, `llm_for`, `role_for`, `role_label`, `_apply_context_scope`, `_build_classifier_context`, `_get_classifier`, `execute_handlers`, `data_extraction_prompt_builder`, `field_extraction_prompt_builder`.
+Members of `_PipelineServices` this package reads: `get_state`, `fsm_resolver`, `llm_for`, `role_for`, `role_label`, `_apply_context_scope`, `_build_classifier_context`, `_get_classifier`, `execute_handlers`, `data_extraction_prompt_builder`, `field_extraction_prompt_builder`.
 
 ## Data shapes
 

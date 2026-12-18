@@ -38,7 +38,7 @@ It also holds the reasons behind several rules of those JSON files, as `# DECISI
 - `_loop.py` - the list of context keys a typed-field prompt may see, a helper that builds one typed field, and a helper that reads the field names of a pydantic output schema.
 - `debate.py` - default personas and the six text variables of `patterns/debate.json`, plus the rules of that file.
 - `maker_checker.py` - the five text variables of `patterns/maker_checker.json`, plus the rules of that file.
-- `native_fc.py` - system message, step ceiling, initial transcript and per-run options of `patterns/native_fc.json` (the agent that uses the model provider's own tool calling).
+- `native_fc.py` - system message, step ceiling, initial transcript and per-run options (`native_fc_options`, `native_run_inputs`) of `patterns/native_fc.json` (the agent that uses the model provider's own tool calling). If the forced final tool names no given tool, the run is built without the forced state and nothing is raised.
 
 ## How to use it
 

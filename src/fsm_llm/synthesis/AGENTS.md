@@ -100,7 +100,7 @@ Not exported, import from the module: `happy_path`, `edge_witnesses`, `admission
 
 ## Data shapes
 
-- `SynthesisPolicy` (frozen, validated at construction, never clamped). Defaults: `max_states=12`, `max_transitions_per_state=6`, `max_fields_per_state=10`, `max_text_chars=600`, `max_repair_rounds=3` (min 0), `max_turns=40`, `max_compile_tokens=8192`, `max_synthesis_seconds=300`, `max_sim_turns=12`, `sim_trials=2`, `max_simulation_seconds=300`, `max_simulation_calls=400`, `max_simulation_rounds=2`, `min_pass_rate=0.5`, `reuse_min_score=0.8`, `trust_after_successes=None`, `allowed_tools=frozenset()`, `require_approval=False`, `require_simulation=False`, `allow_classification=False`.
+- `SynthesisPolicy` (frozen, validated at construction, never clamped). Defaults: `max_states=12`, `max_transitions_per_state=6`, `max_fields_per_state=10`, `max_text_chars=600`, `max_repair_rounds=3` (min 0), `max_turns=40`, `max_compile_tokens=8192`, `max_synthesis_seconds=300`, `max_sim_turns=12`, `sim_trials=2`, `max_simulation_seconds=300`, `max_simulation_calls=400`, `max_simulation_rounds=2`, `min_pass_rate=0.5`, `reuse_min_score=0.8`, `trust_after_successes=None`, `allowed_tools=frozenset()`, `allowed_executables=frozenset()`, `require_approval=False`, `require_simulation=False`, `allow_classification=False`.
 - Host result value (`synthesize.result_key`, default `synthesis_result`): `{status, procedure_id, version, reason}`; `status` is `ok|failed|aborted`, `reason` a `core.codes.Reason` value or `None`. Edges read it; it is a wire contract.
 - `LibraryRecord` (frozen, `extra="forbid"`): `digest`, `name`, `version` (`major.minor`), `lifecycle`, `signature{inputs_required, return_keys, tools_used}`, `provenance{synthesizing_model, goal, parent_run, gates_passed, approved_by, parent, created_at, repair, replay}` (exactly these keys; goal capped at 500 chars), `stats{runs, successes}`.
 - Library layout: `definitions/<sha256>.json`, `records/<sha256>.json`. Digest is `definition_canonical(definition)[0]`.
@@ -109,7 +109,7 @@ Not exported, import from the module: `happy_path`, `edge_witnesses`, `admission
   - G1: pydantic error types, `not-loadable`, `reply-truncated`, `reply-malformed`, `reply-not-json-object`.
   - G2: `structure`.
   - G3, G4: codes of `analyze_data_flow` and `analyze_liveness` in `core/verify/flow.py`.
-  - G5: `too-many-states`, `too-many-transitions`, `too-many-fields`, `text-too-long`, `unknown-key`, `persona-set`, `roles-set`, `role-set`, `reserved-key`, `internal-key`, `secret-key`, `control-text`, `priority-reserved`, `priority-type`, `model-setting`, `llm-setting`, `regex-pattern`, `completion-tool-not-allowed`, `nested-synthesize`, `origin-set`, `template-set`, `handler-only-key`, `call-state`, `bad-shape`.
+  - G5: `too-many-states`, `too-many-transitions`, `too-many-fields`, `text-too-long`, `unknown-key`, `persona-set`, `roles-set`, `role-set`, `reserved-key`, `internal-key`, `secret-key`, `control-text`, `priority-reserved`, `priority-type`, `model-setting`, `llm-setting`, `regex-pattern`, `completion-tool-not-allowed`, `nested-synthesize`, `origin-set`, `template-set`, `handler-only-key`, `call-state`, `call-setting`, `call-key`, `bad-shape`.
   - G6a: `edge-unfireable`, `terminal-unreachable`, `negation-operands`.
   - G6b: `happy-path-failing`, `pass-rate-low`, `simulation-incomplete`, `no-progress`.
 - `GATES = ("G1", "G2", "G3", "G4", "G5", "G6a")`; a simulated record adds `"G6b"` to `gates_passed`.
@@ -118,7 +118,8 @@ Not exported, import from the module: `happy_path`, `edge_witnesses`, `admission
 
 Gates and policy
 - Gate order is fixed: G1; G2, G3, G4, G6a only if G1 loaded; G5 always, on the raw dict. Do not stop at the first failing gate. Do not make G2 stricter than the loader.
-- G5 is an allow-list over the raw compile and only gets stricter. A compile may not set a persona, roles, a state role, an origin, a template, classification `model`/`prompt_config`, a regex `pattern`, an llm call setting, a `call`/`parallel`/`wait` state or a nested `synthesize`. A priority must be a real `int` of 1 or more.
+- G5 is an allow-list over the raw compile and only gets stricter. A compile may not set a persona, roles, a state role, an origin, a template, classification `model`/`prompt_config`, a regex `pattern`, an llm call setting, a `parallel` or `wait` state, a `call` that evaluates, spawns, hands over history or reads its inputs as a string, or a nested `synthesize`. A `call` state may name only an executable id in `policy.allowed_executables` (empty by default); any other target is `call-state`. A priority must be a real `int` of 1 or more.
+- G5 admits a listed `call` state, but `procedures.admission` still refuses every procedure holding a state of a kind with `supported_in_procedure` false (`llm`, `call`, `parallel`, `wait`), so such a compile fails at `compile_review` and `compile_store`. The graph tools (`library_put`) judge with `run_gates` only.
 - There is no abort state. A procedure stored by an older version with the removed abort state fails `priority-reserved` and is skipped and recompiled. Do not add the state back or make that rule lenient.
 - Predicates G5 shares with the model-origin executable check live once in `core/verify/executable_model.py`; edit them there.
 - G6a judges only the fragment in `dryrun._judge`; anything else is unknown and counts as firing. Do not widen it to arithmetic or string ordering, do not trim the value pool. `fallback_witness` only feeds the G6b happy path and never a G6a verdict.
@@ -133,6 +134,8 @@ Compile
 - A provider outage in the G6b step does not raise out of the compile: a failed scenario writer means no generated scenarios, and `compile_simulate` catches the `SynthesisError` that `run_g6b` raises when every trial errored and returns `outcome: unable` (the compile ends `failed/not_simulated`). `graph_simulate` returns the same outage as the value `failed/provider_error`.
 - `GateReport.repair_text` defangs model text. Fixed ASCII notes (the operator list, `_KEY_NAME_NOTE`, `_MISSING_NOTE`, `_VALUE_GATE_NOTE`) are never defanged. The operator list is built from `fsm_llm.constants.ALLOWED_JSONLOGIC_OPERATIONS`; do not hand-copy it.
 - `policy.allow_classification` only adds `CLASSIFICATION_RULE` to the system prompt; G5 does not read it.
+- A compile frame (`host._open`) has `max_steps = 20 + 6 * (1 + max_repair_rounds)` and `max_seconds = max_synthesis_seconds`; the states `approve` and `store` are exempt from the seconds budget. `obtain` runs it with `dwell_steps=None`.
+- `compile_review` refuses a digest already stored as `deprecated` (`lifecycle_too_low`) before the approver is asked; nothing leaves `deprecated`.
 
 Untrusted text
 - The goal reaches the strong model and the scenario writer only through `prompts.goal_block` (one defanged line, 2000 chars, fixed begin and end lines). The system prompt holds no caller text.
@@ -148,7 +151,7 @@ Approval, reuse, library
 - A stored hit that the current policy needs approved and whose record has no approver is skipped. The reviewer is not re-asked for a hit.
 - Reuse threshold: embedder cosine against `policy.reuse_min_score`; the word score reuses only at 1.0. Never apply one threshold to both scales.
 - `require_simulation` binds every path that serves a stored procedure; use `gates.simulated` through `procedures.admission`.
-- `admission` refuses a procedure holding a state of a kind with `supported_in_procedure` false (reason `completion_unsupported`).
+- `admission` refuses a procedure holding a state of a kind with `supported_in_procedure` false (reason `completion_unsupported`); it is the first check, before lifecycle, G6b record, `verify_stored` and approval.
 - `synthesis_record_run` counts only an `ok` or `failed` run of a value this registry handed out, once per handout; never an `aborted` or `run_lost` run. After a restart the registry has handed out nothing.
 - `library_put` stores a `draft` unless the host gave `approve_put` (flagged) or `verified_put`; it never sets `trusted` and never skips the gates.
 - `procedure_source` never offers a `draft` or `deprecated` record and never puts the stored goal or name into the document.

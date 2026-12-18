@@ -111,3 +111,4 @@ Runnable examples are in `examples/meta/`. Tests, from the repository root:
 - Roles (a persona and instructions for a phase of an FSM) are written only when the operator enables them: `--allow-roles` or `--role-catalog FILE` on the command line, or `roles=` with `RoleFacts` on `MetaBuilderAgent` or `DesignSession` in Python. Nothing in a model reply or a request text can turn them on.
 - `save_artifact` writes wherever it is told. Check a path that comes from untrusted input.
 - `fsm_llm.meta` is not an agent pattern: `create_agent` does not build it, and `import fsm_llm` does not load it.
+- `fsm_llm.meta.design` is not re-exported from `fsm_llm.meta`: import it by name.

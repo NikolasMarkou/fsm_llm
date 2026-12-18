@@ -102,8 +102,9 @@ run(context: Mapping | None = None, *, max_steps: int = 1000,
 - A wave refuses what a `parallel` state would drop (`_WAVE_DROPS`: `retries`, `on_error`, `next`, `when`, `approval`), non-call steps, and `call` outputs other than `value` or `value.<field>`. Refuse; do not drop.
 - States the builder writes are silent (`response_instructions: ""`). Only a `state(...)` spec can make the model speak or extract.
 - Builder-written edges of one state carry distinct priorities, so they never tie and need no classifier call. This says nothing about `transitions` a host passes to `state`.
+- Priority constants in `builder.py`: `RETRY_PRIORITY = 10`, `TIMEOUT_PRIORITY = 50`, `WHEN_PRIORITY = 100`, `ONWARD_PRIORITY = 800`, `ERROR_PRIORITY = 900`. `DEFAULT_MAX_STEPS = 1000`.
 - Retries are per entry: `<id>` resets `<id>_tries` to 0 unless `<id>_retrying` is set, and `<id>_retry` increments and sets the flag.
-- `_NoModel` is installed only when no `llm_interface`/`model` kwarg is given, `resolve_model()` raises `ModelNotConfiguredError` and `_asks_a_model` is false. A `call` to a non-tool target counts as asking when `targets=` is given. Never add a default model.
+- `_NoModel` is installed only when no `llm_interface`/`model` kwarg is given, `resolve_model()` raises `ModelNotConfiguredError` and `_asks_a_model` is false. `_asks_a_model` is true for a state whose `response_instructions` is anything but the empty string (`state.get("response_instructions") != ""`, so a `state(...)` spec that omits the key counts as asking) and that has no `say`, or with any of `llm`, `extraction_instructions`, `required_context_keys`, `field_extractions`, `classification_extractions`. A `call` to a non-tool target counts as asking when `targets=` is given. Never add a default model.
 - `run` always closes its `API`, including a run that ends `running` at a `wait`.
 - `max_seconds` is read between steps and interrupts none.
 

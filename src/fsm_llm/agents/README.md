@@ -50,6 +50,8 @@ An agent is a language model that works on a task over several steps, often call
 
 "Private steps" are small pieces of Python that a pattern needs and JSON cannot express, such as running a whole ReWOO plan. They are registered as tools for that run only, where the model cannot pick them.
 
+The pattern files themselves are data. A file holds the states, the prompts, the routing rules, the options a caller can set, named variants that patch the graph (for example `approval`, which asks a human before a tool runs) and the context keys that carry the answer. A preset is a file that extends another one and only changes options and sometimes the task text.
+
 ## Patterns
 
 | Id | Idea |
@@ -121,13 +123,13 @@ Running agents inside something larger:
 - `executables.py` - the patterns served by id to an `ExecutableRegistry`.
 - `frames.py` - a configured agent as a `call` target of another FSM.
 - `team_documents.py` - registers the shipped team from `teams/`.
-- `__init__.py`, `__main__.py`, `__version__.py` - exports and `create_agent()`, a small CLI, the version.
+- `__init__.py`, `__main__.py`, `__version__.py` - exports and `create_agent()`, a small CLI (`python -m fsm_llm.agents --info`), the version.
 
 Subdirectories:
 
-- `patterns/` - one JSON file per built-in pattern or preset. Data only.
-- `fsm_definitions/` - prompt texts, options and run inputs that `debate`, `maker_checker` and `native_fc` compute for their files. It builds no state machine itself.
-- `constants/` - context key names, default limits, state ids and the `StopReason` enum.
+- `patterns/` - one JSON file per built-in pattern or preset (19 files). Data only. The ids are listed in `PATTERN_ORDER` in `pattern_files.py`, and a file not in that tuple is not served.
+- `fsm_definitions/` - prompt texts, options and run inputs that `debate`, `maker_checker` and `native_fc` compute for their files, plus typed-field helpers. It builds no state machine itself and calls no model.
+- `constants/` - context key names, default limits, state ids and the `StopReason` enum. Some values are mirrored from `fsm_llm.tools` and `fsm_llm.policy` so both sides stay equal.
 - `teams/` - two graph documents. `team.json` (`agents.team`) starts three background members on one todo list, waits for them, cancels stragglers and writes a report. `team_member.json` (`agents.team_member`) claims entries nobody else has taken, does them and stores each result in the team memory.
 
 ## How to use it
@@ -200,3 +202,4 @@ Run the tests (no model needed), from the repository root:
 - `AgentServer` is unauthenticated unless you pass `api_key=`. Its `/stream` route sends one event after the run finishes; it does not stream tokens.
 - There is no streaming run of an agent: `run` and `arun` return one `RunResult`.
 - The team documents need a `Runner(..., team=True)` with an event log. They are not ids that `create_agent` knows.
+- The package is not loaded by `import fsm_llm`; import it by name. It imports no `litellm`, no `fsm_llm.reasoning` and no `fsm_llm.meta`.

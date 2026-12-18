@@ -1,7 +1,7 @@
 # tools
 
 Path: `src/fsm_llm/tools`
-Purpose: The tool layer of the `fsm_llm` package: tool models, the `ToolRegistry` that runs them, schema inference, argument binding and per-call timeouts.
+Purpose: The tool layer of the `fsm_llm` package (a Python framework for FSM-driven LLM conversations; distribution `llm-fsm`): tool models, the `ToolRegistry` that runs them, schema inference, argument binding and per-call timeouts. A layer package: it ships with the core, sits on the L3 row beside `context`, `okf` and `skills`, and `policy` sits one row above it.
 
 ## Scope
 
@@ -105,7 +105,7 @@ Imported by module name:
 
 ## Invariants and constraints
 
-- Imports allowed: the kernel (`fsm_llm.logging`, `fsm_llm.memory`, ...) and `fsm_llm.core`. No `llm`, `context`, `okf`, `skills`, `policy`, `engine` or any subpackage. Checked by `.importlinter` (`make lint-imports`).
+- Imports allowed: the kernel (`fsm_llm.logging`, `fsm_llm.memory`, ...) and `fsm_llm.core`. No `llm`, `context`, `okf`, `skills`, `policy`, `engine` or any subpackage. Checked by `.importlinter` (`make lint-imports`): contract `l3-layers-import-no-llm` forbids `llm`, the layers contract keeps the rest above this package.
 - `execute` catches `Exception` and returns a failed `ToolResult`. A `BaseException` raised by the tool is not converted.
 - `tool/call` is written (`begin_tool`) before the body runs. If that raises, the body must not run. `side_effecting` is `annotations.read_only is not True`. `tool/result` is written by the caller thread, never by the timeout worker. An unregistered name logs nothing.
 - Arguments are bound before the call and the function is called once. Do not reintroduce "call, catch `TypeError`, retry": it re-ran tools whose body raised `TypeError` after a side effect.

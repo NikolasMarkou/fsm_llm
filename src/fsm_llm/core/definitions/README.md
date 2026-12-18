@@ -4,7 +4,7 @@ The data model of FSM-LLM (`src/fsm_llm/core/definitions/`). It defines what a f
 
 ## What it is for
 
-FSM-LLM runs conversations and agent workflows from a JSON description. Something has to say what that JSON may contain and refuse a broken one before any model is called. This package does that with Pydantic models and pure validation rules. It also holds the core exception classes, the request and response models sent to and from the LLM layer, and the format of an "executable" (a JSON document that wraps a runnable FSM with a header and, optionally, options a caller can fill in). It runs nothing itself: the engine elsewhere in the package does that.
+FSM-LLM runs conversations and agent workflows from a JSON description. Something has to say what that JSON may contain and refuse a broken one before any model is called. This package does that with Pydantic models (Python classes that check their own data) and pure validation rules. It also holds the core exception classes, the request and response models sent to and from the LLM layer, and the format of an "executable" (a JSON document that wraps a runnable FSM with a header and, optionally, options a caller can fill in). It runs nothing itself: the engine elsewhere in the package does that.
 
 ## How it works
 
@@ -49,15 +49,19 @@ A state has one of five kinds, decided by which field it sets:
 - `parallel`: run several calls at once and join the results.
 - `wait`: stop until a named notice arrives from outside.
 
-A state with no transitions is terminal.
+A state with no transitions is terminal. A transition can carry a JsonLogic condition (a JSON format for boolean expressions); among the transitions whose conditions pass, the lowest `priority` number wins.
+
+The definition also has a fingerprint: `fsm_id_of` hashes every field that differs from its default, so adding a new optional field to the models does not change the id of an existing FSM.
+
+An executable is a second kind of document in this package: a header (id, contract, requirements, lifecycle) around an FSM body. `executable_instance` fills its options and variables in and returns an `FSMDefinition` plus a record of what was chosen.
 
 ## Files
 
 - `__init__.py` - the public names of the package.
 - `fsm.py` - `FSMDefinition`, conversation history, context and instance models, the `fsm_id` hash.
 - `state.py` - the `State` model.
-- `transition.py` - transitions, conditions, and helpers that walk JsonLogic (a JSON format for boolean expressions).
-- `kinds.py` - config models for `llm` and `call` states, context scoping, shared key-name rules.
+- `transition.py` - transitions, conditions, and helpers that walk JsonLogic.
+- `kinds.py` - config models for `llm` and `call` states and the `synthesize` form, context scoping, shared key-name rules.
 - `parallel.py` - config models for `parallel` states.
 - `wait.py` - config model for `wait` states.
 - `call_eval.py` - the `call.eval` option: call an FSM that is held as a value in the context.
@@ -116,14 +120,15 @@ print(d.version, d.states['bye'].kind, fsm_id_of(d))
 "
 ```
 
-It prints the definition version (`5.0`), the kind of the `bye` state (`conversation`) and an id of the form `fsm_Greeter_<hex>`. A broken definition, for example a transition to a state that does not exist, raises a `ValueError` that names the problem.
+It prints the definition version (`5.0`), the kind of the `bye` state (`conversation`) and an id of the form `fsm_Greeter_<8 hex characters>`. A broken definition, for example a transition to a state that does not exist, raises a pydantic `ValidationError` (a `ValueError`) whose text names the problem.
 
 ## Things to know
 
-- Import common names from `fsm_llm.core.definitions`. The executable modules and `expand.py` are not re-exported; import them by module, for example `from fsm_llm.core.definitions.executable import parse_executable`.
+- Import common names from `fsm_llm.core.definitions`. The executable modules, `expand.py` and `call_chain.py` are not re-exported; import them by module, for example `from fsm_llm.core.definitions.executable import parse_executable`.
 - A template document (one with a top-level `template` key) is expanded by the loader in `core/loaders.py`, not by the `FSMDefinition` constructor.
 - `fsm_id` is a hash of the fields that differ from their defaults. Setting an explicit non-default `version` changes it; omitting `version` does not.
 - A definition that declares an older `version` than the fields it uses still loads; a warning is logged.
-- Context keys that start with `_`, `system_`, `internal_` or `__` are internal. Most key names a definition declares (results, returns, `set`, `clear`) must be public.
+- Context keys that start with `_`, `system_`, `internal_` or `__` are internal. Most key names a definition declares (results, returns, `set`, `clear`) must be public, not secret-looking and not reserved (`visits` is reserved).
 - System prompts in a request are capped at 30000 characters and user messages at 10000. `checked()` on a request model raises `PromptTooLargeError` above that.
+- A document with the old `completion` state field loads only when it declares an explicit `version` below 5.0; at 5.0 or with no version it is refused. `fsm-llm-validate --fsm FILE --upgrade` rewrites the file.
 - `schemas/executable.schema.json` is generated. Regenerate it with `.venv/bin/python -m tests.executables_corpus --write` after changing the envelope models.

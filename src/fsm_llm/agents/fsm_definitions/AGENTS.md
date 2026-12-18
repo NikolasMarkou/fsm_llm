@@ -5,6 +5,7 @@ Purpose: The Python code beside the agent pattern files: text variables, run opt
 
 ## Scope
 
+- Sits in the `fsm_llm.agents` subpackage (agent patterns of the `llm-fsm` distribution). A pattern is an FSM stored as a JSON file in `patterns/`; most of it is data, and this directory holds the Python parts that depend on the caller or that the JSON cannot say. Importers: `agents/pattern_specs.py`, `agents/pattern_inputs.py`, `agents/pattern_chain.py`, `agents/agent.py`, `agents/agent_context.py`.
 - In: prompt text variables for `patterns/debate.json` and `patterns/maker_checker.json`; system message, step ceiling, seed and run options for `patterns/native_fc.json`; the typed-field helpers in `_loop.py`; the `# DECISION` rules of those JSON files (JSON holds no comments).
 - Not here: any FSM builder (there is no `build_*_fsm`). The FSM of a pattern is made by `pattern_fsm` in `src/fsm_llm/agents/pattern_inputs.py`. The JSON files are in `src/fsm_llm/agents/patterns/`, prompt wording in `fsm_llm.agents.prompts`, the runner in `src/fsm_llm/agents/agent.py`.
 - No model calls, no handlers, no run loop.

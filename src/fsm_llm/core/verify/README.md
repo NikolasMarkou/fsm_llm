@@ -55,7 +55,7 @@ There are four levels of checking. Each is stricter or more specific than the on
 - `executable_pattern.py` - extra rules for pattern documents (templates, variants, options, human approval).
 - `key_positions.py` - finds every place a raw state names a context key.
 - `eval_gate.py` - the gate for a graph value evaluated by a `call` state.
-- `upgrade.py` - in-place rewrite of old FSM files and 1.x executable files.
+- `upgrade.py` - in-place rewrite of old FSM files and of old executable files (1.x documents and the removed `workflow` body).
 - `cli.py` - the `fsm-llm-validate` command.
 
 ## How to use it
@@ -67,7 +67,7 @@ fsm-llm-validate --fsm my_bot.json
 fsm-llm-validate --fsm my_bot.json --upgrade
 ```
 
-The report is printed as JSON on stdout. Exit code 0 means valid, 1 means invalid or a refused upgrade.
+The report is printed as JSON on stdout. Exit code 0 means valid, 1 means invalid or a refused upgrade. The same check runs as `fsm-llm --mode validate`.
 
 From Python:
 

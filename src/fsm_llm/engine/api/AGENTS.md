@@ -1,13 +1,13 @@
 # engine/api
 
 Path: `src/fsm_llm/engine/api`
-Purpose: The public conversation class `API` of FSM-LLM: turn entries, run loops, the FSM stack, the post-commit application of `call`/`parallel`/`wait` states (`settle`), notices, sessions, fork/resume and the event-log opt-in.
+Purpose: The public conversation class `API` of FSM-LLM (package `fsm_llm`, import path `fsm_llm.engine.api`): turn entries, run loops, the FSM stack, the post-commit application of `call`/`parallel`/`wait` states (`settle`), notices, sessions, fork/resume and the event-log opt-in.
 
 ## Scope
 
 - In: everything an `API` instance does around `FSMManager` (`fsm_llm.engine.fsm.manager`).
-- Out: the 2-pass turn body (`fsm_llm.engine.turn`), turn gates and the manager (`fsm_llm.engine.fsm`), state executors that write the `running` records (`fsm_llm.engine.kinds`), the `Runner` and executable registry (`fsm_llm.engine.executables`), the event log implementation (`fsm_llm.runtime`), tools and approval policy classes (`fsm_llm.tools`, `fsm_llm.policy`; imported lazily or duck-typed).
-- Terms: a *frame* is one FSM on a conversation's stack (root first, top last), each with its own manager conversation id. A *root id* is the id the caller holds. *Settle* is the step that applies a state's `running` record after the turn committed. A *record* is the dict a `call`/`parallel`/`wait` state keeps under its `result_key`.
+- Out: the 2-pass turn body (`fsm_llm.engine.turn`), turn gates and the manager (`fsm_llm.engine.fsm`), state executors that write the `running` records (`fsm_llm.engine.kinds`), the `Runner` and executable registry (`fsm_llm.engine.executables`), the event log implementation (`fsm_llm.runtime`), tool and approval classes (`fsm_llm.tools`, `fsm_llm.policy`; imported lazily or duck-typed).
+- Terms: a *frame* is one FSM on a conversation's stack (root first, top last), each with its own manager conversation id. A *root id* is the id the caller holds. *Settle* is the step that applies a state's `running` record after the turn committed. A *record* is the dict a `call`/`parallel`/`wait` state keeps under its `result_key`. A *program frame* is a pushed child that carries its own tools, upkeep and verdict (a configured agent). *Ambient role* is the role a `call` state hands to the frame it pushes.
 
 ## Architecture
 
@@ -39,34 +39,36 @@ flowchart TD
     K -- call, mode primitive --> PR[primitive_run.settle_primitive -> primitive_approval.review]
     K -- call, mode spawn --> SP[spawn_run.settle_spawn]
     K -- call, mode frame, eval --> EV[eval_run.push_eval]
-    K -- call, mode frame --> FR[call_push._push_plan -> API.apush_fsm]
+    K -- call, mode frame --> FR[call_push._push_plan -> API._apush]
 ```
+
+`settle` repeats `_round` (one pop or one push or one in-place record per round) at most `_MAX_ROUNDS = 4 * DEFAULT_MAX_STACK_DEPTH` (40) times per call.
 
 ## Key files
 
 | File | Role | Notes |
 | --- | --- | --- |
-| `conversation.py` | `API.__init__`, factories, `close`, `process_fsm_definition` | `fsm_id` is a content hash (`fsm_id_of`) of the parsed model, same for dict, object and file |
-| `turn_entries.py` | start, `converse`, `advance`, streams, async twins | `_turn_errors`, `_open_stream`, `_settle_after` are module-level on purpose (`Mock(spec=API)` tests) |
+| `conversation.py` | `API.__init__`, factories, `get_llm_interface`, `close`, `process_fsm_definition` | `fsm_id` is a content hash (`fsm_id_of`) of the parsed model, same for dict, object and file |
+| `turn_entries.py` | start, `converse`, `advance`, streams, async twins | `_turn_errors`, `_open_stream`, `_settle_after`, `_auto_save_session` are module-level on purpose (`Mock(spec=API)` tests) |
 | `run.py` | `run_until_terminal` + stream + twins | `_run_rounds` is the one round sequence for all four |
 | `suspension.py` | `settled_suspension`, `_DwellWatch`, `run_suspension` | dwell view reads without conversation locks or idle refresh |
-| `notices.py` | inbox, `notify`, `get_suspension`, `settle_wait` | also `matches`, `awaited`, `deadline` read by the `Runner` |
+| `notices.py` | inbox, `notify`, `get_suspension`, `settle_wait` | also `matches`, `awaited`, `deadline`, `suspension_of`, `rebuilt_inbox`, `restore_inbox` read by the `Runner` or `forks.py` |
 | `notice_payload.py` | `taken_payload` | the only place a `run` notice gets `RUN_UNTRUSTED_LABEL` |
 | `stack.py` | `FSMStackFrame`, `ContextMergeStrategy`, push/pop, `update_context` | `apush_fsm`/`_apush` is the one push body |
-| `push_support.py` | depth check, child context, `_rollback_push` | |
+| `push_support.py` | depth check, child context, `_rollback_push`, temp-definition release | |
 | `lifecycle.py` | getters, ended cache, `end_conversation`, `detach`, idle sweep | ended cache bound `MAX_ENDED_CONVERSATIONS_CACHE = 10_000` |
-| `sessions.py` | save/load/restore, `_restore_conversation` | the one restore body for `restore_session`, `fork`, `resume` |
+| `sessions.py` | save/load/restore, `_restore_conversation`, `_abandon_half_restored` | the one restore body for `restore_session`, `fork`, `resume` |
 | `forks.py` | `fork`, `resume`, `event_log` property, `event_scope` method | frames above the root are untrusted log data (`_frame_internal`) |
-| `calls.py` | `settle`, `Settled`, `CallMarks`, pop side | one driver per root (`CallMarks.settling`) |
-| `call_push.py` | push side, `_try_push`, `_push_plan` | charges `RunBudget.max_runs` once per request |
+| `calls.py` | `settle`, `Settled`, `CallMarks`, pop side, `pops_ended_child` | one driver per root (`CallMarks.settling`) |
+| `call_push.py` | push side, `_try_push`, `_push_plan`, run-ledger charge | charges `RunBudget.max_runs` once per request (`CallMarks.charged`) |
 | `pop_outcome.py` | what a popped child merges | `_outcome`, `_mapped_returns` |
-| `primitive_run.py` | tool applied in place | `started` marker, `returned`, `failure_reason` |
-| `primitive_approval.py` | the one approval gate | `review`, `ApprovalGrant`, `call_digest` |
-| `parallel_run.py` | parallel over tools | shares `run_aggregate`, `conclude` with `parallel_spawn.py` |
-| `parallel_spawn.py` | parallel over runs | `ChildJoin`, `was_dropped`, `SPAWN_DROPPED` |
+| `primitive_run.py` | tool applied in place | `started` marker, `returned`, `failure_reason`, `awaits_approval` |
+| `primitive_approval.py` | the one approval gate | `review`, `ApprovalGrant`, `call_digest`, `BranchDerivation` |
+| `parallel_run.py` | parallel over tools | shares `run_aggregate`, `conclude`, `_needs_approval` with `parallel_spawn.py` |
+| `parallel_spawn.py` | parallel over runs | `ChildJoin`, `waiting_join`, `was_dropped`, `SPAWN_DROPPED` |
 | `spawn_run.py` | `call.spawn` | handle minted and written before `runner.aspawn` |
-| `eval_run.py` | `call.eval` frames | `EvalScope` bind, digest check, `restore_scope` |
-| `frames.py` | program frames, approver lookup | `approvers_of`, `ungrantable`, `before_turn` |
+| `eval_run.py` | `call.eval` frames | `EvalScope` bind, digest check, `restore_scope`, `bind_pushed` |
+| `frames.py` | program frames, approver lookup | `approvers_of`, `ungrantable`, `before_turn`, `resolve_frame` |
 | `role_frames.py` | ambient role of a frame | re-derived on restore, never read from log or record |
 | `settle_site.py` | guarded writes, push/pop claims | `SettleSite`, `frame_is_top`, `expecting`, `FrameMoved` |
 | `events.py` | all event-log calls of the API | module functions taking the API; no-ops with the log off |
@@ -82,7 +84,12 @@ flowchart TD
 
 `__init__.__all__`: `API`, `MAX_ENDED_CONVERSATIONS_CACHE`, `ContextMergeStrategy`, `FSMStackFrame`, `handle_conversation_errors`, `llm_settings_for`.
 
-Constructor: `API(fsm_definition, llm_interface=None, model=None, api_key=None, temperature=None, max_tokens=None, max_history_size=..., max_message_length=..., handlers=None, handler_error_mode=HandlerErrorMode.CONTINUE, transition_config=None, session_store=None, handler_timeout=None, max_fsm_cache_size=..., *, executors=None, targets=None, roles=None, tools=None, approver=None, event_log=None, max_steps=None, max_seconds=None, context=None, **llm_kwargs)`. Factories: `from_file(path, **kw)`, `from_definition(fsm_definition=None, *, definition=None, **kw)`.
+Constructor: `API(fsm_definition, llm_interface=None, model=None, api_key=None, temperature=None, max_tokens=None, max_history_size=..., max_message_length=..., handlers=None, handler_error_mode=HandlerErrorMode.CONTINUE, transition_config=None, session_store=None, handler_timeout=None, max_fsm_cache_size=..., *, executors=None, targets=None, roles=None, tools=None, approver=None, event_log=None, max_steps=None, max_seconds=None, context=None, **llm_kwargs)`. Factories: `from_file(path, **kw)` (`FileNotFoundError` for a missing path), `from_definition(fsm_definition=None, *, definition=None, **kw)` (exactly one of the two, else `TypeError`).
+
+- `llm_interface=` refuses every other LLM setting beside it (`ValueError`); a `model` equal to the interface's own is allowed. With no interface, `resolve_model(model)` applies.
+- `targets=` is a `TargetResolver`; `tools=` a `ToolSource` (with no `targets`, a one-purpose resolver is built); `roles=` a `RoleCatalog`; `approver=` a `HumanInTheLoop`-shaped object (host authority only); `executors=` a per-instance executor map. `event_log=` is an `EventLog` (shared, left open by `close`) or a path (owned, closed by `close`).
+- `context=` is read by attribute only (`resolve_llm`, `step_hook`, `event_log`, `registry`, `cancel`, `budget`, `max_steps`, `max_seconds`; optional `tools`, `runner`, `held`, `run_ledger`): a missing name is `TypeError`, a value given both by keyword and by context is `ValueError`. `refuse_stopped_context` makes `astart_conversation` raise on a set token or spent ledger before the greeting call.
+- `max_steps`/`max_seconds` are the default lifetime turn budget of the root and each pushed frame (`budget_kwargs`).
 
 | Group | Methods |
 | --- | --- |
@@ -94,15 +101,17 @@ Constructor: `API(fsm_definition, llm_interface=None, model=None, api_key=None, 
 | Sessions, log | `save_session`, `load_session`, `restore_session -> (id, SessionState) \| None`, `fork(id, *, at_turn) -> (new_id, SessionState)`, `resume(id) -> (id, SessionState)`, `event_log`, `event_scope(id)` |
 | Handlers | `register_handler`, `register_handlers`, `create_handler` |
 
-Getters answer from the ended-conversation cache once a conversation is gone; `has_conversation_ended` returns `False` for an id never started.
+`start_conversation` also takes the private `_suppress_start` and `_conversation_id` (restore, fork, resume). Getters answer from the ended-conversation cache once a conversation is gone; `has_conversation_ended` returns `False` for an id never started. `update_context(id, dict)` raises `TypeError` for a non-dict and does nothing for an empty one.
 
 ## Data shapes
 
-- `FSMStackFrame`: `fsm_definition`, `conversation_id`, `return_context`, `shared_context_keys`, `preserve_history`, `fsm_id` (every construction site must set `fsm_id`; reference counting of temp definitions reads it).
-- `ContextMergeStrategy`: `UPDATE = "update"`, `PRESERVE = "preserve"`.
+- `FSMStackFrame` (pydantic): `fsm_definition`, `conversation_id`, `return_context`, `shared_context_keys`, `preserve_history`, `fsm_id` (every construction site must set `fsm_id`; reference counting of temp definitions reads it).
+- `ContextMergeStrategy`: `UPDATE = "update"`, `PRESERVE = "preserve"`; `from_string` lowercases and strips.
+- `Settled(list[str])`: greetings of pushed children, `.changed` is true when a round pushed, popped or wrote a record.
 - `CallMarks` (in memory, under `_stack_lock`): `settling`, `ending`, `pushed`, `wake`, `host`, `charged`.
-- Inbox entry: `{notice, payload, correlation, source, seq}` in `API._inbox[root_id]`; `seq` is `None` with the log off, a sentinel while the `notice/send` write is pending.
+- Inbox entry: `{notice, payload, correlation, source, seq}` in `API._inbox[root_id]`; `seq` is `None` with the log off, a `_PENDING` sentinel while the `notice/send` write is pending.
 - Record modes routed by settle: `frame`, `primitive`, `spawn` on a `call`; `mode: wait` on a `wait`; `mode: parallel` on a `parallel` (gains `handles`, `joined`, `aggregating` for run branches). Markers: `started` (tool or fan-out began), `awaiting: "approval"`, `handle`, `graph_digest`, `sends` and `deadline` (wait).
+- Team memory stream: event log stream `team-<root handle>`, `decision` events of kind `team_memory` with a `memory_ref` blob.
 
 ## Invariants and constraints
 
@@ -111,7 +120,7 @@ Read the `# DECISION` anchors before editing; they state what not to do.
 Locking and async:
 - `_stack_lock` is a plain non-reentrant `threading.Lock`. Never hold it across an `FSMManager` call or an `await`. Never call a `FrameStacks` method or `_release_unreferenced_temp_definitions` while holding it.
 - `_inbox_lock` is a leaf lock: take no other lock under it and do not hold it across a write, a manager call or an `await`. A hold is short in-memory work and may be several operations (`anotify`: stack membership check, `setdefault`, `len`, `append`; `_forget`: scan, then delete).
-- Streams acquire the conversation lazily, at their first step; the id check is eager.
+- Streams acquire the conversation lazily, at their first step; the id check is eager. A stream saves the session in its `finally`, a sync turn only after success.
 - Where a method has an async twin, the sync method is a `run_sync` / `iterate_sync` wrapper over the async body. Do not write a second sync body.
 
 Settle:
@@ -119,25 +128,29 @@ Settle:
 - `update_context` writes to the top frame, so markers, refusals and the final records of in-place work (primitive, parallel, spawn, wait) are written through `SettleSite`, which writes only while the frame is the idle top in the expected state.
 - The final record of a pushed frame-mode call does not go through `SettleSite`: `calls._try_pop` checks `frame_is_top`, then merges it with the returns in one `api.pop_fsm(root_id, context_to_return)` under `expecting(...)`.
 - A push or pop made by settle is wrapped in `expecting(...)`; a push nobody claimed is the host's (`CallMarks.host`) and settle never pops it.
-- A second settle on a busy root raises `FSMError`, unless called with `wake=True` (the holder looks again).
-- Never run settle in a stream `finally`. Never catch `BaseException` or `CancelledError` in settle; a cancel leaves the record `running`.
-- An `Exception` of the END settle must not lose the committed turn's reply; the session is saved before the END settle.
+- A second settle on a busy root raises `FSMError`, unless called with `wake=True` (the holder looks again before it lets go).
+- Settle does nothing while a turn of the top frame is in flight (`peek_turn`), and takes no conversation gate.
+- Never run settle in a stream `finally`. Never catch `BaseException` or `CancelledError` in settle; a cancel leaves the record `running`. The START settle is not guarded; the END settle is (`_settle_after` logs an `Exception` and returns an empty `Settled`).
+- The session is saved before the END settle, so an error there cannot lose the committed turn's reply.
+- A pop whose end the manager refused is retried through `CallMarks.ending` with no second merge.
 
 Tools and parallel:
 - A record carrying `started` ends `failed/run_lost`; the tool or fan-out is never re-run. No `await` between writing the marker and starting the tool or branches.
 - Approval is decided only in `primitive_approval.review`. Only the value `True` is a yes; `Reason.AWAITING_APPROVAL` (the member itself) is pending. A grant is in memory, bound to tool + canonical inputs + conversation id + state id, redeemed once against the call re-derived after the ask. Grants never enter context, records, snapshots or events.
-- With several approvers (API or program frame, plus role frames) all must let the call run.
-- A `parallel` state never asks an approver: a flagged tool (any tool branch or the `aggregate`) or an approver with a policy ends it `failed/approval_required` before anything runs (`parallel_run._needs_approval`), whatever a callback or the policy would answer. With run branches this check is made only for an `aggregate` tool (`parallel_spawn._aggregate_plan`).
+- With several approvers (API or program frame, plus role frames and the role of the call state) all must let the call run, asked one after another; the first refusal, pending answer or stale read ends the review.
+- A `parallel` state asks the approver about each tool branch, one after another, through `review` (with a `BranchDerivation`). A denied or undecidable branch is its own `failed` entry (`approval_denied`, `approval_required`) and the others run; a granted branch runs with `gated=True`; a pending answer leaves the record `running` with `awaiting: "approval"` and no marker. The `aggregate` tool has no fixed call to ask about, so a flagged one, or an approver with a policy, ends the state `failed/approval_required` (`parallel_run._needs_approval`, also read by `parallel_spawn._aggregate_plan`). Branches that are runs are not asked.
 - In a held leg (`context.held is True`) a set cancel token writes nothing at a wait, a pending approval or an unstarted `parallel` state; otherwise it ends the record `cancelled`.
+- A spawned or run-branch child is hosted by `context.runner`; with none the call ends `failed/push_failed`. A `spawn` or run branch from inside a role frame or an evaluated graph ends `failed/push_failed`.
 
 Run loop:
-- Per-round order in `_run_rounds`: ended check (settle pops a call child, else the hook may pop), waiting probe, seconds and steps budgets, dwell check, hooks, ended and seconds re-check, step. A spent budget never starts a step.
+- Per-round order in `_run_rounds`: ended check (settle pops a call child, else the hook may pop), waiting probe, seconds and steps budgets, dwell check, hooks (context hook first), ended and seconds re-check, step. A spent budget never starts a step.
 - `seconds_exempt_states` waives only the seconds budget.
+- A step error caused by the conversation being closed meanwhile ends the run normally (`_closed_conversation_ends_run`).
 
 Notices:
 - A notice is taken in settle after the turn committed and leaves the inbox only after its record is written. With a log: `notice/send` before it can be taken, `notice/deliver` after the record (at-least-once after a crash).
 - A deadline is checked before the inbox; a late notice does not revive an expired wait.
-- A `run` notice is refused while the conversation is `awaiting_approval`. A notice is never a user message, history entry or approval answer.
+- A `run` notice is refused (`FSMError`, nothing queued) while the conversation is `awaiting_approval`. A notice is never a user message, history entry or approval answer.
 
 Stack and lifecycle:
 - A pushed definition stays in `_temp_fsm_definitions` for the frame's lifetime. `_pending_push_ids` is a `Counter` of pushes in flight, not a set.
@@ -172,6 +185,7 @@ Restore trust:
 | Tool raised or timed out | `failed` with `unexpected_error` or `tool_timeout`; exception text is not written to the record |
 | END handler raises after teardown | frame is gone and bookkeeping done, then the error is raised |
 | Log cannot rebuild a frame or a notice | `LogCorruptError`; a held writer lock is `LogLockedError` |
+| `fork`/`resume` with no log, no recorded state, or (`resume`) a live id | `FSMError` |
 | `close()` while a turn runs | WARNING, an owned event log stays open; call `close()` again |
 
 ## Working here
@@ -182,8 +196,8 @@ Restore trust:
 - A new exit that drops frames from a stack goes through `ledger.release_dropped_frames`.
 - A new frame construction site must set `FSMStackFrame.fsm_id` and, on restore paths, derive ambient role and eval scope.
 - A new method or attribute shared between mixins is declared in `surface._ApiSurface`.
-- Modules in `src/fsm_llm` are capped at 800 lines; split in a pure-move commit before adding code to a file near the cap (`notices.py` and `events.py` are the largest here).
-- A public signature change requires `make api-snapshot`; `__init__.py` docstring lists the module roles and should follow a move.
+- Modules in `src/fsm_llm` are capped at 800 lines; split in a pure-move commit before adding code to a file near the cap (`notices.py` at 708 and `events.py` at 672 are the largest here).
+- A public signature change requires `make api-snapshot`; the `__init__.py` docstring lists the module roles and should follow a move.
 
 Tests (run from the git repository root):
 

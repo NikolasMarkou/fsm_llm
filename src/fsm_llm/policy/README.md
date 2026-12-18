@@ -68,6 +68,6 @@ The same object is passed to an agent as `hitl=` or to `fsm_llm.API` as `approve
 - Only the value `True` is a yes. `Reason.AWAITING_APPROVAL` (from `fsm_llm.core.codes`, the enum member itself and not its string) means the answer is still pending.
 - `request_approval` returns whatever the callback returned. A caller that gates a tool must compare with `is True`.
 - `requires_approval` returns `False` when no policy is set. A tool's own `requires_approval` flag is not read here; the engine and the agents apply that rule.
-- `approval_timeout` is checked in the constructor. A value that is not a finite number in `(0, Defaults.MAX_TOOL_TIMEOUT_S]` (the tool layer's cap) raises `ToolExecutionError`.
+- `approval_timeout` is checked in the constructor. A value that is not a finite number in `(0, MAX_TOOL_TIMEOUT_S]` (the cap in `fsm_llm.tools.constants.Defaults`) raises `ToolExecutionError`.
 - An exception raised by the callback is re-raised to the caller. It is not turned into a denial.
 - `escalate` and `should_escalate_on_confidence` are helpers for the host. Nothing in this package calls them on its own.

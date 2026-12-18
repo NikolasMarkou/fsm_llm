@@ -65,7 +65,7 @@ A process running a conversation can crash halfway through a turn. With the log 
 - `tool_events.py` - the `tool/call`, `tool/result` and `approval/request` writers, mixed into `EventLog`.
 - `retention.py` - `EventLog.prune`: deletes old logs and the blobs nothing references, only when asked.
 - `usage.py` - counts model calls and tokens from logged events, in total, per purpose or per role.
-- `stores/` - the file-level layer: `jsonl.py` (locked writer and reader for one log file), `session.py` (replay into the root conversation's state) and `stack.py` (replay into all frames, and finding the cut point for a fork).
+- `stores/` - the file-level layer: `jsonl.py` (locked writer and reader for one log file, plus the file lock and directory fsync helpers the blob store and `prune` reuse), `session.py` (replay into the root conversation's state) and `stack.py` (replay into all frames, and finding the cut point for a fork).
 
 ## How to use it
 

@@ -57,7 +57,7 @@ The checks are called gates:
 - G2: the FSM validator reports no error.
 - G3: data flow. A key that a transition reads is collected earlier or is an input, and every return key is collected by the end.
 - G4: liveness. No trap, no loop without an exit, no path longer than the turn limit.
-- G5: policy. Size limits, no persona, no model settings, no regex, no secret-looking or reserved key names, no calls to other executables, tools only from an allow-list.
+- G5: policy. Size limits, no persona, no model settings, no regex, no secret-looking or reserved key names, tools only from an allow-list, and a `call` state only to an executable id the policy lists (none by default; `parallel`, `wait` and special `call` forms are always refused).
 - G6a: dead edges. A small set of values is tried through the real transition evaluator to find transitions that can never fire.
 - G6b: simulation. Scripted users talk to the procedure: one happy path built from the definition and a few scenarios written by a model (missing info, correction, off topic, adversarial).
 - G7: approval. Needed when the policy asks for it or the procedure lists tools. A reviewer function must return exactly `True`.
@@ -69,7 +69,7 @@ A stored procedure has a lifecycle: `draft`, `verified`, `trusted`, `deprecated`
 ## Files
 
 - `host.py` - `SynthesisRegistry`, the main entry point, and `Obtained`, what `obtain` returns.
-- `documents/compile.json` - the compile as an FSM: reuse, write, judge, repair, simulate, approve, store.
+- `documents/compile.json` - the compile as an FSM (a template filled from the policy): reuse, prompt, write, judge, repair, simulate, review, approve, store.
 - `compile_primitives.py` - the private tools that document calls.
 - `prompts.py` - the prompt for the strong model, the fence around the goal, and a worked example FSM.
 - `reply.py` - reads one model reply, fixes a wrong closing bracket, and runs the gates on it.
@@ -169,8 +169,8 @@ api.run_until_terminal(conv_id, max_steps=120)
 - Key names do not have to be identical for a reuse. A stored procedure is a candidate when every input it requires is available in the request and its return keys cover all the requested ones, so a request with extra inputs or fewer return keys can reuse it. It must also pass the admission check under its stored keys and under the requested keys.
 - A stored procedure that fails that key-name test (for example, a renamed return key) is not reused. It may be shown to the strong model as an example for the new compile.
 - Approval fails closed. If approval is needed and there is no `reviewer`, or the reviewer raises or returns anything but `True`, the procedure is refused.
-- A procedure may not contain `llm` or `call` states. One that does is refused.
-- The child gets only the declared inputs and returns only the declared return keys. It is limited to 40 steps.
+- A procedure may not contain `llm`, `call`, `parallel` or `wait` states. One that does is refused when it is stored or served (reason `completion_unsupported`), even if G5 let a listed `call` through.
+- The child gets only the declared inputs and returns only the declared return keys. The `synthesize` form runs it with a limit of 40 steps.
 - The goal is treated as untrusted text: cut to 2000 characters, control characters stripped, and fenced before the model sees it.
 - A provider outage in the strong model's call that writes the FSM is raised to the caller, with no retry (`obtain` raises `SynthesisError`). An outage in the simulation step is not raised: if the scenario writer fails, only the happy path is played, and if every trial fails to run, the compile ends failed with reason `not_simulated`.
 - The library directory holds `definitions/<sha256>.json` and `records/<sha256>.json`. A corrupt file raises `LibraryError` and is never overwritten. Two processes sharing one directory can lose run counts.

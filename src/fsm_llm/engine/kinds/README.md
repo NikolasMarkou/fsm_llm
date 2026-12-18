@@ -51,7 +51,17 @@ The last three work in two steps. Pass 1 only decides and writes a record into t
                     └──────────────────────┘
 ```
 
-After a transition into a new state, the turn also calls `after_transition` on the new state's executor (not for agent-managed conversations). A `conversation` state uses it to extract what it needs from the same message. A `call`, `parallel` or `wait` state uses it to write its record right away. An `llm` state does nothing until the next turn.
+After a transition into a new state, the turn also calls `after_transition` on the new state's executor (not for agent-managed conversations, whose context holds `agent_trace`). A `conversation` state uses it to extract what it needs from the same message. A `call`, `parallel` or `wait` state uses it to write its record right away. An `llm` state does nothing until the next turn.
+
+### The conversation kind
+
+A `conversation` state can ask for data in three ways, called channels:
+
+- Field extraction: one model call per named key, with type conversion and validation rules.
+- Classification: one classifier call per `classification_extractions` entry, picking one intent from a fixed list.
+- Bulk extraction: one model call that pulls out whatever the state's `extraction_instructions` describe.
+
+With any field or classification to run, the order is: unset fields, then classifications, then a retry of missing required keys, then the bulk call if the state has instructions. With none, only the bulk call runs, and only for unset keys. A bulk value may replace an already stored one only outside agent-managed conversations, on a turn with a user message, for a key with a field config whose stored value still matches a short hash of what the engine itself extracted earlier. The executor object is shared by the whole process and holds no state: each call builds a short-lived `ConversationPass1` around the calling pipeline.
 
 ## Files
 
@@ -59,7 +69,7 @@ After a transition into a new state, the turn also calls `after_transition` on t
 - `base.py` - `StateExecutor`, its async-first bases and `RecordExecutor`, the shared logic of `call`, `parallel` and `wait`.
 - `registry.py` - the table from kind name to executor, the `executors=` argument check and the lookup.
 - `services.py` - the list of things an executor may ask of the turn pipeline, as a `Protocol`.
-- `conversation/` - Pass 1 of the `conversation` kind: field extraction, classification, bulk extraction, the rule for overwriting stored values and the extraction after a transition. Its one export is `ConversationExecutor`.
+- `conversation/` - Pass 1 of the `conversation` kind. Its one export is `ConversationExecutor`. Inside: `executor.py` (the executor and `ConversationPass1`, which combines the mixins), `extraction.py` (the main flow and the overwrite rule), `fields.py` (field configs, per-field calls, validation), `bulk.py` (the bulk call), `classification.py`, `post_transition.py` (extraction in the new state after a transition) and `surface.py` (type declarations only).
 - `llm.py` - `LLMExecutor`, the `llm` kind.
 - `call.py` - `CallExecutor`, the `call` kind: picks and resolves the target, writes a request or a refusal.
 - `call_records.py` - builds, checks, caps and commits the records of `call` and `parallel` states.
@@ -105,7 +115,9 @@ To run some of the tests, from the git root:
   tests/test_fsm_llm/test_llm_state.py \
   tests/test_fsm_llm/test_call_executor.py \
   tests/test_fsm_llm/test_one_graph_parallel.py \
-  tests/test_fsm_llm/test_wait_engine.py
+  tests/test_fsm_llm/test_wait_engine.py \
+  tests/test_fsm_llm/test_bulk_extraction.py \
+  tests/test_fsm_llm/test_classification_extractions.py
 ```
 
 ## Things to know
@@ -115,5 +127,7 @@ To run some of the tests, from the git root:
 - A record left by a state is only reused by that same state. Records are stamped with the state id, so two `call` states can share one result key.
 - `settle` does not take its instructions from the record. It derives the target and inputs again from the definition and the context.
 - A `call` state cannot run a code-backed `pattern` directly. It fails with reason `push_failed`; a configured agent can be registered as a frame target instead.
-- A tool that needs human approval is not judged in Pass 1. For a `call` state, the host's approver is asked in `settle`, before the tool starts. A `parallel` state never asks the approver: if any of its tools is flagged as needing approval, or the approver has a policy, the state ends `failed/approval_required` before anything runs.
+- A tool that needs human approval is not judged in Pass 1. For a `call` state, the host's approver is asked in `settle`, before the tool starts. A `parallel` state asks the approver about each tool branch; a denied branch is its own failed entry. Only its `aggregate` tool is refused when flagged.
 - A custom executor that only implements the sync `extract` works for async callers too, on a worker thread. A cancelled await does not stop that thread, and it may still write into the conversation.
+- Conversation extraction does not fail the turn when one field or bulk call fails (a warning is logged). A classification that fails fails Pass 1 only when its entry is `required`.
+- A classification entry runs on every Pass 1 and its result overwrites the stored value, even one set by a handler. Field extraction skips any key that already has a value.

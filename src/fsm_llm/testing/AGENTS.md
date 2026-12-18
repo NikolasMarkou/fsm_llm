@@ -116,7 +116,7 @@ Assertions (`assertions.py`); `source` is a `ConversationRun` or an `(api, conve
 
 ## Working here
 
-- Run `.venv/bin/python -m pytest tests/test_fsm_llm_testing/` from the repo root. Files: `test_assertions.py`, `test_builders.py`, `test_doubles.py`, `test_guide.py`, `test_layering.py`, `test_scripted_llm.py`, `test_user.py`.
+- Run `.venv/bin/python -m pytest tests/test_fsm_llm_testing/` from the repo root. Files: `test_assertions.py`, `test_builders.py`, `test_doubles.py`, `test_guide.py`, `test_layering.py`, `test_scripted_llm.py`, `test_user.py`, and the shared helper `support.py` (builders of small FSM definition dicts, not collected).
 - After changing a public name or signature run `make api-snapshot` and review the diff of `tests/fixtures/api_snapshot.txt`; do not edit that file by hand.
 - Run `make lint-imports` after adding an import.
 - A new `LLMInterface` double inherits `_AsyncMirror` so its async twins stay in sync mode on the calling thread.

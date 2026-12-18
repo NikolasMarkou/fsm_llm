@@ -8,7 +8,8 @@ Purpose: The design session of the FSM-LLM meta-builder: keep changing a draft F
 - In: `DesignSession` and everything between a user's message and a new draft version, plus the slash-command loop `run_chat`.
 - Out: building an artifact from nothing (`fsm_llm.meta.builder`, `fsm_llm.meta.builders`, imported here and never importing this package), the CLI flags (`src/fsm_llm/meta/cli.py`), the HTTP routes and page (`src/fsm_llm/monitor/server/routes_builder.py`, `design_wire.py`, `src/fsm_llm/monitor/static/pages/builder_design.js`), and the file stores (`fsm_llm.core.fsm_library`, `fsm_llm.core.executable_library`, `fsm_llm.core.design_library`).
 - Outside consumers: `meta.cli` and the monitor (`routes_builder.py`, `design_wire.py`, `routes_fsm.py`; the last also imports from `session_library`).
-- "Kind" is `fsm`, `workflow` or `agent`. "Spec" is the compact JSON the model writes and `meta.builder` assembles into the document. "Op" is one operation of a closed list the model answers with to change a spec.
+- Part of `fsm_llm` (distribution `llm-fsm`), subpackage `meta`; import by name, `fsm_llm/__init__.py` never loads it.
+- "Kind" is `fsm`, `workflow` or `agent`. "Spec" is the compact JSON the model writes and `meta.builder` assembles into the document. "Op" is one operation of a closed list the model answers with to change a spec. A "workflow" is an executable envelope whose graph holds `call` states; an "agent" is a `pattern` envelope (a preset that extends a base pattern).
 
 ## Architecture
 
@@ -36,6 +37,8 @@ flowchart TD
 
 `DesignSession` is the class in `session.py` over six mixins: `DurableMixin`, `EditMixin`, `FixMixin`, `TryMixin`, `LibraryMixin`, `SaveMixin`, all subclasses of `session_surface._SessionSurface` (declarations for mypy only). Every reply goes through `DesignSession._reply`, which first calls `DurableMixin._keep` (rewrites the design file if the session is kept and moved) and attaches a fresh snapshot.
 
+Before the first accepted build, `send` goes to `_collect`, which hands the message to the agent unchanged; the accepted build becomes version 1 (source `build`) and its reply text ends with the session's own closing line instead of the agent's. After it `send` goes to `_edit`.
+
 ## Key files
 
 | File | Role | Notes |
@@ -44,7 +47,7 @@ flowchart TD
 | `session_edit.py` | The edit path, carried request lines, held refused words, `_spec_of` | Constants `FIRST_REQUEST_CHARS` 600, `CHANGE_CARRY_CHARS` 190, `KEPT_CHANGES` 7, `KEPT_REFUSALS` 3 |
 | `session_fix.py` | `suggestions`, `fix`, `fix_run`, `run_change` | Code-composed changes carry `FIX_CARRY` or `RUN_FIX_CARRY`, never the finding or run text |
 | `session_run.py` | `try_run`; `TRY_SECONDS` = fsm 120, workflow 240, agent 240 | A draft with check errors is not run |
-| `session_library.py` | `load`, `open_saved`, `find_saved`, `library_entries`, `adopt_document`; shared listing helpers `library_rows`, `read_row`, `editable_fields` | `load` resets the history to version 1 and detaches a kept session name |
+| `session_library.py` | `load`, `open_saved`, `find_saved`, `library_entries`, `adopt_document`; shared listing helpers `library_rows`, `read_row`, `editable_fields` | `load` resets the history to version 1 and detaches a kept session name. `MAX_LIBRARY_ENTRIES` 100 |
 | `session_save.py` | `save` | Applies the errors rule and the overwrite rule |
 | `session_durable.py` | `save_session`, `resume`, `open_design`, `saved_sessions`, automatic rewrite | The only module that writes a design file |
 | `binding.py` | `LibraryBinding` | One owner of the loaded name, last saved name, owned `(folder, name)` files and their digests |
@@ -58,11 +61,11 @@ flowchart TD
 | `decompile.py`, `decompile_read.py` | Saved document back to spec; `decompile`, `spec_matches`, `spec_text` | `editable` only if the spec recompiles through `meta.builder.assembly.assemble_reply` to the document after normalization |
 | `ops.py` | `apply_ops`, `apply_with`, `dialect_for`, `edit_prompt`, `prompt_for`, `parse_reply` | Voiding rule: one refusal voids the whole list |
 | `ops_fsm.py` | `OpDialect` contract, `FsmDialect` with six ops, caps `MAX_OPS` 24, `MAX_TEXT_CHARS` 2000, `MAX_ID_CHARS` 64, `MAX_KEYS` 20 | Gates are `when {key, op, value}`, judged by `compile_when` |
-| `ops_roles.py` | `RolesDialect`: adds `add_role`, `update_role`, `remove_role`, `set_state_role`, and `role` on `add_state` | Only with operator `RoleFacts`; role content judged by `meta.builder.roles.compile_role` |
-| `ops_documents.py` | `DocumentDialect`: `set_info`, `set_steps` (workflow, max 40 steps), `set_agent` (agent) | Whole-field ops; allowed executables are read from the registry and put in the prompt and schema enum |
+| `ops_roles.py` | `RolesDialect`: adds `add_role`, `update_role`, `remove_role`, `set_state_role`, and `role` on `add_state` | Only with operator `RoleFacts`; role content judged by `meta.builder.roles.compile_role`; at most `MetaDefaults.MAX_ROLES` (8) roles |
+| `ops_documents.py` | `DocumentDialect`: `set_info`, `set_steps` (workflow, at most `MAX_STEPS` 40), `set_agent` (agent) | Whole-field ops; allowed executables are read from the registry and put in the prompt and schema enum |
 | `editlane.py` | `EditLane`, `EditResult`, `EditOutcome`, `finding_key`, `MAX_ERRORS` 20 | One `llm.complete` call per round, no tools |
 | `tryrun.py` | `RunReport`, `TurnRecord`, `RunPort`, `FsmTryPort`, `validate_request`, `public_data` | FSM runs in process through `fsm_llm.simulation.play` |
-| `run_port.py` | `SubprocessRunPort` | Temporary library plus `python -m fsm_llm.run_cli NAME --library TMP --json`; child is killed after `max_seconds + grace_seconds` |
+| `run_port.py` | `SubprocessRunPort` | Temporary library plus `python -m fsm_llm.run_cli NAME --library TMP --json`; child is killed after `max_seconds + grace_seconds` (grace 15 s) |
 | `progress.py` | `Progress`, `STAGES`, `line` | Stages: `collect`, `build`, `edit`, `repair`, `judge`, `run`; detail only `round k of n` |
 | `reply.py` | `ReplyKind`, `DesignReply`, `DesignSnapshot` | `DesignSnapshot.as_dict` keys are a wire contract |
 | `chat.py` | `run_chat`, `COMMANDS` | Owns no draft state, writes no file, injected `read`/`write`/`notice` |
@@ -78,6 +81,8 @@ DesignSession(llm_interface=None, *, config=None, registry=None, allow_executabl
               history_cap=20, clock=time.time, agent=None, roles=None)
 ```
 
+`agent` is an already built `MetaBuilderAgent` to wrap (the monitor's); `roles` is the operator's names-only `RoleFacts` (a wrapped agent must have been given the same facts). `library_dir` serves `load`, `library_entries`, `save` and the default run port.
+
 Methods returning `DesignReply` unless noted:
 
 - `start(first_message="", *, artifact_type=None)`, `send(message)`
@@ -88,21 +93,24 @@ Methods returning `DesignReply` unless noted:
 - `save(name=None, *, allow_invalid=False, overwrite=False)`
 - `save_session(name=None, *, overwrite=False)`, `resume(name)`, `open_design(saved)`, `saved_sessions() -> list[dict]`
 - `snapshot() -> DesignSnapshot`, `is_complete() -> bool`, `get_internal_state() -> dict`
-- Properties `current`, `history`, `session_name`; attribute `progress` (a `Progress`).
+- Properties `current`, `history`, `session_name`; attributes `progress` (a `Progress`), `run_ports`, `save_port`, `executables_dir`.
 
-`run_chat(session, *, read, write, notice=None, opening="", library=None, model=None, overwrite=False, show_working=False, clock=time.monotonic) -> int` returns 0 on `/quit` or EOF and 130 on `KeyboardInterrupt`. The caller opens the session first.
+`run_chat(session, *, read, write, notice=None, opening="", library=None, model=None, overwrite=False, show_working=False, clock=time.monotonic) -> int` returns 0 on `/quit` or EOF and 130 on `KeyboardInterrupt`. The caller opens the session first (`start`, `load` or `resume`).
 
-Chat commands: `/help`, `/show`, `/diff [A B]`, `/check`, `/suggest`, `/fix N [N...] | all`, `/undo`, `/redo`, `/goto N`, `/versions`, `/try MSG | MSG` (workflow or agent: `KEY=VALUE | KEY=VALUE`), `/fixrun`, `/load NAME [KIND]`, `/list`, `/save [NAME]`, `/save! [NAME]`, `/save-session [NAME]`, `/sessions`, `/resume NAME`, `/quit`.
+Chat commands (`COMMANDS`): `/help`, `/show`, `/diff [A B]`, `/check`, `/suggest`, `/fix N [N...] | all`, `/undo`, `/redo`, `/goto N`, `/versions`, `/try MSG | MSG` (workflow or agent: `KEY=VALUE | KEY=VALUE`), `/fixrun`, `/load NAME [KIND]`, `/list`, `/save [NAME]`, `/save! [NAME]`, `/save-session [NAME]`, `/sessions`, `/resume NAME`, `/quit`.
+
+`find_saved(root, name, kind=None) -> SavedDocument(name, kind, document)` raises `SavedRefusal` (a `LibraryError` with codes `bad_name`, `not_found`, `invalid`, `io`, `unsafe_path`); the monitor calls it first to map a refusal to an HTTP status, then `open_saved`.
 
 ## Data shapes
 
 - `ReplyKind` values: `collect`, `build`, `edit`, `no_change`, `not_applied`, `command`, `refused`.
-- `DesignReply.reason`: `""`, or `invalid`, `exists`, `changed` (from `save`), `bound` (from `fix_run`).
+- `DesignReply(text, kind, design, version=None, reason="")`; `reason`: `""`, or `invalid`, `exists`, `changed` (from `save`), `bound` (from `fix_run`).
 - `design` object (`DesignSnapshot.as_dict`): `active`, `kind`, `loaded_name`, `session_name`, `editable`, `editable_reason`, `model_label`, `banner`, `versions`, `can_undo`, `can_redo`, `suggestions`, `check`, `diff`, `run`, `progress`. `progress` is always `None` here; the route reads the holder.
 - `EditOutcome` values: `applied`, `unchanged`, `refused`, `invalid`, `outage`.
 - `RunReport.status`: `ok`, `failed`, `error`, `timeout`, `refused`.
-- Version sources (`history.SOURCES`): `build`, `refine`, `fix`, `idea`, `undo-parent`, `load`, `adopt`.
-- Design file `<library>/design/NAME.json`: `format` `"fsm-llm/design-session"`, `format_version` 1, `kind`, `saved_at`, `loaded_name`, `last_saved`, `owned` (at most 8 `{folder, name, digest}`), `current`, `versions` (`number`, `source`, `change`, `created`, `requirements` (at most 8 lines), `spec`, `artifact`). No verdict, model or key is stored. File cap 4 MiB and mode 0600 are set in `fsm_llm.core.design_library`.
+- Version sources (`history.SOURCES`): `build`, `refine`, `fix`, `idea`, `undo-parent`, `load`, `adopt`. Code in this package writes `build`, `refine`, `fix`, `load`, `adopt`.
+- Library names: an FSM is `<library>/fsms/NAME.json`, a workflow or agent `<library>/executables/NAME.json` (`library_folder`), so one name can exist as two files.
+- Design file `<library>/design/NAME.json`: `format` `"fsm-llm/design-session"`, `format_version` 1, `kind`, `saved_at`, `loaded_name`, `last_saved`, `owned` (at most 8 `{folder, name, digest}`), `current`, `versions` (`number`, `source`, `change`, `created`, `requirements` (at most 8 lines), `spec`, `artifact`). No verdict, model or key is stored. File cap `MAX_DESIGN_BYTES` 4 MiB and mode 0600 are set in `fsm_llm.core.design_library`.
 
 ## Invariants and constraints
 
@@ -134,15 +142,15 @@ Read the `# DECISION` anchors before editing near them.
 - Chat stage lines are printed on the error channel only when `show_working` is true (D-031).
 - A try never builds a role catalog and never runs a role connection on the base model; it refuses (D-018 of plan 32019baf).
 - `DesignSession` is not re-entrant; the caller serializes calls.
-- Ceilings: `HISTORY_CAP` 20 versions, `SUGGESTION_CAP` 12, `MetaDefaults.EDIT_ARTIFACT_CHARS` 16000 (a larger spec, or a larger FSM or agent document, is read-only; a workflow graph itself is not counted), `MetaDefaults.EDIT_CHANGE_CHARS` 2000, try limits 12 messages of 2000 chars and 20 inputs of 4000 chars.
+- Ceilings: `HISTORY_CAP` 20 versions, `SUGGESTION_CAP` 12, `MetaDefaults.EDIT_ARTIFACT_CHARS` 16000 (a larger spec, or a larger FSM or agent document, is read-only; a workflow graph itself is not counted), `MetaDefaults.EDIT_CHANGE_CHARS` 2000, try limits `MAX_MESSAGES` 12 messages of 2000 chars and `MAX_INPUTS` 20 inputs of 4000 chars.
 
 ## Dependencies
 
 - `fsm_llm.meta`: `MetaBuilderAgent`, `builder.judge`, `builder.assembly`, `builder.conditions.compile_when`, `builder.roles`, `builders.executables`, `builders.fsm`, `constants`, `definitions`, `exceptions`, `output`, `prompts`.
-- `fsm_llm.core`: `verify.check` (`check_fsm`, `check_executable`), `verify.roles.RoleFacts`, `fsm_library`, `executable_library`, `design_library`, `visualize`, `definitions`, `codes`.
-- `fsm_llm.llm` (`LLMInterface`, `LiteLLMInterface`, `resolve_model`), `fsm_llm.engine.executables` (`ExecutableRegistry`), `fsm_llm.engine.api.conversation.API` and `fsm_llm.simulation.play` (FSM try), kernel modules `text`, `constants`, `logging`.
+- `fsm_llm.core`: `verify.check` (`check_fsm`, `check_executable`), `verify.roles.RoleFacts`, `fsm_library`, `executable_library`, `design_library`, `visualize`, `definitions` (including `CompletionRequest`, `LLMResponseError`, `MissingExecutorError`), `codes.Status`.
+- `fsm_llm.llm` (`LLMInterface`, `LiteLLMInterface`, `resolve_model`, `json_extraction`), `fsm_llm.engine.executables` (`ExecutableRegistry`), `fsm_llm.engine.api.conversation.API` and `fsm_llm.simulation.play` (FSM try), kernel modules `text`, `constants`, `logging`.
 - `fsm_llm.run_cli` is executed as a child process only, never imported.
-- The `.importlinter` contract `meta-design-imports-no-pattern` restricts what this package may import.
+- The `.importlinter` contract `meta-design-imports-no-pattern` forbids `fsm_llm.agents.*` pattern and transport modules (agent, agent_skills, mcp, okf, python_tools, reasoning_tool, remote, semantic_memory, semantic_tools, tool_registries) and `fsm_llm.meta.cli`.
 - No third-party dependency of its own.
 
 ## Failure modes
@@ -173,3 +181,4 @@ Read the `# DECISION` anchors before editing near them.
 - New chat command: add the `COMMANDS` row and the handler in `_Chat.__init__`.
 - New persisted field: change `store.encode_design` and `store._decode` together; files with another `format_version` are refused.
 - Every module stays under the repo's 800-line cap (no count is kept here); split in a pure-move commit before adding code to a module near it.
+- No emoji and no em dash in text written here.

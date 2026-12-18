@@ -93,5 +93,6 @@ api.register_handler(  # api is an existing fsm_llm.API
 - Containers nested deeper than `MAX_CONTEXT_FILTER_DEPTH` (16) are dropped, and so are reference cycles.
 - `commit_with_key_rollback` takes a shallow snapshot. If a handler mutates an existing list or dict in place and then fails, that mutation is not undone.
 - `ContextCompactor.summarize` calls a model only if you pass it an `llm_interface`. Without one, or if the call fails, it joins short previews of the messages. It sets `conversation.summary` in place.
+- In `layout/`, `user_message=None` (no message this step) and `""` (for example a greeting) select different prompt wording.
 - Prompt text from `layout/` is pinned byte for byte by many tests. A small wording change can fail tests.
 - This package imports nothing from the engine.

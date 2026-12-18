@@ -56,7 +56,8 @@ CLI (`fsm-llm-eval` = `fsm_llm.eval.__main__:run`, also `python -m fsm_llm.eval`
 
 - `examples [--model M] [--env-file PATH] [--workers N] [--timeout S] [--category C] [--filter S] [--output-dir D] [--examples-dir P] [--python EXE] [--config FILE] [--fail-under PCT] [--list]`. `--filter` maps to `name_filter`.
 - `run DATASET [--model M] [--env-file PATH] [--trials N] [--temperature T] [--max-tokens N] [--workers N] [--output-dir D] [--config FILE] [--fail-under PCT] [--list]`.
-- `--version`; no subcommand prints help to stderr and returns 1.
+- `--version`; no subcommand prints help to stderr and returns 1. `--list` of either command needs no model and exits 0 before any run directory is made (`examples --list` still exits 1 when nothing is discovered).
+- The `fsm-llm-eval` console script and `python -m fsm_llm.eval` both call `run()`, which calls `setup_cli_logging("WARNING")` (`$FSM_LLM_LOG_LEVEL` overrides) and then `main_cli(argv)`.
 - Exit codes: 0 ok (also for low scores); 1 usage error, bad config or dataset, no model, unwritable output, missing `--env-file`, missing examples dir, no example matched; 2 only below `--fail-under PCT` (`below_percent`); 130 Ctrl-C or SIGTERM.
 - `--env-file` is applied by `main_cli` before the handler runs. It is not an `EvalConfig` field.
 
@@ -66,7 +67,7 @@ Python (exported from `fsm_llm.eval`):
 - `discover_examples(config) -> list[ExampleTarget]`; `get_timeout(name, category, default, example_timeouts=..., category_timeouts=...) -> int`; `run_example(target, model, python, cwd) -> ExampleResult` (never raises); `run_examples(targets, config, model, run_dir, progress=None) -> ExampleReport`; `write_example_log(result, output_dir) -> Path`; `write_scorecard(report, config, git_hash, now=None) -> Path`; `classify_result(result) -> tuple[int, list[str]]`.
 - `load_cases(path) -> tuple[list[ConversationCase], dict[str, Any]]`; `check_expectations(expect, trial) -> list[str]` (`[]` = pass).
 - `run_case_trial(case, config, trial, llm_interface_factory=None, *, checks=(), stop=None) -> TrialResult` (never raises). For an fsm case `stop` is passed to `play` and checked before every turn; for an executable case it is called once, before the run.
-- `run_cases(cases, config, run_dir, *, llm_interface_factory=None, progress=None, dataset=None, checks=()) -> CaseReport`.
+- `run_cases(cases, config, run_dir, *, llm_interface_factory=None, progress=None, dataset=None, checks=()) -> CaseReport`. `create_run_dir(config, model, dataset)` (in `cases.py`, not exported) opens the run directory named after the dataset's git commit.
 - `run_dataset(path, *, config=None, llm_interface_factory=None, checks=(), progress=None, **overrides) -> CaseReport`; `config` is a file path, a mapping or an `EvalConfig` (only its set fields count); `overrides` are `EvalConfig` field names and win.
 - `write_case_report(report, config, dataset=None) -> Path`.
 - `append_row`, `read_rows`, `write_json`, `utc_now`, `git_commit`, `git_short_hash`, `model_slug`, `make_run_dir`, `open_run_dir`.

@@ -38,9 +38,9 @@ Two independent graph representations exist:
 | File | Role | Notes |
 | --- | --- | --- |
 | `__init__.py` | Import surface, static `__all__` | Private helpers and ASCII building blocks are imported from their defining module |
-| `shapes.py` | Malformed-input checks, `_one_line`, `_role_tag`, `_is_terminal`, `_transitions_of`, `_DEFAULT_NAME` | `_role_tag` is the one place the `[role: name]` mark is spelled |
+| `shapes.py` | Malformed-input checks (`_require_definition_shapes`, `_require_text_fields`, `_require_initial_state`, `_require_valid_transition_targets`), `_one_line`, `_role_tag`, `_is_terminal`, `_transitions_of`, `_key_list`, `_known_states_hint`, `_DEFAULT_NAME` | `_role_tag` is the one place the `[role: name]` mark is spelled |
 | `graph.py` | `FSMGraphNode`, `FSMGraphEdge`, `FSMGraph`, `build_fsm_graph`, `to_mermaid`, `to_dot`, `OUTPUT_FORMATS` | `_GRAPH_EXPORTERS` maps format name to exporter; `OUTPUT_FORMATS` is derived from it |
-| `ascii_render.py` | `visualize_fsm_ascii` and `build_*` section builders, `build_legend` | Sections: header, metadata, persona, states, transitions, legend |
+| `ascii_render.py` | `visualize_fsm_ascii`, `build_fancy_header`, `build_metadata_section`, `build_persona_section`, `build_states_section`, `build_transitions_section`, `build_legend` | `full` adds metadata, persona (if set), states and transitions sections; `compact` adds a one-line persona box; both then print a STATE DIAGRAM title box and the legend before the generator output; `minimal` has only an `FSM: <name>` line and no legend section (its generator in `ascii_styles.py` ends with a legend line) |
 | `ascii_styles.py` | `generate_enhanced_ascii_diagram`, `generate_compact_ascii_diagram`, `generate_minimal_ascii_diagram` | `full` style uses the enhanced generator |
 | `ascii_layout.py` | `BOX_STYLES`, `ARROW_STYLES`, `ICONS`, `ASCII_STYLES`, `_fit`, row helpers, `calculate_depths`, `find_longest_path`, sorting, `build_state_boxes`, `detect_loops` | Row helpers and inner-width constants live here; section borders and title rows are built inline in `ascii_render.py` |
 | `cli.py` | `visualize_fsm_from_file`, `main`, `main_cli` | `main_cli` is the console script target in `pyproject.toml` |
@@ -75,7 +75,7 @@ All three models are frozen pydantic models:
 
 Output conventions:
 
-- Mermaid: `[*]` points to the initial state, terminal states point to `[*]`, edge label `P<priority> <description>`, a role is a `<id> : [role: name]` line. Label text is escaped with Mermaid entity codes (`# ; : " < >`). Non-identifier ids and keywords (`_MERMAID_KEYWORDS`) get an alias `state_<index>` (with `_` appended until unused).
+- Mermaid: `[*]` points to the initial state, terminal states point to `[*]`, edge label `P<priority> <description>`, a role is a `<id> : <text>` line whose text goes through `_mermaid_text`, so the `:` of the tag is escaped and the output is `start : [role#58; r]`. Label text is escaped with Mermaid entity codes (`# ; : " < >`). Non-identifier ids and keywords (`_MERMAID_KEYWORDS`) get an alias `state_<index>` (with `_` appended until unused).
 - DOT: `rankdir=LR`, a `point` node (`__start__`, made unique) points to the initial state, terminals are `shape=doublecircle`, a role is a second label line, all ids are quoted.
 - ASCII: top-level section boxes are 62 columns (`_SECTION_BOX_INNER_WIDTH = 58`); STATES mini boxes use `_STATES_BOX_INNER_WIDTH = 56`; icons are `*` input, `+` branching, `o` merge, `#` required key.
 

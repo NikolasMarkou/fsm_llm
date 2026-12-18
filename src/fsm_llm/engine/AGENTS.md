@@ -67,13 +67,15 @@ sequenceDiagram
 
 ## Subpackages
 
+Five directories under `src/fsm_llm/engine/`. Source files in each carry the detail; the facts needed to work across them are in the table and in the invariants below.
+
 | Dir | Role | Interface | Connects to |
 | --- | --- | --- | --- |
-| `api/` | Conversation class and everything around a turn | `API`, `FSMStackFrame`, `ContextMergeStrategy`; `settle` in `calls.py`; the approver ask for a tool a `call` state applies in `primitive_approval.py` | Drives `FSMManager`; reads `kinds` records and resolvers; uses `session`, `events`, `roles` |
-| `fsm/` | Conversation registry and turn claiming | `FSMManager`, `TurnGate`, `TurnBudget`, `check_turn_limits` | Builds and calls `MessagePipeline`; calls `events` around every turn; knows nothing of the stack |
-| `turn/` | One turn's body and rollback | `MessagePipeline` | Dispatches Pass 1 to `kinds`; uses `Classifier` for ties and `roles` for per-state role and interface |
-| `kinds/` | Pass 1 per state kind | `StateExecutor`, `executor_for`, `register_executor`, `check_executors`; `TargetResolver`, `ToolSource`, `FrameBindings` | Called by `turn`; its `call`/`parallel`/`wait` executors only write records that `api` settles |
-| `executables/` | Serve and run executables by id | `GraphExecutable`, `CodeBackedExecutable`, `ExecutableRegistry`, `Runner` | Top of the layer: builds an `API` per run under a `RunContext`; an `ExecutableRegistry` is a `TargetResolver` for `call` states; `api` reaches a `Runner` only by duck type through the context |
+| `api/` | Conversation class and everything around a turn: entries and twins, run loops (`run_until_terminal`), FSM stack (`push_fsm`/`pop_fsm`), settle (post-commit application of `call`/`parallel`/`wait` records), notices, sessions, fork/resume, event-log opt-in. `API` is composed of mixins | `API`, `FSMStackFrame`, `ContextMergeStrategy`; `settle` in `calls.py`; the approver ask for a tool a `call` state applies in `primitive_approval.py` | Drives `FSMManager`; reads `kinds` records and resolvers; uses `session`, `events`, `roles` |
+| `fsm/` | Conversation registry and turn claiming: `TurnGate` per conversation, lifetime `TurnBudget`, LRU definition cache | `FSMManager`, `TurnGate`, `TurnBudget`, `check_turn_limits` | Builds and calls `MessagePipeline`; calls `events` around every turn; knows nothing of the stack |
+| `turn/` | One turn's body and rollback: driver, Pass 1 seam, transitions, arrival effects, Pass 2 | `MessagePipeline` | Dispatches Pass 1 to `kinds`; uses `Classifier` for ties and `roles` for per-state role and interface |
+| `kinds/` | Pass 1 per state kind (`conversation`, `llm`, `call`, `parallel`, `wait`) and the seams for call targets, tools and child frames | `StateExecutor`, `executor_for`, `register_executor`, `check_executors`; `TargetResolver`, `ToolSource`, `FrameBindings` | Called by `turn`; its `call`/`parallel`/`wait` executors only write records that `api` settles |
+| `executables/` | Serve and run executables by id; host resumable and spawned runs | `GraphExecutable`, `CodeBackedExecutable`, `ExecutableRegistry`, `Runner` | Top of the layer: builds an `API` per run under a `RunContext`; an `ExecutableRegistry` is a `TargetResolver` for `call` states; `api` reaches a `Runner` only by duck type through the context |
 
 ## Key files (direct)
 
@@ -140,7 +142,9 @@ Import order (enforced by `.importlinter`):
 - `import fsm_llm` must not load `tools`, `policy`, `okf`, `skills`, `executables` or `context.py`; keep the lazy imports lazy (`tests/test_fsm_llm_regression/test_import_laziness.py`).
 
 Turns:
-- One turn per conversation. Lock order is `FSMManager._lock` then the `TurnGate`; never block on a gate under `_lock`.
+- One turn per conversation. Lock order is `FSMManager._lock` then the `TurnGate`; never block on a gate under `_lock`. A `TurnGate` is owned by a ticket in a `ContextVar`, not by a thread: child tasks and `to_thread` workers of a turn re-enter, sibling tasks and plain threads do not. Do not replace it with an `RLock`.
+- A turn is charged against its conversation's `TurnBudget` in `FSMManager._enter_turn`, once, after the claim; the count lives only in memory and never in context, snapshots or sessions.
+- Per-turn rollback state is `_TurnSnapshot` (`turn/records.py`); the manager pops the user message, the pipeline restores the rest.
 - The turn, stream and run-loop entries of `API`, the turn entries of `FSMManager` and `MessagePipeline`, and `Classifier.classify` are `run_sync`/`iterate_sync` wrappers over their `a` twin. Not every method has a twin, and not every pair works this way: `Runner.close` and `Runner.aclose` are separate bodies, and a `StateExecutor`'s default `aextract` offloads its sync `extract`.
 - An `Exception` in Pass 1 keeps Pass 1's own partial commits; a failure in POST_PROCESSING or Pass 2, a cancel or an interrupt restores the whole turn snapshot. The manager pops the user message. An abandoned stream keeps its partial reply.
 
@@ -148,11 +152,17 @@ Settle and side effects:
 - `call`/`parallel`/`wait` executors run nothing and make no model call. Side effects belong to settle in `api/`, after the commit.
 - Settle re-derives target, inputs, role, budgets and approval flag from the parent's definition and context, never from the record.
 - A record carrying `started` ends `failed/run_lost`; a tool or fan-out is never re-run.
+- Skip-if-set for a record is by ownership (`record_belongs`: the record's `state` equals the state id or is absent); a transition into a state blanks only its own stamped record (`turn/arrival.py`), so a loop calls again.
 - Approval has three enforcement sites, all fail closed. Keep them in step when changing what "needs approval" means:
   - A tool applied in place by a `call` state: `api/primitive_approval.review` is the only place that asks an approver and makes a grant.
-  - A `parallel` state never asks: `api/parallel_run._needs_approval` refuses it with `approval_required` when a tool branch or the `aggregate` tool is flagged or the approver has a policy. `api/parallel_spawn.py` applies the same function to the `aggregate` tool of a state with run branches.
+  - A `parallel` state asks the approver per tool branch through `primitive_approval.review` (`api/parallel_run._judge_branches`); the `aggregate` tool is still refused with `approval_required` when it is flagged or the approver has a policy (`_needs_approval`, also read by `api/parallel_spawn.py`).
   - A mounted tool run directly as an executable: `executables/primitives.ToolExecutable.execute` refuses a flagged tool with `failed/approval_required` and asks nobody.
 - Grants are in memory and never enter context, records, snapshots or events. A `RunContext` carries no approver and no grant.
+
+Executables and `Runner`:
+- A run owns its `API` and conversation; the conversation is ended or detached once in the `finally` of `FsmInstance._drive`. Whether a run continues is decided by the logged body rebuilding to the logged instance identity.
+- One caller holds a run at a time (`RunHeldError` otherwise). The engine starts no timer or poll: a wait deadline is checked when the run is touched or by `Runner.expire()`. The only background work is a spawned child (task or daemon thread), joined by `Runner.close`/`aclose`.
+- A registered executable (a built-in) wins over a file with the same id; one namespace for tools and executables (`NameCollisionError`).
 
 Direct modules:
 - `events.declared_internal_keys` is the allow-list of internal keys a log or a restore may carry (transcript and response-format keys of the definition, the visit counter, long wait arrivals). Never carry internal keys by prefix or deny-list.

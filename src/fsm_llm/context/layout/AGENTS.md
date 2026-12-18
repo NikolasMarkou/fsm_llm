@@ -45,7 +45,7 @@ flowchart TD
 
 ## Public interface
 
-Import surface: `from fsm_llm.context.layout import ...`. Several names are also re-exported from `fsm_llm`.
+Import surface: `from fsm_llm.context.layout import ...` (static `__all__`, 13 names). `fsm_llm/__init__.py` also re-exports the three builders, the three configs (`DataExtractionPromptConfig`, `FieldExtractionPromptConfig`, `ResponsePromptConfig`), `build_classification_json_schema` and `build_classification_system_prompt`. `BasePromptBuilder`, `BasePromptConfig`, `HistoryManagementStrategy`, `build_classification_context_block` and `sanitize_text_for_prompt` are not re-exported there.
 
 - `HistoryManagementStrategy(str, Enum)`: `MESSAGE_COUNT`, `TOKEN_BUDGET`, `HYBRID`.
 - `BasePromptConfig` (frozen dataclass), `BasePromptBuilder(config: BasePromptConfig | None = None)`.
@@ -63,7 +63,7 @@ Import surface: `from fsm_llm.context.layout import ...`. Several names are also
 - `build_classification_context_block(context: dict[str, Any] | None, *, user_message: str | None = "") -> str`: reads optional keys `history`, `purpose`, `data`; returns `""` when nothing survives.
 - `sanitize_text_for_prompt(text: str | None) -> str`
 
-Consumers: `engine/fsm/manager.py`, `engine/turn/message_pipeline.py`, `engine/turn/surface.py`, `engine/kinds/services.py`, `engine/classification.py`, `engine/kinds/conversation/bulk.py`, `agents/okf.py`, `fsm_llm/__init__.py`.
+Consumers (import from this package): `engine/fsm/manager.py`, `engine/turn/message_pipeline.py`, `engine/turn/surface.py`, `engine/kinds/services.py`, `engine/classification.py`, `engine/kinds/conversation/bulk.py`, `agents/okf.py`, `fsm_llm/__init__.py`.
 
 ## Data shapes
 

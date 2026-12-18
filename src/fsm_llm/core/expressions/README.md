@@ -1,10 +1,10 @@
 # expressions
 
-This package (`src/fsm_llm/core/expressions/`, import path `fsm_llm.core.expressions`) evaluates JsonLogic. JsonLogic is a way to write a logical expression as a JSON object, for example `{"==": [{"var": "status"}, "vip"]}`.
+This package (`src/fsm_llm/core/expressions/`, import path `fsm_llm.core.expressions`) evaluates JsonLogic. JsonLogic is a way to write a logical expression as a JSON object, for example `{"==": [{"var": "status"}, "vip"]}`. It is part of the bottom layer (`core`) of FSM-LLM, a framework that runs chatbots described as finite state machines (FSMs) stored in JSON files.
 
 ## What it is for
 
-FSM-LLM describes a chatbot as a finite state machine stored in a JSON file. The conditions that decide when to move from one state to the next must live in that file, so they cannot be Python code. This package runs them against the conversation's context (a dict of values collected so far). It makes no model call and reads nothing but the data it is given. Only a fixed list of operators is allowed, and the depth, amount of work and size of built results are bounded.
+An FSM file says when the bot moves from one state to the next. Those rules must live in the JSON file, so they cannot be Python code. This package runs them against the conversation's context (a dict of the values collected so far). It makes no model call and reads nothing but the data it is given. Only a fixed list of operators is allowed, and the nesting depth, the amount of work and the size of built results are all bounded.
 
 ## How it works
 
@@ -93,7 +93,7 @@ Tests:
 
 - A key that is not in the data reads as `None`. "Unset" and "explicitly null" behave the same.
 - `<`, `<=`, `>`, `>=` are `False` if any operand is `None`. `null == null` is `True`.
-- Arithmetic on an unset or non-numeric value (such as `"N/A"`) gives a private UNDEFINED value. Every comparison on it is `False`. If it is the final result, you get `None`. That conversion is not deep: a `reduce` body that returns its own scope can hand back a dict with the private value still inside.
+- Arithmetic on an unset or non-numeric value (such as `"N/A"`) gives a private UNDEFINED value. Every comparison, equality and membership test on it is `False`. If it is the final result, you get `None`.
 - `==` ignores the case of two strings (`"Yes" == "yes"`). Use `===` for an exact match.
 - `"01" == "1"` is `False` (ids and zip codes), but `"01" <= "1"` and `"01" >= "1"` are `True`.
 - `"inf"`, `"nan"` and `"1_000"` are not numbers here.

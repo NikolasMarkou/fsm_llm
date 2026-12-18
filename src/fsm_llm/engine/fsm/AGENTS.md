@@ -9,6 +9,16 @@ In: registering and removing conversation instances, claiming a conversation for
 
 Not here: Pass 1 / Pass 2, transitions, state kinds and handler dispatch bodies (`MessagePipeline` in `fsm_llm.engine.turn`); the conversation stack, `push_fsm`/`pop_fsm`, sessions, run loops, `fork`/`resume`, `settle` (`fsm_llm.engine.api`); event-log writing (`fsm_llm.engine.events`, called from `turns.py`). `FSMManager` knows nothing of a stack or a call mark: a pushed frame is just another manager conversation.
 
+Terms used below:
+
+- Conversation: one `FSMInstance` (current state, context, history) registered in `FSMManager.instances` under a conversation id.
+- Turn: one step of a conversation, either a user message (`process_message`) or a step with no message (`advance`), plus their stream forms.
+- Pass 1 / Pass 2: the two phases of a turn run by `MessagePipeline`. Pass 1 extracts data and moves the state, Pass 2 writes the reply.
+- Frame: one FSM on a conversation stack. `API` (in `fsm_llm.engine.api`) lets a conversation push another FSM on top of it (`push_fsm`, or a `call` state that runs a child FSM). To this package a frame is just a conversation with its own id, gate and budget.
+- `settle`: a function of `fsm_llm.engine.api` that runs after a turn commits. It applies the record a `call`, `parallel` or `wait` state wrote (pushes a child frame, runs a tool, takes a notice) and pops the child when it ends. Nothing in this package calls it.
+- Call mark: in-memory bookkeeping of `API` (`CallMarks` in `engine/api/calls.py`) that remembers which child frames `settle` pushed. This package never sees it.
+- Gate: the `TurnGate` of one conversation. `conv_lock` in code names the same object.
+
 ## Architecture
 
 `FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin)`. State owned by the instance: `instances`, `_conversation_locks` (id to `TurnGate`), `_active_turns`, `_out_of_turn_handlers`, `_turn_budgets`, `fsm_cache`.
@@ -28,7 +38,7 @@ sequenceDiagram
     T->>T: _turn_arms: terminal check, add user message
     T->>P: acall / acall_stream (process, advance, process_stream, advance_stream)
     P-->>T: reply, AdvanceResult or chunks
-    T->>T: on exception: pop user message, ERROR handlers (Exception only)
+    T->>T: on exception: pop user message, ERROR handlers (FSMError and Exception, not interrupts)
     T->>T: finally: aend_turn (end_closed_turn when a non-stream turn gets GeneratorExit)
     T->>G: _release_turn: discard from _active_turns, release by ticket
 ```
@@ -85,19 +95,23 @@ Reads:
 
 Private names used outside this package (a rename or signature change must update these callers):
 
-- `FSMManager._bindings`: several `engine/api` modules and `engine/executables/run_outcome.py`
+- `FSMManager._bindings`: `engine/api/call_push.py`, `eval_run.py`, `frames.py`, `parallel_spawn.py`, `role_frames.py`, `spawn_run.py` and `engine/executables/run_outcome.py`
 - `FSMManager._cleanup_conversation_resources(conversation_id)`: `engine/api/push_support.py`, `engine/api/sessions.py`; drops instance, gate, budget and bindings with no handler
 - `FSMManager._exempt_turn_seconds(conversation_id, states)`: `engine/api/call_push.py`
 - `FSMManager._read_under_lock(conversation_id, snapshot_fn)`: `engine/events.py` (`_read_state_blob`)
-- `FSMManager._scope_for(conversation_id)`: several `engine/api` modules
+- `FSMManager._scope_for(conversation_id)`: `engine/api/eval_run.py`, `frames.py`, `parallel_run.py`, `parallel_spawn.py`, `primitive_run.py`
 - `FSMManager._upkeep_hold(conversation_id, drop)`: `engine/api/frames.py`
-- `budget._check_dwell_steps`, `budget._check_run_budgets`: `engine/api/run.py`
+- `FSMManager.instances` (public attribute, read directly, never under `_lock`): `engine/events.py` (`_instance_of`, `open_turn`)
+- `budget._check_dwell_steps`, `budget._check_run_budgets`, `budget.EndedFrameOffer`: `engine/api/run.py`
+- `budget.EndedFrameOffer`, `budget.TurnBudget`, `budget.check_turn_limits`: `engine/context.py`
+- `budget.check_turn_limits`: also `engine/api/conversation.py` and `engine/api/budget.py`
 - `helpers._strip_internal_mapping`: `engine/api/suspension.py`
+- `snapshots.snapshot_from_instance`: `engine/events.py`
 
 ## Data shapes
 
 - `TurnBudget(max_steps, max_seconds, started, steps_taken=0, exempt=frozenset())`: one per manager conversation id that was given a limit. `exempt` holds state ids in which a spent clock does not forbid a turn. Seconds are reported before steps when both are spent.
-- `get_conversation_snapshot` keys: `current_state`, `context_data` (internal keys dropped), `conversation_history`, `working_memory` (dict or `None`), `hidden_buffers`, `provenance`, `conversation_summary`, and `visits` only when the conversation keeps a visit counter.
+- `get_conversation_snapshot` keys (built by `snapshots.snapshot_from_instance`): `current_state`, `context_data` (internal keys dropped), `conversation_history`, `working_memory` (dict or `None`), `hidden_buffers`, `provenance`, `conversation_summary`, and `visits` only when the conversation keeps a visit counter.
 - `get_end_snapshot` keys: `data`, `state`, `history`.
 - `get_complete_conversation` keys: `id`, `fsm_id`, `current_state` (`id`, `description`, `purpose`, `is_terminal`, plus `role` only if the state has one), `collected_data` (raw, unfiltered), `conversation_history`, `metadata`, `last_extraction_response`, `last_transition_decision`, `last_response_generation`.
 
@@ -162,6 +176,8 @@ Other:
 | Spent `max_steps` or `max_seconds` | `RunBudgetExceededError`; nothing stays claimed; one event-log decision record when logging is on |
 | Blocking read or end from a sibling task of the turn's loop | `ConversationBusyError` immediately |
 | `end_conversation` while a turn on another thread outlasts `END_CONVERSATION_LOCK_TIMEOUT_SECONDS` (30.0) | `ConversationBusyError`; instance untouched |
+| `update_conversation_context` or `_upkeep_hold` while the gate is taken by another owner | `FSMError("... already being processed by another thread")`, nothing written |
+| `update_conversation_context` with a non-dict | `FSMError("context_update must be a dictionary")` |
 | Instance present with no gate | `FSMError` (broken invariant) for `_read_under_lock` reads and `update_conversation_context`; `KeyError` for turns; `set_conversation_state` and `end_conversation` proceed without a lock |
 | Unexpected exception in a turn | logged, `FSMError("Failed to process message: ...")` or `"Failed to advance conversation: ..."` |
 | Unexpected exception in a start | `FSMError("Failed to start conversation: ...")`, records dropped |

@@ -1,14 +1,15 @@
 # fsm_llm.agents patterns
 
 Path: `src/fsm_llm/agents/patterns`
-Purpose: The shipped agent pattern files: one `fsm-llm/executable` 2.0 JSON document per built-in pattern or preset, run by `fsm_llm.agents.Agent` on the FSM engine.
+Purpose: The shipped agent pattern files: one `fsm-llm/executable` 2.0 JSON document per built-in pattern or preset, run by `fsm_llm.agents.Agent` on the FSM engine of the `fsm_llm` package.
 
 ## Scope
 
-- In: JSON data only. Graph templates (states, edges, prompts, `set`, `call`, `parallel`, `llm` forms), typed options, named variants, the `agent` block, and five presets that `extends` `react`.
+- In: JSON data only, 19 files. Graph templates (states, edges, prompts, `set`, `call`, `parallel`, `llm` forms), typed options, named variants, the `agent` block, and five presets that `extends` `react`.
 - Not here: any Python. The loader is `src/fsm_llm/agents/pattern_files.py`; instantiation is `agents/pattern_inputs.py`; graph runs are `agents/pattern_graph.py`; the private tools the files call are `agents/pattern_primitives.py` and its step modules; per-pattern keywords and facts are `agents/pattern_specs.py`; the envelope models are `src/fsm_llm/core/definitions/executable*.py`.
 - Not here either: team documents (`agents/teams/*.json`).
 - No file binds a handler.
+- Terms: a "pattern" is a graph template with options; a "preset" is a file whose `body.extends` names another pattern; a "variant" is a named list of JSON patch ops applied to the graph before expansion; a "private tool" is a Python step a `call` or `parallel` state applies by name and no model can choose.
 
 ## Architecture
 
@@ -56,7 +57,7 @@ stateDiagram-v2
     conclude --> done_ok
 ```
 
-The states `premature`, `stalled`, `warn`, `note`, `recorded`, `denied`, `refused` share one pair of edges (`loop_edges`): to `conclude` when termination is allowed or `max_iterations_reached`, else back to `think` (in `reflexion.json`: to `evaluate`, except `denied`, which returns to `think`).
+The states `premature`, `stalled`, `warn`, `note`, `recorded`, `denied` and `refused` share one pair of edges (`loop_edges`): to `conclude` (priority 1) when `should_terminate` is true with `observation_count` above 0, or `max_iterations_reached` is true; else to `think` (priority 900). In `reflexion.json` the second edge goes to `evaluate`, except `denied`, which has its own edges and returns to `think`. `reflexion` adds `evaluate` (to `conclude` or `reflect`), `reflect` and `remember`, which loops back to `think`.
 
 ## Key files
 
@@ -64,18 +65,18 @@ The states `premature`, `stalled`, `warn`, `note`, `recorded`, `denied`, `refuse
 | --- | --- | --- | --- | --- |
 | `react.json` | graph above | `tools`, `max_iterations` 5, `context_keys`, `classification`, `schema_field_names`, `tool_intents`, `reflect_every_n` 3 | `approval`, `classification`, `memory`, `memory_verify`, `reflect`, `structured`, `verify` | agent's tools; `memory_recall`, `memory_remember` (memory); `verify_answer` (verify) |
 | `reflexion.json` | react loop plus `evaluate`, `reflect`, `remember` | `tools`, `max_iterations` 5, `max_reflections` 3, `context_keys` | `approval`, `structured` | agent's tools |
-| `parallel_react.json` | `start`, `think`, `select`, `act` (parallel map over `batch`), `record`, `recorded`, `conclude` | `tool_targets`, `max_iterations` 5, `max_parallel` 4, `context_keys`, `schema_field_names` | `structured` | agent's tools; `parallel_react_record` |
+| `parallel_react.json` | `start`, `think`, `select`, `act` (parallel map over `batch`), `record`, `recorded`, `conclude`, `done_ok`, `done_forced` | `tool_targets`, `max_iterations` 5, `max_parallel` 4, `context_keys`, `schema_field_names` | `structured` | agent's tools; `parallel_react_record` |
 | `rewoo.json` | `plan_all`, `execute_plans`, `solve`; `plan_cut` ends `failed` | `context_keys`, `max_iterations` 10 | none | `rewoo_execute` |
 | `plan_execute.json` | `plan`, `describe_step`, `execute_step`, `check_result`, `recorded`, `replan`, `check_failed`, `synthesize` | `max_replans` 2 | `without_tools` | `plan_execute_describe`, `plan_execute_check` |
 | `native_fc.json` | `call_model` (llm), `run_tools`, `force_final` (llm), `run_forced`, `repair` (llm), `check_repair`, `conclude` | `tool_schemas`, `forced_tools`, `force_final_tool`, `without_force_final`, `without_repair` | `without_force_final`, `without_repair` | `native_fc_turn`, `native_fc_forced`, `native_fc_repair` |
 | `orchestrator.json` | `orchestrate`, `delegate`, `collect`, `synthesize` | `context_keys` `["worker_results"]`, `max_workers` 5, `max_iterations` 10 | none | `orchestrator_delegate` |
 | `adapt.json` | `attempt`, `assess`, `decompose`, `run_subtasks`, `combine` | `context_keys`, `max_depth` 3, `depth` 0 | none | `adapt_subtasks` |
-| `self_consistency.json` | `start`, `sample_all` (parallel map over `temperatures`), `vote`, `done` | `temperatures` (5 values), `max_workers` 1 | none | `self_consistency_sample`, `self_consistency_vote` |
+| `self_consistency.json` | `start`, `sample_all` (parallel map over `temperatures`), `vote`, `done` | `temperatures` (5 values, 0.5 to 1.0), `max_workers` 1 | none | `self_consistency_sample`, `self_consistency_vote` |
 | `debate.json` | `propose`, `critique`, `counter`, `position`, `judge`, `record`, `conclude`, `failed` | `max_rounds` 3, `context_keys`; `agent.step_budget` 7 | none | `debate_position` (`agents/debate_position.py`) |
-| `maker_checker.json` | `make`, `check`, `revise`, `output` | `cap` false, `max_revisions` 3, `quality_threshold` 0.7, `max_iterations` 10; `agent.step_budget` 1, `judged` | `cap` (selected by the boolean option) | none (no call state) |
+| `maker_checker.json` | `make`, `check`, `revise`, `output` | `cap` false, `max_revisions` 3, `quality_threshold` 0.7, `max_iterations` 10; `agent.step_budget` 1, `judged` | `cap` (selected by the boolean option `cap`) | none (no call state) |
 | `evaluator_optimizer.json` | `generate`, `evaluate`, `judge`, `refine`, `output` | `max_refinements` 3, `evaluator` `"evaluator"`, `evaluation_context_keys`, `max_iterations` 10, `context_keys`; `agent.step_budget` 2, `judged` | none | host tool named by `evaluator` (`agents/host_tools.py`) |
-| `prompt_chain.json` | `step_N` per step, one gate state per gated step, `output`, all from `$each` | `steps`, `max_iterations` 6, `validation_context_keys`, `context_keys`, derived `chain_states`/`chain_gates`/`chain_output`; `agent.step_budget` 2 | none | host gate tools named by each step's `gate` |
-| `swarm.json` | `pick`, one `member_<name>` call state per member, `done`, `member_failed`, `over_limit`, `unknown_member` | `members` (max 32), `entry`, `max_handoffs` 5; `agent.step_budget` 40; roles from members with `role` | none | `m.target`, resolved in the host's `targets` |
+| `prompt_chain.json` | `step_N` per step, one gate state per gated step, `output`, all from `$each` over `chain_states` | `steps`, `max_iterations` 6, `validation_context_keys`, `context_keys`, derived `chain_states`/`chain_gates`/`chain_output`; `agent.step_budget` 2 | none | host gate tools named by each step's `gate` |
+| `swarm.json` | `pick`, one `member_<name>` call state per member, `done`, `member_failed`, `over_limit`, `unknown_member` | `members` (max 32), `entry`, `max_handoffs` 5; `agent.step_budget` 40; `roles` table built from members with a `role` | none | `m.target` of each member, resolved in the host's `targets` |
 | `verified_react.json` | preset of `react` | `max_iterations` 10, `max_verify_retries` 1 | inherited | as `react` |
 | `auto_memory.json` | preset of `react` | `max_iterations` 10, `recall_k` 3, `recall_min_score` 0.25, `auto_remember` true, `remember_only_on_success` false | inherited | as `react` |
 | `code-review.json` | preset of `react` | `temperature` 0.3, `max_iterations` 5; input template over `language`, `code` | inherited | as `react` |
@@ -84,9 +85,9 @@ The states `premature`, `stalled`, `warn`, `note`, `recorded`, `denied`, `refuse
 
 ## Public interface
 
-The files are read only through `fsm_llm.agents.pattern_files`:
+The files are read only through `fsm_llm.agents.pattern_files` (`__all__` of three names):
 
-- `PATTERN_ORDER: tuple[str, ...]` the ids served, in registry order. The one id list of the built-ins.
+- `PATTERN_ORDER: tuple[str, ...]` the 19 ids served, in registry order. The one id list of the built-in files.
 - `load_document(name: str) -> dict[str, Any]` deep copy of the parsed file. `KeyError` for a name not in the tuple.
 - `load_envelope(name: str) -> ExecutableEnvelope` loaded and checked envelope, presets flattened, cached and shared (do not mutate). Raises `ExecutableError` for a shipped file that does not load.
 
@@ -94,18 +95,21 @@ Consumers reach a pattern by id: `fsm_llm.agents.create_agent(pattern, tools=Non
 
 ## Data shapes
 
-Top level of a full file: `schema` `"fsm-llm/executable"`, `schema_version` `"2.0"`, `id` (equals the file stem), `name`, `description`, `contract` (`inputs`, `outputs`, optional `input_templates`), `requires` (`tools`: `"some"` or `"none"`, `callables`), `capabilities`, `lifecycle` `"builtin"`, `variables` (names of the `{{...}}` text variables the file needs), `body`. Presets omit most of these and may add `metadata.category`.
+Top level of a full file: `schema` `"fsm-llm/executable"`, `schema_version` `"2.0"`, `id` (equals the file stem), `name`, `description`, `contract` (`inputs` `["task"]`, `outputs` `[]`), `requires` (`tools`: `"some"` or `"none"`, `callables`), `capabilities`, `lifecycle` `"builtin"`, `variables` (names of the `{{...}}` text variables the file needs), `body`. Presets omit most of these; they keep `schema`, `schema_version`, `id`, `name`, `description` and `lifecycle`, may add `contract.input_templates` and `metadata.category`, and have no `requires`.
+
+- `requires.tools` is `"some"` in `react`, `reflexion`, `parallel_react`, `rewoo` and `native_fc`, and `"none"` in the other full files. `capabilities` is `["tools", "hitl"]` in `react` and `reflexion`, `["tools"]` in `parallel_react`, `rewoo` and `native_fc`, empty elsewhere.
+- `requires.callables` names what the host must pass: `tools` (the tool-taking files and `evaluator_optimizer`), `maker_instructions` and `checker_instructions` (`maker_checker`), `chain` (`prompt_chain`), `targets` (`swarm`).
 
 `body`:
 
 - `fsm` or `extends` (never both), `options_schema`, `options`, `variants`, `agent`.
 - `fsm.template.id` is `<pattern>_graph`; `pattern_specs.spec_of` finds a pattern's Python-side facts by that name.
 - `variants`: name to a list of JSON patch ops (`add`, `replace`, `remove`) applied to `body.fsm` before expansion.
-- `agent`: `answer_keys`, `success_keys`, `evidence_keys`, `judged`, `context_seed` (public scalars or lists of scalars), `step_budget` (engine steps of the dearest loop turn, 1 to 10000).
+- `agent`: `answer_keys`, `success_keys`, `evidence_keys`, `judged`, `context_seed` (public scalars or lists of scalars), `step_budget` (engine steps of the dearest loop turn). `react`, `reflexion`, `parallel_react` and the presets have no `agent` block in the file.
 
 Shared context keys used across files: `task`, `observations`, `agent_trace`, `iteration_count`, `max_iterations_reached`, `observation_count`, `should_terminate`, `forced_stop_reason`, `agent_feedback`, `refused_actions`, and the form records `call_result` and `parallel_result`.
 
-`forced_stop_reason` values written by these files include `stalled`, `forced_pass`, `no_result`, `gate_failed`, `truncated`, `verification_failed` (`native_fc` copies `native_stop` into it).
+`forced_stop_reason` values written by these files: `stalled` (`react`, `reflexion`), `forced_pass` (`debate`, `evaluator_optimizer`, `maker_checker`, `reflexion`), `no_result` (`adapt`, `debate`, `orchestrator`, `plan_execute`), `gate_failed` (`prompt_chain`), `truncated` (`rewoo`), `verification_failed` (`react`). `native_fc` copies its `native_stop` into it.
 
 ## Invariants and constraints
 
@@ -120,7 +124,7 @@ Shared context keys used across files: `task`, `observations`, `agent_trace`, `i
 - `max_iterations_reached` in the react family turns true at `visits.think >= max(1, max_iterations - 1)`.
 - `rewoo` routes to `plan_cut` (priority 50) before execution when `_cut_off.fields` names `plan_blueprint`: a cut plan must run no tool.
 - Terminal states that carry a `result` are removed by the `structured` variants of `react`, `reflexion` and `parallel_react`; there `conclude` becomes terminal so it can fill the output schema.
-- Context keys a graph writes for itself are listed in `handler_only_keys`; a caller's `initial_context` may not seed them. Add a new self-written flag to that list.
+- Context keys a graph writes for itself are listed in the file's `handler_only_keys`; a caller's `initial_context` may not seed them. Add a new self-written flag to that list.
 
 ## Dependencies
 
@@ -131,9 +135,8 @@ Shared context keys used across files: `task`, `observations`, `agent_trace`, `i
 ## Failure modes
 
 - A file that does not load raises `ExecutableError` from `load_envelope`, naming the file and up to five problems.
-- Graph-level terminal results: `done_forced` in `react`, `reflexion`, `parallel_react` is `aborted/budget_spent`; `done_stalled` is `failed`; `failed_verification` is `failed`; `rewoo` `plan_cut` is `failed`; `debate` `failed` is `failed`; `swarm` `over_limit` is `failed/budget_spent`, `unknown_member` is `failed/unknown_target`, `member_failed` is `failed`.
-- A failed private call usually routes on: `rewoo` still goes to `solve`, `adapt` to `combine`, `orchestrator` to `synthesize`, `plan_execute` to `check_failed` then `synthesize`, `native_fc` to `conclude`.
-- `evaluator_optimizer` records an evaluator call that did not complete as a failing verdict with the reason in its feedback.
+- Graph-level terminal results: `done_forced` in `react`, `reflexion`, `parallel_react` is `aborted/budget_spent`; `done_stalled` (`react`, `reflexion`) is `failed`; the `verify` variant's `failed_verification` is `failed`; `rewoo` `plan_cut` is `failed`; `debate` `failed` is `failed`; `swarm` `over_limit` is `failed/budget_spent`, `unknown_member` is `failed/unknown_target`, `member_failed` is `failed`.
+- A failed private call usually routes on: `rewoo` goes to `solve`, `adapt` to `combine`, `orchestrator` to `synthesize`, `plan_execute` to `check_failed` then `synthesize`, `native_fc` to `conclude`, `debate` to `failed`, `self_consistency` to `vote` or `done`, `evaluator_optimizer` to `judge`.
 
 ## Working here
 

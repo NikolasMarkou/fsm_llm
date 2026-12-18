@@ -138,7 +138,7 @@ Edge: `{ from, to, label? }`. Edges with an unknown end are skipped; `from === t
 - `renderMarkdown` depends on escaping first. Do not add a pass that emits raw input, puts input text into an attribute, or runs on stashed code.
 - `json_highlight.js` never writes `innerHTML`, for tokens or for the fallback; `el.textContent` must equal the input.
 - `fillSelect` builds options with `createElement` and `textContent` only (pinned by `tests/test_fsm_llm_monitor/test_agent_selects.py`).
-- Focus trap (see the `# DECISION` anchor beside `_trap`): Tab and Shift+Tab stay inside the top open dialog only; the `keydown` listener exists only while the stack is not empty; `closeDialog` pops even a hidden dialog; "outside" is decided by `contains`, not by membership in the focusable list; `preventDefault` only when the code moves focus; no `inert`-only trap. Read the anchor before editing.
+- Focus trap (see the `// DECISION` anchor beside `_trap` in `dom.js`): Tab and Shift+Tab stay inside the top open dialog only; the `keydown` listener exists only while the stack is not empty; `closeDialog` pops even a hidden dialog; "outside" is decided by `contains`, not by membership in the focusable list; `preventDefault` only when the code moves focus; no `inert`-only trap. Read the anchor before editing.
 - Use `openDialog`/`closeDialog` as a pair. A dialog hidden by writing `style.display` keeps trapping Tab.
 - Graph layout: layers by BFS, unreachable nodes in layer `max+1`, rows of at most `MAX_COLS = 5` columns in serpentine order, a row starts below the previous row's tallest layer. A pair of nodes with more than one edge gets quadratic curves offset +12 / -12 px. Marker id is `arrow-<svgId>`.
 - A node with no `role` must add no byte to the SVG.

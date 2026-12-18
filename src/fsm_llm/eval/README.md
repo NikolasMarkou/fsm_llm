@@ -141,4 +141,5 @@ A check receives each finished trial and returns one message per failure. To tes
 - Extra LLM or `API` settings go in `llm_kwargs` in a config file or a dataset's `config`. `results.json` records their keys, never their values.
 - The score is a heuristic and overstates. Scores are comparable only under the same rubric in `scoring.py`.
 - Import with `from fsm_llm import eval as fsm_eval` or import names directly, so the builtin `eval` is not shadowed.
-- A sample dataset is in `evaluation/datasets/simple_greeting_cases.json`.
+- `--list` on either command shows what was found and exits without running or needing a model.
+- A sample dataset is in `evaluation/datasets/simple_greeting_cases.json` at the repository root; it uses the FSM files `examples/basic/simple_greeting/fsm.json` and `evaluation/datasets/name_capture_fsm.json`.

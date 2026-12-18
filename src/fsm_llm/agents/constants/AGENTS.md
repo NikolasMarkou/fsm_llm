@@ -49,13 +49,13 @@ Import from `fsm_llm.agents.constants`.
 - `HandlerPriorities`: `END_CONVERSATION = 200`, `ERROR = 200`. Lower runs first.
 - `StopReason(str, Enum)` with `StopReason.from_string(value: StopReason | str) -> StopReason` (raises `ValueError` on an unknown value).
 - `FORCED_STOP_REASONS: frozenset[StopReason]`: `MAX_ITERATIONS`, `FORCED_PASS`, `STALLED`, `GATE_FAILED`, `ENDED`, `TRUNCATED`.
-- `RESULT_DROPPED_CONTEXT_KEYS: frozenset[str]`: stash and record keys left out of `RunResult.outputs`.
+- `RESULT_DROPPED_CONTEXT_KEYS: frozenset[str]`: stash and record keys left out of `RunResult.outputs` (read by `agents/agent_verdict.py`).
 - `RUN_OUTPUT_KEYS: frozenset[str]`: keys a run writes for itself; caller context never supplies them.
 - `FRAMEWORK_ONLY_KEYS: tuple[str, ...]`: `max_iterations_reached`, `forced_stop_reason`, `iteration_count`, `observation_count`, `refused_actions`; used as `handler_only_keys` (`agents/self_consistency_steps.py`, `meta/definition.py`).
 - `MISPLACED_AGENT_KWARGS`: `{"hitl", "tools", "approval_callback"}`.
 - `CONFIG_OWNED_KWARGS`: `{"model", "temperature", "max_tokens"}`.
 - `ReasoningIntegrationKeys`: `REASONING_TOOL_NAME = "reason"`, `SOLVE_EXECUTABLE_ID = "reasoning.solve"`.
-- `MakerCheckerStates`, `PromptChainStates`, `SelfConsistencyStates`, `NativeFCStates` (including `SECONDS_EXEMPT`), `NativeFCContextKeys`, `NativeLoopEnd`, `NATIVE_FC_HANDLER_ONLY_KEYS: tuple[str, ...]`.
+- `MakerCheckerStates`, `PromptChainStates`, `SelfConsistencyStates`, `NativeFCStates` (including `SECONDS_EXEMPT`, read by `agents/agent_context.py`), `NativeFCContextKeys`, `NativeLoopEnd`, `NATIVE_FC_HANDLER_ONLY_KEYS: tuple[str, ...]` (read by `agents/pattern_specs.py` as the `run_outputs` of `native_fc`).
 - Re-exported: `ToolRunStatus`, `ToolObservationPrefix`, `OBSERVATION_ENTRY`.
 
 ## Data shapes
@@ -105,7 +105,7 @@ Import from `fsm_llm.agents.constants`.
 
 - `StopReason.from_string` raises `ValueError` for a value that is not a member.
 - `core.codes.status_of_stop_reason` raises `ValueError` for a value missing from its table, so a member added only here fails there.
-- A mirrored attribute that is not the same object as the lower class's raises `ValueError` at import.
+- A mirrored attribute that is not the same object as the lower class's raises `ValueError` at import (`tools.constants.mirror`; a class not built with `MirroredConstants` raises `TypeError` there).
 
 ## Working here
 

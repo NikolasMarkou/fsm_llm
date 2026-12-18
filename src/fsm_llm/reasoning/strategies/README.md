@@ -39,11 +39,11 @@ A finite state machine (FSM) is a set of named steps with rules for moving betwe
                        final_solution
 ```
 
-The orchestrator calls the classifier as a sub-FSM, turns its recommendation into a target id such as `reasoning.deductive`, and calls that strategy. After the strategy finishes, the orchestrator writes a proposed solution and has a validation tool judge it. A rejected solution runs the strategy again, at most 2 times (3 attempts in total). After the third rejection the orchestrator goes on to the final answer.
+The orchestrator calls the classifier as a sub-FSM, turns its recommendation into a target id such as `reasoning.deductive`, and calls that strategy. After the strategy finishes, the orchestrator writes a proposed solution and has a validation tool judge it. A rejected solution runs the strategy again, at most 2 times (3 attempts in total). After the third rejection the orchestrator goes on to the final answer. If the classifier, the strategy choice or the validation tool does not run, the orchestrator ends in `solve_failed` with status `failed`. If the strategy itself fails, the orchestrator still goes on to synthesise and validate.
 
 ## Files
 
-- `orchestrator.json` - id `reasoning.solve`. 11 states: analysis, classification, strategy call, synthesis, validation, final answer, and `solve_failed`.
+- `orchestrator.json` - id `reasoning.solve`. 11 states: analysis, strategy selection, classification, choice, strategy call, synthesis, validation, final answer, and `solve_failed`.
 - `classifier.json` - id `reasoning.classifier`. 4 states; the last one picks a strategy from 9 closed choices (confidence threshold 0.6, fallback `analytical`).
 - `simple_calculator.json` - arithmetic. The model writes one expression and the tool `reasoning_calculate` computes it in Python. 3 states.
 - `analytical.json` - split into components, analyse them, find patterns, integrate. 4 states. Also the fallback strategy.
@@ -89,4 +89,5 @@ Validate a file:
 - Each `body.fsm` is compared against a fixture in `tests/fixtures/executables/reasoning/` and pinned by hash, so an edit needs those updated too.
 - Part of `classifier.json` is generated. Do not edit its `recommend_strategy` state by hand; run `.venv/bin/python -m tests.test_fsm_llm_reasoning.classifier_file --write`.
 - A new file is not picked up automatically. Its name must be added to the lists in `strategy_files.py`.
-- The validator reports warnings on several strategy files (required keys with no transition condition on them). They still load as valid.
+- The validator reports warnings on most of these files (required keys with no transition condition on them; in the orchestrator also several call states sharing the result key `call_result`). They still load as valid.
+- Prompts tell the model never to ask the user a question. A solve runs with no user messages.

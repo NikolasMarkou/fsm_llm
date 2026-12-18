@@ -51,19 +51,19 @@ Three words used below:
               /save-session keeps the versions
 ```
 
-For an FSM the ops add, change or remove states and transitions. For a workflow or an agent they set whole fields of the spec (name, steps, task text, options). Either way the model never gets a file path or a tool, and the real checker decides whether the result is accepted.
+For an FSM the ops add, change or remove states and transitions (and, only when the operator supplies role facts, roles). For a workflow or an agent they set whole fields of the spec (name, steps, task text, options). Either way the model never gets a file path or a tool, and the real checker decides whether the result is accepted. If the model's list has one bad op, the whole list is thrown away and the repair round asks again.
 
 ## Files
 
 - `__init__.py` - the public names of the package.
-- `session.py` - `DesignSession`: start, send, show, check, diff, undo, redo, goto, versions.
-- `session_edit.py` - one free-text change through the op lane.
+- `session.py` - `DesignSession`: start, send, show, check, diff, undo, redo, goto, versions, snapshot.
+- `session_edit.py` - one free-text change through the op lane, and the request lines each version carries.
 - `session_fix.py` - suggestions, `fix` and `fix_run`.
 - `session_run.py` - `try_run`, which runs the draft.
 - `session_library.py` - load a saved artifact, list the library, adopt a hand-edited document.
-- `session_save.py` - `save` and its overwrite rules.
+- `session_save.py` - `save` and its overwrite and error rules.
 - `session_durable.py` - `save_session` and `resume`.
-- `session_surface.py` - type declarations shared by the session mixins, plus small helpers.
+- `session_surface.py` - type declarations shared by the session mixins, plus `canon` and `count`.
 - `binding.py` - which library files this session loaded or saved and may replace.
 - `store.py` - the format of a kept session file, read strictly.
 - `save_port.py` - the seam that writes an artifact into a library folder.
@@ -74,7 +74,7 @@ For an FSM the ops add, change or remove states and transitions. For a workflow 
 - `show.py` - draws a draft as plain text.
 - `decompile.py`, `decompile_read.py` - read a saved document back into a compact spec, if possible.
 - `ops.py` - runs a list of ops and builds the edit prompt.
-- `ops_fsm.py` - the six FSM ops.
+- `ops_fsm.py` - the six FSM ops and the base class of an op list.
 - `ops_roles.py` - four more FSM ops for roles, only when the operator supplies role facts.
 - `ops_documents.py` - the ops for a workflow or an agent.
 - `editlane.py` - `EditLane`: the model call, the judging and the repair rounds.
@@ -125,8 +125,8 @@ old = {
 new = {**old, "description": "Ask for a name and say goodbye warmly"}
 
 print(show_draft("fsm", old))
-print(check_draft("fsm", old).render())        # The fsm is valid: 0 error(s), ...
-print(diff_artifacts("fsm", old, new).render())  # 1 change ...
+print(check_draft("fsm", old).render())          # The fsm is valid: 0 error(s), 0 warning(s).
+print(diff_artifacts("fsm", old, new).render())  # 1 change, then one line per changed field
 ```
 
 ## Things to know
@@ -138,7 +138,7 @@ print(diff_artifacts("fsm", old, new).render())  # 1 change ...
 - If a change you typed is refused, your words are sent again with your next changes on that version, until a change is applied or the model says nothing needs changing. `/undo`, `/redo` and `/goto` clear them.
 - A saved document that the builder could not have written opens read-only. You can still show, check, diff, try and save it.
 - A session keeps at most 20 versions. The model cannot edit a draft whose spec is over 16000 characters (for an FSM or an agent, the document counts too when a saved one is opened).
-- `/try` on an FSM calls the model in process (up to 12 messages, 120 seconds). A workflow or agent runs in a child process with a 240 second budget. An FSM with a `call` state, or with a role that names a model connection, is refused for a try.
+- `/try` on an FSM calls the model in process (up to 12 messages, 120 seconds, read between turns). A workflow or agent runs in a child process with a 240 second budget. An FSM with a `call` state, or with a role that names a model connection, is refused for a try.
 - A `DesignSession` is not re-entrant: make one call at a time.
 - A kept session file stores your request lines (cleaned and cut) and is created with mode 0600. Do not type secrets, and resume only files you trust.
 - Tests are in `tests/test_fsm_llm_meta/test_design_*.py` and, for the Builder page, `tests/test_fsm_llm_monitor/test_builder_design*.py` and `test_builder_progress.py`.

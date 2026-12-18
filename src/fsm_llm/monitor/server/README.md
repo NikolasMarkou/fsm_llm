@@ -4,7 +4,7 @@ The web server of the FSM-LLM monitor, at `src/fsm_llm/monitor/server/`. It is o
 
 ## What it is for
 
-FSM-LLM runs chatbots defined as finite state machines (FSMs: named states with transitions between them) and LLM agents. The monitor is a browser dashboard to launch them, talk to them and watch them. This package is the HTTP layer of that dashboard. It checks requests, calls an `InstanceManager` (the object in `fsm_llm.monitor.instance_manager` that owns the running FSMs and agents) and turns the results or errors into HTTP answers. It also serves a chat-based builder for new FSMs and an editor for OKF bundles (folders of Open Knowledge Format documents) and Agent Skills folders.
+FSM-LLM runs chatbots defined as finite state machines (FSMs: named states with transitions between them) and LLM agents. The monitor is a browser dashboard to launch them, talk to them and watch them. This package is the HTTP layer of that dashboard. It checks requests, calls an `InstanceManager` (the object in `fsm_llm.monitor.instance_manager` that owns the running FSMs and agents) and turns the results or errors into HTTP answers. It also serves a chat-based builder for new FSMs, a Steps editor that compiles a list of agent cards into a saved pipeline and runs it, and an editor for OKF bundles (folders of Open Knowledge Format documents) and Agent Skills folders.
 
 ## How it works
 
@@ -34,23 +34,23 @@ FSM-LLM runs chatbots defined as finite state machines (FSMs: named states with 
                       └────────────────────────┘
 ```
 
-Model calls for conversations and the builder run in worker threads with a time limit, so one slow reply does not freeze the server. A request that runs out of time gets a 504, but the thread behind it keeps running until it finishes. The `/api/library` routes, `/api/fsm/validate` and the Knowledge routes also do their file work under a time limit. Not all file reads have one. These run in a worker thread with no time limit: `POST /api/fsm/launch` (which reads the preset file, or with `library_name` the saved FSM from the library), the agent launch, agent list, agent preview and capabilities routes (the first one to need the executable registry loads it, including the library's `executables` folder), the `/api/presets` scan and the `/api/eventlog` listing. The two routes that return or draw one preset by id read the file on the event loop (the loop that serves all requests).
+Model calls for conversations and the builder run in worker threads with a time limit (120 seconds, 300 seconds for a builder send or command), so one slow reply does not freeze the server. A request that runs out of time gets a 504, but the thread behind it keeps running until it finishes. The `/api/library` routes, `/api/fsm/validate`, the Steps routes and the Knowledge routes also do their file work under a time limit. Not all file reads have one. These run in a worker thread with no time limit: `POST /api/fsm/launch` (which reads the preset file, or with `library_name` the saved FSM from the library), the agent launch, agent list, agent preview and capabilities routes (the first one to need the executable registry loads it, including the library's `executables` folder), the `/api/presets` scan and the `/api/eventlog` listing. The two routes that return or draw one preset by id read the file on the event loop (the loop that serves all requests).
 
-The WebSocket sends one message per refresh interval: metrics, new events, new log lines, the instance list and a progress signal for running agents.
+The WebSocket sends one message per refresh interval: metrics, new events, new log lines, the instance list and a progress signal for running agents. Every 60 cycles it also drops builder sessions that have been idle for over an hour.
 
 ## Files
 
 - `__init__.py` - imports the route modules in a fixed order and re-exports `app`, `configure`, `get_manager`, `STATIC_DIR`, `TEMPLATE_DIR`.
 - `application.py` - the `app` object, middleware, `configure()`, API key and origin checks, and the routes `/`, `/health`, `/api/auth`.
-- `support.py` - helpers for all routes: exception to HTTP status mapping, awaiting with a timeout, the API key dependency.
+- `support.py` - helpers for all routes: exception to HTTP status mapping, awaiting with a timeout, the JSON body reader, the library root and role facts readers, the API key dependency list `_GATED`.
 - `routes_monitoring.py` - metrics, conversations, events, logs, settings, dashboard config, instances, event log and runs (read only).
-- `routes_fsm.py` - launch and chat with an FSM; list, read, save and validate documents in the library (the folder given with `--library`).
-- `routes_agent.py` - launch an agent, read its status and result, cancel it.
+- `routes_fsm.py` - launch and chat with an FSM; list, read, save and validate documents in the library (the folder given with `--library`); the Steps pipeline routes (`/api/pipeline...`).
+- `routes_agent.py` - launch an agent, list launchable agent types, read an agent's status and result, cancel it.
 - `routes_visualize.py` - graph data for FSM definitions and agents, and the example FSMs under `examples/` as presets.
-- `routes_builder.py` - builder sessions: start, send a message, run a design command, poll progress, read the result, delete.
+- `routes_builder.py` - builder sessions: start, send a message, run a design command, poll progress, read the result, list kept sessions, delete.
 - `builder_sessions.py` - the in-memory table of builder sessions: which exist, which are busy, how many are allowed. No HTTP code.
 - `design_wire.py` - checks the arguments of a builder command and shapes the reply fields. No routes.
-- `routes_knowledge.py` - read, validate, save and delete OKF concept files and Agent Skills files.
+- `routes_knowledge.py` - read, validate, save, create and delete OKF concept files and Agent Skills files.
 - `websocket.py` - the `/ws` live push.
 
 ## How to use it
@@ -82,8 +82,8 @@ client.get("/api/instances", headers={"X-API-Key": "secret"})  # 200
 - With no API key (no `api_key=` and no `FSM_LLM_MONITOR_API_KEY` env var) there is no authentication at all.
 - Calling `configure()` again without `api_key` clears a key set earlier, unless the env var is set.
 - Only requests whose `Host` header is allowed are answered. The default is localhost; set `trusted_hosts` or `FSM_LLM_MONITOR_TRUSTED_HOSTS` to serve on another name.
-- Request bodies over `MAX_REQUEST_BODY_BYTES` are refused with a 413.
+- Request bodies over `MAX_REQUEST_BODY_BYTES` (1 MiB) are refused with a 413.
 - `/api/docs` and `/redoc` render blank in a browser because the Content-Security-Policy blocks their CDN scripts. Use `/openapi.json`.
-- Library routes answer 404 without `--library`, OKF routes without `--okf`, skills routes without `--skills`.
+- Library and Steps routes answer 404 without `--library`, OKF routes without `--okf`, skills routes without `--skills`.
 - Builder sessions live in memory. They expire an hour after last use and are lost on restart unless saved with the `save_session` command.
 - A cold local model can take longer than the 120 second limit on its first call. Wait a moment and retry.

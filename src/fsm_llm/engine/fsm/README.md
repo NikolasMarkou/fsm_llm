@@ -52,7 +52,7 @@ The gate is a custom lock called `TurnGate`. A normal Python lock belongs to a t
 - `snapshots.py` - reading a conversation safely: data, state, history, one-shot snapshots for saving, and seeding a restored conversation.
 - `gate.py` - `TurnGate`, the per-conversation re-entrant lock.
 - `budget.py` - the lifetime turn budget (`max_steps`, `max_seconds`) and the validators for limits.
-- `helpers.py` - the filter that drops internal keys from returned data, the logger decorator, and the conversation lookup.
+- `helpers.py` - the filter that drops internal keys from returned data, the logger decorator, the mapping of an unexpected turn failure to `FSMError`, and the conversation lookup.
 
 ## How to use it
 
@@ -107,6 +107,6 @@ manager.end_conversation(conversation_id)
 - A second turn on a busy conversation is refused with `FSMError`. It does not wait in line.
 - A read such as `get_conversation_data` from an unrelated thread waits for the running turn. The same read from a sibling task on the turn's event loop raises `ConversationBusyError` at once. A child task of the turn (or a `to_thread` worker it starts) inherits the gate ticket and reads without waiting or raising.
 - `end_conversation` waits at most 30 seconds for a running turn, then raises `ConversationBusyError` and ends nothing.
-- A turn budget counts every claimed turn, including ones that later fail. The greeting is not counted. A restored conversation starts with a fresh count.
+- A turn budget counts every claimed turn, including ones that later fail. The greeting is not counted. The count lives in memory only and `seed_restored_conversation` does not restore one.
 - `get_conversation_data` drops keys with internal prefixes (such as `_`). `get_complete_conversation` and `copy_raw_context_data` do not, so their output is not safe to show to a user as it is.
 - A stream claims its conversation at the first iteration, not when it is created, and holds it until the generator finishes or is closed.

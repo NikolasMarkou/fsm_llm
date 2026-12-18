@@ -92,6 +92,8 @@ The builder methods:
 | `call` | a call to an executable from `API(targets=)` or a tool from `API(tools=)` |
 | `state` | any FSM state written by hand as a dict, such as an extraction by the model |
 
+To look at the result without running it, call `flow.build()`. It returns the FSM definition as a dict and the `ToolRegistry` holding the step functions, and it raises `WorkflowDefinitionError` if the flow is not valid.
+
 ## Things to know
 
 - `retries` has no delay between attempts. The count starts again each time the step is entered from elsewhere.
@@ -101,5 +103,5 @@ The builder methods:
 - A `wait` `correlation_key` cannot be written by a step's `gives`. Give another key and copy it with `assign`.
 - `after=` orders steps by dependency. Steps that are ready together run as one parallel state, and such a step cannot use `next`, `when`, `on_error`, `retries` or `requires_approval`.
 - `outputs` is the final context without internal keys and secret-looking entries. It includes the builder's bookkeeping keys, such as `check_result` and `ship_tries`.
-- A flow with no state that asks a model runs with no model configured. One that does needs `model=`, `LLM_MODEL` or an `llm_interface=`.
+- A flow with no state that asks a model runs with no model configured. A state written with `state(...)` counts as asking unless its `response_instructions` is `""` (or it has `say`) and it has no extraction fields. One that asks needs `model=`, `LLM_MODEL` or an `llm_interface=`.
 - A `step` or `parallel` call that raises adds nothing to the flow. Declaring two function steps with the same id, or two parallel parts with the same id, raises `WorkflowDefinitionError` as the second is added.

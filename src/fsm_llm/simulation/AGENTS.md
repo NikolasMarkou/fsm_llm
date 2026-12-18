@@ -8,7 +8,7 @@ Purpose: Generic simulator for FSM definitions: scripted turn loop, budgeted tri
 - Layer package L5 of `fsm_llm` (above `engine`, below `agents`, `synthesis`, `workflows`, `reasoning`, `meta`, `monitor`, `eval`). Ships in every install, needs no extra, and `import fsm_llm` does not load it; import it by name.
 - Here: playing conversations, bounding a run, writing scenarios with a model, naming and checking the models involved, pass-rate math.
 - Not here: verdicts on a trial, synthesis policy, gates or prompts (`fsm_llm.synthesis`), eval case expectations and reports (`fsm_llm.eval`), any provider or litellm code.
-- Consumers: `synthesis/simulation.py` (`run_g6b`, the bounded-simulation gate G6b), `eval/cases.py` (`play`, `pass_rate`), `eval/__main__.py` (`below_percent`), `meta/design/tryrun.py` (`play`), `synthesis/constants.py` (imports from `exceptions`), `synthesis/host.py`, `synthesis/primitives.py`, `synthesis/compile_primitives.py`.
+- Consumers: `synthesis/simulation.py` (`run_g6b`, the bounded-simulation gate G6b), `eval/cases.py` (`play`, `pass_rate`), `eval/__init__.py` (`pass_rate`, `wilson_ci`), `eval/__main__.py` (`below_percent`), `meta/design/tryrun.py` (`play`), `synthesis/constants.py` (imports from `exceptions`), `synthesis/host.py`, `synthesis/primitives.py`, `synthesis/compile_primitives.py`.
 
 ## Architecture
 

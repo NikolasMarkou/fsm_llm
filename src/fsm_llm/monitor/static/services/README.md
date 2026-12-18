@@ -75,4 +75,5 @@ To run the dashboard itself: `fsm-llm-monitor`, then open `http://127.0.0.1:8420
 - The API key is kept in the tab's `sessionStorage`, or in a module variable when storage is unavailable. It is not put in URLs, `localStorage` or logs.
 - If the user cancels the key modal, later 401s do not open it again until a key is saved or a caller passes `force: true`.
 - `listLibrary()`, `listOkfBundles()` and `listSkills()` answer `configured: false` when the monitor was started without `--library`, `--okf` or `--skills`.
-- Some node probes under `tests/test_fsm_llm_monitor/static_probes/` import these modules; they run through `tests/test_fsm_llm_monitor/test_static_js.py` and are skipped without node 18 or newer.
+- Many node probes under `tests/test_fsm_llm_monitor/static_probes/` import these modules (for example `dialog_focus.mjs` and `instance_list.mjs`); they run through `tests/test_fsm_llm_monitor/test_static_js.py` and are skipped without node 18 or newer.
+- `auth.js` and `ws.js` share one rule: `ws.js` asks for a key after close 4401 without `force`, so a user who cancelled the modal is not asked again until a key is saved.

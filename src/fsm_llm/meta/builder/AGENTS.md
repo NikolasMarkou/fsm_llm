@@ -60,7 +60,7 @@ flowchart TD
 | `handlers.py` | `HandlersMixin`: `_create_api`, `_targets_for`, `_lookup`, `_write_build_request`, `_judge_build_reply` | anchor D-035 (plan 944e2692); loads the default registry lazily |
 | `hints.py` | `HintsMixin`: `_is_build_trigger`, `_turn_hints`; module `_normalize_message` | anchor D-044 (plan 944e2692) |
 | `assembly.py` | `assemble_reply`, `_draft`, `_assemble_fsm`, `_assemble_roles`, `_state_role`, `_is_schema_echo` | anchors D-003 (plan 276ef57a), D-018 (plan 32019baf), stale D-001 |
-| `judge.py` | `Verdict`, `judge_reply`, `repair_text` | anchor D-004 (plan 276ef57a); no mixin; also called by `fsm_llm.meta.design` |
+| `judge.py` | `Verdict` (frozen dataclass: `outcome`, `errors`, `warnings`, `draft`, property `artifact`), `judge_reply`, `repair_text` | anchor D-004 (plan 276ef57a); no mixin; also called by `fsm_llm.meta.design` |
 | `conditions.py` | `compile_when`, `ConditionError(BuilderError)` | anchor D-002 (plan 276ef57a) |
 | `roles.py` | `compile_role`, `compile_roles`, `ROLE_SPEC_FIELDS`; re-exports `check_role_name` | pure functions; anchor D-018 (plan 32019baf) |
 | `specs.py` | `_FSMSpec`, `_WorkflowSpec`, `_AgentSpec`, `_SPEC_MODELS`, `_given`, `_shape_errors` | `StrictStr`, `extra="ignore"` |
@@ -73,7 +73,7 @@ flowchart TD
   - `api_kwargs` go to `API.from_definition` (`llm_interface=`, call kwargs such as `seed`).
   - `TypeError` for `model`, `temperature`, `max_tokens`, `timeout_seconds`, for each name in `agent._UNREAD`, for a non-None `context=`, for a `config` that is not a `MetaBuilderConfig`, and for keywords refused by `fsm_llm.agents.outcome.reject_misplaced_kwargs`.
   - `MetaBuilderError` when an `allow_executables` id is no workflow target.
-- `run(task: str, initial_context=None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult`. `initial_context` is passed for the call shape only (the hints are what `start_conversation` gets). Raises `ValueError` (unknown type), `BuilderError` (first call failed or the reply handler raised), `MetaValidationError` (final outcome `malformed`).
+- `run(task: str, initial_context=None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult`. `initial_context` is accepted for the agent call shape and not read; the start context is the hints from `_turn_hints` plus `artifact_type`. Raises `ValueError` (unknown type), `BuilderError` (first call failed or the reply handler raised), `MetaValidationError` (final outcome `malformed`).
 - `async arun(...)`: `aoffload(self.run, ...)`.
 - `start(initial_message: str = "", *, artifact_type=None) -> str`: canned welcome for `""`, else a collect turn with `build_requested=False`. `MetaBuilderError` if already started or the type is unknown.
 - `send(message: str) -> str`: `MetaBuilderError` if not started, already complete, or past `config.max_turns`.
@@ -132,6 +132,8 @@ flowchart TD
 - Read the `# DECISION` anchors next to the code before changing it.
 - A private name is imported from its defining module (`fsm_llm.meta.builder.hints._normalize_message`). A patch aims at the module that performs the lookup (`fsm_llm.meta.builder.handlers.API`), never the package. Loguru records are named after the module.
 - A method one mixin calls on another is declared in `surface.py`.
+- `_turn_hints` resets `repair_history` to `[]` on every user turn, so a repair history never outlives the turn that began it.
+- `_build_loop` writes `_repair_open` (`REPAIR_OPEN`) before each build call; the judge reads it as `repair_open`.
 - Build-request bytes are pinned by `tests/fixtures/builder_prompt_bytes.json`.
 - State names, context keys, trigger words and caps are edited in `fsm_llm/meta/constants.py`; states and edges in `fsm_llm/meta/definition.py`.
 - The docstring of `handlers.py` says "four handlers"; `_create_api` registers two (`meta_build_entry`, `meta_build_reply`).

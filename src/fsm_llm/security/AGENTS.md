@@ -105,7 +105,7 @@ Limits and thresholds:
 
 - External: none. Standard library `re`, `math`, `hmac`, `errno`, `os`, `sys`, `pathlib`, `functools`, `collections.abc`, `urllib.parse`.
 - Internal: none outside this package.
-- Dependents: `fsm_llm.constants`, `engine`, `runtime`, `okf`, `skills`, `core`, `monitor`, `agents` (direct imports), and most context filtering through the `constants` re-export.
+- Dependents by direct import: `fsm_llm/constants.py` (re-exports the five public names listed above), `engine/okf_bridge.py` and `okf/memory_export.py` (key filters), `engine/executables/reading.py`, `core/fsm_library.py`, `okf/{loader,writer,editing}.py`, `skills/{catalog,editing}.py` and `monitor/instance_manager/examples.py` (`resolve_within`), `monitor/server/application.py` and `agents/remote.py` (API-key helpers), `runtime/filtering.py` (`has_credential_prefix`), `core/verify/role_file.py` (`_CREDENTIAL_VALUE_PREFIXES`). Most context filtering reaches the package through the `constants` re-export.
 
 ## Failure modes
 

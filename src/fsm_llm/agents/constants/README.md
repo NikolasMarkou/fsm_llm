@@ -10,7 +10,7 @@ An agent in this repo is a finite state machine (FSM) run by an LLM. Its pattern
 
 Each file owns one group of names. `__init__.py` re-exports all of them, so callers import from `fsm_llm.agents.constants`.
 
-Some values are owned by a lower package (`fsm_llm.tools` or `fsm_llm.policy`). The agents classes assign those values from the lower class of the same name and link the two with a metaclass called `MirroredConstants`. If code overrides a shared attribute on either class, the other class changes too.
+Some values are owned by a lower package (`fsm_llm.tools` or `fsm_llm.policy`). The agents classes assign those values from the lower class of the same name and link the two with a metaclass called `MirroredConstants`. If code overrides a shared attribute on either class, the other class changes too. At class creation the metaclass checks that both classes hold the very same object under each shared name, and raises `ValueError` if they do not.
 
 ```text
    fsm_llm.tools.constants          fsm_llm.policy.constants

@@ -43,7 +43,7 @@ Events are small. Large values such as the full context are stored elsewhere as 
 ## Files
 
 - `__init__.py` - re-exports the public names of the package.
-- `jsonl.py` - the locked, append-only writer and the reader for one log file, plus the file name rule for conversation ids.
+- `jsonl.py` - the locked, append-only writer and the reader for one log file, plus the file name rule for conversation ids, the lock helper `exclusive_lock` (used by log retention) and `fsync_directory` (used by the blob store).
 - `session.py` - the `SessionProjection` model, the fold of the root conversation, and the migration of old session JSON files.
 - `stack.py` - the fold of a log into all frames of the stack, and `turn_cut`, which finds where to cut a log to fork at turn N.
 
@@ -71,6 +71,7 @@ print(turn_cut(events, 1))                      # 2
 
 ## Things to know
 
+- Each appended event gets a `v` (format version) and a `seq` (its 1-based line number, which is the order of events) from the writer. The caller must not set either.
 - A line counts as written only once its newline is on disk. A reader ignores a half-written last line. The next writer to take the lock cuts it off.
 - A broken or misnumbered line in the middle of a log raises `LogCorruptError`. It is never skipped.
 - Only one writer can hold a log at a time. A second one gets `LogLockedError` at once; it does not wait.

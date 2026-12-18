@@ -120,12 +120,16 @@ Read the `# DECISION` anchors in the file before editing next to them.
 - Roles: role facts come only from `support.role_facts()` (the catalog attached at startup), names and flags only. Never add a `roles` or `catalog` request field.
 - Knowledge: roots come only from `InstanceManager.okf_root` and `skills_root`. Never join a request value onto a root here; the package readers check names. Saves carry `expected_digest` (null = exclusive create), deletes carry `digest`.
 - `POST /api/config` merges only the fields the body sent over the live config, with no `await` between read and write.
+- `POST /api/dashboard/config` takes a `MonitorBuilder.to_dict()` body, bare or wrapped as `{"config": ...}`; a malformed body is a 400, never stored. It sets `InstanceManager.dashboard_config`; `/ws` sends `dashboard_config_version` when it moves.
+- The preset scan (`_scan_fsm_presets`) reads only the `examples/` categories `basic`, `intermediate`, `advanced`, `classification` and `reasoning`, and caches the result for `_PRESET_CACHE_TTL` (60 s).
 - `/ws` serializes with `redacting_json_default`, never `default=str`.
 
 ## Dependencies
 
 - `..instance_manager`: `InstanceManager` and the preset helpers `find_examples_dir`, `load_preset_json`, `read_json_file`.
-- `..definitions`, `..constants`, `..exceptions`, `..__version__`, `..eventlog`, `..knowledge`.
+- `..definitions`, `..constants`, `..exceptions`, `..__version__` (the monitor's own version), `..eventlog`, `..knowledge`.
+- `..pipeline`: `catalog`, imported by `routes_fsm.py` for `GET /api/pipeline/catalog`.
+- `fsm_llm.__version__` (the core version), imported by `routes_monitoring.py` as `core_version` for `GET /api/info`.
 - `fsm_llm.core`: `definitions` errors, `visualize.build_fsm_graph`, `verify.check` (`check_fsm`, `check_executable`), `verify.roles.RoleFacts`, `fsm_library`, `executable_library`, `definitions.executable.adapter_label`.
 - `fsm_llm.meta`: `MetaBuilderAgent`, `MetaBuilderConfig`, `ArtifactType`, `design` (`DesignSession` and the library lookups), `builders.executables.bases_lookup`, `output.format_artifact_json`.
 - `fsm_llm.engine.executables.ExecutableRegistry`, `fsm_llm.llm.resolve_model`, `fsm_llm.security` (API key helpers), `fsm_llm.context.filtering.redacting_json_default`, `fsm_llm.logging.logger`.
