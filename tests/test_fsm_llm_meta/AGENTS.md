@@ -42,6 +42,7 @@ LLM isolation methods used:
 | --- | --- |
 | `conftest.py` | Fixtures: `fsm_builder`, `workflow_builder`, `agent_builder`, `populated_fsm_builder`, `meta_config`, `offline_llm` |
 | `test_agent.py` | `MetaBuilderAgent` behavior; carries DECISION references |
+| `test_builder_contracts.py` | Coverage of the two `fsm_llm.meta` `.importlinter` contracts that list modules by hand (`meta-builder-mixins-do-not-import-the-shell`, `meta-builders-modules-are-independent`): every module on disk is in the contract source list |
 | `test_builders.py` | Builder core behavior |
 | `test_builders_elaborate.py` | Builder edge cases, exceptions, config validators |
 | `test_builder_roles.py` | The safety core of a model-written role (`meta/builder/roles.py`) and the G5 and V7 regression rows |
