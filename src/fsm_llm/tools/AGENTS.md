@@ -101,7 +101,7 @@ Imported by module name:
 - `ToolResult`: `tool_name`, `success`, `result`, `error`, `execution_time_ms`, `timed_out`, `error_code: ToolErrorCode | None`. Properties: `status` (`success`, `failed`, `unknown`), `summary` (cut at `Defaults.MAX_OBSERVATION_LENGTH` = 2000), `observation` (prefixed `[TOOL FAILED]` or `[TOOL OUTCOME UNKNOWN]` on failure), `truncated`.
 - `tool/result` event status written by the registry: `ok`, `failed` or `unknown` (not the same strings as `ToolResult.status`, which says `success`).
 - `handler_tool` wire form: each read is a one-entry object (`{"v": value}`); each write is one field of the returned dict; a leading `_` is stripped from parameter and field names.
-- `OBSERVATION_ENTRY = "[Step {step}] Tool: {tool} | Input: {input} | Result: {result}"`: formatted by `agents/recording.py` to store a tool step, and by `agents/untrusted_reply.py` to measure the wrapper when it sizes a tool reply (`agents/okf.py` budgets through that module). `agents/outcome.py` reads an observation back by splitting on the last `Result:`. No module under `synthesis/` uses it (the comment above the constant naming synthesis tools' `_room` is stale).
+- `OBSERVATION_ENTRY = "[Step {step}] Tool: {tool} | Input: {input} | Result: {result}"`: formatted by `agents/recording.py` to store a tool step, and by `agents/untrusted_reply.py` to measure the wrapper when it sizes a tool reply (`agents/okf.py` budgets through that module). `agents/outcome.py` reads an observation back by splitting on the last `Result:`. No module under `synthesis/` uses it.
 
 ## Invariants and constraints
 

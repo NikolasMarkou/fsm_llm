@@ -186,11 +186,12 @@ class LogMessages(metaclass=MirroredConstants):
     )
 
 
-# One tool observation as the agent loop stores it (``handlers.record_tool_step``).
-# Read back by ``Agent._try_parse_structured_output`` (the text after the last
-# "Result:") and sized by ``okf._budget`` and the synthesis tools' ``_room``, which
-# measure the wrapper with this. Moved down from ``agents/constants/outcomes.py`` (plan
-# d454fd62, step 95) so the synthesis tools read it without importing ``agents``.
+# One tool observation as the agent loop stores it (``agents.recording`` formats
+# it with ``OBSERVATION_ENTRY.format``). ``agents.outcome`` reads an observation
+# back by splitting on the last "Result:" and ``agents.untrusted_reply`` measures
+# the wrapper with this. Defined here rather than in ``agents`` (moved down from
+# ``agents/constants/outcomes.py``, plan d454fd62 step 95) so the tool layer owns
+# its own wire text. No module under ``synthesis`` reads it.
 OBSERVATION_ENTRY = "[Step {step}] Tool: {tool} | Input: {input} | Result: {result}"
 
 
