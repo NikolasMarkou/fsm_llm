@@ -22,6 +22,7 @@ from fsm_llm.engine.kinds.llm import _function_schemas
 from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm.support import _state
 from tests.test_fsm_llm.test_llm_state import (
+    _MESSAGES,
     _ScriptedLLM,
     _start,
     _to_call_model,
@@ -177,6 +178,52 @@ def test_a_returned_wire_name_is_rewritten_to_the_id():
     assert _rename_calls(reply, None) is reply
     # a map whose wire names do not match the reply leaves it unchanged (same object)
     assert _rename_calls(reply, {"other": "other_wire"}) is reply
+
+
+def _expr_fsm(functions: Any, *, state_scope: Any = None) -> dict[str, Any]:
+    fsm = _fsm("add")
+    fsm["states"]["call_model"] = {
+        **fsm["states"]["call_model"],
+        "llm": {"functions": functions, "instructions": "Call the tool."},
+    }
+    if state_scope is not None:
+        fsm["states"]["call_model"]["context_scope"] = state_scope
+    return fsm
+
+
+def _run_expr(
+    fsm: dict[str, Any], *, wanted: Any = None, roles: Any = None
+) -> _ScriptedLLM:
+    llm = _ScriptedLLM(tool_call_reply(("add", {"a": 1, "b": 2})))
+    initial: dict[str, Any] = {_MESSAGES: [{"role": "user", "content": "hi"}]}
+    if wanted is not None:
+        initial["wanted"] = wanted
+    api = API.from_definition(fsm, llm_interface=llm, tools=_registry(), roles=roles)
+    conv_id, _ = api.start_conversation(initial_context=initial)
+    api.advance(conv_id)  # intake -> call_model
+    api.advance(conv_id)  # the call
+    return llm
+
+
+def test_a_functions_expression_selects_from_the_scoped_context():
+    llm = _run_expr(_expr_fsm({"var": "wanted"}), wanted=["add"])
+    (request,) = llm.requests
+    assert [t["function"]["name"] for t in request.tools] == ["add"]
+
+
+def test_a_functions_expression_that_yields_no_list_is_refused():
+    with pytest.raises(LLMResponseError, match="must yield a list of names"):
+        _run_expr(_expr_fsm({"var": "nope"}))
+
+
+def test_a_role_context_scope_narrows_what_the_expression_reads():
+    from fsm_llm import RoleCatalog
+
+    fsm = _expr_fsm({"var": "wanted"}, state_scope={"read_keys": ["wanted"]})
+    fsm["states"]["call_model"]["role"] = "r"
+    fsm["roles"] = {"r": {"context_scope": {"read_keys": ["other"]}}}
+    with pytest.raises(LLMResponseError, match="must yield a list of names"):
+        _run_expr(fsm, wanted=["add"], roles=RoleCatalog({}))
 
 
 def test_the_request_offers_the_tool_schema_and_runs():

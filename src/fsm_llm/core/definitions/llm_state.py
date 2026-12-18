@@ -63,8 +63,11 @@ class LLMStateConfig(BaseModel):
         "function": {"name", ...}}``), at least one, unique names.
       - ``functions``: executable ids offered to the model as native tool calls (a tool, a
         graph, an agent frame): the provider schema of each is built from its contract at run
-        time through the pipeline's resolver and tool source. Exactly one of ``tools``,
-        ``functions``, ``extract``, ``response_format_key`` and ``plain``.
+        time through the pipeline's resolver and tool source. It is a closed list, or a
+        JsonLogic expression evaluated over the state's scoped context that selects a list of
+        ids at run time (semantic tool retrieval); a role's ``tools`` intersect either form.
+        Exactly one of ``tools``, ``functions``, ``extract``, ``response_format_key`` and
+        ``plain``.
       - ``extract``: public context keys the reply fills. The request adds one system section
         asking for ONE JSON object holding them; each key the reply holds is written to the
         context key of its name. A reply that is not a JSON object writes no key (the record
@@ -100,12 +103,13 @@ class LLMStateConfig(BaseModel):
     tools: list[dict[str, Any]] | None = Field(
         default=None, min_length=1, description="OpenAI function schemas"
     )
-    functions: list[str] | None = Field(
+    functions: list[str] | dict[str, Any] | None = Field(
         default=None,
-        min_length=1,
         description=(
-            "Executable ids offered to the model as native tool calls; the provider schema of "
-            "each is built from its contract at run time (plan 2026-12-18 D-007)"
+            "Executable ids offered to the model as native tool calls: a closed list, or a "
+            "JsonLogic expression (evaluated over the state's scoped context) that selects a "
+            "list of ids from it. The provider schema of each is built from its contract at "
+            "run time (plan 2026-12-18 D-007/D-013)"
         ),
     )
     extract: list[str] | None = Field(
@@ -172,13 +176,9 @@ class LLMStateConfig(BaseModel):
                     "a plain llm state declares no tools and no response_format_key"
                 )
         elif self.functions is not None or self.extract is not None:
-            if (
-                (self.tools is not None)
-                + (self.functions is not None)
-                + (self.extract is not None)
-                + (self.response_format_key is not None)
-                != 1
-            ):
+            if (self.tools is not None) + (self.functions is not None) + (
+                self.extract is not None
+            ) + (self.response_format_key is not None) != 1:
                 raise ValueError(
                     "an llm state declares either non-empty tools, a functions list, an "
                     "extract list or a response_format_key, exactly one"
@@ -213,18 +213,36 @@ class LLMStateConfig(BaseModel):
         if duplicates:
             raise ValueError(f"llm tools declare {duplicates} more than once")
         if self.functions is not None:
-            repeated = sorted(
-                {name for name in self.functions if self.functions.count(name) > 1}
-            )
-            if repeated:
-                raise ValueError(f"llm functions name {repeated} more than once")
+            if isinstance(self.functions, list):
+                if not self.functions:
+                    raise ValueError("llm functions, when a list, must not be empty")
+                repeated = sorted(
+                    {name for name in self.functions if self.functions.count(name) > 1}
+                )
+                if repeated:
+                    raise ValueError(f"llm functions name {repeated} more than once")
+            else:
+                # a run-time selection: a JsonLogic expression over the scoped context
+                from .transition import check_logic_operators
+
+                if not self.functions:
+                    raise ValueError(
+                        "llm functions, when an expression, must not be empty"
+                    )
+                try:
+                    check_logic_operators(self.functions)
+                except ValueError as error:
+                    raise ValueError(
+                        f"llm functions expression is invalid: {error}"
+                    ) from error
         if self.tool_choice is not None:
             if self.tools is None and self.functions is None:
                 raise ValueError("llm tool_choice requires tools")
+            listed = self.functions if isinstance(self.functions, list) else ()
             if (
                 self.tool_choice not in COMPLETION_TOOL_CHOICE_KEYWORDS
                 and self.tool_choice not in names
-                and self.tool_choice not in (self.functions or ())
+                and self.tool_choice not in listed
             ):
                 raise ValueError(
                     f"llm tool_choice {self.tool_choice!r} is neither one of "

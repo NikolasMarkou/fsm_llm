@@ -267,7 +267,13 @@ class TestKindRoleFields:
             "approval",
             "max_seconds",
         )
-        assert LLM.role_fields == ("persona", "instructions", "model", "tools")
+        assert LLM.role_fields == (
+            "persona",
+            "instructions",
+            "model",
+            "tools",
+            "context_scope",
+        )
 
     def test_every_listed_field_is_a_role_field_and_every_role_field_is_taken(self):
         listed = {name for spec in KINDS for name in spec.role_fields}

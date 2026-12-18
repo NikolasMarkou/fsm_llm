@@ -31,6 +31,7 @@ from fsm_llm.core.definitions import (
     State,
 )
 from fsm_llm.core.definitions.results import form_record
+from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.llm import LLMInterface, check_tool_transcript
 from fsm_llm.llm.purpose import purpose_scope, role_scope
 from fsm_llm.logging import logger
@@ -81,6 +82,20 @@ class LLMExecutor(AsyncExtractExecutor):
         functions_tools: list[dict[str, Any]] | None = None
         functions_map: dict[str, str] | None = None
         functions = state.llm.functions
+        if isinstance(functions, dict):
+            # A run-time selection (gospel 2.3): the expression reads the state's scoped context
+            # (its `context_scope` intersected with the role's). It must yield a list of ids.
+            scoped = pipeline._apply_context_scope(
+                instance.context.data, state, conversation_id, role=role
+            )
+            selected = evaluate_logic(functions, scoped)
+            if not isinstance(selected, list) or not all(
+                isinstance(name, str) for name in selected
+            ):
+                raise LLMResponseError(
+                    f"state '{state.id}' functions expression must yield a list of names"
+                )
+            functions = selected
         if functions is not None:
             # A role's `tools` bound what the model is offered: `functions` intersected with the
             # role (gospel 2.10, plan 2026-12-18 D-012). A role that offers none of the declared

@@ -53,7 +53,13 @@ def _fsm() -> dict[str, Any]:
 def test_an_llm_role_is_a_role_field_of_the_kind():
     from fsm_llm.core.state_kinds import LLM
 
-    assert LLM.role_fields == ("persona", "instructions", "model", "tools")
+    assert LLM.role_fields == (
+        "persona",
+        "instructions",
+        "model",
+        "tools",
+        "context_scope",
+    )
 
 
 def test_an_llm_state_wearing_a_role_loads():
