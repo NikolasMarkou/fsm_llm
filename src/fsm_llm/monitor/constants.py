@@ -126,6 +126,9 @@ PIPELINE_MAX_TASK_CHARS = (
     2000  # one card's task text (the cap of an agent's instructions)
 )
 PIPELINE_MAX_DESCRIPTION_CHARS = 500  # the description of a saved pipeline
+PIPELINE_MAX_CARDS = (
+    20  # steps of one saved pipeline (a request holds at most this many)
+)
 PIPELINE_MAX_STEPS = 2000  # engine steps of one run (a step is one turn of a frame)
 PIPELINE_SLACK_SECONDS = (
     120.0  # the wall clock of a run beyond seconds-per-step times steps

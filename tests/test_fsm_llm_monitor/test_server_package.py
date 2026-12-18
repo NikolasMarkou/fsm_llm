@@ -181,6 +181,12 @@ _ROUTES = [
     ("GET", "/api/library/{name}"),
     ("POST", "/api/library"),
     ("POST", "/api/fsm/validate"),
+    ("GET", "/api/pipeline/catalog"),
+    ("POST", "/api/pipeline"),
+    ("POST", "/api/pipeline/run"),
+    ("GET", "/api/pipeline/run/{instance_id}"),
+    ("POST", "/api/pipeline/run/{instance_id}/cancel"),
+    ("GET", "/api/pipeline/{name}"),
     ("POST", "/api/agent/launch"),
     ("GET", "/api/agent/types"),
     ("GET", "/api/agent/{instance_id}/status"),
@@ -222,7 +228,7 @@ _ROUTE_HOMES = (
     + ["starlette"]
     + ["application"] * 3
     + ["routes_monitoring"] * 20
-    + ["routes_fsm"] * 9
+    + ["routes_fsm"] * 15
     + ["routes_agent"] * 5
     + ["routes_visualize"] * 6
     + ["routes_builder"] * 7

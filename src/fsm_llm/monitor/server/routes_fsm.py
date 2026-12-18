@@ -26,12 +26,15 @@ from fsm_llm.meta.design.session_library import (
 from ..definitions import (
     EndConversationRequest,
     LaunchFSMRequest,
+    RunPipelineRequest,
     SaveLibraryRequest,
+    SavePipelineRequest,
     SendMessageRequest,
     StartConversationRequest,
     ValidateFSMRequest,
 )
 from ..exceptions import LibraryNotConfiguredError
+from ..pipeline import catalog
 from .application import app, get_manager
 from .support import (
     _GATED,
@@ -343,5 +346,113 @@ async def api_fsm_validate(req: ValidateFSMRequest) -> dict[str, Any]:
     return await _bounded(
         asyncio.to_thread(_check, get_manager().library, req),
         "validate an FSM",
+        LIBRARY_TIMEOUT_DETAIL,
+    )
+
+
+# --- REST API: Steps pipelines (`fsm-llm-monitor --library DIR [--tools DIR]`, plan 6790f902) ---
+
+
+# DECISION plan-2026-12-17T131134-6790f902/D-003
+# A Steps request names a pipeline, cards, text and bounds, and the operator tools by NAME only.
+# The tool source, the targets, the allow-list and the library root are the SERVER's
+# (`mgr.tools`, `mgr.executable_registry()`, `library_root`), never a request field. Do NOT add a
+# path, `tools`, `targets`, `allow` or `catalog` field to a request model (a source-scan test
+# holds this), and do NOT call `attach_tools` from a route.
+@app.get("/api/pipeline/catalog", dependencies=_GATED)
+async def api_pipeline_catalog() -> dict[str, Any]:
+    """What a step may pick: ``{agents: [{id, label, group, takes_tools, description}], tools:
+    [{name, description, flagged}], tools_available}``. The operator's tools come from
+    ``--tools DIR``; a ``flagged`` tool needs approval and a step cannot use it. 404 with no
+    library. No model call."""
+    library_root("read the Steps catalog")
+    mgr = get_manager()
+    return await _bounded(
+        asyncio.to_thread(lambda: catalog(mgr.executable_registry(), mgr.tools)),
+        "read the Steps catalog",
+        LIBRARY_TIMEOUT_DETAIL,
+    )
+
+
+@app.post("/api/pipeline", dependencies=_GATED)
+async def api_pipeline_save(req: SavePipelineRequest) -> dict[str, Any]:
+    """Compile and save a Steps pipeline: ``{name, presets, warnings}``. No model is needed. 400
+    for a step or a check that is refused (the text names the step and the agent or tool), 404
+    with no library, 409 when the name or a preset name belongs to something that is not a Steps
+    pipeline (a pipeline of the same name is replaced)."""
+    library_root("save a Steps pipeline")
+    mgr = get_manager()
+    cards = [card.model_dump() for card in req.cards]
+    return await _bounded(
+        asyncio.to_thread(mgr.save_pipeline, req.name, req.description, cards),
+        "save a Steps pipeline",
+        LIBRARY_TIMEOUT_DETAIL,
+    )
+
+
+@app.post("/api/pipeline/run", dependencies=_GATED)
+async def api_pipeline_run(req: RunPipelineRequest) -> dict[str, Any]:
+    """Start a saved pipeline in the background: ``{instance_id, name, status}``, at once, before
+    any model call; poll ``GET /api/pipeline/run/{instance_id}``. 400 for a file that is no Steps
+    pipeline, a target or tool that does not resolve, or no model (``model`` or ``LLM_MODEL``), 404
+    with no library or no such pipeline, 429 when the running-agents limit is reached."""
+    library_root("run a Steps pipeline")
+    mgr = get_manager()
+    managed = await _bounded(
+        asyncio.to_thread(
+            mgr.run_pipeline,
+            req.name,
+            req.request,
+            model=req.model,
+            seconds=req.seconds,
+            max_tokens=req.max_tokens,
+        ),
+        "run a Steps pipeline",
+        LIBRARY_TIMEOUT_DETAIL,
+    )
+    return {
+        "instance_id": managed.instance_id,
+        "name": req.name,
+        "status": managed.status,
+    }
+
+
+@app.get("/api/pipeline/run/{instance_id}", dependencies=_GATED)
+async def api_pipeline_status(instance_id: str) -> dict[str, Any]:
+    """The status of a run: ``{instance_id, name, status, steps: [{id, status, reason, answer}],
+    answer, error, budget}``, copied from memory (it never waits on a turn). 404 for an unknown
+    instance, 400 for an instance that hosts no pipeline run."""
+    mgr = get_manager()
+    return await _bounded(
+        asyncio.to_thread(mgr.pipeline_status, instance_id),
+        f"read the status of pipeline run {instance_id}",
+        LIBRARY_TIMEOUT_DETAIL,
+    )
+
+
+@app.post("/api/pipeline/run/{instance_id}/cancel", dependencies=_GATED)
+async def api_pipeline_cancel(instance_id: str) -> dict[str, Any]:
+    """Ask a running pipeline to stop before its next step: ``{instance_id, cancelled}`` (false
+    when the run is over or already asked). A model call or tool call in flight is not
+    interrupted."""
+    mgr = get_manager()
+    cancelled = await _bounded(
+        asyncio.to_thread(mgr.cancel_pipeline, instance_id),
+        f"cancel pipeline run {instance_id}",
+        LIBRARY_TIMEOUT_DETAIL,
+    )
+    return {"instance_id": instance_id, "cancelled": cancelled}
+
+
+@app.get("/api/pipeline/{name}", dependencies=_GATED)
+async def api_pipeline_open(name: str) -> dict[str, Any]:
+    """The cards of a saved Steps pipeline, to edit: ``{name, description, cards: [{id, agent,
+    task, tools}]}``. 400 for an FSM the Steps compiler did not write, 404 for no library or no
+    such name."""
+    library_root("open a Steps pipeline")
+    mgr = get_manager()
+    return await _bounded(
+        asyncio.to_thread(mgr.open_pipeline, name),
+        "open a Steps pipeline",
         LIBRARY_TIMEOUT_DETAIL,
     )

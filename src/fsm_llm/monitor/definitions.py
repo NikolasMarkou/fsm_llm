@@ -8,13 +8,14 @@ the collector, instance manager, and web dashboard.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    StringConstraints,
     field_validator,
     model_serializer,
     model_validator,
@@ -64,6 +65,9 @@ from .constants import (
     MIN_BUFFER_SIZE,
     MIN_REFRESH_INTERVAL,
     MIN_TEMPERATURE,
+    PIPELINE_MAX_CARDS,
+    PIPELINE_MAX_DESCRIPTION_CHARS,
+    PIPELINE_MAX_TASK_CHARS,
 )
 
 
@@ -376,6 +380,62 @@ class ValidateFSMRequest(BaseModel):
     library_name: str | None = None
     kind: LibraryKind = "fsm"  # which library the name is in, and what ``document`` is
     inputs: list[str] = Field(default_factory=list, max_length=100)  # FSM host keys
+
+
+class PipelineCard(BaseModel):
+    """One step of a Steps pipeline as the page sends it. ``tools`` are NAMES chosen from the
+    operator's catalog (``GET /api/pipeline/catalog``); the save refuses a name the operator's
+    source does not offer. Only bounds are checked here: the compiler says which step and which
+    agent or tool is wrong, in a 400."""
+
+    model_config = ConfigDict(extra="forbid")  # a closed route: a stray field is a 422
+
+    id: str = Field(..., max_length=MAX_LIBRARY_NAME_LENGTH)
+    agent: str = Field(..., max_length=MAX_LIBRARY_NAME_LENGTH)
+    task: str = Field(default="", max_length=PIPELINE_MAX_TASK_CHARS)
+    tools: list[
+        Annotated[str, StringConstraints(max_length=MAX_LIBRARY_NAME_LENGTH)]
+    ] = Field(default_factory=list, max_length=MAX_STUB_TOOLS)
+
+
+class SavePipelineRequest(BaseModel):
+    """``POST /api/pipeline``: compile and save the Steps pipeline ``name`` (its FSM and the
+    presets of its tool steps). A name that is not itself a Steps pipeline is never replaced."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=MAX_LIBRARY_NAME_LENGTH)
+    description: str = Field(default="", max_length=PIPELINE_MAX_DESCRIPTION_CHARS)
+    cards: list[PipelineCard] = Field(..., min_length=1, max_length=PIPELINE_MAX_CARDS)
+
+    @field_validator("name")
+    @classmethod
+    def _not_the_catalog_path(cls, value: str) -> str:
+        # GET /api/pipeline/catalog is the catalog, so a pipeline of that name could not be opened
+        if value.strip().lower() == "catalog":
+            raise ValueError("a pipeline cannot be named 'catalog'")
+        return value
+
+
+class RunPipelineRequest(BaseModel):
+    """``POST /api/pipeline/run``: run the saved pipeline ``name`` on ``request`` in the
+    background. ``seconds`` is the clock of each step's agent, ``max_tokens`` the reply limit of
+    the one model interface of the run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=MAX_LIBRARY_NAME_LENGTH)
+    request: str = Field(..., min_length=1, max_length=MAX_TASK_LENGTH)
+    model: str | None = None  # None or blank: env LLM_MODEL, else HTTP 400
+    seconds: float = Field(
+        default=DEFAULT_AGENT_TIMEOUT_SECONDS,
+        gt=0,
+        le=MAX_AGENT_TIMEOUT_SECONDS,
+        allow_inf_nan=False,
+    )
+    max_tokens: int = Field(
+        default=DEFAULT_BUILDER_MAX_TOKENS, ge=1, le=MAX_BUILDER_TOKENS
+    )
 
 
 class StartConversationRequest(BaseModel):

@@ -3309,6 +3309,11 @@
       "delta": 2,
       "reason": "plan 6790f902 D-003: two anchors on monitor.pipeline (check_preset, pipeline_targets)",
       "token": "plan-2026-12-17T131134-6790f902/D-003"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 6790f902 D-003: anchor on the Steps routes of monitor.server.routes_fsm",
+      "token": "plan-2026-12-17T131134-6790f902/D-003"
     }
   ]
 }
