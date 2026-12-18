@@ -23,8 +23,11 @@ from fastapi.testclient import TestClient
 
 from fsm_llm import API
 from fsm_llm.agents import Agent
+from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.call_chain import ChainStep, call_chain
 from fsm_llm.core.executable_library import executables_path, save_executable
+from fsm_llm.core.fsm_library import LibraryError, save_fsm
+from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.engine.executables.directory import load_directory_registry
 from fsm_llm.meta.builders.executables import (
     answer_key,
@@ -33,13 +36,18 @@ from fsm_llm.meta.builders.executables import (
     workflow_targets,
 )
 from fsm_llm.monitor import pipeline
+from fsm_llm.monitor.exceptions import LibraryNotConfiguredError
 from fsm_llm.monitor.pipeline import (
     TOOL_AGENTS,
     catalog,
     check_preset,
+    check_tool_steps,
+    compile_pipeline,
+    is_tool_preset,
     load_tools,
     pipeline_targets,
     preset_policy,
+    read_pipeline,
     tool_preset,
     unresolved_targets,
 )
@@ -476,3 +484,430 @@ class TestToolsFlag:
         # the definition (manager), the one flag-driven caller (`_attach_all` of main) and nothing else
         assert callers == ["instance_manager/manager.py"]
         assert "tools=tools" in (root / "__main__.py").read_text(encoding="utf-8")
+
+
+def _card(step: str, agent: str, task: str = "", tools=()) -> dict[str, Any]:
+    return {
+        "id": step,
+        "agent": agent,
+        "task": task or f"do {step}",
+        "tools": list(tools),
+    }
+
+
+def _compile(*cards: dict[str, Any], registry=None):
+    return compile_pipeline(
+        _NAME, "a pipeline", list(cards), registry or default_registry()
+    )
+
+
+def _read(fsm, presets, registry=None):
+    return read_pipeline(
+        _NAME, fsm, presets.__getitem__, registry or default_registry()
+    )
+
+
+_FIVE = [
+    _card("a", "react", tools=["lookup"]),
+    _card("b", "orchestrator", tools=["lookup"]),
+    _card("c", "adapt"),
+    _card("d", "reasoning.analytical"),
+    _card("e", "react", "last one", ["lookup"]),
+]
+
+
+class TestCompileAndRead:
+    """Plan 6790f902 step 2: the cards compile to one FSM of ``call`` states and read back whole."""
+
+    @pytest.mark.parametrize("count", [1, 5])
+    def test_the_cards_read_back_to_themselves(self, count):
+        cards = _FIVE[:count]
+        fsm, presets = _compile(*cards)
+        read = _read(fsm, presets)
+        assert read == {"name": _NAME, "description": "a pipeline", "cards": cards}
+        assert list(presets) == [f"{_NAME}-{c['id']}" for c in cards if c["tools"]]
+
+    def test_a_reorder_and_a_removal_read_back_the_new_cards(self):
+        cards = [_FIVE[4], _FIVE[2], _FIVE[0]]
+        fsm, presets = _compile(*cards)
+        assert [s for s in fsm["states"] if s not in ("done", "failed")] == [
+            "e",
+            "c",
+            "a",
+        ]
+        assert _read(fsm, presets)["cards"] == cards
+        fsm, presets = _compile(*cards[:2])
+        assert _read(fsm, presets)["cards"] == cards[:2]
+
+    def test_every_agent_kind_the_catalog_offers_round_trips(self):
+        registry = default_registry()
+        offered = [a["id"] for a in catalog(registry, None)["agents"]]
+        assert {"react", "orchestrator", "adapt", "reasoning.analytical"} <= set(
+            offered
+        )
+        for agent in offered:
+            tools = ["lookup"] if agent in TOOL_AGENTS else []
+            fsm, presets = _compile(_card("one", agent, tools=tools))
+            assert _read(fsm, presets)["cards"] == [_card("one", agent, tools=tools)], (
+                agent
+            )
+
+    def test_the_input_joins_the_task_the_request_and_each_earlier_answer(self):
+        fsm, _ = _compile(
+            _card("a", "adapt", "first"), _card("b", "reasoning.analytical", "second")
+        )
+        first = fsm["states"]["a"]["call"]
+        second = fsm["states"]["b"]["call"]
+        assert first["target"] == "adapt" and second["target"] == "reasoning.analytical"
+        assert first["inputs"] == {
+            "task": {"cat": ["first", "\n\nRequest:\n", {"var": "request"}]}
+        }
+        assert second["inputs"] == {
+            "problem_statement": {
+                "cat": [
+                    "second",
+                    "\n\nRequest:\n",
+                    {"var": "request"},
+                    "\n\nResult of step a:\n",
+                    {"var": answer_key("a")},
+                ]
+            }
+        }
+        assert first["returns"] == {answer_key("a"): "answer"}
+
+    def test_the_saved_form_is_an_ordinary_fsm_that_loads_and_checks_clean(self):
+        fsm, _ = _compile(*_FIVE)
+        FSMDefinition(**fsm)
+        assert check_fsm(fsm, inputs=("request",)).errors == []
+        kinds = {sid: s.get("call") is not None for sid, s in fsm["states"].items()}
+        assert [sid for sid, is_call in kinds.items() if not is_call] == [
+            "done",
+            "failed",
+        ]
+        assert json.loads(json.dumps(fsm)) == fsm
+
+    @pytest.mark.parametrize(
+        ("mutate", "why"),
+        [
+            (
+                lambda fsm, p: fsm["states"].update(
+                    extra=dict(fsm["states"]["done"], id="extra")
+                ),
+                "step 'extra'",
+            ),
+            (lambda fsm, p: fsm.update(persona="p"), "FSM is not what"),
+            (
+                lambda fsm, p: fsm["states"]["a"]["call"].update(max_steps=3),
+                "FSM is not what",
+            ),
+            (lambda fsm, p: p["pl-a"].update(extra=1), "preset is not what"),
+            (
+                lambda fsm, p: p["pl-a"]["requires"].update(callables=["x"]),
+                "preset is not what",
+            ),
+            (
+                lambda fsm, p: p["pl-a"]["body"].update(options={"k": 1}),
+                "preset is not what",
+            ),
+            (
+                lambda fsm, p: p["pl-a"].update(body={"extends": "summarize"}),
+                "not offered",
+            ),
+            (lambda fsm, p: p.pop("pl-a"), "not readable"),
+            (
+                lambda fsm, p: fsm["states"]["b"]["call"]["inputs"].update(task=7),
+                "not a step",
+            ),
+        ],
+    )
+    def test_a_hand_edit_is_refused_by_the_exact_round_trip(self, mutate, why):
+        fsm, presets = _compile(
+            _card("a", "react", tools=["lookup"]), _card("b", "adapt")
+        )
+        mutate(fsm, presets)
+        with pytest.raises(ValueError, match=f"not a Steps pipeline: .*({why})"):
+            _read(fsm, presets)
+
+    def test_an_fsm_another_tool_wrote_is_not_a_pipeline(self):
+        chat_built = _fsm(("one", "adapt"))
+        with pytest.raises(ValueError, match="not a Steps pipeline"):
+            _read(chat_built, {})
+        with pytest.raises(ValueError, match="no states"):
+            _read("nope", {})
+
+    @pytest.mark.parametrize(
+        ("cards", "why"),
+        [
+            ([], "at least one step"),
+            ([_card("a", "adapt"), _card("a", "adapt")], "used twice"),
+            ([_card("done", "adapt")], "'done'"),
+            ([_card("failed", "adapt")], "'failed'"),
+            ([_card("request", "adapt")], "'request'"),
+            ([_card("Two Words", "adapt")], "not usable"),
+            ([_card("a-b", "adapt")], "not usable"),
+            ([_card("1a", "adapt")], "not usable"),
+            ([_card("a", "adapt", "x" * 2001)], "2000 characters"),
+            ([_card("a", "no-such-agent")], "not offered"),
+            ([_card("a", "adapt", tools=["lookup"])], "takes no tools"),
+            ([_card("a", "react")], "at least one"),
+            (
+                [{"id": "a", "agent": "adapt", "task": "t", "path": "/etc"}],
+                "holds only",
+            ),
+            ([_card("a", f"{_NAME}-a")], "not offered"),
+        ],
+    )
+    def test_the_compiler_refuses_what_it_cannot_write(self, cards, why):
+        with pytest.raises(ValueError, match=why):
+            compile_pipeline(_NAME, "d", cards, default_registry())
+
+    def test_the_cap_is_inclusive_and_the_description_is_bounded(self):
+        _compile(_card("a", "adapt", "x" * 2000))
+        with pytest.raises(ValueError, match="description"):
+            compile_pipeline(
+                _NAME, "d" * 501, [_card("a", "adapt")], default_registry()
+            )
+
+    def test_a_preset_id_too_long_for_a_file_name_is_a_bad_name(self):
+        with pytest.raises(LibraryError, match="name"):
+            compile_pipeline(
+                "n" * 60,
+                "d",
+                [_card("long_step", "react", tools=["lookup"])],
+                default_registry(),
+            )
+
+    def test_is_tool_preset_is_the_exact_form_only(self):
+        doc = _preset("a", "react")
+        assert is_tool_preset(doc, _NAME, "a")
+        assert not is_tool_preset(doc, _NAME, "b")
+        assert not is_tool_preset({**doc, "x": 1}, _NAME, "a")
+        assert not is_tool_preset(None, _NAME, "a")
+        assert not is_tool_preset(
+            {"body": {"extends": []}, "requires": {"tools": 1}}, _NAME, "a"
+        )
+
+    def test_check_tool_steps_names_the_step_and_the_tool(self, tools):
+        check_tool_steps(
+            [_card("a", "react", tools=["lookup"]), _card("b", "adapt")], tools
+        )
+        for card, wanted in (
+            (_card("a", "react", tools=["send_mail"]), "'send_mail'"),
+            (_card("a", "orchestrator", tools=["ghost"]), "'ghost'"),
+        ):
+            with pytest.raises(ValueError, match=f"step 'a'.*{wanted}"):
+                check_tool_steps([card], tools)
+        with pytest.raises(ValueError, match="--tools"):
+            check_tool_steps([_card("a", "react", tools=["lookup"])], None)
+
+    def test_a_compiled_pipeline_runs_to_done_with_the_text_in_each_step(
+        self, tools, tools_dir
+    ):
+        registry = default_registry()
+        fsm, presets = _compile(
+            _card("research", "react", "find the facts", ["lookup"]),
+            _card("analyse", "orchestrator", "weigh them", ["lookup"]),
+            _card("critique", "reasoning.analytical", "attack it"),
+            registry=registry,
+        )
+        for doc in presets.values():
+            registry.add_document(doc)
+        model = ScriptedModel(tool="lookup", tool_input={"query": "q"})
+        api = API.from_definition(
+            fsm,
+            llm_interface=model,
+            targets=pipeline_targets(
+                fsm, registry, tools, model, seconds=60.0, max_iterations=4
+            ),
+        )
+        conversation_id, _ = api.start_conversation({"request": "Which database?"})
+        api.run_until_terminal(conversation_id, max_steps=2000, dwell_steps=None)
+        data = api.get_data(conversation_id)
+        assert api.get_current_state(conversation_id) == "done", data
+        assert [data[f"step_{n}_result"]["status"] for n in range(3)] == ["ok"] * 3
+        seen = json.dumps(model.log)
+        for text in ("find the facts", "weigh them", "attack it", "Which database?"):
+            assert text in seen
+        assert "Result of step research" in seen and "Result of step analyse" in seen
+        api.end_conversation(conversation_id)
+
+
+class TestSaveAndOpen:
+    """``save_pipeline`` and ``open_pipeline`` on a manager with a library and an operator source."""
+
+    def _lib(self, tmp_path, tools):
+        lib = tmp_path / "lib"
+        manager, _ = _serve(lib, tools)
+        return lib, manager
+
+    def test_a_save_writes_the_presets_and_the_fsm_and_open_reads_them_back(
+        self, tmp_path, tools
+    ):
+        lib, manager = self._lib(tmp_path, tools)
+        saved = manager.save_pipeline(_NAME, "a pipeline", _FIVE)
+        assert saved["name"] == _NAME and saved["presets"] == ["pl-a", "pl-b", "pl-e"]
+        fsm, presets = _compile(*_FIVE)
+        assert json.loads((lib / "fsms" / "pl.json").read_text(encoding="utf-8")) == fsm
+        for preset_id, doc in presets.items():
+            stored = json.loads(
+                (lib / "executables" / f"{preset_id}.json").read_text(encoding="utf-8")
+            )
+            assert stored == doc
+        assert manager.open_pipeline(_NAME) == {
+            "name": _NAME,
+            "description": "a pipeline",
+            "cards": _FIVE,
+        }
+        # the reload ran: a saved preset is in the shared registry and is still no frame
+        registry = manager.executable_registry()
+        assert (
+            registry.get("pl-a") is not None and registry.resolve_target("pl-a") is None
+        )
+        manager.close()
+
+    def test_the_name_is_normalised_like_every_library_name(self, tmp_path, tools):
+        _, manager = self._lib(tmp_path, tools)
+        assert (
+            manager.save_pipeline("  Pl ", "d", [_card("a", "adapt")])["name"] == "pl"
+        )
+        manager.close()
+
+    def test_a_pipeline_is_replaced_and_a_removed_card_leaves_its_inert_preset(
+        self, tmp_path, tools
+    ):
+        lib, manager = self._lib(tmp_path, tools)
+        manager.save_pipeline(_NAME, "one", _FIVE)
+        manager.save_pipeline(_NAME, "two", [_FIVE[2], _FIVE[0]])
+        assert manager.open_pipeline(_NAME)["cards"] == [_FIVE[2], _FIVE[0]]
+        assert (lib / "executables" / "pl-b.json").exists()  # a named limit: inert
+        manager.close()
+
+    def test_a_chat_built_fsm_of_the_same_name_is_never_overwritten(
+        self, tmp_path, tools
+    ):
+        lib, manager = self._lib(tmp_path, tools)
+        save_fsm(lib, _NAME, _fsm(("one", "adapt")), inputs=("request",))
+        before = (lib / "fsms" / "pl.json").read_bytes()
+        with pytest.raises(
+            LibraryError, match="cannot be replaced from Steps"
+        ) as refused:
+            manager.save_pipeline(_NAME, "d", [_card("a", "adapt")])
+        assert refused.value.code == "exists"
+        assert (lib / "fsms" / "pl.json").read_bytes() == before
+        assert not (lib / "executables").exists()
+        manager.close()
+
+    def test_a_hand_edited_pipeline_is_no_longer_replaced_or_opened(
+        self, tmp_path, tools
+    ):
+        lib, manager = self._lib(tmp_path, tools)
+        manager.save_pipeline(_NAME, "d", _FIVE[:1])
+        path = lib / "executables" / "pl-a.json"
+        edited = json.loads(path.read_text(encoding="utf-8"))
+        edited["requires"]["tools"] = ["lookup", "extra"]
+        path.write_text(json.dumps(edited), encoding="utf-8")
+        with pytest.raises(ValueError, match="not a Steps pipeline"):
+            manager.open_pipeline(_NAME)
+        with pytest.raises(LibraryError) as refused:
+            manager.save_pipeline(_NAME, "d", _FIVE[:1])
+        assert refused.value.code == "exists"
+        assert json.loads(path.read_text(encoding="utf-8")) == edited
+        manager.close()
+
+    def test_a_foreign_executable_of_a_preset_name_is_not_overwritten(
+        self, tmp_path, tools
+    ):
+        lib, manager = self._lib(tmp_path, tools)
+        flow = compile_workflow(
+            "Flow",
+            "x",
+            [{"id": "think", "run": "adapt", "reads": "input"}],
+            {"adapt": "task"},
+        )
+        save_executable(
+            lib,
+            "pl-a",
+            flow,
+            allow={"executables": ["adapt"], "callables": [], "tools": []},
+            bases=None,
+        )
+        before = (lib / "executables" / "pl-a.json").read_bytes()
+        with pytest.raises(LibraryError, match="not a tool preset") as refused:
+            manager.save_pipeline(_NAME, "d", [_card("a", "react", tools=["lookup"])])
+        assert refused.value.code == "exists"
+        assert (lib / "executables" / "pl-a.json").read_bytes() == before
+        assert not (lib / "fsms" / "pl.json").exists()
+        manager.close()
+
+    @pytest.mark.parametrize(
+        ("card", "wanted"),
+        [
+            (_card("a", "react", tools=["send_mail"]), "'send_mail'"),
+            (_card("a", "orchestrator", tools=["ghost"]), "'ghost'"),
+        ],
+    )
+    def test_a_flagged_or_unknown_tool_is_refused_and_nothing_is_written(
+        self, tmp_path, tools, card, wanted
+    ):
+        lib, manager = self._lib(tmp_path, tools)
+        with pytest.raises(ValueError, match=f"step 'a'.*{wanted}"):
+            manager.save_pipeline(_NAME, "d", [card])
+        assert not (lib / "fsms").exists() and not (lib / "executables").exists()
+        manager.close()
+
+    def test_a_tool_step_on_a_monitor_with_no_tool_source_is_refused(self, tmp_path):
+        lib = tmp_path / "lib"
+        manager, _ = _serve(lib)
+        with pytest.raises(ValueError, match="--tools"):
+            manager.save_pipeline(_NAME, "d", [_card("a", "react", tools=["lookup"])])
+        manager.save_pipeline(_NAME, "d", [_card("a", "adapt")])  # tool-free needs none
+        manager.close()
+
+    def test_no_library_is_not_configured(self):
+        manager = _manager()
+        for call in (
+            lambda: manager.save_pipeline(_NAME, "d", [_card("a", "adapt")]),
+            lambda: manager.open_pipeline(_NAME),
+        ):
+            with pytest.raises(LibraryNotConfiguredError):
+                call()
+
+    def test_open_of_a_name_that_is_not_there_is_not_found(self, tmp_path, tools):
+        _, manager = self._lib(tmp_path, tools)
+        with pytest.raises(LibraryError) as missing:
+            manager.open_pipeline("ghost")
+        assert missing.value.code == "not_found"
+        manager.close()
+
+    def test_the_check_and_the_write_are_under_the_one_save_lock(
+        self, tmp_path, tools, monkeypatch
+    ):
+        from fsm_llm.monitor.instance_manager import pipeline as mixin
+
+        _, manager = self._lib(tmp_path, tools)
+        held = []
+        for name in ("save_fsm", "save_executable", "read_pipeline"):
+            real = getattr(mixin, name)
+
+            def spy(*args, _real=real, _name=name, **kwargs):
+                held.append((_name, mixin._SAVE_LOCK.locked()))
+                return _real(*args, **kwargs)
+
+            monkeypatch.setattr(mixin, name, spy)
+        manager.save_pipeline(_NAME, "d", [_card("a", "react", tools=["lookup"])])
+        manager.save_pipeline(_NAME, "d", [_card("a", "react", tools=["lookup"])])
+        assert {n for n, _ in held} == {"save_fsm", "save_executable", "read_pipeline"}
+        assert all(locked for _, locked in held), held
+        assert not mixin._SAVE_LOCK.locked()
+        manager.close()
+
+    def test_a_saved_pipeline_with_a_flagged_tool_added_later_is_refused_at_check(
+        self, tmp_path, tools
+    ):
+        """V7 judges every preset against the operator allow-list, not only the first refusal."""
+        _, manager = self._lib(tmp_path, tools)
+        refused = check_preset(
+            _preset("a", "react", ["send_mail"]), manager.executable_registry(), tools
+        )
+        assert refused.errors
+        manager.close()

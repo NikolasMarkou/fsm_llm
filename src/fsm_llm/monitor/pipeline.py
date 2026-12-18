@@ -32,32 +32,61 @@ Interface contract:
   is built before the refusal and no model is called.
 - ``unresolved_targets(fsm_data, resolver) -> [(state_id, target)]``: the ``call`` targets that
   *resolver* (an object with ``resolve_target``) does not answer, in state order.
+- ``compile_pipeline(name, description, cards, registry) -> (fsm, presets)``: a card is ``{id,
+  agent, task, tools}`` (``tools`` optional, only for an agent in ``TOOL_AGENTS``). ``fsm`` is
+  the FSM dict of ``call_chain`` (one silent ``call`` state per card, each reading its task text,
+  the run's request ``request`` and every earlier answer, each under a label) and ``presets`` the
+  tool presets by id (``<name>-<step>``), in card order. ``ValueError`` (``LibraryError`` for a
+  bad name) for no card, a step id that is not a lower-case identifier or is ``done``, ``failed``
+  or ``request``, a duplicate id, a task over ``PIPELINE_MAX_TASK_CHARS``, an agent that is not
+  offered, a tool step with no tool or a tool-free step with one. Pure: no file, no model.
+- ``check_tool_steps(cards, tools)``: ``ValueError`` naming the step and the tool for a tool that
+  is not offered or needs approval, or a tool step on a monitor with no tool source.
+- ``is_tool_preset(doc, name, step) -> bool``: *doc* is exactly what ``tool_preset`` writes for
+  that step (the one test of "a preset of ours" used by Open and by the overwrite rule).
+- ``read_pipeline(name, fsm_data, load_preset, registry) -> {name, description, cards}``: the
+  cards of a saved FSM, or ``ValueError("not a Steps pipeline: ...")``. It decompiles the FSM
+  (``load_preset(id)`` reads a preset, any failure is a refusal), COMPILES the cards again and
+  accepts only when the FSM and every preset equal what was read: whole dicts, so a hand edit
+  or an FSM another tool wrote is never accepted.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from fsm_llm.agents import Agent, PythonToolLoader, ToolRegistry
+from fsm_llm.core.definitions.call_chain import DONE, FAILED, ChainStep, call_chain
 from fsm_llm.core.definitions.errors import AgentError, FSMError
 from fsm_llm.core.definitions.executable import ENVELOPE_SCHEMA_VERSION_DEFAULT
+from fsm_llm.core.fsm_library import safe_name
 from fsm_llm.core.kind_call import call_raw_declared_targets
 from fsm_llm.core.results import RunResult
 from fsm_llm.core.verify.check import CheckReport, check_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.protocol import ExecutableNotFoundError
-from fsm_llm.meta.builders.executables import bases_lookup, workflow_targets
+from fsm_llm.meta.builders.executables import (
+    answer_key,
+    bases_lookup,
+    workflow_targets,
+)
 from fsm_llm.text import safe_text
+
+from .constants import PIPELINE_MAX_DESCRIPTION_CHARS, PIPELINE_MAX_TASK_CHARS
 
 __all__ = [
     "TOOL_AGENTS",
     "catalog",
     "check_preset",
+    "check_tool_steps",
+    "compile_pipeline",
+    "is_tool_preset",
     "load_tools",
     "pipeline_targets",
     "preset_policy",
+    "read_pipeline",
     "tool_preset",
     "unresolved_targets",
 ]
@@ -71,6 +100,10 @@ _DESCRIPTION_CHARS = 120
 _REASONING_GROUP = "Reasoning"
 _OTHER_GROUP = "Other"
 _WORKER = "reasoning_react"
+_RESERVED_STEPS = (DONE, FAILED, "request")
+_TOOL_INPUT = "task"  # the one input of `react` and `orchestrator`
+_REQUEST_KEY = "request"  # the context key a run starts with
+_CARD_KEYS = frozenset({"id", "agent", "task", "tools"})
 
 
 def _q(value: object) -> str:
@@ -311,3 +344,176 @@ def pipeline_targets(
             raise ValueError(f"step {_q(step)} names no readable target")
         add(step, target)
     return per_run
+
+
+def _step_id(step: Any, taken: set[str]) -> str:
+    """*step* if it is a usable, unused step id, else ``ValueError``."""
+    if not (
+        isinstance(step, str)
+        and safe_name(step) == step
+        and step.isidentifier()
+        and step not in _RESERVED_STEPS
+    ):
+        raise ValueError(
+            f"step id {_q(step)} is not usable: lower-case letters, digits and '_', "
+            f"starting with a letter, and not one of {', '.join(_RESERVED_STEPS)}"
+        )
+    if step in taken:
+        raise ValueError(f"step id {_q(step)} is used twice")
+    taken.add(step)
+    return step
+
+
+def _task_input(task: str, earlier: Sequence[str]) -> dict[str, Any]:
+    """The JsonLogic text a step reads: its task, the request and each earlier answer, labelled."""
+    text: list[Any] = [task, "\n\nRequest:\n", {"var": _REQUEST_KEY}]
+    for step in earlier:
+        text += [f"\n\nResult of step {step}:\n", {"var": answer_key(step)}]
+    return {"cat": text}
+
+
+def compile_pipeline(
+    name: str,
+    description: str,
+    cards: Sequence[Mapping[str, Any]],
+    registry: ExecutableRegistry,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """The FSM and the tool presets of *cards* (see the module contract)."""
+    name = safe_name(name)
+    if (
+        not isinstance(description, str)
+        or len(description) > PIPELINE_MAX_DESCRIPTION_CHARS
+    ):
+        raise ValueError(
+            f"the description is text of at most {PIPELINE_MAX_DESCRIPTION_CHARS} characters"
+        )
+    if not cards:
+        raise ValueError("a pipeline needs at least one step")
+    takes = {t.id: t.takes for t in workflow_targets(registry)}
+    taken: set[str] = set()
+    chain: list[ChainStep] = []
+    presets: dict[str, dict[str, Any]] = {}
+    for card in cards:
+        if not isinstance(card, Mapping) or not set(card) <= _CARD_KEYS:
+            raise ValueError(f"a step holds only {sorted(_CARD_KEYS)}")
+        step = _step_id(card.get("id"), taken)
+        where, agent = f"step {_q(step)}", card.get("agent")
+        task, names = card.get("task", ""), card.get("tools") or []
+        if not isinstance(task, str) or len(task) > PIPELINE_MAX_TASK_CHARS:
+            raise ValueError(
+                f"{where}: the task is text of at most {PIPELINE_MAX_TASK_CHARS} characters"
+            )
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValueError(f"{where}: tools is a list of tool names")
+        preset_id = f"{name}-{step}"
+        if isinstance(agent, str) and agent in TOOL_AGENTS:
+            safe_name(
+                preset_id
+            )  # LibraryError (bad_name) when it does not fit a file name
+            presets[preset_id] = tool_preset(name, step, agent, names)
+            target, parameter = preset_id, _TOOL_INPUT
+        elif isinstance(agent, str) and agent in takes and agent != preset_id:
+            if names:
+                raise ValueError(f"{where}: the agent {_q(agent)} takes no tools")
+            target, parameter = agent, takes[agent]
+        else:
+            raise ValueError(f"{where}: the agent {_q(agent)} is not offered")
+        chain.append(
+            ChainStep(
+                step,
+                target,
+                {parameter: _task_input(task, [c.id for c in chain])},
+                {answer_key(step): "answer"},
+            )
+        )
+    fsm = {
+        "name": name,
+        "description": description,
+        "version": "5.0",
+        **call_chain(chain),
+    }
+    return fsm, presets
+
+
+def check_tool_steps(
+    cards: Sequence[Mapping[str, Any]], tools: ToolRegistry | None
+) -> None:
+    """Refuse a tool step the operator source cannot serve (see the module contract)."""
+    for card in cards:
+        if card.get("agent") in TOOL_AGENTS:
+            _tool_subset(
+                f"step {_q(card.get('id'))}", list(card.get("tools") or []), tools
+            )
+
+
+def is_tool_preset(doc: Any, name: str, step: str) -> bool:
+    """True when *doc* is exactly the tool preset of the step (see the module contract)."""
+    try:
+        base = doc["body"]["extends"]
+        return bool(doc == tool_preset(name, step, base, doc["requires"]["tools"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _not_a_pipeline(why: str) -> ValueError:
+    return ValueError(f"not a Steps pipeline: {why}")
+
+
+def _card_of(
+    name: str, step: str, state: Any, load_preset: Callable[[str], Any]
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The card a ``call`` state reads back to, and the preset it targets (``None`` when none)."""
+    call = state.get("call") if isinstance(state, dict) else None
+    inputs = call.get("inputs") if isinstance(call, dict) else None
+    target = call.get("target") if isinstance(call, dict) else None
+    expression = (
+        next(iter(inputs.values())) if isinstance(inputs, dict) and inputs else None
+    )
+    parts = expression.get("cat") if isinstance(expression, dict) else None
+    if not (isinstance(target, str) and isinstance(parts, list) and parts):
+        raise _not_a_pipeline(f"step {_q(step)} is not a step the compiler writes")
+    card: dict[str, Any] = {"id": step, "agent": target, "task": parts[0], "tools": []}
+    if target != f"{name}-{step}":
+        return card, None
+    try:
+        preset = load_preset(target)
+        card["agent"] = preset["body"]["extends"]
+        card["tools"] = list(preset["requires"]["tools"])
+    except (KeyError, TypeError, ValueError, OSError):
+        raise _not_a_pipeline(
+            f"the preset of step {_q(step)} is not readable"
+        ) from None
+    return card, preset
+
+
+def read_pipeline(
+    name: str,
+    fsm_data: Any,
+    load_preset: Callable[[str], Any],
+    registry: ExecutableRegistry,
+) -> dict[str, Any]:
+    """The cards of a saved pipeline, or ``ValueError`` (see the module contract)."""
+    states = fsm_data.get("states") if isinstance(fsm_data, dict) else None
+    if not isinstance(states, dict):
+        raise _not_a_pipeline("the FSM has no states")
+    cards: list[dict[str, Any]] = []
+    found: dict[str, Any] = {}
+    for step, state in states.items():
+        if step in (DONE, FAILED):
+            continue
+        card, preset = _card_of(name, step, state, load_preset)
+        cards.append(card)
+        if preset is not None:
+            found[f"{name}-{step}"] = preset
+    description = fsm_data.get("description", "")
+    try:
+        fsm, presets = compile_pipeline(name, description, cards, registry)
+    except ValueError as e:
+        raise _not_a_pipeline(str(e)) from None
+    if fsm != fsm_data:
+        raise _not_a_pipeline(
+            "the FSM is not what the Steps compiler writes for its steps"
+        )
+    if presets != found:
+        raise _not_a_pipeline("a tool preset is not what the Steps compiler writes")
+    return {"name": name, "description": description, "cards": cards}

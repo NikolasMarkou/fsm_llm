@@ -50,6 +50,26 @@ def test_a_chain_calls_each_target_and_reads_its_answer() -> None:
     assert data["first"] == "Answer: ok" and data["second"]
 
 
+def test_a_ready_expression_is_passed_through_unchanged() -> None:
+    """The third call site (the monitor's Steps) writes its own JsonLogic text."""
+    text = {"cat": ["do it", "\n\n", {"var": "request"}]}
+    body = call_chain(
+        [ChainStep("plan", "self_consistency", {"task": text}, {"first": "answer"})]
+    )
+    assert body["states"]["plan"]["call"]["inputs"] == {"task": text}
+    assert body["states"]["plan"]["call"]["inputs"]["task"] is not text  # a copy
+    model = runs.ScriptedModel()
+    api = API.from_definition(
+        {"name": "c", "description": "c", "version": "5.0", **body},
+        llm_interface=model,
+        targets=_registry(),
+    )
+    conversation_id, _ = api.start_conversation({"request": "hello"})
+    api.run_until_terminal(conversation_id, max_steps=200, dwell_steps=None)
+    assert api.get_current_state(conversation_id) == DONE
+    assert api.get_data(conversation_id)["first"] == "Answer: ok"
+
+
 def test_an_empty_chain_is_done_at_once() -> None:
     assert list(call_chain([])["states"]) == [DONE]
 

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
     from fsm_llm import API, LLMUsage, RoleCatalog
     from fsm_llm.engine.executables import ExecutableRegistry
+    from fsm_llm.tools import ToolRegistry
 
     from ..collector import EventCollector
     from ..definitions import ConversationSnapshot, MonitorConfig, MonitorEvent
@@ -49,6 +50,9 @@ class _InstanceSurface:
 
         @property
         def roles(self) -> RoleCatalog | None: ...
+
+        @property
+        def tools(self) -> ToolRegistry | None: ...
 
         # InstanceManager (manager.py)
         def _new_collector(self) -> EventCollector: ...
@@ -88,6 +92,10 @@ class _InstanceSurface:
         def _check_agent_capacity(self) -> None: ...
 
         def executable_registry(self) -> ExecutableRegistry: ...
+
+        def reload_executables(self) -> None: ...
+
+        def library_reserved_ids(self) -> list[str]: ...
 
         # LifecycleMixin (lifecycle.py)
         def _register_instance(

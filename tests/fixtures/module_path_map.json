@@ -1127,6 +1127,7 @@
     "fsm_llm.monitor.exceptions",
     "fsm_llm.monitor.instance_manager.fsm",
     "fsm_llm.monitor.instance_manager.lifecycle",
+    "fsm_llm.monitor.instance_manager.pipeline",
     "fsm_llm.monitor.instance_manager.registry",
     "fsm_llm.monitor.instance_manager.roles",
     "fsm_llm.monitor.instance_manager.surface",

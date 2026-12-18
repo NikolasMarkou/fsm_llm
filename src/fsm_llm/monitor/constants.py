@@ -121,6 +121,12 @@ MAX_KNOWLEDGE_DIFF_LINES = (
 # the 504 text of a knowledge read or write (the form of `support.LIBRARY_TIMEOUT_DETAIL`)
 KNOWLEDGE_TIMEOUT_DETAIL = "knowledge operation timed out"
 
+# --- Steps pipelines (plan 6790f902) ---
+PIPELINE_MAX_TASK_CHARS = (
+    2000  # one card's task text (the cap of an agent's instructions)
+)
+PIPELINE_MAX_DESCRIPTION_CHARS = 500  # the description of a saved pipeline
+
 # --- Visualizer page ---
 VIZ_EDGE_LABEL_CHARS = 30  # edge label shown on the graph and in its table
 

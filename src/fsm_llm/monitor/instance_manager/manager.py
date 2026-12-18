@@ -3,7 +3,7 @@
 The class holds the constructor, the properties and ``attach_*`` calls, the loguru sink,
 ``close``, the instance queries, the metrics and usage, the typed getters and the two
 event recorders. Every other method is in one mixin of this package (``snapshots``,
-``fsm``, ``agent``, ``lifecycle``).
+``fsm``, ``agent``, ``lifecycle``, ``pipeline``).
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ from .managed import (
     api_usage,
     catalog_usage,
 )
+from .pipeline import PipelineMixin
 from .snapshots import SnapshotsMixin
 
 _T = TypeVar("_T")
@@ -55,6 +56,7 @@ class InstanceManager(
     FsmMixin,
     AgentsMixin,
     LifecycleMixin,
+    PipelineMixin,
 ):
     """Manages multiple FSM and agent instances.
 

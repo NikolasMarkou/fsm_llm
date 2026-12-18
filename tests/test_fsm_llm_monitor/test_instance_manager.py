@@ -1676,6 +1676,7 @@ _OLD_MEMBERS = frozenset(
         "_finish_conversation",
         "_get_agent",
         "_get_fsm",
+        "_library_root",
         "_get_typed",
         "_held_by_instance",
         "_make_room",
@@ -1734,8 +1735,10 @@ _OLD_MEMBERS = frozenset(
         "library_reserved_ids",
         "list_instances",
         "okf_root",
+        "open_pipeline",
         "reload_executables",
         "roles",
+        "save_pipeline",
         "send_message",
         "skills_root",
         "start_conversation",
@@ -1754,7 +1757,7 @@ def _package_dir():
 
 class TestInstanceManagerPackageLayout:
     """``monitor/instance_manager.py`` is a package at the same dotted path:
-    ``InstanceManager`` is a shell over four mixins, the ``Managed*`` classes
+    ``InstanceManager`` is a shell over five mixins, the ``Managed*`` classes
     sit in one module, a private name lives in its defining module."""
 
     def test_the_facade_exports_exactly_the_public_names(self):
@@ -1785,7 +1788,7 @@ class TestInstanceManagerPackageLayout:
             assert obj.__module__ == f"{_PACKAGE}.{module}", name
             assert vars(importlib.import_module(f"{_PACKAGE}.{module}"))[name] is obj
 
-    def test_instance_manager_is_a_shell_over_four_mixins(self):
+    def test_instance_manager_is_a_shell_over_five_mixins(self):
         from fsm_llm.monitor.instance_manager import InstanceManager
 
         assert [c.__name__ for c in InstanceManager.__mro__] == [
@@ -1794,6 +1797,7 @@ class TestInstanceManagerPackageLayout:
             "FsmMixin",
             "AgentsMixin",
             "LifecycleMixin",
+            "PipelineMixin",
             "_InstanceSurface",
             "object",
         ]
