@@ -90,10 +90,10 @@ def admission(
     under ``inputs`` and ``return_keys``, and a procedure the policy needs approved with
     ``approved`` false. Never raises.
     """
-    # DECISION plan-2026-12-18T133000-7c41e9d2/R-004
     # A compile may name an executable the policy lists (G5 `call-state`), so a stored procedure
     # may hold a `call` to one: `supported_in_procedure` stays False for `call` (it is kind-level),
     # and the policy decides here per state. Do NOT open `llm`, `parallel` or `wait` this way.
+    # (Plan 2026-12-18 decision R-004, decisions.md.)
     for state in definition.states.values():
         spec = kind_of(state)
         if spec.supported_in_procedure:
