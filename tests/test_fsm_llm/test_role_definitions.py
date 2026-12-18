@@ -267,7 +267,7 @@ class TestKindRoleFields:
             "approval",
             "max_seconds",
         )
-        assert LLM.role_fields == ()
+        assert LLM.role_fields == ("persona", "instructions", "model")
 
     def test_every_listed_field_is_a_role_field_and_every_role_field_is_taken(self):
         listed = {name for spec in KINDS for name in spec.role_fields}
@@ -376,12 +376,11 @@ class TestDefinitionRoles:
     @pytest.mark.parametrize(
         ("kind", "state"),
         [
-            ("completion", _completion_state("tools", role="r")),
             ("synthesize", _synthesize_state("solve", role="r")),
         ],
     )
     def test_a_role_on_a_kind_that_takes_none_is_refused(self, kind, state):
-        kind_name = "llm" if kind == "completion" else kind
+        kind_name = kind
         message = _refusal(_body({"r": {"persona": "p"}}, **{state["id"]: state}))
         assert f"a {kind_name} state cannot wear a role" in message
         assert f"State '{state['id']}'" in message
@@ -483,10 +482,9 @@ def _refused_cases() -> list[dict[str, Any]]:
     unknown["states"]["end"]["role"] = "nope"
     wrong_field = _body({"r": {"tools": ["a"]}})
     wrong_field["states"]["end"]["role"] = "r"
-    on_completion = _body({"r": {"persona": "p"}}, tools=_completion_state(role="r"))
     on_synthesize = _body({"r": {"persona": "p"}}, solve=_synthesize_state(role="r"))
     bad_name = _body({"bad-name": {"persona": "p"}})
-    return [unknown, wrong_field, on_completion, on_synthesize, bad_name]
+    return [unknown, wrong_field, on_synthesize, bad_name]
 
 
 class TestTheValidatorIsNeverStricter:
@@ -569,7 +567,6 @@ _REFUSED_BY_THE_LOADER = {
     "name_non_ascii": _body({"caf\u00e9": {}}),
     "name_empty": _body({"": {}}),
     "name_too_long": _body({"a" * 101: {}}),
-    "role_on_completion": _body({"r": {}}, tools=_completion_state(role="r")),
     "role_on_synthesize": _body({"r": {}}, solve=_synthesize_state(role="r")),
     "call_field_on_conversation": _conversation_role({"tools": ["a"]}),
     "conversation_field_on_call": _call_role({"context_scope": {"read_keys": ["k"]}}),
@@ -595,6 +592,7 @@ _ACCEPTED_BY_THE_LOADER = {
     ),
     "unused_role": _body({"r": {"persona": "p"}}),
     "completion_without_role": _body({}, tools=_completion_state()),
+    "role_on_completion": _body({"r": {}}, tools=_completion_state(role="r")),
 }
 
 

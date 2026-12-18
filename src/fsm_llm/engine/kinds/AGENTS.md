@@ -51,7 +51,7 @@ Class hierarchy: `StateExecutor` <- `AsyncExtractExecutor` (sync `extract` = `ru
 | `services.py` | `_PipelineServices` Protocol | Add a member only when an executor reads it |
 | `conversation/` | Conversation-kind Pass 1 and post-transition extraction | Stateless singleton executor; builds `ConversationPass1(pipeline)` per call |
 | `llm.py` | `LLMExecutor`, `aturn`/`turn` | Request is `system(instructions)` plus a copy of the transcript, nothing else (944e2692/D-021) |
-| `call.py` | `CallExecutor`, `write_call_request`, `write_primitive_request`, `write_eval_request` | Emits `executable/resolve` when a run scope is bound. Its module docstring still says a role on a tool call is refused; the code does not (see Failure modes) |
+| `call.py` | `CallExecutor`, `write_call_request`, `write_primitive_request`, `write_eval_request` | Emits `executable/resolve` when a run scope is bound. A code-backed `pattern` target and `preserve_history`/`spawn` on a call to a tool are refused `push_failed`; a role on a call to a frame or to a tool is served by `settle` |
 | `call_records.py` | Record builders, ownership tests, value caps, `commit_arrival`, `chosen_target` | Anchors baa37f40/D-025, e2f26d0e/D-049. Import from here, not through `call.py` |
 | `call_inputs.py` | `call_inputs`, `filter_caller_inputs`, `InputSide` | The one input reader and the one caller-input filter |
 | `parallel.py` | `ParallelExecutor`, `branch_plan`, `Branch`, `Plan`, `JoinTally`, `applications`, `has_run_branch`, `parallel_problem`, `PARALLEL_MODE` | `branch_plan` is the one branch derivation; `settle` re-runs it |

@@ -106,12 +106,12 @@ State kinds (`state_kinds.KINDS`):
 | Kind | Config field | Default result key | `requires_*` | `role_fields` |
 | --- | --- | --- | --- | --- |
 | `conversation` | none | none | none | `persona`, `instructions`, `model`, `context_scope` |
-| `llm` | `llm` | kernel constant `DEFAULT_COMPLETION_RESULT_KEY` | none | none |
+| `llm` | `llm` | kernel constant `DEFAULT_COMPLETION_RESULT_KEY` | none | `persona`, `instructions`, `model` |
 | `call` | `call` | `call_result` | `requires_targets` | `persona`, `instructions`, `model`, `tools`, `approval`, `max_seconds` |
 | `parallel` | `parallel` | `parallel_result` | none | none |
 | `wait` | `wait` | `wait_result` | `requires_executor` | none |
 
-`synthesize` is not a kind: it is expanded into `call` states and one conversation state before validation. The module docstring of `state_kinds.py` still says "six kinds" and lists `synthesize`; the registry holds five.
+`synthesize` is not a kind: it is expanded into `call` states and one conversation state before validation. The module docstring of `state_kinds.py` names the five kinds and says `synthesize` is a derived form; `TestRegistryShape.test_the_module_docstring_names_the_same_kinds_as_the_registry` holds the two together.
 
 - Result records carry a `status` (a `codes.Status` value) and a `reason` when set (a `codes.Reason` value). `kind_call` holds the sample records the loader tests edges against: `absent` (no record), `running`, `failed`, `aborted`, plus `partial` for a several-notice wait and `timeout` for a wait with a timeout.
 - `EdgeRule.routed` maps a sample label to the state its failure edge goes to instead of `on_failure`. Only `wait_edge_rule` sets it: `{"timeout": on_timeout}` for a wait with a timeout, whose timeout sample is `failed` with reason `budget_spent`.

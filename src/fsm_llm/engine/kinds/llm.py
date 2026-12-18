@@ -7,6 +7,7 @@ Interface contract: ``StateExecutor`` (the package docstring of ``fsm_llm.engine
 from __future__ import annotations
 
 import copy
+import textwrap
 from contextlib import nullcontext
 from typing import Any
 
@@ -15,6 +16,7 @@ from pydantic import ValidationError
 from fsm_llm.aio import acall, run_sync
 from fsm_llm.constants import COMPLETION_TOOL_CHOICE_KEYWORDS
 from fsm_llm.context import record_cut_off, was_cut_off
+from fsm_llm.context.layout import sanitize_text_for_prompt
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     CompletionRequest,
@@ -24,6 +26,7 @@ from fsm_llm.core.definitions import (
     FSMInstance,
     LLMResponseError,
     LLMStateConfig,
+    Role,
     State,
 )
 from fsm_llm.core.definitions.results import form_record
@@ -68,10 +71,12 @@ class LLMExecutor(AsyncExtractExecutor):
                 f"LLMExecutor.extract needs a state with an llm "
                 f"config; state '{state.id}' has none"
             )
-        # An llm state wears no role of its own (the loader refuses it), but the frame it runs
-        # in may carry an AMBIENT role (a `call` that wears one): then `llm_for` gives the role's
-        # connection and the label names the role. With none it is `pipeline.llm_interface`
-        # itself and no label, so a definition with no role sends the same bytes.
+        # An llm state wears a role (Tier A over the llm kind, plan 2026-12-18 D-006) or runs in a
+        # frame that carries an AMBIENT role (a `call` that wears one): then `llm_for` gives the
+        # role's connection, the role's persona and instructions are a `<role>` section of the one
+        # call, and the label names the role. With none it is `pipeline.llm_interface` itself, no
+        # section and no label, so a definition with no role sends the same bytes.
+        role = pipeline.role_for(instance, state)
         with role_scope(pipeline.role_label(instance, state)):
             response: DataExtractionResponse = await acall(
                 self,
@@ -80,6 +85,7 @@ class LLMExecutor(AsyncExtractExecutor):
                 instance,
                 state.llm,
                 conversation_id,
+                role=role,
             )
         instance.last_extraction_response = response
         return response
@@ -90,10 +96,11 @@ class LLMExecutor(AsyncExtractExecutor):
         instance: FSMInstance,
         config: LLMStateConfig,
         conversation_id: str,
+        role: Role | None = None,
     ) -> DataExtractionResponse:
         """``run_sync`` over ``aturn``, the one body."""
         return run_sync(
-            LLMExecutor.aturn(llm_interface, instance, config, conversation_id)
+            LLMExecutor.aturn(llm_interface, instance, config, conversation_id, role)
         )
 
     @staticmethod
@@ -102,6 +109,7 @@ class LLMExecutor(AsyncExtractExecutor):
         instance: FSMInstance,
         config: LLMStateConfig,
         conversation_id: str,
+        role: Role | None = None,
     ) -> DataExtractionResponse:
         """Pass-1 work of an llm state: one ``complete`` call.
 
@@ -164,6 +172,11 @@ class LLMExecutor(AsyncExtractExecutor):
             if config.instructions is not None
             else []
         )
+        # A role the state wears (or the ambient role of its frame) adds ONE system section, the
+        # same `<role>` section Pass 2 renders. No role: no section, and the bytes are the ones
+        # D-021 pins. Only a role-wearing state moves, and none of the shipped ones wears a role.
+        if (section := _role_section(role)) is not None:
+            messages.append({"role": "system", "content": section})
         messages.extend(copy.deepcopy(transcript))
 
         response_format: dict[str, Any] | None = None
@@ -221,6 +234,32 @@ class LLMExecutor(AsyncExtractExecutor):
             },
             confidence=1.0,
         )
+
+
+def _role_section(role: Role | None) -> str | None:
+    """The ``<role>`` system section of an ``llm`` state, or ``None`` (no role, or no text).
+
+    The tags and the sanitizer are the ones ``ResponseGenerationPromptBuilder._build_role_section``
+    uses for Pass 2, so a role reads the same to a model on either kind. ``None`` for a role with
+    neither persona nor instructions (a role that only routes a model says nothing). Never raises.
+    """
+    if role is None or not (role.persona or role.instructions):
+        return None
+    lines = ["<role>"]
+    if role.persona:
+        lines += [
+            "<role_persona>",
+            sanitize_text_for_prompt(role.persona),
+            "</role_persona>",
+        ]
+    if role.instructions:
+        lines += [
+            "<role_instructions>",
+            textwrap.dedent(sanitize_text_for_prompt(role.instructions)).strip(),
+            "</role_instructions>",
+        ]
+    lines.append("</role>")
+    return "\n".join(lines)
 
 
 def _result_record(state_id: str, reply: CompletionResponse) -> dict[str, Any]:

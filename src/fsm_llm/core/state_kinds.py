@@ -116,8 +116,9 @@ Interface contract:
   - ``role_fields``: the ``Role`` fields a state of the kind takes; empty means a role is
     refused at load (``definitions.role.role_problem``). ``conversation``: ``persona``,
     ``instructions``, ``model``, ``context_scope``. ``call``: ``persona``, ``instructions``,
-    ``model``, ``tools``, ``approval``, ``max_seconds``. ``llm``, ``synthesize``, ``parallel``
-    and ``wait``: none.
+    ``model``, ``tools``, ``approval``, ``max_seconds``. ``llm``: ``persona``, ``instructions``,
+    ``model`` (a ``<role>`` section of its one call and the connection that serves it).
+    ``synthesize``, ``parallel`` and ``wait``: none.
 
 - ``RawLintServices``: the facts the raw lint needs and this leaf may not import: the reply
   kinds of a completion, the default result key of an ``llm`` state and the reader of
@@ -495,6 +496,10 @@ LLM = KindSpec(
     # A stored procedure may not hold an llm state (the reason code
     # `completion_unsupported`, kept unchanged).
     supported_in_procedure=False,
+    # A role the state wears itself (Tier A over the llm kind): its persona and instructions are
+    # a `<role>` section of the one call, and its model serves the call. `tools` is NOT taken:
+    # there is no `functions` list to intersect yet, so a role's tools would have no consumer.
+    role_fields=("persona", "instructions", "model"),
 )
 
 # Plan baa37f40 D-015 (roadmap E3.1): the `call` kind. The engine writes its result key

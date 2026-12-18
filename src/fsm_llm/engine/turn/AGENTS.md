@@ -91,7 +91,7 @@ MessagePipeline(
 | `apply_arrival(instance, conversation_id)` | `None` | Raises `TransitionEvaluationError` |
 | `blank_stale_record(instance, conversation_id)` | `None` | Sets the state's own stamped result record to `None` in place |
 | `get_state(instance, conversation_id=None)` | `State` | `StateNotFoundError` |
-| `role_for(instance, state)` | `Role \| None` | Non-`None` only for `conversation` states; own role overlaid on the frame's ambient role |
+| `role_for(instance, state)` | `Role \| None` | Non-`None` only for `conversation` and `llm` states (the `llm` role is a `<role>` section of its one call); own role overlaid on the frame's ambient role |
 | `llm_for(instance, state)` | `LLMInterface` | Interface for extraction and reply calls; never used for classifiers |
 | `role_label(instance, state)` | `str \| None` | Role name for the event log, no decision reads it |
 | `scope_for(conversation_id)` | `(resolver, tool source)` | Narrowed or replaced by the frame's bindings |

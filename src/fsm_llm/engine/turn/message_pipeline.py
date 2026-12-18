@@ -180,21 +180,25 @@ class MessagePipeline(
         instance's OWN definition (``fsm_resolver(instance.fsm_id)``): a pushed child answers from
         ITS roles table, never its parent's. A state with no role returns ``None`` after one
         attribute test (no resolver call), the hot path of every definition without roles. A state
-        of a kind other than ``conversation`` returns ``None`` too, wearing a role or not: the
-        overlay (persona, instructions, model, read scope) is the conversation kind's, and a
-        ``call`` state's role has no consumer. A role name the table lacks cannot occur after load;
-        if it does, ``FSMError`` names the state and the role and nothing falls back silently.
+        of a kind other than ``conversation`` or ``llm`` returns ``None`` too, wearing a role or
+        not: the overlay (persona, instructions, model, read scope) is the conversation kind's, and
+        a ``call`` state's role has no consumer. A role name the table lacks cannot occur after
+        load; if it does, ``FSMError`` names the state and the role and nothing falls back silently.
         """
         name = state.role
         ambient = self.ambient_of(instance)
         if name is None and ambient is None:
             return None
         # DECISION plan-2026-12-04T145454-32019baf/D-030
-        # only a `conversation` state wears a role in the pipeline (finding B-02).
-        # A `call` state's role is the ambient role of the frame it pushes (below), never the
-        # reply the call state speaks itself: applying its persona or model to that reply would
-        # put the role on the parent's own reply as well. Do NOT widen this test to `call`.
-        if kind_of(state).name != StateKindName.CONVERSATION.value:
+        # only a `conversation` state wears a role in the pipeline (finding B-02). The `llm` kind
+        # joined it (plan 2026-12-18 D-006): its persona and instructions are a `<role>` section of
+        # its one call and its model serves it. A `call` state's role is the ambient role of the
+        # frame it pushes (below), never the reply the call state speaks itself. Do NOT widen this
+        # test to `call`.
+        if kind_of(state).name not in (
+            StateKindName.CONVERSATION.value,
+            StateKindName.LLM.value,
+        ):
             # a `call` state's role is never the reply it speaks itself: that reply stays on the conversation's interface, with no role text
             return None
         own: Role | None = None
