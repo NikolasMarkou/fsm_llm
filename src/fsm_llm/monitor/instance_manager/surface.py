@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
     from ..collector import EventCollector
     from ..definitions import ConversationSnapshot, MonitorConfig, MonitorEvent
-    from .managed import ManagedAgent, ManagedFSM, ManagedInstance
+    from .managed import ManagedAgent, ManagedFSM, ManagedInstance, PipelineRun
 
 
 class _InstanceSurface:
@@ -97,7 +97,26 @@ class _InstanceSurface:
 
         def library_reserved_ids(self) -> list[str]: ...
 
+        # FsmMixin (fsm.py)
+        def _register_fsm(
+            self,
+            api: API,
+            fsm_data: dict[str, Any],
+            instance_id: str,
+            label: str,
+            source: str,
+            catalog: Any,
+            synthesis: Any,
+            run: PipelineRun | None = None,
+        ) -> ManagedFSM: ...
+
+        def _finish_conversation(
+            self, inst: ManagedFSM, conversation_id: str
+        ) -> None: ...
+
         # LifecycleMixin (lifecycle.py)
+        def end_instance(self, instance_id: str) -> None: ...
+
         def _register_instance(
             self,
             managed: ManagedInstance,

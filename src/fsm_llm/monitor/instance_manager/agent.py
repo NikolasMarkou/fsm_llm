@@ -53,7 +53,7 @@ from ..exceptions import (
     MonitorCapacityError,
 )
 from .handlers import _build_context_capture_handlers, _build_monitor_handlers
-from .managed import ManagedAgent, _new_instance_id
+from .managed import ManagedAgent, ManagedFSM, _new_instance_id
 from .registry import build_executable_registry
 from .roles import first_catalog_need, missing_catalog_text
 from .surface import _InstanceSurface
@@ -469,8 +469,15 @@ class AgentsMixin(_InstanceSurface):
             running = sum(
                 1
                 for inst in self._instances.values()
-                if isinstance(inst, ManagedAgent)
-                and inst.status in ACTIVE_AGENT_STATUSES
+                if (
+                    isinstance(inst, ManagedAgent)
+                    and inst.status in ACTIVE_AGENT_STATUSES
+                )
+                or (
+                    isinstance(inst, ManagedFSM)
+                    and inst.run is not None
+                    and inst.run.status == "running"
+                )
             )
         if running >= self._config.max_running_agents:
             raise MonitorCapacityError(

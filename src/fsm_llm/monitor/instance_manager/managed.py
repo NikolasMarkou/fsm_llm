@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -48,6 +49,26 @@ class _ManagedBase:
         )
 
 
+@dataclass
+class PipelineRun:
+    """The state of one Steps run, shared by the run thread, the status read and cancel.
+
+    ``steps`` holds one ``{id, status, reason, answer}`` per card, in order (``pending``,
+    ``running``, ``ok``, ``failed`` or ``aborted``); ``status`` is ``running``, ``completed``,
+    ``failed``, ``cancelled`` or ``stopped`` (a spent budget, named in ``budget``). Every write
+    is made under the manager's ``_lock`` and every read copies under it, so a read never waits
+    on a turn. ``cancel`` is read between steps only. ``thread`` is published after it started.
+    """
+
+    name: str
+    steps: list[dict[str, Any]]
+    status: str = "running"
+    error: str | None = None
+    budget: str | None = None
+    cancel: threading.Event = field(default_factory=threading.Event)
+    thread: threading.Thread | None = None
+
+
 class ManagedFSM(_ManagedBase):
     """A managed FSM API instance."""
 
@@ -73,6 +94,8 @@ class ManagedFSM(_ManagedBase):
         # the catalog the instance was launched with (None when none was attached): its role
         # connections are metered apart from the API's own interface (``catalog_usage``)
         self.roles: RoleCatalog | None = None
+        # the Steps run this instance hosts (``run_pipeline``), else None
+        self.run: PipelineRun | None = None
 
     def to_info(self) -> InstanceInfo:
         return self._info(

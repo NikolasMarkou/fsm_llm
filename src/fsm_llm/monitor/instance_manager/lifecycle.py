@@ -101,7 +101,9 @@ class LifecycleMixin(_InstanceSurface):
                 ):
                     continue  # another launch took the room: make it again, outside the lock
                 self._check_instance_room()
-                if isinstance(managed, ManagedAgent):
+                if isinstance(managed, ManagedAgent) or (
+                    isinstance(managed, ManagedFSM) and managed.run is not None
+                ):  # a Steps run is a background thread, counted like an agent
                     self._check_agent_capacity()
                 self._instances[instance_id] = managed
                 self._collectors[instance_id] = collector
@@ -167,6 +169,14 @@ class LifecycleMixin(_InstanceSurface):
         an agent. ``end_instance`` and ``close`` share it; only ``end_instance``
         waits for the agent."""
         if isinstance(inst, ManagedFSM):
+            run = inst.run
+            if run is not None:
+                # A Steps run stops at its next step: the flag is set BEFORE the conversations
+                # are ended, and a short join lets a run that is between steps finish its own end
+                # (a model call in flight is not interrupted, as for an agent).
+                run.cancel.set()
+                if join_agent and run.thread is not None and run.thread.is_alive():
+                    run.thread.join(timeout=1.5)
             # End every conversation while the global handlers are still
             # active, then detach them (see ``_close_fsm_api``).
             self._close_fsm_api(inst, inst.instance_id)

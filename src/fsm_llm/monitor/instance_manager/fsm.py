@@ -35,7 +35,7 @@ from ..exceptions import (
 )
 from .examples import load_preset_json
 from .handlers import register_monitor_handlers
-from .managed import ManagedFSM, _new_instance_id
+from .managed import ManagedFSM, PipelineRun, _new_instance_id
 from .roles import role_error_text
 from .surface import _InstanceSurface
 
@@ -220,6 +220,28 @@ class FsmMixin(_InstanceSurface):
         synthesis = _synthesis_of(self._library, fsm_data, resolved, registry)
         api = _build_api(fsm_data, resolved, temperature, catalog, registry, synthesis)
 
+        source = preset_id or (f"library:{library_name}" if library_name else "custom")
+        return self._register_fsm(
+            api, fsm_data, instance_id, label, source, catalog, synthesis
+        )
+
+    def _register_fsm(
+        self,
+        api: API,
+        fsm_data: dict[str, Any],
+        instance_id: str,
+        label: str,
+        source: str,
+        catalog: Any,
+        synthesis: Any,
+        run: PipelineRun | None = None,
+    ) -> ManagedFSM:
+        """Wire the monitor handlers to *api*, wrap it in a ``ManagedFSM`` and register it.
+
+        The tail of ``launch_fsm`` and of ``run_pipeline`` (*run* is the pipeline's, set before
+        the capacity check reads it): raises ``MonitorCapacityError`` (the *api* closed, nothing
+        registered) when there is no room.
+        """
         # state id -> the NAME of the role it wears; the handlers below read this same dict, so
         # the events of a role state carry its role
         state_roles = {
@@ -237,12 +259,12 @@ class FsmMixin(_InstanceSurface):
             instance_id=instance_id,
             api=api,
             label=label or fsm_data.get("name", f"FSM-{instance_id[:6]}"),
-            source=preset_id
-            or (f"library:{library_name}" if library_name else "custom"),
+            source=source,
         )
         managed.synthesis = synthesis
         managed.state_roles = state_roles
         managed.roles = catalog
+        managed.run = run
         try:
             self._register_instance(managed, collector, "FSM")
         except MonitorCapacityError:

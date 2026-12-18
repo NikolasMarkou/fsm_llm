@@ -126,6 +126,12 @@ PIPELINE_MAX_TASK_CHARS = (
     2000  # one card's task text (the cap of an agent's instructions)
 )
 PIPELINE_MAX_DESCRIPTION_CHARS = 500  # the description of a saved pipeline
+PIPELINE_MAX_STEPS = 2000  # engine steps of one run (a step is one turn of a frame)
+PIPELINE_SLACK_SECONDS = (
+    120.0  # the wall clock of a run beyond seconds-per-step times steps
+)
+PIPELINE_ANSWER_CHARS = 4000  # one step's answer as the run status shows it
+PIPELINE_ERROR_CHARS = 1000  # the error text of a failed run
 
 # --- Visualizer page ---
 VIZ_EDGE_LABEL_CHARS = 30  # edge label shown on the graph and in its table
