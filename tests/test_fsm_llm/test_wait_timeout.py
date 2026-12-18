@@ -593,3 +593,49 @@ class TestTheBuilder:
         )
         with pytest.raises(Exception, match="go together"):
             flow.build()
+
+
+class TestTheDeadlineOnlyWait:
+    """Gospel 2.3: a wait suspends until a notice OR a deadline. A wait with no notice is a pure
+    deadline: it takes no notice and ends `failed/budget_spent` at `on_timeout`."""
+
+    def test_it_loads(self) -> None:
+        config = WaitStateConfig(on_failure="x", timeout_seconds=5, on_timeout="late")
+        assert config.notice is None and config.notice_names == ()
+
+    def test_a_notice_less_wait_needs_a_deadline(self) -> None:
+        with pytest.raises(ValidationError, match="until a deadline"):
+            WaitStateConfig(on_failure="x")
+
+    def test_a_notice_less_wait_takes_no_payload(self) -> None:
+        with pytest.raises(ValidationError, match="no payload"):
+            WaitStateConfig(
+                on_failure="x",
+                timeout_seconds=5,
+                on_timeout="late",
+                returns={"k": "value"},
+            )
+        with pytest.raises(ValidationError, match="no payload"):
+            WaitStateConfig(
+                on_failure="x",
+                timeout_seconds=5,
+                on_timeout="late",
+                correlation_key="k",
+            )
+
+    def test_it_suspends_then_times_out(self, clock: _Clock) -> None:
+        api, cid = _waiting(_definition(notice=None))
+        assert _record(api, cid)["status"] == Status.RUNNING.value
+        clock.advance(31)
+        results = api.run_until_terminal(cid, max_steps=10)
+        assert results[-1].ended
+        assert _record(api, cid)["reason"] == Reason.BUDGET_SPENT.value
+        assert api.get_data(cid)["receipt"] == "late"
+
+    def test_a_notice_is_never_taken_without_a_name(self, clock: _Clock) -> None:
+        api, cid = _waiting(_definition(notice=None))
+        api.notify(cid, "a", "payload")
+        assert _queued(api, cid) == ["a"]
+        api.run_until_terminal(cid, max_steps=10)
+        assert api.get_suspension(cid) is _AWAITING  # still waiting; no name matches
+        assert _queued(api, cid) == ["a"]

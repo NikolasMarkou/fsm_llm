@@ -142,7 +142,7 @@ class TestTheModel:
     @pytest.mark.parametrize(
         ("fields", "why"),
         [
-            ({}, "exactly one of notice and notices"),
+            ({}, "until a deadline"),
             ({"notice": "a", "notices": ["a"]}, "exactly one of notice and notices"),
             ({"notices": []}, "at least 1 item"),
             ({"notices": ["a", "a"]}, "must be distinct"),

@@ -7,7 +7,10 @@ Interface contract:
   ``result_key`` and routes on that record. Fields:
 
   - ``notice``: the name of the notice, an ASCII identifier (``ASCII_IDENTIFIER_PATTERN``) of
-    at most ``WAIT_NOTICE_MAX_LENGTH`` characters. Exactly one of ``notice`` and ``notices``.
+    at most ``WAIT_NOTICE_MAX_LENGTH`` characters. Exactly one of ``notice`` and ``notices``, or
+    NEITHER for a pure-deadline wait (gospel 2.3: a wait suspends until a notice OR a deadline);
+    that form requires ``timeout_seconds`` and ``on_timeout`` and takes no payload (no
+    ``returns`` and no ``correlation_key``).
   - ``notices``: 1 to ``WAIT_MAX_NOTICES`` DISTINCT names of that shape, the several-notice form
     (plan b437dce8 step 6). The state collects the first matching notice of each name, in
     arrival order, until ``mode`` is met. The ``correlation_key`` rule applies to every notice.
@@ -195,9 +198,23 @@ class WaitStateConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_config(self) -> WaitStateConfig:
-        if (self.notice is None) == (self.notices is None):
+        notice_forms = (self.notice is not None) + (self.notices is not None)
+        if notice_forms > 1:
             raise ValueError("wait needs exactly one of notice and notices")
-        if self.notices is None:
+        if notice_forms == 0:
+            # Gospel 2.3: a wait suspends until a notice OR a deadline. No notice: it is a pure
+            # deadline, so timeout_seconds and on_timeout are required and there is no payload
+            # to return or correlate.
+            if self.timeout_seconds is None or self.on_timeout is None:
+                raise ValueError(
+                    "a wait with no notice needs timeout_seconds and on_timeout "
+                    "(it suspends until a deadline)"
+                )
+            if self.returns or self.correlation_key is not None:
+                raise ValueError(
+                    "a wait with no notice has no payload to return or correlate"
+                )
+        elif self.notices is None:
             if self.mode is not None:
                 raise ValueError("wait mode is for the notices form")
         else:
