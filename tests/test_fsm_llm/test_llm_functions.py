@@ -153,6 +153,17 @@ class TestFunctionSchemas:
             _function_schemas(["nope"], None, _registry())
 
 
+def test_a_tool_source_that_cannot_answer_yields_no_definition():
+    """A lazy source whose `in` raises is read as holding no definition (no raw error)."""
+    from fsm_llm.engine.kinds.llm import _tool_definition
+
+    class _Unreadable:
+        def __contains__(self, name: str) -> bool:
+            raise RuntimeError("unreadable")
+
+    assert _tool_definition("add", _Unreadable(), None) is None
+
+
 def test_a_returned_wire_name_is_rewritten_to_the_id():
     from fsm_llm.core.definitions import CompletionResponse, ModelToolCall
     from fsm_llm.engine.kinds.llm import _rename_calls
