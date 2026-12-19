@@ -521,7 +521,7 @@ class TestListToolInput:
         [
             list[str],
             typing.List[str],  # noqa: UP006
-            typing.Optional[list[str]],  # noqa: UP045
+            typing.Optional.__getitem__(list[str]),
             list[int] | None,
             typing.Sequence[str],
             tuple[str, ...],
