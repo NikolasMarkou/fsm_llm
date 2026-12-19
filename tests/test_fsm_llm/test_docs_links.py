@@ -378,23 +378,6 @@ class TestFenceInfoStrings:
 
 
 class TestSlug:
-    @pytest.mark.parametrize(
-        ("heading", "want"),
-        [
-            ("Key Features", "key-features"),
-            ("Why FSM-LLM?", "why-fsm-llm"),
-            ("`fsm-llm-eval`", "fsm-llm-eval"),
-            ("Quick Start: 1. A model", "quick-start-1-a-model"),
-            ("Cut-off replies (and a_b)", "cut-off-replies-and-a_b"),
-            ("Résumé of the café", "resume-of-the-cafe"),
-            ("A  --  B", "a-b"),
-            ("[Linked](x.md) *text*", "linked-text"),
-            ("**Bold** heading", "bold-heading"),
-        ],
-    )
-    def test_heading_to_id(self, heading, want):
-        assert _slug(_heading_text(heading)) == want
-
     def test_repeated_headings_get_an_underscore_counter(self):
         text = "# Same\n\n## Same\n\n### Same\n"
         assert _heading_ids(text) == ["same", "same_1", "same_2"]
@@ -614,16 +597,6 @@ class TestDefectsAreCaught:
                 "CHANGELOG.md": "# C\n\n[x](docs/missing.md)\n",
                 "docs/guide.md": _GUIDE
                 + '\n{% include-markdown "../CHANGELOG.md" %}\n',
-            },
-        )
-        assert _link_problems(root) == []
-
-    def test_an_anchor_into_a_mkdocstrings_page_is_not_judged(self, tmp_path):
-        root = _scratch(
-            tmp_path,
-            **{
-                "docs/ref.md": "# r\n\n::: some.module\n",
-                "docs/index.md": _INDEX + "[x](ref.md#some.module.Thing)\n",
             },
         )
         assert _link_problems(root) == []

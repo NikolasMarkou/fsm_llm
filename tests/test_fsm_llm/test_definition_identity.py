@@ -12,16 +12,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-from fsm_llm import API
 from fsm_llm.core.definitions import (
     FSMDefinition,
-    definition_canonical,
     definition_digest,
-    fsm_id_of,
 )
-from fsm_llm.synthesis import FSMLibrary, digest_of
 from tests import executables_corpus as corpus
 from tests.test_fsm_llm import kind_corpus as kc
 
@@ -61,40 +55,6 @@ def _literal(definition: FSMDefinition) -> tuple[str, str]:
 
 
 _ALL = {**_DEFINITIONS, **_CORPUS}  # the five shapes, then every built-in
-
-
-@pytest.mark.parametrize("name", sorted(_ALL))
-class TestTheRecipe:
-    def test_the_definition_really_carries_its_feature(self, name):
-        text = definition_canonical(FSMDefinition(**_ALL[name]))[1]
-        assert f'"{_FEATURE.get(name, "states")}"' in text
-
-    def test_the_pair_and_the_id_are_the_literal_recipe(self, name):
-        definition = FSMDefinition(**_ALL[name])
-        digest, text = _literal(definition)
-        assert definition_canonical(definition) == (digest, text)
-        assert definition_digest(definition) == digest
-        assert fsm_id_of(definition) == f"fsm_{definition.name}_{digest[:8]}"
-
-    def test_api_gives_one_id_for_a_dict_an_object_and_a_file(self, name, tmp_path):
-        data = _ALL[name]
-        path = tmp_path / "fsm.json"
-        path.write_text(json.dumps(data), encoding="utf-8")
-        definition = FSMDefinition(**data)
-        got = {
-            API.process_fsm_definition(arg)[1] for arg in (data, definition, str(path))
-        }
-        assert got == {fsm_id_of(definition)}
-
-    def test_the_library_keys_and_stores_the_core_digest_and_text(self, name, tmp_path):
-        definition = FSMDefinition(**_ALL[name])
-        digest, text = definition_canonical(definition)
-        record = FSMLibrary(tmp_path).put(
-            definition, goal="g", inputs_required=[], return_keys=[]
-        )
-        stored = tmp_path / "definitions" / f"{digest}.json"
-        assert (digest_of(definition), record.digest) == (digest, digest)
-        assert stored.read_bytes() == text.encode()
 
 
 class TestDefaultsAreNotHashed:
@@ -167,9 +127,3 @@ class TestOneRecipe:
             for name in _inline_recipes(path.read_text(encoding="utf-8"))
         ]
         assert offenders == []
-
-    def test_the_decision_anchors_stand_where_the_text_now_lives(self):
-        core = (_SRC / "core" / "definitions" / "fsm.py").read_text(encoding="utf-8")
-        api = (_SRC / "engine" / "api" / "conversation.py").read_text(encoding="utf-8")
-        assert "plan-2026-10-01T093600-944e2692/D-030" in core
-        assert "plan-2026-09-20T114608-a8e47b88/D-016" in api

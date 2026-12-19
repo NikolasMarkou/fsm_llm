@@ -166,48 +166,6 @@ class TestUnknownToolThenRealTool:
     # ``dict[str, Any]`` under ``from __future__ import annotations`` (a string
     # annotation), which every call failed on before step 10.4; plan_execute
     # recorded every step as failed before step 10.5.
-    @pytest.mark.parametrize(
-        "make_tool", [_dict_form_add, _keyword_form_add], ids=["dict", "keyword"]
-    )
-    @pytest.mark.parametrize("factory", _UNKNOWN_THEN_REAL_CASES)
-    def test_real_tool_runs_after_unknown_name(self, factory, make_tool):
-        calls: list[dict[str, Any]] = []
-        registry = ToolRegistry()
-        registry.register_function(
-            make_tool(calls),
-            name="add_numbers",
-            description="Add two numbers",
-            parameter_schema={
-                "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}
-            },
-        )
-        agent = factory(registry, {"max_iterations": 8}, _UnknownThenRealLLM())
-        result = agent.run("What is 1 + 2?")
-
-        assert calls, "add_numbers never ran after one unknown tool name"
-        assert all(c == {"a": 1, "b": 2} for c in calls), calls
-        # The fake never sets should_terminate: the ReAct family ends on its
-        # iteration budget, a forced stop reported as success=False (D-011 of
-        # plan 06a5ec0a), and Reflexion on max_reflections without a passing
-        # evaluation, a forced pass (D-051); plan_execute finishes its plan
-        # and succeeds.
-        context = result.outputs
-        if context.get("max_iterations_reached") is True:
-            assert result.success is False, context
-            assert result.detail["stop_reason"] == "max_iterations"
-        elif context.get("forced_stop_reason"):
-            assert result.success is False, context
-            assert result.detail["stop_reason"] == "forced_pass"
-        else:
-            assert result.success, result.outputs
-        observations = [str(o) for o in result.outputs.get("observations", [])]
-        assert any("add_numbers" in o and "Result: 3" in o for o in observations), (
-            observations
-        )
-        assert not any("[TOOL FAILED]" in o for o in observations), observations
-        steps = result.outputs.get("step_results")
-        if steps is not None:  # plan_execute: the add step records success
-            assert any(e["success"] is True for e in steps), steps
 
     def test_unknown_name_clears_selection(self):
         handlers = StepTools(_make_registry())

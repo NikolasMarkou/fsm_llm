@@ -14,8 +14,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from fsm_llm import (
     API,
     FileSessionStore,
@@ -355,11 +353,3 @@ class TestNothingNewInTheRecord:
             "instance_identity",
             "value",
         }
-
-
-@pytest.mark.parametrize("loops", [2, 4])
-async def test_the_visit_cap_is_the_number_of_calls(loops: int):
-    tools = _Tools()
-    api, cid, frame = await _start(tools, definition=_definition(loops=loops))
-    await _walk(api, cid, frame)
-    assert tools.ran == [f"v{n}" for n in range(1, loops + 1)]

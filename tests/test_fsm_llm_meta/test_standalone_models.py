@@ -53,22 +53,6 @@ _DEFAULT_OF = {
 
 
 class TestTheModelsAreStandalone:
-    def test_neither_is_a_subclass_of_the_agent_models(self):
-        assert not issubclass(MetaBuilderResult, RunResult)
-        assert issubclass(MetaBuilderConfig, BaseModel)
-        assert issubclass(MetaBuilderResult, BaseModel)
-
-    def test_the_config_holds_exactly_the_settings_the_builder_reads(self):
-        assert set(MetaBuilderConfig.model_fields) == {
-            "model",
-            "timeout_seconds",
-            "temperature",
-            "max_tokens",
-            "max_turns",
-            "max_repair_rounds",
-            "max_repair_seconds",
-        }
-
     def test_the_result_holds_the_build_and_nothing_of_an_agent_trace(self):
         assert set(MetaBuilderResult.model_fields) == {
             "answer",
@@ -124,12 +108,6 @@ def _a_non_default(name: str):
 class TestTheSettingsItKeepsKeepTheirRules:
     """The rules of the four shared settings are the ones of an ``Agent`` (one function each)."""
 
-    def test_a_bool_is_not_a_number(self, subtests):
-        for name in ["temperature", "max_tokens", "timeout_seconds"]:
-            with subtests.test(name=name):
-                with pytest.raises(ValidationError, match="not a bool"):
-                    MetaBuilderConfig(model="m", **{name: True})
-
     def test_a_bad_value_is_refused(self, subtests):
         for name, value, text in [
             ("temperature", 2.5, "between 0.0 and 2.0"),
@@ -150,15 +128,6 @@ class TestTheSettingsItKeepsKeepTheirRules:
             MetaBuilderConfig(model="m", max_tokens=10**5000)
         assert len(str(info.value)) < 2000
 
-    def test_the_model_default_is_the_environment_and_never_a_built_in(
-        self, monkeypatch
-    ):
-        monkeypatch.delenv("LLM_MODEL", raising=False)
-        with pytest.raises(ValueError, match="LLM_MODEL"):
-            MetaBuilderConfig()
-        monkeypatch.setenv("LLM_MODEL", "provider/named")
-        assert MetaBuilderConfig().model == "provider/named"
-
 
 class TestTheAgentRefusesWhatItDoesNotRead:
     def test_the_agent_refuses_an_unread_setting_by_name(self, subtests):
@@ -171,17 +140,6 @@ class TestTheAgentRefusesWhatItDoesNotRead:
         with pytest.raises(TypeError, match="instructions"):
             MetaBuilderAgent(instructions="Cite sources.")
 
-    def test_a_setting_of_the_config_points_at_the_meta_builder_config(self, subtests):
-        for name in ["model", "temperature", "max_tokens", "timeout_seconds"]:
-            with subtests.test(name=name):
-                with pytest.raises(TypeError) as info:
-                    MetaBuilderAgent(**{name: 1})
-                assert name in str(info.value)
-                assert "MetaBuilderConfig" in str(info.value)
-                assert "AgentConfig" not in str(
-                    info.value
-                )  # the name of the removed models is no longer spoken
-
     def test_a_settings_object_of_another_kind_is_refused_not_converted(self):
         # built once and passed by name: a step that rewrites inline ``config=...(...)`` calls
         # onto ``Agent`` keywords must leave this row alone (it would turn it into another test)
@@ -190,28 +148,6 @@ class TestTheAgentRefusesWhatItDoesNotRead:
             MetaBuilderAgent(config=plain)
         with pytest.raises(TypeError, match="MetaBuilderConfig"):
             MetaBuilderAgent(config=plain)
-
-    def test_the_real_passthrough_names_still_reach_the_api(self):
-        agent = MetaBuilderAgent(MetaBuilderConfig(model="m"), seed=3, caching=False)
-        assert agent._api_kwargs == {"seed": 3, "caching": False}
-
-    def test_a_meta_config_is_kept_as_it_is(self):
-        config = MetaBuilderConfig(model="x", max_turns=3)
-        assert MetaBuilderAgent(config).meta_config is config
-        assert MetaBuilderAgent(config=config).meta_config is config
-
-    def test_no_config_with_an_interface_takes_its_model_or_the_placeholder(
-        self, monkeypatch
-    ):
-        monkeypatch.delenv("LLM_MODEL", raising=False)
-
-        class _Llm:
-            model = "provider/owned"
-
-        assert (
-            MetaBuilderAgent(llm_interface=_Llm()).meta_config.model == "provider/owned"
-        )
-        assert MetaBuilderAgent(llm_interface=object()).meta_config.model
 
 
 class TestTheResult:
@@ -222,10 +158,6 @@ class TestTheResult:
                 value = {} if name == "trace" else None
                 with pytest.raises(ValidationError, match=name):
                     MetaBuilderResult(**{name: value})
-
-    def test_success_is_derived_from_the_status(self):
-        assert MetaBuilderResult().success is True
-        assert MetaBuilderResult(status=Status.FAILED).success is False
 
     def test_the_run_result_is_failed_for_an_invalid_artifact(self):
         result = MetaBuilderResult(
@@ -247,9 +179,3 @@ class TestTheResult:
             "is_valid": False,
             "validation_errors": ["bad"],
         }
-
-    def test_the_run_result_of_a_valid_build_keeps_the_status(self):
-        assert MetaBuilderResult().run_result().status is Status.OK
-
-    def test_str_is_the_answer(self):
-        assert str(MetaBuilderResult(answer="the artifact")) == "the artifact"

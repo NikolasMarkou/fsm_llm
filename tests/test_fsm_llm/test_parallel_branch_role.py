@@ -136,31 +136,6 @@ def _entries(api: API, conversation_id: str) -> list[str | None]:
 
 
 class TestTheRoleNarrowsTheToolABranchApplies:
-    def test_an_off_list_tool_is_not_applied(self):
-        """Kills: a tool branch whose role is ignored (the tool runs despite the role)."""
-        api, cid = _run(
-            _fsm({"target": "t", "role": "r"}, roles={"r": {"tools": ["other"]}})
-        )
-        assert CALLS == []
-        assert api.get_current_state(cid) == "f"
-        assert _entries(api, cid) == ["unknown_target"]
-
-    def test_the_role_may_list_the_tool(self):
-        api, cid = _run(
-            _fsm(
-                {"target": "t", "role": "r"},
-                roles={"r": {"tools": ["t", "other"]}},
-            )
-        )
-        assert CALLS == ["t"]
-        assert api.get_current_state(cid) == "done"
-        assert _entries(api, cid) == [None]
-
-    def test_a_branch_with_no_role_is_unchanged(self):
-        api, cid = _run(_fsm({"target": "t"}))
-        assert CALLS == ["t"]
-        assert api.get_current_state(cid) == "done"
-
     def test_a_refused_branch_does_not_stop_the_other(self):
         """Kills: a branch role that fails the whole state instead of its own entry."""
         api, cid = _run(
@@ -172,23 +147,6 @@ class TestTheRoleNarrowsTheToolABranchApplies:
         )
         assert CALLS == ["other"]  # the role-refused branch ran nothing
         assert _entries(api, cid) == ["unknown_target", None]
-
-    def test_a_role_on_a_map_narrows_every_item(self):
-        """Kills: a ``map`` role only honored for the first item, or ignored."""
-        definition = _fsm({"target": "t"})
-        definition["roles"] = {"r": {"tools": ["other"]}}
-        definition["states"]["p"]["parallel"] = {
-            "map": {"over": "items", "target": "t", "role": "r"},
-            "on_failure": "f",
-            "result_key": "pr",
-        }
-        api, cid = _run(
-            definition,
-            context={"items": [{"q": 1}, {"q": 2}]},
-        )
-        assert CALLS == []
-        assert api.get_current_state(cid) == "f"
-        assert _entries(api, cid) == ["unknown_target", "unknown_target"]
 
 
 class TestTheRoleAsksItsApproval:

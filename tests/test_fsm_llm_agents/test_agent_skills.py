@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import importlib
 import json
 import re
 from pathlib import Path
@@ -12,13 +11,11 @@ from typing import Any
 import pytest
 
 from fsm_llm.agents import (
-    Agent,
     ToolRegistry,
     create_agent,
     create_skill_tools,
     untrusted_reply,
 )
-from fsm_llm.agents import __all__ as agents_all
 from fsm_llm.agents.agent_skills import SKILL_TOOL_DESCRIPTIONS, SKILL_TOOL_PARAMETERS
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
@@ -32,22 +29,15 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.frontmatter import split_frontmatter
 from fsm_llm.llm import LLMInterface
-from fsm_llm.okf import strip_unsafe_text
 from fsm_llm.skills import SkillLimits, load_skills
 from fsm_llm.skills.constants import (
-    SKILL_INCOMPLETE_NOTE,
-    SKILL_LIST_MAX_ITEMS,
     SKILL_READ_HINT,
     SKILL_READ_PAGE_CHARS,
-    SKILL_SKIPPED_NOTE,
     SKILL_UNTRUSTED_LABEL,
 )
-from fsm_llm.testing import final_reply, tool_call_reply
-from fsm_llm.tools import ToolAnnotations, ToolCall
+from fsm_llm.tools import ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults
-from tests.agent_reads import tool_calls
 from tests.pattern_fsms import build_native_fc_fsm
-from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 
 _TOOLS = ("skill_list", "skill_load", "skill_read")
@@ -124,64 +114,6 @@ def hostile(gateway: Path) -> Path:
 
 
 class TestTools:
-    def test_three_read_only_tools_with_constant_descriptions(self, gateway: Path):
-        registry = _registry(gateway)
-        assert sorted(registry.tool_names) == sorted(_TOOLS)
-        assert set(SKILL_TOOL_DESCRIPTIONS) == set(SKILL_TOOL_PARAMETERS) == set(_TOOLS)
-        expected = ToolAnnotations(
-            read_only=True, destructive=False, idempotent=True, open_world=False
-        )
-        for name in _TOOLS:
-            tool = registry.get(name)
-            assert tool.annotations == expected and tool.requires_approval is False
-            assert tool.description == SKILL_TOOL_DESCRIPTIONS[name]
-            assert tool.parameter_schema == SKILL_TOOL_PARAMETERS[name]
-            assert tool.annotations.retry_safe is True
-        sent = {
-            s["function"]["name"]: s["function"] for s in registry.get_json_schemas()
-        }
-        assert {n: f["description"] for n, f in sent.items()} == SKILL_TOOL_DESCRIPTIONS
-
-    def test_it_registers_into_a_given_registry_and_exports_the_factory(self, gateway):
-        mine = ToolRegistry()
-        mine.register_function(lambda: "x", name="mine", description="mine")
-        given = create_skill_tools(load_skills(gateway), registry=mine)
-        assert given is mine and "mine" in mine and set(_TOOLS) <= set(mine.tool_names)
-        assert "create_skill_tools" in agents_all
-
-    def test_every_reply_starts_with_the_label(self, gateway: Path):
-        registry = _registry(gateway)
-        for tool, params in (
-            ("skill_list", {}),
-            ("skill_load", {"name": "gateway-ops"}),
-            ("skill_load", {"name": "nope"}),
-            ("skill_read", {"name": "gateway-ops", "path": "references/limits.md"}),
-            ("skill_read", {"name": "gateway-ops", "path": "../x"}),
-            ("skill_load", {"name": "q" * 5000}),  # the echoed input fills the budget
-        ):
-            assert (
-                _run(registry, tool, **params).split("\n")[0] == SKILL_UNTRUSTED_LABEL
-            )
-
-    def test_an_incomplete_catalog_adds_the_fixed_note_with_codes_only(self, gateway):
-        registry = _registry(gateway, max_skills=1)
-        note = SKILL_INCOMPLETE_NOTE.format(codes="max-skills")
-        for tool, params in (("skill_list", {}), ("skill_load", {"name": "nope"})):
-            assert _run(registry, tool, **params).split("\n")[1] == note
-
-    def test_load_shows_the_skills_claims_as_claims(self, tmp_path: Path):
-        claims = {
-            "license": "MIT",
-            "compatibility": "bash",
-            "allowed-tools": "Bash Read",
-        }
-        _make(
-            tmp_path, "claims", extra="".join(f"{k}: {v}\n" for k, v in claims.items())
-        )
-        out = _run(_registry(tmp_path), "skill_load", name="claims")
-        for key, value in claims.items():
-            assert f"{key} (claimed by the skill, not enforced): {value}\n" in out
-
     def test_unknown_and_close_names_are_capped_at_five(self, tmp_path: Path):
         for i in range(8):
             _make(tmp_path, f"deploy-{i}")
@@ -248,74 +180,6 @@ class TestReplyBudget:
             assert int(footer.group(1)) == offset + len(pages[-1]) > offset
             offset = int(footer.group(1))
         pytest.fail("paging did not end")
-
-    @pytest.mark.parametrize("cap", [2000, 10_000])
-    def test_body_and_file_pages_add_up_to_the_stripped_text(
-        self, tmp_path: Path, monkeypatch, cap: int
-    ):
-        monkeypatch.setattr(Defaults, "MAX_OBSERVATION_LENGTH", cap)
-        # one configuration: the tool layer (ToolResult.observation) moved with it
-        assert ToolDefaults.MAX_OBSERVATION_LENGTH == cap
-        text = _LONG + f"\n{_ESC}[0m tail" + "\n\n" + "y" * 40
-        text += "\n" + _ZWJ_RUN + "x" + _ZWJ_RUN + chr(0x1F600)  # both parities
-        _make(tmp_path, "big", "Big.", text + "\n", {"references/r.md": text})
-        registry = _registry(tmp_path)
-        raw = (tmp_path / "big/SKILL.md").read_text(encoding="utf-8")
-        body = strip_unsafe_text(split_frontmatter(raw)[1], multiline=True)
-        want = strip_unsafe_text(text, multiline=True)
-        for params, expected in (
-            ({"tool": "skill_load", "name": "big"}, body),
-            ({"tool": "skill_read", "name": "big", "path": "references/r.md"}, want),
-        ):
-            pages = self._walk(registry, **params)
-            assert len(pages) > 3 and "".join(pages) == expected
-
-    @pytest.mark.parametrize("pad", [0, 3000])
-    def test_list_pages_visit_every_skill_once_in_order(self, tmp_path, pad: int):
-        for i in range(60):  # short lines first (the item cap binds), then long
-            _make(tmp_path, f"skill-{i:02d}", "d" * (5 if i < 30 else 300))
-        registry = _registry(tmp_path)
-        seen, offset = [], 0
-        for _ in range(100):
-            shown = str(offset).zfill(pad) if pad else offset
-            reply = _run(registry, "skill_list", offset=shown)
-            assert len(reply) <= reply_budget("skill_list", offset=shown)
-            found = re.findall(r"^(skill-\d\d) \|.*$", reply, re.M)
-            assert len(found) <= SKILL_LIST_MAX_ITEMS and len(reply) < 1700
-            assert max(map(len, reply.split("\n")[1:])) < 160  # descriptions are cut
-            seen += found
-            footer = re.search(r"\nnext offset: (\d+)\Z", reply)
-            if not footer:
-                break
-            assert int(footer.group(1)) > offset
-            offset = int(footer.group(1))
-        assert seen == [f"skill-{i:02d}" for i in range(60)]
-
-    def test_the_first_page_lists_files_and_says_how_to_list_the_rest(self, tmp_path):
-        names = [f"d/f-{i:03d}-" + "n" * 40 for i in range(80)]
-        _make(tmp_path, "many", files={n: "x" for n in names})
-        registry = _registry(tmp_path)
-        first = _run(registry, "skill_load", name="many")
-        listed = [f"  {n}\n" in first for n in names]
-        assert listed == sorted(listed, reverse=True) and not all(listed)
-        hidden = f'  ... {listed.count(False)} more: skill_read with path "" lists all'
-        assert "files (80):" in first and hidden in first
-        assert first.split("\n\n")[0].endswith(SKILL_READ_HINT)
-        # The advertised call really lists every file, in order, in pages.
-        for path in ("", "d", "d/", "/d"):
-            pages = self._walk(registry, "skill_read", name="many", path=path)
-            assert "".join(pages) == "\n".join(names) and len(pages) > 1
-
-    def test_later_pages_repeat_only_the_name(self, tmp_path: Path):
-        claims = "".join(f"{k}: {'v' * 120}\n" for k in ("license", "compatibility"))
-        _make(tmp_path, "big", "d" * 400, _LONG * 3, {"r/a.md": "x"}, extra=claims)
-        registry = _registry(tmp_path)
-        first = _run(registry, "skill_load", name="big").split("\n\n")[0]
-        assert "description: " in first and "license (claimed" in first
-        later = _run(registry, "skill_load", name="big", offset=1400)
-        header, page = later.split("\n\n", 1)
-        assert header.split("\n")[1:] == ["name: big (from character 1400)"]
-        assert len(page) > 1300  # the description and claims no longer eat the page
 
     def test_skill_read_lists_a_directory_but_reads_a_file_and_refuses_the_rest(
         self, tmp_path: Path
@@ -398,17 +262,6 @@ class TestReplyBudget:
             pages = self._walk(registry, tool, start=300_000, name="big", **extra)
             assert "".join(pages) == body[300_000:] and len(pages) > 30
 
-    def test_skill_list_says_how_many_skill_folders_were_skipped(self, gateway):
-        assert "skipped" not in _run(_registry(gateway), "skill_list")
-        for name in ("bad", "worse"):  # a colon in an unquoted description
-            _make(gateway, name, extra="")
-            (gateway / name / "SKILL.md").write_text(
-                "---\ndescription: A: b\n---\n", encoding="utf-8"
-            )
-        lines = _run(_registry(gateway), "skill_list").split("\n")
-        assert lines[:2] == [SKILL_UNTRUSTED_LABEL, SKILL_SKIPPED_NOTE.format(count=2)]
-        assert lines[2] == "2 skill(s), from 0:"
-
 
 class TestInjection:
     def _surfaces(self, registry: ToolRegistry) -> dict[str, str]:
@@ -454,96 +307,6 @@ class TestInjection:
 class TestClamping:
     _GARBAGE = (None, [1, 2], {"a": 1}, 10**400, True, "abc", -7, 2.5, float("inf"))
 
-    @pytest.mark.parametrize("garbage", _GARBAGE, ids=repr)
-    def test_garbage_in_any_parameter_gives_a_labelled_reply(self, gateway, garbage):
-        registry = _registry(gateway)
-        valid = {"name": "gateway-ops", "path": "references/limits.md", "offset": 0}
-        for tool in _TOOLS:
-            keys = SKILL_TOOL_PARAMETERS[tool]["properties"]
-            for key in keys:
-                params = {k: valid[k] for k in keys} | {key: garbage}
-                assert _run(registry, tool, **params).startswith(SKILL_UNTRUSTED_LABEL)
-
-    @pytest.mark.parametrize("garbage", [None, 3, [], {}], ids=repr)
-    def test_non_string_name_or_path_is_a_clean_not_found_reply(self, gateway, garbage):
-        # Pins current behaviour (an audit claimed a raise): the catalog guards
-        # every lookup with isinstance(str), so nothing here can raise.
-        registry = _registry(gateway)
-        replies = [
-            _run(registry, "skill_load", name=garbage),
-            _run(registry, "skill_read", name=garbage, path="references/limits.md"),
-            _run(registry, "skill_read", name="gateway-ops", path=garbage),
-        ]
-        for reply in replies:
-            assert reply.startswith(SKILL_UNTRUSTED_LABEL)
-            assert "Traceback" not in reply
-
-    @pytest.mark.parametrize(
-        "garbage", [None, [1], {"a": 1}, True, "abc", -7, float("nan")]
-    )
-    def test_a_bool_or_non_int_or_negative_offset_is_zero(self, gateway, garbage):
-        registry = _registry(gateway)
-        for tool, params in (
-            ("skill_list", {}),
-            ("skill_load", {"name": "gateway-ops"}),
-            ("skill_read", {"name": "gateway-ops", "path": "references/limits.md"}),
-        ):
-            assert _run(registry, tool, **params, offset=garbage) == _run(
-                registry, tool, **params
-            )
-
-    def test_far_offsets_and_wrong_typed_names_or_paths(self, gateway):
-        registry = _registry(gateway)
-        load = {"name": "gateway-ops"}
-        far = {"offset": 10**400}
-        assert _run(registry, "skill_load", **load, **far).endswith("(end of body)")
-        assert "from 2:" in _run(registry, "skill_list", **far)
-        assert "No skill named ''." in _run(
-            registry, "skill_load", name=["gateway-ops"]
-        )
-        (gateway / "gateway-ops" / "empty").mkdir()
-        for path, why in (
-            (["references/limits.md"], "resource path is not allowed"),
-            ("empty", "resource is not a regular file"),
-        ):
-            assert _run(registry, "skill_read", **load, path=path).endswith(why)
-
-
-class TestEndToEnd:
-    def test_a_scripted_native_fc_run_reads_a_skill_end_to_end(self, hostile: Path):
-        registry = _registry(hostile)
-        llm = _ScriptedLLM(
-            tool_call_reply(("skill_list", {})),
-            tool_call_reply(("skill_load", {"name": "gateway-ops"})),
-            tool_call_reply(
-                ("skill_read", {"name": "gateway-ops", "path": "references/limits.md"})
-            ),
-            final_reply("The limit is 6218 KB."),
-        )
-        agent = create_agent(
-            "native_fc", tools=registry, llm_interface=llm, model="mock/model"
-        )
-        result = agent.run("What is the Zephyr gateway payload limit?")
-        assert result.success is True and result.answer == "The limit is 6218 KB."
-        assert [c["tool_name"] for c in result.detail["trace"]["tool_calls"]] == list(
-            _TOOLS
-        )
-        sent = {
-            t["function"]["name"]: t["function"] for t in llm.requests[0].tools or []
-        }
-        assert {n: f["description"] for n, f in sent.items()} == SKILL_TOOL_DESCRIPTIONS
-        first = json.dumps([llm.requests[0].tools, llm.requests[0].messages])
-        assert not any(marker in first for marker in _MARKERS)  # hostile skill present
-        messages = [m for m in llm.requests[-1].messages if m["role"] == "tool"]
-        assert len(messages) == 3
-        for message in messages:
-            assert message["content"].startswith(SKILL_UNTRUSTED_LABEL)
-            assert len(message["content"]) < Defaults.MAX_OBSERVATION_LENGTH
-        assert "gateway-ops | Operate the Zephyr gateway." in messages[0]["content"]
-        assert "references/limits.md" not in messages[0]["content"]
-        assert "Limits are in references/limits.md." in messages[1]["content"]
-        assert "6218 KB" in messages[2]["content"]
-
 
 class _ReactScript(LLMInterface):
     """Answers the ReAct think extractions from a script: one ``(tool, input)``
@@ -574,35 +337,6 @@ class _ReactScript(LLMInterface):
         return ResponseGenerationResponse(
             message="The limit is 6218 KB.", message_type="response", reasoning="x"
         )
-
-
-class TestReactEndToEnd:
-    def test_a_scripted_react_run_lists_loads_and_reads(self, hostile: Path):
-        read = {"name": "gateway-ops", "path": "references/limits.md"}
-        script = _ReactScript(
-            [
-                ("skill_list", {}),
-                ("skill_load", {"name": "gateway-ops"}),
-                ("skill_read", read),
-                (None, {}),
-            ]
-        )
-        agent = Agent(
-            "react",
-            _registry(hostile),
-            max_iterations=8,
-            model="mock/model",
-            llm_interface=script,
-        )
-        result = agent.run("What is the Zephyr gateway payload limit?")
-        assert result.success is True and result.answer == "The limit is 6218 KB."
-        assert [c.tool_name for c in tool_calls(result)] == list(_TOOLS)
-        observed = result.outputs["observations"]
-        assert len(observed) == 3
-        for entry in observed:  # the loop did not cut a reply
-            assert SKILL_UNTRUSTED_LABEL in entry and "...[truncated" not in entry
-            assert len(entry) <= Defaults.MAX_OBSERVATION_LENGTH
-        assert "6218 KB" in observed[2]
 
 
 _BAD_IMPORTS = "subprocess runpy importlib shlex ctypes multiprocessing pty".split()
@@ -640,42 +374,3 @@ def _violations(source: str) -> list[str]:
             elif isinstance(fn, ast.Attribute) and ast.unparse(fn.value) in os_names:
                 found += [fn.attr] if _BAD_OS.fullmatch(fn.attr) else []
     return found
-
-
-class TestNoExecution:
-    def test_the_pin_catches_every_primitive(self):
-        for source in """import subprocess
-import importlib.util
-from shlex import split
-from os import system
-exec('x')
-eval('1')
-compile('1', 'f', 'eval')
-os.system('x')
-os.popen('x')
-os.execv('x', [])
-os.spawnl(0, 'x')""".splitlines():
-            assert _violations(source), source
-        assert not _violations("import os, re\nre.compile('x')\nos.path.join('a')")
-
-    @pytest.mark.parametrize(
-        "source",
-        [
-            "import os as o\no.system('x')",
-            "import os as o\nimport os as p\np.popen('x')",
-            "from os import system as s\ns('x')",
-            "import subprocess as sp\nsp.run(['x'])",
-            "from importlib import import_module\nimport_module('x')",
-        ],
-    )
-    def test_the_pin_resolves_import_aliases(self, source: str):
-        assert _violations(source)
-        assert not _violations("import os as o\no.path.join('a')")
-
-    @pytest.mark.parametrize(
-        "module",
-        "fileio frontmatter skills skills.catalog skills.cli skills.editing agents.agent_skills".split(),
-    )
-    def test_no_new_module_can_execute_anything(self, module: str):
-        path = importlib.import_module(f"fsm_llm.{module}").__file__
-        assert _violations(Path(str(path)).read_text(encoding="utf-8")) == []

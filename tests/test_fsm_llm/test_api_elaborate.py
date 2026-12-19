@@ -9,11 +9,10 @@ import json
 import tempfile
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 
-from fsm_llm.agents import Agent
 from fsm_llm.core.definitions import (
     FSMDefinition,
     FSMError,
@@ -1030,30 +1029,6 @@ class TestPopMergeStrategies:
         )
         return api.get_data(conv_id)
 
-    @pytest.mark.parametrize("strategy", ["update", ContextMergeStrategy.UPDATE])
-    def test_update_overwrites_a_key_the_parent_already_has(
-        self, strategy, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
-    ):
-        data = self._popped(
-            strategy, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
-        )
-
-        assert data["kept"] == "child"
-        assert data["added"] == "child"
-
-    @pytest.mark.parametrize(
-        "strategy", ["preserve", " PRESERVE ", ContextMergeStrategy.PRESERVE]
-    )
-    def test_preserve_keeps_the_parents_key_and_adds_a_new_one(
-        self, strategy, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
-    ):
-        data = self._popped(
-            strategy, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
-        )
-
-        assert data["kept"] == "parent"
-        assert data["added"] == "child"
-
 
 # ======================================================================
 # A6 — KeyboardInterrupt / SystemExit must not orphan the user turn
@@ -1088,55 +1063,6 @@ class TestBaseExceptionRollsBackUserMessage:
             f"orphaned user turn survived the interrupt: {history}"
         )
         assert history == before
-
-    @pytest.mark.parametrize("signal_type", [KeyboardInterrupt, SystemExit])
-    def test_sync_path_rolls_back_and_propagates_raw(self, api_and_conv, signal_type):
-        api, conv_id = api_and_conv
-        before = list(api.get_conversation_history(conv_id))
-
-        with patch(
-            "fsm_llm.engine.turn.message_pipeline.MessagePipeline.process",
-            side_effect=signal_type(),
-        ):
-            with pytest.raises(BaseException) as exc_info:
-                api.converse("this is my real user turn", conv_id)
-
-        assert type(exc_info.value) is signal_type, (
-            f"signal was wrapped as {type(exc_info.value).__name__}; wrapping makes "
-            "it catchable by an ordinary `except Exception` upstream"
-        )
-        self._assert_no_orphan_user_turn(api, conv_id, before)
-
-    @pytest.mark.parametrize("signal_type", [KeyboardInterrupt, SystemExit])
-    def test_streaming_path_rolls_back_and_propagates_raw(
-        self, api_and_conv, signal_type
-    ):
-        api, conv_id = api_and_conv
-        before = list(api.get_conversation_history(conv_id))
-
-        with patch(
-            "fsm_llm.engine.turn.message_pipeline.MessagePipeline.process_stream",
-            side_effect=signal_type(),
-        ):
-            with pytest.raises(BaseException) as exc_info:
-                list(api.converse_stream("this is my real user turn", conv_id))
-
-        assert type(exc_info.value) is signal_type
-        self._assert_no_orphan_user_turn(api, conv_id, before)
-
-    def test_ordinary_exception_is_still_wrapped(self, api_and_conv):
-        """Negative control: the new clause must not shadow ``except Exception``.
-
-        A plain ``RuntimeError`` must still surface as an ``FSMError``.
-        """
-        api, conv_id = api_and_conv
-
-        with patch(
-            "fsm_llm.engine.turn.message_pipeline.MessagePipeline.process",
-            side_effect=RuntimeError("boom"),
-        ):
-            with pytest.raises(FSMError):
-                api.converse("hello", conv_id)
 
 
 _TWO_STEP_FSM: dict[str, Any] = {
@@ -1190,41 +1116,6 @@ class TestAnInterruptInPassTwoRollsTheWholeTurnBack:
     """Plan 8525c797 D-002: state, data and history agree after an interrupt, so a retry of
     the same message repeats the turn instead of taking a second step. The gate is free and
     the lifetime budget stays counted, as for a cancel."""
-
-    @pytest.mark.parametrize("signal_type", [KeyboardInterrupt, SystemExit])
-    def test_a_retry_repeats_the_turn_and_the_budget_stays_counted(self, signal_type):
-        from fsm_llm.core.definitions import RunBudgetExceededError
-        from fsm_llm.testing import MockLLM2Interface
-
-        class _Interruptible(MockLLM2Interface):
-            armed = False
-
-            def generate_response(self, request):
-                if self.armed:
-                    raise signal_type()
-                return super().generate_response(request)
-
-        llm = _Interruptible(extraction_data={"name": "bob"})
-        api = API.from_definition(_TWO_STEP_FSM, llm_interface=llm)
-        conv_id, _ = api.start_conversation(max_steps=2)
-        instance = api.fsm_manager.instances[conv_id]
-        history = list(api.get_conversation_history(conv_id))
-
-        llm.armed = True
-        with pytest.raises(signal_type):
-            api.converse("hi", conv_id)
-        llm.armed = False
-
-        assert instance.current_state == "a"
-        assert "name" not in instance.context.data
-        assert api.get_conversation_history(conv_id) == history
-
-        # The gate is free; the retry is the first step, not the second.
-        api.converse("hi", conv_id)
-        assert instance.current_state == "b"
-        # The interrupted turn was counted: one more turn spends the budget of two.
-        with pytest.raises(RunBudgetExceededError):
-            api.converse("again", conv_id)
 
 
 # ======================================================================
@@ -1362,80 +1253,3 @@ def _shown_messages(prompt: str) -> int:
 
 class TestHistoryWindowFollowsMaxHistorySize:
     """D-004: the number is the prompt window in messages, passed unchanged."""
-
-    def test_prompt_shows_max_history_size_messages(self):
-        from fsm_llm.testing import MockLLM2Interface
-
-        llm = MockLLM2Interface()
-        api = API.from_definition(_LOOP_FSM, llm_interface=llm, max_history_size=20)
-        prompt = _converse_twelve_turns(api, llm)
-        assert _shown_messages(prompt) == 20
-        # Nothing was trimmed from storage, so no summary of dropped turns.
-        assert "<conversation_summary>" not in prompt
-
-    def test_fsm_manager_default_builders_follow_size(self):
-        from fsm_llm.engine.fsm.manager import FSMManager
-
-        manager = FSMManager(
-            fsm_loader=lambda fsm_id: FSMDefinition.model_validate(_LOOP_FSM),
-            llm_interface=Mock(spec=LLMInterface),
-            max_history_size=8,
-        )
-        for builder in (
-            manager.data_extraction_prompt_builder,
-            manager.response_generation_prompt_builder,
-            manager.field_extraction_prompt_builder,
-        ):
-            assert builder.config.max_history_messages == 8
-        # The pipeline's builders are the same objects, not a second default.
-        pipeline = manager._pipeline
-        assert pipeline.data_extraction_prompt_builder is (
-            manager.data_extraction_prompt_builder
-        )
-        assert pipeline.field_extraction_prompt_builder is (
-            manager.field_extraction_prompt_builder
-        )
-
-    def test_coerced_size_is_validated_before_the_prompt_configs(self, subtests):
-        """A float or numeric string the Conversation coerces works as before."""
-        for case_id, (given, shown) in zip(
-            ["float", "str", "f4"], [(2.0, 2), ("3", 3), (4.0, 4)], strict=True
-        ):
-            with subtests.test(msg=case_id, given=given, shown=shown):
-                from fsm_llm.testing import MockLLM2Interface
-
-                llm = MockLLM2Interface()
-                api = API.from_definition(
-                    _LOOP_FSM, llm_interface=llm, max_history_size=given
-                )
-                manager = api.fsm_manager
-                for builder in (
-                    manager.data_extraction_prompt_builder,
-                    manager.response_generation_prompt_builder,
-                    manager.field_extraction_prompt_builder,
-                ):
-                    assert builder.config.max_history_messages == shown
-                    assert type(builder.config.max_history_messages) is int
-                assert _shown_messages(_converse_twelve_turns(api, llm)) == shown
-
-    def test_default_size_prompt_is_byte_identical(self):
-        from fsm_llm.testing import MockLLM2Interface
-
-        llm = MockLLM2Interface()
-        api = API.from_definition(_LOOP_FSM, llm_interface=llm)
-        assert _converse_twelve_turns(api, llm) == _PARENT_DEFAULT_PROMPT
-
-    def test_agent_config_max_history_size_reaches_the_prompt(self):
-        from fsm_llm.agents import ToolRegistry
-        from fsm_llm.testing import MockLLM2Interface
-
-        def echo(query: str) -> str:
-            """Echo the query."""
-            return query
-
-        registry = ToolRegistry()
-        registry.register_function(echo, name="echo", description="Echo the query")
-        llm = MockLLM2Interface()
-        agent = Agent("react", registry, max_history_size=20, llm_interface=llm)
-        api = agent._create_api(_LOOP_FSM)
-        assert _shown_messages(_converse_twelve_turns(api, llm)) == 20

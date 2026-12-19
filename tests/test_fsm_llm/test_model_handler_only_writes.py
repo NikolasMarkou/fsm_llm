@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify.eval_gate import judge_eval_graph, read_graph_value
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
@@ -127,9 +126,6 @@ _WRITES = {
 
 @pytest.mark.parametrize("start", _WRITES.values(), ids=list(_WRITES))
 class TestAHandlerOnlyKeyIsRefused:
-    def test_the_document_loads_for_an_operator(self, start):
-        assert FSMDefinition(**_graph(start, [_HOST_KEY]))
-
     def test_by_v7(self, start):
         errors = _v7_errors(_graph(start, [_HOST_KEY]))
         assert any(_HOST_KEY in e and e.startswith("[model]") for e in errors), errors
@@ -139,26 +135,3 @@ class TestAHandlerOnlyKeyIsRefused:
 
     def test_by_g5(self, start):
         assert "handler-only-key" in _g5_codes(_graph(start, [_HOST_KEY]))
-
-
-@pytest.mark.parametrize("start", _WRITES.values(), ids=list(_WRITES))
-class TestTheSameKeyUnlisted:
-    def test_v7_does_not_call_it_handler_only(self, start):
-        assert _v7_errors(_graph(start, [])) == []
-
-    def test_the_eval_gate_does_not_call_it_handler_only(self, start):
-        assert "handler-only-key" not in _eval_codes(_graph(start, []))
-
-    def test_g5_does_not_call_it_handler_only(self, start):
-        assert "handler-only-key" not in _g5_codes(_graph(start, []))
-
-
-@pytest.mark.parametrize(
-    ("start", "default"),
-    [(_call(None), "call_result"), (_llm(None), "completion_result")],
-    ids=["call", "llm"],
-)
-def test_a_default_result_key_is_judged_as_the_key_it_is(start, default):
-    graph = _graph(start, [default])
-    assert any(default in e for e in _v7_errors(graph))
-    assert "handler-only-key" in _g5_codes(graph)

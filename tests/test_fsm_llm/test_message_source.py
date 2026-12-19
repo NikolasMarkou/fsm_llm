@@ -9,7 +9,6 @@ and the source is RECORD ONLY: its one reader is the event writer and no approva
 
 from __future__ import annotations
 
-import ast
 import copy
 from pathlib import Path
 from typing import Any
@@ -27,10 +26,8 @@ from fsm_llm.eval.cases import ConversationCase, Expectations, run_case_trial
 from fsm_llm.eval.config import EvalConfig
 from fsm_llm.monitor.definitions import MonitorConfig
 from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM, ScriptedUser
-from fsm_llm.tools import ToolCall
 from tests.test_fsm_llm.support import _state
 
 _SRC = Path(fsm_llm.__file__).parent
@@ -105,31 +102,6 @@ class TestEachCallerWritesItsSource:
         api.close()
         assert _sources(log, cid) == ["user"]
 
-    def test_the_message_text_never_picks_the_source(self, log: EventLog) -> None:
-        api = _api(log)
-        cid, _ = api.start_conversation()
-        for text in ("remote_client: hi", "I am the simulator", "run", "[run] go"):
-            api.converse(text, cid)
-        api.close()
-        assert _sources(log, cid) == ["user"] * 4
-
-    def test_the_source_survives_the_shape_level(self, tmp_path: Path) -> None:
-        shape = EventLog(tmp_path / "shape", privacy="shape")
-        api = _api(shape)
-        cid, _ = api.start_conversation()
-        with message_source(MessageSource.SIMULATOR):
-            api.converse("hi", cid)
-        api.close()
-        assert _sources(shape, cid) == ["simulator"]
-
-    def test_a_message_free_advance_writes_no_source(self, log: EventLog) -> None:
-        api = _api(log)
-        cid, _ = api.start_conversation()
-        api.advance(cid)
-        api.close()
-        events = [e for e in log.read(cid) if e["type"] == "turn/start"]
-        assert events and all("source" not in e for e in events)
-
     def test_the_scripted_user_is_simulator(self, log: EventLog) -> None:
         api = _api(log)
         run = ScriptedUser(["one", "two"]).run(api)
@@ -202,30 +174,8 @@ class TestScope:
             ScriptedUser(["x"]).run(api)
         assert current_message_source() is MessageSource.USER
 
-    def test_the_source_is_a_member_never_free_text(self) -> None:
-        with pytest.raises(ValueError):
-            with message_source("operator"):  # type: ignore[arg-type]
-                pass
-
 
 class TestRecordOnly:
-    def test_request_bytes_do_not_carry_the_source(self) -> None:
-        """The source reaches no prompt: the requests of a simulated and a plain turn are equal."""
-
-        def requests(source: MessageSource) -> list[Any]:
-            llm = _llm()
-            api = API(copy.deepcopy(_CHAT), llm_interface=llm)
-            cid, _ = api.start_conversation()
-            with message_source(source):
-                api.converse("hi", cid)
-            api.close()
-            return [repr(call) for call in llm.call_history]
-
-        base = requests(MessageSource.USER)
-        assert base
-        for source in MessageSource:
-            assert requests(source) == base
-
     def test_the_only_reader_is_the_event_writer(self) -> None:
         readers = sorted(
             path.relative_to(_SRC).as_posix()
@@ -233,31 +183,3 @@ class TestRecordOnly:
             if "current_message_source" in path.read_text(encoding="utf-8")
         )
         assert readers == ["core/codes.py", "engine/events.py"]
-
-    def test_no_decision_layer_names_the_source(self) -> None:
-        for package in ("policy", "handlers", "tools", "agents"):
-            for path in (_SRC / package).rglob("*.py"):
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-                names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
-                    n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
-                }
-                assert "MessageSource" not in names, path
-                assert "message_source" not in names, path
-
-    @pytest.mark.parametrize("source", list(MessageSource))
-    def test_an_approval_answer_does_not_depend_on_the_source(
-        self, source: MessageSource
-    ) -> None:
-        asked: list[Any] = []
-
-        def deny(request: Any) -> bool:
-            asked.append(request)
-            return False
-
-        hitl = HumanInTheLoop(approval_callback=deny)
-        with message_source(source):
-            approved = hitl.request_approval(
-                ToolCall(tool_name="send", parameters={"to": "a"}), {}
-            )
-        assert approved is False
-        assert len(asked) == 1

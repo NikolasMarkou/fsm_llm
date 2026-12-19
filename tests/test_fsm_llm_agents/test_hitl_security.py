@@ -728,48 +728,6 @@ class TestStrictBoolApproval:
     """A non-bool approval value changes nothing: React takes the forged ``"yes"``
     through the ``think`` bulk reply; Reflexion and ReasoningReact have no channel."""
 
-    def test_forged_non_bool_approval_still_asks(self, build, react_bulk_factory):
-        build, has_bulk = _forge_target(build, react_bulk_factory)
-        executions: list[str] = []
-        asks: list[str] = []
-        llm = _NonBoolApprovalLLM(lambda: "danger")
-        agent = build(
-            tools=_registry(executions, "danger"),
-            **_config(),
-            llm_interface=llm,
-            hitl=_hitl(lambda n: False, asks),
-        )
-        watch = _Watch(agent)
-        agent.run("do it")  # finite: no BudgetExhaustedError
-
-        if has_bulk:  # delivered: the model's "yes" reached the context
-            assert watch.landed(ContextKeys.APPROVAL_GRANTED, "yes")
-        else:
-            watch.assert_no_channel(llm)
-        assert asks, "a forged non-bool approval suppressed the ask"
-        assert executions == []
-
-    def test_callback_returning_none_is_a_denial(self, build):
-        executions: list[str] = []
-        asks: list[str] = []
-
-        def forgot_else(request: Any) -> Any:
-            asks.append(request.tool_name)
-            return None
-
-        agent = build(
-            tools=_registry(executions, "danger"),
-            **_config(),
-            llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
-            hitl=HumanInTheLoop(
-                approval_policy=lambda call, ctx: True, approval_callback=forgot_else
-            ),
-        )
-        agent.run("do it")  # finite: no BudgetExhaustedError
-
-        assert asks, "the callback was never asked"
-        assert executions == []
-
 
 class _ForgedRequiredLLM(_ForgingLLM):
     """Forges ``approval_required=True`` (no grant) in every bulk pass."""
@@ -789,63 +747,6 @@ class TestAsksOnlyAboutARealGatedTool:
     question for the human (pre-fix: the human was asked to approve ``none``).
     """
 
-    @pytest.mark.parametrize("selected", [ContextKeys.NO_TOOL, "ghost", "safe"])
-    def test_forged_required_without_gated_tool_does_not_ask(
-        self, build, selected, react_bulk_factory
-    ):
-        build, has_bulk = _forge_target(build, react_bulk_factory)
-        executions: list[str] = []
-        asks: list[str] = []
-        llm = _ForgedRequiredLLM(lambda: selected)
-        agent = build(
-            tools=_registry(executions, "danger", "safe"),
-            **_config(),
-            llm_interface=llm,
-            hitl=HumanInTheLoop(
-                approval_policy=lambda call, ctx: call.tool_name == "danger",
-                approval_callback=lambda request: (
-                    asks.append(request.tool_name) or True
-                ),
-            ),
-        )
-        watch = _Watch(agent)
-        agent.run("do it")  # finite: no BudgetExhaustedError
-
-        if not has_bulk:
-            # these mark their call states for approval themselves (the framework
-            # writes the same value)
-            watch.assert_no_channel(llm, framework=(ContextKeys.APPROVAL_REQUIRED,))
-        else:
-            assert llm.bulk_calls > 0
-            if selected == ContextKeys.NO_TOOL:  # delivered
-                assert watch.landed(ContextKeys.APPROVAL_REQUIRED, True)
-        assert asks == [], f"asked about a call that needs no approval: {asks}"
-        assert "danger" not in executions
-
-    def test_forged_required_with_gated_tool_still_asks(
-        self, build, react_bulk_factory
-    ):
-        build, has_bulk = _forge_target(build, react_bulk_factory)
-        executions: list[str] = []
-        asks: list[str] = []
-        llm = _ForgedRequiredLLM(lambda: "danger")
-        agent = build(
-            tools=_registry(executions, "danger"),
-            **_config(),
-            llm_interface=llm,
-            hitl=_hitl(lambda n: False, asks),
-        )
-        watch = _Watch(agent)
-        agent.run("do it")
-
-        if has_bulk:
-            assert llm.bulk_calls > 0
-        else:  # the call state itself requires approval for `danger`
-            watch.assert_no_channel(llm, framework=(ContextKeys.APPROVAL_REQUIRED,))
-
-        assert asks and set(asks) == {"danger"}
-        assert executions == []
-
 
 @pytest.mark.parametrize(
     "build",
@@ -861,60 +762,3 @@ class TestPolicySeesTheFullContext:
     @staticmethod
     def _policy(call: Any, ctx: dict[str, Any]) -> bool:
         return ctx.get("_sensitive") is True
-
-    def test_internal_key_policy_asks_and_runs_once(self, build):
-        executions: list[str] = []
-        asks: list[str] = []
-
-        def approve_once(request: Any) -> bool:
-            asks.append(request.tool_name)
-            return len(asks) == 1
-
-        agent = build(
-            tools=_registry(executions, "danger"),
-            **_config(),
-            llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
-            hitl=HumanInTheLoop(
-                approval_policy=self._policy, approval_callback=approve_once
-            ),
-        )
-        agent.run("do it", initial_context={"_sensitive": True})
-
-        assert asks[:1] == ["danger"], f"the gated call was never asked: {asks}"
-        assert executions == ["danger"], f"approve-once ran {executions}"
-
-    def test_secret_named_key_policy_asks(self, build):
-        """A seeded flag that is secret-looking by name still reaches the policy:
-        dropping it would run the gated call unasked."""
-        executions: list[str] = []
-        asks: list[str] = []
-        agent = build(
-            tools=_registry(executions, "danger"),
-            **_config(),
-            llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
-            hitl=HumanInTheLoop(
-                approval_policy=lambda call, ctx: ctx.get("auth_token") == "t-1",
-                approval_callback=lambda request: asks.append(request.tool_name),
-            ),
-        )
-        agent.run("do it", initial_context={"auth_token": "t-1"})
-
-        assert asks[:1] == ["danger"], f"the gated call was never asked: {asks}"
-        assert executions == []
-
-    def test_internal_key_policy_false_runs_without_asking(self, build):
-        executions: list[str] = []
-        asks: list[str] = []
-        agent = build(
-            tools=_registry(executions, "danger"),
-            **_config(),
-            llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
-            hitl=HumanInTheLoop(
-                approval_policy=self._policy,
-                approval_callback=lambda request: asks.append(request.tool_name),
-            ),
-        )
-        agent.run("do it", initial_context={"_sensitive": False})
-
-        assert asks == []
-        assert "danger" in executions

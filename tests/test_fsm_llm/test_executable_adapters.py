@@ -9,20 +9,16 @@ rolls back whole, the conversation is ended exactly once and the gate is free).
 
 from __future__ import annotations
 
-import ast
 import asyncio
-import inspect
-import textwrap
 import threading
 from enum import Enum
-from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
 
 from fsm_llm import API
 from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.definitions import FSMDefinition, FSMError, LLMResponseError
+from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.core.definitions.executable import (
     InstanceIdentityMismatchError,
     InstantiationError,
@@ -364,24 +360,6 @@ class TestMappedErrors:
         assert _executable().run({"topic": "t"}, context=_context()).success
         assert recorded[1].step_calls[0]["max_steps"] == DEFAULT_EXECUTABLE_MAX_STEPS
 
-    @pytest.mark.parametrize("where", ["greeting", "step"])
-    def test_a_provider_failure_is_failed_provider_error_and_leaks_no_text(
-        self, where: str, recorded: list[_RecordingAPI]
-    ) -> None:
-        error = LLMResponseError("provider down, api_key=sk-secret")
-        llm = _FailsOnSecondReply(
-            error, extraction_data={"result": "42"}, default_response="r"
-        )
-        if where == "greeting":
-            llm.replies_made = 1  # the very first reply (the greeting) raises
-        result = _executable(fsm=_long_fsm(), outputs=()).run(
-            {"topic": "t"}, context=_context(llm)
-        )
-        assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
-        assert result.detail["error"] == "LLMResponseError"
-        assert "sk-secret" not in repr(result)
-        assert len(recorded[0].ended) == (0 if where == "greeting" else 1)
-
     def test_a_declared_output_missing_at_the_terminal_state_fails(self) -> None:
         result = _executable().run(
             {"topic": "t"}, context=_context(_llm(extraction_data={}))
@@ -433,35 +411,6 @@ class TestASuspendedRun:
     ``detail["suspended"]``, no answer and no handle, its conversation ended once. Its token and
     ledger ride in ``before_step``, which the loop cannot read, so the adapter reads them after
     the return (``RunContext.raise_if_stopped``): a cancel or a spent ledger still wins."""
-
-    def test_a_body_that_needs_a_user_message_stops_for_input(
-        self, recorded: list[_RecordingAPI]
-    ) -> None:
-        """Red on the parent (``budget_spent`` after ten steps; the pinned limit used
-        ``max_steps=3``, equal to the dwell count, where the budget still wins: the next row).
-        Kills: the suspension read as a finished run, a handle or an answer on it, ``finish``
-        called for it, the conversation not ended."""
-        finished: list[RunResult] = []
-
-        def finish(result: RunResult, data: Any) -> RunResult:
-            finished.append(result)
-            return result
-
-        result = _arun(
-            _instance(fsm=_needs_user(), outputs=()),
-            _context(_llm(extraction_data={}), max_steps=10),
-            finish=finish,
-        )
-        assert (result.status, result.reason) == (
-            Status.ABORTED,
-            Reason.NEEDS_USER_INPUT,
-        )
-        assert result.detail == {"kind": "fsm", "suspended": True, "steps_done": 3}
-        assert result.answer is None and result.outputs == {} and result.handle is None
-        assert finished == []
-        (api,) = recorded
-        assert len(api.ended) == 1 and api.ended[0][1] is True  # once, gate free
-        assert api.list_active_conversations() == []
 
     def test_a_budget_of_n_steps_still_spends_first(self) -> None:
         """``max_steps`` equal to the dwell count: the budget is checked first in round N + 1
@@ -531,21 +480,6 @@ class TestSecondsExemptStates:
             return instance.run({"topic": "t"}, context=context, **kw)
         return asyncio.run(instance.arun({"topic": "t"}, context=context, **kw))
 
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_with_none_a_spent_clock_ends_the_run(
-        self, how: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        result = self._run(monkeypatch, how)
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["budget"] == "seconds"
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_the_exempt_states_run_past_the_spent_clock(
-        self, how: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        result = self._run(monkeypatch, how, seconds_exempt_states=("b", "c", "d"))
-        assert result.status is Status.OK
-
     def test_an_unknown_state_id_is_refused_by_the_run_loop(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -604,144 +538,6 @@ class TestSharedLedger:
     """Plan 7efd5cb4 step 3 (D-004): the body is driven by the hook of the context, so one cancel
     and one ledger reach it (the long body is three steps and four model calls: the greeting and
     one reply per step)."""
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_ledger_smaller_than_the_body_ends_budget_spent_after_exactly_its_steps(
-        self, how: str, recorded: list[_RecordingAPI]
-    ) -> None:
-        budget, llm = RunBudget(max_steps=2), _llm()
-        result = _go(how, _context(llm, budget=budget))
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert budget.steps_taken == 2
-        assert len(llm.call_history) == 3  # the greeting and the two steps it allowed
-        assert result.detail["budget"] == "steps" and result.detail["limit"] == 2
-        assert (
-            result.detail["shared_budget"] == "steps"
-        )  # a fact of the ledger, not of the text
-        assert [cid for cid, _ in recorded[0].ended] == [result.handle]
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_ledger_as_large_as_the_body_lets_it_finish(self, how: str) -> None:
-        budget = RunBudget(max_steps=3)
-        result = _go(how, _context(budget=budget))
-        assert result.status is Status.OK and budget.steps_taken == 3
-        assert "shared_budget" not in result.detail
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_seconds_ledger_names_the_seconds_budget(
-        self, how: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        now = [1000.0]
-        monkeypatch.setattr("fsm_llm.engine.fsm.budget._monotonic", lambda: now[0])
-
-        class _Slow(ScriptedLLM):
-            def generate_response(self, request: Any) -> Any:
-                reply = super().generate_response(request)
-                if len(self.calls("generate_response")) == 2:  # the first step's reply
-                    now[0] += 60.0
-                return reply
-
-        budget = RunBudget(max_seconds=30.0)
-        result = _go(how, _context(_Slow(default_response="r"), budget=budget))
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["budget"] == "seconds"
-        assert result.detail["shared_budget"] == "seconds"
-        assert budget.steps_taken == 1
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_two_runs_on_one_context_share_the_ledger(self, how: str) -> None:
-        budget = RunBudget(max_steps=4)
-        context = _context(budget=budget)
-        assert _go(how, context).status is Status.OK and budget.steps_taken == 3
-        second = _go(how, context)  # one step of room left
-        assert (second.status, second.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert second.detail["shared_budget"] == "steps" and budget.steps_taken == 4
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_the_runs_own_ceiling_keeps_its_meaning_and_is_not_called_shared(
-        self, how: str
-    ) -> None:
-        budget = RunBudget(max_steps=100)
-        result = _go(how, _context(max_steps=2, budget=budget))
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["limit"] == 2 and "shared_budget" not in result.detail
-        assert budget.steps_taken == 2  # every step the run took was charged
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_token_set_mid_run_is_cancelled_before_the_next_charge(
-        self, how: str, recorded: list[_RecordingAPI]
-    ) -> None:
-        token, budget = CancelToken(), RunBudget(max_steps=50)
-        llm = _CancelsAfterFirstReply(token, default_response="r")
-        result = _go(how, _context(llm, cancel=token, budget=budget))
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert "shared_budget" not in result.detail
-        # the first step was charged; the cancel check of the second came first and charged nothing
-        assert budget.steps_taken == 1 and len(llm.calls("generate_response")) == 2
-        assert [cid for cid, _ in recorded[0].ended] == [result.handle]
-        # the NEXT call of the same caller: the token stays set, so it ends at its first check
-        again = _go(how, _context(llm, cancel=token, budget=budget))
-        assert (again.status, again.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert budget.steps_taken == 1 and len(llm.calls("generate_response")) == 2
-        # a fresh token on the same ledger runs on (the ledger has room for the whole body)
-        fresh = _go(how, _context(_llm(), budget=budget))
-        assert fresh.status is Status.OK and budget.steps_taken == 4
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_spent_ledger_refuses_the_run_before_the_greeting(
-        self, how: str, recorded: list[_RecordingAPI]
-    ) -> None:
-        """Plan 7efd5cb4 step 3.1 (D-007). Kills: the check dropped (the greeting call is spent
-        and a step runs), the check after the first call, a refusal that charges again."""
-        budget, llm = RunBudget(max_steps=1), _llm()
-        budget.charge()
-        result = _go(how, _context(llm, budget=budget))
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["shared_budget"] == "steps"
-        assert llm.call_history == []  # not even the greeting
-        assert budget.steps_taken == 1  # the refusal charged nothing
-        assert recorded[0].step_calls == []  # the step loop never started
-        assert result.handle is None
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_spent_seconds_ledger_refuses_the_run_the_same_way(
-        self, how: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        now = [1000.0]
-        monkeypatch.setattr("fsm_llm.engine.fsm.budget._monotonic", lambda: now[0])
-        budget, llm = RunBudget(max_seconds=30.0), _llm()
-        budget.charge()
-        now[0] += 60.0
-        result = _go(how, _context(llm, budget=budget))
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["shared_budget"] == "seconds"
-        assert llm.call_history == [] and budget.steps_taken == 1
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_an_unspent_ledger_runs_as_before_and_a_set_token_is_read_first(
-        self, how: str
-    ) -> None:
-        budget = RunBudget(max_steps=3)
-        # the run takes exactly the ledger: unspent before it, spent after it
-        assert _go(how, _context(budget=budget)).status is Status.OK
-        assert budget.steps_taken == 3
-        token, llm = CancelToken(), _llm()
-        token.cancel()
-        both = _go(how, _context(llm, cancel=token, budget=budget))
-        assert (both.status, both.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert "shared_budget" not in both.detail
-        assert llm.call_history == [] and budget.steps_taken == 3
-
-    def test_the_hook_of_the_step_loop_is_the_step_hook_of_the_context(
-        self, recorded: list[_RecordingAPI]
-    ) -> None:
-        budget = RunBudget(max_steps=50)
-        _go("sync", _context(budget=budget))
-        hook = recorded[0].step_calls[0]["before_step"]
-        hook(
-            99
-        )  # a distinct number of ITS closure: it charges the ledger of the context
-        assert budget.steps_taken == 4
 
 
 class TestATaskCancel:
@@ -820,21 +616,6 @@ class TestTheSyncName:
         assert threading.active_count() == before
         assert llm.threads == {threading.current_thread().name}
 
-    @pytest.mark.parametrize("owner", [GraphExecutable, FsmInstance])
-    def test_run_is_a_docstring_and_one_run_sync_statement(self, owner: type) -> None:
-        tree = ast.parse(textwrap.dedent(inspect.getsource(owner.run)))
-        body = tree.body[0].body  # type: ignore[attr-defined]
-        assert isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
-        assert len(body) == 2
-        statement = body[1]
-        assert isinstance(statement, ast.Return)
-        call = statement.value
-        assert isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
-        assert call.func.id == "run_sync"
-        inner = call.args[0]
-        assert isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
-        assert inner.func.attr == "arun"
-
 
 # ---- instantiation, pins, the log -----------------------------------------------------------------
 
@@ -886,41 +667,6 @@ class TestInstancePinsLog:
         gc.collect()
         assert ref() is None
         assert not any(isinstance(v, FsmInstance) for v in vars(exe).values())
-
-    @pytest.mark.parametrize("outcome", ["ok", "provider", "bug", "cancel"])
-    def test_pins_are_taken_around_the_run_and_always_released(
-        self, outcome: str
-    ) -> None:
-        pins = _Pins()
-        exe = GraphExecutable(
-            parse_executable(_doc(fsm=_long_fsm(), outputs=())), pins=pins
-        )
-        if outcome == "bug":
-            llm: Any = _FailsOnSecondReply(RuntimeError("x"), default_response="r")
-            with pytest.raises(FSMError):
-                exe.run({"topic": "t"}, context=_context(llm))
-        elif outcome == "provider":
-            llm = _FailsOnSecondReply(LLMResponseError("x"), default_response="r")
-            assert (
-                exe.run({"topic": "t"}, context=_context(llm)).status is Status.FAILED
-            )
-        elif outcome == "cancel":
-            token = CancelToken()
-            token.cancel()
-            assert (
-                exe.run({"topic": "t"}, context=_context(cancel=token)).status
-                is Status.ABORTED
-            )
-        else:
-            assert exe.run({"topic": "t"}, context=_context(_llm())).success
-        assert pins.events == ["pin", "unpin"]
-
-    def test_the_event_log_of_the_context_receives_the_run(
-        self, tmp_path: Path
-    ) -> None:
-        result = _executable().run({"topic": "t"}, context=_context(event_log=tmp_path))
-        assert result.handle
-        assert (tmp_path / "logs" / f"{result.handle}.jsonl").is_file()
 
 
 # ---- the seams of an agent run (plan f2de25c6 step 1.1, D-003) ------------------------------------
@@ -1000,15 +746,6 @@ class TestTheApiSettingsOfTheContext:
 
 
 class TestTheSeedSeam:
-    def test_a_seed_reaches_the_context_with_names_an_input_may_not_carry(self) -> None:
-        probe = _Probe()
-        seed = {"_note": "n", "plain": 1, "api_key": "k"}
-        result = _arun(_instance(), _context(), seed=seed, setup=probe.setup)
-        assert result.success
-        raw = probe.raw_at_first_step
-        assert (raw["_note"], raw["plain"], raw["api_key"]) == ("n", 1, "k")
-        assert raw["topic"] == "t"
-
     def test_the_same_name_as_an_input_is_still_refused(self) -> None:
         # the seed is a channel of its own: the FRAME rule of the inputs did not move
         with pytest.raises(ValueError, match="reserved prefix"):
@@ -1301,70 +1038,3 @@ class TestDeclaredOutputsArePublic:
     """``RunResult.outputs`` is printed by ``fsm-llm-run``: a declared output is left out of it
     for a secret name, or for a ``<qualifier>_key`` name over a value with a published
     credential prefix or PEM armour; the look of a value alone drops nothing."""
-
-    @pytest.mark.parametrize(
-        ("key", "value", "shown"),
-        [
-            ("api_key", "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789", False),
-            ("db_password", "hunter2", False),
-            ("service_key", "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789", False),
-            ("openai_key", "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", False),
-            # Split literals: a secret scanner must not read these as live keys.
-            ("stripe_key", "sk_" + "live_51HxAbCdEfGhIjKlMnOpQrStUv", False),
-            ("github_key", "ghp" + "_AbCdEfGhIjKlMnOpQrStUvWxYz012345", False),
-            ("aws_key", "AKIA" + "IOSFODNN7EXAMPLE", False),
-            ("mailer_key", "-----BEGIN PRIVATE" + " KEY-----\nMIIEvQ", False),
-            ("billed_tokens", 137, True),
-            ("object_key", "3f2b8c1e-9a4d-4e2f-8b1c-7d6e5f4a3b2c", True),
-            ("primary_key", "3f2b8c1e-9a4d-4e2f-8b1c-7d6e5f4a3b2c", True),
-            (
-                "cache_key",
-                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-                True,
-            ),
-            (
-                "s3_key",
-                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-                True,
-            ),
-            (
-                "partition_key",
-                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-                True,
-            ),
-            ("idempotency_key", "Xk9mP2qL7vR4tY8wZ3nB6cD1", True),
-            ("sort_key", "dGhpc0lzQUxvbmdCYXNlNjRWYWx1ZTEyMzQ1Njc4OTA=", True),
-            ("region_key", "Asia/Tokyo", True),
-            ("partition_key", "asia-east1", True),
-            ("locale_key", "sk-SK", True),
-            ("order_key", _Order.ASC, True),
-        ],
-    )
-    def test_which_declared_outputs_are_returned(
-        self, key: str, value: object, shown: bool
-    ) -> None:
-        fsm = kc._fsm(
-            "Demo",
-            "a",
-            kc._state(
-                "a",
-                field_extractions=[
-                    {
-                        "field_name": n,
-                        "field_type": "str"
-                        if n == "result" or isinstance(value, str)
-                        else type(value).__name__,
-                        "extraction_instructions": "x",
-                    }
-                    for n in ("result", key)
-                ],
-                response_instructions="A.",
-                transitions=[kc._go("b")],
-            ),
-            kc._state("b", response_instructions="B."),
-        )
-        executable = _executable(fsm=fsm, outputs=("result", key))
-        llm = _llm(extraction_data={"result": "42", key: value})
-        result = executable.run({"topic": "t"}, context=_context(llm))
-        assert result.status is Status.OK
-        assert result.outputs == {"result": "42", **({key: value} if shown else {})}

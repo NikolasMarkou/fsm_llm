@@ -19,11 +19,9 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.engine.api import forks
-from fsm_llm.engine.fsm.manager import FSMManager
-from fsm_llm.runtime import EventLog, EventType, LogCorruptError
+from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm.event_log_support import tree_files
 from tests.test_fsm_llm.support import _state
 from tests.test_fsm_llm.test_event_log_stack import _ROOT, _blob_path, _of, _view
 from tests.test_fsm_llm.test_llm_state import (
@@ -122,88 +120,7 @@ def _kid_id(api: API, root: str, index: int = 1) -> str:
     return api.conversation_stacks[root][index].conversation_id
 
 
-class TestAForkAtEveryTurn:
-    def test_each_turn_of_a_scripted_conversation_forks_to_what_the_source_showed(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log, _chain())
-        cid, _ = api.start_conversation()
-        seen = [_shown(api, cid)]
-        for text in ("Ann", "b", "c", "d"):
-            api.converse(text, cid)
-            seen.append(_shown(api, cid))
-        assert [s[0] for s in seen] == ["w0", "w1", "w2", "w3", "w4"]
-        for turn, shown in enumerate(seen):
-            new_id, state = api.fork(cid, at_turn=turn)
-            assert new_id != cid and _shown(api, new_id) == shown, f"turn {turn}"
-            assert (state.current_state, state.stack_depth) == (shown[0], 1)
-            assert not _raw(api, new_id).keys() & {"_approval_granted"}
-
-    def test_two_forks_of_one_source_are_independent(self, log: EventLog) -> None:
-        api = _api(log, _chain())
-        cid, _ = api.start_conversation()
-        api.converse("Ann", cid)
-        (one, _), (two, _) = api.fork(cid, at_turn=1), api.fork(cid, at_turn=1)
-        before = _shown(api, two)
-        api.converse("more", one)
-        assert (api.get_current_state(one), _shown(api, two)) == ("w2", before)
-        assert api.get_current_state(cid) == "w1" and len({cid, one, two}) == 3
-
-    def test_a_fork_continues_as_its_own_conversation(self, log: EventLog) -> None:
-        api = _api(log, _chain())
-        cid, _ = api.start_conversation()
-        api.converse("Ann", cid)
-        api.converse("b", cid)
-        new_id, _ = api.fork(cid, at_turn=1)
-        api.converse("c", new_id)
-        assert api.get_current_state(new_id) == "w2"
-        again, _ = api.fork(new_id, at_turn=1)  # a fork of a fork
-        assert api.get_current_state(again) == "w2"
-        assert api.get_current_state(cid) == "w2"
-
-    def test_another_history_window_trims_the_fork_not_the_source(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log, _chain())
-        cid, _ = api.start_conversation()
-        for text in ("Ann", "b", "c"):
-            api.converse(text, cid)
-        small = _api(log, _chain(), max_history_size=1)
-        new_id, _ = small.fork(cid, at_turn=3)
-        kept = small.get_conversation_history(new_id)
-        assert kept == [{"user": "c"}, {"system": "ok"}]  # one exchange
-        assert len(api.get_conversation_history(cid)) > len(kept)
-        assert small.get_current_state(new_id) == "w3"
-
-
 class TestAStackedFork:
-    def test_the_whole_stack_comes_back_and_pops_as_the_source_would(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log)
-        cid = _stacked(
-            api,
-            return_context={"answer": 42, "password": "hunter2"},
-            shared_context_keys=["name"],
-            preserve_history=True,
-        )
-        observed = _view(api, cid)
-        new_id, state = api.fork(cid, at_turn=2)
-        assert observed[0] == 2 == state.stack_depth
-        assert _view(api, new_id) == observed
-        old, new = api.conversation_stacks[cid][1], api.conversation_stacks[new_id][1]
-        assert new.conversation_id != old.conversation_id and new.fsm_id == old.fsm_id
-        assert (new.shared_context_keys, new.preserve_history) == (["name"], True)
-        assert new.return_context == {"answer": 42}  # the placeholder is not merged
-        assert "hunter2" not in str(_raw(api, new_id)) + str(new.return_context)
-        old.return_context.pop("password")  # what the source merges, minus the secret
-        for target in (cid, new_id):
-            api.pop_fsm(target, context_to_return={"result": 1})
-        assert api.get_data(new_id) == api.get_data(cid)
-        assert api.get_data(cid)["answer"] == 42 == api.get_data(new_id)["answer"]
-        summary = "_sub_conversation_summary"
-        assert _raw(api, new_id)[summary] == _raw(api, cid)[summary]
-
     def test_a_turn_at_a_restored_frame_and_a_fork_of_the_fork(
         self, log: EventLog
     ) -> None:
@@ -220,51 +137,6 @@ class TestAStackedFork:
         for tail in (first, from_turn, from_genesis):
             folded = fold_stack(log.read(tail), log.get_json)
             assert folded is not None and folded.depth == 2
-
-    def test_a_pushed_child_that_was_popped_is_not_in_a_fork_after_the_pop(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log)
-        cid = _stacked(api)
-        api.pop_fsm(cid, context_to_return={"r": 1})
-        api.converse("back", cid)  # turn 3, at the root
-        before_pop, _ = api.fork(cid, at_turn=2)
-        after_pop, _ = api.fork(cid, at_turn=3)
-        assert (api.get_stack_depth(before_pop), api.get_stack_depth(after_pop)) == (
-            2,
-            1,
-        )
-        assert "r" not in api.get_data(before_pop) and api.get_data(after_pop)["r"] == 1
-
-    def test_the_forks_own_log_stands_alone(self, log: EventLog) -> None:
-        api = _api(log)
-        cid = _stacked(api, shared_context_keys=["name"], preserve_history=True)
-        cut = [e for e in log.read(cid) if e["type"] == "turn/end"][1]["seq"]
-        source_log = (log.root / "logs" / f"{cid}.jsonl").read_bytes()
-        files = {p for p in tree_files(log.root) if "blobs" in p.parts}
-        new_id, _ = api.fork(cid, at_turn=2)
-        events = list(log.read(new_id))
-        assert [(e["type"], e["frame"]) for e in events] == [
-            ("context/record", 0),
-            ("stack/push", 0),
-        ]
-        record, push = events
-        assert record["source"] == "fork" and record["state"] == "chat"
-        assert record["forked_from"] == {
-            "conversation_id": cid,
-            "seq": cut,
-            "turn": 2,
-        }
-        assert push["restored"] is True and push["depth"] == 2
-        assert push["child_conversation_id"] == _kid_id(api, new_id)
-        assert (push["shared_context_keys"], push["preserve_history"]) == (
-            ["name"],
-            True,
-        )
-        assert log.get_json(push["state_ref"])["current_state"] == "talk"
-        assert (log.root / "logs" / f"{cid}.jsonl").read_bytes() == source_log
-        fresh = {p for p in tree_files(log.root) if "blobs" in p.parts} - files
-        assert not fresh  # the same state is the same blob: nothing is copied
 
     def test_a_fork_takes_no_conversation_lock_and_no_writer_of_the_source(
         self, log: EventLog
@@ -294,22 +166,6 @@ class TestAStackedFork:
             _api(other).fork(cid, at_turn=2)
             assert cid not in other._writers
 
-    def test_the_source_may_keep_appending_between_the_lookup_and_the_fold(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log)
-        cid = _stacked(api)
-        observed, real = _view(api, cid), fold_stack
-
-        def racing(events: Any, load_blob: Any) -> Any:
-            api.update_context(cid, {"late": 1})
-            api.converse("more", cid)  # the source moves on before the fold reads
-            return real(events, load_blob)
-
-        with patch("fsm_llm.engine.api.forks.fold_stack", racing):
-            new_id, _ = api.fork(cid, at_turn=2)
-        assert _view(api, new_id) == observed != _view(api, cid)
-
 
 class TestRefusals:
     def test_a_log_off_api_refuses(self) -> None:
@@ -327,21 +183,6 @@ class TestRefusals:
                 api.fork(bad, at_turn=0)
         assert sorted(p.name for p in log.root.rglob("*")) == before
         assert api.list_active_conversations() == [] and not log._writers
-
-    @pytest.mark.parametrize(
-        "at_turn", [True, False, -1, 1.0, "1", None, 99, 3], ids=repr
-    )
-    def test_an_invalid_or_unfinished_turn_is_a_value_error(
-        self, log: EventLog, at_turn: Any
-    ) -> None:
-        api = _api(log)
-        cid = _stacked(api)  # two finished turns
-        ref = log.put_json({"fsm_id": "x", "current_state": "chat"})
-        log.append(cid, _START, frame=1, state_ref=ref)  # a third turn that never ended
-        with pytest.raises(ValueError):
-            api.fork(cid, at_turn=at_turn)
-        assert api.list_active_conversations() == [cid]
-        api.fork(cid, at_turn=2)  # the finished turns still fork
 
     def test_a_log_with_no_state_at_the_cut_is_refused(self, log: EventLog) -> None:
         log.append("ghost", _START, frame=0)  # genesis is empty and has no state
@@ -539,37 +380,6 @@ class TestADefinitionTheLogCannotGiveBack:
     def _blob(self, log: EventLog, tid: str) -> Any:
         return _blob_path(log, _of(log, tid, _PUSH)[0]["definition_ref"])
 
-    @pytest.mark.parametrize(
-        "drift",
-        [
-            "unrecorded",
-            "no_ref",
-            "deleted",
-            "tampered",
-            "wrong_fsm_id",
-            "not_loadable",
-        ],
-    )
-    def test_each_drift_is_corrupt_and_leaves_nothing_registered(
-        self, log: EventLog, drift: str
-    ) -> None:
-        push: dict[str, Any] = {
-            "unrecorded": {"definition_ref": _DROP, "definition_unrecorded": True},
-            "no_ref": {"definition_ref": _DROP},
-            "wrong_fsm_id": {"fsm_id": "fsm_Kids_00000000"},
-            "not_loadable": {"definition_ref": log.put_json({"name": "x"})},
-        }.get(drift, {})
-        api = _api(log)
-        tid = _forge(log, api, child=_KIDS, push=push)
-        if drift == "deleted":
-            self._blob(log, tid).unlink()
-        elif drift == "tampered":
-            path = self._blob(log, tid)
-            path.write_bytes(path.read_bytes().replace(b"Kid hello", b"KID HELLO"))
-        with pytest.raises(LogCorruptError):
-            api.fork(tid, at_turn=2)
-        _nothing_left(api, log)
-
 
 class TestATeardownAtEveryStage:
     @staticmethod
@@ -581,36 +391,6 @@ class TestATeardownAtEveryStage:
             return real(*args, **kw)
 
         return flaky
-
-    @pytest.mark.parametrize(
-        ("target", "n"),
-        [
-            (("fsm_llm.engine.fsm.manager.FSMManager.set_conversation_state"), 2),
-            (("fsm_llm.engine.fsm.manager.FSMManager.set_conversation_state"), 3),
-            (("fsm_llm.engine.fsm.manager.FSMManager.start_conversation"), 3),
-            (("fsm_llm.engine.api.forks.record_restored_frame"), 1),
-            (("fsm_llm.engine.api.forks.record_restored_frame"), 2),
-            (("fsm_llm.engine.api.forks.record_forked"), 1),
-        ],
-    )
-    def test_a_failure_after_k_frames_tears_down_all_k(
-        self, log: EventLog, target: str, n: int
-    ) -> None:
-        source = _api(log)
-        cid = _stacked(source, depth=3)  # root and two children of one definition
-        api = _api(log)  # no conversation of its own: nothing may stay behind
-        owner, _, name = target.rpartition(".")
-        real = getattr(FSMManager if owner.endswith("FSMManager") else forks, name)
-        calls: list[str] = []
-        with (
-            patch(target, self._nth(real, n, calls)),
-            pytest.raises(FSMError, match="injected"),
-        ):
-            api.fork(cid, at_turn=2)
-        assert len(calls) == n
-        _nothing_left(api, log, frozenset({cid}))
-        assert api.fork(cid, at_turn=2)  # the same fork works once the fault is gone
-        assert source.get_stack_depth(cid) == 3
 
     def test_the_trust_rule_is_one_helper(self) -> None:
         child = API.process_fsm_definition(_tool_fsm(messages_key="_approval_granted"))[

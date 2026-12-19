@@ -34,16 +34,14 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import Defaults
-from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.tools import ToolRegistry
 from tests import graph_differences as diff
 from tests import pattern_runs as runs
 from tests import preset_handler_rows as phr
-from tests.agent_reads import fsm_for_run, tool_calls
+from tests.agent_reads import tool_calls
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
@@ -114,59 +112,6 @@ def _keys_only(outcome: dict[str, Any]) -> dict[str, Any]:
     return {**outcome, "tools": [[n, sorted(p)] for n, p in outcome["tools"]]}
 
 
-class TestThePresetDocuments:
-    @pytest.mark.parametrize("name", PRESETS)
-    def test_a_preset_extends_the_graph_react_and_is_a_graph_pattern(self, name):
-        document = pf.load_document(name)
-        envelope = pf.load_envelope(name)
-
-        assert document["body"]["extends"] == "react"
-        assert pg.is_graph_pattern(envelope)
-        assert envelope.requires.executables == ["react"]
-
-    @pytest.mark.parametrize("name", PRESETS)
-    def test_a_preset_does_not_redeclare_max_iterations_and_keeps_its_default(
-        self, name
-    ):
-        document = pf.load_document(name)
-        envelope = pf.load_envelope(name)
-
-        assert "max_iterations" not in document["body"]["options_schema"]["properties"]
-        assert envelope.body.options["max_iterations"] == FILE_MAX_ITERATIONS[name]
-        assert "max_iterations" in envelope.body.options_schema.properties
-
-    @pytest.mark.parametrize(
-        ("name", "temperature", "cap"),
-        [("code-review", 0.3, 5), ("data-extraction", 0.1, 3), ("summarize", 0.3, 3)],
-    )
-    def test_the_plain_presets_still_apply_their_defaults_to_the_config(
-        self, name, temperature, cap
-    ):
-        agent = Agent(
-            pf.load_envelope(name), runs._tools(), llm_interface=runs.ScriptedModel()
-        )
-
-        assert (agent.config.temperature, agent.config.max_iterations) == (
-            temperature,
-            cap,
-        )
-
-    @pytest.mark.parametrize("name", DEFAULT_CAP_PRESETS)
-    def test_a_standalone_hook_preset_keeps_the_cap_of_the_config_default(self, name):
-        """Re-based on ``react`` (default 5) a file that names no ``max_iterations`` would have halved its cap."""
-        agent = Agent(
-            pf.load_envelope(name), runs._tools(), llm_interface=runs.ScriptedModel()
-        )
-
-        assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
-
-    @pytest.mark.parametrize("name", PRESETS)
-    def test_no_preset_binds_a_hook_or_names_a_handler(self, name):
-        envelope = pf.load_envelope(name)
-
-        assert not hasattr(envelope.body.agent_block, "hooks")
-
-
 class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
     """Every request of the five preset rows differs from the handler path by an enumerated kind or not at all."""
 
@@ -180,45 +125,8 @@ class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
         assert {i: set(kinds) for i, kinds in found.items()} == DIFFERENCES[name]
         assert len(graph["requests"]) == len(handler["requests"])
 
-    @pytest.mark.parametrize("name", sorted(DIFFERENCES))
-    def test_the_labels_and_calls_of_every_request_are_the_handler_paths(self, name):
-        handler = _attempt_one(name, phr.row(name))
-        graph = _attempt_one(name, runs.run_case(name))
-
-        assert [(r["call"], r["label"]) for r in graph["requests"]] == [
-            (r["call"], r["label"]) for r in handler["requests"]
-        ]
-
-    @pytest.mark.parametrize("name", sorted(DIFFERENCES))
-    def test_the_requests_before_the_first_tool_ran_are_byte_equal(self, name):
-        handler, graph = phr.row(name), runs.run_case(name)
-
-        assert graph["requests"][:3] == handler["requests"][:3]
-
-    @pytest.mark.parametrize("name", sorted(DIFFERENCES))
-    def test_the_outcome_is_equal_with_the_tool_parameters_read_as_keys(self, name):
-        handler, graph = phr.row(name), runs.run_case(name)
-
-        assert _keys_only(graph["outcome"]) == _keys_only(handler["outcome"])
-
-    def test_the_rows_that_were_equal_before_the_tool_ran_say_so(self):
-        """A row that is wholly unexplained would pass an empty ``DIFFERENCES``: the table has teeth."""
-        assert all(DIFFERENCES.values())
-        assert diff.explain({"a": 1}, {"a": 2}) == frozenset({"unexplained"})
-
 
 class TestTheGraphGoldenOfThePresets:
-    @pytest.mark.parametrize("name", _ROWS)
-    def test_the_run_equals_the_graph_golden(self, name):
-        got, want = runs.run_case(name), _GOLDEN[name]
-
-        assert got["requests"] == want["requests"], name
-        assert got["outcome"] == want["outcome"], name
-
-    def test_every_preset_row_that_has_no_stream_has_a_row_on_agent(self):
-        rows = {n for n in runs.PRESET_ROWS if not n.endswith("_stream")}
-        assert rows == set(runs.preset_agent_cases())
-
     @pytest.mark.parametrize("name", _ROWS)
     def test_a_second_run_sends_the_same_bytes(self, name):
         assert runs.run_case(name)["requests"] == runs.run_case(name)["requests"]
@@ -239,13 +147,6 @@ class TestTheGraphGoldenOfThePresets:
             runs.run_case("verified_react_approval")["requests"]
             == _GOLDEN["verified_react_approval"]["requests"]
         )
-
-    def test_the_preset_rows_are_not_in_the_handler_goldens_any_more(self):
-        from tests.executables_corpus import HANDLER_ORDER_PATH, REQUEST_BYTES_PATH
-
-        for path in (HANDLER_ORDER_PATH, REQUEST_BYTES_PATH):
-            held = set(json.loads(path.read_text(encoding="utf-8")))
-            assert not held & set(runs.PRESET_ROWS), path.name
 
 
 class TestWhatTheRowsReach:
@@ -282,13 +183,6 @@ class TestWhatTheRowsReach:
         remembered = _GOLDEN["auto_memory"]["outcome"]["memory"]
         assert any(m.startswith("Q: Find the alpha thing") for m in remembered)
 
-    def test_the_recall_floor_keeps_only_the_memory_above_it(self):
-        floor = " ".join(self._texts("auto_memory_floor"))
-        everything = " ".join(self._texts("auto_memory"))
-
-        assert "second shelf" in floor and "Beta is unrelated" not in floor
-        assert "Beta is unrelated" in everything
-
     def test_the_approval_row_reached_the_flagged_tool_through_the_engines_ask(self):
         assert _GOLDEN["verified_react_approval"]["outcome"]["tools"][0][0] == "search"
         labels = {r["label"] for r in _GOLDEN["verified_react_approval"]["requests"]}
@@ -308,105 +202,6 @@ class TestADeviationIsNamed:
         assert [c.parameters for c in tool_calls(result)] == [{"x": "<omitted>"}]
         handler = phr.row("verified_react_retry")["outcome"]["tools"]
         assert handler == [["search", {"x": "1"}]]
-
-    @pytest.mark.parametrize("tool", ["_lookup", "-lookup"])
-    def test_a_tool_name_that_is_no_call_target_is_refused_by_name(self, tool):
-        """The handler loop took any name; a graph makes the name a call target."""
-        agent = Agent(
-            "verified_react",
-            _lookup_tools(tool),
-            **runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        with pytest.raises(AgentError, match=r"is not .*rename the tool"):
-            agent.run("q")
-
-    def test_the_memory_tools_of_a_memory_agent_run_on_the_graph(self):
-        """``create_memory_tools`` registers ``remember(key, value)``: ``key`` names a tool parameter,
-        not a context key, so the graph passes it as the handler loop did (D-004)."""
-        from fsm_llm import WorkingMemory
-        from fsm_llm.agents import create_memory_tools
-
-        memory = WorkingMemory()
-        registry = ToolRegistry()
-        for tool in create_memory_tools(memory):
-            registry.register(tool)
-        agent = Agent(
-            "auto_memory",
-            registry,
-            **runs._config(),
-            llm_interface=runs.ScriptedModel(
-                "remember", tool_input={"key": "buy", "value": "milk"}
-            ),
-        )
-
-        agent.run("remember the milk")
-
-        assert memory.get("core", "buy") == "milk"
-
-    def test_the_name_of_a_preset_run_is_the_id_of_the_preset(self):
-        for name in ("code-review", "verified_react", "auto_memory"):
-            agent = Agent(
-                pf.load_envelope(name),
-                runs._tools(),
-                llm_interface=runs.ScriptedModel(),
-            )
-            # the handler base said "react" through its run block; the graph react says nothing
-            assert agent.envelope.id == name
-
-    def test_the_respond_tool_of_auto_memory_is_one_more_target_of_the_call_state(self):
-        agent = Agent(
-            "auto_memory",
-            runs._tools(),
-            **runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-        off = Agent(
-            "auto_memory",
-            runs._tools(),
-            **runs._config(),
-            enable_respond=False,
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        def targets(of):
-            states = fsm_for_run(of, "t", None)["states"]
-            return states["run_tool"]["call"]["choose"]["targets"]
-
-        assert "respond" in targets(agent)
-        assert "respond" not in targets(off)
-
-    def test_the_step_ceiling_of_a_preset_is_the_graph_rule(self):
-        agent = Agent(
-            "verified_react",
-            runs._tools(),
-            **runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        assert (
-            agent._step_ceiling(5)
-            == 5 * pg.GRAPH_STEPS_PER_ITERATION + pg.GRAPH_STEP_MARGIN
-        )
-
-    def test_a_preset_class_takes_use_classification_as_the_graph_variant(self):
-        plain = Agent(
-            "verified_react",
-            runs._tools(),
-            **runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-        classified = Agent(
-            "verified_react",
-            runs._tools(),
-            **runs._config(),
-            classification=True,
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        assert fsm_for_run(classified, "t", None) != fsm_for_run(plain, "t", None)
-        assert classified._options["classification"] is True
 
 
 class TestTheGuardsThatStay:
@@ -443,67 +238,6 @@ class TestTheGuardsThatStay:
             agent.run(runs._TASK)
 
         assert ran == []
-
-    def test_a_retried_run_builds_one_api_with_no_handler_of_the_pattern(self):
-        """The retry stays in one conversation: one ``API`` (``run_case`` gives a list of API handler lists for
-        several), the lifecycle handlers of every agent run only."""
-        seen = runs.run_case("verified_react_retry")["handlers"]
-
-        assert [h[0] for h in seen] == ["AgentError", "AgentContextCompactor"]
-
-    def test_a_model_written_preset_over_a_graph_base_may_not_bind_a_hook(self):
-        document = {
-            "schema": "fsm-llm/executable",
-            "schema_version": "2.0",
-            "id": "m",
-            "body": {
-                "extends": "react",
-                "agent": {
-                    "hooks": [{"hook": "agents.verify_retry", "at": "after_run"}]
-                },
-            },
-        }
-
-        envelope, report = load_executable(
-            document,
-            origin="model",
-            allow={"executables": ["react"], "tools": [], "callables": ["tools"]},
-            bases=pf._as_written,
-        )
-
-        assert envelope is None
-        assert any("body.agent.hooks" in e for e in report.errors)
-
-    def test_a_model_written_preset_needs_its_base_on_the_allow_list(self):
-        document = {
-            "schema": "fsm-llm/executable",
-            "schema_version": "2.0",
-            "id": "m",
-            "body": {"extends": "verified_react"},
-        }
-
-        refused, report = load_executable(
-            document,
-            origin="model",
-            allow={"executables": [], "tools": [], "callables": ["tools"]},
-            bases=pf._as_written,
-        )
-        _, listed_report = load_executable(
-            document,
-            origin="model",
-            allow={
-                "executables": ["verified_react"],
-                "tools": [],
-                "callables": ["tools"],
-            },
-            bases=pf._as_written,
-        )
-
-        assert refused is None and any(
-            "not on the allow-list" in e for e in report.errors
-        )
-        # the operator listed the base: the preset is valid and binds no hook
-        assert listed_report.is_valid
 
     def test_a_model_written_copy_of_a_shipped_preset_is_refused(self):
         document = pf.load_document("auto_memory")

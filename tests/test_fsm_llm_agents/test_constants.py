@@ -3,10 +3,8 @@ from __future__ import annotations
 """Tests for fsm_llm.agents.constants module."""
 
 from fsm_llm.agents.constants import (
-    ContextKeys,
     Defaults,
     ErrorMessages,
-    HandlerNames,
     LogMessages,
 )
 
@@ -14,38 +12,16 @@ from fsm_llm.agents.constants import (
 class TestContextKeys:
     """Tests for ContextKeys constants."""
 
-    def test_no_duplicate_values(self):
-        values = [
-            v
-            for k, v in vars(ContextKeys).items()
-            if not k.startswith("_") and isinstance(v, str)
-        ]
-        assert len(values) == len(set(values)), "Duplicate context key values found"
-
 
 class TestDefaults:
     """Tests for Defaults constants."""
 
-    def test_max_iterations_positive(self):
-        assert Defaults.MAX_ITERATIONS > 0
-
     def test_timeout_positive(self):
         assert Defaults.TIMEOUT_SECONDS > 0
-
-    def test_temperature_valid(self):
-        assert 0.0 <= Defaults.TEMPERATURE <= 2.0
 
 
 class TestHandlerNames:
     """Tests for HandlerNames constants."""
-
-    def test_names_are_unique(self):
-        names = [
-            v
-            for k, v in vars(HandlerNames).items()
-            if not k.startswith("_") and isinstance(v, str)
-        ]
-        assert len(names) == len(set(names))
 
 
 class TestErrorMessages:

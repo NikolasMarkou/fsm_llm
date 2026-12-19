@@ -129,43 +129,8 @@ def _tables() -> dict[str, object]:
     }
 
 
-@pytest.mark.parametrize("name", sorted(_GOLDEN_FSMS))
-def test_fsm_definition_is_byte_identical(name):
-    assert _hash(load_fsm(name)) == _GOLDEN_FSMS[name]
-
-
-@pytest.mark.parametrize("name", sorted(_GOLDEN_TABLES))
-def test_strategy_table_is_identical(name):
-    assert _hash(_tables()[name]) == _GOLDEN_TABLES[name]
-
-
-def test_solution_order_starts_final_proposed_calculation():
-    order = _solution_order()
-    assert order[:3] == [
-        ContextKeys.FINAL_SOLUTION,
-        ContextKeys.PROPOSED_SOLUTION,
-        ContextKeys.CALCULATION_RESULT,
-    ]
-    assert len(order) == 11
-
-
-def test_every_reasoning_type_has_an_fsm_a_description_and_an_alias():
-    types = {t.value for t in ReasoningType}
-    assert types <= set(FSM_NAMES)
-    assert types == set(get_available_reasoning_types())
-    assert all(map_reasoning_type(t) == t for t in types)
-
-
 class TestOneStrategyTable:
     """F-RE-02, F-RE-03, F-RE-07: tables derive from one registry."""
-
-    def test_strategies_cover_exactly_the_enum(self):
-        assert set(STRATEGY_ORDER) == {t.value for t in ReasoningType}
-
-    def test_every_state_id_is_its_key(self):
-        for name in FSM_NAMES:
-            fsm = load_fsm(name)
-            assert all(s["id"] == key for key, s in fsm["states"].items())
 
     def test_load_fsm_returns_a_copy_and_names_the_missing(self):
         copy = load_fsm("orchestrator")

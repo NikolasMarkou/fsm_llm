@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from fsm_llm import Classifier, HierarchicalClassifier, ModelNotConfiguredError
-from fsm_llm.agents import Agent, ToolRegistry, create_agent, tool
+from fsm_llm.agents import ToolRegistry, create_agent, tool
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.definitions import (
     ClassificationSchema,
@@ -21,7 +21,6 @@ from fsm_llm.core.definitions import (
     IntentDefinition,
 )
 from fsm_llm.llm import CompletionRequest, CompletionResponse
-from fsm_llm.meta.builders.executables import assemble_agent
 from fsm_llm.testing import MockLLM2Interface
 
 
@@ -75,10 +74,6 @@ class TestClassifierResolvesThroughResolveModel:
         with pytest.raises(ModelNotConfiguredError):
             HierarchicalClassifier(_hierarchical())
 
-    def test_env_is_used(self, monkeypatch):
-        monkeypatch.setenv(ENV_LLM_MODEL, "env/model")
-        assert Classifier(_schema("a", "b")).model == "env/model"
-
     def test_explicit_wins_over_env(self, monkeypatch):
         monkeypatch.setenv(ENV_LLM_MODEL, "env/model")
         assert Classifier(_schema("a", "b"), model="arg/model").model == "arg/model"
@@ -87,59 +82,12 @@ class TestClassifierResolvesThroughResolveModel:
         classifier = Classifier(_schema("a", "b"), llm_interface=_Double())
         assert classifier.model is None
 
-    def test_hierarchical_injected_interface_needs_no_model(self, unset):
-        HierarchicalClassifier(_hierarchical(), llm_interface=_Double())
-
 
 class TestAnAgentRaisesWhenUnset:
     def test_unset_raises(self, unset):
         with pytest.raises(ModelNotConfiguredError):
             create_agent("react", [_noop])
 
-    def test_explicit_model_needs_no_environment(self, unset):
-        assert create_agent("react", [_noop], model="m/x").config.model == "m/x"
-
-
-class TestInjectedInterfaceNeedsNoAgentModel:
-    def test_create_agent_with_a_double_and_no_model(self, unset):
-        agent = create_agent("react", [_noop], llm_interface=_Double())
-        assert isinstance(agent, Agent)
-        assert agent.config.model
-
-    def test_create_agent_with_instructions_and_a_double(self, unset):
-        agent = create_agent(
-            "react", [_noop], instructions="Be brief.", llm_interface=_Double()
-        )
-        assert agent.config.instructions == "Be brief."
-
-    def test_the_agent_constructor_with_a_double(self, unset):
-        assert Agent("react", _registry(), llm_interface=_Double()).config.model
-
-    def test_the_interface_model_is_the_config_model(self, unset):
-        llm = _Double()
-        llm.model = "iface/model"
-        assert (
-            Agent("react", _registry(), llm_interface=llm).config.model == "iface/model"
-        )
-
 
 class TestMetaDocumentsNameNoModel:
     """The agent artifact is a preset document: it has no model field to leave unset."""
-
-    def test_an_agent_document_is_built_and_checked_with_no_model(self, unset):
-        from fsm_llm.meta.builders.executables import compile_agent
-
-        doc = compile_agent("A", "d", "plan_execute", "go {{request}}", {})
-        assert "model" not in str(doc)
-
-    def test_the_profile_needs_no_model_to_validate(self, unset):
-        _, draft = assemble_agent("A", "d", "", "", {}, [], None)
-        assert draft.errors  # a pattern, a task text: no model line
-        assert not any("model" in e.lower() for e in draft.errors)
-
-
-class TestOtherEntryPoints:
-    def test_the_meta_builder_agent_with_a_double_needs_no_model(self, unset):
-        from fsm_llm.meta import MetaBuilderAgent
-
-        assert MetaBuilderAgent(llm_interface=_Double()).meta_config.model

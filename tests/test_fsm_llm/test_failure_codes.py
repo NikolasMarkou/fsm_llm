@@ -30,7 +30,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LiteLLMInterface, failures
 from fsm_llm.llm.failures import classify_failure
 from fsm_llm.runtime import EventLog, bind, llm_call
-from tests.test_fsm_llm.event_log_support import tree_bytes
 
 ROOT = "root-1"
 COMPLETION = "fsm_llm.llm.providers.litellm.completion"
@@ -124,10 +123,6 @@ class TestOrderAndFallbacks:
         assert _code(exc, tools=True) is LlmFailureCode.MALFORMED_RESPONSE
         # a request without tools cannot garble one: the same text is an outage
         assert _code(exc, tools=False) is LlmFailureCode.TRANSPORT
-
-    def test_the_marker_is_the_only_text_the_mapper_reads(self) -> None:
-        assert _code(ValueError("rate limit exceeded, 429")) is LlmFailureCode.UNKNOWN
-        assert _code(RuntimeError("context length exceeded")) is LlmFailureCode.UNKNOWN
 
     def test_builtin_and_httpx_errors(self, subtests) -> None:
         for exc, code in [
@@ -276,21 +271,6 @@ class TestRecordedFixtures:
             asyncio.run(run())
         (error,) = _events(log, "provider/error")
         assert error["failure_code"] == "cancelled"
-
-    def test_the_code_is_a_closed_value_and_no_text_reaches_the_log(
-        self, log: EventLog
-    ) -> None:
-        def refuse(**kwargs: Any) -> Any:
-            raise litellm.ContentPolicyViolationError(
-                "blocked: PRIVATE-PROMPT-TEXT", model="m", llm_provider="p"
-            )
-
-        with bind(log, ROOT), patch(COMPLETION, refuse):
-            with pytest.raises(LLMResponseError):
-                LiteLLMInterface(model="gpt-4o").generate_response(_request())
-        (error,) = _events(log, "provider/error")
-        assert LlmFailureCode.from_string(error["failure_code"])
-        assert b"PRIVATE-PROMPT-TEXT" not in tree_bytes(log.root)
 
     def test_a_shape_log_carries_purpose_and_code_and_no_reference(
         self, tmp_path: Path

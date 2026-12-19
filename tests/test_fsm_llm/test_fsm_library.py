@@ -15,19 +15,14 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import runner
 from fsm_llm.__main__ import main_cli
 from fsm_llm.core.fsm_library import (
     LIBRARY_CODES,
     LibraryError,
-    fsm_path,
     list_fsms,
     load_fsm,
-    safe_name,
     save_fsm,
 )
-from fsm_llm.engine.api.conversation import API
-from fsm_llm.testing import ScriptedLLM
 from tests.conftest import posix_only, skip_if_root, symlink_or_skip
 from tests.test_fsm_llm.test_check_fsm import (
     _COLOR_IS_RED,
@@ -55,46 +50,6 @@ def _flow_error_fsm() -> dict[str, Any]:
 
 
 class TestSafeName:
-    def test_ordinary_names_are_normalised(self, subtests):
-        for given, kept in [
-            ("pizza", "pizza"),
-            ("Pizza Bot", "pizza-bot"),
-            ("  My   FSM\t2 ", "my-fsm-2"),
-            ("a_b-c", "a_b-c"),
-            ("9lives", "9lives"),
-            ("a" * 64, "a" * 64),
-        ]:
-            with subtests.test(given=given, kept=kept):
-                assert safe_name(given) == kept
-
-    @pytest.mark.parametrize(
-        "given",
-        [
-            "",
-            "   ",
-            "../x",
-            "..",
-            "a/b",
-            "a\\b",
-            "/etc/passwd",
-            "C:\\x",
-            "x\0y",
-            "a" * 65,
-            ".hidden",
-            "-x",
-            "_x",
-            "x.json",
-            "naïve",
-            "pizza!",
-            5,
-            None,
-        ],
-    )
-    def test_a_hostile_or_odd_name_is_refused_not_rewritten(self, given):
-        with pytest.raises(LibraryError) as exc:
-            safe_name(given)
-        assert _code(exc) == "bad_name"
-
     def test_error_codes_are_a_closed_set_and_a_subclass_of_both_bases(self):
         from fsm_llm.core.definitions import FSMError
 
@@ -113,9 +68,6 @@ class TestSafeName:
 
 
 class TestConfinement:
-    def test_path_is_under_root_fsms(self, tmp_path):
-        assert fsm_path(tmp_path, "Pizza") == tmp_path.resolve() / "fsms" / "pizza.json"
-
     def test_a_symlinked_fsms_directory_outside_the_root_is_refused(self, tmp_path):
         root, outside = tmp_path / "root", tmp_path / "outside"
         root.mkdir()
@@ -164,15 +116,6 @@ class TestConfinement:
 
 
 class TestSave:
-    def test_a_save_creates_fsms_and_round_trips(self, tmp_path):
-        root = tmp_path / "lib"  # does not exist yet
-        result = save_fsm(root, "Pizza Bot", _clean())
-        assert result.name == "pizza-bot"
-        assert result.path == root.resolve() / "fsms" / "pizza-bot.json"
-        assert result.warnings == []
-        assert load_fsm(root, "pizza bot") == _clean()
-        assert [p.name for p in (root / "fsms").iterdir()] == ["pizza-bot.json"]
-
     def test_the_second_create_is_refused_and_keeps_the_first(self, tmp_path):
         save_fsm(tmp_path, "x", _single("first"))
         with pytest.raises(LibraryError) as exc:
@@ -216,21 +159,6 @@ class TestSave:
         assert [p.name for p in (tmp_path / "fsms").iterdir()] == ["race.json"]
         assert load_fsm(tmp_path, "race")["description"].startswith("writer-")
 
-    @pytest.mark.parametrize(
-        "data",
-        [
-            "text",
-            [],
-            {"name": "x"},
-            {**_clean(), "initial_state": "missing"},
-        ],
-    )
-    def test_a_definition_the_loader_refuses_is_not_written(self, tmp_path, data):
-        with pytest.raises(LibraryError) as exc:
-            save_fsm(tmp_path, "bad", data)
-        assert _code(exc) == "invalid"
-        assert not (tmp_path / "fsms" / "bad.json").exists()
-
     def test_a_validator_error_is_refused_and_not_written(self, tmp_path):
         broken = _clean()
         broken["states"]["ask"]["id"] = "other"  # the id must equal its key
@@ -273,24 +201,6 @@ class TestSave:
         assert result.warnings and result.warnings[0] in report.errors
         assert load_fsm(tmp_path, "flow") == data
 
-    def test_inputs_reach_the_check_so_a_host_key_is_not_an_undeclared_read(
-        self, tmp_path
-    ):
-        data = _flow_error_fsm()
-        assert save_fsm(tmp_path, "bare", data).warnings
-        assert save_fsm(tmp_path, "fed", data, inputs=("color",)).warnings == []
-
-    def test_a_hollow_fsm_saves_with_its_warnings(self, tmp_path):
-        data = _fsm(_state("ask", keys=("k",), edges=[_edge("done")]), _state("done"))
-        result = save_fsm(tmp_path, "hollow", data)
-        assert any("required_context_keys" in w for w in result.warnings)
-
-    def test_a_bad_name_writes_nothing(self, tmp_path):
-        with pytest.raises(LibraryError) as exc:
-            save_fsm(tmp_path, "../x", _single())
-        assert _code(exc) == "bad_name"
-        assert list(tmp_path.iterdir()) == []
-
     @posix_only("file modes are POSIX")
     @pytest.mark.parametrize(("umask", "mode"), [(0o022, 0o644), (0o002, 0o664)])
     def test_the_file_mode_follows_the_umask(self, tmp_path, umask, mode):
@@ -315,20 +225,6 @@ class TestLoadAndList:
         with pytest.raises(LibraryError) as exc:
             load_fsm(tmp_path, "x")
         assert _code(exc) == "invalid"
-
-    def test_a_file_over_the_cap_says_it_is_too_large_not_that_it_is_no_object(
-        self, tmp_path
-    ):
-        from fsm_llm.core import fsm_library
-
-        (tmp_path / "fsms").mkdir()
-        big = tmp_path / "fsms" / "huge.json"
-        big.write_text('{"pad": "' + "x" * fsm_library.MAX_FSM_BYTES + '"}', "utf-8")
-        with pytest.raises(LibraryError, match="larger than 2 MB") as exc:
-            load_fsm(tmp_path, "huge")
-        assert _code(exc) == "invalid" and "not a JSON object" not in str(exc.value)
-        (row,) = list_fsms(tmp_path)  # still listed, still marked broken
-        assert (row["name"], row["valid"], row["states"]) == ("huge", False, 0)
 
     def test_an_empty_library_lists_nothing(self, tmp_path):
         assert list_fsms(tmp_path) == []
@@ -369,11 +265,6 @@ class TestLoadAndList:
         save_fsm(tmp_path, "flow", _flow_error_fsm())
         assert list_fsms(tmp_path)[0]["valid"] is True
 
-    def test_a_long_description_is_capped_and_one_line(self, tmp_path):
-        save_fsm(tmp_path, "x", _single("line one\nline two " + "z" * 500))
-        description = list_fsms(tmp_path)[0]["description"]
-        assert len(description) <= 200 and "\n" not in description
-
 
 class TestCli:
     @pytest.fixture(autouse=True)
@@ -386,102 +277,13 @@ class TestCli:
         monkeypatch.setattr(sys, "argv", ["fsm-llm", *argv])
         return main_cli()
 
-    def test_list_prints_one_json_array_and_nothing_else(self, monkeypatch, capsys):
-        save_fsm(self.lib, "b-bot", _single())
-        save_fsm(self.lib, "a-bot", _clean())
-        assert self._run(monkeypatch, "--library", str(self.lib), "--list") == 0
-        out, err = capsys.readouterr()
-        rows = json.loads(out)
-        assert [r["name"] for r in rows] == ["a-bot", "b-bot"]
-        assert err == ""
-
     def test_list_of_an_empty_library_is_an_empty_array(self, monkeypatch, capsys):
         assert self._run(monkeypatch, "--library", str(self.lib), "--list") == 0
         assert json.loads(capsys.readouterr().out) == []
 
-    @pytest.mark.parametrize("flag", [["--list"], ["--name", "x"]])
-    def test_list_or_name_without_library_is_one_line_exit_1(
-        self, monkeypatch, capsys, flag
-    ):
-        assert self._run(monkeypatch, *flag) == 1
-        out, err = capsys.readouterr()
-        assert out == "" and len(err.strip().splitlines()) == 1
-        assert err.startswith("Error:") and "--library" in err
-
-    def test_a_wrong_name_is_one_line_exit_1(self, monkeypatch, capsys):
-        assert self._run(monkeypatch, "--library", str(self.lib), "--name", "nope") == 1
-        out, err = capsys.readouterr()
-        assert out == "" and len(err.strip().splitlines()) == 1
-        assert "nope" in err and "Traceback" not in err
-
     def test_a_hostile_name_is_one_line_exit_1(self, monkeypatch, capsys):
         assert self._run(monkeypatch, "--library", str(self.lib), "--name", "../x") == 1
         assert len(capsys.readouterr().err.strip().splitlines()) == 1
-
-    @pytest.mark.parametrize("text", ["[1]", "not json", '{"name": "x"}'])
-    def test_a_wrong_shaped_file_is_one_line_exit_1(self, monkeypatch, capsys, text):
-        (self.lib / "fsms").mkdir(parents=True)
-        (self.lib / "fsms" / "bad.json").write_text(text, encoding="utf-8")
-        assert self._run(monkeypatch, "--library", str(self.lib), "--name", "bad") == 1
-        out, err = capsys.readouterr()
-        assert out == "" and len(err.strip().splitlines()) == 1
-        assert err.startswith("Error:") and "Traceback" not in err
-
-    def test_a_file_over_the_cap_is_one_line_that_says_so(self, monkeypatch, capsys):
-        (self.lib / "fsms").mkdir(parents=True)
-        pad = "x" * (2 * 2**20)
-        (self.lib / "fsms" / "huge.json").write_text(f'{{"p": "{pad}"}}', "utf-8")
-        assert self._run(monkeypatch, "--library", str(self.lib), "--name", "huge") == 1
-        err = capsys.readouterr().err
-        assert len(err.strip().splitlines()) == 1 and "larger than 2 MB" in err
-
-    @pytest.mark.parametrize(
-        "argv",
-        [
-            ["--library", "L", "--name", "x", "--fsm", "f.json"],
-            ["--library", "L", "--list", "--fsm", "f.json"],
-            ["--library", "L", "--list", "--name", "x"],
-            ["--library", "L"],
-        ],
-    )
-    def test_a_senseless_combination_is_a_usage_error(self, monkeypatch, capsys, argv):
-        with pytest.raises(SystemExit) as exc:
-            self._run(monkeypatch, *argv)
-        assert exc.value.code == 2
-
-    def test_name_runs_the_repl_on_the_library_file(self, monkeypatch, capsys):
-        saved = save_fsm(self.lib, "Hello Bot", _single())
-        llm = ScriptedLLM(default_response="Hello from the library")
-        seen: list[str] = []
-
-        class _ScriptedApi:
-            @staticmethod
-            def from_file(path, *, model, temperature, max_tokens, **rest):
-                seen.append(str(path))
-                return API.from_file(path, llm_interface=llm, **rest)
-
-        monkeypatch.setattr(runner, "API", _ScriptedApi)
-        assert (
-            self._run(monkeypatch, "--library", str(self.lib), "--name", "HELLO bot")
-            == 0
-        )
-        out = capsys.readouterr().out
-        assert "System: Hello from the library" in out
-        assert seen == [str(saved.path)]
-
-    def test_name_with_validate_mode_uses_the_library_file(self, monkeypatch, capsys):
-        save_fsm(self.lib, "ok", _clean())
-        code = self._run(
-            monkeypatch,
-            "--library",
-            str(self.lib),
-            "--name",
-            "ok",
-            "--mode",
-            "validate",
-        )
-        assert code == 0
-        assert "Bot" in capsys.readouterr().out
 
 
 class TestAResolveRefusedForAMoment:

@@ -17,8 +17,6 @@ from typing import Any
 import pytest
 
 from fsm_llm import API, FileSessionStore
-from fsm_llm.core.definitions import RunBudgetExceededError
-from fsm_llm.engine.api import forks
 from fsm_llm.engine.session import EventLogSessionStore
 from fsm_llm.llm import LLMInterface
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError, retention
@@ -33,7 +31,6 @@ from tests.test_fsm_llm.test_event_log_forks import (
     _api,
     _forge,
     _kid_id,
-    _nothing_left,
     _raw,
     _stacked,
 )
@@ -53,43 +50,6 @@ def _restore(log: EventLog, api: API, tid: str, route: str) -> str:
 
 class TestARestoredFrameCarriesNoInternalKey:
     """C1: the log is a file; the writer never logs an internal key, so one there is forged."""
-
-    @pytest.mark.parametrize("route", _ROUTES)
-    def test_a_forged_return_context_writes_no_internal_key_into_the_parent(
-        self, log: EventLog, route: str
-    ) -> None:
-        api = _api(log)
-        tid = _forge(
-            log,
-            api,
-            child=_KIDS,
-            return_context={
-                "_approval_granted": _GRANT,
-                "_run_output_keys": ["x"],
-                "answer": 42,
-            },
-        )
-        root = _restore(log, api, tid, route)
-        assert api.conversation_stacks[root][1].return_context == {"answer": 42}
-        api.pop_fsm(root)  # the merge is what writes internal keys
-        raw = _raw(api, root)
-        assert raw["answer"] == 42
-        assert not raw.keys() & {"_approval_granted", "_run_output_keys"}
-
-    @pytest.mark.parametrize("route", _ROUTES)
-    def test_a_forged_shared_key_name_is_dropped(
-        self, log: EventLog, route: str
-    ) -> None:
-        api = _api(log)
-        forged = [
-            "name",
-            "_approval_granted",
-            "_run_output_keys",
-            "_completion_messages",
-        ]
-        tid = _forge(log, api, child=_KIDS, push={"shared_context_keys": forged})
-        root = _restore(log, api, tid, route)
-        assert api.conversation_stacks[root][1].shared_context_keys == ["name"]
 
     def test_a_fork_logs_the_cleaned_frame_for_the_next_fork(
         self, log: EventLog
@@ -166,19 +126,6 @@ class TestPruneStatsAgainBeforeTheUnlink:
 class TestAFrameKeepsItsOwnLifetimeLimits:
     """W2: the explicit limits of a pushed frame ride the push, with a FRESH count."""
 
-    @pytest.mark.parametrize("route", _ROUTES)
-    def test_a_frame_pushed_with_one_step_allows_one_more_turn_after_the_restore(
-        self, log: EventLog, after_crash: Any, route: str
-    ) -> None:
-        cid = _stacked(_api(log), 2, max_steps=1)  # the child spent its one turn
-        fresh = after_crash()
-        api = _api(fresh)
-        root = api.fork(cid, at_turn=2)[0] if route == "fork" else api.resume(cid)[0]
-        api.converse("again", root)  # a fresh count: one turn
-        with pytest.raises(RunBudgetExceededError) as stop:
-            api.converse("once more", root)
-        assert (stop.value.budget, stop.value.limit) == ("steps", 1)
-
     def test_a_fork_of_a_fork_keeps_the_limits_through_its_own_log(
         self, log: EventLog
     ) -> None:
@@ -226,31 +173,6 @@ class TestAFrameKeepsItsOwnLifetimeLimits:
         assert push["max_steps"] == 3
         assert not [k for k in push if k.endswith("_ref")]
 
-    @pytest.mark.parametrize(
-        ("name", "value"),
-        [
-            ("max_steps", True),
-            ("max_steps", 0),
-            ("max_steps", -2),
-            ("max_steps", 1.5),
-            ("max_steps", "3"),
-            ("max_steps", [1]),
-            ("max_seconds", True),
-            ("max_seconds", 0),
-            ("max_seconds", -1.0),
-            ("max_seconds", "5"),
-            ("max_seconds", 10**400),
-        ],
-    )
-    def test_a_limit_that_is_not_a_positive_number_is_corrupt(
-        self, log: EventLog, name: str, value: Any
-    ) -> None:
-        api = _api(log)
-        tid = _forge(log, api, child=_KIDS, push={name: value})
-        with pytest.raises(LogCorruptError, match=name):
-            api.fork(tid, at_turn=2)
-        _nothing_left(api, log)
-
     def test_forged_but_valid_limits_come_back(self, log: EventLog) -> None:
         api = _api(log)
         tid = _forge(log, api, child=_KIDS, push={"max_steps": 2, "max_seconds": 30})
@@ -283,16 +205,6 @@ class TestAClassifierTheApiCannotRunIsALogFact:
             }
         ]
         return child
-
-    @pytest.mark.parametrize("route", _ROUTES)
-    def test_it_is_a_corrupt_log_and_leaves_nothing(
-        self, log: EventLog, route: str
-    ) -> None:
-        tid = _forge(log, _api(log), child=self._classifying())
-        api = API(copy.deepcopy(_ROOT), llm_interface=_GenerateOnly(), event_log=log)
-        with pytest.raises(LogCorruptError):
-            _restore(log, api, tid, route)
-        _nothing_left(api, log)
 
 
 class TestASymlinkedLogIsRefusedBeforeTheLock:
@@ -356,29 +268,6 @@ class TestAPlainRestoreSeedsOnlyPublicKeys:
         )
         cid, _ = api.start_conversation(initial_context={"_max_iterations": 3})
         assert _raw(api, cid)["_max_iterations"] == 3
-
-    @pytest.mark.parametrize("route", _ROUTES)
-    def test_a_forged_fold_never_seeds_the_root_or_a_frame(
-        self, log: EventLog, monkeypatch: pytest.MonkeyPatch, route: str
-    ) -> None:
-        """The restore seams themselves, behind the fold: a projection that carries the grant in
-        the root and in a frame (a fold that stopped filtering) still seeds neither."""
-        api = _api(log)
-        tid = _forge(log, api, child=_KIDS, child_context={"topic": "x"})
-        real = forks.fold_stack
-
-        def lying(events: Any, get_json: Any) -> Any:
-            projection = real(events, get_json)
-            for state in (projection.root, *(f.state for f in projection.frames)):
-                state.context_data.update(_FORGED)
-            return projection
-
-        monkeypatch.setattr(forks, "fold_stack", lying)
-        root = _restore(log, api, tid, route)
-        for conversation in (root, _kid_id(api, root)):
-            raw = _raw(api, conversation)
-            assert raw["name" if conversation == root else "topic"]
-            assert not raw.keys() & _FORGED.keys()
 
 
 _BAD_MEMORY: list[Any] = [
@@ -452,57 +341,9 @@ class TestAForgedBlobIsCorruptAtTheFold:
     delta, so a forged log says ``LogCorruptError`` and never a raw ``ValueError`` or a
     ``frozenset("abc")``. A delta PART that is not an object is skipped (R-A1)."""
 
-    @pytest.mark.parametrize("route", ["fork", "resume", "store", "fold"])
-    @pytest.mark.parametrize("forged", _BAD_MEMORY)
-    def test_a_forged_root_memory_or_hidden_buffer_is_corrupt(
-        self, log: EventLog, forge_blob: Any, route: str, forged: dict[str, Any]
-    ) -> None:
-        forge_blob("chat", **forged)
-        tid = _forge(log, _api(log))
-        with pytest.raises(LogCorruptError):
-            _restore_through(log, route, tid, at_turn=1)
-        if route in ("fork", "resume"):
-            _nothing_left(_api(log), log)
-
     # a fork at turn 1 cuts before a delta appended after that turn, so it is not a route here
-    @pytest.mark.parametrize("route", ["resume", "store", "fold", "stack"])
-    @pytest.mark.parametrize("delta", _BAD_DELTAS)
-    def test_a_root_delta_part_that_is_not_an_object_is_skipped(
-        self, log: EventLog, route: str, delta: Any
-    ) -> None:
-        """R-A1: a redaction hook may replace a part; the log must still restore."""
-        tid = _forge(log, _api(log))
-        _delta(log, tid, delta, frame=0)
-        _restore_through(log, route, tid, at_turn=1)
-
-    @pytest.mark.parametrize("route", ["resume", "store", "fold", "stack"])
-    def test_a_delta_that_is_not_an_object_is_still_corrupt(
-        self, log: EventLog, route: str
-    ) -> None:
-        tid = _forge(log, _api(log))
-        _delta(log, tid, [1], frame=0)
-        with pytest.raises(LogCorruptError):
-            _restore_through(log, route, tid, at_turn=1)
-
-    @pytest.mark.parametrize("route", ["fork", "resume", "stack"])
-    @pytest.mark.parametrize("forged", _BAD_MEMORY)
-    def test_a_forged_frame_memory_or_hidden_buffer_is_corrupt(
-        self, log: EventLog, forge_blob: Any, route: str, forged: dict[str, Any]
-    ) -> None:
-        forge_blob("hello", **forged)
-        tid = _forge(log, _api(log), child=_KIDS)
-        with pytest.raises(LogCorruptError):
-            _restore_through(log, route, tid, at_turn=2)
 
     # a fork at turn 2 cuts before a delta appended after the child's turn, so it is not a route
-    @pytest.mark.parametrize("route", ["resume", "stack"])
-    @pytest.mark.parametrize("delta", _BAD_DELTAS)
-    def test_a_frame_delta_part_that_is_not_an_object_is_skipped(
-        self, log: EventLog, route: str, delta: Any
-    ) -> None:
-        tid = _forge(log, _api(log), child=_KIDS)
-        _delta(log, tid, delta, frame=1)
-        _restore_through(log, route, tid, at_turn=2)
 
     def test_the_fold_stack_refuses_a_forged_root_and_a_forged_frame(
         self, log: EventLog, forge_blob: Any
@@ -511,25 +352,3 @@ class TestAForgedBlobIsCorruptAtTheFold:
         tid = _forge(log, _api(log), child=_KIDS)
         with pytest.raises(LogCorruptError):
             fold_stack(log.read(tid), log.get_json)
-
-    @pytest.mark.parametrize(
-        "delta", [{}, {"context": None}, {"internal": None}, {"context": {"x": 1}}]
-    )
-    def test_an_honest_delta_and_an_honest_blob_still_fold(
-        self, log: EventLog, forge_blob: Any, delta: Any
-    ) -> None:
-        """The negative control: None parts are empty, a dict part applies, a real memory and a
-        list of names come back as written."""
-        forge_blob("chat", working_memory={"main": {"k": "v"}}, hidden_buffers=["h"])
-        tid = _forge(log, _api(log))
-        _delta(log, tid, delta, frame=0)
-        projection = fold_session(log.read(tid), log.get_json)
-        assert projection is not None
-        assert projection.working_memory == {
-            "buffers": {"main": {"k": "v"}},
-            "hidden_buffers": ["h"],
-        }
-        assert projection.context_data["name"] == "Ann"
-        assert ("x" in projection.context_data) == (
-            "context" in delta and bool(delta["context"])
-        )

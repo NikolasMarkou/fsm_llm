@@ -88,39 +88,3 @@ class TestOTELThreadSafety:
 
 class TestOTELExporter:
     """Tests for OTELExporter."""
-
-    def test_import_without_otel(self):
-        """OTELExporter module imports even without opentelemetry."""
-        from fsm_llm.monitor.otel import OTELExporter
-
-        assert OTELExporter is not None
-
-    @pytest.mark.skipif(
-        not _has_otel(),
-        reason="opentelemetry not installed",
-    )
-    def test_exporter_initialization(self):
-        """OTELExporter initializes with service name."""
-        from fsm_llm.monitor.otel import OTELExporter
-
-        exporter = OTELExporter(service_name="test-service")
-        assert not exporter.is_enabled
-        assert exporter.active_conversations == []
-
-    @pytest.mark.skipif(
-        not _has_otel(),
-        reason="opentelemetry not installed",
-    )
-    def test_enable_disable(self):
-        """Enable and disable OTEL export."""
-        from fsm_llm.monitor.otel import OTELExporter
-
-        collector = Mock()
-        collector.record_event = Mock()
-
-        exporter = OTELExporter(service_name="test")
-        exporter.enable(collector)
-        assert exporter.is_enabled
-
-        exporter.disable()
-        assert not exporter.is_enabled

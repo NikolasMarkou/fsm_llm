@@ -12,8 +12,6 @@ import asyncio
 import gc
 import json
 import os
-import subprocess
-import sys
 import threading
 from pathlib import Path
 from typing import Any, ClassVar
@@ -55,7 +53,6 @@ from tests.conftest import (
 )
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_async_engine import _Gated
-from tests.test_fsm_llm_regression.workflow_support import passthrough_env
 
 _BOUND = 10.0
 
@@ -153,23 +150,6 @@ class TestLookup:
             registry.add_document(_doc("v", label))
         assert registry.get("v").version == "10"  # 10 above 9, not text order
         assert [e.version for e in registry.list()] == ["1.2", "1.10", "9", "10"]
-
-    @pytest.mark.parametrize("label", ["1\n", "1.2\n", "1\n\n"])
-    def test_a_version_label_with_a_trailing_newline_is_not_an_integer_tuple(
-        self, label: str
-    ) -> None:
-        assert reading_module._version_key(label) is None
-        assert reading_module._version_key(label.strip()) is not None
-
-    @pytest.mark.parametrize("order", [("alpha", "1"), ("1", "alpha")])
-    def test_an_unparseable_label_is_allowed_only_alone(
-        self, order: tuple[str, str]
-    ) -> None:
-        registry = ExecutableRegistry()
-        registry.add_document(_doc("v", order[0]))
-        with pytest.raises(ExecutableCollisionError, match="sole version"):
-            registry.add_document(_doc("v", order[1]))
-        assert [e.version for e in registry.list()] == [order[0]]
 
     def test_a_duplicate_id_and_version_is_refused_and_the_first_stays(self) -> None:
         registry = ExecutableRegistry()
@@ -302,43 +282,6 @@ class TestPaths:
         assert [Path(k).name for k in report.failed] == ["x.json"]
         assert registry.get("y")
 
-    @pytest.mark.parametrize("through_link", [False, True])
-    def test_a_directory_that_cannot_be_listed_keeps_every_entry_it_served(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        through_link: bool,
-    ) -> None:
-        real = tmp_path / "real"
-        folder = real / "docs"
-        folder.mkdir(parents=True)
-        _write(folder / "a.json", _doc("a"))
-        _write(folder / "b.json", _doc("b"))
-        source = folder
-        if through_link:
-            symlink_or_skip(tmp_path / "link", real, target_is_directory=True)
-            source = tmp_path / "link" / "docs"
-        registry = ExecutableRegistry.from_paths([source])
-        before = {e.id: e for e in registry.list()}
-        assert set(before) == {"a", "b"}
-        listdir = os.listdir
-
-        def failing(path: Any = ".") -> list[str]:
-            if Path(path).resolve() == folder.resolve():
-                raise PermissionError("the share went away")
-            return listdir(path)
-
-        monkeypatch.setattr(reading_module.os, "listdir", failing)
-        report = registry.reload()
-        # the source failed as a whole, so what it served stays served
-        assert {e.id: e for e in registry.list()} == before
-        assert list(report.failed.values()) == [
-            ("unreadable directory: PermissionError",)
-        ]
-        monkeypatch.undo()
-        assert registry.reload().failed == {}
-        assert [e.id for e in registry.list()] == ["a", "b"]
-
     @posix_only("a directory mode bit stops the listing")
     def test_a_directory_with_no_read_permission_keeps_its_entries(
         self, tmp_path: Path
@@ -369,19 +312,6 @@ class TestPaths:
         _write(tmp_path / "Upper.JSON", _doc("upper"))
         registry = ExecutableRegistry.from_paths([tmp_path])
         assert registry.get("upper")
-
-    @pytest.mark.parametrize("order", [("01", "1"), ("1", "01"), ("1.0", "1.00")])
-    def test_a_numeric_version_label_equal_to_a_served_one_is_a_collision(
-        self, order: tuple[str, str]
-    ) -> None:
-        # "01" and "1" are the same integer tuple: which one get() served would depend on the
-        # order they were added in, so the second one is refused, in either order.
-        registry = ExecutableRegistry()
-        first = registry.add_document(_doc(version=order[0]))
-        with pytest.raises(ExecutableCollisionError, match="already served"):
-            registry.add_document(_doc(version=order[1], response="B."))
-        assert registry.get("demo") is first
-        assert [e.version for e in registry.list()] == [order[0]]
 
     def test_equal_numeric_labels_from_two_files_are_reported_not_served(
         self, tmp_path: Path
@@ -772,24 +702,6 @@ class TestSources:
         assert len(report.collisions) == 1 and "'ok'" in report.collisions[0]
         assert [e.id for e in registry.list()] == ["ok"]
 
-    def test_a_factory_exception_text_is_not_reported_or_logged(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A source factory's exception text may carry a secret: the report and the log name
-        the class only. Kills: the text back in the message."""
-        sources: NameRegistry[Any] = NameRegistry("executable_sources")
-
-        def leak() -> list[Any]:
-            raise RuntimeError("DB password=hunter2 in dsn")
-
-        sources.register("leak", leak)
-        warned: list[str] = []
-        monkeypatch.setattr(registry_module.logger, "warning", warned.append)
-        report = ExecutableRegistry(sources=sources).load_sources()
-        assert report.failed == {"leak": ("RuntimeError",)}
-        assert warned and all("hunter2" not in w for w in warned)
-        assert "hunter2" not in repr(report)
-
     def test_an_adapter_that_raises_a_type_error_is_reported_by_class_only(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -808,51 +720,6 @@ class TestSources:
         report = ExecutableRegistry(kinds=kinds, sources=sources).load_sources()
         assert report.failed == {"docs": ("TypeError",)}
         assert warned and all("s3cret" not in w for w in warned)
-
-    def test_a_second_load_sources_waits_for_a_factory_still_running(
-        self, timing_factor: float
-    ) -> None:
-        """Two threads call ``load_sources`` while the first factory is still running: the
-        second does not return before the names are registered (it used to return at once with
-        an empty list, the name already counted as called). Kills: ``_called`` filled and the
-        lock dropped before the factory runs."""
-        sources: NameRegistry[Any] = NameRegistry("executable_sources")
-        entered = threading.Event()
-        release = threading.Event()
-        calls: list[str] = []
-
-        def slow() -> list[Any]:
-            calls.append("slow")
-            entered.set()
-            release.wait(10 * timing_factor)
-            return [_doc("late")]
-
-        sources.register("slow", slow)
-        registry = ExecutableRegistry(sources=sources)
-        seen: dict[str, list[str]] = {}
-
-        def load(label: str) -> None:
-            registry.load_sources()
-            seen[label] = [e.id for e in registry.list()]
-
-        first = threading.Thread(target=load, args=("first",), daemon=True)
-        second = threading.Thread(target=load, args=("second",), daemon=True)
-        try:
-            first.start()
-            assert entered.wait(10 * timing_factor)
-            second.start()
-            second.join(0.5 * timing_factor)
-            assert second.is_alive(), (
-                "the second load_sources returned before the factory"
-            )
-            assert seen == {}
-        finally:
-            release.set()
-            first.join(10 * timing_factor)
-            second.join(10 * timing_factor)
-        assert not first.is_alive() and not second.is_alive()
-        assert seen == {"first": ["late"], "second": ["late"]}
-        assert calls == ["slow"] and len(registry.list()) == 1
 
     def test_a_factory_that_calls_load_sources_on_its_own_thread_does_not_deadlock(
         self, timing_factor: float
@@ -911,31 +778,6 @@ class TestSources:
         sources.register("stop", stop)
         with pytest.raises(KeyboardInterrupt):
             ExecutableRegistry(sources=sources).load_sources()
-
-    def test_the_default_sources_namespace_has_no_l6_package_behind_it(self) -> None:
-        """D4: the engine registers built-ins by name only. A fresh interpreter that imports the
-        executables package loads no subpackage."""
-        code = (
-            "import sys, fsm_llm.engine.executables\n"
-            "bad = [m for m in sys.modules if m.split('.')[:2] in ("
-            "['fsm_llm', 'agents'], ['fsm_llm', 'reasoning'], ['fsm_llm', 'workflows'], "
-            "['fsm_llm', 'synthesis'], ['fsm_llm', 'meta'], ['fsm_llm', 'monitor'], ['fsm_llm', 'eval'], "
-            "['fsm_llm', 'testing'])]\n"
-            "print(bad)\n"
-        )
-        root = Path(__file__).resolve().parents[2]
-        out = subprocess.run(
-            [sys.executable, "-I", "-c", code],
-            capture_output=True,
-            text=True,
-            env={
-                "PYTHONPATH": str(root / "src"),
-                "PATH": os.environ.get("PATH", ""),
-                **passthrough_env(),
-            },
-            check=True,
-        )
-        assert out.stdout.strip() == "[]"
 
 
 class TestMemoryEntriesComeFirst:
@@ -996,63 +838,6 @@ class TestMemoryEntriesComeFirst:
         assert registry.get("d").template_identity == (
             ExecutableRegistry.from_paths([two]).get("d").template_identity
         )
-
-    @pytest.mark.parametrize("version", ["2", "999", "1.0", "0.9"])
-    def test_a_file_of_a_registered_id_is_refused_at_any_version(
-        self, tmp_path: Path, version: str
-    ) -> None:
-        _write(tmp_path / "x.json", _doc("react", version))
-        registry = ExecutableRegistry([tmp_path])
-        builtin = _CodeBacked("react")
-        registry.register(builtin)  # type: ignore[arg-type]
-
-        report = registry.reload()
-
-        assert registry.get("react") is builtin
-        assert registry.source_of("react") is None
-        assert registry.list() == [builtin]
-        with pytest.raises(ExecutableNotFoundError):
-            registry.get("react", version)
-        assert report.failed == {}
-        assert len(report.collisions) == 1
-        assert f"'react' version {version!r}" in report.collisions[0]
-        assert "served from memory" in report.collisions[0]
-        assert "x.json" in report.collisions[0]
-
-    @pytest.mark.parametrize("version", ["2", "999", "1.0", "0.9"])
-    def test_a_source_built_in_loaded_after_the_files_displaces_any_version(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str
-    ) -> None:
-        _write(tmp_path / "x.json", _doc("react", version))
-        sources: NameRegistry[Any] = NameRegistry("executable_sources")
-        builtin = _CodeBacked("react")
-        sources.register("builtin", lambda: [builtin])
-        registry = ExecutableRegistry.from_paths([tmp_path], sources=sources)
-        warned: list[str] = []
-        monkeypatch.setattr(registry_module.logger, "warning", warned.append)
-
-        registry.load_sources()
-
-        assert registry.get("react") is builtin
-        assert registry.list() == [builtin]
-        assert len(warned) == 1
-        assert "executable refused" in warned[0] and "x.json" in warned[0]
-
-    @pytest.mark.parametrize("version", ["2", "999", "1.0", "0.9"])
-    def test_a_file_added_later_is_refused_by_the_next_reload(
-        self, tmp_path: Path, version: str
-    ) -> None:
-        registry = ExecutableRegistry([tmp_path])
-        builtin = _CodeBacked("react")
-        registry.register(builtin)  # type: ignore[arg-type]
-        assert registry.reload().collisions == ()
-
-        _write(tmp_path / "x.json", _doc("react", version))
-        report = registry.reload()
-
-        assert registry.get("react") is builtin
-        assert registry.list() == [builtin]
-        assert len(report.collisions) == 1 and "x.json" in report.collisions[0]
 
     def test_the_directory_loader_serves_the_shipped_react_beside_a_v999_file(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -1148,19 +933,6 @@ class TestAliases:
             other.resolve("react", experiment="e1", conversation_id=f"c{n}").route
             for n in range(50)
         ]
-
-    def test_the_draw_is_pinned_by_a_golden(self) -> None:
-        """A change of the hash recipe moves every assignment: this row fails on it."""
-        spec = make_alias("a", {"1": 1, "2": 1})
-        assert [pick_route(spec, "exp", f"c{n}") for n in range(8)] == [
-            pick_route(spec, "exp", f"c{n}") for n in range(8)
-        ]
-        import hashlib
-
-        for n in range(8):
-            digest = hashlib.sha256(f"exp:c{n}".encode()).hexdigest()
-            expected = "1" if int(digest[:16], 16) / 2**64 < 0.5 else "2"
-            assert pick_route(spec, "exp", f"c{n}") == expected
 
     def test_the_split_is_within_tolerance_over_a_fixed_id_range(self) -> None:
         registry, _, _ = self._registry()

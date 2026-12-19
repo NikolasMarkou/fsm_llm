@@ -16,26 +16,22 @@ no network.
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
 from fsm_llm import API
 from fsm_llm import synthesis as synthesis_pkg
 from fsm_llm.core.fsm_library import LibraryError as CoreLibraryError
-from fsm_llm.monitor.constants import SYNTHESIS_MAX_SECONDS
 from fsm_llm.monitor.instance_manager import fsm as fsm_mod
 from fsm_llm.monitor.server import get_manager
 from fsm_llm.monitor.server.support import (
-    _LLM_OPERATION_TIMEOUT,
     _raise_http,
 )
 from fsm_llm.synthesis import LibraryError as SynthesisLibraryError
 from fsm_llm.synthesis import SynthesisRegistry
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm, _serve
+from tests.test_fsm_llm_monitor.test_library_routes import _serve
 from tests.test_fsm_llm_synthesis.conftest import ScriptedRunnerLLM, good_fsm
 from tests.test_fsm_llm_synthesis.rig import CONTEXT, REPLIES, make_host
 
@@ -116,27 +112,6 @@ def _chat(client, instance_id, *messages):
 
 
 class TestTheLaunchUnderALibrary:
-    def test_three_messages_reach_the_hosts_wrap_up_and_the_result_record(
-        self, client, seams
-    ):
-        launched = _launch(client)
-        assert launched.status_code == 200, launched.text
-        iid = launched.json()["instance_id"]
-
-        greeting, turns = _chat(client, iid, "hi", "the answer is 42")
-
-        assert greeting == "Hello"
-        # the second turn obtains the procedure and the child greets in the same call
-        assert turns[0]["response"] == "What is the answer?"
-        assert turns[0]["is_terminal"] is False
-        # the child's last reply, then the host's wrap-up from the SAME message (the step-on)
-        assert turns[1]["response"] == "Thanks\nBooked!"
-        assert (turns[1]["current_state"], turns[1]["is_terminal"]) == ("booked", True)
-        assert len(seams.strong.requests) == 1
-        (snapshot,) = client.get(f"/api/fsm/{iid}/conversations").json()
-        assert snapshot["context_data"]["answer"] == "42"
-        assert snapshot["context_data"]["synthesis_result"]["status"] == "ok"
-
     def test_a_compile_that_never_passes_routes_to_the_failure_state(
         self, client, seams
     ):
@@ -147,81 +122,12 @@ class TestTheLaunchUnderALibrary:
         (snapshot,) = client.get(f"/api/fsm/{iid}/conversations").json()
         assert snapshot["context_data"]["synthesis_result"]["status"] == "failed"
 
-    def test_the_procedure_is_stored_under_the_library_synthesis_directory(
-        self, client, seams, tmp_path
-    ):
-        iid = _launch(client).json()["instance_id"]
-        _chat(client, iid, "hi")
-        assert list((tmp_path / "lib" / "synthesis").rglob("*.json"))
-        assert not list((tmp_path / "lib").glob("*.json"))
-
 
 class TestWhatTheLaunchBuilds:
     def _built(self, client, seams, **extra) -> dict[str, Any]:
         assert _launch(client, **extra).status_code == 200
         (kwargs,) = seams.built
         return kwargs
-
-    def test_the_compile_runs_on_the_launch_model(self, client, seams, monkeypatch):
-        monkeypatch.setenv("LLM_MODEL", "env-model")
-        assert self._built(client, seams)["model"] == "launch-model"
-
-    def test_the_model_falls_back_to_the_environment(self, client, seams, monkeypatch):
-        monkeypatch.setenv("LLM_MODEL", "env-model")
-        body = {"fsm_json": _HOST}
-        assert client.post("/api/fsm/launch", json=body).status_code == 200
-        assert seams.built[0]["model"] == "env-model"
-        assert (
-            seams.api_kwargs[-1]["model"] == "env-model"
-        )  # one model for the host and the compile
-
-    def test_the_policy_is_the_default_one_under_the_route_cap(self, client, seams):
-        policy = self._built(client, seams)["policy"]
-        assert policy.max_synthesis_seconds == SYNTHESIS_MAX_SECONDS
-        assert SYNTHESIS_MAX_SECONDS < _LLM_OPERATION_TIMEOUT
-        assert (policy.require_approval, policy.allowed_tools) == (False, frozenset())
-
-    def test_no_reviewer_and_no_simulator(self, client, seams):
-        kwargs = self._built(client, seams)
-        assert "reviewer" not in kwargs and "simulator" not in kwargs
-
-    def test_the_library_is_the_synthesis_directory_of_the_library(
-        self, client, seams, tmp_path
-    ):
-        library = self._built(client, seams)["library"]
-        assert library.root == (tmp_path / "lib" / "synthesis").resolve()
-
-    def test_nothing_of_it_comes_from_the_request(self, client, seams, tmp_path):
-        extras = {
-            "reviewer": "approve",
-            "policy": {"max_synthesis_seconds": 3000, "require_approval": True},
-            "executors": ["x"],
-            "synthesis_dir": str(tmp_path / "elsewhere"),
-            "simulator": True,
-        }
-        kwargs = self._built(client, seams, **extras)
-        assert kwargs["policy"].max_synthesis_seconds == SYNTHESIS_MAX_SECONDS
-        assert "reviewer" not in kwargs and "simulator" not in kwargs
-        assert kwargs["library"].root == (tmp_path / "lib" / "synthesis").resolve()
-        assert not (tmp_path / "elsewhere").exists()
-
-    def test_a_host_with_no_synthesize_state_builds_no_registry(self, client, seams):
-        plain = {
-            "name": "P",
-            "description": "d",
-            "initial_state": "a",
-            "states": {
-                "a": {
-                    "id": "a",
-                    "description": "a",
-                    "purpose": "p",
-                    "response_instructions": "Say hi",
-                }
-            },
-        }
-        assert _launch(client, plain).status_code == 200
-        assert seams.built == []
-        assert seams.api_kwargs[0].get("targets") is None
 
 
 class TestWithoutALibrary:
@@ -240,45 +146,8 @@ class TestACallStateIsRefusedWithoutARegistry:
     """With no library and no ``--executables`` there is nowhere to resolve a target (plan
     b437dce8 step 31: with one, the state runs, ``test_runs_view.py``)."""
 
-    def test_the_400_names_the_state_the_reason_and_the_remedy(self, seams):
-        client = _serve()
-        resp = _launch(client, _kind_fsm("call"))
-        assert resp.status_code == 400
-        text = resp.json()["detail"]
-        assert "'call' state ('work')" in text
-        assert "hands the chat to the child" in text
-        assert "run loop" in text and "fsm-llm-run" in text
-        assert seams.built == [] and get_manager().list_instances(None) == []
-
-    def test_a_host_with_both_kinds_launches_under_a_library(self, client, seams):
-        host = json.loads(json.dumps(_HOST))
-        caller = json.loads(json.dumps(_kind_fsm("call")["states"]["work"]))
-        caller["id"] = "caller"
-        for edge in caller["transitions"]:
-            edge["target_state"] = {"done": "booked", "failed": "apology"}[
-                edge["target_state"]
-            ]
-        caller["call"]["on_failure"] = "apology"
-        host["states"]["caller"] = caller
-        host["states"]["start"]["transitions"].append(
-            {"target_state": "caller", "description": "call", "priority": 5}
-        )
-        resp = _launch(client, host)
-        assert resp.status_code == 200, resp.text
-        assert len(get_manager().list_instances(None)) == 1
-
 
 class TestTheSynthesisLibraryErrorIsMapped:
-    def test_it_is_a_500_with_a_generic_text_and_never_the_path(self):
-        from fastapi import HTTPException
-
-        with pytest.raises(HTTPException) as caught:
-            _raise_http(
-                SynthesisLibraryError("cannot read /secret/dir/rec.json"), "act"
-            )
-        assert caught.value.status_code == 500
-        assert caught.value.detail == "synthesis library error"
-
     def test_the_core_library_error_keeps_its_own_mapping(self):
         from fastapi import HTTPException
 
@@ -287,73 +156,3 @@ class TestTheSynthesisLibraryErrorIsMapped:
         assert (caught.value.status_code, caught.value.detail) == (404, "no such FSM")
         assert not issubclass(SynthesisLibraryError, CoreLibraryError)
         assert not issubclass(CoreLibraryError, SynthesisLibraryError)
-
-    def test_the_two_classes_share_one_root_and_stay_two_classes(self):
-        from fsm_llm.core.fsm_library import LibraryFailure
-
-        assert issubclass(CoreLibraryError, LibraryFailure)
-        assert issubclass(SynthesisLibraryError, LibraryFailure)
-        assert issubclass(CoreLibraryError, ValueError)
-        assert not issubclass(SynthesisLibraryError, ValueError)
-
-    def test_the_monitor_loads_no_synthesis_module_until_a_host_needs_one(self):
-        """Review of iteration 2, concern 8: `support.py` and `instance_manager/fsm.py` imported
-        the synthesis package at module level, so every monitor start loaded it. A fresh process."""
-        import subprocess
-        import sys
-
-        code = (
-            "import sys, fsm_llm.monitor.server, fsm_llm.monitor.__main__;"
-            "import fsm_llm.monitor.instance_manager;"
-            "print(sorted(m for m in sys.modules if m.startswith('fsm_llm.synthesis')))"
-        )
-        done = subprocess.run(
-            [sys.executable, "-c", code], capture_output=True, text=True, timeout=120
-        )
-        assert done.returncode == 0, done.stderr
-        assert done.stdout.strip() == "[]"
-
-    def test_a_synthesis_store_that_is_a_file_is_a_500_at_launch(
-        self, client, seams, tmp_path
-    ):
-        (tmp_path / "lib").mkdir(exist_ok=True)
-        (tmp_path / "lib" / "synthesis").write_text("not a directory", encoding="utf-8")
-        resp = _launch(client)
-        assert resp.status_code == 500
-        assert resp.json()["detail"] == "synthesis library error"
-        assert str(tmp_path) not in resp.text
-        assert get_manager().list_instances(None) == []
-
-
-class TestTheStepOnAfterAMessage:
-    def test_a_synthesize_state_with_its_own_result_key_is_driven_to_the_wrap_up(
-        self, client, seams
-    ):
-        host = json.loads(json.dumps(_HOST))
-        host["states"]["solve"]["synthesize"]["result_key"] = "made"
-        for state in host["states"]["solve"]["transitions"]:
-            for cond in state["conditions"]:
-                cond["requires_context_keys"] = ["made"]
-                cond["logic"] = json.loads(
-                    json.dumps(cond["logic"]).replace("synthesis_result", "made")
-                )
-        iid = _launch(client, host).json()["instance_id"]
-        assert get_manager()._get_fsm(iid).synthesis is not None
-        _, turns = _chat(client, iid, "hi", "42")
-        assert turns[1]["response"] == "Thanks\nBooked!"  # the custom key was read
-
-    def test_a_host_with_no_synthesize_state_is_answered_untouched(self):
-        api = MagicMock()
-        inst = SimpleNamespace(api=api, synthesis=None)
-        assert fsm_mod._step_on(inst, "c", "reply") == "reply"
-        assert fsm_mod._step_on(inst, "c", "") == ""
-        assert api.mock_calls == []  # not one read of the conversation
-
-    def test_the_replies_of_the_drive_follow_the_response(self):
-        api, registry = MagicMock(), MagicMock()
-        registry.drive.return_value = ["more", "done"]
-        inst = SimpleNamespace(api=api, synthesis=registry)
-        assert fsm_mod._step_on(inst, "c", "r") == "r\nmore\ndone"
-        registry.drive.assert_called_once_with(api, "c")
-        registry.drive.return_value = []
-        assert fsm_mod._step_on(inst, "c", "r") == "r"

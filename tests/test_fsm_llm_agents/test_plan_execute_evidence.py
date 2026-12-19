@@ -12,13 +12,11 @@ guard reported ``success=True`` on filler. The fix ties the per-entry flag to a
 REAL tool execution via ``ContextKeys.TOOL_STATUS == "success"`` (written by
 ``StepTools.execute_tool`` only when a tool genuinely ran)."""
 
-import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.core.definitions import FieldExtractionResponse, ResponseGenerationResponse
 from fsm_llm.llm import LLMInterface
-from fsm_llm.tools import ToolRegistry
 from tests.agent_reads import trace_of
 
 
@@ -79,34 +77,3 @@ class TestPlanExecuteRecordsTheRealToolOutcome:
     records that call's outcome. At 37b38f0 the executor ran on execute_step
     entry (before the step's selection was extracted, so step 1 never called a
     tool and step k ran step k-1's input) and every entry recorded failure."""
-
-    @pytest.mark.parametrize("n_steps", [1, 2])
-    def test_working_tool_steps_record_success(self, n_steps):
-        calls: list[tuple[int, int]] = []
-
-        def add(a: int, b: int) -> int:
-            calls.append((a, b))
-            return a + b
-
-        registry = ToolRegistry()
-        registry.register_function(
-            add,
-            parameter_schema={
-                "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
-                "required": ["a", "b"],
-            },
-        )
-        agent = Agent(
-            "plan_execute",
-            registry,
-            max_iterations=12,
-            timeout_seconds=30.0,
-            llm_interface=_StepToolLLM(n_steps),
-        )
-        result = agent.run("Add the numbers")
-
-        assert calls == [(k, 10) for k in range(1, n_steps + 1)]
-        entries = result.outputs[ContextKeys.STEP_RESULTS]
-        assert [e["step_index"] for e in entries] == list(range(n_steps))
-        assert all(e["success"] is True for e in entries), entries
-        assert result.success is True

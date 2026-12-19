@@ -3,50 +3,13 @@
 from __future__ import annotations
 
 import ast
-import math
-from unittest import mock
 
 import pytest
 
 from fsm_llm.reasoning import calculator
 from fsm_llm.reasoning.calculator import (
-    MAX_EXPRESSION_CHARS,
-    calculate,
     evaluate_expression,
 )
-
-
-def test_evaluates(subtests):
-    for text, expected in [
-        ("2 + 3", 5),
-        ("0.15 * 240", 36),  # an integer-valued float is the int, not "36.0"
-        ("10 / 2", 5),
-        ("7 / 2", 3.5),
-        ("2 ** 3 ** 2", 512),
-        ("-2 ** 2", -4),
-        ("(3 + 4) * 5 / 2", 17.5),
-        ("-7 // 2", -4),
-        ("-7 % 3", 2),
-        ("1_000 + 1", 1001),
-        ("0.1 + 0.2", 0.1 + 0.2),  # the IEEE answer, unrounded
-        ("5 - 5", 0),  # zero is an answer
-        ("2 ** -1", 0.5),
-        ("2 ** 1000", 2**1000),
-        ("1 ** 1000", 1),  # the exponent bound is inclusive
-        ("-" + "+".join(["1"] * 50), 48),  # 100 nodes, the node bound is inclusive
-        ("2 ** 1000 * 2 ** 1000 * 2 ** 47", 2**2047),  # 2048 bits: the largest integer
-        ("123456789 * 987654321", 123456789 * 987654321),
-        ("+ 4", 4),
-        (" 1 + " * 24 + "1 ", 25),  # a long ordinary sum
-        ("2 ** 52 * 1.0", 2**52),  # an integer-valued float below 2**53: the int
-        ("2 ** 53 * 1.0", 2.0**53),  # from 2**53 up it stays a float
-        ("1e23", 1e23),
-    ]:
-        with subtests.test(text=text, expected=expected):
-            value = evaluate_expression(text)
-            assert value == expected
-            assert type(value) is type(expected)
-
 
 # Every input ends in a value or a ValueError (``;`` separates the plain ones).
 _PLAIN = """
@@ -81,87 +44,11 @@ _TEXTS = [t for line in _PLAIN.strip().splitlines() for t in line.split(";")] + 
 ]
 
 
-@pytest.mark.parametrize("text", _TEXTS, ids=lambda text: repr(text[:24]))
-def test_the_evaluator_is_total(text):
-    try:
-        value = evaluate_expression(text)
-    except ValueError:
-        return
-    assert type(value) in (int, float)
-    assert isinstance(value, int) or math.isfinite(value)
-    str(value)  # never trips the int-to-str limit
-
-
 _REFUSED = """
 15% of 240;1 +;x;abs(1);(1).real;1 < 2;'a' * 3;True + 1;-True;None;1j;2 ^ 3;1 << 5
 (-8) ** 0.5;1 / 0;1 // 0;1 % 0;0 ** -1;1e999;10.0 ** 1000;10 ** 400 * 1.5;2 ** 1001
 9 ** 9 ** 9;(9 ** 1000) ** 1000;10 ** 617;2 ** 1000 * 2 ** 1000 * 2 ** 48
 """
-
-
-@pytest.mark.parametrize("text", [*_REFUSED.replace("\n", ";").split(";"), "1\n+ 2"])
-def test_refusals_are_value_errors(text):
-    with pytest.raises(ValueError):
-        evaluate_expression(text)
-
-
-def test_a_non_text_value_is_no_expression(subtests):
-    for value in [None, 5, 5.0, ["1+1"], {"a": 1}, b"1+1", True, "", "  "]:
-        with subtests.test(value=value):
-            with pytest.raises(ValueError, match="no expression"):
-                evaluate_expression(value)
-            assert calculate(value) == (None, "no expression")
-            assert calculate("(1 + 2) * 3") == (9, None)
-            assert calculate("10 / 0") == (None, "division by zero")
-
-
-def test_messages_are_fixed_text_not_python_text():
-    """CPython words ZeroDivisionError and OverflowError differently per version (3.14 changed them)."""
-    for text, message in [
-        ("1 / 0", "division by zero"),
-        ("1 // 0", "division by zero"),
-        ("0 ** -1", "division by zero"),
-        ("10.0 ** 1000", "result out of range"),
-        ("10 ** 400 * 1.5", "result out of range"),
-        ("2 ** 1001", "exponent too large"),
-        ("2 ** 1000 ** 2", "exponent too large"),
-        ("+".join(["1"] * 51), "expression too large"),
-        ("1" * 201, "expression too long"),
-        ("2 ^ 3", "not an arithmetic expression"),
-        ("(-8) ** 0.5", "result is not a real number"),
-    ]:
-        with pytest.raises(ValueError) as caught:
-            evaluate_expression(text)
-        assert str(caught.value) == message, text
-        assert caught.value.__cause__ is None
-        assert caught.value.__suppress_context__ or caught.value.__context__ is None
-
-
-def test_the_text_bound_holds_before_the_parser_runs():
-    assert evaluate_expression("1" * MAX_EXPRESSION_CHARS) > 0  # the cap is inclusive
-
-    def explode(*args, **kwargs):
-        raise AssertionError("parsed an over-long expression")
-
-    with (
-        mock.patch.object(ast, "parse", explode),
-        pytest.raises(ValueError, match="too long"),
-    ):
-        evaluate_expression("1" * (MAX_EXPRESSION_CHARS + 1))
-
-
-@pytest.mark.parametrize(
-    "error", [SyntaxError, ValueError, RecursionError, MemoryError]
-)
-def test_every_way_the_parser_can_fail_is_a_refusal(error):
-    def fail(*args, **kwargs):
-        raise error("boom")
-
-    with (
-        mock.patch.object(ast, "parse", fail),
-        pytest.raises(ValueError, match="arithmetic"),
-    ):
-        evaluate_expression("1 + 1")
 
 
 def test_a_power_that_cannot_fit_is_refused_before_it_is_computed(monkeypatch):

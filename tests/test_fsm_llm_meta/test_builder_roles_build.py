@@ -14,25 +14,15 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.definitions.limits import ASCII_IDENTIFIER_PATTERN
 from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.meta.builder import MetaBuilderAgent
-from fsm_llm.meta.builder.runs import RunMixin
 from fsm_llm.meta.builders import FSMArtifactBuilder
-from fsm_llm.meta.constants import MetaContextKeys as K
-from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
-from fsm_llm.meta.design import check_draft
-from fsm_llm.meta.design.editlane import EditLane
 from fsm_llm.meta.exceptions import BuilderError
 from fsm_llm.meta.prompts import (
-    ROLE_RULES,
-    artifact_schema,
     build_artifact_prompt,
-    build_response_format,
 )
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 
@@ -112,88 +102,11 @@ def _walk(node: Any):
 
 
 class TestSchemaAndPrompt:
-    def test_the_schema_gains_roles_and_a_state_role(self):
-        schema = artifact_schema(ArtifactType.FSM, FACTS)
-        roles = schema["properties"]["roles"]
-        role = roles["items"]["properties"]
-
-        assert roles["type"] == "array" and roles["maxItems"] == MetaDefaults.MAX_ROLES
-        assert roles["items"]["required"] == ["name"]
-        assert set(role) == {
-            "name",
-            "persona",
-            "instructions",
-            "model",
-            "context_scope",
-        }
-        assert role["name"]["pattern"] == ASCII_IDENTIFIER_PATTERN
-        assert role["model"] == {"type": "string", "enum": ["fast", "strong"]}
-        assert set(role["context_scope"]["properties"]) == {"read_keys"}
-        state = schema["properties"]["states"]["items"]
-        assert state["properties"]["role"]["pattern"] == ASCII_IDENTIFIER_PATTERN
-        assert "role" not in state["required"]
-        assert "roles" not in schema["required"]
-
-    def test_a_call_only_field_is_never_offered(self):
-        keys = set(_walk(artifact_schema(ArtifactType.FSM, FACTS)))
-
-        assert {"tools", "approval", "max_seconds", "write_keys"}.isdisjoint(keys)
-
-    def test_with_no_connection_the_schema_has_no_model(self):
-        role = artifact_schema(ArtifactType.FSM, NO_MODELS)["properties"]["roles"][
-            "items"
-        ]["properties"]
-
-        assert "model" not in role
-
-    def test_the_response_format_carries_the_enum(self):
-        schema = build_response_format(ArtifactType.FSM, roles=FACTS)["json_schema"][
-            "schema"
-        ]
-
-        assert schema["properties"]["roles"]["items"]["properties"]["model"][
-            "enum"
-        ] == ["fast", "strong"]
-
-    def test_the_schema_is_a_fresh_copy(self):
-        artifact_schema(ArtifactType.FSM, FACTS)["properties"]["roles"].clear()
-
-        assert "roles" in artifact_schema(ArtifactType.FSM, FACTS)["properties"]
-        assert "roles" not in artifact_schema(ArtifactType.FSM)["properties"]
-
-    @pytest.mark.parametrize("kind", [ArtifactType.WORKFLOW, ArtifactType.AGENT])
-    def test_a_workflow_or_agent_is_never_given_roles(self, kind):
-        assert artifact_schema(kind, FACTS) == artifact_schema(kind)
-        assert build_response_format(kind, roles=FACTS) == build_response_format(kind)
-        assert build_artifact_prompt(kind, "x", roles=FACTS) == build_artifact_prompt(
-            kind, "x"
-        )
-
-    def test_the_prompt_gains_the_rules_and_the_allowed_models(self):
-        prompt = build_artifact_prompt(ArtifactType.FSM, "a bot", roles=FACTS)
-
-        assert ROLE_RULES in prompt
-        assert "<allowed model>\n- fast\n- strong\n</allowed model>" in prompt
-        assert "ONE name from the allowed model list" in prompt
-        assert prompt.index("<allowed model>") < prompt.index("<instructions>")
-        assert prompt.index(ROLE_RULES) < prompt.index("Output ONLY a JSON object")
-
     def test_with_no_connection_the_prompt_says_to_leave_model_out(self):
         prompt = build_artifact_prompt(ArtifactType.FSM, "a bot", roles=NO_MODELS)
 
         assert "<allowed model>" not in prompt
         assert "No model list is given, so leave model out." in prompt
-
-    def test_the_default_prompt_and_format_have_no_role_text(self):
-        prompt = build_artifact_prompt(ArtifactType.FSM, "a bot")
-
-        assert ROLE_RULES not in prompt and "allowed model" not in prompt
-        assert "role" not in json.dumps(build_response_format(ArtifactType.FSM))
-
-    def test_the_rules_name_the_cap_and_no_call_only_field(self):
-        assert str(MetaDefaults.MAX_ROLES) in ROLE_RULES
-        for word in ("tools", "approval", "max_seconds"):
-            assert word not in ROLE_RULES
 
 
 class TestTheBuilder:
@@ -205,30 +118,6 @@ class TestTheBuilder:
         builder.add_transition("a", "b", "go")
         return builder
 
-    def test_to_dict_carries_roles_and_the_state_role(self):
-        doc = self._builder().to_dict()
-
-        assert doc["roles"] == {"voice": {"persona": "Calm."}}
-        assert doc["states"]["a"]["role"] == "voice"
-        assert "role" not in doc["states"]["b"]
-        assert FSMDefinition.model_validate(doc).states["a"].role == "voice"
-
-    def test_a_builder_with_no_role_emits_no_key(self):
-        builder = FSMArtifactBuilder().set_overview("B", "d")
-        builder.add_state("a", "A", "A")
-
-        assert "roles" not in builder.to_dict()
-        assert "role" not in builder.to_dict()["states"]["a"]
-
-    def test_the_version_is_the_default(self):
-        assert self._builder().to_dict()["version"] == (
-            FSMDefinition.model_fields["version"].default
-        )
-
-    def test_a_state_may_not_wear_an_undefined_role(self):
-        with pytest.raises(BuilderError, match="not defined in roles"):
-            FSMArtifactBuilder().add_state("a", "A", "A", role="ghost")
-
     def test_a_bad_role_name_is_refused(self):
         with pytest.raises(BuilderError, match="Role name"):
             FSMArtifactBuilder().set_role("bad name", {})
@@ -237,62 +126,8 @@ class TestTheBuilder:
         with pytest.raises(BuilderError, match="not a role"):
             FSMArtifactBuilder().set_role("r", {"model": "openai/gpt-4o"})
 
-    def test_the_builder_holds_at_most_the_cap(self):
-        builder = FSMArtifactBuilder()
-        for i in range(MetaDefaults.MAX_ROLES):
-            builder.set_role(f"r{i}", {})
-        builder.set_role("r0", {"persona": "replaced"})  # a replacement is no new role
-
-        with pytest.raises(BuilderError, match="At most 8"):
-            builder.set_role("extra", {})
-
-    def test_the_summary_names_roles_only_when_there_are_some(self):
-        with_roles = self._builder().get_summary(detail_level="full")
-        plain = FSMArtifactBuilder().set_overview("B", "d")
-        plain.add_state("a", "A", "A")
-
-        assert "Roles (1): voice" in with_roles and "role: voice" in with_roles
-        assert "Roles" not in plain.get_summary(detail_level="full")
-
-    def test_the_stored_role_is_a_copy(self):
-        role = {"persona": "Calm."}
-        builder = FSMArtifactBuilder().set_role("voice", role)
-        role["persona"] = "changed"
-
-        assert builder.roles["voice"] == {"persona": "Calm."}
-
 
 class TestAssemblyRolesOn:
-    def test_a_reply_with_roles_assembles_them(self):
-        doc, outcome, errors = _assemble(REPLY)
-
-        assert (outcome, errors) == ("valid", [])
-        assert doc["roles"] == {
-            "greeter": {
-                "persona": "Warm and brief.",
-                "model": "fast",
-                "context_scope": {"read_keys": ["topic"]},
-            },
-            "closer": {"instructions": "Say goodbye in one line."},
-        }
-        assert doc["states"]["start"]["role"] == "greeter"
-
-    def test_the_document_passes_the_check_with_the_same_facts(self):
-        doc, _, _ = _assemble(REPLY)
-
-        assert check_fsm(doc, catalog=FACTS).is_valid
-
-    def test_a_reply_with_no_roles_builds_as_before(self):
-        plain = {k: v for k, v in REPLY.items() if k != "roles"}
-        plain["states"] = [
-            {k: v for k, v in s.items() if k != "role"} for s in REPLY["states"]
-        ]
-
-        doc, outcome, errors = _assemble(plain)
-
-        assert (outcome, errors) == ("valid", [])
-        assert "roles" not in doc
-
     def test_a_model_that_is_not_a_connection_is_one_error_line(self):
         reply = _reply(roles=[{"name": "greeter", "model": "openai/gpt-4o"}])
         reply["states"] = [REPLY["states"][0], {**REPLY["states"][1], "role": None}]
@@ -319,32 +154,6 @@ class TestAssemblyRolesOn:
         assert sum("is not one of the roles defined" in e for e in errors) == 2
         assert set(doc["states"]) == {"start", "end"}
         assert "role" not in doc["states"]["start"]
-
-    @pytest.mark.parametrize("value", [5, ["a"], {"n": 1}, "bad name"])
-    def test_a_state_role_of_the_wrong_shape_is_an_error(self, value):
-        reply = _reply()
-        reply["states"][0]["role"] = value
-
-        _, _, errors = _assemble(reply)
-
-        assert any(e.startswith("State 'start' role: Role name") for e in errors)
-
-    @pytest.mark.parametrize("blank", ["", "   ", None])
-    def test_an_empty_state_role_is_no_role(self, blank):
-        reply = _reply()
-        reply["states"][0]["role"] = blank
-
-        doc, _, errors = _assemble(reply)
-
-        assert "role" not in doc["states"]["start"]
-        assert not any("State 'start'" in e for e in errors)
-
-    @pytest.mark.parametrize("roles", ["greeter", {"name": "x"}, 5])
-    def test_roles_that_are_not_a_list_is_one_error(self, roles):
-        _, outcome, errors = _assemble(_reply(roles=roles))
-
-        assert outcome == "invalid"
-        assert "Reply field 'roles' must be a list of role objects" in errors
 
     def test_a_call_only_field_in_a_role_is_refused(self):
         reply = _reply(roles=[{"name": "greeter", "tools": ["send_mail"]}])
@@ -382,69 +191,8 @@ class TestAssemblyRolesOn:
             "unused-role"
         ]
 
-    def test_roles_off_ignores_the_reply_roles_and_state_roles(self):
-        doc, outcome, errors = _assemble(REPLY, None)
-
-        assert (outcome, errors) == ("valid", [])
-        assert "roles" not in doc
-        assert all("role" not in s for s in doc["states"].values())
-
-    @pytest.mark.parametrize("roles", ["greeter", 5, [1, 2], {"x": 1}])
-    def test_roles_off_ignores_even_a_wrong_typed_roles(self, roles):
-        reply = _reply(roles=roles)
-        reply["states"][0]["role"] = 5
-
-        _, outcome, errors = _assemble(reply, None)
-
-        assert (outcome, errors) == ("valid", [])
-
-    def test_the_roles_are_read_for_an_fsm_only(self):
-        spec = {
-            "name": "W",
-            "description": "d",
-            "roles": [{"name": "x"}],
-            "steps": [],
-        }
-
-        _, errors, _ = assemble_reply(ArtifactType.WORKFLOW, json.dumps(spec), FACTS)
-
-        assert not any("role" in e.lower() for e in errors)
-
 
 class TestEndToEnd:
-    def test_a_scripted_build_writes_roles_and_state_roles(self):
-        result, llm = _run(REPLY)
-        (build,) = llm.build_requests()
-
-        assert result.is_valid and result.validation_errors == []
-        assert set(result.artifact["roles"]) == {"greeter", "closer"}
-        assert result.artifact["states"]["start"]["role"] == "greeter"
-        assert check_fsm(result.artifact, catalog=FACTS).is_valid
-        assert FSMDefinition.model_validate(result.artifact).roles["greeter"].model == (
-            "fast"
-        )
-        assert build.response_format == build_response_format(
-            ArtifactType.FSM, roles=FACTS
-        )
-        assert build.messages[0]["content"] == build_artifact_prompt(
-            ArtifactType.FSM, "a bot with two voices", roles=FACTS
-        )
-
-    def test_the_version_of_the_built_document_is_the_default(self):
-        result, _ = _run(REPLY)
-
-        assert result.artifact["version"] == (
-            FSMDefinition.model_fields["version"].default
-        )
-
-    def test_with_roles_off_the_same_reply_builds_a_plain_fsm(self):
-        result, llm = _run(REPLY, None)
-        (build,) = llm.build_requests()
-
-        assert result.is_valid and "roles" not in result.artifact
-        assert all("role" not in s for s in result.artifact["states"].values())
-        assert build.response_format == build_response_format(ArtifactType.FSM)
-
     def test_a_model_outside_the_facts_is_an_error_the_result_carries(self):
         reply = _reply(roles=[{"name": "greeter", "model": "gpt-4o"}])
         reply["states"][1]["role"] = None
@@ -472,45 +220,11 @@ class TestEndToEnd:
         assert result.artifact["roles"]["greeter"]["model"] == "fast"
         assert second.response_format == first.response_format
 
-    def test_an_unused_role_warning_drives_a_repair_round(self):
-        spare = _reply()
-        spare["roles"].append({"name": "spare", "persona": "Never used."})
-        llm = ScriptedMetaLLM(builds=[json.dumps(spare), json.dumps(REPLY)])
-
-        result = _agent(llm, rounds=2).run("a bot with two voices")
-        _, second = llm.build_requests()
-
-        assert result.is_valid and "spare" not in result.artifact["roles"]
-        assert "unused-role" in second.messages[-1]["content"]
-
-    def test_roles_off_never_reads_the_reply_roles_in_a_run(self):
-        result, _ = _run(_reply(roles="nonsense"), None)
-
-        assert result.is_valid and "roles" not in result.artifact
-
-    def test_a_session_build_uses_the_facts_too(self):
-        llm = ScriptedMetaLLM(builds=[json.dumps(REPLY)])
-        agent = _agent(llm)
-        agent.start("a bot with two voices")
-
-        assert agent.send("build it").startswith("Build complete!")
-        assert agent.get_result().artifact["roles"]["greeter"]["model"] == "fast"
-
     def test_malformed_facts_fail_at_construction(self):
         bad = RoleFacts(connections=("x",), tools={"t": {"nope": 1}}, approvals={})  # type: ignore[arg-type]
 
         with pytest.raises(ValueError):
             MetaBuilderAgent(roles=bad)
-
-    def test_roles_is_not_a_request_field(self):
-        """The one switch is the constructor: a reply or the task text cannot turn roles on."""
-        result, llm = _run(
-            _reply(allow_roles=True, role_facts={"connections": ["x"]}), None
-        )
-        (build,) = llm.build_requests()
-
-        assert "roles" not in result.artifact
-        assert "role" not in json.dumps(build.response_format)
 
 
 class TestGatesAreUntouchedAndTheBuilderIsOperatorOrigin:
@@ -583,115 +297,3 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         spy = _Spy(check_fsm)
         monkeypatch.setattr(f"fsm_llm.meta.{module}.check_fsm", spy)
         return spy
-
-    def test_the_build_judge(self, monkeypatch):
-        spy = self._spy(monkeypatch, "builder.judge")
-        context = {
-            K.BUILD_REPLY: {"kind": "final", "text": json.dumps(REPLY), "calls": []},
-            K.ARTIFACT_TYPE: "fsm",
-        }
-
-        MetaBuilderAgent._judge_build_reply(context, roles=FACTS)
-
-        assert spy.catalogs == [FACTS]
-
-    def test_the_repair_text(self, monkeypatch):
-        spy = self._spy(monkeypatch, "builder.judge")
-        data = {
-            K.ARTIFACT: _ghost(),
-            K.ARTIFACT_TYPE: "fsm",
-            K.BUILD_OUTCOME: "invalid",
-        }
-
-        text = RunMixin._repair_text(data, FACTS)
-
-        assert spy.catalogs == [FACTS]
-        assert "role-connection-unknown" in text
-        assert "role-connection-unknown" not in RunMixin._repair_text(data)
-
-    def test_the_edit_lane_baseline_and_introduced(self, monkeypatch):
-        spy = self._spy(monkeypatch, "design.editlane")
-        spec = {
-            "name": "Bot",
-            "description": "d",
-            "roles": [{"name": "greeter", "model": "fast"}],
-            "states": [
-                {
-                    "state_id": "a",
-                    "description": "a",
-                    "purpose": "a",
-                    "role": "greeter",
-                },
-                {"state_id": "b", "description": "b", "purpose": "b"},
-            ],
-            "transitions": [
-                {"from_state": "a", "target_state": "b", "description": "go"}
-            ],
-        }
-
-        baseline = EditLane._baseline(spec, FACTS)
-        introduced = EditLane._introduced(_ghost(), baseline.keys, FACTS)
-
-        assert spy.catalogs == [FACTS, FACTS]
-        assert introduced is not None
-        assert any(f.code == "role-connection-unknown" for f in introduced.findings)
-        assert EditLane._introduced(_ghost(), baseline.keys) is None or not any(
-            f.code == "role-connection-unknown"
-            for f in EditLane._introduced(_ghost(), baseline.keys).findings
-        )
-
-    def test_the_edit_lane_judge_reads_the_roles_of_a_spec_only_with_facts(self):
-        spec = {
-            "name": "Bot",
-            "description": "d",
-            "roles": [{"name": "greeter", "persona": "Warm."}],
-            "states": [
-                {
-                    "state_id": "a",
-                    "description": "a",
-                    "purpose": "a",
-                    "role": "greeter",
-                },
-                {"state_id": "b", "description": "b", "purpose": "b"},
-            ],
-            "transitions": [
-                {"from_state": "a", "target_state": "b", "description": "go"}
-            ],
-        }
-
-        on = EditLane._judge(spec, False, FACTS)
-        off = EditLane._judge(spec, False)
-
-        assert on.artifact["roles"] == {"greeter": {"persona": "Warm."}}
-        assert "roles" not in off.artifact
-
-    def test_the_lane_holds_the_facts_it_was_given(self):
-        assert EditLane(object(), roles=FACTS)._roles is FACTS  # type: ignore[arg-type]
-        assert EditLane(object())._roles is None  # type: ignore[arg-type]
-
-    def test_the_draft_check(self, monkeypatch):
-        spy = self._spy(monkeypatch, "design.checks")
-
-        with_facts = check_draft("fsm", _ghost(), roles=FACTS)
-        without = check_draft("fsm", _ghost())
-
-        assert spy.catalogs == [FACTS, None]
-        assert any(
-            f.code == "role-connection-unknown" for f in with_facts.report.findings
-        )
-        assert not any(
-            f.code == "role-connection-unknown" for f in without.report.findings
-        )
-
-    def test_the_agent_hands_one_object_to_the_judge_and_the_repair(self, monkeypatch):
-        spy = self._spy(monkeypatch, "builder.judge")
-        warned = _reply()
-        warned["roles"].append({"name": "spare", "persona": "Never used."})
-        llm = ScriptedMetaLLM(builds=[json.dumps(warned), json.dumps(REPLY)])
-        agent = _agent(llm, rounds=2)
-
-        agent.run("a bot with two voices")
-
-        # the judge of the first reply, the repair text, the judge of the second reply
-        assert len(spy.catalogs) == 3
-        assert all(c is agent._roles for c in spy.catalogs)

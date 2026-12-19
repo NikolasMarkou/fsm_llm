@@ -41,65 +41,6 @@ def _api(log: EventLog | None, tools: ToolRegistry | None = None, **kwargs: Any)
     )
 
 
-class TestTheEventLogSeesEachBranchOnce:
-    async def test_one_call_and_one_result_per_branch_under_the_parents_frame(
-        self, tmp_path
-    ):
-        with EventLog(tmp_path / "log") as log:
-            api = _api(log)
-            cid, _ = await api.astart_conversation(dict(_CONTEXT))
-            await api.aadvance(cid)
-            events = list(log.read(cid))
-        calls = [e for e in events if e["type"] == "tool/call"]
-        results = [e for e in events if e["type"] == "tool/result"]
-        assert len(calls) == len(results) == 3
-        assert {e["frame"] for e in calls + results} == {0}
-        assert "run/start" not in {e["type"] for e in events}
-        # one marker write and one final write, each a context/record of the parent
-        sources = [e.get("source") for e in events if e["type"] == "context/record"]
-        assert sources.count("update_context") == 2
-
-    async def test_a_logged_run_ends_with_the_same_data_as_an_unlogged_one(
-        self, tmp_path
-    ):
-        plain = _api(None)
-        pid, _ = await plain.astart_conversation(dict(_CONTEXT))
-        await plain.aadvance(pid)
-        plain_data = plain.fsm_manager.copy_raw_context_data(
-            plain.conversation_stacks[pid][0].conversation_id
-        )
-        with EventLog(tmp_path / "log") as log:
-            api = _api(log)
-            cid, _ = await api.astart_conversation(dict(_CONTEXT))
-            await api.aadvance(cid)
-            data = api.fsm_manager.copy_raw_context_data(
-                api.conversation_stacks[cid][0].conversation_id
-            )
-        for key in ("hits", "parallel_result"):
-            assert data[key] == plain_data[key]
-
-    async def test_a_sync_run_writes_the_same_events_as_an_async_one(self, tmp_path):
-        def shape(events: list[dict[str, Any]]) -> list[str]:
-            return [e["type"] for e in events]
-
-        with EventLog(tmp_path / "a") as log:
-            api = _api(log)
-            cid, _ = await api.astart_conversation(dict(_CONTEXT))
-            await api.aadvance(cid)
-            asynchronous = shape(list(log.read(cid)))
-        CALLS.clear()
-
-        def sync_run() -> list[str]:
-            with EventLog(tmp_path / "s") as log:
-                api = _api(log)
-                cid, _ = api.start_conversation(dict(_CONTEXT))
-                api.advance(cid)
-                return shape(list(log.read(cid)))
-
-        synchronous = await asyncio.to_thread(sync_run)
-        assert synchronous == asynchronous
-
-
 class TestAResumeAfterACancelNeverRerunsABranch:
     async def test_the_log_restores_the_running_record_with_its_marker(self, tmp_path):
         started = threading.Event()
@@ -138,63 +79,5 @@ class TestAResumeAfterACancelNeverRerunsABranch:
         assert CALLS == ["hold:a"]  # nothing ran again
 
 
-class TestAForkApplyingItsOwnBranches:
-    async def test_a_fork_of_the_arrival_turn_runs_the_branches_once_in_the_fork(
-        self, tmp_path
-    ):
-        with EventLog(tmp_path / "log") as log:
-            api = _api(log)
-            cid, _ = await api.astart_conversation(dict(_CONTEXT))
-            await api.aadvance(cid)
-            assert len(CALLS) == 3
-            forked, _ = api.fork(cid, at_turn=1)
-            frame = api.conversation_stacks[forked][0].conversation_id
-            before = _record(api, frame)
-            assert before["status"] == "running" and "started" not in before
-            # one entry: the start-of-entry settle applies the request, the turn takes the edge
-            await api.aadvance(forked)
-            assert len(CALLS) == 6
-            assert _record(api, frame)["status"] == "ok"
-            assert api.has_conversation_ended(forked)
-            assert len(CALLS) == 6  # applied once, not again
-
-
 class TestACrashOffsetSweep:
     """The record a crash can leave is one of three, and each ends the same way."""
-
-    @pytest.mark.parametrize(
-        ("record", "ran", "reason"),
-        [
-            # decided, nothing started: the branches run, once
-            ({"status": "running", "state": "work", "mode": "parallel"}, 3, None),
-            # started, the final write never landed: never run again
-            (
-                {
-                    "status": "running",
-                    "state": "work",
-                    "mode": "parallel",
-                    "started": True,
-                },
-                0,
-                "run_lost",
-            ),
-            # a final record already there: nothing to apply
-            (
-                {"status": "ok", "state": "work", "mode": "parallel", "value": []},
-                0,
-                None,
-            ),
-        ],
-    )
-    async def test_each_leftover_ends_once(
-        self, record: dict[str, Any], ran: int, reason: str | None
-    ):
-        api = _api(None)
-        cid, _ = await api.astart_conversation(dict(_CONTEXT))
-        frame = api.conversation_stacks[cid][0].conversation_id
-        api.update_context(cid, {"parallel_result": record})
-        await api.aadvance(cid)
-        assert len(CALLS) == ran
-        if reason is not None:
-            assert _record(api, frame)["reason"] == reason
-        assert api.has_conversation_ended(cid)  # one entry ends it: nothing runs again

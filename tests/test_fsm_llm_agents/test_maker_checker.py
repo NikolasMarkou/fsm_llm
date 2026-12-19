@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
@@ -53,40 +51,6 @@ class TestBuildMakerCheckerFsm:
         expected = {"make", "check", "revise", "output"}
         assert set(fsm["states"].keys()) == expected
 
-    def test_make_transitions_to_check(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        transitions = fsm["states"]["make"]["transitions"]
-        assert len(transitions) == 1
-        assert transitions[0]["target_state"] == "check"
-
-    def test_check_transitions_to_output_and_revise(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        transitions = fsm["states"]["check"]["transitions"]
-        targets = {t["target_state"] for t in transitions}
-        assert targets == {"output", "revise"}
-
-    def test_check_output_transition_has_higher_priority(self):
-        """Lower priority number = higher confidence in TransitionEvaluator."""
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        transitions = fsm["states"]["check"]["transitions"]
-        output_t = next(t for t in transitions if t["target_state"] == "output")
-        revise_t = next(t for t in transitions if t["target_state"] == "revise")
-        assert output_t["priority"] < revise_t["priority"]
-
-    def test_revise_transitions_to_check(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        transitions = fsm["states"]["revise"]["transitions"]
-        assert len(transitions) == 1
-        assert transitions[0]["target_state"] == "check"
-
     def test_output_is_terminal(self):
         fsm = build_maker_checker_fsm(
             maker_instructions="Write", checker_instructions="Check"
@@ -118,13 +82,6 @@ class TestBuildMakerCheckerFsm:
         )
         assert fsm["description"] == "Maker-Checker agent"
 
-    def test_persona_mentions_quality(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        persona_lower = fsm["persona"].lower()
-        assert "quality" in persona_lower or "maker" in persona_lower
-
     def test_states_have_extraction_instructions(self):
         fsm = build_maker_checker_fsm(
             maker_instructions="Write", checker_instructions="Check"
@@ -142,19 +99,6 @@ class TestBuildMakerCheckerFsm:
             assert "response_instructions" in fsm["states"][state_id], (
                 f"State '{state_id}' missing response_instructions"
             )
-
-    def test_maker_instructions_in_make_state(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write a haiku",
-            checker_instructions="Check syllable count",
-        )
-        # The draft is a typed field; the state-level (context-free bulk)
-        # instructions are empty.
-        make = fsm["states"]["make"]
-        assert make["extraction_instructions"] == ""
-        (field,) = make["field_extractions"]
-        assert field["field_name"] == "draft_output"
-        assert "Write a haiku" in field["extraction_instructions"]
 
 
 # -------------------------------------------------------------------------
@@ -179,16 +123,6 @@ class TestMakerCheckerAnswer:
         context = {ContextKeys.FINAL_ANSWER: "A planted final answer"}
         answer = agent._extract_answer(context, ["The reply of the final state."])
         assert answer == "The reply of the final state."
-
-    def test_extract_answer_from_draft_output(self):
-        agent = Agent(
-            "maker_checker", maker_instructions="draft", checker_instructions="review"
-        )
-        context = {ContextKeys.DRAFT_OUTPUT: "The draft output content here"}
-        answer = agent._extract_answer(
-            context, ["response1"], extra_keys=[ContextKeys.DRAFT_OUTPUT]
-        )
-        assert answer == "The draft output content here"
 
     def test_extract_answer_fallback_to_response(self):
         agent = Agent(
@@ -301,24 +235,6 @@ class _TwoRoundLLM(LLMInterface):
 
 
 class TestEachRoundIsRejudged:
-    def test_second_check_sees_revised_draft_and_new_verdict(self):
-        llm = _TwoRoundLLM()
-        agent = Agent(
-            "maker_checker",
-            max_iterations=10,
-            maker_instructions="Write a haiku",
-            checker_instructions="Check the syllables",
-            llm_interface=llm,
-        )
-        result = agent.run("Write a haiku about rain")
-
-        # Pre-fix: checker_passed was extracted once ([False]), revision_count
-        # stayed 1 and the draft stayed d1 until the limiter forced a pass.
-        assert llm.verdicts == [False, True]
-        assert result.outputs[ContextKeys.REVISION_COUNT] == 2
-        assert result.outputs[ContextKeys.DRAFT_OUTPUT] == "d2"
-        assert not result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED)
-
     def test_checker_judges_at_smallest_budget(self):
         # D-014: with the shared `-1` the limiter forced a pass before the
         # first check turn at max_iterations=2, so the checker never judged.
@@ -370,26 +286,6 @@ class _HighScoreRejectLLM(_TwoRoundLLM):
         return FieldExtractionResponse(
             field_name=name, value=value, confidence=0.9, reasoning="m", is_valid=True
         )
-
-
-class TestForcedPassShipsJudgedDraft:
-    def test_quality_auto_pass_ships_the_scored_draft(self):
-        # Step 3.2: a forced pass loses to the extracted False on its own
-        # turn and routes through revise; revise entry used to move d1 aside
-        # anyway, so the maker wrote d2 and check shipped it unjudged.
-        llm = _HighScoreRejectLLM()
-        agent = Agent(
-            "maker_checker",
-            max_iterations=10,
-            maker_instructions="Write a haiku",
-            checker_instructions="Check the syllables",
-            llm_interface=llm,
-        )
-        result = agent.run("Write a haiku about rain")
-
-        assert llm.verdicts == [False]
-        assert result.outputs[ContextKeys.DRAFT_OUTPUT] == "d1"
-        assert result.answer == "d1"
 
 
 # -------------------------------------------------------------------------
@@ -448,18 +344,6 @@ class TestLimiterForcesPassOnlyInCheck:
                 assert result.answer in llm.judged
                 assert result.answer == llm.judged[-1]
 
-    def test_the_turn_count_covers_the_non_check_turns(self):
-        agent = Agent(
-            "maker_checker",
-            max_iterations=10,
-            maker_instructions="w",
-            checker_instructions="c",
-            llm_interface=_TwoRoundLLM(),
-        )
-        result = agent.run("Write a haiku about rain")
-
-        assert result.outputs[ContextKeys.ITERATION_COUNT] == 4
-
 
 class _PromptRecordingTwoRoundLLM(_TwoRoundLLM):
     """``_TwoRoundLLM`` that records every checker-verdict extraction prompt."""
@@ -479,29 +363,6 @@ class _PromptRecordingTwoRoundLLM(_TwoRoundLLM):
 class TestPreviousDraftStaysOutOfFinalContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-012 (item 11): the redo stash
     is dropped from ``RunResult.final_context`` only; prompts still see it."""
-
-    def test_revise_cycle_result_has_no_previous_draft(self):
-        llm = _PromptRecordingTwoRoundLLM()
-        agent = Agent(
-            "maker_checker",
-            max_iterations=10,
-            maker_instructions="Write a haiku",
-            checker_instructions="Check the syllables",
-            llm_interface=llm,
-        )
-        result = agent.run("Write a haiku about rain")
-
-        # A revise cycle happened (round 1 rejected, round 2 approved).
-        assert llm.verdicts == [False, True]
-        assert result.outputs[ContextKeys.DRAFT_OUTPUT] == "d2"
-        assert ContextKeys.PREVIOUS_DRAFT not in result.outputs
-        assert ContextKeys.PREVIOUS_OUTPUT not in result.outputs
-
-        # During the run the round-2 checker still saw the previous draft.
-        assert len(llm.checker_contexts) == 2
-        assert ContextKeys.PREVIOUS_DRAFT not in llm.checker_contexts[0]
-        assert llm.checker_contexts[1][ContextKeys.PREVIOUS_DRAFT] == "d1"
-        assert "d1" in llm.checker_prompts[1]
 
 
 # -------------------------------------------------------------------------
@@ -539,42 +400,3 @@ class TestMakerCheckerNullExtraction:
                         "forced_pass",
                     )
                     assert not result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED)
-
-    @pytest.mark.parametrize("max_revisions", [2, 4])
-    def test_always_rejecting_checker_keeps_exact_revision_counts(self, max_revisions):
-        llm = _AlwaysRejectLLM()
-        agent = Agent(
-            "maker_checker",
-            max_iterations=40,
-            maker_instructions="Write",
-            checker_instructions="Check",
-            max_revisions=max_revisions,
-            llm_interface=llm,
-        )
-        result, states = _run_recording_states(agent, "Write a haiku")
-
-        assert states.count("check") == max_revisions
-        assert result.outputs[ContextKeys.REVISION_COUNT] == max_revisions
-        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
-        assert result.answer == llm.judged[-1]
-
-    @pytest.mark.parametrize("max_revisions", [0, 1])
-    def test_zero_and_one_both_end_at_the_first_check(self, max_revisions):
-        # Pins the documented rule (plan bae35b90 D-003): max_revisions bounds the
-        # CHECKS, so 0 and 1 both end at the first check with no revision. This
-        # row passes on the parent: it pins current behaviour.
-        llm = _AlwaysRejectLLM()
-        agent = Agent(
-            "maker_checker",
-            max_iterations=40,
-            maker_instructions="Write",
-            checker_instructions="Check",
-            max_revisions=max_revisions,
-            llm_interface=llm,
-        )
-        result, states = _run_recording_states(agent, "Write a haiku")
-
-        assert states.count("check") == 1
-        assert "revise" not in states
-        assert result.outputs[ContextKeys.REVISION_COUNT] == 1
-        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")

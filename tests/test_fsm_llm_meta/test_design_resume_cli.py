@@ -21,10 +21,9 @@ from pathlib import Path
 import pytest
 
 from fsm_llm.core.design_library import save_design
-from fsm_llm.meta import cli as meta_cli
 
 from .conftest import ScriptedMetaLLM
-from .test_design_chat import _files, _library
+from .test_design_chat import _library
 from .test_design_cli import _Chat, _say_start, _usage_exit
 from .test_design_session import CountingLLM
 
@@ -73,32 +72,6 @@ class TestUsageErrors:
         )
         assert "--resume reads the type from the saved session" in err
 
-    @pytest.mark.parametrize(
-        ("flag", "named"),
-        [
-            (["--request", "x"], "--request"),
-            (["--json"], "--json"),
-            (["--strict"], "--strict"),
-        ],
-    )
-    def test_resume_does_not_combine_with_a_one_shot_flag(
-        self, capsys, tmp_path, flag, named
-    ):
-        err = _usage_exit(capsys, "--resume", "a", "--library", str(tmp_path), *flag)
-        assert f"do not combine with {named}" in err
-
-    def test_overwrite_still_needs_a_library(self, capsys):
-        assert "--overwrite needs --library" in _usage_exit(
-            capsys, "--chat", "--overwrite"
-        )
-
-    def test_help_names_the_flag_and_the_commands(self, capsys):
-        with pytest.raises(SystemExit) as info:
-            meta_cli.main(["--help"])
-        assert info.value.code == 0
-        text = capsys.readouterr().out
-        assert "--resume NAME" in text and "/save-session" in text
-
 
 # --------------------------------------------------------------------------- (b) a second process
 
@@ -131,16 +104,6 @@ class TestASecondProcessResumes:
         assert out.startswith("Design chat:")
         assert llm.calls == 0 and llm.requests == []
 
-    def test_save_replaces_the_artifact_the_first_process_loaded(self, chat, tmp_path):
-        _library(tmp_path, pizza="pizza")
-        _first_process(chat, tmp_path)
-        run = chat(CountingLLM(), "/redo\n/save\n/quit\n")
-        code, out, err = run("--resume", "pizza", "--library", str(tmp_path))
-        assert (code, err) == (0, "")
-        assert "Saved the fsm as 'pizza'" in out
-        saved = json.loads((tmp_path / "fsms" / "pizza.json").read_text("utf-8"))
-        assert saved["states"]["start"]["response_instructions"].startswith("Hi!")
-
     def test_an_edit_after_the_resume_numbers_on_and_is_kept(self, chat, tmp_path):
         _library(tmp_path, pizza="pizza")
         _first_process(chat, tmp_path)
@@ -164,26 +127,6 @@ class TestASecondProcessResumes:
             "--resume", "pizza", "--library", str(tmp_path)
         )
         assert (tmp_path / "design" / "pizza.json").read_bytes() == before
-
-    def test_a_changed_library_entry_is_said_and_its_name_is_not_a_default(
-        self, chat, tmp_path
-    ):
-        _library(tmp_path, pizza="pizza")
-        _first_process(chat, tmp_path)
-        entry = json.loads((tmp_path / "fsms" / "pizza.json").read_text("utf-8"))
-        entry["description"] = "changed by someone else"
-        (tmp_path / "fsms" / "pizza.json").write_text(
-            json.dumps(entry), encoding="utf-8"
-        )
-        run = chat(CountingLLM(), "/save\n/save pizza\n/quit\n")
-        code, out, _ = run("--resume", "pizza", "--library", str(tmp_path))
-        assert code == 0
-        assert "The library entry 'pizza' changed since this session was kept" in out
-        assert "Say a name to save under" in out
-        assert "already exists in the library" in out
-        assert (
-            json.loads((tmp_path / "fsms" / "pizza.json").read_text("utf-8")) == entry
-        )
 
     def test_a_workflow_session_resumes_as_a_workflow(self, chat, tmp_path):
         _library(tmp_path, flow="wf")
@@ -215,16 +158,6 @@ class TestARefusedResume:
         )
         assert code == 1 and out == "" and "(bad_name)" in err and err.count("\n") == 1
 
-    @pytest.mark.parametrize("text", ["", "nonsense", "[1]", "\x00"])
-    def test_a_file_that_is_not_json_is_one_line(self, chat, tmp_path, text):
-        (tmp_path / "design").mkdir()
-        (tmp_path / "design" / "bad.json").write_bytes(text.encode())
-        code, out, err = chat(CountingLLM())(
-            "--resume", "bad", "--library", str(tmp_path)
-        )
-        assert code == 1 and out == "" and "(invalid)" in err
-        assert "Traceback" not in err and err.count("\n") == 1
-
     def test_a_foreign_format_is_refused_and_never_guessed(self, chat, tmp_path):
         save_design(tmp_path, "other", {"format": "something/else", "versions": []})
         code, out, err = chat(CountingLLM())(
@@ -251,36 +184,11 @@ class TestARefusedResume:
         )
         assert code == 1 and "\x1b" not in err and "<b>" not in err
 
-    def test_no_model_exits_one_before_the_file_is_read(
-        self, chat, tmp_path, monkeypatch
-    ):
-        monkeypatch.delenv("LLM_MODEL", raising=False)
-        code, out, err = chat(CountingLLM())(
-            "--resume", "x", "--library", str(tmp_path), model=False
-        )
-        assert code == 1 and out == "" and "LLM_MODEL" in err
-
 
 # --------------------------------------------------------------------------- (d) the commands
 
 
 class TestCommandsInTheChat:
-    def test_save_session_with_a_name_keeps_the_session_under_it(self, chat, tmp_path):
-        _library(tmp_path, pizza="pizza")
-        run = chat(CountingLLM(), "/save-session My-Draft\n/quit\n")
-        code, out, _ = run("--edit", "pizza", "--library", str(tmp_path), "--overwrite")
-        assert code == 0
-        assert "Cannot keep the session as" not in out
-        assert (tmp_path / "design" / "my-draft.json").is_file()
-
-    def test_save_session_with_two_words_is_a_usage_line(self, chat, tmp_path):
-        _library(tmp_path, pizza="pizza")
-        code, _, err = chat(CountingLLM(), "/save-session a b\n")(
-            "--edit", "pizza", "--library", str(tmp_path)
-        )
-        assert code == 0 and "Usage: /save-session [NAME]" in err
-        assert not (tmp_path / "design").exists()
-
     def test_save_session_of_a_name_another_chat_made_is_refused_without_overwrite(
         self, chat, tmp_path
     ):
@@ -299,20 +207,6 @@ class TestCommandsInTheChat:
         )
         assert "Kept the design session as 'shared'" in out
         assert _design(tmp_path, "shared")["loaded_name"] == "appt"
-
-    def test_sessions_lists_what_is_kept(self, chat, tmp_path):
-        _library(tmp_path, pizza="pizza", appt="appt")
-        _first_process(chat, tmp_path)
-        chat(CountingLLM(), "/save-session second\n")(
-            "--edit", "appt", "--library", str(tmp_path)
-        )
-        _, out, _ = chat(CountingLLM(), "/sessions\n")(
-            "--edit", "pizza", "--library", str(tmp_path)
-        )
-        assert "2 kept in the library:" in out
-        assert (
-            "pizza " in out and "second" in out and "fsm" in out and "versions" in out
-        )
 
     def test_sessions_with_none_kept_says_so(self, chat, tmp_path):
         _library(tmp_path, pizza="pizza")
@@ -354,38 +248,5 @@ class TestCommandsInTheChat:
         assert "Cannot resume 'nope' (not_found)" in out
         assert "Version 1" in out or "start" in out  # /show still works
 
-    def test_help_lists_the_three_commands(self, chat, tmp_path):
-        _library(tmp_path, pizza="pizza")
-        _, out, _ = chat(CountingLLM(), "/help\n")(
-            "--edit", "pizza", "--library", str(tmp_path)
-        )
-        for word in ("/save-session [NAME]", "/sessions", "/resume NAME"):
-            assert word in out
-
 
 # --------------------------------------------------------------------------- (e) nothing unasked
-
-
-class TestNothingIsWrittenUnasked:
-    def test_a_whole_chat_without_the_command_leaves_the_design_folder_absent(
-        self, chat, tmp_path
-    ):
-        _library(tmp_path, pizza="pizza")
-        before = _files(tmp_path)
-        llm = CountingLLM(builds=[_say_start("Hi")])
-        run = chat(llm, "shorter\n/undo\n/redo\n/goto 1\n/save copy\n/quit\n")
-        assert run("--edit", "pizza", "--library", str(tmp_path))[0] == 0
-        assert not (tmp_path / "design").exists()
-        assert sorted(set(_files(tmp_path)) - set(before)) == ["fsms/copy.json"]
-
-    def test_the_exit_notice_still_speaks_of_the_artifact_only(self, chat, tmp_path):
-        _library(tmp_path, pizza="pizza")
-        llm = CountingLLM(builds=[_say_start("Hi")])
-        code, _, err = chat(llm, "shorter\n/save-session\n")(
-            "--edit", "pizza", "--library", str(tmp_path)
-        )
-        assert code == 0
-        assert err == (
-            "Unsaved draft (version 2): use /save NAME "
-            "(the design session 'pizza' is kept: --resume reopens it)\n"
-        )

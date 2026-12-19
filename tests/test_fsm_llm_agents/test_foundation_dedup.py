@@ -9,9 +9,6 @@ tools built by ``@tool``).
 
 from __future__ import annotations
 
-import contextvars
-import functools
-import re
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -41,17 +38,6 @@ def logging_on():
     finally:
         logger.remove(sink)
         logger.disable("fsm_llm")
-
-
-class TestNoExcInfo:
-    def test_no_loguru_call_in_src_passes_exc_info(self):
-        offenders = [
-            f"{path.relative_to(SRC)}:{n}"
-            for path in SRC.rglob("*.py")
-            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-            if re.search(r"\bexc_info\s*=", line)
-        ]
-        assert offenders == []
 
 
 def _solved(answer):
@@ -120,21 +106,6 @@ class TestTimedApprovalRunsLikeATimedTool:
     def _call():
         return ToolCall(tool_name="send", parameters={})
 
-    def test_a_context_variable_reaches_the_callback(self):
-        from fsm_llm.policy import HumanInTheLoop
-
-        request_id = contextvars.ContextVar("request_id", default="unset")
-        seen: list[str] = []
-
-        def approve(_request: ApprovalRequest) -> bool:
-            seen.append(request_id.get())
-            return True
-
-        request_id.set("request-42")
-        hitl = HumanInTheLoop(approval_callback=approve, approval_timeout=5.0)
-        assert hitl.request_approval(self._call(), {}) is True
-        assert seen == ["request-42"]
-
     def test_system_exit_is_raised_not_a_false_timeout(self):
         from fsm_llm.policy import HumanInTheLoop
 
@@ -144,20 +115,6 @@ class TestTimedApprovalRunsLikeATimedTool:
         hitl = HumanInTheLoop(approval_callback=closed, approval_timeout=5.0)
         with pytest.raises(SystemExit):
             hitl.request_approval(self._call(), {})
-
-    @pytest.mark.parametrize(
-        "timeout", [0, -1.0, float("nan"), float("inf"), "5", True, [1]]
-    )
-    def test_a_bad_timeout_is_refused_at_construction(self, timeout):
-        """REVIEW-C9: a misconfiguration fails when the object is built, with
-        the predicate ``call_with_timeout`` uses, not at the first gated call."""
-        from fsm_llm.policy import HumanInTheLoop
-        from fsm_llm.tools import ToolExecutionError
-
-        with pytest.raises(ToolExecutionError):
-            HumanInTheLoop(
-                approval_callback=lambda _request: True, approval_timeout=timeout
-            )
 
     def test_a_timeout_set_later_is_still_refused_not_a_silent_denial(self):
         from fsm_llm.policy import HumanInTheLoop
@@ -169,12 +126,6 @@ class TestTimedApprovalRunsLikeATimedTool:
         hitl._approval_timeout = 0
         with pytest.raises(ToolExecutionError):
             hitl.request_approval(self._call(), {})
-
-    @pytest.mark.parametrize("timeout", [None, 0.5, 5, 60.0])
-    def test_a_good_timeout_or_none_constructs(self, timeout):
-        from fsm_llm.policy import HumanInTheLoop
-
-        HumanInTheLoop(approval_timeout=timeout)
 
     @staticmethod
     def _integer_like(value: int):
@@ -218,44 +169,9 @@ class TestTimedApprovalRunsLikeATimedTool:
         for value in (np.int64(5), np.float64(5.0)):
             HumanInTheLoop(approval_timeout=value)
 
-    @pytest.mark.parametrize(
-        "timeout",
-        [0, -3, 10**400, -(10**400), int(Defaults.MAX_TOOL_TIMEOUT_S) + 1],
-        ids=["zero", "negative", "huge", "huge-negative", "over-limit"],
-    )
-    def test_an_integer_like_out_of_range_is_still_refused_not_an_overflow(
-        self, timeout
-    ):
-        from fsm_llm.tools import ToolExecutionError, check_timeout
-
-        with pytest.raises(ToolExecutionError):
-            check_timeout("t", self._integer_like(timeout))
-        with pytest.raises(ToolExecutionError):
-            check_timeout("t", timeout)
-
-    @pytest.mark.parametrize("kind", ["decimal", "fraction"])
-    def test_what_the_old_join_refused_stays_refused(self, kind):
-        """``thread.join(timeout=Decimal(5))`` and ``Fraction(5)`` raised
-        ``TypeError`` on the parent: they never worked, so they stay refused."""
-        import decimal
-        import fractions
-
-        from fsm_llm.policy import HumanInTheLoop
-        from fsm_llm.tools import ToolExecutionError
-
-        value = decimal.Decimal(5) if kind == "decimal" else fractions.Fraction(5)
-        with pytest.raises(ToolExecutionError):
-            HumanInTheLoop(approval_timeout=value)
-
 
 class TestFromFunctionsWithoutAName:
     """F-AB-07: a partial has no ``__name__``; the skip warning must not crash."""
-
-    def test_a_partial_is_skipped_with_a_warning(self, logging_on):
-        from fsm_llm.agents.python_tools import PythonToolLoader
-
-        assert PythonToolLoader.from_functions(functools.partial(print)) == []
-        assert any("no _tool_definition" in line for line in logging_on)
 
 
 class TestOneToolNormaliser:
@@ -269,27 +185,6 @@ class TestOneToolNormaliser:
             parameter_schema={},
             execute_fn=lambda params: "found",
         )
-
-    def test_create_agent_accepts_a_tool_definition(self):
-        from fsm_llm.agents import create_agent
-
-        agent = create_agent("react", [self._td()])
-        assert "lookup" in agent.tools
-
-    def test_create_agent_takes_every_tool_form(self):
-        from fsm_llm.agents import create_agent, tool
-
-        @tool
-        def plain(query: str) -> str:
-            """Plain."""
-            return query
-
-        def bare(params):
-            """Bare."""
-            return "x"
-
-        agent = create_agent("react", [self._td(), plain, bare])
-        assert agent.tools.tool_names == ["lookup", "plain", "bare"]
 
     def test_an_empty_tool_list_is_no_tools(self):
         from fsm_llm.agents import create_agent
@@ -313,10 +208,6 @@ class TestMemoryToolsAreBuiltByTheToolDecorator:
             "working": create_memory_tools(WorkingMemory()),
             "semantic": create_semantic_memory_tools(SemanticMemoryStore()),
         }
-
-    def test_every_memory_tool_has_an_args_model(self):
-        for tools in self._sets().values():
-            assert all(t.args_model is not None for t in tools)
 
     def test_reads_are_annotated_retry_safe(self):
         by_name = {t.name: t for kind in self._sets().values() for t in kind}

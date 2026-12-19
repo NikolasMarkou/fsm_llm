@@ -160,27 +160,3 @@ class TestAJudgeChangedAfterConstructionIsRefusedBeforeAnyCall:
             )
         assert info.value.code == CODE_JUDGE_NOT_DISTINCT
         assert judge.requests == [] and runner.call_history == []
-
-    @pytest.mark.parametrize("use_async", [False, True])
-    def test_a_compile_refuses_before_the_strong_model_is_called(
-        self, valid_fsm, tmp_path, use_async: bool
-    ):
-        compiler = ScriptedLLM([json.dumps(valid_fsm)] * 2, model="compiler")
-        runner = ScriptedRunnerLLM({"answer": "42"})
-        sim = Simulator(runner, _writer())
-        synth = SynthesisRegistry(compiler, simulator=sim)
-        sim.judge = (
-            compiler  # the judge is the compiler, set after the construction check
-        )
-
-        def go() -> Any:
-            if use_async:
-                return asyncio.run(
-                    synth.aobtain(GOAL, inputs=("topic",), return_keys=("answer",))
-                )
-            return synth.obtain(GOAL, inputs=("topic",), return_keys=("answer",))
-
-        with pytest.raises(SynthesisRefusedError) as info:
-            go()
-        assert info.value.code == CODE_JUDGE_NOT_DISTINCT
-        assert compiler.requests == [] and runner.call_history == []

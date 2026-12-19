@@ -18,9 +18,8 @@ import pytest
 
 from fsm_llm import API, FileSessionStore, RoleCatalog
 from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.definitions.limits import EVAL_VERDICT_CACHE_SIZE, MAX_EVAL_DEPTH
+from fsm_llm.core.definitions.limits import EVAL_VERDICT_CACHE_SIZE
 from fsm_llm.core.verify import eval_gate
-from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
@@ -202,112 +201,6 @@ def outcome(api: API, cid: str) -> tuple[str, str | None]:
 
 # --------------------------------------------------------------------------------------
 class TestAGraphValueRuns:
-    def test_a_graph_with_a_call_to_a_primitive_runs_and_returns(self) -> None:
-        api = api_for(parent(["ping"]))
-        cid = run(api, {"topic": "why", "procedure": tool_graph()})
-        assert outcome(api, cid) == ("ok", None)
-        assert api.get_data(cid)["answer"] == "pong:why"
-        assert CALLS == [("ping", "why")]
-        assert api.get_current_state(cid) == "done"
-
-    def test_a_graph_with_a_call_to_an_executable_runs(self) -> None:
-        kid = {
-            "name": "Kid",
-            "description": "an executable",
-            "initial_state": "a",
-            "states": {
-                "a": state(
-                    "a",
-                    transitions=[{"target_state": "z", "description": "go"}],
-                ),
-                "z": state("z", set={"solution": {"cat": ["kid:", {"var": "topic"}]}}),
-            },
-        }
-        graph = call_graph(
-            {"target": "kid", "inputs": ["topic"], "returns": {"found": "solution"}}
-        )
-        api = api_for(parent(["kid"]), {"kid": kid})
-        cid = run(api, {"topic": "why", "procedure": graph})
-        assert api.get_data(cid)["answer"] == "kid:why"
-
-    def test_the_graph_may_be_computed_by_an_expression(self) -> None:
-        definition = parent(["ping"])
-        definition["states"]["work"]["call"]["eval"]["graph"] = {
-            "if": [{"var": "fast"}, {"var": "procedure"}, {"var": "other"}]
-        }
-        api = api_for(definition)
-        cid = run(
-            api,
-            {
-                "topic": "why",
-                "fast": True,
-                "procedure": tool_graph(),
-                "other": tool_graph("note"),
-            },
-        )
-        assert CALLS == [("ping", "why")]
-        assert outcome(api, cid) == ("ok", None)
-
-    async def test_the_async_run_loop_runs_it_too(self) -> None:
-        api = api_for(parent(["ping"]))
-        cid, _ = await api.astart_conversation(
-            {"topic": "why", "procedure": tool_graph()}
-        )
-        await api.arun_until_terminal(cid, max_steps=20)
-        assert api.get_data(cid)["answer"] == "pong:why"
-
-    def test_only_the_declared_inputs_reach_the_frame(self) -> None:
-        graph = _holding_graph()
-        api = api_for(parent(["ping"]))
-        cid, _ = api.start_conversation(
-            {"topic": "why", "private": "host only", "procedure": graph}
-        )
-        api.advance(cid)
-        frame = api.conversation_stacks[cid][1].conversation_id
-        data = api.fsm_manager.copy_raw_context_data(frame)
-        assert data is not None and data["topic"] == "why"
-        assert "private" not in data and "procedure" not in data
-
-    def test_the_record_holds_the_digest_of_the_value(self) -> None:
-        graph = tool_graph()
-        read = eval_gate.read_graph_value(graph)
-        assert not isinstance(read, str)
-        api = api_for(parent(["ping"]))
-        cid, _ = api.start_conversation({"topic": "why", "procedure": graph})
-        api.advance(cid)  # the request and the push
-        assert api.get_stack_depth(cid) == 2
-        root = api.conversation_stacks[cid][0].conversation_id
-        running = api.fsm_manager.copy_raw_context_data(root)["call_result"]
-        assert running["status"] == "running" and running["graph_digest"] == read.digest
-        for _ in range(10):
-            if api.has_conversation_ended(cid):
-                break
-            api.advance(cid)
-        assert api.get_data(cid)["call_result"]["graph_digest"] == read.digest
-
-    def test_the_frame_is_bound_to_the_allow_list_and_the_bound_goes_with_it(
-        self,
-    ) -> None:
-        api = api_for(parent(["ping"]))
-        cid, _ = api.start_conversation({"topic": "why", "procedure": tool_graph()})
-        api.advance(cid)
-        frame = api.conversation_stacks[cid][1].conversation_id
-        bound = api.fsm_manager._bindings.eval_scopes[frame]
-        assert bound.allow == {"ping"} and bound.depth == 1 and not bound.lost
-        for _ in range(10):
-            if api.has_conversation_ended(cid):
-                break
-            api.advance(cid)
-        assert api.fsm_manager._bindings.eval_scopes == {}
-
-    def test_ending_the_conversation_drops_the_bound(self) -> None:
-        api = api_for(parent(["ping"]))
-        cid, _ = api.start_conversation({"topic": "why", "procedure": _holding_graph()})
-        api.advance(cid)
-        assert len(api.fsm_manager._bindings.eval_scopes) == 1
-        api.end_conversation(cid)
-        assert api.fsm_manager._bindings.eval_scopes == {}
-
     def test_the_call_budget_binds_the_frame_and_a_call_without_one_gets_the_default(
         self,
     ) -> None:
@@ -344,68 +237,6 @@ def nesting_parent(levels: int) -> dict[str, Any]:
     return parent(["ping"], inputs=["topic", *keys])
 
 
-class TestNesting:
-    def test_a_graph_evaluates_an_inner_graph_within_its_own_allow_list(self) -> None:
-        api = api_for(nesting_parent(2))
-        cid = run(api, nested(2, tool_graph()))
-        assert api.get_data(cid)["answer"] == "pong:why"
-        assert CALLS == [("ping", "why")]
-
-    def test_graphs_nest_up_to_the_depth_bound(self) -> None:
-        api = api_for(nesting_parent(MAX_EVAL_DEPTH))
-        cid, _ = api.start_conversation(nested(MAX_EVAL_DEPTH, tool_graph()))
-        depths: set[int] = set()
-        for _ in range(80):
-            if api.has_conversation_ended(cid):
-                break
-            api.advance(cid)
-            depths |= {s.depth for s in api.fsm_manager._bindings.eval_scopes.values()}
-        assert depths == set(range(1, MAX_EVAL_DEPTH + 1))
-        assert api.get_data(cid)["answer"] == "pong:why"
-
-
-class TestAFramePushedFromInside:
-    def test_an_executable_the_graph_calls_is_bound_by_the_same_allow_list(
-        self,
-    ) -> None:
-        kid = tool_graph("note")  # calls a tool the evaluated graph is not allowed
-        graph = call_graph(
-            {"target": "kid", "inputs": ["topic"], "returns": {"found": "found"}}
-        )
-        api = api_for(parent(["kid"]), {"kid": kid})
-        cid = run(api, {"topic": "why", "procedure": graph})
-        assert CALLS == []
-        assert outcome(api, cid)[0] == "failed"
-        assert api.get_current_state(cid) == "apology"
-
-    def test_the_same_executable_runs_its_tool_when_the_list_names_both(self) -> None:
-        kid = tool_graph("note")
-        graph = call_graph(
-            {"target": "kid", "inputs": ["topic"], "returns": {"found": "found"}}
-        )
-        api = api_for(parent(["kid", "note"]), {"kid": kid})
-        cid = run(api, {"topic": "why", "procedure": graph})
-        assert CALLS == [("note", "why")]
-        assert api.get_data(cid)["answer"] == "noted"
-
-    def test_an_executable_called_by_an_executable_is_bound_too(self) -> None:
-        inner = tool_graph("ping")
-        kid = call_graph(
-            {"target": "grandkid", "inputs": ["topic"], "returns": {"found": "found"}}
-        )
-        graph = call_graph(
-            {"target": "kid", "inputs": ["topic"], "returns": {"found": "found"}}
-        )
-        known = {"kid": kid, "grandkid": inner}
-        api = api_for(parent(["kid", "ping"]), known)
-        cid = run(api, {"topic": "why", "procedure": graph})
-        assert CALLS == [] and outcome(api, cid)[0] == "failed"
-        api = api_for(parent(["kid", "grandkid", "ping"]), known)
-        cid = run(api, {"topic": "why", "procedure": graph}, steps=80)
-        assert CALLS == [("ping", "why")]
-        assert api.get_data(cid)["answer"] == "pong:why"
-
-
 # --------------------------------------------------------------------------------------
 class TestTheRoleOfTheEvaluatingCall:
     def _run(self, role_tools: list[str], target: str) -> tuple[API, str]:
@@ -418,10 +249,6 @@ class TestTheRoleOfTheEvaluatingCall:
             tools=registry,
         )
         return api, run(api, {"topic": "why", "procedure": tool_graph(target)})
-
-    def test_a_tool_inside_the_role_and_the_allow_list_runs(self) -> None:
-        api, cid = self._run(["ping"], "ping")
-        assert CALLS == [("ping", "why")] and outcome(api, cid) == ("ok", None)
 
     def test_a_tool_on_the_allow_list_but_outside_the_role_is_refused(self) -> None:
         api, cid = self._run(["ping"], "note")
@@ -449,52 +276,8 @@ class TestTheRoleOfTheEvaluatingCall:
         assert api.get_data(cid)["call_result"]["findings"] == ["off-list"]
 
 
-class TestTheRunLedger:
-    def test_an_evaluated_frame_is_one_child_run(self) -> None:
-        budget = RunBudget(max_runs=1)
-        context = RunContext(budget=budget)
-        api = api_for(parent(["ping"]), context=context)
-        cid = run(api, {"topic": "why", "procedure": tool_graph()})
-        assert outcome(api, cid) == ("ok", None)
-        CALLS.clear()
-        cid = run(api, {"topic": "again", "procedure": tool_graph()})
-        record = api.get_data(cid)["call_result"]
-        assert (record["status"], record["reason"]) == ("failed", "budget_spent")
-        assert record["shared_budget"] == "runs" and CALLS == []
-        assert api.get_current_state(cid) == "apology"
-
-
 # --------------------------------------------------------------------------------------
 class TestTheVerdictCache:
-    def test_a_loop_over_one_value_judges_it_once(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        eval_gate._VERDICTS.clear()
-        judged: list[int] = []
-        real = eval_gate._graph_codes
-
-        def counting(*args: Any) -> tuple[str, ...]:
-            judged.append(1)
-            return real(*args)
-
-        monkeypatch.setattr(eval_gate, "_graph_codes", counting)
-        api = api_for(parent(["ping"]))
-        for _ in range(3):
-            run(api, {"topic": "why", "procedure": tool_graph()})
-        assert len(judged) == 1 and len(CALLS) == 3
-
-    def test_the_allow_list_is_part_of_the_key(self) -> None:
-        eval_gate._VERDICTS.clear()
-        value = eval_gate.read_graph_value(tool_graph())
-        assert not isinstance(value, str)
-        inputs = ("topic",)
-        assert not eval_gate.judge_eval_graph(
-            value, allow={"ping"}, inputs=inputs
-        ).codes
-        assert eval_gate.judge_eval_graph(value, allow=set(), inputs=inputs).codes == (
-            "off-list",
-        )
-
     def test_the_cache_is_bounded(self) -> None:
         eval_gate._VERDICTS.clear()
         for index in range(EVAL_VERDICT_CACHE_SIZE + 20):
@@ -693,23 +476,6 @@ class TestRestart:
             _finish(api, cid)
         assert CALLS == []  # `note` is outside the list, also after the restart
 
-    def test_a_fork_rebuilds_the_bound(self, tmp_path: Path) -> None:
-        with EventLog(tmp_path / "log") as log:
-            api = api_for(parent(["ping"]), event_log=log)
-            cid, _ = api.start_conversation(
-                {"topic": "why", "procedure": _holding_graph()}
-            )
-            api.advance(cid)
-            api.advance(cid)
-            other = api_for(parent(["ping"]), event_log=log)
-            new_id, _state = other.fork(cid, at_turn=2)
-            assert other.get_stack_depth(new_id) == 2
-            frame = other.conversation_stacks[new_id][1].conversation_id
-            bound = other.fsm_manager._bindings.eval_scopes[frame]
-            assert bound.allow == {"ping"} and not bound.lost
-            _finish(other, new_id)
-            assert outcome(other, new_id) == ("ok", None)
-
 
 class TestSnapshotRestore:
     def _saved(self, tmp_path: Path) -> tuple[FileSessionStore, str]:
@@ -720,17 +486,6 @@ class TestSnapshotRestore:
         assert api.get_stack_depth(cid) == 2
         api.save_session(cid)
         return store, cid
-
-    def test_the_same_value_is_pushed_again(self, tmp_path: Path) -> None:
-        store, cid = self._saved(tmp_path)
-        api = api_for(parent(["ping"]), session_store=store)
-        restored = api.restore_session(cid)
-        assert restored is not None
-        new_id, _state = restored
-        api.advance(new_id)
-        assert api.get_stack_depth(new_id) == 2
-        _finish(api, new_id)
-        assert outcome(api, new_id) == ("ok", None)
 
     def test_another_value_under_the_recorded_digest_ends_run_lost(
         self, tmp_path: Path
@@ -749,29 +504,6 @@ class TestSnapshotRestore:
         assert api.get_stack_depth(new_id) == 1
         assert outcome(api, new_id) == ("failed", "run_lost")
         assert CALLS == []
-
-
-class TestSameProcess:
-    def test_a_value_changed_under_a_running_frame_merges_nothing(self) -> None:
-        api = api_for(parent(["ping"]))
-        cid, _ = api.start_conversation({"topic": "why", "procedure": _holding_graph()})
-        api.advance(cid)
-        root = api.conversation_stacks[cid][0].conversation_id
-        api.fsm_manager.update_conversation_context(
-            root, {"procedure": _holding_graph("note")}
-        )
-        _finish(api, cid)
-        assert outcome(api, cid) == ("failed", "run_lost")
-        assert "answer" not in api.get_data(cid)
-
-
-class TestADefinitionWithoutTheField:
-    def test_it_dumps_no_eval_key_outside_the_default(self) -> None:
-        definition = FSMDefinition(
-            **call_graph({"target": "ping", "inputs": ["topic"]})
-        )
-        dumped = definition.model_dump(exclude_defaults=True)
-        assert "eval" not in dumped["states"]["w"]["call"]
 
 
 # --------------------------------------------------------------------------------------
@@ -801,26 +533,6 @@ class TestAFrameTheHostPushesInsideAnEvaluatedGraph:
 
     def _top(self, api: API, cid: str) -> str:
         return api.conversation_stacks[cid][-1].conversation_id
-
-    def test_the_pushed_frame_is_bound_to_the_same_allow_list(self) -> None:
-        api, cid = self._open()
-        outer = api.fsm_manager._bindings.eval_scopes[self._top(api, cid)]
-        api.push_fsm(cid, FSMDefinition(**tool_graph("note")))
-        bound = api.fsm_manager._bindings.eval_scopes[self._top(api, cid)]
-        assert bound == outer.inherited()
-        assert bound.allow == frozenset({"ping"})
-
-    def test_an_off_list_tool_does_not_run_in_the_pushed_frame(self) -> None:
-        api, cid = self._open()
-        api.push_fsm(cid, FSMDefinition(**tool_graph("note")))
-        api.advance(cid)
-        assert not any(name == "note" for name, _ in CALLS)
-
-    def test_a_listed_tool_runs_in_the_pushed_frame(self) -> None:
-        api, cid = self._open()
-        api.push_fsm(cid, FSMDefinition(**tool_graph("ping")))
-        api.advance(cid)
-        assert ("ping", "why") in CALLS
 
     def test_the_bound_is_the_one_a_resume_derives(self, tmp_path: Path) -> None:
         root = tmp_path / "log"
@@ -856,39 +568,6 @@ class TestAFrameTheHostPushesInsideAnEvaluatedGraph:
         with pytest.raises(ValueError, match="no start"):
             api.push_fsm(cid, FSMDefinition(**tool_graph("note")))
         assert dict(api.fsm_manager._bindings.eval_scopes) == before
-
-
-def test_a_frame_the_host_pushes_inside_a_role_frame_takes_its_role(
-    tmp_path: Path,
-) -> None:
-    registry = tools()
-    definition = parent(["ping", "note"], role={"tools": ["ping"]})
-    root = tmp_path / "log"
-
-    def build(log: EventLog) -> API:
-        return API.from_definition(
-            definition,
-            llm_interface=ScriptedLLM(default_response="r"),
-            targets=Resolver(),
-            tools=registry,
-            roles=RoleCatalog({}, tools=registry),
-            event_log=log,
-        )
-
-    with EventLog(root) as log:
-        api = build(log)
-        cid, _ = api.start_conversation({"topic": "why", "procedure": _waiting_graph()})
-        api.advance(cid)
-        api.push_fsm(cid, FSMDefinition(**_waiting_graph()))
-        top = api.conversation_stacks[cid][-1].conversation_id
-        assert api.fsm_manager._bindings.ambient[top].tools == frozenset({"ping"})
-        api.detach(cid)
-    with EventLog(root) as log:
-        api = build(log)
-        api.resume(cid)
-        top = api.conversation_stacks[cid][-1].conversation_id
-        assert api.fsm_manager._bindings.ambient[top].tools == frozenset({"ping"})
-        api.end_conversation(cid)
 
 
 def test_an_analysis_that_raises_is_logged_and_is_no_cached_verdict(

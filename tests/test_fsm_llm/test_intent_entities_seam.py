@@ -352,26 +352,3 @@ class TestSiblingCoercersAgree:
     pinned in test_definitions.py::TestStep7SharedEntityCoercer). The original defect was precisely
     their divergence.
     """
-
-    def test_identical_output_for_same_input(self, subtests) -> None:
-        for payload in [
-            {"foo": None},
-            {"foo": "bar"},
-            {"foo": ["a", "b"]},
-            {"foo": 3},
-            {"foo": False},
-            {"foo": None, "bar": "x", "baz": ["y", "z"]},
-            {},
-            "not-a-dict",
-            None,
-            123,
-        ]:
-            with subtests.test(payload=payload):
-                score = IntentScore(intent="a", confidence=0.9, entities=payload)
-                single = ClassificationResult(
-                    reasoning="r", intent="a", confidence=0.9, entities=payload
-                )
-                assert score.entities == single.entities, (
-                    "IntentScore and ClassificationResult entity coercion have DIVERGED; "
-                    "both must delegate to core/definitions/classification._coerce_entity_values"
-                )

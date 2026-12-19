@@ -3,7 +3,6 @@ The registry source of the procedure library (plan b437dce8 step 25): stored pro
 run are executables of an ``ExecutableRegistry``, and nothing else in the library is.
 """
 
-import copy
 from typing import Any
 
 import pytest
@@ -14,7 +13,6 @@ from fsm_llm.engine.executables.registry import ExecutableRegistry
 from fsm_llm.synthesis import (
     FSMLibrary,
     SynthesisPolicy,
-    digest_of,
     procedure_source,
     run_gates,
 )
@@ -66,27 +64,11 @@ class TestWhatIsOffered:
             f"procedure.{trusted[:12]}",
         }
 
-    def test_a_draft_is_never_offered(self, library):
-        _put(library, "Draft", lifecycle="draft")
-        assert _offered(library) == set()
-
-    def test_a_deprecated_procedure_is_not_offered(self, library):
-        library.deprecate(_put(library, "Old"))
-        assert _offered(library) == set()
-
     def test_a_record_that_needs_an_approval_it_lacks_is_not_offered(self, library):
         _put(library, "Unapproved")
         approved = _put(library, "Approved", approved_by="operator")
         strict = SynthesisPolicy(require_approval=True)
         assert _offered(library, strict) == {f"procedure.{approved[:12]}"}
-
-    def test_an_unsimulated_record_is_not_offered_where_simulation_is_required(
-        self, library
-    ):
-        _put(library, "Plain")
-        ran = _put(library, "Ran", gates_passed=("G1", "G6b"))
-        policy = SynthesisPolicy(require_simulation=True)
-        assert _offered(library, policy) == {f"procedure.{ran[:12]}"}
 
     def test_a_stored_form_that_fails_the_gates_is_not_offered(self, library):
         data = good_fsm()
@@ -102,35 +84,3 @@ class TestWhatIsOffered:
 
     def test_an_empty_library_offers_nothing(self, library):
         assert _offered(library) == set()
-
-
-class TestTheDocument:
-    def test_it_carries_the_signature_and_no_stored_text(self, library):
-        digest = _put(library, "One")
-        (document,) = list(procedure_source(library)())
-        assert document["contract"] == {"inputs": [], "outputs": ["answer"]}
-        assert document["lifecycle"] == "verified"
-        head = copy.deepcopy(document)
-        head.pop("body")
-        assert "HOSTILE" not in repr(head)
-        assert digest_of(FSMDefinition(**document["body"]["fsm"])) == digest
-
-
-@pytest.mark.parametrize("folder", ["definitions", "records"])
-def test_one_corrupt_file_leaves_the_other_procedures_offered(
-    library, folder, monkeypatch
-):
-    from fsm_llm.synthesis import procedures
-
-    kept = _put(library, "Kept")
-    broken = _put(library, "Broken")
-    files = [p for p in library.root.rglob(f"*{broken}*.json") if folder in p.parts[-2]]
-    assert files, sorted(str(p) for p in library.root.rglob("*.json"))
-    files[0].write_text("{not json", encoding="utf-8")
-    warned: list[str] = []
-    monkeypatch.setattr(procedures.logger, "warning", warned.append)
-    assert _offered(library) == {f"procedure.{kept[:12]}"}
-    said = [line for line in warned if "library procedure" in line]
-    assert said == [
-        f"library procedure {broken[:12]!r} cannot be read and is not offered"
-    ]

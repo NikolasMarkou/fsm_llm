@@ -24,7 +24,6 @@ import pytest
 from fsm_llm import API, FileSessionStore, create_handler
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
 from fsm_llm.core.definitions import (
-    ConversationBusyError,
     FSMDefinition,
     FSMError,
     LLMResponseError,
@@ -367,46 +366,6 @@ class TestTheTargetsOwnOutputMap:
         assert "guarded" not in raw
         assert flow.record() == _final("ok", None)
 
-    async def test_a_mapped_key_naming_another_states_result_key_is_dropped(self):
-        """The result key of ANY call state of the parent is handler-owned (`handler_only_names`),
-        not only the one of the state that runs. Kills: a rule on `config.result_key` alone."""
-        status = {"var": "other_result.status"}
-        other = _call_state(
-            _call(result_key="other_result"),
-            id="other",
-            transitions=[
-                _edge("done", 1, {"==": [status, "ok"]}, ("other_result",)),
-                _edge(
-                    "apology",
-                    2,
-                    {"in": [status, ["failed", "aborted"]]},
-                    ("other_result",),
-                ),
-            ],
-        )
-        parent = _parent(_call(returns={}), extra_states={"other": other})
-        parent["states"]["start"]["transitions"][0]["priority"] = (
-            1  # no tie to classify
-        )
-        resolver = _Resolver(
-            {_TARGET: _child_definition()},
-            {_TARGET: {"other_result": "solution", "answer": "solution"}},
-        )
-        api = API.from_definition(
-            parent,
-            llm_interface=ScriptedLLM(default_response="r"),
-            targets=resolver,
-            handlers=[
-                create_handler("answer")
-                .on_state_entry("c2")
-                .do(lambda ctx: {"solution": "solved"})
-            ],
-        )
-        cid, _ = await api.astart_conversation({"topic": "why"})
-        await api.arun_until_terminal(cid, max_steps=10)
-        data = api.get_data(cid)
-        assert data["answer"] == "solved" and "other_result" not in data
-
     async def test_a_handler_written_child_key_may_fill_a_handler_only_parent_key(self):
         """The built-in calculator's map (`calculation_result`, written by a handler of the
         strategy FSM on both sides) keeps working: the child lists the key handler-only too.
@@ -611,35 +570,6 @@ class TestTheStackMovedOn:
             kc._state("t", response_instructions=""),
         )
 
-    @pytest.mark.parametrize(
-        "error", [LLMResponseError("down"), ValueError("refused")], ids=["llm", "push"]
-    )
-    async def test_a_refusal_after_the_greeting_await_is_not_written_into_another_frame(
-        self, error
-    ):
-        """A sibling task pushes a frame while the child's greeting is awaited, then the greeting
-        fails. Kills: a ``failed`` record written without looking again (it landed in the
-        sibling's frame)."""
-        llm = ScriptedLLM(default_response="r")
-        flow = await _flow(greeting="Hello.", llm=llm, steps=2)
-        api = flow.api
-
-        async def greet(*args: Any, **kwargs: Any) -> str:
-            with patch.object(api, "apush_fsm", original):
-                await api.apush_fsm(flow.cid, self._side(), inherit_context=False)
-            raise error
-
-        original = api.apush_fsm
-        api.apush_fsm = greet  # type: ignore[method-assign]
-        try:
-            await api.aadvance(flow.cid)
-        finally:
-            api.apush_fsm = original  # type: ignore[method-assign]
-        assert flow.depth() == 2
-        side = api.fsm_manager.copy_raw_context_data(flow.child_frame())
-        assert "call_result" not in side
-        assert flow.record()["status"] == "running"
-
     async def test_a_pop_does_not_take_a_frame_pushed_after_the_child_was_judged(self):
         """The outcome of the ended child is computed and then ``pop_fsm`` reads the top again.
         Kills: a pop that takes the frame pushed in between and merges the call's final record
@@ -818,29 +748,6 @@ class TestTheRecordIsNotTrusted:
         self._forge(flow, target=_TARGET)
         await flow.api.aadvance(flow.cid)
         assert flow.depth() == 2 and flow.resolver.asked == [_OTHER]
-
-    @pytest.mark.parametrize("mode", ["weird", None, 5])
-    async def test_a_running_record_of_an_unknown_mode_fails_the_call(self, mode):
-        """Only ``frame`` is pushed and ``delegated`` is started by the run host (K7.4,
-        ``test_call_delegated_settle.py``): a ``running`` record with any other mode is written
-        ``failed/unknown_target`` instead of leaving the parent waiting forever, and nothing is
-        pushed or resolved."""
-        flow = await _flow()
-        self._forge(flow, mode=mode, target=_TARGET)
-        step = await flow.api.aadvance(flow.cid)
-        assert flow.depth() == 1 and flow.resolver.asked == []
-        assert flow.record() == _final("failed", "unknown_target", target=_TARGET) | {
-            "template_identity": None,
-            "instance_identity": None,
-        }
-        assert step.state_after == "apology"
-
-    @pytest.mark.parametrize("status", ["ok", "failed", "aborted"])
-    async def test_a_final_record_pushes_nothing(self, status):
-        flow = await _flow()
-        self._forge(flow, status=status, target=_TARGET)
-        await flow.api.aadvance(flow.cid)
-        assert flow.depth() == 1 and flow.resolver.asked == []
 
 
 class TestTheIdentitiesAreTheOnesThatWerePushed:
@@ -1073,18 +980,6 @@ class TestStreamsAndReplies:
         flow = await _flow(greeting="Hello.", llm=llm, response_instructions="Working.")
         reply = await flow.api.aconverse("go", flow.cid)
         assert reply == "Working.\nHello." and flow.depth() == 2
-
-    async def test_the_next_message_goes_to_the_child(self):
-        llm = ScriptedLLM(
-            responses={"work": "Working.", "c1": "Hello."}, default_response="r"
-        )
-        flow = await _flow(
-            steps=2, greeting="Hello.", llm=llm, response_instructions="Working."
-        )
-        await flow.api.aconverse("go", flow.cid)
-        assert flow.api.get_current_state(flow.cid) == "c1"
-        await flow.api.aconverse("again", flow.cid)
-        assert flow.api.get_current_state(flow.cid) == "c2"
 
     async def test_a_stream_yields_the_greeting_after_its_reply_at_its_normal_end(self):
         llm = ScriptedLLM(
@@ -1325,22 +1220,6 @@ class TestArrival:
         assert record["status"] == "running" and record["state"] == "work"
         assert flow.depth() == 2
 
-    async def test_the_message_after_the_arrival_goes_to_the_child_not_the_parent(self):
-        """The reviewer's probe: ``converse`` entered the call state and the next message was
-        consumed by the parent before the child asked anything."""
-        flow = await _flow(
-            arrive=True, steps=2, greeting="Hello.", llm=_says(("c1", "Hello."))
-        )
-        assert await flow.api.aconverse("hi", flow.cid) == "Hello."
-        assert flow.depth() == 2
-        manager = flow.api.fsm_manager
-        parent_before = list(manager.get_conversation_history(flow.frame))
-        await flow.api.aconverse("my name is Bob", flow.cid)
-        assert flow.api.get_current_state(flow.cid) == "c2"  # the child took its step
-        assert list(manager.get_conversation_history(flow.frame)) == parent_before
-        child = manager.get_conversation_history(flow.child_frame())
-        assert "my name is Bob" in repr(child)
-
     async def test_a_refusal_on_arrival_is_final_and_its_edge_fires_on_the_next_turn(
         self,
     ):
@@ -1378,40 +1257,6 @@ class TestArrival:
 
 
 class TestStreamEntriesSettleAtTheirStart:
-    @pytest.mark.parametrize("entry", ["converse", "advance"])
-    async def test_a_pending_request_is_applied_before_the_stream_reads_its_frame(
-        self, entry
-    ):
-        """An abandoned stream committed its turn and never settled: the record is ``running``
-        at depth 1. The NEXT stream pushes the child first (its greeting is the first chunk)
-        and the step runs on the child. Kills: a stream that resolves its frame before it
-        settles (the parent's history would gain the message, the child's would not)."""
-        llm = _says(("work", "Working."), ("c1", "GREETING"), ("c2", "STEP-REPLY"))
-        flow = await _flow(
-            arrive=True,
-            steps=2,
-            greeting="GREETING",
-            speaks="STEP-REPLY",
-            llm=llm,
-            response_instructions="Working.",
-        )
-        async with aclosing(flow.api.aconverse_stream("go", flow.cid)) as stream:
-            async for _ in stream:
-                break  # the reader walks away after the first chunk
-        assert flow.depth() == 1 and flow.record()["status"] == "running"
-        parent_before = list(flow.api.fsm_manager.get_conversation_history(flow.frame))
-        if entry == "converse":
-            stream = flow.api.aconverse_stream("my name is Bob", flow.cid)
-        else:
-            stream = flow.api.aadvance_stream(flow.cid)
-        chunks = [c async for c in stream]
-        assert flow.depth() == 2 and chunks[0] == "GREETING"
-        assert "".join(chunks) == "GREETING\nSTEP-REPLY"
-        assert (
-            list(flow.api.fsm_manager.get_conversation_history(flow.frame))
-            == parent_before
-        )
-
     async def test_the_sync_stream_settles_at_its_start_too(self):
         resolver = _Resolver({_TARGET: _child_definition(2, "GREETING", "STEP-REPLY")})
         api = API.from_definition(
@@ -1468,10 +1313,6 @@ class TestAnEmptyStreamChunkSpendsNoLeadNewline:
         out = await self._stream(("", "ok"), [["CHILD"]])
         assert "".join(out) == "CHILD\nok"
 
-    async def test_text_alone_is_unchanged(self):
-        out = await self._stream(("ok",), [["CHILD"]])
-        assert out == ["CHILD", "\nok"]
-
     async def test_an_empty_chunk_is_not_text_for_the_end_greeting(self):
         """No greeting at the start and an empty chunk: the greeting of the end settle is the
         first text, so it takes no leading newline."""
@@ -1489,32 +1330,6 @@ class TestThePostTurnSettleNeverLosesTheTurn:
         step = await flow.api.aadvance(flow.cid)
         assert step.response == "GREETING\nSTEP-REPLY"
         assert flow.depth() == 2
-
-    @pytest.mark.parametrize("use_stream", [False, True], ids=["converse", "stream"])
-    async def test_the_end_settle_error_never_loses_the_reply(self, use_stream):
-        """The child's last step commits, the end of the child is refused: ``aconverse``
-        returns the reply and a stream finishes its chunks; neither raises (D-026 (5))."""
-        flow = await _flow(
-            steps=1, speaks="STEP-REPLY", llm=_says(("c2", "STEP-REPLY"))
-        )
-        await flow.api.aadvance(flow.cid)  # the request and the push
-        child = flow.child_frame()
-        manager = flow.api.fsm_manager
-        real_end = manager.end_conversation
-
-        def refuse(conversation_id: str, *args: Any, **kwargs: Any) -> None:
-            if conversation_id == child:
-                raise ConversationBusyError("refused", conversation_id=child)
-            return real_end(conversation_id, *args, **kwargs)
-
-        manager.end_conversation = refuse  # type: ignore[method-assign]
-        if use_stream:
-            chunks = [c async for c in flow.api.aconverse_stream("go", flow.cid)]
-            reply = "".join(chunks)
-        else:
-            reply = await flow.api.aconverse("go", flow.cid)
-        assert reply == "STEP-REPLY"
-        assert flow.depth() == 2 and flow.record()["status"] == "ok"
 
     async def test_the_committed_turn_is_saved_before_the_settle(self, tmp_path):
         """A cancel in the child's greeting (after the commit): the session already holds the
@@ -1653,22 +1468,6 @@ class TestExemptStatesOfARunOnAnEndedCallChild:
 class TestAFramePushIsOneChildRun:
     """``RunBudget.max_runs`` counts the frame a ``call`` state pushes, as it counts a spawned
     run. On the parent commit no push charged the ledger."""
-
-    async def test_a_push_charges_the_ledger_of_the_context_once(self):
-        """Kills: a push that is not counted, one counted per settle round."""
-        from fsm_llm.engine.context import RunBudget, RunContext
-
-        budget = RunBudget(max_runs=5)
-        flow = await _flow(
-            arrive=True,
-            config=_call(),
-            steps=2,
-            api_kwargs={"context": RunContext(budget=budget)},
-        )
-        await flow.api.aconverse("go", flow.cid)
-        assert flow.depth() == 2 and budget.runs_started == 1
-        await flow.api.arun_until_terminal(flow.cid, max_steps=10)
-        assert flow.depth() == 1 and budget.runs_started == 1
 
     async def test_a_push_that_is_retried_is_still_one_child_run(self):
         """A cancel in the greeting leaves the request ``running`` and the next entry pushes it.

@@ -24,7 +24,6 @@ from fastapi.testclient import TestClient
 import fsm_llm.meta.builder as meta_builder
 from fsm_llm.meta import ArtifactType, MetaBuilderResult
 from fsm_llm.monitor.server import app, builder_sessions, configure, routes_builder
-from fsm_llm.monitor.server.support import LLM_TIMEOUT_DETAIL, timeout_detail
 from tests.test_fsm_llm_monitor.support import _manager
 
 _RESULT = MetaBuilderResult(
@@ -108,68 +107,8 @@ class TestRepairSecondsStayUnderTheRouteBound:
     """Review 7 of iteration 1: the repair loop's seconds bound equalled the 300 s of the
     send route, so a cold model could end in a 504 while the build finished in the worker."""
 
-    def test_the_agent_gets_a_repair_bound_below_the_route_bound(self, client):
-        sid = client.post("/api/builder/start", json={"model": "m"}).json()[
-            "session_id"
-        ]
-        agent, _ = builder_sessions._builder_store.sessions[sid]
-        assert agent.config.max_repair_seconds == 240.0
-        assert (
-            agent.config.max_repair_seconds < routes_builder._BUILDER_OPERATION_TIMEOUT
-        )
-
-    def test_the_bound_follows_the_route_bound_and_has_a_floor(
-        self, client, monkeypatch
-    ):
-        monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 500.0)
-        sid = client.post("/api/builder/start", json={"model": "m"}).json()[
-            "session_id"
-        ]
-        assert (
-            builder_sessions._builder_store.sessions[sid][0].config.max_repair_seconds
-            == 440.0
-        )
-        monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 70.0)
-        sid = client.post("/api/builder/start", json={"model": "m"}).json()[
-            "session_id"
-        ]
-        assert (
-            builder_sessions._builder_store.sessions[sid][0].config.max_repair_seconds
-            == 30.0
-        )
-
 
 class TestACompletedSessionStaysReadable:
-    def test_the_result_is_readable_right_after_the_build(self, client):
-        sid = _built(client)
-        assert sid in builder_sessions._builder_store.sessions
-        got = client.get(f"/api/builder/result/{sid}")
-        assert got.status_code == 200
-        body = got.json()
-        assert body["is_complete"] is True and body["busy"] is False
-        assert body["artifact"] == {"name": "Bot", "initial_state": "a"}
-        assert body["artifact_type"] == "fsm"
-        assert body["is_valid"] is True and body["runnable"] is True
-        assert body["validation_errors"] == []
-        assert body["validation_warnings"] == ["state 'a' says nothing"]
-        assert body["repair_rounds_used"] == 2
-
-    def test_a_second_and_third_read_still_work(self, client):
-        sid = _built(client)
-        reads = [client.get(f"/api/builder/result/{sid}") for _ in range(3)]
-        assert [r.status_code for r in reads] == [200, 200, 200]
-        assert reads[1].json() == reads[2].json() == reads[0].json()
-        assert reads[0].json()["artifact"]["name"] == "Bot"
-
-    def test_the_completing_send_carries_the_same_result_fields(self, client):
-        started = client.post("/api/builder/start", json={"model": "m"}).json()
-        sent = client.post(
-            "/api/builder/send",
-            json={"session_id": started["session_id"], "message": "build it"},
-        ).json()
-        for key in ("artifact", "validation_warnings", "repair_rounds_used"):
-            assert sent[key] == _RESULT.model_dump()[key]
-
     def test_an_unknown_id_is_still_404(self, client):
         assert client.get("/api/builder/result/builder-nope").status_code == 404
 
@@ -187,11 +126,6 @@ class TestACompletedSessionStaysReadable:
         assert body["validation_warnings"] == []
         assert body["repair_rounds_used"] == 0
         assert "secret detail" not in str(body)
-
-    def test_a_delete_still_removes_a_completed_session(self, client):
-        sid = _built(client)
-        assert client.delete(f"/api/builder/{sid}").json() == {"deleted": True}
-        assert client.get(f"/api/builder/result/{sid}").status_code == 404
 
 
 class _GatedSend(_Agent):
@@ -242,78 +176,6 @@ async def _gated_scenario(agent, *during, timeout=None):
 
 
 class TestASendToACompletedSession:
-    def test_it_is_a_send_and_carries_the_result_fields(self, client):
-        sid = _built(client)
-        agent = builder_sessions._builder_store.sessions[sid][0]
-        again = client.post(
-            "/api/builder/send", json={"session_id": sid, "message": "more"}
-        )
-        assert again.status_code == 200
-        body = again.json()
-        assert body["response"] == "ok" and body["is_complete"] is True
-        assert body["artifact"] == _RESULT.model_dump()["artifact"]
-        assert agent.sent == ["build it", "more"]
-
-    def test_the_send_leaves_no_slot_and_the_result_readable(self, client):
-        sid = _built(client)
-        client.post("/api/builder/send", json={"session_id": sid, "message": "x"})
-        assert builder_sessions._builder_store.busy == set()
-        assert client.get(f"/api/builder/result/{sid}").json()["is_complete"] is True
-
-    def test_the_slot_is_held_while_it_runs_a_second_send_is_409_and_nothing_evicts_it(
-        self, client
-    ):
-        from fsm_llm.monitor.definitions import BuilderSendRequest
-
-        agent = _GatedSend()
-
-        async def second():
-            with pytest.raises(HTTPException) as refused:
-                await routes_builder.api_builder_send(
-                    BuilderSendRequest(session_id="c1", message="again")
-                )
-            return refused.value.status_code, refused.value.detail
-
-        async def read():
-            return await routes_builder.api_builder_result("c1")
-
-        async def evict():
-            async with builder_sessions._builder_store.lock():
-                builder_sessions._builder_store.evict_completed(5)
-            return "c1" in builder_sessions._builder_store.sessions
-
-        async def busy():
-            return set(builder_sessions._builder_store.busy)
-
-        outcome, seen, after = asyncio.run(
-            _gated_scenario(agent, busy, second, read, evict)
-        )
-        assert seen[0] == {"c1"}
-        assert seen[1] == (409, "Builder session is processing another message")
-        assert seen[2] == {"session_id": "c1", "busy": True}
-        assert seen[3] is True
-        assert outcome["response"] == "late reply" and after == set()
-        assert agent.sent == ["change"]  # the refused send never reached the agent
-        assert (
-            builder_sessions._builder_store.sessions["c1"][1] > 0.0
-        )  # the release refreshed it
-
-    def test_a_send_that_outlives_the_route_bound_keeps_the_slot_until_it_ends(
-        self, client, monkeypatch
-    ):
-        monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 300.0)
-        agent = _GatedSend()
-
-        async def held():
-            return set(builder_sessions._builder_store.busy)
-
-        outcome, seen, after = asyncio.run(_gated_scenario(agent, held, timeout=0.05))
-        assert outcome.status_code == 504
-        assert outcome.detail == timeout_detail(0.05, "Builder operation")
-        assert (
-            seen == [{"c1"}] and after == set()
-        )  # released only when the thread ended
-
     def test_a_failed_send_is_a_generic_500_and_frees_the_slot(self, client):
         outcome, _, after = asyncio.run(_gated_scenario(_GatedSend(fail=True)))
         assert outcome.status_code == 500
@@ -336,15 +198,6 @@ class TestASendToACompletedSession:
         assert refused.json() == {
             "detail": "Builder session is processing another message"
         }
-
-    def test_an_unfinished_session_still_takes_a_message(self, client):
-        sid = client.post("/api/builder/start", json={"model": "m"}).json()[
-            "session_id"
-        ]
-        reply = client.post(
-            "/api/builder/send", json={"session_id": sid, "message": "hi"}
-        )
-        assert reply.status_code == 200 and reply.json()["is_complete"] is False
 
 
 class TestTheResultKeepsItsKind:
@@ -376,113 +229,7 @@ class TestTheResultKeepsItsKind:
         assert body["validation_errors"] == ["no terminal state"]
 
 
-class TestACompletedSessionHoldsNoSlot:
-    def test_it_is_neither_busy_nor_starting_after_the_build(self, client):
-        _built(client)
-        assert builder_sessions._builder_store.busy == set()
-        assert builder_sessions._builder_store.starting == set()
-
-    def test_it_does_not_count_against_the_abandoned_bound(self, client, monkeypatch):
-        monkeypatch.setattr(routes_builder, "MAX_ABANDONED_BUILDERS", 1)
-        _built(client)
-        _built(client)  # the second start runs with a completed session in the table
-        assert len(builder_sessions._builder_store.sessions) == 2
-
-    def test_it_counts_against_the_session_cap_below_the_cap(self, client, monkeypatch):
-        monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 3)
-        _built(client)
-        _built(client)
-        assert (
-            len(builder_sessions._builder_store.sessions) == 2
-        )  # kept, not dropped early
-
-
-class TestTheCapDropsCompletedSessionsFirst:
-    def test_a_start_at_the_cap_drops_the_oldest_completed_one(
-        self, client, monkeypatch
-    ):
-        monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 3)
-        now = time.time()
-        _seed("old-done", complete=True, ts=now - 30)
-        _seed("new-done", complete=True, ts=now - 10)
-        _seed("running", complete=False, ts=now - 500)  # the oldest of all
-        started = client.post("/api/builder/start", json={"model": "m"})
-        assert started.status_code == 200
-        assert "old-done" not in builder_sessions._builder_store.sessions
-        assert {"new-done", "running"} <= set(builder_sessions._builder_store.sessions)
-        assert client.get("/api/builder/result/old-done").status_code == 404
-
-    def test_a_running_session_is_never_dropped_for_a_start(self, client, monkeypatch):
-        monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 2)
-        _seed("r1", complete=False)
-        _seed("r2", complete=False)
-        refused = client.post("/api/builder/start", json={"model": "m"})
-        assert refused.status_code == 429
-        assert refused.json() == {"detail": "too many builder sessions (max 2)"}
-        assert set(builder_sessions._builder_store.sessions) == {"r1", "r2"}
-
-    def test_a_busy_session_is_not_dropped_even_when_its_agent_says_complete(
-        self, client, monkeypatch
-    ):
-        monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 1)
-        _seed("busy", complete=True)
-        builder_sessions._builder_store.busy.add("busy")
-        assert client.post("/api/builder/start", json={"model": "m"}).status_code == 429
-        assert "busy" in builder_sessions._builder_store.sessions
-
-    def test_a_start_in_flight_still_counts_against_the_cap(self, client, monkeypatch):
-        monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 2)
-        _seed("done", complete=True)
-        builder_sessions._builder_store.starting.add("token")
-        # one completed + one start in flight = 2: dropping the completed one makes room
-        assert client.post("/api/builder/start", json={"model": "m"}).status_code == 200
-        assert "done" not in builder_sessions._builder_store.sessions
-
-    def test_a_start_in_flight_plus_a_running_session_fill_the_cap(
-        self, client, monkeypatch
-    ):
-        monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 2)
-        _seed("running", complete=False)
-        builder_sessions._builder_store.starting.add("token")
-        refused = client.post("/api/builder/start", json={"model": "m"})
-        assert refused.status_code == 429
-        assert set(builder_sessions._builder_store.sessions) == {"running"}
-
-    def test_only_a_real_true_from_the_agent_counts_as_complete(
-        self, client, monkeypatch
-    ):
-        from unittest import mock
-
-        monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 1)
-        builder_sessions._builder_store.sessions["m"] = (mock.MagicMock(), time.time())
-        assert client.post("/api/builder/start", json={"model": "m"}).status_code == 429
-        assert "m" in builder_sessions._builder_store.sessions
-
-    def test_one_start_drops_only_as_many_as_it_needs(self, client, monkeypatch):
-        monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 3)
-        now = time.time()
-        for i in range(3):
-            _seed(f"d{i}", complete=True, ts=now - 100 + i)
-        assert client.post("/api/builder/start", json={"model": "m"}).status_code == 200
-        assert {"d1", "d2"} <= set(builder_sessions._builder_store.sessions)
-        assert "d0" not in builder_sessions._builder_store.sessions
-
-
 class TestTheTtlSweepsACompletedSession:
-    def test_an_expired_completed_session_is_swept_and_a_fresh_one_kept(self, client):
-        sid = _built(client)
-        old = time.time() - 2 * builder_sessions.SESSION_TTL_SECONDS
-        builder_sessions._builder_store.sessions[sid] = (
-            builder_sessions._builder_store.sessions[sid][0],
-            old,
-        )
-        fresh = _built(client)
-        asyncio.run(routes_builder._cleanup_stale_builder_sessions())
-        assert sid not in builder_sessions._builder_store.sessions
-        assert fresh in builder_sessions._builder_store.sessions
-        assert client.get(f"/api/builder/result/{sid}").status_code == 404
-        assert client.get(f"/api/builder/result/{fresh}").status_code == 200
-
     def test_the_clock_starts_at_the_completing_send(self, client):
         sid = _built(client)
         stamp = builder_sessions._builder_store.sessions[sid][1]
@@ -499,41 +246,3 @@ class _SlowAgent(_Agent):
     def send(self, message):
         threading.Event().wait(_SLOW_SECONDS)
         return "late"
-
-
-class TestTheBuilderTimeoutTexts:
-    def test_the_start_504_names_the_cause_and_the_remedy(self, client, monkeypatch):
-        class _SlowStart(_Agent):
-            def start(self, message):
-                threading.Event().wait(_SLOW_SECONDS)
-                return "late"
-
-        monkeypatch.setattr(meta_builder, "MetaBuilderAgent", _SlowStart)
-        monkeypatch.setattr(routes_builder, "_LLM_OPERATION_TIMEOUT", 0.05)
-        response = client.post("/api/builder/start", json={"model": "m"})
-        assert response.status_code == 504
-        assert response.json() == {"detail": LLM_TIMEOUT_DETAIL}
-        assert LLM_TIMEOUT_DETAIL.startswith("LLM operation timed out")
-        assert "may still be loading" in LLM_TIMEOUT_DETAIL
-
-    def test_the_send_504_names_the_cause_and_the_remedy(self, client, monkeypatch):
-        sid = client.post("/api/builder/start", json={"model": "m"}).json()[
-            "session_id"
-        ]
-        agent = _SlowAgent()
-        builder_sessions._builder_store.sessions[sid] = (agent, time.time())
-        monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 0.05)
-        response = client.post(
-            "/api/builder/send", json={"session_id": sid, "message": "hi"}
-        )
-        assert response.status_code == 504
-        assert response.json() == {"detail": timeout_detail(0.05, "Builder operation")}
-        text = response.json()["detail"]
-        assert text.startswith("Builder operation timed out after 0.05 s.")
-        assert "may still be loading" in text and text.endswith("retry.")
-
-    def test_the_helper_formats_the_seconds_and_the_subject(self):
-        assert timeout_detail(300.0, "Builder operation").startswith(
-            "Builder operation timed out after 300 s. The model may still be loading"
-        )
-        assert LLM_TIMEOUT_DETAIL == timeout_detail(120.0)

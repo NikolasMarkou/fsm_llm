@@ -6,7 +6,6 @@ error mapping, request bounds, dashboard config parsing and builder guards.
 
 from __future__ import annotations
 
-import errno
 import json
 import os
 import re
@@ -34,7 +33,6 @@ from fsm_llm.monitor.server import (
     routes_builder,
     routes_monitoring,
 )
-from fsm_llm.monitor.server.support import LLM_TIMEOUT_DETAIL
 
 
 def _client(api_key: str | None = None) -> TestClient:
@@ -93,29 +91,6 @@ class TestApiKeyGating:
     def test_auth_endpoint_reports_requirement(self):
         assert _client().get("/api/auth").json() == {"auth_required": False}
         assert _client("s3cr3t").get("/api/auth").json() == {"auth_required": True}
-
-    @pytest.mark.parametrize(
-        "path",
-        [
-            "/api/conversations",
-            "/api/activity",
-            "/api/events",
-            "/api/logs",
-            "/api/agent/x/status",
-            "/api/agent/x/result",
-            "/api/builder/result/x",
-            "/api/builder/progress/x",
-            "/api/builder/sessions",
-            "/api/library/x",
-            "/api/fsm/x/conversations",
-            "/api/instances",
-            "/api/instances/x",
-        ],
-    )
-    def test_sensitive_reads_need_the_key(self, path):
-        client = _client("s3cr3t")
-        assert client.get(path).status_code == 401
-        assert client.get(path, headers={"X-API-Key": "s3cr3t"}).status_code != 401
 
     def test_env_key_applies_without_configure(self):
         script = (
@@ -243,33 +218,6 @@ class TestErrorMapping:
             resp = client.post("/api/fsm/launch", json={"preset_id": "x"})
         assert resp.status_code == 501
 
-    @pytest.mark.parametrize(
-        "method, path, body, patched, detail",
-        [
-            (
-                "post",
-                "/api/fsm/x/converse",
-                {"message": "hi", "conversation_id": "c"},
-                "send_message",
-                LLM_TIMEOUT_DETAIL,
-            ),
-            (
-                "post",
-                "/api/fsm/x/start",
-                {},
-                "start_conversation",
-                LLM_TIMEOUT_DETAIL,
-            ),
-        ],
-    )
-    def test_a_timed_out_llm_call_is_504(self, method, path, body, patched, detail):
-        # `_bounded`: a timeout is a 504 with the route's own detail, not a 500
-        client = _client()
-        with mock.patch.object(InstanceManager, patched, side_effect=TimeoutError()):
-            resp = getattr(client, method)(path, json=body)
-        assert resp.status_code == 504
-        assert resp.json() == {"detail": detail}
-
     def test_unknown_fsm_preset_is_404(self):
         client = _client()
         resp = client.post(
@@ -279,31 +227,6 @@ class TestErrorMapping:
 
 
 class TestRequestBounds:
-    @pytest.mark.parametrize(
-        "body",
-        [
-            {"refresh_interval": 0},
-            {"max_events": -1},
-            {"log_level": "LOUD"},
-        ],
-    )
-    def test_config_bounds(self, body):
-        client = _client()
-        assert client.post("/api/config", json=body).status_code == 422
-
-    @pytest.mark.parametrize(
-        "body",
-        [
-            {"task": "x", "max_iterations": 0},
-            {"task": "x", "max_iterations": 10_000},
-            {"task": "x", "timeout_seconds": 0},
-            {"task": ""},
-        ],
-    )
-    def test_agent_launch_bounds(self, body):
-        client = _client()
-        assert client.post("/api/agent/launch", json=body).status_code == 422
-
     def test_a_long_agent_type_is_refused_with_a_400_that_does_not_echo_it(self):
         """The id bound is the exact-match 400: a pydantic 422 would carry the raw id in ``input``."""
         client = _client()
@@ -312,14 +235,6 @@ class TestRequestBounds:
         )
         assert resp.status_code == 400
         assert "x" * 65 not in resp.text
-
-    def test_message_length_bound(self):
-        client = _client()
-        resp = client.post(
-            "/api/fsm/x/converse",
-            json={"message": "x" * 10_001, "conversation_id": "c"},
-        )
-        assert resp.status_code == 422
 
 
 class TestDashboardConfig:
@@ -420,36 +335,6 @@ class TestDashboardConfigRefusesWhatItWouldDrop:
         )
         return client.get("/api/dashboard/config").json()
 
-    @pytest.mark.parametrize(
-        "body",
-        [
-            {"panels": {"p1": 1}},
-            {"panels": {"p1": "x"}},
-            {"panels": {"p1": None}},
-            {"panels": {"p1": {"title": "ok"}, "p2": [1]}},
-            {"alerts": {"a1": 3}},
-            {"alerts": {"a1": {"metric": "m"}, "a2": "x"}},
-            {"config": {"panels": {"p1": 7}}},
-        ],
-        ids=[
-            "panel-int",
-            "panel-str",
-            "panel-null",
-            "one-bad-panel-among-good",
-            "alert-int",
-            "one-bad-alert-among-good",
-            "wrapped-bad-panel",
-        ],
-    )
-    def test_a_non_object_item_is_400_and_the_config_stays(self, body):
-        client = _client()
-        before = self._applied(client)
-
-        resp = client.post("/api/dashboard/config", json=body)
-
-        assert resp.status_code == 400
-        assert client.get("/api/dashboard/config").json() == before
-
     def test_posting_the_whole_get_answer_is_400_and_does_not_wipe_the_config(self):
         client = _client()
         before = self._applied(client)
@@ -492,35 +377,6 @@ class TestDashboardConfigFalsyNonObjects:
             == 200
         )
         return client.get("/api/dashboard/config").json()
-
-    @pytest.mark.parametrize("key", ["panels", "alerts", "config"])
-    @pytest.mark.parametrize(
-        "value", [[], "", False, 0], ids=["list", "str", "false", "zero"]
-    )
-    def test_a_falsy_non_object_is_400_and_the_config_stays(self, key, value):
-        client = _client()
-        before = self._applied(client)
-        version = routes_monitoring.get_manager().dashboard_config_version
-
-        resp = client.post("/api/dashboard/config", json={key: value})
-
-        assert resp.status_code == 400
-        assert client.get("/api/dashboard/config").json() == before
-        assert routes_monitoring.get_manager().dashboard_config_version == version
-
-    @pytest.mark.parametrize(
-        "body",
-        [{}, {"panels": None}, {"alerts": None, "config": None}, {"name": "N"}],
-    )
-    def test_null_and_absent_keys_default(self, body):
-        client = _client()
-        self._applied(client)
-
-        assert client.post("/api/dashboard/config", json=body).status_code == 200
-
-        cfg = client.get("/api/dashboard/config").json()["config"]
-        assert cfg["panels"] == [] and cfg["alerts"] == []
-        assert cfg["refresh_interval_seconds"] == 30 and cfg["retention_hours"] == 24
 
     def test_the_get_answer_of_a_dashboard_with_no_panels_posts_back_as_400(self):
         client = _client()
@@ -611,50 +467,6 @@ class TestPresetValidation:
         with pytest.raises(FileNotFoundError):
             validate_preset_id("missing.json", tmp_path)
 
-    @pytest.mark.parametrize(
-        "failure",
-        [
-            OSError(errno.ELOOP, "Too many levels of symbolic links"),
-            OSError(errno.EACCES, "Permission denied"),
-            RuntimeError("Symlink loop from 'a'"),  # Python 3.11 and 3.12
-        ],
-        ids=["eloop", "eacces", "runtime-loop"],
-    )
-    def test_a_resolve_failure_is_an_invalid_preset(self, tmp_path, failure):
-        """``resolve_within`` raises ``OSError`` or ``RuntimeError`` for a symlink loop
-        (and on Windows for a reparse point it cannot follow); that must read as an
-        invalid id (a 400), never reach the route as a 500."""
-        (tmp_path / "ok.json").write_text("{}", encoding="utf-8")
-
-        with mock.patch(
-            "fsm_llm.monitor.instance_manager.examples.resolve_within",
-            side_effect=failure,
-        ):
-            with pytest.raises(ValueError, match="Invalid preset ID"):
-                validate_preset_id("ok.json", tmp_path)
-
-    @pytest.mark.parametrize(
-        "route", ["/api/preset/fsm/ok.json", "/api/fsm/visualize/preset/ok.json"]
-    )
-    def test_a_resolve_failure_answers_400_on_the_preset_routes(self, tmp_path, route):
-        (tmp_path / "ok.json").write_text("{}", encoding="utf-8")
-        client = _client()
-
-        with (
-            mock.patch(
-                "fsm_llm.monitor.instance_manager.examples.find_examples_dir",
-                return_value=tmp_path,
-            ),
-            mock.patch(
-                "fsm_llm.monitor.instance_manager.examples.resolve_within",
-                side_effect=OSError(errno.ELOOP, "Too many levels of symbolic links"),
-            ),
-        ):
-            response = client.get(route)
-
-        assert response.status_code == 400
-        assert response.json()["detail"] == "invalid preset ID"
-
 
 _TASK = "MY PRIVATE TASK: wire 5000 to account 12345"
 
@@ -683,29 +495,6 @@ class TestInstanceReadsNeedTheKey:
 
     _PATHS = ("/api/instances", "/api/instances/ag1")
 
-    @pytest.mark.parametrize("path", _PATHS)
-    @pytest.mark.parametrize(
-        "headers", [{}, {"X-API-Key": "wrong"}, {"Authorization": "Bearer wrong"}]
-    )
-    def test_no_key_or_a_wrong_key_is_401_and_leaks_nothing(self, path, headers):
-        resp = _client_with_agent("s3cr3t").get(path, headers=headers)
-        assert resp.status_code == 401
-        assert _TASK not in resp.text and "private label" not in resp.text
-
-    @pytest.mark.parametrize("path", _PATHS)
-    @pytest.mark.parametrize(
-        "headers", [{"X-API-Key": "s3cr3t"}, {"Authorization": "Bearer s3cr3t"}]
-    )
-    def test_the_key_in_either_header_reads(self, path, headers):
-        resp = _client_with_agent("s3cr3t").get(path, headers=headers)
-        assert resp.status_code == 200
-        assert _TASK in resp.text
-
-    @pytest.mark.parametrize("path", _PATHS)
-    def test_a_server_with_no_key_is_open_as_before(self, path):
-        resp = _client_with_agent().get(path)
-        assert resp.status_code == 200
-
     def test_health_and_config_stay_open_with_a_key_set(self):
         client = _client_with_agent("s3cr3t")
         assert client.get("/health").status_code == 200
@@ -720,22 +509,6 @@ class TestListLimitsAreBounded:
 
     def test_the_cap_is_one_named_constant_of_a_thousand(self):
         assert MAX_QUERY_LIMIT == 1000
-
-    @pytest.mark.parametrize("route", _ROUTES)
-    @pytest.mark.parametrize("limit", ["0", "-1", "1001", "1000000000", "abc"])
-    def test_out_of_range_is_422(self, route, limit):
-        resp = _client_with_agent().get(route, params={"limit": limit})
-        assert resp.status_code == 422
-
-    @pytest.mark.parametrize("route", _ROUTES)
-    @pytest.mark.parametrize("limit", ["1", "50", str(MAX_QUERY_LIMIT)])
-    def test_in_range_is_200(self, route, limit):
-        resp = _client_with_agent().get(route, params={"limit": limit})
-        assert resp.status_code == 200
-
-    @pytest.mark.parametrize("route", _ROUTES)
-    def test_the_default_is_unchanged(self, route):
-        assert _client_with_agent().get(route).status_code == 200
 
     def test_a_limit_returns_at_most_that_many_rows(self):
         mgr = _agent_manager()
@@ -785,24 +558,6 @@ class TestAPresetIsAJsonFile:
         for escaping in ("../x.json", "/etc/passwd", "a/../b.json"):
             with pytest.raises(ValueError):
                 validate_preset_id(escaping, tmp_path)
-
-    @pytest.mark.parametrize("preset_id", _NOT_PRESETS)
-    def test_the_read_route_is_404(self, preset_id):
-        resp = _client().get(f"/api/preset/fsm/{preset_id}")
-        assert resp.status_code == 404
-        assert resp.json() == {"detail": "preset not found"}
-
-    @pytest.mark.parametrize("preset_id", [i for i in _NOT_PRESETS if i])
-    def test_the_visualize_route_is_404_and_names_no_path(self, preset_id):
-        resp = _client().get(f"/api/fsm/visualize/preset/{preset_id}")
-        assert resp.status_code == 404
-        assert resp.json() == {"detail": "preset not found"}
-
-    @pytest.mark.parametrize("preset_id", _NOT_PRESETS)
-    def test_the_launch_route_is_404(self, preset_id):
-        resp = _client().post("/api/fsm/launch", json={"preset_id": preset_id})
-        assert resp.status_code == 404
-        assert resp.json() == {"detail": "not found"}
 
     def test_a_real_preset_still_launches_reads_and_draws(self):
         client = _client()

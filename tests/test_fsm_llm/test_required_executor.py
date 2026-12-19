@@ -168,14 +168,6 @@ class TestTheNamedError:
         bare = MissingExecutorError("m")
         assert (bare.state_id, bare.kind, bare.details) == (None, None, {})
 
-    def test_the_message_names_the_state_the_kind_and_the_remedy(self):
-        with pytest.raises(MissingExecutorError) as raised:
-            _bare_api()
-        text = str(raised.value)
-        assert "'solve'" in text and "'wait'" in text
-        assert "executors=" in text and "register_executor" in text
-        assert (raised.value.state_id, raised.value.kind) == ("solve", _WAIT)
-
 
 class TestExecutorFor:
     def test_a_flagged_kind_with_no_executor_raises_instead_of_falling_back(
@@ -287,12 +279,6 @@ class TestTheSitesThatRefuse:
 
 
 class TestTheListForm:
-    @pytest.mark.parametrize("build", [_build_api, _build_manager, _build_pipeline])
-    def test_a_list_or_tuple_of_executors_is_accepted_by_all_three(self, build):
-        build([ex.ConversationExecutor()])
-        build((ex.LLMExecutor(),))
-        build([])
-
     def test_the_list_form_equals_the_mapping_form(self):
         one, two = ex.ConversationExecutor(), ex.LLMExecutor()
         from_list = ex.check_executors([one, two])

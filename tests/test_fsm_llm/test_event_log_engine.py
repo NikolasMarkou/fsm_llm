@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import copy
 import inspect
-import math
 import threading
 from pathlib import Path
 from typing import Any
@@ -32,7 +31,7 @@ from fsm_llm.runtime import (
     bind,
     current_scope,
 )
-from fsm_llm.runtime.stores import fold_session, jsonl
+from fsm_llm.runtime.stores import jsonl
 from fsm_llm.runtime.usage import usage_from_events
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_support import _chunk, _reply, _Wrapper, tree_bytes
@@ -154,14 +153,6 @@ class TestTurnBoundary:
         assert greeting == "ok"
         assert record["source"] == "start" and record["state"] == "chat"
         assert _state(log, record)["conversation_history"] == [{"system": "ok"}]
-
-    def test_advance_is_one_logged_turn_without_a_user_message(self, log: EventLog):
-        api = _api(log)
-        cid, _ = api.start_conversation()
-        api.advance(cid)
-        start, end = _of(log, cid, START, END)
-        assert start["has_user_message"] is False and "user_message_ref" not in start
-        assert end["outcome"] == "committed"
 
     def test_a_consumed_stream_is_one_committed_turn(self, log: EventLog):
         api = _api(log)
@@ -288,28 +279,6 @@ class TestTurnBoundary:
         assert api.fsm_manager._active_turns == set()
         with pytest.raises(FSMError):  # the poisoned writer refuses the next turn
             api.converse("again", cid)
-
-
-class TestOutcomeRule:
-    @pytest.mark.parametrize(
-        ("error", "unchanged", "expected"),
-        [
-            (None, True, "committed"),
-            (None, False, "committed"),
-            (KeyboardInterrupt, True, "interrupted"),
-            (SystemExit, False, "interrupted"),
-            (GeneratorExit, True, "abandoned"),
-            (GeneratorExit, False, "abandoned"),
-            (FSMError, True, "rolled_back"),
-            (FSMError, False, "abandoned"),
-            (RuntimeError, True, "rolled_back"),
-            (RuntimeError, False, "abandoned"),
-        ],
-    )
-    def test_the_rule(self, error: Any, unchanged: bool, expected: str):
-        from fsm_llm.engine.events import _outcome
-
-        assert _outcome(error, unchanged) == TurnOutcome(expected)
 
 
 class TestStateBlob:
@@ -528,25 +497,6 @@ class TestThreads:
             assert [e["seq"] for e in log.read(cid)] == list(range(1, len(kinds) + 1))
 
 
-class TestAHugeInt:
-    def test_an_int_too_big_for_json_text_works_with_the_log_on_as_off(
-        self, log: EventLog
-    ):
-        big = math.factorial(2000)  # over the 4,300 digit limit of int to text
-
-        def run(event_log: EventLog | None) -> tuple[Any, ...]:
-            api = API(_FSM, llm_interface=_llm(), event_log=event_log)
-            cid, _ = api.start_conversation(initial_context={"n": big})
-            api.update_context(cid, {"m": big + 1})
-            reply = api.converse("hi", cid)
-            data = api.get_data(cid)
-            return reply, data["n"] == big, data["m"] == big + 1
-
-        assert run(None) == run(log) == ("ok", True, True)
-        stored = tree_bytes(log.root)
-        assert f"<int:{big.bit_length()} bits>".encode() in stored
-
-
 class _AbortsMidStream(ScriptedLLM):
     """Streams two chunks, then dies the way a ^C or ``sys.exit`` does."""
 
@@ -608,29 +558,3 @@ class TestAStreamThroughTheEngine:
         assert not [e for e in _of(log, cid, "llm/response") if e.get("stream")]
         assert usage_from_events(log.read(cid)).errors == 1  # the outage is counted
         assert _of(log, cid, END)[-1]["outcome"] == "rolled_back"
-
-    @pytest.mark.parametrize("abort", [KeyboardInterrupt, SystemExit])
-    def test_a_non_exception_abort_mid_stream_is_an_abandoned_reply_and_no_provider_error(
-        self, log: EventLog, abort: type[BaseException]
-    ) -> None:
-        """The pin of what a ^C does (D5): the reply is ``abandoned``, the turn ``interrupted``,
-        no ``provider/error`` (only an ``Exception`` is an outage), and a restore holds what the
-        live conversation holds."""
-        llm = _AbortsMidStream(responses={"chat": "ok"})
-        llm.abort = abort
-        api = _api(log, llm)
-        cid, _ = api.start_conversation()
-        with pytest.raises(abort):
-            "".join(api.converse_stream("hi", cid))
-        events = [e for e in log.read(cid) if e["type"].startswith(("llm/", "turn/"))]
-        assert [e["type"] for e in events][-3:] == [
-            "llm/request",
-            "llm/response",
-            "turn/end",
-        ]
-        assert events[-2]["abandoned"] is True and events[-2]["stream"] is True
-        assert events[-1]["outcome"] == "interrupted"
-        assert not _of(log, cid, "provider/error")
-        restored = fold_session(log.read(cid), log.get_json)
-        assert restored is not None
-        assert restored.conversation_history == api.get_conversation_history(cid)

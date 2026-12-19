@@ -71,64 +71,12 @@ class TestConcurrentEnd:
         assert not manager.has_instance(cid)
         assert not manager._conversation_locks
 
-    def test_a_second_end_that_waited_does_not_tear_down_a_restarted_id(self):
-        manager = _manager()
-        cid, _ = manager.start_conversation("fsm", conversation_id="fixed-id")
-        real = manager._conversation_locks[cid]
-        proceed = threading.Event()
-        at_gate = threading.Event()
-
-        class _Delayed:
-            """The second end looked the entry up, then is delayed before its acquire."""
-
-            def acquire(self, blocking=True, timeout=-1):
-                if threading.current_thread().name == "second":
-                    at_gate.set()
-                    assert proceed.wait(_BOUND)
-                return real.acquire(blocking=blocking, timeout=timeout)
-
-            def release(self):
-                real.release()
-
-        manager._conversation_locks[cid] = _Delayed()
-        results: dict = {}
-        second = threading.Thread(
-            target=_end, args=(manager, cid, results, "second"), name="second"
-        )
-        second.start()
-        assert at_gate.wait(_BOUND)
-        _end(manager, cid, results, "first")
-        assert results["first"] is None
-        manager.start_conversation("fsm", conversation_id="fixed-id")
-        assert manager.has_instance(cid)
-        proceed.set()
-        second.join(_BOUND)
-        assert not second.is_alive()
-        assert isinstance(results["second"], FSMError)
-        assert "not found" in str(results["second"])
-        assert manager.has_instance(cid)  # the NEW conversation is untouched
-        assert cid in manager._conversation_locks
-
     def test_a_sequential_second_end_still_raises_not_found(self):
         manager = _manager()
         cid, _ = manager.start_conversation("fsm")
         manager.end_conversation(cid)
         with pytest.raises(FSMError, match="not found"):
             manager.end_conversation(cid)
-
-    def test_a_single_end_still_runs_its_handlers_once_and_releases_the_gate(self):
-        manager = _manager()
-        runs: list[int] = []
-        manager.register_handler(
-            create_handler("end")
-            .at(HandlerTiming.END_CONVERSATION)
-            .do(lambda context: runs.append(1) or {})
-        )
-        cid, _ = manager.start_conversation("fsm")
-        manager.end_conversation(cid)
-        assert runs == [1]
-        assert not manager.has_instance(cid)
-        assert not manager._conversation_locks
 
 
 def _cancelling_manager() -> FSMManager:

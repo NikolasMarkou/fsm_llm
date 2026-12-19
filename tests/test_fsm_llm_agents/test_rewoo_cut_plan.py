@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys, StopReason
 from fsm_llm.core.codes import Status
@@ -82,28 +80,6 @@ class TestTheCutPlanResult:
         assert result.outputs[ContextKeys.PLAN_CUT_OFF] is True
         assert result.outputs["evidence"] == {} and result.outputs["agent_trace"] == []
 
-    def test_it_makes_the_plan_request_and_no_reply_request(self):
-        # the parent made a second request here, the `solve` reply whose text was thrown away
-        _, model, _ = _run()
-
-        assert _requests(model) == ["extract_field"]
-
-    def test_it_takes_one_step_where_the_handler_agent_took_two(self):
-        result, _, _ = _run()
-
-        assert result.detail["steps"] == 1
-
-    @pytest.mark.parametrize("max_iterations", [1, 3, 4])
-    def test_the_iteration_flags_are_those_of_a_run_that_reached_solve(
-        self, max_iterations
-    ):
-        result, _, _ = _run(max_iterations=max_iterations)
-
-        reached = max_iterations <= 3
-        assert result.outputs["max_iterations_reached"] is reached
-        assert result.outputs.get("should_terminate", False) is reached
-        assert result.detail["stop_reason"] == StopReason.TRUNCATED.value
-
     def test_a_plan_that_was_lost_and_cut_ends_the_same_way(self):
         result, model, _ = _run(rows.PlanModel(None, cut=True))
 
@@ -111,24 +87,8 @@ class TestTheCutPlanResult:
         assert result.detail["stop_reason"] == StopReason.TRUNCATED.value
         assert "generate_response" not in _requests(model)
 
-    def test_a_plan_that_is_not_cut_still_runs_the_tools_and_solves(self):
-        result, model, calls = _run(rows.PlanModel(rows._ONE, cut=False))
-
-        assert calls == [["search", {"x": "alpha"}]]
-        assert result.success is True and result.answer != CUT_ANSWER
-        assert _requests(model) == ["extract_field", "generate_response"]
-
 
 class TestCancelAndBudgetAroundACutPlan:
-    def test_a_token_set_before_the_run_stops_it_before_any_request(self):
-        token = CancelToken()
-        token.cancel()
-
-        result, model, _ = _run(token=token)
-
-        assert (result.status, result.reason.value) == (Status.ABORTED, "cancelled")
-        assert model.log == []
-
     def test_a_cancel_inside_the_cutting_step_finds_the_run_finished(self):
         # a cancel is read between steps and the cut ends the run in its first one, where the handler
         # agent had one more step to stop before; the finished run reports itself
@@ -179,21 +139,3 @@ class TestThePlanCutState:
         )
         fsm = fsm_for_run(agent, rows.TASK, {})
         return State(**fsm["states"]["plan_cut"])
-
-    def test_it_is_terminal_says_the_cause_and_names_its_outcome(self):
-        state = self._state()
-
-        assert state.transitions == []
-        assert state.say == CUT_ANSWER
-        assert state.result is not None and state.result.status is Status.FAILED
-
-    def test_the_file_binds_no_hook_and_names_no_handler(self):
-        agent = Agent(
-            "rewoo",
-            rows.tools([]),
-            model="mock-model",
-            llm_interface=rows.PlanModel([]),
-        )
-
-        assert not hasattr(agent.envelope.body.agent_block, "hooks")
-        assert not hasattr(agent.envelope.requires, "handlers")

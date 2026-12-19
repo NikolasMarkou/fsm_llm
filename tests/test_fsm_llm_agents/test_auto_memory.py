@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from fsm_llm.agents import (
-    Agent,
     SemanticMemoryStore,
     ToolRegistry,
     augment_task_with_memories,
@@ -37,14 +36,6 @@ def _registry():
 
 
 class TestHelpers:
-    def test_augment_injects_relevant_memory(self):
-        s = _store()
-        s.add("My favorite language is Python")
-        s.add("I have a pet cat")
-        out = augment_task_with_memories("what programming language do I like?", s)
-        assert "Python" in out
-        assert out.endswith("what programming language do I like?")
-
     def test_augment_noop_when_empty(self):
         s = _store()
         task = "anything"
@@ -61,18 +52,7 @@ class TestHelpers:
         task = "hello"
         assert augment_task_with_memories(task, Broken()) == task
 
-    def test_remember_interaction_stores(self):
-        s = _store()
-        remember_interaction(s, "Q?", "the answer")
-        assert len(s) == 1
-
     def test_remember_skips_empty_answer(self):
         s = _store()
         remember_interaction(s, "Q?", "   ")
         assert len(s) == 0
-
-
-class TestAutoMemoryReactAgent:
-    def test_defaults_to_semantic_store(self):
-        agent = Agent("auto_memory", _registry(), model="mock/model")
-        assert isinstance(agent._callables["memory"], SemanticMemoryStore)

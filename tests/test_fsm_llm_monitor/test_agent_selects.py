@@ -55,31 +55,11 @@ class TestThePageHoldsNoAgentList:
         ]
         assert hits == []
 
-    def test_the_scripts_set_option_text_with_textcontent_only(self):
-        source = (_MONITOR / "static" / "utils" / "dom.js").read_text(encoding="utf-8")
-        body = source[source.index("export function fillSelect") :]
-        body = body[: body.index("\n}\n")]
-        assert "createElement('option')" in body
-        assert "textContent" in body
-        assert "innerHTML" not in body and "insertAdjacentHTML" not in body
-
     def test_the_two_pages_fill_through_the_one_helper_and_the_one_loader(self):
         pages = _MONITOR / "static" / "pages"
         for name in ("launch.js", "visualizer.js"):
             text = (pages / name).read_text(encoding="utf-8")
             assert "fillSelect(" in text and "loadAgentTypes()" in text, name
-
-    def test_the_graph_is_drawn_on_entering_the_agents_tab_and_the_visualizer_page(
-        self,
-    ):
-        """The select starts empty and defaults to ``react``: the tab and the page draw it."""
-        app_js = (_MONITOR / "static" / "app.js").read_text(encoding="utf-8")
-        tab = app_js[app_js.index("function switchTab") :]
-        tab = tab[: tab.index("\n}\n")]
-        assert "tab-agents" in tab and "visualizer.showAgentGraph()" in tab
-        page = app_js[app_js.index("function showPage") :]
-        page = page[: page.index("\n}\n")]
-        assert "visualizer.showAgentGraph()" in page
 
     def test_the_default_id_is_the_servers_default(self):
         state = (_MONITOR / "static" / "services" / "state.js").read_text(

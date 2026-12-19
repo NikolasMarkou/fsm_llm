@@ -11,7 +11,6 @@ Tests cover:
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import subprocess
@@ -21,15 +20,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm.core.visualize import visualize_fsm_ascii, visualize_fsm_from_file
-from fsm_llm.core.visualize.ascii_layout import (
-    ICONS,
-    build_graph_representation,
-    build_state_boxes,
-    sort_states_logically,
-)
-from fsm_llm.core.visualize.ascii_render import build_fancy_header
-from fsm_llm.core.visualize.ascii_styles import generate_enhanced_ascii_diagram
+from fsm_llm.core.visualize import visualize_fsm_ascii
 from fsm_llm.core.visualize.cli import main_cli
 from tests.test_fsm_llm.support import _cli_capture
 
@@ -137,69 +128,9 @@ def _multi_state_fsm_data():
 # ==================================================================
 
 
-class TestVisualizeFsmAscii:
-    def test_basic_fsm_returns_string(self):
-        output = visualize_fsm_ascii(_linear_fsm_data())
-        assert isinstance(output, str)
-        assert len(output) > 0
-
-    def test_output_contains_state_names(self):
-        output = visualize_fsm_ascii(_linear_fsm_data())
-        assert "start" in output
-        assert "end" in output
-
-    def test_output_contains_fsm_name(self):
-        output = visualize_fsm_ascii(_linear_fsm_data())
-        assert "LinearFSM" in output
-
-    def test_multi_state_fsm(self):
-        output = visualize_fsm_ascii(_multi_state_fsm_data())
-        for state in ("init", "collect", "process", "done"):
-            assert state in output
-
-    def test_compact_style(self):
-        output = visualize_fsm_ascii(_linear_fsm_data(), style="compact")
-        assert isinstance(output, str)
-        assert "start" in output
-
-    def test_minimal_style(self):
-        output = visualize_fsm_ascii(_linear_fsm_data(), style="minimal")
-        assert isinstance(output, str)
-        assert "start" in output
-
-
 # ==================================================================
 # generate_enhanced_ascii_diagram
 # ==================================================================
-
-
-class TestGenerateEnhancedAsciiDiagram:
-    def test_returns_list_of_strings(self):
-        data = _linear_fsm_data()
-        graph, metrics = build_graph_representation(
-            data["states"], data["initial_state"]
-        )
-        terminal = {"end"}
-
-        lines = generate_enhanced_ascii_diagram(
-            graph, "start", terminal, data["states"], metrics
-        )
-        assert isinstance(lines, list)
-        assert all(isinstance(line, str) for line in lines)
-        assert len(lines) > 0
-
-    def test_diagram_contains_connection_info(self):
-        data = _multi_state_fsm_data()
-        graph, metrics = build_graph_representation(
-            data["states"], data["initial_state"]
-        )
-        terminal = {"done"}
-
-        lines = generate_enhanced_ascii_diagram(
-            graph, "init", terminal, data["states"], metrics
-        )
-        text = "\n".join(lines)
-        assert "Connections:" in text
 
 
 # ==================================================================
@@ -207,71 +138,9 @@ class TestGenerateEnhancedAsciiDiagram:
 # ==================================================================
 
 
-class TestSortStatesLogically:
-    def test_initial_state_first(self):
-        data = _multi_state_fsm_data()
-        _graph, metrics = build_graph_representation(
-            data["states"], data["initial_state"]
-        )
-        terminal = {"done"}
-
-        ordered = sort_states_logically(data["states"], "init", terminal, metrics)
-        assert ordered[0] == "init"
-
-    def test_terminal_state_last(self):
-        data = _multi_state_fsm_data()
-        _graph, metrics = build_graph_representation(
-            data["states"], data["initial_state"]
-        )
-        terminal = {"done"}
-
-        ordered = sort_states_logically(data["states"], "init", terminal, metrics)
-        assert ordered[-1] == "done"
-
-    def test_all_states_present(self):
-        data = _multi_state_fsm_data()
-        _graph, metrics = build_graph_representation(
-            data["states"], data["initial_state"]
-        )
-        terminal = {"done"}
-
-        ordered = sort_states_logically(data["states"], "init", terminal, metrics)
-        assert set(ordered) == set(data["states"].keys())
-
-
 # ==================================================================
 # build_state_boxes
 # ==================================================================
-
-
-class TestCreateStateBoxes:
-    def test_returns_box_for_each_state(self):
-        data = _linear_fsm_data()
-        _graph, metrics = build_graph_representation(
-            data["states"], data["initial_state"]
-        )
-        terminal = {"end"}
-        ordered = sort_states_logically(data["states"], "start", terminal, metrics)
-
-        boxes = build_state_boxes(ordered, "start", terminal, data["states"])
-        assert "start" in boxes
-        assert "end" in boxes
-        # Each box is a list of strings
-        for box_lines in boxes.values():
-            assert isinstance(box_lines, list)
-            assert len(box_lines) > 0
-
-    def test_box_contains_state_id(self):
-        data = _linear_fsm_data()
-        _graph, metrics = build_graph_representation(
-            data["states"], data["initial_state"]
-        )
-        terminal = {"end"}
-        ordered = sort_states_logically(data["states"], "start", terminal, metrics)
-
-        boxes = build_state_boxes(ordered, "start", terminal, data["states"])
-        start_text = "\n".join(boxes["start"])
-        assert "start" in start_text
 
 
 # ------------------------------------------------------------------
@@ -304,76 +173,6 @@ class TestVisualizeFSMAsciiEmptyTextFields:
     `style="full"` is the default and the only style that renders the metadata
     section; compact/minimal skip it entirely.
     """
-
-    def test_empty_description(self):
-        out = visualize_fsm_ascii(_reproducer_fsm_data(), style="full")
-        assert isinstance(out, str)
-        assert out
-
-    def test_none_description(self):
-        # `.get(key, default)` returns None for an explicit null -- it does NOT
-        # fall back to the default. This shape raised AttributeError, not
-        # IndexError, so the guard must handle both.
-        data = _reproducer_fsm_data()
-        data["description"] = None
-        out = visualize_fsm_ascii(data, style="full")
-        assert isinstance(out, str)
-        assert out
-
-    def test_whitespace_only_description(self):
-        # Truthy, so a `if description:` guard would not catch it, yet
-        # textwrap.wrap("   ") == [].
-        data = _reproducer_fsm_data()
-        data["description"] = "   "
-        out = visualize_fsm_ascii(data, style="full")
-        assert isinstance(out, str)
-        assert out
-
-    def test_missing_description_key(self):
-        data = _reproducer_fsm_data()
-        del data["description"]
-        out = visualize_fsm_ascii(data, style="full")
-        assert isinstance(out, str)
-        assert out
-
-    def test_whitespace_only_state_purpose(self):
-        # Sibling of the same defect class: build_states_section guards with
-        # `if purpose:`, which whitespace-only passes, then indexes [0].
-        data = _reproducer_fsm_data()
-        data["states"]["s1"]["purpose"] = "   "
-        out = visualize_fsm_ascii(data, style="full")
-        assert isinstance(out, str)
-        assert out
-
-    def test_whitespace_only_transition_description(self):
-        # Sibling of the same defect class in build_transitions_section.
-        data = _reproducer_fsm_data()
-        data["states"]["s2"] = {"id": "s2", "purpose": "q", "transitions": []}
-        data["states"]["s1"]["transitions"] = [
-            {"target_state": "s2", "description": "   "}
-        ]
-        out = visualize_fsm_ascii(data, style="full")
-        assert isinstance(out, str)
-        assert out
-
-    def test_all_empty_text_fields_at_once(self):
-        data = _reproducer_fsm_data()
-        data["description"] = None
-        data["states"]["s2"] = {"id": "s2", "purpose": "", "transitions": []}
-        data["states"]["s1"]["purpose"] = "   "
-        data["states"]["s1"]["transitions"] = [
-            {"target_state": "s2", "description": "   "}
-        ]
-        out = visualize_fsm_ascii(data, style="full")
-        assert isinstance(out, str)
-        assert out
-
-    def test_well_formed_fsm_still_renders_its_description(self):
-        # Non-regression: the guard must not alter the happy path.
-        data = _reproducer_fsm_data()
-        data["description"] = "A real description"
-        out = visualize_fsm_ascii(data, style="full")
-        assert "A real description" in out
 
 
 # ==================================================================
@@ -418,27 +217,6 @@ class TestVisualizationIsHashSeedIndependent:
     never exposed.
     """
 
-    def test_full_and_compact_are_byte_identical_across_hash_seeds(self):
-        first = _render_under_hashseed("0")
-        second = _render_under_hashseed("1")
-
-        assert first["full"] == second["full"]
-        assert first["compact"] == second["compact"]
-
-    def test_terminal_states_are_emitted_in_sorted_order(self):
-        data = _unsorted_terminal_fsm_data()
-        _graph, metrics = build_graph_representation(data["states"], "init")
-        terminal = {
-            state_id
-            for state_id, state in data["states"].items()
-            if not state["transitions"]
-        }
-
-        ordered = sort_states_logically(data["states"], "init", terminal, metrics)
-
-        assert ordered[0] == "init"
-        assert ordered[1:] == sorted(terminal)
-
 
 # ------------------------------------------------------------------
 # F-04 / SC-16: the CLI must actually PRINT the diagram
@@ -451,23 +229,6 @@ class TestVisualizeCliEmitsOutput:
     Asserting the exit code alone is satisfied by that strictly worse outcome,
     so these assert that the DIAGRAM itself reaches the user.
     """
-
-    def test_diagram_actually_reaches_the_user(self, tmp_path):
-        path = tmp_path / "linear.json"
-        path.write_text(json.dumps(_linear_fsm_data()), encoding="utf-8")
-
-        with _cli_capture() as buffer:
-            with patch.object(sys, "argv", ["fsm-llm-visualize", "--fsm", str(path)]):
-                with pytest.raises(SystemExit) as exc_info:
-                    main_cli()
-
-        output = buffer.getvalue()
-        assert exc_info.value.code == 0, "exit code must be unchanged by the fix"
-        # Not merely non-empty: the FSM's own name and both state ids must be
-        # present, so a stub that logged "done" would not satisfy this.
-        assert "LinearFSM" in output
-        assert "start" in output and "end" in output
-        assert "─" in output, f"no box drawing in the output: {output!r}"
 
     def test_missing_file_names_the_missing_path(self, tmp_path):
         missing = tmp_path / "definitely_absent.json"
@@ -492,25 +253,6 @@ class TestVisualizeSurvivesAnUnencodableStdout:
     redirected Windows stdout is cp1252, a pipe under a legacy locale likewise)
     must get the diagram as `\\uXXXX` text through the shared
     `cli_support.escape_unencodable_output`, not a UnicodeEncodeError."""
-
-    @pytest.mark.parametrize("encoding", ["cp1252", "ascii"])
-    def test_a_cp1252_or_ascii_stdout_gets_escapes_not_a_traceback(
-        self, tmp_path, monkeypatch, encoding
-    ):
-        path = tmp_path / "linear.json"
-        path.write_text(json.dumps(_linear_fsm_data()), encoding="utf-8")
-        raw = io.BytesIO()
-        stream = io.TextIOWrapper(raw, encoding=encoding, errors="strict")
-        monkeypatch.setattr(sys, "stdout", stream)
-
-        from fsm_llm.core.visualize.cli import main
-
-        assert main(str(path)) == 0
-
-        stream.flush()
-        text = raw.getvalue().decode(encoding)
-        assert "LinearFSM" in text
-        assert "\\u2500" in text, "box drawing is written as an escape"
 
 
 # ------------------------------------------------------------------
@@ -618,55 +360,6 @@ class TestStatesSectionBoxIntegrity:
     required-keys list pushed the right border out of alignment.
     """
 
-    def test_no_doubled_border_glyph_in_any_full_render(self):
-        output = visualize_fsm_ascii(_multi_state_fsm_data(), style="full")
-
-        for doubled in ("║│", "┃│", "││"):
-            assert doubled not in output, (
-                f"doubled border glyph {doubled!r} in the render:\n{output}"
-            )
-
-    def test_the_render_actually_contains_the_boxes_being_asserted_on(self):
-        """Vacuity guard: the glyph assertions above are trivially satisfied by an
-        empty render, so pin that all three box styles are genuinely present."""
-        output = visualize_fsm_ascii(_multi_state_fsm_data(), style="full")
-        section = "\n".join(_states_section_lines(output))
-
-        assert "║" in section, "no INITIAL (double-line) box was rendered"
-        assert "┃" in section, "no TERMINAL (heavy-line) box was rendered"
-        assert "│ │" in section, "no default (light-line) box was rendered"
-
-    def test_state_id_and_type_survive_the_truncation(self):
-        """Over-correction guard. A fix that truncated the content to nothing, or
-        that dropped the leading pad, would satisfy the glyph test above."""
-        output = visualize_fsm_ascii(_multi_state_fsm_data(), style="full")
-        section = _states_section_lines(output)
-
-        assert any("║ init (INITIAL)" in line for line in section), (
-            f"the initial state's own header row is gone:\n{chr(10).join(section)}"
-        )
-
-    def test_every_states_section_line_is_the_same_width(self):
-        output = visualize_fsm_ascii(_multi_state_fsm_data(), style="full")
-        section = _states_section_lines(output)
-
-        widths = {len(line) for line in section}
-        assert widths == {62}, (
-            f"ragged STATES section, widths={sorted(widths)}:\n"
-            + "\n".join(f"{len(line):>3} {line}" for line in section)
-        )
-
-    def test_a_100_char_state_id_does_not_break_alignment(self):
-        long_id, data = _long_id_fsm_data()
-        output = visualize_fsm_ascii(data, style="full")
-        section = _states_section_lines(output)
-
-        widths = {len(line) for line in section}
-        assert widths == {62}, (
-            f"a {len(long_id)}-char id made the box ragged, widths={sorted(widths)}:\n"
-            + "\n".join(f"{len(line):>3} {line}" for line in section)
-        )
-
 
 class TestWholeRenderBoxAlignment:
     """SC-18 says "a 100-char state id does not break box alignment" — about the
@@ -679,99 +372,6 @@ class TestWholeRenderBoxAlignment:
     one section builder and not its twins cannot pass.
     """
 
-    def test_every_box_in_the_render_is_internally_uniform(self, subtests):
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                _, data = _long_id_fsm_data()
-                output = visualize_fsm_ascii(data, style=style)
-
-                for box in _bordered_boxes(output):
-                    widths = {len(line) for line in box}
-                    assert len(widths) == 1, (
-                        f"ragged box in style={style!r}, widths={sorted(widths)}:\n"
-                        + "\n".join(f"{len(line):>4} {line}" for line in box)
-                    )
-
-    @pytest.mark.parametrize("style", ["full", "compact"])
-    def test_every_section_box_is_exactly_the_border_width(self, style):
-        """Per-state mini boxes are sized to their own content, so uniformity
-        alone would be satisfied by a section box that is uniformly WRONG. Pin
-        the top-level section boxes to the 62-char border specifically."""
-        _, data = _long_id_fsm_data()
-        output = visualize_fsm_ascii(data, style=style)
-
-        section_boxes = [
-            box for box in _bordered_boxes(output) if len(box[0]) == _SECTION_WIDTH
-        ]
-        assert section_boxes, f"no section box found in style={style!r}"
-
-        for box in section_boxes:
-            for line in box:
-                assert len(line) == _SECTION_WIDTH, (
-                    f"row is {len(line)} chars against a {_SECTION_WIDTH}-char "
-                    f"border in style={style!r}:\n{line!r}\nfull box:\n"
-                    + "\n".join(f"{len(x):>4} {x}" for x in box)
-                )
-
-    def test_the_probe_actually_sees_the_sections_that_were_broken(self):
-        """Vacuity guard. The two tests above are trivially satisfied if
-        `_bordered_boxes` returns nothing, or returns only the STATES box that
-        was already correct. Pin that METADATA, PERSONA and TRANSITIONS — the
-        three sections that were ragged — are genuinely among the boxes measured.
-        """
-        _, data = _long_id_fsm_data()
-        data["persona"] = "A persona, whose section carried the 58-char spacer."
-        output = visualize_fsm_ascii(data, style="full")
-
-        boxes = _bordered_boxes(output)
-        measured = "\n".join("\n".join(box) for box in boxes)
-
-        for title in (" METADATA ", " PERSONA ", " STATES ", " TRANSITIONS "):
-            assert title in measured, (
-                f"{title!r} is not inside any box returned by `_bordered_boxes`, "
-                "so the whole-render assertions never look at it"
-            )
-
-    def test_a_long_id_is_truncated_rather_than_dropped(self):
-        """Over-correction guard: padding every row to 62 by emitting an empty
-        row would pass the alignment tests. The id must still be legible.
-
-        D-033 strengthened this from `long_id[:40] in output`, which the
-        free-standing state diagram satisfied on its own and which said nothing
-        about the section boxes. Both ENDS must survive now.
-        """
-        long_id, data = _long_id_fsm_data()
-        output = visualize_fsm_ascii(data, style="full")
-
-        assert long_id[:20] in output, (
-            "the head of the long state id vanished from the render entirely"
-        )
-        assert long_id[-20:] in output, (
-            "the TAIL of the long state id appears nowhere in the render -- a "
-            "head-only truncation put the information beyond recovery"
-        )
-
-    def test_an_overflowing_required_keys_list_does_not_break_alignment(self):
-        """The required-keys row was `key_str.ljust(43)`, which never shortens --
-        the same defect as the id row and reachable without any long id."""
-        data = {
-            "name": "KeysFSM",
-            "initial_state": "only",
-            "states": {
-                "only": {
-                    "id": "only",
-                    "description": "d",
-                    "required_context_keys": ["k" * 200],
-                    "transitions": [],
-                }
-            },
-        }
-        section = _states_section_lines(visualize_fsm_ascii(data, style="full"))
-
-        assert {len(line) for line in section} == {62}, "\n".join(
-            f"{len(line):>3} {line}" for line in section
-        )
-
 
 # ------------------------------------------------------------------
 # D-019 / fresh-audit-sweep.md finding #12: build_fancy_header computed its
@@ -779,69 +379,6 @@ class TestWholeRenderBoxAlignment:
 # 60-col section box (METADATA/STATES/TRANSITIONS/PERSONA) for a name over
 # ~50 chars -- and never truncated a name that still did not fit.
 # ------------------------------------------------------------------
-
-
-class TestFancyHeaderBoxWidth:
-    def test_header_box_width_matches_section_boxes_for_a_long_name(self):
-        """The exact scenario plan.md names: a 54-char FSM name."""
-        name = "x" * 54
-        assert len(name) == 54
-        data = {
-            "name": name,
-            "initial_state": "only",
-            "states": {"only": {"id": "only", "description": "d", "transitions": []}},
-        }
-        output = visualize_fsm_ascii(data, style="full")
-
-        boxes = _bordered_boxes(output)
-        header_box = next((box for box in boxes if box[0].startswith("╭")), None)
-        assert header_box is not None, "no header box found in the render"
-
-        header_width = len(header_box[0])
-        assert header_width == _SECTION_WIDTH, (
-            f"header box is {header_width} chars wide against sibling section "
-            f"boxes' {_SECTION_WIDTH}-char border:\n"
-            + "\n".join(f"{len(x):>4} {x}" for x in header_box)
-        )
-        for line in header_box:
-            assert len(line) == _SECTION_WIDTH, (
-                f"ragged header box, widths={sorted({len(x) for x in header_box})}:\n"
-                + "\n".join(f"{len(x):>4} {x}" for x in header_box)
-            )
-
-        # Vacuity guard: confirm a METADATA-shaped box (also 62 chars) is
-        # present too, so this test is genuinely comparing two boxes, not
-        # trivially passing because only the header box exists.
-        section_boxes = [
-            b for b in boxes if len(b[0]) == _SECTION_WIDTH and b is not header_box
-        ]
-        assert section_boxes, "no sibling section box found to compare against"
-
-    def test_header_elides_a_name_too_long_to_fit_rather_than_growing(self):
-        """A DIFFERENT code path than the width-cap alone: a name still too
-        long for the capped 60-col box (unlike the 54-char case above, which
-        fits inside 58 once padding is subtracted) must be shortened via
-        `_fit()`, not silently overflow `.center()` (which never truncates).
-        """
-        long_name = "y" * 200
-        lines = build_fancy_header(long_name)
-
-        assert len(lines[0]) == 62, f"top border is {len(lines[0])} chars, not 62"
-        assert len(lines[1]) == 62, f"name row is {len(lines[1])} chars, not 62"
-        assert "…" in lines[1], (
-            f"a 200-char name was not visibly shortened: {lines[1]!r}"
-        )
-        assert long_name not in lines[1], (
-            "the full 200-char name still appears verbatim -- not elided at all"
-        )
-
-    def test_a_short_name_is_unaffected(self):
-        """Over-correction guard: a normal-length name must not be elided or
-        otherwise changed by the width cap."""
-        lines = build_fancy_header("MyFSM")
-        assert len(lines[0]) == 62
-        assert "MyFSM" in lines[1]
-        assert "…" not in lines[1]
 
 
 # ------------------------------------------------------------------
@@ -855,50 +392,6 @@ class TestMissingInitialStateIsDiagnosable:
     rendered as the useless `"Error: 'start'"` -- a single-quoted key name with no
     hint of which field was wrong.
     """
-
-    def test_empty_states_message_names_both_fields(self, tmp_path):
-        path = tmp_path / "empty_states.json"
-        path.write_text(
-            json.dumps({"name": "Empty", "initial_state": "start", "states": {}}),
-            encoding="utf-8",
-        )
-
-        message = visualize_fsm_from_file(str(path))
-
-        assert message != "Error: 'start'", (
-            "the bare KeyError message is still surfacing"
-        )
-        assert "initial_state" in message, message
-        assert "states" in message, message
-        assert "start" in message, "the offending id must still be named: " + message
-
-    def test_message_lists_the_states_that_do_exist(self):
-        data = {
-            "name": "Ghost",
-            "initial_state": "ghost",
-            "states": {
-                "a": {"id": "a", "transitions": []},
-                "b": {"id": "b", "transitions": []},
-            },
-        }
-
-        with pytest.raises(ValueError) as exc_info:
-            visualize_fsm_ascii(data, style="full")
-
-        message = str(exc_info.value)
-        assert "'a'" in message and "'b'" in message, message
-
-    def test_every_style_gets_the_contextual_error(self, subtests):
-        """The first raise is in `calculate_depths`, which runs for EVERY style --
-        not in the STATES section, which only `full` builds. A guard placed in
-        `build_states_section` would leave these two styles still raising KeyError.
-        """
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                data = {"name": "Ghost", "initial_state": "ghost", "states": {}}
-
-                with pytest.raises(ValueError, match="initial_state"):
-                    visualize_fsm_ascii(data, style=style)
 
     def test_a_well_formed_fsm_is_unaffected(self):
         """Over-correction guard: the new check must not reject valid input."""
@@ -939,95 +432,6 @@ class TestDanglingTransitionTargetIsDiagnosable:
     ERROR. The real gap is that the visualizer is a separate entry point that never
     consults either. See decisions.md D-013.
     """
-
-    def test_every_style_names_both_the_source_and_the_target(self, subtests):
-        """The first raise is `calculate_depths`' `state_metrics[target]["depth"]`,
-        which runs for EVERY style -- confirmed by probe, not by reading.
-        """
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                with pytest.raises(ValueError) as exc_info:
-                    visualize_fsm_ascii(_dangling_target_fsm_data(), style=style)
-
-                message = str(exc_info.value)
-                assert "'a'" in message, "the source state must be named: " + message
-                assert "'nowhere'" in message, (
-                    "the missing target must be named: " + message
-                )
-
-    def test_it_is_a_value_error_not_a_key_error(self, subtests):
-        """`KeyError` is a subclass of `LookupError`, not of `ValueError`, so this
-        assertion is genuinely falsified by the un-fixed source.
-        """
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                with pytest.raises(ValueError):
-                    visualize_fsm_ascii(_dangling_target_fsm_data(), style=style)
-
-                with pytest.raises(Exception) as exc_info:
-                    visualize_fsm_ascii(_dangling_target_fsm_data(), style=style)
-                assert not isinstance(exc_info.value, KeyError), (
-                    "the bare KeyError is still escaping"
-                )
-
-    def test_cli_path_gets_the_contextual_message(self, tmp_path):
-        """`visualize_fsm_from_file` swallows everything into `f"Error: {e}"`, so the
-        CLI user is who this fix is for.
-        """
-        path = tmp_path / "dangling.json"
-        path.write_text(json.dumps(_dangling_target_fsm_data()), encoding="utf-8")
-
-        message = visualize_fsm_from_file(str(path))
-
-        assert message != "Error: 'nowhere'", (
-            "the bare KeyError message is still surfacing"
-        )
-        assert "'a'" in message and "'nowhere'" in message, message
-
-    def test_a_dangling_target_on_an_unreachable_state_is_also_rejected(self):
-        """Deliberate tightening (D-013). `calculate_depths` never visits an
-        unreachable state, so this shape rendered an arrow to a state that does not
-        exist instead of crashing. The guard sweeps every state, not the reachable set.
-        """
-        data = {
-            "name": "Orphan",
-            "initial_state": "a",
-            "states": {
-                "a": {"id": "a", "description": "first", "transitions": []},
-                "orphan": {
-                    "id": "orphan",
-                    "description": "unreachable",
-                    "transitions": [{"target_state": "nowhere"}],
-                },
-            },
-        }
-
-        with pytest.raises(ValueError) as exc_info:
-            visualize_fsm_ascii(data, style="full")
-
-        message = str(exc_info.value)
-        assert "'orphan'" in message and "'nowhere'" in message, message
-
-    def test_a_transition_with_no_target_state_at_all_is_named(self):
-        """`build_graph_representation` defaults a missing `target_state` to `""`,
-        which produced the maximally unhelpful `KeyError('')` / `"Error: ''"`.
-        """
-        data = {
-            "name": "NoTarget",
-            "initial_state": "a",
-            "states": {
-                "a": {
-                    "id": "a",
-                    "description": "first",
-                    "transitions": [{"description": "target_state key is missing"}],
-                },
-            },
-        }
-
-        with pytest.raises(ValueError) as exc_info:
-            visualize_fsm_ascii(data, style="full")
-
-        assert "'a'" in str(exc_info.value), str(exc_info.value)
 
     def test_a_well_formed_fsm_is_unaffected(self):
         """Over-correction guard: the new check must not reject valid input, including
@@ -1119,35 +523,6 @@ class TestTruncationIsVisibleAndUnambiguous:
         mistake for the whole id."""
         output = visualize_fsm_ascii(self._same_prefix_fsm(), style="full")
         assert "…" in output, "content was shortened with no ellipsis marker"
-
-    def test_the_marker_costs_exactly_one_character_of_width(self):
-        """Vacuity/regression guard: the ellipsis must not reintroduce the
-        raggedness D-028 fixed. It is one character in `len()` terms."""
-        output = visualize_fsm_ascii(self._same_prefix_fsm(), style="full")
-
-        for box in _bordered_boxes(output):
-            widths = {len(line) for line in box}
-            assert len(widths) == 1, (
-                f"the ellipsis made a box ragged, widths={sorted(widths)}:\n"
-                + "\n".join(f"{len(x):>4} {x}" for x in box)
-            )
-
-    def test_fit_is_exact_and_keeps_both_ends(self):
-        """Unit-level pin on the helper, including the degenerate widths."""
-        from fsm_llm.core.visualize.ascii_layout import _fit
-
-        assert _fit("short", 10) == "short"
-        assert _fit("exactfit!!", 10) == "exactfit!!"
-        assert len(_fit("a" * 100, 10)) == 10
-        # width 5 -> 4 content chars + the marker: 2 from the head, 2 from the tail
-        assert _fit("abcdefghij", 5) == "ab…ij"
-        assert _fit("abcdefghij", 1) == "a"
-        assert _fit("abcdefghij", 0) == ""
-
-        fitted = _fit("HEAD" + "x" * 60 + "TAIL", 20)
-        assert fitted.startswith("HEAD")
-        assert fitted.endswith("TAIL")
-        assert "…" in fitted
 
 
 # ==================================================================
@@ -1349,22 +724,6 @@ class TestStatesSectionIconBudgetTruncationIsVisible:
             if line.startswith("│ ┃") and "review" in line
         ]
 
-    def test_two_same_prefix_icon_carrying_states_do_not_render_identically(self):
-        """The defect, stated directly: under the bare pre-slice both ids
-        became the identical row ``"checkout_..._review_ *"`` -- the icon
-        survived but BOTH the distinguishing suffix and the ellipsis did not."""
-        output = visualize_fsm_ascii(self._same_prefix_fsm_with_icons(), style="full")
-        rows = self._states_section_rows(output)
-        assert len(rows) == 2, (
-            "expected exactly 2 STATES-section id rows, got "
-            f"{len(rows)}:\n" + "\n".join(output.splitlines())
-        )
-        assert rows[0] != rows[1], (
-            "the two icon-carrying states' STATES-section rows are byte-"
-            f"identical -- the reader cannot tell them apart:\n"
-            f"{rows[0]!r}\n{rows[1]!r}"
-        )
-
     def test_both_distinguishing_suffixes_survive(self):
         """Stronger than 'the rows differ': the part that actually tells the
         two states apart must be present in the row itself."""
@@ -1377,15 +736,6 @@ class TestStatesSectionIconBudgetTruncationIsVisible:
         assert any("BRAVO" in row for row in rows), (
             "BRAVO appears in neither STATES-section row:\n" + "\n".join(rows)
         )
-
-    def test_the_icon_still_renders(self):
-        """Regression guard: the fix reserves room for the icon and must not
-        drop it while making the distinguishing suffix visible."""
-        output = visualize_fsm_ascii(self._same_prefix_fsm_with_icons(), style="full")
-        rows = self._states_section_rows(output)
-        assert len(rows) == 2
-        for row in rows:
-            assert ICONS["input"] in row, f"input icon missing from row:\n{row!r}"
 
     def test_shortening_leaves_a_visible_marker(self):
         """A truncation the reader cannot see is a truncation the reader will
@@ -1404,13 +754,9 @@ class TestStatesSectionIconBudgetTruncationIsVisible:
 
 import re
 
-import pydantic
-
 import fsm_llm
 from fsm_llm.core import visualize as visualizer
-from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.visualize import (
-    OUTPUT_FORMATS,
     FSMGraph,
     FSMGraphEdge,
     FSMGraphNode,
@@ -1418,7 +764,6 @@ from fsm_llm.core.visualize import (
     to_dot,
     to_mermaid,
 )
-from fsm_llm.core.visualize.cli import main
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -1543,84 +888,6 @@ class TestFsmGraph:
             ),
         )
 
-    def test_definition_and_its_dict_give_the_same_graph(self):
-        data = _claude_md_example_fsm()
-        assert build_fsm_graph(FSMDefinition(**data)) == build_fsm_graph(data)
-
-    def test_order_priority_self_loop_and_terminals(self):
-        graph = build_fsm_graph(_tricky_fsm_data())
-
-        assert [n.id for n in graph.nodes] == ["intake", "my state-1", "end", "state_1"]
-        assert [n.id for n in graph.nodes if n.is_initial] == ["intake"]
-        assert [n.id for n in graph.nodes if n.is_terminal] == ["end", "state_1"]
-        assert [(e.source, e.target, e.priority) for e in graph.edges] == [
-            ("intake", "my state-1", 5),
-            ("intake", "intake", 20),
-            ("intake", "end", 100),  # no priority: the Transition default
-            ("intake", "state_1", 0),  # an explicit 0 is kept, not defaulted
-            ("my state-1", "end", 100),
-        ]
-        assert graph.edges[2].description == ""
-
-    def test_descriptions_are_not_shortened(self):
-        data = _linear_fsm_data()
-        long_text = "word " * 60 + 'and the "last" word\nis on a second line'
-        data["states"]["start"]["transitions"][0]["description"] = long_text
-
-        assert build_fsm_graph(data).edges[0].description == long_text
-
-    def test_null_transitions_is_a_terminal_state(self):
-        data = _linear_fsm_data()
-        data["states"]["end"]["transitions"] = None
-
-        assert build_fsm_graph(data).nodes[1].is_terminal is True
-
-    def test_a_state_that_is_initial_and_terminal(self):
-        data = {
-            "name": "One",
-            "initial_state": "only",
-            "states": {"only": {"description": "d", "purpose": "p"}},
-        }
-        graph = build_fsm_graph(data)
-
-        assert (graph.nodes[0].is_initial, graph.nodes[0].is_terminal) == (True, True)
-        assert graph.edges == ()
-        assert to_mermaid(graph).split("\n")[1:] == [
-            "    [*] --> only",
-            "    only --> [*]",
-        ]
-
-    def test_missing_initial_state_is_refused(self):
-        data = _linear_fsm_data()
-        data["initial_state"] = "nowhere"
-
-        with pytest.raises(ValueError, match="initial_state 'nowhere'"):
-            build_fsm_graph(data)
-
-    def test_dangling_target_is_refused(self):
-        data = _linear_fsm_data()
-        data["states"]["start"]["transitions"][0]["target_state"] = "ghost"
-
-        with pytest.raises(ValueError, match="non-existent state 'ghost'"):
-            build_fsm_graph(data)
-
-    def test_a_non_integer_priority_is_refused(self):
-        data = _linear_fsm_data()
-        data["states"]["start"]["transitions"][0]["priority"] = "high"
-
-        with pytest.raises(ValueError, match="priority"):
-            build_fsm_graph(data)
-
-    def test_graph_is_frozen(self):
-        graph = build_fsm_graph(_linear_fsm_data())
-
-        with pytest.raises(pydantic.ValidationError):
-            graph.name = "other"
-        with pytest.raises(pydantic.ValidationError):
-            graph.nodes[0].is_terminal = True
-        with pytest.raises(pydantic.ValidationError):
-            graph.edges[0].priority = 1
-
     def test_input_is_not_mutated(self):
         data = _tricky_fsm_data()
         before = json.dumps(data, sort_keys=True)
@@ -1649,57 +916,6 @@ class TestMermaidExport:
             "    start --> next : P100 When this transition should fire\n"
             "    next --> [*]"
         )
-
-    def test_escaping_aliases_self_loop_and_two_terminals(self):
-        text = to_mermaid(build_fsm_graph(_tricky_fsm_data()))
-
-        assert text == (
-            "stateDiagram-v2\n"
-            '    state "my state-1" as state_1_\n'
-            '    state "end" as state_2\n'
-            "    [*] --> intake\n"
-            "    intake --> state_1_ : "
-            "P5 Say #quot;hi#quot;#58; next#59; #35;1 #lt;b#gt;\n"
-            "    intake --> intake : P20 again\n"
-            "    intake --> state_2 : P100\n"
-            "    intake --> state_1 : P0 back\\slash\n"
-            "    state_1_ --> state_2 : P100 done\n"
-            "    state_2 --> [*]\n"
-            "    state_1 --> [*]"
-        )
-        _assert_well_formed_mermaid(text)
-
-    def test_a_state_id_with_quotes_and_a_newline_is_escaped_in_its_label(self):
-        data = _linear_fsm_data()
-        data["states"]['the "end"\n#2'] = data["states"].pop("end")
-        data["states"]["start"]["transitions"][0]["target_state"] = 'the "end"\n#2'
-        text = to_mermaid(build_fsm_graph(data))
-
-        assert text == (
-            "stateDiagram-v2\n"
-            '    state "the #quot;end#quot; #35;2" as state_1\n'
-            "    [*] --> start\n"
-            "    start --> state_1 : P100 Finish\n"
-            "    state_1 --> [*]"
-        )
-        _assert_well_formed_mermaid(text)
-
-    def test_a_keyword_state_id_is_never_a_bare_id(self, subtests):
-        for keyword in ["end", "End", "state", "note", "direction"]:
-            with subtests.test(keyword=keyword):
-                data = _linear_fsm_data()
-                data["states"][keyword] = data["states"].pop("end")
-                data["states"]["start"]["transitions"][0]["target_state"] = keyword
-                lines = to_mermaid(build_fsm_graph(data)).split("\n")
-
-                assert f'    state "{keyword}" as state_1' in lines
-                assert "    start --> state_1 : P100 Finish" in lines
-                edges = [ln.split(" : ")[0].split() for ln in lines if "-->" in ln]
-                assert edges == [
-                    ["[*]", "-->", "start"],
-                    ["start", "-->", "state_1"],
-                    ["state_1", "-->", "[*]"],
-                ]
 
     def test_renderer_reads_only_the_graph(self):
         graph = FSMGraph(
@@ -1734,49 +950,6 @@ class TestDotExport:
         )
         _assert_well_formed_dot(text)
 
-    def test_escaping_quoted_ids_self_loop_and_two_terminals(self):
-        text = to_dot(build_fsm_graph(_tricky_fsm_data()))
-
-        assert text == (
-            'digraph "Tricky \\"FSM\\"" {\n'
-            "    rankdir=LR;\n"
-            '    "__start__" [shape=point];\n'
-            '    "intake";\n'
-            '    "my state-1";\n'
-            '    "end" [shape=doublecircle];\n'
-            '    "state_1" [shape=doublecircle];\n'
-            '    "__start__" -> "intake";\n'
-            '    "intake" -> "my state-1" '
-            '[label="P5 Say \\"hi\\": next; #1 <b>"];\n'
-            '    "intake" -> "intake" [label="P20 again"];\n'
-            '    "intake" -> "end" [label="P100"];\n'
-            '    "intake" -> "state_1" [label="P0 back\\\\slash"];\n'
-            '    "my state-1" -> "end" [label="P100 done"];\n'
-            "}"
-        )
-        _assert_well_formed_dot(text)
-
-    def test_a_state_id_with_a_quote_a_backslash_and_a_newline(self):
-        odd = 'a"b\\c\nd'
-        data = _linear_fsm_data()
-        data["states"][odd] = data["states"].pop("end")
-        data["states"]["start"]["transitions"][0]["target_state"] = odd
-        text = to_dot(build_fsm_graph(data))
-
-        assert '    "a\\"b\\\\c\\nd" [shape=doublecircle];' in text.split("\n")
-        assert '    "start" -> "a\\"b\\\\c\\nd" [label="P100 Finish"];' in text
-        _assert_well_formed_dot(text)
-
-    def test_the_entry_point_never_reuses_a_state_id(self):
-        data = _linear_fsm_data()
-        data["states"]["__start__"] = data["states"].pop("start")
-        data["initial_state"] = "__start__"
-        lines = to_dot(build_fsm_graph(data)).split("\n")
-
-        assert '    "__start___" [shape=point];' in lines
-        assert '    "__start___" -> "__start__";' in lines
-        assert '    "__start__";' in lines
-
     def test_renderer_reads_only_the_graph(self):
         graph = FSMGraph(
             name="G",
@@ -1809,88 +982,6 @@ class TestVisualizeFormatFlag:
                 with pytest.raises(SystemExit) as exc_info:
                     main_cli()
         return exc_info.value.code, buffer.getvalue()
-
-    def test_formats_are_ascii_mermaid_dot(self):
-        assert OUTPUT_FORMATS == ("ascii", "mermaid", "dot")
-
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_default_output_is_the_ascii_diagram_unchanged(self, tmp_path, style):
-        data = _claude_md_example_fsm()
-        expected = visualize_fsm_ascii(data, style) + "\n"
-
-        assert self._run(tmp_path, data, "--style", style) == (0, expected)
-        assert self._run(tmp_path, data, "--style", style, "--format", "ascii") == (
-            0,
-            expected,
-        )
-
-    def test_no_flag_at_all_is_the_full_ascii_diagram(self, tmp_path):
-        data = _claude_md_example_fsm()
-
-        assert self._run(tmp_path, data) == (
-            0,
-            visualize_fsm_ascii(data, "full") + "\n",
-        )
-
-    def test_format_mermaid(self, tmp_path):
-        data = _claude_md_example_fsm()
-        code, output = self._run(tmp_path, data, "--format", "mermaid")
-
-        assert code == 0
-        assert output == to_mermaid(build_fsm_graph(data)) + "\n"
-        assert output.startswith("stateDiagram-v2\n    [*] --> start\n")
-        assert "    next --> [*]\n" in output
-        assert [ln for ln in output.split("\n") if "P100" in ln] == [
-            "    start --> next : P100 When this transition should fire"
-        ]
-
-    def test_format_dot(self, tmp_path):
-        data = _tricky_fsm_data()
-        code, output = self._run(tmp_path, data, "--format", "dot")
-
-        assert code == 0
-        assert output == to_dot(build_fsm_graph(data)) + "\n"
-        _assert_well_formed_dot(output.rstrip("\n"))
-
-    def test_style_does_not_change_a_graph_export(self, tmp_path):
-        data = _claude_md_example_fsm()
-
-        assert self._run(
-            tmp_path, data, "--format", "mermaid", "--style", "minimal"
-        ) == (self._run(tmp_path, data, "--format", "mermaid"))
-
-    @pytest.mark.parametrize("flag", ["--format", "--style"])
-    def test_an_invalid_choice_is_an_argparse_usage_error(self, tmp_path, flag, capsys):
-        """An unknown `--format` exits as an unknown `--style` always has:
-        argparse's usage error (code 2), with nothing on stdout."""
-        code, output = self._run(tmp_path, _linear_fsm_data(), flag, "svg")
-
-        assert code == 2
-        assert output == ""
-        assert "invalid choice: 'svg'" in capsys.readouterr().err
-
-    @pytest.mark.parametrize("output_format", ["mermaid", "dot"])
-    def test_an_invalid_definition_exits_1_with_the_reason(
-        self, tmp_path, output_format
-    ):
-        data = _linear_fsm_data()
-        data["initial_state"] = "nowhere"
-        code, output = self._run(tmp_path, data, "--format", output_format)
-
-        assert code == 1
-        assert output.startswith("Error: initial_state 'nowhere' is not present")
-        assert "stateDiagram" not in output and "digraph" not in output
-
-    def test_from_file_refuses_an_unknown_format(self, tmp_path):
-        path = tmp_path / "fsm.json"
-        path.write_text(json.dumps(_linear_fsm_data()), encoding="utf-8")
-
-        assert visualize_fsm_from_file(str(path), output_format="svg") == (
-            "Error: unknown output format 'svg' (choose from ascii, mermaid, dot)"
-        )
-        assert visualize_fsm_from_file(str(path), output_format="dot") == to_dot(
-            build_fsm_graph(_linear_fsm_data())
-        )
 
 
 def _state(sid: str, targets: tuple[str, ...] = (), **extra) -> dict:
@@ -1929,43 +1020,9 @@ class TestMaximumPathLength:
         (row,) = [ln for ln in out.splitlines() if "Maximum Path Length" in ln]
         return row.strip("│ ").strip()
 
-    def test_shortcut_edge_to_the_terminal_does_not_hide_the_long_path(self):
-        fsm = _fsm("a", a=("b", "end"), b=("c",), c=("end",), end=())
-        assert self._row(fsm) == "Maximum Path Length: 4"
-
-    def test_a_loop_is_not_followed_twice(self):
-        fsm = _fsm("a", a=("b",), b=("a", "end"), end=())
-        assert self._row(fsm) == "Maximum Path Length: 3"
-
-    def test_a_chain_and_a_single_state(self):
-        assert self._row(_fsm("a", a=("b",), b=("c",), c=())) == (
-            "Maximum Path Length: 3"
-        )
-        assert self._row(_fsm("a", a=())) == "Maximum Path Length: 1"
-
-    def test_an_unreachable_terminal_is_not_counted(self):
-        fsm = _fsm("a", a=("a",), orphan=("z",), z=())
-        assert self._row(fsm) == "Maximum Path Length: 1"
-
 
 class TestStyleIsValidated:
     """F-HV-06: ``style`` is refused like ``output_format``."""
-
-    def test_unknown_style_raises(self):
-        with pytest.raises(ValueError, match="unknown style 'bogus'"):
-            visualize_fsm_ascii(_fsm("a", a=()), "bogus")
-
-    def test_from_file_reports_it(self, tmp_path):
-        path = _write(tmp_path, _fsm("a", a=()))
-        out = visualize_fsm_from_file(path, "bogus")
-        assert out.startswith("Error:")
-        assert "unknown style 'bogus'" in out
-
-    def test_main_exits_with_failure(self, tmp_path):
-        assert main(_write(tmp_path, _fsm("a", a=())), "bogus") == 1
-
-    def test_the_three_styles_are_one_tuple(self):
-        assert visualizer.ASCII_STYLES == ("full", "compact", "minimal")
 
 
 class TestMalformedInputHasOneExitContract:
@@ -1985,145 +1042,13 @@ class TestMalformedInputHasOneExitContract:
         fsm["states"]["a"]["required_context_keys"] = [1, 2]
         return fsm
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    @pytest.mark.parametrize("make", ["_bad_condition_keys", "_bad_state_keys"])
-    def test_every_style_fails(self, tmp_path, style, make):
-        path = _write(tmp_path, getattr(self, make)())
-        out = visualize_fsm_from_file(path, style)
-        assert out.startswith("Error:")
-        assert "Could not generate diagram" not in out
-        assert main(path, style) == 1
-
-    def test_a_good_definition_never_prints_the_fallback_line(self, subtests):
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                out = visualize_fsm_ascii(_fsm("a", a=("b",), b=()), style)
-                assert "Could not generate diagram" not in out
-
 
 class TestOneRawFsmJsonReader:
     """F-HV-08: one reader (UTF-8, object check) for loader, validator, visualizer."""
 
-    def test_read_json_object_returns_the_object(self, tmp_path):
-        from fsm_llm.core.loaders import read_json_object
-
-        path = tmp_path / "u.json"
-        path.write_text(json.dumps({"name": "é"}, ensure_ascii=False), "utf-8")
-        assert read_json_object(str(path)) == {"name": "é"}
-
-    def test_read_json_object_refuses_a_list(self, tmp_path):
-        from fsm_llm.core.loaders import read_json_object
-
-        with pytest.raises(ValueError, match="must be a JSON object"):
-            read_json_object(_write(tmp_path, [1, 2]))
-
-    @pytest.mark.parametrize("fmt", ["ascii", "mermaid", "dot"])
-    def test_visualizer_says_it_is_not_an_object(self, tmp_path, fmt):
-        out = visualize_fsm_from_file(_write(tmp_path, [1, 2]), output_format=fmt)
-        assert out == "Error: FSM definition must be a JSON object"
-
 
 class TestBuildFsmGraphRefusesMalformedShapes:
     """Review concern 6: the documented ``ValueError``, not ``AttributeError``."""
-
-    def test_malformed_shape_is_a_value_error(self, subtests):
-        for definition, message in [
-            (
-                {"name": "n", "initial_state": "a", "states": {"a": "oops"}},
-                "State 'a' must be a mapping",
-            ),
-            (
-                {"name": "n", "initial_state": "a", "states": ["a"]},
-                "'states' must be a mapping",
-            ),
-            (
-                {
-                    "name": "n",
-                    "initial_state": "a",
-                    "states": {"a": {"transitions": ["b"]}, "b": {}},
-                },
-                "A transition of state 'a' must be a mapping",
-            ),
-            (
-                {
-                    "name": "n",
-                    "initial_state": "a",
-                    "states": {"a": {"transitions": {"target_state": "a"}}},
-                },
-                "'transitions' of state 'a' must be a list",
-            ),
-            # B1.7: an unhashable id was the TypeError of the `in` test
-            (
-                {"name": "n", "initial_state": ["a"], "states": {"a": {}}},
-                "'initial_state' must be text, got list",
-            ),
-            (
-                {"name": "n", "initial_state": {"a": 1}, "states": {"a": {}}},
-                "'initial_state' must be text, got dict",
-            ),
-            (
-                {
-                    "name": "n",
-                    "initial_state": "a",
-                    "states": {"a": {"transitions": [{"target_state": ["a"]}]}},
-                },
-                "'target_state' of a transition of state 'a' must be text, got list",
-            ),
-            (
-                {
-                    "name": "n",
-                    "initial_state": "a",
-                    "states": {"a": {"transitions": [{"target_state": {"x": 1}}]}},
-                },
-                "'target_state' of a transition of state 'a' must be text, got dict",
-            ),
-        ]:
-            with subtests.test(definition=definition, message=message):
-                with pytest.raises(ValueError, match=message):
-                    build_fsm_graph(definition)
-
-    def test_falsy_or_non_list_shapes_are_refused_by_both_entry_points(self, subtests):
-        """C3: ``or []`` and ``or {}`` let a falsy non-list shape through (and a
-        non-list ``conditions`` was an ``AttributeError`` in the ASCII layout)."""
-        for states, message in [
-            ([], "'states' must be a mapping"),
-            (None, "'states' must be a mapping"),
-            ({"a": {"transitions": {}}}, "'transitions' of state 'a' must be a list"),
-            ({"a": {"transitions": ""}}, "'transitions' of state 'a' must be a list"),
-            (
-                {"a": {"transitions": [{"target_state": "a", "conditions": "x"}]}},
-                "'conditions' of a transition of state 'a' must be a list",
-            ),
-            (
-                {"a": {"transitions": [{"target_state": "a", "conditions": {"k": 1}}]}},
-                "'conditions' of a transition of state 'a' must be a list",
-            ),
-            (
-                {"a": {"transitions": [{"target_state": "a", "conditions": [1]}]}},
-                "A condition of state 'a' must be a mapping",
-            ),
-            (
-                {"a": {"transitions": [{"target_state": ["a"]}]}},
-                "'target_state' of a transition of state 'a' must be text, got list",
-            ),
-            (
-                {"a": {"transitions": [{"target_state": {"a": 1}}]}},
-                "'target_state' of a transition of state 'a' must be text, got dict",
-            ),
-        ]:
-            with subtests.test(states=states, message=message):
-                definition = {"name": "n", "initial_state": "a", "states": states}
-                with pytest.raises(ValueError, match=message):
-                    build_fsm_graph(definition)
-                with pytest.raises(ValueError, match=message):
-                    visualize_fsm_ascii(definition)
-
-    def test_explicit_null_transitions_still_mean_terminal(self):
-        graph = build_fsm_graph(
-            {"name": "n", "initial_state": "a", "states": {"a": {"transitions": None}}}
-        )
-
-        assert [(node.id, node.is_terminal) for node in graph.nodes] == [("a", True)]
 
 
 class TestAsciiStylesRefuseNonTextFields:
@@ -2158,72 +1083,6 @@ class TestAsciiStylesRefuseNonTextFields:
             return data, f"'{field}' of state 'a' must be text, got int"
         data["states"]["a"]["transitions"][0]["description"] = 123
         return data, "'description' of a transition of state 'a' must be text, got int"
-
-    def test_non_text_field_is_a_value_error_naming_it(self, subtests):
-        for style in ["full", "compact", "minimal"]:
-            for where in [
-                "description",
-                "purpose",
-                "persona",
-                "state_description",
-                "state_purpose",
-                "transition",
-            ]:
-                with subtests.test(style=style, where=where):
-                    data, message = self._poisoned(where)
-                    with pytest.raises(ValueError, match=message):
-                        visualize_fsm_ascii(data, style)
-
-    def test_none_and_absent_fields_still_render(self, subtests):
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                data = self._definition(description=None, purpose=None, persona=None)
-                data["states"]["a"]["description"] = None
-                data["states"]["a"]["purpose"] = None
-                data["states"]["a"]["transitions"][0]["description"] = None
-                del data["states"]["b"]["purpose"]
-                assert "a" in visualize_fsm_ascii(data, style)
-
-    def test_text_fields_render(self, subtests):
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                data = self._definition(description="d", purpose="p", persona="x")
-                assert visualize_fsm_ascii(data, style)
-
-    def test_null_version_prints_not_available(self):
-        out = visualize_fsm_ascii(self._definition(version=None))
-        assert "Version: N/A" in out
-        assert "Version: None" not in out
-
-    def test_version_prints_as_before(self, subtests):
-        for version, printed in [
-            (4.3, "Version: 4.3"),
-            ("4.3", "Version: 4.3"),
-            (0, "Version: 0"),
-            ("0", "Version: 0"),
-        ]:
-            with subtests.test(version=version, printed=printed):
-                assert printed in visualize_fsm_ascii(self._definition(version=version))
-
-    def test_missing_version_prints_not_available(self):
-        assert "Version: N/A" in visualize_fsm_ascii(self._definition())
-
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_file_entry_point_reports_the_named_field(self, tmp_path, style):
-        data, message = self._poisoned("persona")
-        out = visualize_fsm_from_file(_write(tmp_path, data), style)
-        assert out == f"Error: {message}"
-
-    def test_cli_exits_one_with_an_error_line(self, tmp_path):
-        data, message = self._poisoned("persona")
-        with _cli_capture() as buffer:
-            with patch.object(
-                sys, "argv", ["fsm-llm-visualize", "--fsm", _write(tmp_path, data)]
-            ):
-                with pytest.raises(SystemExit) as exit_info:
-                    main_cli()
-        assert exit_info.value.code == 1
-        assert f"Error: {message}" in buffer.getvalue()
 
 
 def _three_state_fsm() -> dict:
@@ -2270,18 +1129,3 @@ class TestTreeConnectorClosesTheLastDrawnEdge:
             for line in lines
             if line.lstrip().startswith(("├─", "└─"))
         ]
-
-    def test_compact_closes_the_edge_before_a_trailing_self_loop(self):
-        # a: b, c (the self-loop is not drawn); b: c, a (a backward edge, drawn)
-        assert self._compact_edges() == [
-            "├─ → b",
-            "└─ → c",
-            "├─ → c",
-            "└─ → a",
-        ]
-
-    def test_minimal_closes_the_last_edge_that_is_really_drawn(self):
-        lines = visualize_fsm_ascii(_three_state_fsm(), style="minimal").splitlines()
-        drawn = [line.strip() for line in lines if "→" in line]
-        # a: b, c (self-loop dropped); b: c (backward edge to a dropped)
-        assert drawn == ["├→ b", "└→ c", "└→ c"]

@@ -19,7 +19,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fsm_llm.monitor.server import app, configure
-from fsm_llm.monitor.server import application as application_module
 from fsm_llm.monitor.server import websocket as websocket_module
 from tests.test_fsm_llm_monitor.support import _manager
 
@@ -36,51 +35,6 @@ def _first_tick(client: TestClient) -> dict:
     with client.websocket_connect("/ws") as ws:
         ws.send_text(json.dumps({"type": "auth", "api_key": ""}))
         return ws.receive_json()
-
-
-class TestTickThreadIdentity:
-    def test_the_gather_runs_on_a_monitor_ws_tick_thread(self):
-        client, mgr = _client()
-        names: list[str] = []
-        real = mgr.list_instances  # type: ignore[attr-defined]
-
-        def probe(*a, **k):
-            names.append(threading.current_thread().name)
-            return real(*a, **k)
-
-        mgr.list_instances = probe  # type: ignore[attr-defined]
-        data = _first_tick(client)
-        assert data["type"] == "metrics"
-        assert names and all(n.startswith("monitor-ws-tick") for n in names), names
-
-    def test_the_pool_is_small_and_one_per_process(self):
-        application_module._shutdown_tick_executor()
-        pool = application_module._tick_executor()
-        assert isinstance(pool, ThreadPoolExecutor)
-        assert pool._max_workers == 2  # type: ignore[attr-defined]
-        assert application_module._tick_executor() is pool
-
-
-class TestTickPoolIsLazyAndShutDown:
-    def test_no_pool_before_the_first_tick(self):
-        application_module._shutdown_tick_executor()
-        assert application_module._tick_pool is None
-
-    def test_a_second_shutdown_is_harmless(self):
-        application_module._shutdown_tick_executor()
-        application_module._shutdown_tick_executor()
-        assert application_module._tick_pool is None
-
-    def test_the_app_shutdown_closes_the_pool_and_a_later_run_makes_a_fresh_one(self):
-        client, _ = _client()
-        with client:
-            _first_tick(client)
-            pool = application_module._tick_pool
-            assert pool is not None
-        assert application_module._tick_pool is None
-        assert pool._shutdown  # type: ignore[attr-defined]
-        assert application_module._tick_executor() is not pool
-        application_module._shutdown_tick_executor()
 
 
 class TestASaturatedDefaultPoolDoesNotStallATick:

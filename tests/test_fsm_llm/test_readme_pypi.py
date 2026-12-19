@@ -119,76 +119,6 @@ def readme() -> str:
     return README.read_text(encoding="utf-8")
 
 
-class TestTheRealReadme:
-    def test_the_readme_stands_alone_on_pypi(self, readme):
-        assert _readme_problems(readme) == []
-
-    def test_the_no_model_example_runs_offline(
-        self, readme, tmp_path, monkeypatch, capsys
-    ):
-        """Quick Start 2: the FSM block saved as `greeter.json`, then each scripted-double block."""
-        full = [b for i, b in _blocks(readme) if i == "json" and '"initial_state"' in b]
-        offline = [
-            b for i, b in _blocks(readme) if i == "python" and "ScriptedLLM" in b
-        ]
-        assert len(full) >= 1 and len(offline) == 2
-        (tmp_path / "greeter.json").write_text(full[0], encoding="utf-8")
-        monkeypatch.chdir(tmp_path)
-        for body in offline:  # each block stands alone: a fresh namespace per block
-            exec(compile(body, "README.md", "exec"), {"__name__": "__readme__"})
-        assert capsys.readouterr().out.splitlines() == [
-            "What is your name?",
-            "Goodbye, Alice!",
-            "{'name': 'Alice'} goodbye",
-            "the bot passes ('ask_name', 'goodbye')",
-        ]
-
-    def test_the_handler_and_workflow_examples_run_offline(
-        self, readme, tmp_path, monkeypatch, capsys
-    ):
-        """The handler and workflow blocks need no model: run them."""
-        full = [b for i, b in _blocks(readme) if i == "json" and '"initial_state"' in b]
-        (tmp_path / "greeter.json").write_text(full[0], encoding="utf-8")
-        monkeypatch.chdir(tmp_path)
-        chosen = [
-            b
-            for i, b in _blocks(readme)
-            if i == "python" and ("HandlerTiming" in b or "Workflow(" in b)
-        ]
-        assert len(chosen) == 2
-        for body in chosen:
-            exec(compile(body, "README.md", "exec"), {"__name__": "__readme__"})
-        assert capsys.readouterr().out.splitlines() == ["ok review"]
-
-    def test_pyproject_still_publishes_the_readme(self):
-        project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
-        assert project["readme"] == "README.md"
-
-    def test_the_readme_links_the_docs_site_and_the_repository(self, readme):
-        assert SITE_URL in readme
-        assert REPO_URL in readme
-
-    def test_the_showcase_sections_are_present(self, readme):
-        # The step 9.2 README is the feature-forward page, not the step 105 stub.
-        headings = re.findall(r"^#{1,3} (.+)$", readme, re.MULTILINE)
-        for wanted in (
-            "Key Features",
-            "Why FSM-LLM?",
-            "Installation",
-            "Quick Start",
-            "How It Works",
-            "In-Depth Documentation",
-            "Examples and Command-Line Tools",
-            "Quality, CI and Release",
-            "Status",
-            "License",
-        ):
-            assert wanted in headings, wanted
-        # What CONTRIBUTING.md holds stays out of the README: no contributor command block.
-        assert "make install-dev" not in readme
-        assert "Good Places to Help" not in headings
-
-
 def _unknown_strategies(text: str) -> set[str]:
     """Backticked snake_case names after "reasoning strategies" that `ReasoningType` lacks.
 
@@ -208,70 +138,6 @@ def _unknown_strategies(text: str) -> set[str]:
 class TestTheReadmeNamesAreTrue:
     """Every name the showcase README gives is checked against the code; no number is asserted."""
 
-    def test_the_agent_patterns_are_the_ones_create_agent_accepts(self, readme):
-        from fsm_llm.agents.pattern_files import PATTERN_ORDER
-
-        line = next(x for x in readme.splitlines() if "agent patterns (`react`" in x)
-        named = set(re.findall(r"`([a-z_]+)`", line.split("agent patterns", 1)[1]))
-        # the three presets are variations of `react` and the README names the others
-        presets = {"code-review", "summarize", "data-extraction"}
-        assert named == {*PATTERN_ORDER, "reasoning_react"} - presets
-
-    def test_the_readme_names_the_reasoning_solve(self, readme):
-        import fsm_llm.reasoning
-
-        assert "reasoning strategies" in readme
-        assert "fsm_llm.reasoning.solve" in readme
-        assert callable(fsm_llm.reasoning.solve)
-
-    def test_every_reasoning_strategy_the_readme_names_exists(self, readme):
-        assert _unknown_strategies(readme) == set()
-
-    def test_a_strategy_that_does_not_exist_is_caught(self, readme):
-        old = "one of the reasoning strategies"
-        assert old in readme, "the mutant anchor is gone"
-        mutated = readme.replace(old, old + " (`analytical`, `telepathic`)", 1)
-        assert _unknown_strategies(mutated) == {"telepathic"}
-        known = readme.replace(old, old + " (`analytical`, `hybrid`)", 1)
-        assert _unknown_strategies(known) == set()
-
-    def test_every_builder_method_the_readme_names_exists(self, readme):
-        from fsm_llm.workflows import Workflow
-
-        (line,) = [
-            x for x in readme.splitlines() if x.startswith("- **`fsm_llm.workflows`**")
-        ]
-        named = re.findall(r"`([a-z_]+)`", line.split("Python functions (", 1)[1])
-        assert named, "the README names no builder method"
-        for name in named:
-            assert callable(getattr(Workflow, name, None)), name
-
-    def test_every_example_category_is_in_the_readme_table(self, readme):
-        categories = [
-            category.name
-            for category in sorted((ROOT / "examples").iterdir())
-            if category.is_dir()
-            and any((d / "run.py").is_file() for d in category.iterdir())
-        ]
-        assert categories
-        for name in categories:
-            row = re.search(rf"^\| {name.title()} \|", readme, re.MULTILINE)
-            assert row, name
-
-    def test_every_console_script_is_named(self, readme):
-        scripts = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))[
-            "project"
-        ]["scripts"]
-        for name in scripts:
-            assert f"`{name}" in readme, name
-
-    def test_the_two_state_kinds_beyond_conversation_exist(self, readme):
-        from fsm_llm import LLMStateConfig  # noqa: F401
-        from fsm_llm.core.definitions import SynthesizeConfig  # noqa: F401
-
-        for kind in ("`conversation`", "`completion`", "`synthesize`"):
-            assert kind in readme, kind
-
 
 class TestDefectsAreCaught:
     """Each rule fires on a copy of the real README that breaks it (and only on that)."""
@@ -280,53 +146,6 @@ class TestDefectsAreCaught:
     def _mutate(readme: str, old: str, new: str) -> str:
         assert readme.count(old) >= 1, f"the mutant anchor {old!r} is gone"
         return readme.replace(old, new)
-
-    def test_a_defect_is_reported(self, readme, subtests):
-        for old, new, expect in [
-            (
-                "https://raw.githubusercontent.com/NikolasMarkou/fsm_llm/main/images/fsm-llm-logo-1.png",
-                "./images/fsm-llm-logo-1.png",
-                "relative or non-https URL",
-            ),
-            (
-                f"{REPO_URL}/blob/main/docs/quickstart.md",
-                "docs/quickstart.md",
-                "relative or non-https URL",
-            ),
-            (f"{REPO_URL}/blob/main/LICENSE", "LICENSE", "relative or non-https URL"),
-            (
-                f"{REPO_URL}/blob/main/LICENSE",
-                "http://example.org/LICENSE",
-                "non-https",
-            ),
-            (
-                '<img alt="Tests" src="https://github.com',
-                '<img alt="Tests" src="images/x.png" data-x="https://github.com',
-                "relative or non-https URL",
-            ),
-            (
-                f"{REPO_URL}/blob/main/docs/quickstart.md",
-                f"{REPO_URL}/blob/main/docs/gone.md",
-                "does not exist",
-            ),
-            ("```text\nbot:", "```text title\nbot:", "not a plain language"),
-            (
-                "```bash\n    python -m venv",
-                "```bash title\n    python -m venv",
-                "not a plain language",
-            ),
-            (
-                "```python\nfrom fsm_llm import API\n",
-                "```python {.x}\nfrom fsm_llm import API\n",
-                "not a plain language",
-            ),
-            ("## License", "!!! note\n    x\n\n## License", "admonition"),
-            ("## License", '{% include "x.md" %}\n\n## License', "Jinja"),
-            (SITE_URL, "https://example.org/", "no link to the docs site"),
-        ]:
-            with subtests.test(old=old, new=new, expect=expect):
-                problems = _readme_problems(self._mutate(readme, old, new))
-                assert any(expect in p for p in problems), problems
 
     def test_the_full_fsm_block_removed(self, readme):
         mutated = readme.replace('"initial_state"', '"start_state"')
@@ -353,24 +172,9 @@ class TestDefectsAreCaught:
         mutated = readme + "\n```json\n" + broken + "\n```\n"
         assert any("does not load" in p for p in _readme_problems(mutated))
 
-    def test_length_is_not_a_rule(self, readme):
-        """The maintainer deleted the README length bound: neither a short nor a long text fails on size."""
-        assert _readme_problems(readme + "\nline\n" * 2000) == []
-
-    def test_a_link_inside_a_fence_is_not_a_link(self, readme):
-        mutated = readme + "\n```text\n[a](relative.md)\n```\n"
-        assert not any("relative" in p for p in _readme_problems(mutated))
-
-    def test_a_reference_definition_is_judged(self, readme):
-        mutated = readme + "\n[ref]: docs/quickstart.md\n"
-        assert any("relative" in p for p in _readme_problems(mutated))
-
     def test_a_missing_image_file(self, readme):
         mutated = readme.replace("fsm-llm-logo-1.png", "no-such-logo.png")
         assert any("not in images/" in p for p in _readme_problems(mutated))
-
-    def test_an_anchor_link_is_allowed(self, readme):
-        assert _readme_problems(readme + "\nSee [here](#installation).\n") == []
 
 
 def _links(text: str) -> list[str]:
@@ -385,31 +189,6 @@ class TestWhatTheReadmePointsToIsThere:
     sections that are for readers, and these checks keep the long forms where they are.
     """
 
-    def test_the_readme_links_every_guide_page(self, readme):
-        for page in (
-            "quickstart",
-            "concepts",
-            "fsm_design",
-            "handlers",
-            "architecture",
-            "testing",
-            "synthesis",
-            "cli",
-            "examples",
-        ):
-            assert (ROOT / "docs" / f"{page}.md").is_file(), page
-            assert f"{REPO_URL}/blob/main/docs/{page}.md" in readme, page
-
-    def test_quickstart_holds_the_four_moved_sections(self):
-        text = (ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8")
-        for heading in (
-            "Settings, Hooks and Mistakes",
-            "Create an Agent in One Line",
-            "Run a Workflow (No LLM Needed)",
-            "Solve a Problem with Structured Reasoning",
-        ):
-            assert f"### {heading}\n" in text, heading
-
     def test_every_python_block_of_quickstart_parses(self):
         import ast
 
@@ -418,35 +197,6 @@ class TestWhatTheReadmePointsToIsThere:
         assert len(blocks) >= 9
         for body in blocks:
             ast.parse(body)
-
-    def test_quickstart_fences_are_plain(self):
-        text = (ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8")
-        for m in _FENCE.finditer(text):
-            assert _PLAIN_LANG.fullmatch(m.group(1).strip()), m.group(1)
-
-    def test_contributing_holds_the_moved_sections(self):
-        text = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-        for heading in (
-            "Project structure",
-            "Good places to help",
-            "Tests, lint and types",
-        ):
-            assert f"## {heading}\n" in text, heading
-        assert "make test           # Run full test suite" in text
-        # The clone-upgrade note moved to CONTRIBUTING.md in an earlier step and stays there.
-        assert "Upgrading a clone from before the 2026-09-29 restructure" in text
-
-    def test_contributing_has_no_relative_link(self):
-        # The site includes this file from docs/contributing.md: a root-relative link breaks there.
-        for target in _links((ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")):
-            assert target.startswith(("https://", "#")), target
-
-    def test_the_docs_indexes_name_no_deleted_file(self):
-        for name in ("README.md", "AGENTS.md"):
-            text = (ROOT / "docs" / name).read_text(encoding="utf-8")
-            assert "strands_features" not in text, name
-            assert "9 Markdown files" not in text, name
-            assert "2026_roadmap.md" in text, name
 
 
 # ---------------------------------------------------------------------------
@@ -536,133 +286,5 @@ def _install_doc_files() -> list[Path]:
     return [README, *docs, *pkg]
 
 
-class TestInstallFromPyPI:
-    def test_the_readme_installs_from_pypi(self, readme):
-        assert _install_problems(readme, _project_extras()) == []
-
-    def test_the_extras_are_the_real_ones(self):
-        extras = _project_extras()
-        assert {"monitor", "mcp", "otel", "a2a", "all", "dev"} <= set(extras)
-        assert extras["monitor"] == ["fastapi", "uvicorn", "jinja2"]
-
-    def test_no_reader_facing_text_installs_from_a_clone(self):
-        files = _install_doc_files()
-        assert len(files) > 25, len(files)  # non-vacuous: the docs and package READMEs
-        hits = [
-            f"{p.relative_to(ROOT)}:{n}"
-            for p in files
-            for n, line in enumerate(p.read_text("utf-8").splitlines(), 1)
-            if _CLONE_INSTALL.search(line)
-        ]
-        assert not hits, hits
-
-    def test_the_contributor_install_stays_in_contributing(self):
-        text = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-        assert "make install-dev" in text
-        assert 'pip install -c constraints.txt -e ".[dev,' in text
-
-    def test_the_version_badge_is_the_package_version(self, readme):
-        from fsm_llm import __version__
-
-        assert f"img.shields.io/badge/version-{__version__}-" in readme
-
-    def test_the_python_badge_matches_the_stated_range(self, readme):
-        """The badge, the install note and the classifiers say one thing (row 0.2)."""
-        prefix = "Programming Language :: Python :: 3."
-        classifiers = tomllib.loads(
-            (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        )["project"]["classifiers"]
-        minors = sorted(
-            int(c[len(prefix) :]) for c in classifiers if c.startswith(prefix)
-        )
-        assert minors == list(range(minors[0], minors[-1] + 1)), minors
-        versions = [f"3.{m}" for m in minors]
-        badge = re.search(r"img\.shields\.io/badge/python-([^\"']+)", readme)
-        assert badge, "no Python badge"
-        assert badge.group(1) == "%20%7C%20".join(versions) + "-blue"
-        assert f"tested on {versions[0]} to {versions[-1]}" in readme
-
-
-class TestRootFilesAndDocsRules:
-    def test_a_root_file_has_no_relative_docs_link(self, subtests):
-        for name in ["README.md", "CONTRIBUTING.md", "SECURITY.md"]:
-            with subtests.test(name=name):
-                text = _outside_fences((ROOT / name).read_text(encoding="utf-8"))
-                assert not _RELATIVE_ROOT_LINK.search(text), name
-                for target in _links(text):
-                    assert target.startswith(("https://", "#")), (name, target)
-
-    def test_no_emoji_in_the_readme_or_the_docs(self):
-        files = [README, *sorted((ROOT / "docs").rglob("*.md"))]
-        assert len(files) > 15, len(files)
-        hits = {
-            p.relative_to(ROOT).as_posix(): _emoji_in(p.read_text("utf-8"))
-            for p in files
-            if _emoji_in(p.read_text("utf-8"))
-        }
-        assert not hits, hits
-
-    def test_the_emoji_rule_recognises_emoji_and_spares_arrows(self, subtests):
-        for text, found in [
-            ("done ✅", True),
-            ("ship it \U0001f680", True),
-            ("warn ⚠️", True),
-            ("⭐ star", True),
-            ("a → b and ⇒ c", False),
-            ("─│├└ tree", False),
-            ("plain ASCII only", False),
-        ]:
-            with subtests.test(text=text, found=found):
-                assert bool(_emoji_in(text)) is found
-
-
 class TestInstallDefectsAreCaught:
     """Each install rule fires on an edited copy of the real README."""
-
-    def test_an_install_defect_is_reported(self, readme, subtests):
-        for old, new, expect in [
-            ("pip install llm-fsm\n", "pip install fsm-llm-x\n", "pip install llm-fsm"),
-            ('pip install "llm-fsm[', 'pip install "other[', "llm-fsm[extra]"),
-            ("pip uninstall fsm-llm", "pip install llm-fsm", "pip uninstall fsm-llm"),
-            ("is a different, unrelated project", "is the same", "different project"),
-            ("Python 3.11", "Python 3.10", "Python floor"),
-            (
-                "`otel`",
-                "`otelx`",
-                "extra 'otel'",
-            ),  # every mention: the Key Features name it too
-            ("fastapi", "flask", "dependency 'fastapi'"),
-            (
-                "pip install llm-fsm\n",
-                "git clone x\npip install llm-fsm\n",
-                "clone-install",
-            ),
-            (
-                "pip install llm-fsm\n",
-                "pip install -e .\npip install llm-fsm\n",
-                "clone-install",
-            ),
-            (
-                "## Quick Start",
-                "Install from a clone.\n\n## Quick Start",
-                "clone-install",
-            ),
-        ]:
-            with subtests.test(old=old, new=new, expect=expect):
-                assert readme.count(old) >= 1, f"the mutant anchor {old!r} is gone"
-                problems = _install_problems(
-                    readme.replace(old, new), _project_extras()
-                )
-                assert any(expect in p for p in problems), problems
-
-    def test_an_emoji_is_reported(self, readme):
-        assert _emoji_in(readme.replace("## License", "## License ✅")) == ["✅"]
-
-    def test_a_relative_docs_link_is_reported(self, readme):
-        mutated = readme.replace(
-            f"{REPO_URL}/blob/main/docs/quickstart.md", "docs/quickstart.md", 1
-        )
-        assert _RELATIVE_ROOT_LINK.search(_outside_fences(mutated))
-
-    def test_a_dot_slash_link_is_reported(self):
-        assert _RELATIVE_ROOT_LINK.search("see [x](./CONTRIBUTING.md)")

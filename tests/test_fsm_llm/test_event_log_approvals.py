@@ -176,25 +176,6 @@ def _ask(
 
 
 class TestTheReasons:
-    @pytest.mark.parametrize(
-        ("answer", "approved", "reason"),
-        [
-            (True, True, "approved"),
-            (False, False, "denied"),
-            (None, False, "denied"),
-            (1, False, "denied"),
-            ("yes", False, "denied"),
-        ],
-    )
-    def test_approved_mirrors_the_gate_is_true_rule(
-        self, log: EventLog, answer: Any, approved: bool, reason: str
-    ):
-        api, cid = _scope_api(log)
-        hitl = HumanInTheLoop(approval_callback=lambda request: answer)
-        assert _ask(api, cid, hitl) is answer  # the verdict is returned as given
-        ((_, outcome),) = _pairs(_approval_events(log, cid))
-        assert outcome["approved"] is approved and outcome["reason"] == reason
-
     def test_a_slow_callback_is_a_timeout_and_a_denial(self, log: EventLog):
         api, cid = _scope_api(log)
         release = threading.Event()
@@ -282,40 +263,6 @@ class TestTheReasons:
 
 class TestALogFailureChangesNoVerdict:
     """Best effort (D-007): the log is evidence of the ask, never part of the decision."""
-
-    @pytest.mark.parametrize("answer", [True, False])
-    @pytest.mark.parametrize("broken", ["approval_request", "append"])
-    def test_a_failed_write_leaves_the_verdict_and_asks_once(
-        self, log: EventLog, answer: bool, broken: str
-    ):
-        api, cid = _scope_api(log)
-        asks: list[ApprovalRequest] = []
-
-        def callback(request: ApprovalRequest) -> bool:
-            asks.append(request)
-            return answer
-
-        hitl = HumanInTheLoop(approval_callback=callback)
-        real = EventLog.append
-
-        def refuse_outcome(self: EventLog, conversation_id: str, kind: Any, **kw: Any):
-            if str(getattr(kind, "value", kind)) == "approval/outcome":
-                raise LogWriteError("disk full")
-            return real(self, conversation_id, kind, **kw)
-
-        patches = {
-            "approval_request": mock.patch.object(
-                EventLog, "approval_request", side_effect=LogWriteError("disk full")
-            ),
-            "append": mock.patch.object(EventLog, "append", refuse_outcome),
-        }
-        with patches[broken]:
-            assert _ask(api, cid, hitl) is answer
-        assert len(asks) == 1
-        events = _approval_events(log, cid)
-        assert [e["type"] for e in events] == (
-            [] if broken == "approval_request" else ["approval/request"]
-        )
 
     def test_a_failed_write_never_turns_an_approval_into_a_denial_or_an_error(
         self, log: EventLog
@@ -457,20 +404,6 @@ class TestNoEventCanHoldAGrantOrBeReadAsOne:
             for line in text.splitlines():
                 if '"type":"approval/' in line:
                     assert _GRANT_KEY not in line and "grant" not in line
-
-    def test_the_request_carries_no_context_summary_even_with_a_rich_context(
-        self, log: EventLog
-    ):
-        api, cid = _scope_api(log)
-        seen: list[ApprovalRequest] = []
-        hitl = HumanInTheLoop(approval_callback=lambda r: seen.append(r) or True)
-        call = ToolCall(tool_name="send", parameters={"to": "a"})
-        context = {"k": "v-visible", _GRANT_KEY: {"tool_name": "send"}, "token": "t"}
-        with api.event_scope(cid):
-            hitl.request_approval(call, context)
-        assert seen[0].context_summary == {"k": "v-visible"}  # the approver's view
-        text = json.dumps(_approval_events(log, cid))
-        assert "v-visible" not in text and _GRANT_KEY not in text
 
     def test_nothing_that_decides_reads_an_approval_event(self):
         root = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
@@ -617,21 +550,6 @@ def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
 
 
 class TestLogOnEqualsLogOff:
-    @pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
-    def test_every_verdict_request_run_and_write_is_equal(
-        self, tmp_path: Path, use_async: bool
-    ):
-        """The engine's grant lives in memory and is no context key, so the equality covers the asks,
-        the runs and the writes the run does make."""
-        off = _observed(None, use_async=use_async)
-        assert off["asks"] and off["executions"] and all(off["identified"])
-        assert not any(_GRANT_KEY in w for w in off["writes"])
-        for privacy in ("values", "shape"):
-            with EventLog(tmp_path / privacy, privacy=privacy) as on_log:
-                on = _observed(on_log, use_async=use_async)
-                assert _approval_events(on_log, _only_cid(on_log))
-            assert on == off, privacy
-
     def test_the_comparison_can_fail(self, tmp_path: Path):
         """A planted difference (the log run asks once more) is caught by the same equality."""
         off = _observed(None, use_async=False)

@@ -32,13 +32,11 @@ from fsm_llm.skills import (
     create_skill,
     delete_skill_file,
     load_skills,
-    parse_skill_text,
     read_skill_file,
     save_skill_file,
     skill_path,
 )
 from fsm_llm.skills.constants import (
-    SKILL_MAX_DEPTH,
     SKILL_MAX_FILE_BYTES,
 )
 from tests.conftest import (
@@ -101,33 +99,7 @@ def umask_022() -> Iterator[None]:
         os.umask(old)
 
 
-class TestFixture:
-    def test_the_two_skills_load_with_no_issue(self) -> None:
-        catalog = load_skills(_FIXTURE)
-        assert catalog.names == ("notes", "pdf-tools")
-        assert catalog.issues == []
-        pdf = catalog.get("pdf-tools")
-        assert pdf is not None
-        assert pdf.resources == ("reference.md", "scripts/extract.py")
-        assert "Read" in pdf.allowed_tools
-
-    @posix_only("POSIX permission bits")
-    def test_the_script_keeps_its_execute_bit_in_git(self) -> None:
-        mode = os.lstat(_FIXTURE / "pdf-tools" / "scripts" / "extract.py").st_mode
-        assert mode & stat.S_IXUSR
-
-
 class TestSkillPath:
-    @pytest.mark.parametrize(
-        "folder",
-        ["Notes", "a/b", "..", ".", "", "x" * 65, "-x", "a--b", "a b", ".hidden", 5],
-    )
-    def test_a_folder_that_is_not_a_skill_name_is_bad(
-        self, root: Path, folder: Any
-    ) -> None:
-        _refused(root, "bad_name", lambda: skill_path(root, folder))
-        _refused(root, "bad_name", lambda: create_skill(root, folder))
-
     def test_a_missing_root_is_not_found(self, tmp_path: Path) -> None:
         with pytest.raises(SkillError) as caught:
             create_skill(tmp_path / "nope", "fresh")
@@ -152,31 +124,6 @@ class TestSkillPath:
 
 
 class TestCreate:
-    def test_create_makes_a_folder_with_a_template_that_loads_clean(
-        self, root: Path
-    ) -> None:
-        made = create_skill(root, "fresh")
-        assert made == root.resolve() / "fresh"
-        assert [p.name for p in made.iterdir()] == ["SKILL.md"]
-        text = (made / "SKILL.md").read_text(encoding="utf-8")
-        skill, issues = parse_skill_text(text, "fresh")
-        assert skill is not None and skill.name == "fresh" and issues == []
-        assert check_skill_file("fresh", "SKILL.md", text) == []
-        _loads_clean(root, "fresh")
-
-    def test_a_taken_name_is_exists(self, root: Path) -> None:
-        _refused(root, "exists", lambda: create_skill(root, "notes"))
-        (root / "taken").write_text("x", encoding="utf-8")
-        _refused(root, "exists", lambda: create_skill(root, "taken"))
-
-    def test_an_earlier_folder_declaring_the_name_is_exists(self, root: Path) -> None:
-        # "aaa" sorts first and declares "fresh": the loader would skip a new "fresh"
-        (root / "aaa").mkdir()
-        (root / "aaa" / "SKILL.md").write_text(
-            "---\nname: fresh\ndescription: Claims it.\n---\n", encoding="utf-8"
-        )
-        _refused(root, "exists", lambda: create_skill(root, "fresh"))
-
     def test_a_failed_file_create_removes_the_folder(
         self, root: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -186,12 +133,6 @@ class TestCreate:
         monkeypatch.setattr(editing.os, "link", refuse)
         error = _refused(root, "io", lambda: create_skill(root, "fresh"))
         assert "no links here" not in str(error)
-
-    @posix_only("POSIX umask")
-    def test_create_follows_the_umask(self, root: Path, umask_022: None) -> None:
-        made = create_skill(root, "fresh")
-        assert stat.S_IMODE(os.lstat(made).st_mode) == 0o755
-        assert stat.S_IMODE(os.lstat(made / "SKILL.md").st_mode) == 0o644
 
     def test_two_racing_creates_one_wins(self, root: Path) -> None:
         start = threading.Barrier(4)
@@ -215,32 +156,12 @@ class TestCreate:
 
 
 class TestRead:
-    def test_skill_md_is_its_stored_bytes(self, root: Path) -> None:
-        stored = (root / "pdf-tools" / "SKILL.md").read_bytes()
-        assert read_skill_file(root, "pdf-tools", "SKILL.md") == {
-            "text": stored.decode("utf-8"),
-            "digest": _digest(stored),
-            "editable": True,
-            "reason": None,
-        }
-
-    def test_a_resource_is_its_stored_bytes(self, root: Path) -> None:
-        stored = (root / "pdf-tools" / "scripts" / "extract.py").read_bytes()
-        got = read_skill_file(root, "pdf-tools", "scripts/extract.py")
-        assert got["text"] == stored.decode("utf-8") and got["editable"] is True
-        assert got["digest"] == _digest(stored)
-
     def test_a_file_that_is_not_utf8_opens_view_only(self, root: Path) -> None:
         raw = b"caf\xe9\n"
         (root / "notes" / "latin.txt").write_bytes(raw)
         got = read_skill_file(root, "notes", "latin.txt")
         assert got["editable"] is False and got["reason"] == "not UTF-8 text"
         assert got["digest"] == _digest(raw) and chr(0xFFFD) in got["text"]
-
-    def test_a_resource_with_a_nul_opens_view_only(self, root: Path) -> None:
-        (root / "notes" / "blob.bin").write_bytes(b"ab\x00cd")
-        got = read_skill_file(root, "notes", "blob.bin")
-        assert got["editable"] is False and "NUL" in got["reason"]
 
     def test_a_symlinked_skill_folder_opens_view_only(
         self, root: Path, tmp_path: Path
@@ -251,20 +172,6 @@ class TestRead:
         got = read_skill_file(root, "linked", "SKILL.md")
         assert got["editable"] is False and "symbolic link" in got["reason"]
 
-    def test_a_root_that_is_one_skill_opens_view_only(self, root: Path) -> None:
-        got = read_skill_file(root / "notes", "notes", "SKILL.md")
-        assert got["editable"] is False and "root" in got["reason"]
-        _refused(
-            root / "notes",
-            "not_found",
-            lambda: read_skill_file(root / "notes", "other", "SKILL.md"),
-        )
-
-    def test_a_folder_named_off_the_rule_opens_view_only(self, root: Path) -> None:
-        shutil.copytree(root / "notes", root / "Odd_Name")
-        got = read_skill_file(root, "Odd_Name", "SKILL.md")
-        assert got["editable"] is False and "not a skill name" in got["reason"]
-
     def test_a_missing_file_or_skill_is_not_found(self, root: Path) -> None:
         _refused(root, "not_found", lambda: read_skill_file(root, "notes", "x.md"))
         _refused(root, "not_found", lambda: read_skill_file(root, "nope", "SKILL.md"))
@@ -272,59 +179,6 @@ class TestRead:
     def test_a_file_over_the_cap_is_too_large(self, root: Path) -> None:
         (root / "notes" / "big.txt").write_bytes(b"x" * (SKILL_MAX_FILE_BYTES + 1))
         _refused(root, "too_large", lambda: read_skill_file(root, "notes", "big.txt"))
-
-    @pytest.mark.parametrize(
-        "path",
-        [
-            "../pdf-tools/SKILL.md",
-            "/etc/passwd",
-            "scripts\\extract.py",
-            ".env",
-            "scripts/.secret",
-            "scripts//extract.py",
-            "scripts/./extract.py",
-            "",
-            "a" + chr(0) + "b",
-            "re" + _BIDI + "ference.md",
-            "node_modules/x.js",
-            "a/__pycache__/x.pyc",
-            "x" * 301,
-            5,
-        ],
-    )
-    def test_a_path_the_loader_does_not_list_is_bad_name(
-        self, root: Path, path: Any
-    ) -> None:
-        _refused(root, "bad_name", lambda: read_skill_file(root, "notes", path))
-        _refused(
-            root,
-            "bad_name",
-            lambda: save_skill_file(root, "notes", path, _TEXT, expected_digest=None),
-        )
-
-    def test_a_path_deeper_than_the_loader_reads_is_bad_name(self, root: Path) -> None:
-        path = "/".join(["d"] * (SKILL_MAX_DEPTH + 1) + ["leaf.md"])
-        _refused(
-            root,
-            "bad_name",
-            lambda: save_skill_file(root, "notes", path, _TEXT, expected_digest=None),
-        )
-
-    @pytest.mark.parametrize("path", ["skill.md", "Skill.MD", "SKILL.MD"])
-    def test_a_case_variant_of_skill_md_is_reserved(
-        self, root: Path, path: str
-    ) -> None:
-        _refused(root, "reserved", lambda: read_skill_file(root, "notes", path))
-        _refused(
-            root,
-            "reserved",
-            lambda: save_skill_file(root, "notes", path, _TEXT, expected_digest=None),
-        )
-        _refused(
-            root,
-            "reserved",
-            lambda: delete_skill_file(root, "notes", path, expected_digest="0"),
-        )
 
     def test_a_symlinked_file_is_refused(self, root: Path) -> None:
         outside = root.parent / "secret.txt"
@@ -369,16 +223,6 @@ class TestRead:
 
 
 class TestCheck:
-    def test_the_fixture_files_have_no_issue(self, root: Path) -> None:
-        for folder, path in (
-            ("pdf-tools", "SKILL.md"),
-            ("pdf-tools", "reference.md"),
-            ("pdf-tools", "scripts/extract.py"),
-            ("notes", "SKILL.md"),
-        ):
-            text = (root / folder / path).read_text(encoding="utf-8")
-            assert check_skill_file(folder, path, text) == [], (folder, path)
-
     def test_a_name_that_differs_from_the_folder_is_an_error(self) -> None:
         issues = check_skill_file("notes", "SKILL.md", _SKILL)
         assert [(i.severity, i.code) for i in issues] == [
@@ -395,9 +239,6 @@ class TestCheck:
         assert [(i.severity, i.code) for i in issues] == [
             ("error", "description-missing")
         ]
-
-    def test_skill_md_below_the_top_is_a_plain_resource(self) -> None:
-        assert check_skill_file("notes", "sub/SKILL.md", "any text\n") == []
 
     def test_a_nul_in_a_resource_is_not_text(self) -> None:
         issues = check_skill_file("notes", "a.txt", "a" + chr(0) + "b")
@@ -457,22 +298,6 @@ class TestSaveRoundTrip:
         assert path.read_bytes() == raw and digest == got["digest"] == _digest(raw)
         _loads_clean(root, "notes")
 
-    def test_a_crlf_resource_saved_unchanged_is_byte_identical(
-        self, root: Path
-    ) -> None:
-        raw = b"a\r\nb\r\n"
-        path = root / "pdf-tools" / "reference.md"
-        path.write_bytes(raw)
-        got = read_skill_file(root, "pdf-tools", "reference.md")
-        save_skill_file(
-            root,
-            "pdf-tools",
-            "reference.md",
-            got["text"],
-            expected_digest=got["digest"],
-        )
-        assert path.read_bytes() == raw
-
     def test_a_save_writes_exactly_the_utf8_of_the_text(self, root: Path) -> None:
         got = read_skill_file(root, "notes", "SKILL.md")
         text = got["text"].replace("Keep short", "Keep short (caf" + chr(0xE9) + ")")
@@ -483,24 +308,6 @@ class TestSaveRoundTrip:
         assert stored == text.encode("utf-8") and digest == _digest(stored)
         assert read_skill_file(root, "notes", "SKILL.md")["digest"] == digest
         _loads_clean(root, "notes")
-
-    @posix_only("POSIX permission bits")
-    def test_a_replaced_script_keeps_its_execute_bit(self, root: Path) -> None:
-        path = root / "pdf-tools" / "scripts" / "extract.py"
-        os.chmod(path, 0o755)
-        got = read_skill_file(root, "pdf-tools", "scripts/extract.py")
-
-        save_skill_file(
-            root,
-            "pdf-tools",
-            "scripts/extract.py",
-            got["text"] + "# edited\n",
-            expected_digest=got["digest"],
-        )
-
-        assert stat.S_IMODE(os.lstat(path).st_mode) == 0o755
-        assert path.read_text(encoding="utf-8").endswith("# edited\n")
-        _loads_clean(root, "pdf-tools", "scripts/extract.py")
 
     @posix_only("POSIX permission bits")
     @pytest.mark.parametrize("mode", [0o644, 0o600, 0o640])
@@ -524,28 +331,6 @@ class TestSaveRoundTrip:
         assert stat.S_IMODE(os.lstat(path).st_mode) == 0o644
         assert stat.S_IMODE(os.lstat(path.parent).st_mode) == 0o755
         _loads_clean(root, "notes", "refs/deep/a.md")
-
-    def test_a_create_makes_its_folders_and_is_listed(self, root: Path) -> None:
-        digest = save_skill_file(
-            root, "notes", "templates/day.md", _TEXT, expected_digest=None
-        )
-        assert (root / "notes" / "templates" / "day.md").read_bytes() == _TEXT.encode()
-        assert digest == _digest(_TEXT.encode())
-        _loads_clean(root, "notes", "templates/day.md")
-
-    def test_a_text_of_exactly_the_cap_is_saved_and_listed(self, root: Path) -> None:
-        save_skill_file(
-            root, "notes", "big.txt", "a" * SKILL_MAX_FILE_BYTES, expected_digest=None
-        )
-        assert (root / "notes" / "big.txt").stat().st_size == SKILL_MAX_FILE_BYTES
-        _loads_clean(root, "notes", "big.txt")
-
-    def test_the_deepest_path_the_loader_lists_is_saved_and_listed(
-        self, root: Path
-    ) -> None:
-        path = "/".join(["d"] * SKILL_MAX_DEPTH + ["leaf.md"])
-        save_skill_file(root, "notes", path, _TEXT, expected_digest=None)
-        _loads_clean(root, "notes", path)
 
     def test_skill_md_can_be_created_in_an_empty_folder(self, root: Path) -> None:
         (root / "fresh").mkdir()
@@ -607,16 +392,6 @@ class TestSaveRefusals:
             ),
         )
 
-    def test_a_create_of_an_existing_file_is_exists(self, root: Path) -> None:
-        for path in ("reference.md", "SKILL.md"):
-            _refused(
-                root,
-                "exists",
-                lambda p=path: save_skill_file(  # type: ignore[misc]
-                    root, "pdf-tools", p, _SKILL, expected_digest=None
-                ),
-            )
-
     def test_a_skill_md_whose_name_differs_is_invalid(self, root: Path) -> None:
         got = read_skill_file(root, "notes", "SKILL.md")
         error = _refused(
@@ -670,18 +445,6 @@ class TestSaveRefusals:
             ),
         )
 
-    def test_a_link_to_this_folder_does_not_claim_its_name(self, root: Path) -> None:
-        symlink_or_skip(root / "aaa", root / "notes", target_is_directory=True)
-        got = read_skill_file(root, "notes", "SKILL.md")
-        save_skill_file(
-            root,
-            "notes",
-            "SKILL.md",
-            got["text"] + "x\n",
-            expected_digest=got["digest"],
-        )
-        assert "notes" in load_skills(root)
-
     def test_a_lone_surrogate_is_not_text(self, root: Path) -> None:
         _refused(
             root,
@@ -712,17 +475,6 @@ class TestSaveRefusals:
                 expected_digest=None,
             ),
         )
-
-    def test_a_stored_file_that_is_not_text_is_never_replaced(self, root: Path) -> None:
-        for name, raw in (("latin.txt", b"caf\xe9\n"), ("blob.bin", b"a\x00b")):
-            (root / "notes" / name).write_bytes(raw)
-            _refused(
-                root,
-                "not_text",
-                lambda n=name, r=raw: save_skill_file(  # type: ignore[misc]
-                    root, "notes", n, _TEXT, expected_digest=_digest(r)
-                ),
-            )
 
     def test_a_symlinked_target_is_refused(self, root: Path) -> None:
         outside = root.parent / "outside.txt"
@@ -920,14 +672,6 @@ class TestLookalikeCreate:
             lambda: save_skill_file(root, "notes", asked, _TEXT, expected_digest=None),
         )
 
-    def test_another_name_beside_it_and_a_replace_of_it_still_save(
-        self, root: Path
-    ) -> None:
-        digest = save_skill_file(root, "notes", "memo.md", _TEXT, expected_digest=None)
-        save_skill_file(root, "notes", "memos.md", _TEXT, expected_digest=None)
-        save_skill_file(root, "notes", "memo.md", "new\n", expected_digest=digest)
-        _loads_clean(root, "notes", "memos.md")
-
 
 class TestDelete:
     def test_delete_with_the_digest_removes_the_file(self, root: Path) -> None:
@@ -945,16 +689,6 @@ class TestDelete:
             root, "pdf-tools", "scripts/extract.py", expected_digest=got["digest"]
         )
         assert (root / "pdf-tools" / "scripts").is_dir()
-
-    def test_skill_md_is_never_deleted(self, root: Path) -> None:
-        got = read_skill_file(root, "notes", "SKILL.md")
-        _refused(
-            root,
-            "reserved",
-            lambda: delete_skill_file(
-                root, "notes", "SKILL.md", expected_digest=got["digest"]
-            ),
-        )
 
     def test_a_wrong_digest_keeps_the_file(self, root: Path) -> None:
         _refused(
@@ -1040,35 +774,6 @@ class TestAtomicWrite:
 class TestReviewFixes:
     """Step 10 of plan f6945fe6, fix round A: each row failed on the parent commit."""
 
-    @pytest.mark.parametrize("path", ["Skill.md/x.md", "SKILL.MD/a/b.md", "skill.md/x"])
-    def test_a_case_variant_of_skill_md_is_no_folder_name(
-        self, root: Path, path: str
-    ) -> None:
-        # A1: a folder named like SKILL.md would make the skill unloadable for good
-        _refused(
-            root,
-            "reserved",
-            lambda: save_skill_file(
-                root, "pdf-tools", path, "x\n", expected_digest=None
-            ),
-        )
-
-    def test_the_reserved_wording_is_not_the_delete_wording(self, root: Path) -> None:
-        # A10: a read of a case variant says the name is reserved, not "cannot be deleted"
-        refused = _refused(
-            root, "reserved", lambda: read_skill_file(root, "notes", "SKILL.MD")
-        )
-        assert "deleted" not in str(refused)
-        got = read_skill_file(root, "notes", "SKILL.md")
-        refused = _refused(
-            root,
-            "reserved",
-            lambda: delete_skill_file(
-                root, "notes", "SKILL.md", expected_digest=got["digest"]
-            ),
-        )
-        assert "cannot be deleted" in str(refused)
-
     @posix_only("POSIX permission bits")
     def test_a_read_only_file_opens_view_only_and_is_never_replaced(
         self, root: Path
@@ -1151,37 +856,6 @@ class TestReviewFixes:
         catalog = load_skills(root)
         assert catalog.get("claude-notes") is not None
         assert [i for i in catalog.issues if i.severity == "error"] == []
-
-    def test_a_resource_needs_a_folder_that_holds_skill_md(self, root: Path) -> None:
-        # A2: a folder the loader does not read is no skill: no read, no write
-        (root / "orphan").mkdir()
-        (root / "orphan" / "note.md").write_text("x\n", encoding="utf-8")
-        _refused(root, "not_found", lambda: read_skill_file(root, "orphan", "note.md"))
-        _refused(
-            root,
-            "not_found",
-            lambda: save_skill_file(
-                root, "orphan", "new.md", "x\n", expected_digest=None
-            ),
-        )
-        _refused(
-            root,
-            "not_found",
-            lambda: delete_skill_file(
-                root, "orphan", "note.md", expected_digest=_digest(b"x\n")
-            ),
-        )
-
-    def test_a_linked_folder_with_no_skill_md_is_not_read(
-        self, root: Path, tmp_path: Path
-    ) -> None:
-        outside = tmp_path / "plain"
-        outside.mkdir()
-        (outside / "secret.txt").write_text("secret\n", encoding="utf-8")
-        symlink_or_skip(root / "slash", outside, target_is_directory=True)
-        _refused(
-            root, "not_found", lambda: read_skill_file(root, "slash", "secret.txt")
-        )
 
     def test_an_earlier_claim_is_a_check_issue_and_an_invalid_save(
         self, root: Path

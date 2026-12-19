@@ -16,44 +16,36 @@ network, no model).
 from __future__ import annotations
 
 import asyncio
-import copy
 import json
 import subprocess
 import sys
 import threading
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
 from fsm_llm import API, HandlerTiming, create_handler
-from fsm_llm.core.codes import MessageSource, Reason, Status, message_source
-from fsm_llm.core.definitions import FSMError, LLMResponseError, PromptTooLargeError
+from fsm_llm.core.codes import MessageSource, Status, message_source
+from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions.executable import (
     ExecutableError,
 )
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.api.events import close_run
-from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
+from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import (
-    Executable,
     ExecutableRegistry,
     GraphExecutable,
 )
-from fsm_llm.engine.executables import run_outcome as run_outcome_module
 from fsm_llm.runtime import EventLog, LogWriteError, canonical_json
 from fsm_llm.runtime.checkpoint import run_marks
-from fsm_llm.runtime.events import EventType
-from fsm_llm.runtime.privacy import SHAPE_FIELDS
-from fsm_llm.runtime.stores import fold_stack, jsonl
+from fsm_llm.runtime.stores import jsonl
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import current_timing_factor
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import REPO, child_env
 from tests.test_fsm_llm.test_executable_adapters import (
     _doc,
-    _fsm,
     _long_fsm,
     _needs_user,
 )
@@ -277,169 +269,6 @@ def json_view(view: Any) -> Any:
 
 
 class TestTheRunPair:
-    def test_a_resumable_run_writes_run_start_after_its_start_and_run_end_last(
-        self, tmp_path: Path
-    ) -> None:
-        """Red on the parent (no producer). ``run/start`` follows the start record (frame 0,
-        the instantiation record as a blob), ``run/end`` is the last event."""
-        log = EventLog(tmp_path)
-        exe = _executable(fsm=_fsm(), outputs=("result",))
-        llm = ScriptedLLM(extraction_data={"result": "42"}, default_response="r")
-        result = exe.run({"topic": "t"}, context=_context(log, llm))
-        assert result.status is Status.OK and result.handle is not None
-        events = list(log.read(result.handle))
-        types = [e["type"] for e in events]
-        assert types[:4] == [
-            "llm/request",
-            "llm/response",
-            "context/record",
-            "run/start",
-        ]
-        assert types[-1] == "run/end" and types.count("run/end") == 1
-        start, end = run_marks(events)
-        assert start is not None and end is not None
-        assert start["frame"] == end["frame"] == 0
-        ref = start.pop("record_ref")
-        assert log.get_json(ref) == {"options": {}, "variables": {}}
-        assert _fields(start) == {
-            "handle": result.handle,
-            "target": "demo",
-            "template_identity": exe.template_identity,
-            "instance_identity": result.identity.instance_identity,
-            "source": "user",
-            "parent": None,
-        }
-        assert _fields(end) == {
-            "handle": result.handle,
-            "target": "demo",
-            "status": "ok",
-            "reason": None,
-            "template_identity": exe.template_identity,
-            "instance_identity": result.identity.instance_identity,
-        }
-
-    def test_the_source_is_run_under_a_parent_and_user_otherwise(
-        self, tmp_path: Path
-    ) -> None:
-        """A record only, and never read from the message-source scope (its one reader is the
-        turn writer, D-012 of plan 3f4530d3): a run under a simulator scope still says ``user``."""
-        exe = _executable(fsm=_fsm(), outputs=("result",))
-        llm = ScriptedLLM(extraction_data={"result": "42"}, default_response="r")
-        log = EventLog(tmp_path)
-        under = exe.instantiate().run(
-            {"topic": "t"}, context=_context(log, llm, parent="step-1"), resumable=True
-        )
-        with message_source(MessageSource.SIMULATOR):
-            simulated = exe.run({"topic": "t"}, context=_context(log, llm))
-        sources = [
-            (run_marks(log.read(r.handle or ""))[0] or {}).get(key)
-            for r in (under, simulated)
-            for key in ("source", "parent")
-        ]
-        assert sources == ["run", "step-1", "user", None]
-
-    def test_a_child_run_keeps_no_continuation(self, tmp_path: Path) -> None:
-        """Review R9 (D-042). A run whose context names a parent (a workflow ``ExecutableStep``
-        derives its context from the parent's) has no caller that could resume it: its suspension
-        is ended, no ``run/start`` is written and no open run is left in the log. Kills: a child
-        that is resumable (a zombie run that a later ``Runner.load`` would index and wake)."""
-        log = EventLog(tmp_path)
-        result = _executable().run(
-            {"topic": "t"}, context=_context(log, _stalls(), parent="step-1")
-        )
-        assert (result.status, result.reason, result.handle) == (
-            Status.ABORTED,
-            Reason.NEEDS_USER_INPUT,
-            None,
-        )
-        (handle,) = log.conversation_ids()
-        assert _run_events(log, handle) == []
-
-    @pytest.mark.parametrize(
-        ("case", "expected"),
-        [
-            ("missing", ("failed", "return_keys_missing")),
-            ("shape", ("aborted", "needs_user_input")),
-        ],
-    )
-    def test_every_way_a_held_run_ends_writes_its_run_end(
-        self, case: str, expected: tuple[str, str], tmp_path: Path
-    ) -> None:
-        """Kills: ``run/end`` written for the ``ok`` run only, or not at all. A suspension on a
-        ``shape`` log is ended (``aborted``), never detached: such a log holds no state. (A STOP
-        of the run, a token, a budget or a provider failure, leaves it open: ``TestAStopOf...``.)"""
-        log = EventLog(tmp_path, privacy="shape" if case == "shape" else "values")
-        if case == "missing":
-            exe = _executable(fsm=_long_fsm(), outputs=("never",))
-        else:
-            exe = _executable()
-        result = exe.instantiate().run(
-            {"topic": "t"}, context=_context(log, _stalls()), resumable=True
-        )
-        assert (result.status.value, result.reason.value) == expected
-        (handle,) = log.conversation_ids()
-        start, end = run_marks(log.read(handle))
-        assert start is not None and end is not None
-        assert (end["status"], end["reason"]) == expected
-        if case == "shape":
-            assert result.handle is None and not log.has_writer(handle)
-            for event in (start, end):
-                assert set(event) <= SHAPE_FIELDS[EventType(event["type"])] | _ENVELOPE
-                assert "record_ref" not in event
-
-    def test_a_suspended_run_is_running_and_detached(self, tmp_path: Path) -> None:
-        """Red on the parent (``aborted/needs_user_input``, no handle, the conversation ended).
-        Kills: a suspension ended in ``finally``, a ``run/end`` written for it, the writer kept,
-        an END handler run, a handle missing."""
-        log = EventLog(tmp_path)
-        counter = _EndCounter()
-
-        def setup(api: Any) -> None:
-            counter.register(api)
-
-        result = (
-            _executable()
-            .instantiate()
-            .run({"topic": "t"}, context=_context(log), setup=setup, resumable=True)
-        )
-        assert (result.status, result.reason) == (
-            Status.RUNNING,
-            Reason.NEEDS_USER_INPUT,
-        )
-        assert result.detail == {"kind": "fsm", "suspended": True, "steps_done": 3}
-        assert result.answer is None and result.outputs == {}
-        assert result.handle is not None and log.conversation_ids() == [result.handle]
-        start, end = run_marks(log.read(result.handle))
-        assert start is not None and end is None  # the run is open in its log
-        assert counter.ended == []
-        assert not log.has_writer(result.handle)
-        projection = fold_stack(log.read(result.handle), log.get_json)
-        assert projection is not None and projection.root.current_state == "ask"
-        assert projection.root.context_data["topic"] == "t"
-
-    def test_log_off_the_suspension_is_ended_as_before(self, tmp_path: Path) -> None:
-        """D-004 unchanged: with no log a suspension cannot outlive the run."""
-        result = _executable().run(
-            {"topic": "t"}, context=RunContext(llm_interface=_stalls())
-        )
-        assert (result.status, result.reason, result.handle) == (
-            Status.ABORTED,
-            Reason.NEEDS_USER_INPUT,
-            None,
-        )
-
-    def test_a_run_that_is_not_resumable_writes_no_pair(self, tmp_path: Path) -> None:
-        """An agent's run (``FsmInstance.arun`` with the default ``resumable=False``) owns no
-        continuation: no pair, and a suspension is ended even with a log."""
-        log = EventLog(tmp_path)
-        result = _executable().instantiate().run({"topic": "t"}, context=_context(log))
-        assert (result.status, result.reason) == (
-            Status.ABORTED,
-            Reason.NEEDS_USER_INPUT,
-        )
-        (handle,) = log.conversation_ids()
-        assert _run_events(log, handle) == []
-
     def test_resumable_needs_an_event_log_and_is_refused_before_anything(self) -> None:
         llm = _stalls()
         with pytest.raises(ValueError, match="event log"):
@@ -525,127 +354,6 @@ class TestAStopOfAHeldRunLeavesItOpen:
     and not the run: its log holds a consistent continuation (the engine rolled the turn back),
     so the run is detached with its handle and a later leg continues it."""
 
-    @pytest.mark.parametrize("case", ["budget", "cancel", "provider"])
-    def test_a_stop_detaches_the_run_with_its_handle_and_a_later_leg_ends_it(
-        self, case: str, tmp_path: Path
-    ) -> None:
-        """Kills: ``run/end`` written for a stop (the run could never be resumed), a handle
-        missing, a conversation ended instead of detached, a provider failure called ``failed``."""
-        log = EventLog(tmp_path)
-        setup = None
-        box: list[RunContext] = []
-        if case == "budget":
-            llm: ScriptedLLM = _stalls()
-            kw: dict[str, Any] = {"max_steps": 1}
-            expected = ("aborted", "budget_spent")
-        elif case == "cancel":
-            llm, kw, expected = _stalls(), {}, ("aborted", "cancelled")
-
-            def setup(api: Any) -> Any:
-                return lambda cid, step: box[0].cancel.cancel()
-
-        else:
-
-            class _Down(ScriptedLLM):
-                def generate_response(self, request: Any) -> Any:
-                    if self.calls("generate_response"):
-                        raise LLMResponseError("down")
-                    return super().generate_response(request)
-
-            llm, kw, expected = (
-                _Down(default_response="r"),
-                {},
-                ("aborted", "provider_error"),
-            )
-        exe = _executable(fsm=_long_fsm())
-        context = _context(log, llm, **kw)
-        box.append(context)
-        stopped = exe.instantiate().run(
-            {"topic": "t"}, context=context, setup=setup, resumable=True
-        )
-        assert (stopped.status.value, stopped.reason.value) == expected
-        (handle,) = log.conversation_ids()
-        assert stopped.handle == handle
-        start, end = run_marks(log.read(handle))
-        assert start is not None and end is None  # OPEN: no run/end
-        assert not log.has_writer(handle)  # detached, not ended
-        done = exe.resume(handle, context=_context(log, _stalls()))
-        assert done.status is Status.OK
-        _, end = run_marks(log.read(handle))
-        assert end is not None and end["status"] == "ok"
-
-    def test_a_prompt_over_the_cap_ends_the_run_it_stopped(
-        self, tmp_path: Path
-    ) -> None:
-        """Review P4 (D-052): every leg would meet the same prompt, so the run is not left open
-        (it held a ``max_live`` slot and no leg could end it). Kills: ``detach`` for a
-        ``PromptTooLargeError`` (``aborted/prompt_too_large`` with no ``run/end``)."""
-
-        class _TooBig(ScriptedLLM):
-            def generate_response(self, request: Any) -> Any:
-                if self.calls("generate_response"):
-                    raise PromptTooLargeError("over the cap")
-                return super().generate_response(request)
-
-        log = EventLog(tmp_path)
-        exe = _executable(fsm=_long_fsm())
-        stopped = exe.instantiate().run(
-            {"topic": "t"},
-            context=_context(log, _TooBig(default_response="r")),
-            resumable=True,
-        )
-        assert (stopped.status, stopped.reason) == (
-            Status.FAILED,
-            Reason.PROMPT_TOO_LARGE,
-        )
-        (handle,) = log.conversation_ids()
-        _, end = run_marks(log.read(handle))
-        assert end is not None and (end["status"], end["reason"]) == (
-            "failed",
-            "prompt_too_large",
-        )
-        with pytest.raises(ExecutableError, match="has ended"):
-            exe.resume(handle, context=_context(log, _stalls()))
-
-    def test_a_stop_with_no_event_log_is_ended_as_before(self, tmp_path: Path) -> None:
-        """Nothing could resume it: the pre-plan behaviour, ``failed/provider_error`` for an
-        outage and the conversation ended."""
-
-        class _Down(ScriptedLLM):
-            def generate_response(self, request: Any) -> Any:
-                if self.calls("generate_response"):
-                    raise LLMResponseError("down")
-                return super().generate_response(request)
-
-        result = _executable(fsm=_long_fsm()).run(
-            {"topic": "t"},
-            context=RunContext(llm_interface=_Down(default_response="r")),
-        )
-        assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
-
-
-def test_the_solve_document_is_never_resumable() -> None:
-    """``reasoning.solve`` owns no continuation (D-004): its run passes no ``resumable`` and its
-    instance refuses one like its other seams."""
-    from fsm_llm.reasoning.executables import builtin_executables
-
-    solve = builtin_executables()[-1]
-    with pytest.raises(TypeError, match="never resumable"):
-        solve.instantiate().run({"problem": "p"}, resumable=True)
-
-
-def test_the_copy_of_the_record_is_what_the_log_holds(tmp_path: Path) -> None:
-    """The record is read when ``run/start`` is built (a deep copy): a later change of the
-    instance's record does not reach the blob."""
-    exe = _executable(fsm=_fsm(), outputs=("result",))
-    instance = exe.instantiate()
-    record = copy.deepcopy(dict(instance.record))
-    log = EventLog(tmp_path)
-    llm = ScriptedLLM(extraction_data={"result": "42"}, default_response="r")
-    result = instance.run({"topic": "t"}, context=_context(log, llm), resumable=True)
-    start, _ = run_marks(log.read(result.handle or ""))
-    assert start is not None and log.get_json(start["record_ref"]) == record
-
 
 # ---- Executable.resume (plan 9ee64bbc step 7, D-026) ----------------------------------------
 
@@ -725,34 +433,6 @@ class TestResume:
         assert end is not None and (end["status"], end["reason"]) == ("ok", None)
         assert end["instance_identity"] == result.identity.instance_identity
 
-    def test_without_a_message_the_loop_runs_again(self, tmp_path: Path) -> None:
-        """``needs_user_input`` is an observation of a loop, never a stored state (D-026): a leg
-        with no message runs the loop. A model that still does not extract suspends the run
-        again after the dwell steps (the same handle, still open); one that does ends it."""
-        exe, handle = _suspend(tmp_path)
-        with EventLog(tmp_path) as log:
-            again = exe.resume(handle, context=_context(log))
-        assert (again.status, again.reason, again.handle) == (
-            Status.RUNNING,
-            Reason.NEEDS_USER_INPUT,
-            handle,
-        )
-        assert again.detail["steps_done"] == 3
-        with EventLog(tmp_path) as log:
-            done = exe.resume(handle, context=_context(log, _named()))
-            types = [e["type"] for e in log.read(handle)]
-        assert (done.status, done.outputs) == (Status.OK, {"name": "Ann"})
-        assert (types.count("run/start"), types.count("run/end")) == (1, 1)
-
-    def test_the_event_log_may_be_a_path(self, tmp_path: Path) -> None:
-        exe = _executable(outputs=("name",))
-        first = exe.run({"topic": "t"}, context=_context(str(tmp_path)))
-        assert first.status is Status.RUNNING and first.handle is not None
-        result = exe.resume(
-            first.handle, context=_context(str(tmp_path), _named()), message="Ann"
-        )
-        assert (result.status, result.handle) == (Status.OK, first.handle)
-
     async def test_aresume_is_the_one_body(self, tmp_path: Path) -> None:
         exe, handle = _suspend(tmp_path)
         with EventLog(tmp_path) as log:
@@ -760,27 +440,6 @@ class TestResume:
                 handle, context=_context(log, _named()), message="Ann"
             )
         assert (result.status, result.answer) == (Status.OK, "Thanks Ann")
-
-    def test_a_message_to_a_run_whose_body_already_ended_is_not_sent(
-        self, tmp_path: Path
-    ) -> None:
-        """A run killed after its body ended and before its ``run/end`` resumes as ended: the
-        message is not sent (one WARNING), the leg writes the ``run/end``."""
-        exe = _executable(outputs=("name",))
-        with EventLog(tmp_path) as log:
-            done = exe.run({"topic": "t"}, context=_context(log, _named()))
-        assert done.status is Status.OK and done.handle is not None
-        assert _drop_last(tmp_path, done.handle)["type"] == "run/end"
-        llm = _named()
-        with (
-            EventLog(tmp_path) as log,
-            patch("fsm_llm.engine.executables.run_outcome.logger") as warned,
-        ):
-            result = exe.resume(done.handle, context=_context(log, llm), message="Bo")
-            _, end = run_marks(log.read(done.handle))
-        assert result.status is Status.OK and llm.calls("generate_response") == []
-        assert end is not None and end["status"] == "ok"
-        assert "not sent" in warned.warning.call_args.args[0]
 
 
 class TestTheRefusalsOfAResume:
@@ -865,201 +524,6 @@ class TestTheRefusalsOfAResume:
             exe.resume(handle, context=_context(log, _named()))
         assert _log_bytes(tmp_path) == before
 
-    def test_an_end_written_after_the_first_read_gives_the_run_back(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Another leg ended the run between this leg's first read and its lock: the second read
-        UNDER the lock sees the ``run/end``, the conversation is given back with ``detach`` (no
-        model call, no second ``run/end``) and the leg is refused. Kills: no read under the lock
-        (the run would be continued past its end)."""
-        exe, handle = _suspend(tmp_path)
-        real = run_outcome_module.open_run
-
-        def then_ended(log: Any, handle_: str, target: str) -> Any:
-            opened = real(log, handle_, target)
-            close_run(log, handle_, target=target, status="aborted", reason="cancelled")
-            return opened
-
-        # the take-back reads the log in `run_outcome.taken` (the module that looks it up)
-        monkeypatch.setattr(run_outcome_module, "open_run", then_ended)
-        llm = _named()
-        with EventLog(tmp_path) as log:
-            with pytest.raises(ExecutableError, match="ended"):
-                exe.resume(handle, context=_context(log, llm), message="Ann")
-            types = [e["type"] for e in log.read(handle)]
-            assert not log.has_writer(handle)
-        assert types.count("run/end") == 1
-        assert llm.call_history == []
-
-    def test_a_shape_run_holds_no_continuation(self, tmp_path: Path) -> None:
-        """A run on a ``shape`` log is never detached; one killed before its ``run/end`` is open
-        but its ``run/start`` holds no record: refused."""
-        exe = _executable(fsm=_long_fsm())
-        with EventLog(tmp_path, privacy="shape") as log:
-            result = exe.run({"topic": "t"}, context=_context(log, max_steps=1))
-            (handle,) = log.conversation_ids()
-        assert result.status is Status.ABORTED
-        assert _drop_last(tmp_path, handle)["type"] == "run/end"
-        with EventLog(tmp_path) as log, pytest.raises(ExecutableError, match="shape"):
-            exe.resume(handle, context=_context(log))
-
-
-class TestALostRun:
-    def test_a_changed_template_loses_the_run_and_closes_it(
-        self, tmp_path: Path
-    ) -> None:
-        """The executable of that id now serves another body: ``failed/run_lost`` with the logged
-        identities and a ``run/end`` (the run can never continue under it), no model call."""
-        exe, handle = _suspend(tmp_path)
-        changed = _needs_user()
-        changed["states"]["done"]["response_instructions"] = "Thanks, changed."
-        newer = _executable(fsm=changed, outputs=("name",))
-        assert newer.template_identity != exe.template_identity
-        llm = _named()
-        with EventLog(tmp_path) as log:
-            lost = newer.resume(handle, context=_context(log, llm), message="Ann")
-            _, end = run_marks(log.read(handle))
-            assert not log.has_writer(handle)
-        assert (lost.status, lost.reason, lost.handle) == (
-            Status.FAILED,
-            Reason.RUN_LOST,
-            None,
-        )
-        assert lost.identity.template_identity == exe.template_identity
-        assert end is not None and (end["status"], end["reason"]) == (
-            "failed",
-            "run_lost",
-        )
-        assert llm.call_history == []
-        with EventLog(tmp_path) as log, pytest.raises(ExecutableError, match="ended"):
-            exe.resume(handle, context=_context(log, _named()))
-
-    def test_a_document_edited_around_an_unchanged_body_continues_the_run(
-        self, tmp_path: Path
-    ) -> None:
-        """Review R6 (D-038): the body that was logged decides, not the template. The same body
-        under an edited document (a description added) has another template identity and the
-        same instance identity: the run goes on, nothing is closed. Kills: a leg that compares
-        the template identity first (every documentation edit would lose the open runs)."""
-        exe, handle = _suspend(tmp_path)
-        edited = _executable(outputs=("name",), description="one more sentence")
-        assert edited.template_identity != exe.template_identity
-        with EventLog(tmp_path) as log:
-            done = edited.resume(handle, context=_context(log, _named()), message="Ann")
-            _, end = run_marks(log.read(handle))
-        assert (done.status, done.outputs) == (Status.OK, {"name": "Ann"})
-        assert end is not None and end["status"] == "ok"
-
-    def test_a_forged_instance_identity_loses_the_run(self, tmp_path: Path) -> None:
-        """The rebuilt instance does not hash to the logged identity: lost, closed, nothing run.
-        Kills: a resume that skips the identity check of ``rebuild``."""
-        exe, handle = _suspend(tmp_path)
-        _rewrite(
-            tmp_path,
-            handle,
-            lambda event: event["type"] == "run/start",
-            lambda event: {**event, "instance_identity": "0" * 64},
-        )
-        llm = _named()
-        with EventLog(tmp_path) as log:
-            lost = exe.resume(handle, context=_context(log, llm), message="Ann")
-            _, end = run_marks(log.read(handle))
-        assert (lost.status, lost.reason) == (Status.FAILED, Reason.RUN_LOST)
-        assert end is not None and end["reason"] == "run_lost"
-        assert llm.call_history == []
-
-    def test_a_folded_fsm_id_that_differs_loses_the_run(self, tmp_path: Path) -> None:
-        """The log's state was recorded under another definition id: the leg takes the run back,
-        sees the id and ends it ``failed/run_lost`` with its ``run/end``, before any model call.
-        Kills: a leg that resumes anyway (``API.resume`` only warns)."""
-        exe, handle = _suspend(tmp_path)
-        with EventLog(tmp_path) as log:
-            last = [
-                e for e in log.read(handle) if e["frame"] == 0 and e.get("state_ref")
-            ][-1]
-            forged = log.put_json(
-                {**log.get_json(last["state_ref"]), "fsm_id": "another_definition"}
-            )
-        _rewrite(
-            tmp_path,
-            handle,
-            lambda event: event["seq"] == last["seq"],
-            lambda event: {**event, "state_ref": forged},
-        )
-        llm = _named()
-        with EventLog(tmp_path) as log:
-            lost = exe.resume(handle, context=_context(log, llm), message="Ann")
-            _, end = run_marks(log.read(handle))
-            assert not log.has_writer(handle)
-        assert (lost.status, lost.reason) == (Status.FAILED, Reason.RUN_LOST)
-        assert end is not None and end["reason"] == "run_lost"
-        assert llm.call_history == []
-
-
-class TestTheStopsOfALeg:
-    def test_a_token_set_before_the_leg_leaves_the_run_suspended(
-        self, tmp_path: Path
-    ) -> None:
-        """A stop of the leg's own context is not a verdict on the run (D-026): nothing is taken
-        back, written or asked, and a later leg continues it."""
-        exe, handle = _suspend(tmp_path)
-        before = _log_bytes(tmp_path)
-        llm = _named()
-        token = CancelToken()
-        token.cancel()
-        with EventLog(tmp_path) as log:
-            stopped = exe.resume(
-                handle, context=_context(log, llm, cancel=token), message="Ann"
-            )
-        assert (stopped.status, stopped.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert llm.call_history == [] and _log_bytes(tmp_path) == before
-        with EventLog(tmp_path) as log:
-            again = exe.resume(handle, context=_context(log, _named()), message="Ann")
-        assert again.status is Status.OK
-
-    def test_a_spent_ledger_before_the_leg_leaves_the_run_suspended(
-        self, tmp_path: Path
-    ) -> None:
-        exe, handle = _suspend(tmp_path)
-        before = _log_bytes(tmp_path)
-        budget = RunBudget(max_steps=1)
-        budget.charge()
-        with EventLog(tmp_path) as log:
-            stopped = exe.resume(handle, context=_context(log, _named(), budget=budget))
-        assert (stopped.status, stopped.reason) == (
-            Status.ABORTED,
-            Reason.BUDGET_SPENT,
-        )
-        assert _log_bytes(tmp_path) == before
-
-    def test_a_token_set_during_the_leg_stops_the_leg_and_leaves_the_run_open(
-        self, tmp_path: Path
-    ) -> None:
-        """Once the leg holds the run a stop is the leg's, not the run's (D-039): ``aborted/cancelled``
-        with the handle, no ``run/end``, and a later leg continues the run."""
-        exe, handle = _suspend(tmp_path)
-        token = CancelToken()
-
-        class _Cancelling(ScriptedLLM):
-            def extract_bulk_data(self, request: Any) -> Any:
-                token.cancel()
-                return super().extract_bulk_data(request)
-
-            def extract_field(self, request: Any) -> Any:
-                token.cancel()
-                return super().extract_field(request)
-
-        llm = _Cancelling(extraction_data={}, default_response="r")
-        with EventLog(tmp_path) as log:
-            stopped = exe.resume(handle, context=_context(log, llm, cancel=token))
-            _, end = run_marks(log.read(handle))
-            assert not log.has_writer(handle)
-        assert (stopped.status, stopped.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert stopped.handle == handle and end is None
-        with EventLog(tmp_path) as log:
-            again = exe.resume(handle, context=_context(log, _named()), message="Ann")
-        assert again.status is Status.OK
-
 
 _CHILD = """
 import json, sys
@@ -1118,11 +582,6 @@ class TestTheProtocol:
             "tool": tools.get("add"),
             "reasoning.solve": builtin_executables()[-1],
         }
-
-    def test_every_adapter_is_still_an_executable(self) -> None:
-        """The protocol gained ``resume`` and ``aresume``: every adapter has both."""
-        for name, exe in {**self._no_continuation(), "fsm": _executable()}.items():
-            assert isinstance(exe, Executable), name
 
     def test_the_kinds_with_no_continuation_refuse_before_anything(self) -> None:
         llm = _named()

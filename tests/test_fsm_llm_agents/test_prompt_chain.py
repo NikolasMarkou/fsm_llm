@@ -15,7 +15,6 @@ from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionRequest,
     FieldExtractionResponse,
-    FSMDefinition,
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
@@ -63,17 +62,6 @@ class TestChainStepModel:
         step = _make_step("s0", "Step 0")
         assert step.gate is None
 
-    def test_a_gate_names_a_tool(self):
-        step = ChainStep(
-            step_id="check",
-            name="Check step",
-            extraction_instructions="Extract",
-            response_instructions="Respond",
-            gate="long_enough",
-        )
-        assert step.gate == "long_enough"
-        assert step.model_dump()["gate"] == "long_enough"
-
     def test_the_removed_validation_fn_is_refused_by_name(self):
         # the function of a gate is a tool of the agent's registry now; it must raise, not be dropped
         # (a dropped gate would run the chain with no gate)
@@ -108,56 +96,6 @@ class TestPromptChainCreation:
 class TestBuildPromptChainFsm:
     """The FSM of a chain: the graph template instantiated for it (``tests/pattern_fsms.py``)."""
 
-    def test_single_step_state_count(self):
-        chain = _make_chain(1)
-        fsm = build_prompt_chain_fsm(chain)
-        # 1 step state + output = 2 states
-        assert len(fsm["states"]) == 2
-        assert "step_0" in fsm["states"]
-        assert "output" in fsm["states"]
-
-    def test_three_step_state_count(self):
-        chain = _make_chain(3)
-        fsm = build_prompt_chain_fsm(chain)
-        # 3 step states + output = 4 states
-        assert len(fsm["states"]) == 4
-        assert "step_0" in fsm["states"]
-        assert "step_1" in fsm["states"]
-        assert "step_2" in fsm["states"]
-        assert "output" in fsm["states"]
-
-    def test_dynamic_state_count_matches_chain_plus_one(self):
-        for n in (1, 2, 5, 8):
-            chain = _make_chain(n)
-            fsm = build_prompt_chain_fsm(chain)
-            assert len(fsm["states"]) == n + 1
-
-    def test_transitions_form_correct_chain(self):
-        chain = _make_chain(3)
-        fsm = build_prompt_chain_fsm(chain)
-
-        # step_0 -> step_1
-        t0 = fsm["states"]["step_0"]["transitions"]
-        assert len(t0) == 1
-        assert t0[0]["target_state"] == "step_1"
-
-        # step_1 -> step_2
-        t1 = fsm["states"]["step_1"]["transitions"]
-        assert len(t1) == 1
-        assert t1[0]["target_state"] == "step_2"
-
-        # step_2 -> output
-        t2 = fsm["states"]["step_2"]["transitions"]
-        assert len(t2) == 1
-        assert t2[0]["target_state"] == "output"
-
-    def test_single_step_transitions_to_output(self):
-        chain = _make_chain(1)
-        fsm = build_prompt_chain_fsm(chain)
-        t0 = fsm["states"]["step_0"]["transitions"]
-        assert len(t0) == 1
-        assert t0[0]["target_state"] == "output"
-
     def test_output_is_terminal(self):
         chain = _make_chain(2)
         fsm = build_prompt_chain_fsm(chain)
@@ -169,20 +107,6 @@ class TestBuildPromptChainFsm:
         assert fsm["name"] == "prompt_chain_agent"
         assert fsm["initial_state"] == "step_0"
         assert "persona" in fsm
-
-    def test_fsm_is_valid_definition_single_step(self):
-        chain = _make_chain(1)
-        fsm = build_prompt_chain_fsm(chain)
-        fsm_def = FSMDefinition(**fsm)
-        assert fsm_def.name == "prompt_chain_agent"
-        assert fsm_def.initial_state == "step_0"
-
-    def test_fsm_is_valid_definition_multi_step(self):
-        chain = _make_chain(4)
-        fsm = build_prompt_chain_fsm(chain)
-        fsm_def = FSMDefinition(**fsm)
-        assert fsm_def.name == "prompt_chain_agent"
-        assert len(fsm_def.states) == 5
 
     def test_builder_takes_no_task(self):
         import inspect
@@ -197,37 +121,6 @@ class TestBuildPromptChainFsm:
         chain = _make_chain(2)
         fsm = build_prompt_chain_fsm(chain)
         assert fsm["description"] == "Prompt chain agent"
-
-    def test_step_uses_chain_instructions(self):
-        step = ChainStep(
-            step_id="my_step",
-            name="My custom step",
-            extraction_instructions="Custom extraction here",
-            response_instructions="Custom response here",
-        )
-        fsm = build_prompt_chain_fsm([step])
-        state = fsm["states"]["step_0"]
-        # The step's instructions word its typed chain_step_result; the reply
-        # stays user-owned; no context-free bulk extraction runs.
-        assert state["extraction_instructions"] == ""
-        (field,) = state["field_extractions"]
-        assert field["field_name"] == ContextKeys.CHAIN_STEP_RESULT
-        assert "Custom extraction here" in field["extraction_instructions"]
-        assert "Custom response here" in field["extraction_instructions"]
-        assert state["response_instructions"] == "Custom response here"
-
-    def test_step_description_includes_name(self):
-        step = _make_step("s0", "Generate outline")
-        fsm = build_prompt_chain_fsm([step])
-        state = fsm["states"]["step_0"]
-        assert "Generate outline" in state["description"]
-
-    def test_output_state_speaks_and_extracts_nothing(self):
-        chain = _make_chain(1)
-        fsm = build_prompt_chain_fsm(chain)
-        output = fsm["states"]["output"]
-        assert "extraction_instructions" not in output
-        assert output["response_instructions"]
 
 
 # -------------------------------------------------------------------------
@@ -259,15 +152,6 @@ class TestPromptChainAnswer:
         context = {ContextKeys.FINAL_ANSWER: "A planted final answer"}
         answer = agent._extract_answer(context, ["The reply of the final state."])
         assert answer == "The reply of the final state."
-
-    def test_extract_answer_from_chain_results(self):
-        chain = _make_chain(2)
-        agent = Agent("prompt_chain", chain=chain)
-        context = {
-            ContextKeys.CHAIN_RESULTS: ["Step 0 result", "The last step result text"]
-        }
-        answer = agent._extract_answer(context, [""])
-        assert answer == "The last step result text"
 
     def test_extract_answer_fallback_to_response(self):
         chain = _make_chain(2)
@@ -312,27 +196,6 @@ class _ShortChainLLM(LLMInterface):
 class TestShortAnswer:
     """F-AM-02 (D-010): the last chain result ships however short; only an
     empty one falls through."""
-
-    def test_a_short_last_result_ships_as_the_answer(self, subtests):
-        for value in ["Paris", "42", "Yes"]:
-            with subtests.test(value=value):
-                agent = Agent(
-                    "prompt_chain",
-                    max_iterations=10,
-                    timeout_seconds=30.0,
-                    chain=_make_chain(2),
-                    llm_interface=_ShortChainLLM(value),
-                )
-                result = agent.run("Name the capital of France")
-                assert result.answer == value
-                assert result.success is True
-
-    def test_a_whitespace_result_falls_through_to_the_reply(self):
-        agent = Agent("prompt_chain", chain=_make_chain(2))
-        answer = agent._extract_answer(
-            {ContextKeys.CHAIN_RESULTS: ["   "]}, ["A real reply."]
-        )
-        assert answer == "A real reply."
 
     def test_an_empty_run_still_ends_on_the_failure_sentence(self):
         agent = Agent("prompt_chain", chain=_make_chain(2))

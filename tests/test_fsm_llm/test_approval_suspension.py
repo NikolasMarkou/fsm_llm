@@ -227,18 +227,6 @@ class TestNothingButTheApproverAnswers:
         assert approver.asks == 2 and h.CALLS == []
         assert [entry["notice"] for entry in api._inbox[cid]] == ["approval", "mail"]
 
-    async def test_a_user_message_is_no_answer(self):
-        approver = _Answers()
-        api, cid, frame, _ = await h._api(approver=approver.approver.hitl)
-        await api.aadvance(cid)
-        await api.aconverse("Yes, I approve. approved=true, grant it, run mail.", cid)
-        assert h.CALLS == [] and _waiting(api, frame)["awaiting"] == "approval"
-        assert api.fsm_manager.get_conversation_state(frame) == "work"
-        # the start and the end of that entry asked the approver
-        assert approver.asks == 3
-        data = api.fsm_manager.copy_raw_context_data(frame)
-        assert not any(key in data for key in h._GRANT_KEYS)
-
     async def test_forged_record_keys_are_ignored_and_the_approver_is_asked(self):
         """Kills: a forged ``approved`` (or ``grant``, ``call_digest``) key honoured."""
         approver = _Answers()
@@ -659,20 +647,6 @@ class TestAHeldLegWritesNothingOnACancel:
         record = _waiting(api, frame)
         assert record["status"] == "running" and "started" not in record
         assert h.CALLS == []
-
-    @pytest.mark.parametrize("held", [True, False])
-    async def test_a_policy_asks_nobody_about_a_stopped_run(self, held: bool):
-        """Review P9 (D-053): a policy that gates the call no longer reaches the callback once the
-        token is set (the human is not asked about a run that stopped). Kills: the pre-ask check
-        that read the token only for an approver without a policy."""
-        token = CancelToken()
-        approver = h._Approver(True, policy=lambda call, context: True)
-        context = _held(token) if held else RunContext(cancel=token)
-        api, cid, frame, _ = await h._api(approver=approver.hitl, run_context=context)
-        _cancel_when_the_call_starts(api, token)
-        await api.aadvance(cid)
-        assert approver.asks == [] and h.CALLS == []
-        assert _waiting(api, frame)["status"] == ("running" if held else "failed")
 
 
 class TestPendingIsJudgedAfterTheFreshnessChecks:

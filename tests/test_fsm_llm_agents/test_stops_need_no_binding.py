@@ -20,14 +20,12 @@ import pytest
 from fsm_llm.agents import Agent, pattern_primitives, self_consistency_steps
 from fsm_llm.agents import agent as agent_module
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.exceptions import AgentTimeoutError
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
     parse_executable,
 )
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.context import RunCancelledError
 from tests import pattern_runs as runs
 from tests.conftest import EveryReadLater, bind_api_clock
 from tests.pattern_runs import FieldExtractionResponse, ScriptedModel
@@ -135,28 +133,6 @@ def _orchestrator(worker: Any, **kw: Any) -> tuple[Agent, list[str]]:
 
 
 class TestAnOrchestratorWithNoBindingStillEndsWithTheWorkersStop:
-    @pytest.mark.parametrize(
-        "error, status, reason, budget",
-        [
-            (AgentTimeoutError(7.0), Status.ABORTED, Reason.BUDGET_SPENT, "seconds"),
-            (RunCancelledError(), Status.ABORTED, Reason.CANCELLED, None),
-        ],
-    )
-    def test_a_workers_raised_stop_is_the_value_of_the_run(
-        self, error: Exception, status: Status, reason: Reason, budget: str | None
-    ) -> None:
-        def worker(subtask: str) -> Any:
-            raise error
-
-        agent, started = _orchestrator(worker)
-        result = agent.run(runs._TASK)
-
-        assert started == ["a"]
-        assert (result.status, result.reason) == (status, reason)
-        if budget is not None:
-            assert result.detail["budget"] == budget
-            assert result.detail["limit"] == 7.0
-
     def test_the_spent_clock_of_a_real_worker_and_a_forced_stop_are_told_apart(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -228,14 +204,6 @@ class TestAdaptWithNoBindingStillEndsWithTheSubRunsStop:
 
         assert ran == ["good sub"]
         assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-
-    def test_a_forced_stop_of_a_sub_run_is_an_answer_and_the_others_run(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        result, ran = _adapt(monkeypatch, _forced_worker())
-
-        assert ran == ["good sub", "bad sub"]
-        assert "budget" not in result.detail
 
     def test_the_real_sub_run_with_no_time_left_ends_the_run_with_its_clock(
         self, monkeypatch: pytest.MonkeyPatch

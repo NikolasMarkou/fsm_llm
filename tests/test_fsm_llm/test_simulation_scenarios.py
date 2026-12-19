@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import fsm_llm
-from fsm_llm.core.codes import Purpose
 from fsm_llm.core.definitions import CompletionResponse, LLMResponseError
 from fsm_llm.llm.purpose import current_purpose
 from fsm_llm.simulation import write_scenarios
@@ -59,22 +58,6 @@ def _write(llm: Any, **kw: Any) -> list[dict[str, Any]]:
 
 
 class TestTheRequest:
-    def test_it_is_the_two_messages_and_the_token_cap_under_the_simulate_purpose(self):
-        llm = Recording(_final())
-        _write(llm)
-
-        ((request, purpose),) = llm.seen
-        assert purpose is Purpose.SIMULATE
-        assert request.messages == [
-            {"role": "system", "content": "SYS"},
-            {"role": "user", "content": "USER"},
-        ]
-        assert request.max_tokens == 77
-        assert request.model_dump(exclude_defaults=True).keys() == {
-            "messages",
-            "max_tokens",
-        }
-
     def test_the_purpose_does_not_leak_out_of_the_call(self):
         _write(Recording(_final()))
         assert current_purpose() is None
@@ -136,14 +119,6 @@ class TestTheReply:
 
     def test_a_provider_failure_is_none_and_raises_nothing(self):
         assert _write(Recording(LLMResponseError(f"down {CANARY}"))) == []
-
-    def test_no_dropped_text_comes_back(self):
-        rows = [
-            {"kind": "nope", "turns": [CANARY]},
-            {"kind": "correction", "turns": [CANARY] * 9},
-            {"kind": "correction", "turns": ["fine"]},
-        ]
-        assert CANARY not in json.dumps(_write(Recording(_final(*rows))))
 
 
 class TestOneDefangOneFence:

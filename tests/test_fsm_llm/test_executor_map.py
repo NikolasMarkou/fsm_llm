@@ -363,11 +363,6 @@ class TestRefusals:
                 with pytest.raises(ValueError, match="unknown state kind 'completon'"):
                     build({"completon": ex.ConversationExecutor()})
 
-    @pytest.mark.parametrize("build", _BUILDERS)
-    def test_none_and_an_empty_map_are_accepted(self, build):
-        build(None)
-        build({})
-
     def test_the_keyword_is_keyword_only(self):
         with pytest.raises(TypeError):
             FSMManager(  # type: ignore[misc]

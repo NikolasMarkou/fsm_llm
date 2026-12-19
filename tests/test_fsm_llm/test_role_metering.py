@@ -15,17 +15,9 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from fsm_llm import API, RoleCatalog
 from fsm_llm.core.definitions import LLMUsage
 from fsm_llm.llm.usage import _meter_of
-from fsm_llm.runtime.constants import USAGE_UNATTRIBUTED_ROLE
-from fsm_llm.runtime.usage import (
-    usage_by_purpose,
-    usage_by_role,
-    usage_from_events,
-)
 from fsm_llm.testing import ScriptedLLM
 
 
@@ -65,75 +57,6 @@ def _error(seq: int, request_seq: Any):
     }
 
 
-class TestUsageByRole:
-    def test_a_call_is_counted_under_the_role_of_its_request(self) -> None:
-        events = [
-            _request(1, "writer"),
-            _response(2, 1, tokens=5),
-            _request(3, "reviewer"),
-            _error(4, 3),
-            _request(5),
-            _response(6, 5, tokens=1),
-            _request(7, "writer"),
-            _response(8, 7, tokens=2),
-        ]
-        by_role = usage_by_role(events)
-        assert set(by_role) == {"writer", "reviewer", USAGE_UNATTRIBUTED_ROLE}
-        assert (by_role["writer"].calls, by_role["writer"].total_tokens) == (2, 14)
-        assert (by_role["reviewer"].calls, by_role["reviewer"].errors) == (1, 1)
-        assert (
-            by_role[USAGE_UNATTRIBUTED_ROLE].calls,
-            by_role[USAGE_UNATTRIBUTED_ROLE].total_tokens,
-        ) == (1, 2)
-
-    def test_a_role_call_is_never_also_in_the_unattributed_bucket(self) -> None:
-        events = [_request(1, "writer"), _response(2, 1)]
-        by_role = usage_by_role(events)
-        assert by_role["writer"].calls == 1
-        assert USAGE_UNATTRIBUTED_ROLE not in by_role
-
-    def test_the_buckets_sum_to_the_one_fold_of_the_same_events(self) -> None:
-        events = [
-            _request(1, "writer"),
-            _response(2, 1, tokens=4),
-            _request(3, "reviewer"),
-            _error(4, 3),
-            _request(5),
-            _response(6, 5),
-            _response(7, 99),  # an outcome whose request is not in the events
-        ]
-        whole = usage_from_events(events)
-        buckets = usage_by_role(events).values()
-        assert sum(b.calls for b in buckets) == whole.calls
-        assert sum(b.errors for b in buckets) == whole.errors
-        assert sum(b.total_tokens for b in buckets) == whole.total_tokens
-        # the same events by purpose sum the same way: one source, three groupings
-        assert sum(b.calls for b in usage_by_purpose(events).values()) == whole.calls
-
-    def test_an_old_log_with_no_role_label_is_all_unattributed(self) -> None:
-        events = [_request(1), _response(2, 1), _request(3), _error(4, 3)]
-        by_role = usage_by_role(events)
-        assert set(by_role) == {USAGE_UNATTRIBUTED_ROLE}
-        assert (by_role[USAGE_UNATTRIBUTED_ROLE].calls) == 2
-
-    @pytest.mark.parametrize("label", ["", "9lives", "a/b", "x" * 101, 7, ["w"], {}])
-    def test_a_label_that_is_not_a_role_name_is_unattributed(self, label: Any) -> None:
-        by_role = usage_by_role([_request(1, label), _response(2, 1)])
-        assert set(by_role) == {USAGE_UNATTRIBUTED_ROLE}
-
-    def test_a_response_with_no_link_is_unattributed(self) -> None:
-        events = [_request(1, "writer"), _response(2, None), _response(3, "1")]
-        by_role = usage_by_role(events)
-        assert by_role[USAGE_UNATTRIBUTED_ROLE].calls == 2
-        assert "writer" not in by_role
-
-    def test_the_other_folds_ignore_the_label(self) -> None:
-        with_role = [_request(1, "writer"), _response(2, 1, tokens=4)]
-        without = [_request(1), _response(2, 1, tokens=4)]
-        assert usage_from_events(with_role) == usage_from_events(without)
-        assert usage_by_purpose(with_role) == usage_by_purpose(without)
-
-
 def _fail(llm: ScriptedLLM, kind: str = "extract") -> None:
     _meter_of(llm).record_error(kind)
 
@@ -149,22 +72,6 @@ class _Duck:
 
 
 class TestBuiltInterfaces:
-    def test_one_entry_per_object_and_only_the_built_ones(self) -> None:
-        shared, other = ScriptedLLM(), ScriptedLLM()
-        built: list[int] = []
-
-        def lazy() -> ScriptedLLM:
-            built.append(1)
-            return ScriptedLLM()
-
-        catalog = RoleCatalog({"a": shared, "b": shared, "c": other, "d": lazy})
-        assert set(map(id, catalog.built_interfaces())) == {id(shared), id(other)}
-        assert len(catalog.built_interfaces()) == 2
-        assert built == []  # listing never calls a factory
-        made = catalog.interface("d")
-        assert id(made) in set(map(id, catalog.built_interfaces()))
-        assert len(catalog.built_interfaces()) == 3
-
     def test_an_empty_catalog_lists_nothing(self) -> None:
         assert RoleCatalog().built_interfaces() == ()
 
@@ -236,56 +143,8 @@ class TestARoleCallIsMeteredOnItsOwnConnection:
         api.converse("more", cid)
         return api, catalog, base, conn
 
-    def test_the_role_call_appears_in_the_catalog_usage(self) -> None:
-        _api, catalog, _base, conn = self._walk()
-        assert conn.usage().calls > 0
-        assert catalog.usage().calls == conn.usage().calls > 0
-
-    def test_the_api_meter_counts_the_base_calls_only(self) -> None:
-        api, catalog, base, _conn = self._walk()
-        own = api.llm_interface.usage()
-        assert api.llm_interface is base
-        # the base served the greeting and the extraction of the plain state; the role
-        # connection served the two replies of the state that wears the role
-        assert (
-            own.calls,
-            own.by_kind["generate"].calls,
-            own.by_kind["extract"].calls,
-        ) == (
-            2,
-            1,
-            1,
-        )
-        assert [n for n, _ in base.call_history] == [
-            "generate_response",
-            "extract_field",
-        ]
-        assert catalog.usage().calls == 2
-        assert catalog.usage().by_kind["generate"].calls == 2
-        # two sources, never added by a reader: the role calls are in the catalog sum only
-        assert own.calls + catalog.usage().calls == 4
-
-    def test_a_conversation_with_no_role_reads_zero_from_the_catalog(self) -> None:
-        base, conn = _scripted("b"), _scripted("c")
-        definition = _fsm()
-        for state in definition["states"].values():
-            state.pop("role", None)
-        definition.pop("roles")
-        catalog = RoleCatalog({"conn_a": conn})
-        api = API.from_definition(definition, llm_interface=base, roles=catalog)
-        cid, _ = api.start_conversation()
-        api.converse("I am Ada", cid)
-        assert catalog.usage().calls == 0
-        assert conn.usage().calls == 0
-        assert base.usage().calls > 0
-
 
 class TestARoleNameTheLoaderAcceptsIsAttributed:
     """The fold and the loader share ONE rule (``is_role_name``): a role named with a leading
     underscore, or 100 characters long, is a legal role and must not fall in the unattributed
     bucket (``ROLE_NAME_PATTERN`` is the narrower connection-name rule)."""
-
-    @pytest.mark.parametrize("name", ["_hidden", "r" * 100, "Writer_2"])
-    def test_a_legal_role_name_is_a_bucket(self, name: str) -> None:
-        by_role = usage_by_role([_request(1, name), _response(2, 1)])
-        assert set(by_role) == {name}

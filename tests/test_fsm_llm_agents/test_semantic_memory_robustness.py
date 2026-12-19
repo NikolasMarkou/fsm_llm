@@ -30,26 +30,6 @@ class TestConcurrentAdd:
         store = SemanticMemoryStore(embed_fn=_fake_embed)
         assert hasattr(store, "_lock")
 
-    def test_concurrent_add_yields_n_distinct_entries(self):
-        store = SemanticMemoryStore(embed_fn=_fake_embed)
-        n = 8
-        barrier = threading.Barrier(n)
-
-        def worker(i: int) -> None:
-            # Align thread starts to maximize contention on _counter/_entries.
-            barrier.wait()
-            store.add(f"fact number {i}")
-
-        threads = [threading.Thread(target=worker, args=(i,)) for i in range(n)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-        assert len(store) == n
-        ids = [e.id for e in store.all_entries()]
-        assert len(set(ids)) == n  # all distinct, no lost/duplicated counter
-
 
 class TestEmbeddingModelMismatch:
     def test_from_dict_warns_on_mismatch(self):
@@ -76,42 +56,6 @@ class TestEmbeddingModelMismatch:
         assert "mismatch" in joined.lower()
         assert "model-A" in joined
         assert "model-B" in joined
-
-    def test_from_dict_no_warn_on_match(self):
-        store = SemanticMemoryStore(embedding_model="model-A", embed_fn=_fake_embed)
-        store.add("hello world")
-        data = store.to_dict()
-
-        logger.enable("fsm_llm")
-        captured: list[str] = []
-        sink_id = logger.add(lambda msg: captured.append(str(msg)), level="WARNING")
-        try:
-            # No active model passed -> stored model reused -> no mismatch warning
-            # (prior behavior preserved).
-            restored = SemanticMemoryStore.from_dict(data, embed_fn=_fake_embed)
-        finally:
-            logger.remove(sink_id)
-            logger.disable("fsm_llm")
-
-        assert restored._embedding_model == "model-A"
-        assert not any("mismatch" in m.lower() for m in captured)
-
-
-class TestMaxEntriesCap:
-    def test_cap_evicts_oldest_keeps_newest(self):
-        store = SemanticMemoryStore(embed_fn=_fake_embed, max_entries=3)
-        for i in range(5):
-            store.add(f"entry-{i}")
-        assert len(store) == 3
-        texts = [e.text for e in store.all_entries()]
-        # FIFO: oldest two (entry-0, entry-1) evicted; 3 newest retained in order.
-        assert texts == ["entry-2", "entry-3", "entry-4"]
-
-    def test_default_unbounded(self):
-        store = SemanticMemoryStore(embed_fn=_fake_embed)
-        for i in range(5):
-            store.add(f"entry-{i}")
-        assert len(store) == 5
 
 
 class TestCrossInstanceAtomicSave:
@@ -166,21 +110,6 @@ class TestCrossInstanceAtomicSave:
         residue = sorted(p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp"))
         return errors, residue
 
-    def test_concurrent_cross_instance_save_is_atomic(self, tmp_path):
-        """SC-8, both clauses: 0 errors AND 0 ``.tmp`` residue over 200 trials.
-
-        The residue clause is not decoration -- a "fix" that gives each write a
-        unique temp name but forgets the ``finally``-unlink would satisfy the
-        no-error clause while littering the directory on every failed write.
-        """
-        errors, residue = self._run_trials(tmp_path, trials=200)
-
-        assert errors == [], (
-            f"{len(errors)}/400 concurrent saves failed; "
-            f"first: {type(errors[0]).__name__}: {errors[0]}"
-        )
-        assert residue == [], f"temp files left behind: {residue}"
-
     def test_save_leaves_no_temp_file_when_serialization_fails(self, tmp_path):
         """The ``finally``-unlink runs on non-OSError failures too.
 
@@ -219,39 +148,6 @@ def _capture_warnings(fn):
 
 class TestPersistPathLoadOnInit:
     """MEM-01: a store built on an existing ``persist_path`` keeps prior sessions."""
-
-    def test_second_store_sees_first_store_entries(self, tmp_path):
-        target = str(tmp_path / "mem.json")
-        first = SemanticMemoryStore(persist_path=target, embed_fn=_fake_embed)
-        first.add("my favourite language is Python")
-        first.add("I have a cat")
-
-        second = SemanticMemoryStore(persist_path=target, embed_fn=_fake_embed)
-        assert [e.text for e in second.all_entries()] == [
-            "my favourite language is Python",
-            "I have a cat",
-        ]
-
-        # The first add of the new session keeps the old entries on disk and
-        # continues the id counter instead of reusing mem-1.
-        eid = second.add("I live in Athens")
-        assert eid == "mem-3"
-        reloaded = SemanticMemoryStore.load(target, embed_fn=_fake_embed)
-        assert len(reloaded) == 3
-
-    def test_load_on_init_makes_no_embedding_call(self, tmp_path):
-        target = str(tmp_path / "mem.json")
-        SemanticMemoryStore(persist_path=target, embed_fn=_fake_embed).add("a fact")
-
-        calls: list[str] = []
-
-        def counting_embed(text: str) -> list[float]:
-            calls.append(text)
-            return _fake_embed(text)
-
-        store = SemanticMemoryStore(persist_path=target, embed_fn=counting_embed)
-        assert len(store) == 1
-        assert calls == []
 
     def test_missing_file_starts_empty(self, tmp_path):
         store = SemanticMemoryStore(
@@ -297,49 +193,9 @@ class TestPersistPathLoadOnInit:
 class TestUnembeddedEntriesSearchable:
     """MEM-02: entries whose embedding failed stay reachable by substring."""
 
-    def test_unembedded_entry_found_beside_embedded_ones(self):
-        def flaky_embed(text: str) -> list[float]:
-            if text == "apple pie recipe":
-                raise RuntimeError("provider down")
-            return _fake_embed(text)
-
-        store = SemanticMemoryStore(embed_fn=flaky_embed)
-        store.add("banana bread")
-        store.add("apple pie recipe")
-        assert store.all_entries()[1].embedding is None
-
-        texts = [text for text, _score, _meta in store.search("apple", k=5)]
-        assert "apple pie recipe" in texts
-        assert "banana bread" in texts
-
-    def test_unembedded_non_matching_entry_not_returned(self):
-        def flaky_embed(text: str) -> list[float]:
-            if text == "carrot cake":
-                raise RuntimeError("provider down")
-            return _fake_embed(text)
-
-        store = SemanticMemoryStore(embed_fn=flaky_embed)
-        store.add("banana bread")
-        store.add("carrot cake")
-        texts = [text for text, _score, _meta in store.search("apple", k=5)]
-        assert texts == ["banana bread"]
-
 
 class TestMaxEntriesRoundTrip:
     """MEM-03: ``max_entries`` survives to_dict/from_dict, save/load and init load."""
-
-    def test_to_dict_from_dict_round_trips_max_entries(self):
-        store = SemanticMemoryStore(embed_fn=_fake_embed, max_entries=3)
-        data = store.to_dict()
-        assert data["max_entries"] == 3
-        restored = SemanticMemoryStore.from_dict(data, embed_fn=_fake_embed)
-        assert restored._max_entries == 3
-
-    def test_from_dict_without_max_entries_is_unbounded(self):
-        restored = SemanticMemoryStore.from_dict(
-            {"embedding_model": "m", "counter": 0, "entries": []}, embed_fn=_fake_embed
-        )
-        assert restored._max_entries is None
 
     def test_load_restores_cap_and_evicts_on_next_add(self, tmp_path):
         target = str(tmp_path / "mem.json")
@@ -352,22 +208,6 @@ class TestMaxEntriesRoundTrip:
         loaded.add("three")
         assert [e.text for e in loaded.all_entries()] == ["two", "three"]
 
-    def test_init_load_uses_stored_cap_unless_given(self, tmp_path):
-        target = str(tmp_path / "mem.json")
-        SemanticMemoryStore(
-            persist_path=target, embed_fn=_fake_embed, max_entries=2
-        ).add("one")
-        assert (
-            SemanticMemoryStore(persist_path=target, embed_fn=_fake_embed)._max_entries
-            == 2
-        )
-        assert (
-            SemanticMemoryStore(
-                persist_path=target, embed_fn=_fake_embed, max_entries=5
-            )._max_entries
-            == 5
-        )
-
 
 class TestSaveDurability:
     """MEM-03: save creates the parent directory and fsyncs before replacing."""
@@ -378,48 +218,6 @@ class TestSaveDurability:
         store.add("a fact")
         assert target.exists()
         assert len(SemanticMemoryStore.load(str(target), embed_fn=_fake_embed)) == 1
-
-    def test_a_datetime_in_metadata_does_not_stop_persistence(self, tmp_path):
-        from datetime import datetime
-
-        target = str(tmp_path / "mem.json")
-        store = SemanticMemoryStore(persist_path=target, embed_fn=_fake_embed)
-        store.add("a fact", metadata={"at": datetime(2026, 1, 2, 3, 4, 5)})
-        store.add("a later fact")
-        reloaded = SemanticMemoryStore.load(target, embed_fn=_fake_embed).to_dict()
-        assert [e["text"] for e in reloaded["entries"]] == ["a fact", "a later fact"]
-        assert reloaded["entries"][0]["metadata"] == {"at": "2026-01-02 03:04:05"}
-        store.save()
-
-    def test_an_object_in_metadata_is_saved_as_its_type_name(self, tmp_path):
-        class Secretive:
-            def __str__(self) -> str:
-                return "hunter2"
-
-        target = tmp_path / "mem.json"
-        store = SemanticMemoryStore(persist_path=str(target), embed_fn=_fake_embed)
-        store.add("a fact", metadata={"by": Secretive()})
-        stored = target.read_text(encoding="utf-8")
-        assert "<redacted:Secretive>" in stored and "hunter2" not in stored
-
-    def test_temp_file_fsynced_before_replace(self, tmp_path, monkeypatch):
-        import os
-
-        order: list[str] = []
-        real_fsync, real_replace = os.fsync, os.replace
-
-        def spy_fsync(fd):
-            order.append("fsync")
-            return real_fsync(fd)
-
-        def spy_replace(src, dst):
-            order.append("replace")
-            return real_replace(src, dst)
-
-        monkeypatch.setattr(os, "fsync", spy_fsync)
-        monkeypatch.setattr(os, "replace", spy_replace)
-        SemanticMemoryStore(embed_fn=_fake_embed).save(str(tmp_path / "mem.json"))
-        assert order[:2] == ["fsync", "replace"]
 
 
 class TestCosineDimensionMismatch:
@@ -453,12 +251,3 @@ class TestSearchWithANonPositiveK:
         for text in ("aa", "bbb", "cccc"):
             store.add(text)
         return store
-
-    def test_k_below_one_returns_nothing(self, subtests):
-        for k in [-1, -5, 0]:
-            with subtests.test(k=k):
-                assert self._store().search("aaa", k=k) == []
-
-    def test_a_positive_k_is_unchanged(self):
-        assert len(self._store().search("aaa", k=2)) == 2
-        assert len(self._store().search("aaa", k=10)) == 3

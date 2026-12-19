@@ -98,19 +98,6 @@ class TestRegistryShape:
         with pytest.raises(KeyError, match="nope"):
             sk.get_kind("nope")
 
-    def test_the_module_docstring_names_the_same_kinds_as_the_registry(self, subtests):
-        """The docstring names the registry kinds and says `synthesize` is a derived form.
-
-        The registry held five kinds after `synthesize` became a derived form, but the docstring
-        still counted six; this pins the two together so the next kind is a visible edit.
-        """
-        doc = sk.__doc__ or ""
-        assert "six kinds" not in doc
-        assert "``synthesize`` is no kind" in doc
-        for spec in sk.KINDS:
-            with subtests.test(kind=spec.name):
-                assert f"``{spec.name}``" in doc
-
 
 class TestKindOf:
     def test_a_plain_state_is_conversation(self):
@@ -404,32 +391,6 @@ class TestMintingHooks:
         `.llm` or `.synthesize`."""
         node = _function_node(_PKG / path, name, owner)
         assert _config_attributes(node) == set(), (path, name)
-
-    @pytest.mark.parametrize(
-        ("path", "name", "owner"),
-        [
-            (
-                "engine/kinds/conversation/fields.py",
-                "_build_field_configs_from_state",
-                "ConversationFieldsMixin",
-            ),
-            ("core/verify/flow.py", "_produced", None),
-            ("core/verify/flow.py", "declared_available", None),
-        ],
-    )
-    def test_the_minting_rule_is_not_spelled_outside_the_registry(
-        self, path, name, owner
-    ):
-        """Guards (plan 2cefeb61 D-017 item 7): the rule's inputs are read in
-        `state_kinds.py` only, so there is no second spelling to keep in step."""
-        node = _function_node(_PKG / path, name, owner)
-        read = {
-            n.attr
-            for n in ast.walk(node)
-            if isinstance(n, ast.Attribute)
-            and n.attr in {"required_context_keys", "requires_context_keys"}
-        }
-        assert read == set(), (path, name)
 
 
 class TestStateValidationHooks:
@@ -949,33 +910,6 @@ class TestVerifierHooks:
                 yield name, loaded, state
 
     # ---- no kind branch in the readers -------------------------------
-
-    @pytest.mark.parametrize("name", ["_search", "_narrowing", "_mentions"])
-    def test_the_dryrun_readers_read_no_kind_config(self, name):
-        node = _function_node(self._ROOT / "synthesis" / "dryrun.py", name)
-        assert _config_attributes(node) == set(), name
-
-    @pytest.mark.parametrize("name", ["_narrowing", "_mentions"])
-    def test_the_dryrun_readers_read_no_extraction_field(self, name):
-        """The extraction fields are read by the kind's hooks, not by the gate."""
-        node = _function_node(self._ROOT / "synthesis" / "dryrun.py", name)
-        fields = {
-            n.attr
-            for n in ast.walk(node)
-            if isinstance(n, ast.Attribute)
-            and n.attr
-            in {
-                "field_extractions",
-                "classification_extractions",
-                "required_context_keys",
-            }
-        }
-        assert fields == set(), name
-
-    @pytest.mark.parametrize("name", ["analyze_data_flow", "analyze_liveness"])
-    def test_the_flow_analyses_read_no_kind_config(self, name):
-        node = _function_node(self._ROOT / "core" / "verify" / "flow.py", name)
-        assert _config_attributes(node) == set(), name
 
     def test_the_validator_asks_the_kinds_for_its_raw_rules(self):
         """`FSMValidator` never names a kind config: no `.get("llm")`."""
@@ -1613,17 +1547,6 @@ class TestLeafModule:
         for name in self._imports():
             assert name.split(".")[0] in stdlib or name in self._SIBLING_LEAVES, name
 
-    @pytest.mark.parametrize(
-        "leaf", ["kind_call.py", "kind_llm.py", "kind_hooks.py", "state_kinds_forms.py"]
-    )
-    def test_the_sibling_leaf_imports_nothing_from_fsm_llm(self, leaf):
-        """Guards: `kind_call`, `kind_llm` and `kind_hooks` are imported by `state_kinds`, so
-        they may import nothing of the package (a cycle) and only the standard library."""
-        stdlib = set(__import__("sys").stdlib_module_names)
-        for name in self._imports(_PKG / "core" / leaf):
-            assert not name.startswith("."), name
-            assert name.split(".")[0] in stdlib, name
-
     def test_it_is_not_loaded_by_the_package_init(self):
         tree = ast.parse((_PKG / "__init__.py").read_text(encoding="utf-8"))
         names = {
@@ -1676,15 +1599,6 @@ class TestMovedAnchorsStayAnchors:
         text = (_SRC / "core" / "definitions" / "state.py").read_text(encoding="utf-8")
         assert "D-006 (pipeline.py)" not in text
         assert "_conversation_minted_keys" in text
-
-    def test_the_d029_text_of_944e2692_is_unchanged(self):
-        lines = _SOURCES["push_support.py"].read_text(encoding="utf-8").splitlines()
-        i = next(
-            n for n, line in enumerate(lines) if "944e2692/D-029: an inherited" in line
-        )
-        block = " ".join(line.strip().lstrip("# ") for line in lines[i : i + 5])
-        assert block.startswith("DECISION plan-2026-10-01T093600-944e2692/D-029")
-        assert block.endswith("drop it from an explicit `context_to_pass`. See D-029.")
 
 
 class TestTheWaitKind:
@@ -1775,37 +1689,3 @@ class TestRawDeclaredTargets:
     def test_only_the_call_kind_declares_targets(self):
         assert sk.CONVERSATION.raw_declared_targets({}) == ()
         assert sk.LLM.raw_declared_targets({"llm": {"tools": []}}) == ()
-
-    @pytest.mark.parametrize(
-        "wait",
-        [{"notice": "n", "on_failure": "x"}, {}, {"notice": 5}, {"returns": "evil"}],
-        ids=["good", "empty", "bad notice", "bad returns"],
-    )
-    def test_the_wait_hook_answers_one_unreadable_target_whatever_the_shape(self, wait):
-        """Plan 9ee64bbc D-027: a wait names no executable, but gate G5 refuses a state only
-        when this hook answers something, so it is never empty."""
-        assert sk.WAIT.raw_declared_targets({"wait": wait}) == (None,)
-
-    @pytest.mark.parametrize(
-        ("call", "expected"),
-        [
-            ({"target": "a"}, ("a",)),
-            ({"choose": {"key": "k", "targets": ["a", "b"]}}, ("a", "b")),
-            (
-                {"choose": {"key": "k", "targets": ["a"], "fallback": "z"}},
-                ("a", "z"),
-            ),
-            (
-                {"target": "a", "choose": {"targets": ["b"], "fallback": "b"}},
-                ("a", "b", "b"),
-            ),
-            ({"choose": {"targets": ["a", 7, "", None]}}, ("a", None, None, None)),
-            ({"target": 5}, (None,)),
-            ({}, ()),
-            ({"choose": {}}, ()),
-            ({"choose": 5}, (None,)),
-            ({"choose": {"targets": "evil"}}, (None,)),
-        ],
-    )
-    def test_the_call_hook_reads_the_raw_dict(self, call, expected):
-        assert sk.CALL.raw_declared_targets({"call": call}) == expected

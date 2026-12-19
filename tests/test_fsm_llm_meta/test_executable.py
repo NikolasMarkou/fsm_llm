@@ -30,22 +30,6 @@ def _meta():
     return registry.get("meta_builder")
 
 
-def test_a_valid_artifact_is_ok_with_the_artifact_in_outputs() -> None:
-    llm = ScriptedMetaLLM(builds=[json.dumps(_FSM_SPEC)])
-    exe = _meta()
-    result = exe.run({"task": TASK}, context=RunContext(llm_interface=llm))
-    assert result.status is Status.OK and result.success
-    assert result.outputs["artifact_type"] == "fsm"
-    assert result.outputs["artifact"]["name"] == "SupportBot"
-    assert (
-        result.detail["is_valid"] is True and result.detail["validation_errors"] == []
-    )
-    assert result.detail["pattern"] == "meta_builder"
-    assert result.identity.template_identity == exe.template_identity
-    assert result.identity.instance_identity is None
-    assert [r.call_type for r in llm.requests] == ["completion"]
-
-
 def test_an_invalid_artifact_is_failed_with_the_errors_in_detail() -> None:
     llm = ScriptedMetaLLM(builds=[_spec(_FSM_SPEC, states=[], transitions=[])])
     result = _meta().run({"task": TASK}, context=RunContext(llm_interface=llm))

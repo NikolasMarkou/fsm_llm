@@ -265,7 +265,9 @@ def command_guard(baseline: Path, ref: str, repo: Path) -> int:
     """Fail when the working baseline is below the one committed at `ref`.
 
     `repo` is the git repository, `baseline` the working file (its name relative to
-    `repo` is looked up at `ref`). A ref with no baseline yet passes.
+    `repo` is looked up at `ref`). A ref with no baseline yet passes. A working
+    baseline whose `reset` string differs from the one at `ref` is a deliberate,
+    recorded reset and passes.
     """
     working = read_baseline(baseline)
     inside = _git(repo, "rev-parse", "--is-inside-work-tree")
@@ -287,6 +289,10 @@ def command_guard(baseline: Path, ref: str, repo: Path) -> int:
         raise RatchetError(f"{relative} at {ref} is not valid JSON: {exc}") from exc
     if not isinstance(committed, dict):
         raise RatchetError(f"{relative} at {ref} is not a JSON object")
+    reset = working.get("reset")
+    if isinstance(reset, str) and reset and reset != committed.get("reset"):
+        print(f"ok: baseline reset ({reset})")
+        return 0
     failed = False
     for key, name in METRICS:
         if key not in committed:

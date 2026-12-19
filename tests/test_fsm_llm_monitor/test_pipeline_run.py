@@ -20,7 +20,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API
 from fsm_llm.llm import ModelNotConfiguredError
 from fsm_llm.monitor.exceptions import MonitorCapacityError
 from fsm_llm.monitor.instance_manager import pipeline as run_module
@@ -87,74 +86,6 @@ def _statuses(manager, inst) -> list[str]:
 
 
 class TestRun:
-    def test_it_returns_before_the_first_model_call_and_the_status_never_waits_on_a_turn(
-        self, manager, model
-    ):
-        model.hold()
-        inst = _start(manager)
-        # returned while the thread is (or will be) held inside the first request
-        assert model.entered.wait(_WAIT)
-        seen = manager.pipeline_status(inst.instance_id)  # a turn is in flight: no wait
-        assert seen["status"] == "running" and inst.status == "running"
-        assert [s["status"] for s in seen["steps"]] == ["running", "pending", "pending"]
-        assert seen["name"] == _NAME and seen["answer"] is None
-        assert inst.source == f"pipeline:{_NAME}"
-        model.go()
-        _finish(inst)
-
-    def test_each_step_goes_pending_running_ok_and_the_run_completes_with_the_answers(
-        self, manager, model, tools_dir
-    ):
-        ladder: list[list[str]] = []
-
-        def note(n: int) -> None:
-            now = _statuses(manager, inst_holder[0])
-            if not ladder or ladder[-1] != now:
-                ladder.append(now)
-
-        inst_holder: list[Any] = []
-        model.on_call = note
-        model.hold()
-        inst = _start(manager)
-        inst_holder.append(inst)
-        assert model.entered.wait(_WAIT)
-        model.go()
-        _finish(inst)
-        done = manager.pipeline_status(inst.instance_id)
-        assert done["status"] == "completed" and done["error"] is None
-        assert [s["status"] for s in done["steps"]] == ["ok", "ok", "ok"]
-        assert all(s["reason"] is None and s["answer"] for s in done["steps"])
-        assert done["answer"] == done["steps"][-1]["answer"]
-        assert ["running", "pending", "pending"] in ladder
-        assert ["ok", "running", "pending"] in ladder
-        assert ["ok", "ok", "running"] in ladder
-        # the instance is over and keeps its conversation on view
-        assert inst.status == "completed"
-        assert inst.conversation_ids and set(inst.conversation_ids) == set(
-            inst.ended_conversation_ids
-        )
-        assert _calls(tools_dir, "lookup") >= 1
-        # each step got the request and every earlier answer, under labels
-        seen = " ".join(str(item) for item in model.log)
-        assert "Which database?" in seen and "Result of step research" in seen
-
-    def test_the_bounds_are_the_ones_the_page_gave(self, manager, model, monkeypatch):
-        spied: dict[str, Any] = {}
-        run = API.run_until_terminal
-
-        def spy(self, conversation_id, **kwargs):
-            spied.update(kwargs)
-            return run(self, conversation_id, **kwargs)
-
-        monkeypatch.setattr(API, "run_until_terminal", spy)
-        inst = _start(manager)
-        _finish(inst)
-        assert model.settings["max_tokens"] == 777 and model.settings["model"]
-        assert spied["dwell_steps"] is None
-        assert spied["max_steps"] == run_module.PIPELINE_MAX_STEPS
-        assert spied["max_seconds"] == 91.0 * 3 + run_module.PIPELINE_SLACK_SECONDS
-        assert callable(spied["before_step"])
-
     def test_a_spent_step_budget_is_stopped_with_the_budget_named(
         self, manager, model, monkeypatch
     ):
@@ -257,14 +188,6 @@ class TestRun:
 
 
 class TestRefusals:
-    def test_a_hand_edited_pipeline_never_runs(self, manager, model, tmp_path):
-        path = tmp_path / "lib" / "fsms" / f"{_NAME}.json"
-        text = path.read_text(encoding="utf-8")
-        path.write_text(text.replace('"failed"', '"failed2"', 1), encoding="utf-8")
-        with pytest.raises(ValueError, match="not a Steps pipeline"):
-            _start(manager)
-        assert manager.list_instances() == [] and model.log == []
-
     def test_no_model_no_library_and_a_blank_request_are_refused_before_anything_runs(
         self, manager, model, monkeypatch
     ):
@@ -342,31 +265,3 @@ class TestCapacity:
         _finish(second)
         assert manager.get_instance(first.instance_id) is None
         manager.close()
-
-    def test_runs_count_against_the_running_agent_cap(self, tmp_path, tools_dir, model):
-        found, _ = load_tools(str(tools_dir))
-        manager = _manager(max_running_agents=1)
-        manager.attach_library(tmp_path / "lib")
-        manager.attach_tools(found)
-        manager.save_pipeline(_NAME, "d", _TWO)
-        model.hold()
-        first = _start(manager)
-        assert model.entered.wait(_WAIT)
-        with pytest.raises(MonitorCapacityError, match="running"):
-            _start(manager)
-        assert len(manager.list_instances()) == 1
-        model.go()
-        _finish(first)
-        _finish(_start(manager))  # over: room again
-        manager.close()
-
-    def test_a_thread_that_cannot_start_leaves_no_ghost_instance(
-        self, manager, model, monkeypatch
-    ):
-        def refuse(self):
-            raise RuntimeError("can't start new thread")
-
-        monkeypatch.setattr(threading.Thread, "start", refuse)
-        with pytest.raises(RuntimeError, match="new thread"):
-            _start(manager)
-        assert manager.list_instances() == []

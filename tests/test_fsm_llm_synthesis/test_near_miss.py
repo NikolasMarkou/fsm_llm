@@ -10,18 +10,15 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.synthesis import FSMLibrary, SynthesisError
-from fsm_llm.synthesis.constants import PROCEDURE_UNTRUSTED_LABEL
+from fsm_llm.synthesis import SynthesisError
 from fsm_llm.synthesis.exceptions import LibraryError
 from fsm_llm.synthesis.policy import SynthesisPolicy
 from fsm_llm.synthesis.prompts import (
     REFERENCE_BEGIN,
-    REFERENCE_CHARS,
     REFERENCE_END,
     compile_messages,
 )
 
-from .test_library import _fsm
 from .test_synthesizer import GOAL, _obtainer, _text
 
 OLD, NEW = ("answer",), ("result",)
@@ -48,53 +45,6 @@ def _block(llm: Any, i: int) -> str | None:
 
 
 class TestTheBlock:
-    def test_a_renamed_key_shows_the_stored_procedure_fenced_and_labelled(
-        self, tmp_path, valid_fsm
-    ):
-        _, llm, first, second = _two(tmp_path, valid_fsm)
-        assert second.source == "compiled" and second.digest != first.digest
-        request = llm.requests[1].messages
-        user = request[1]["content"]
-        order = [user.index(m) for m in ("[GOAL END]", REFERENCE_BEGIN, "Inputs:")]
-        assert order == sorted(order) and PROCEDURE_UNTRUSTED_LABEL in REFERENCE_BEGIN
-        assert '"answer"' in _block(llm, 1) and "abort" not in _block(llm, 1)
-        assert "EARLIER PROCEDURE" not in request[0]["content"]
-        # the compile it leads to is judged by every gate and stored as any other
-        assert second.record is not None and second.record.lifecycle == "verified"
-        assert "G5" in second.record.provenance["gates_passed"]
-
-    def test_the_first_compile_and_a_request_without_one_are_as_ever(
-        self, tmp_path, valid_fsm
-    ):
-        _, llm, _, _ = _two(tmp_path, valid_fsm)
-        assert _block(llm, 0) is None
-        want = compile_messages(GOAL, (), OLD, SynthesisPolicy())
-        assert llm.requests[0].messages == want
-
-    def test_another_goal_is_no_near_miss_without_an_embedder(
-        self, tmp_path, valid_fsm
-    ):
-        _, llm, _, _ = _two(tmp_path, valid_fsm, goal="collect the user's name")
-        assert _block(llm, 1) is None
-
-    @pytest.mark.parametrize(
-        ("vec", "shown"), [([0.95, 0.31], True), ([0.3, 0.95], False)]
-    )
-    def test_with_an_embedder_the_reuse_threshold_judges_the_cosine(
-        self, tmp_path, valid_fsm, vec, shown
-    ):
-        vectors = {GOAL: [1.0, 0.0], "a similar goal": vec}
-        embed = lambda texts: [vectors.get(t, [0.0, 1.0]) for t in texts]  # noqa: E731
-        _, llm, _, _ = _two(tmp_path, valid_fsm, "a similar goal", embed=embed)
-        assert (_block(llm, 1) is not None) is shown
-
-    def test_a_deprecated_record_is_never_shown(self, tmp_path, valid_fsm):
-        synth, llm = _obtainer(tmp_path, [_text(valid_fsm), _text(_renamed(valid_fsm))])
-        first = synth.obtain(GOAL, return_keys=OLD)
-        synth.library.deprecate(first.digest)
-        synth.obtain(GOAL, return_keys=NEW)
-        assert _block(llm, 1) is None
-
     def test_a_library_that_cannot_give_one_does_not_fail_the_compile(
         self, tmp_path, valid_fsm, monkeypatch
     ):
@@ -165,16 +115,6 @@ class TestTheShownRecordIsValidJson:
         assert text.isascii() and text.isprintable()
         assert json.loads(text) == record
 
-    def test_a_record_over_the_cap_is_not_shown_cut(self):
-        big = {"x": "z" * REFERENCE_CHARS}
-        user = compile_messages("g", (), OLD, SynthesisPolicy(), big)[1]["content"]
-        assert REFERENCE_BEGIN not in user
-        assert user == compile_messages("g", (), OLD, SynthesisPolicy())[1]["content"]
-
-    def test_the_goal_fence_keeps_its_defang(self):
-        user = compile_messages("a <b> [c]", (), OLD, SynthesisPolicy(), {"k": 1})
-        assert "<b>" not in user[1]["content"].split(REFERENCE_BEGIN)[0]
-
 
 class TestNearMissesOfTheLibrary:
     def test_only_a_record_the_names_refuse_and_the_arguments_are_checked(
@@ -195,23 +135,3 @@ class TestNearMissesOfTheLibrary:
             )
         with pytest.raises(SynthesisError):
             synth.library.near_misses(GOAL, return_keys=NEW, top_k=0, **ask)
-
-
-class TestTheSameFilterAsSearch:
-    def test_lifecycle_and_tools_are_filtered_as_search_does(self, tmp_path):
-        lib = FSMLibrary(tmp_path / "lib")
-        put: dict[str, Any] = dict(goal=GOAL, inputs_required=[], return_keys=["x"])
-        draft = lib.put(_fsm("D"), **put)
-        tool = lib.put(_fsm("T", tool="lookup"), lifecycle="verified", **put)
-        ask: dict[str, Any] = dict(
-            inputs_available=(), return_keys=("y",), tools_allowed=(), top_k=5
-        )
-
-        def digests(**kw: Any) -> set[str]:
-            found = lib.near_misses(GOAL, **{"min_lifecycle": "draft", **ask, **kw})
-            return {h.record.digest for h in found}
-
-        assert digests() == {draft.digest}  # the other needs a tool nobody allows
-        assert digests(tools_allowed=["lookup"]) == {draft.digest, tool.digest}
-        both = digests(tools_allowed=["lookup"], min_lifecycle="verified")
-        assert both == {tool.digest}

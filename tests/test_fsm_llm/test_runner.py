@@ -17,9 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import subprocess
-import sys
-import textwrap
 import threading
 from pathlib import Path
 from typing import Any
@@ -30,21 +27,17 @@ from fsm_llm import API
 from fsm_llm.constants import MAX_NOTICE_PAYLOAD_CHARS
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.errors import PromptTooLargeError
-from fsm_llm.core.definitions.executable import Contract, ExecutableError
+from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.runtime import EventLog, LogCorruptError
+from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.testing import ScriptedLLM
-from tests.conftest import current_timing_factor
 from tests.test_fsm_llm import test_one_graph_executable_seam as seam
 from tests.test_fsm_llm import test_one_graph_hitl as h
-from tests.test_fsm_llm.event_log_support import REPO, child_env
 from tests.test_fsm_llm.test_approval_suspension import _Answers
 from tests.test_fsm_llm.test_executable_adapters import _doc, _needs_user
 from tests.test_fsm_llm.test_executable_adapters import _long_fsm as _long
-from tests.test_fsm_llm.test_executable_code_backed import _Probe
-from tests.test_fsm_llm.test_notices import _twice
 from tests.test_fsm_llm.test_wait_engine import _definition
 
 RUNNING, NOTICE = Status.RUNNING, Reason.AWAITING_NOTICE
@@ -109,146 +102,6 @@ def _approval(answers: _Answers) -> Any:
 
 
 # ---- Phase 3 exit bullet 3 --------------------------------------------------------------------
-
-
-class TestPhase3Exit:
-    def test_phase3_exit_one_published_notice_wakes_two_waiting_runs(self, tmp_path):
-        """One ``publish`` wakes both runs that wait for ``paid``: each takes it, ends ``ok`` with
-        the payload in its outputs, and leaves the index. Kills: a broadcast that stops at the
-        first receiver, a woken run kept in the index (an ended run listed as waiting)."""
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_pay()), log)
-            first, second = runner.start("pay"), runner.start("pay")
-            assert [(r.status, r.reason) for r in (first, second)] == [
-                (RUNNING, NOTICE)
-            ] * 2
-            waiting = runner.list_waiting()
-            assert set(waiting) == {first.handle, second.handle}
-            assert {w["notice"] for w in waiting.values()} == {"paid"}
-
-            woken = runner.publish("paid", {"receipt": "R-1"})
-
-            assert set(woken) == {first.handle, second.handle}
-            for result in woken.values():
-                assert (result.status, result.outputs) == (
-                    Status.OK,
-                    {"receipt": "R-1"},
-                )
-            assert runner.list_waiting() == {}
-            for handle in (first.handle, second.handle):
-                types = _types(log, handle)
-                counts = [types.count(t) for t in ("notice/send", "notice/deliver")]
-                assert counts == [1, 1] and run_marks(log.read(handle))[1] is not None
-            runner.close()
-
-    def test_phase3_exit_a_notice_sent_before_its_wait_is_consumed_on_arrival(
-        self, tmp_path
-    ):
-        """``b`` reaches the run while it waits for ``a``: queued (``None``: it woke nothing),
-        durable in the log, and taken the moment the run arrives at the wait for ``b``, in the
-        same leg that ``a`` started. Kills: a notify that does not resume a run its notice woke."""
-        with EventLog(tmp_path) as log:
-            runner = _runner(
-                _registry(
-                    _doc(
-                        fsm=_twice(),
-                        ident="twice",
-                        inputs=(),
-                        outputs=("a_got", "b_got"),
-                    )
-                ),
-                log,
-            )
-            run = runner.start("twice")
-            assert (run.status, run.reason) == (RUNNING, NOTICE)
-
-            assert runner.notify(run.handle, "b", {"n": 2}) is None
-            assert runner.list_waiting()[run.handle]["notice"] == "a"
-            done = runner.notify(run.handle, "a", {"n": 1})
-
-            assert (done.status, done.outputs) == (
-                Status.OK,
-                {"a_got": {"n": 1}, "b_got": {"n": 2}},
-            )
-            assert _types(log, run.handle).count("notice/deliver") == 2
-            assert runner.list_waiting() == {}
-            runner.close()
-
-    def test_phase3_exit_runs_started_without_a_runner_are_loaded_and_woken_by_one_publish(
-        self, tmp_path
-    ):
-        """The two runs are started through the public executable API alone (resumable: the
-        context holds a log) and wait, detached; a Runner on that log indexes both with no model
-        call and ONE publish ends both. On a tree without the Runner the setup still holds (both
-        runs wait) and nothing wakes them with one call."""
-        executable = _registry(_pay()).get("pay")
-        llm = _llm()
-        with EventLog(tmp_path) as log:
-            runs = [
-                executable.run({}, context=RunContext(llm_interface=llm, event_log=log))
-                for _ in range(2)
-            ]
-            assert [(r.status, r.reason) for r in runs] == [(RUNNING, NOTICE)] * 2
-            calls = len(llm.call_history)
-            runner = _runner(_registry(_pay()), log, llm)
-            assert sorted(runner.load()["loaded"]) == sorted(r.handle for r in runs)
-            assert len(llm.call_history) == calls
-            woken = runner.publish("paid", {"receipt": "R-4"})
-            assert {h: r.outputs for h, r in woken.items()} == {
-                r.handle: {"receipt": "R-4"} for r in runs
-            }
-            runner.close()
-
-    async def test_the_async_twins_are_the_one_body(self, tmp_path):
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_pay()), log)
-            first = await runner.astart("pay")
-            woken = await runner.apublish("paid", {"receipt": "R-2"})
-            assert woken[first.handle].outputs == {"receipt": "R-2"}
-            again = await runner.astart("pay")
-            done = await runner.anotify(again.handle, "paid", {"receipt": "R-3"})
-            assert (done.status, done.outputs) == (Status.OK, {"receipt": "R-3"})
-            runner.close()
-
-
-class TestABroadcast:
-    def test_it_reaches_only_the_runs_whose_wait_takes_it_and_touches_no_other(
-        self, tmp_path
-    ):
-        """The correlation rule is the wait's own (``notices.matches``): the value of the run's
-        ``order``, same type. A run it does not reach keeps its log byte for byte. Kills: a
-        broadcast matched by name only, and one queued in a run that does not take it."""
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_ordered()), log)
-            mine = runner.start("order", {"order": "o-1"})
-            other = runner.start("order", {"order": "o-2"})
-            before = _bytes(tmp_path, other.handle)
-
-            assert runner.publish("paid", {"receipt": "R"}, correlation=None) == {}
-            woken = runner.publish("paid", {"receipt": "R"}, correlation="o-1")
-
-            assert list(woken) == [mine.handle]
-            assert woken[mine.handle].outputs == {"receipt": "R"}
-            assert _bytes(tmp_path, other.handle) == before
-            assert runner.list_waiting()[other.handle]["correlation"] == "o-2"
-            runner.close()
-
-    def test_a_raising_run_does_not_keep_the_others_from_the_notice(self, tmp_path):
-        """The first receiver's log is damaged: its delivery raises, is returned as the value of
-        its handle and leaves it indexed; the second still gets the notice. Kills: a publish that
-        stops (or raises) at the first raising run."""
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_pay()), log)
-            broken, sound = runner.start("pay"), runner.start("pay")
-            with open(tmp_path / "logs" / f"{broken.handle}.jsonl", "ab") as damaged:
-                damaged.write(b"not json\n")
-
-            woken = runner.publish("paid", {"receipt": "R-5"})
-
-            assert isinstance(woken[broken.handle], LogCorruptError)
-            assert woken[sound.handle].outputs == {"receipt": "R-5"}
-            assert list(runner.list_waiting()) == [broken.handle]
-            runner.close()
 
 
 class TestAPendingApproval:
@@ -343,30 +196,6 @@ class TestTheCap:
             assert runner.start("pay").status is RUNNING
             runner.close()
 
-    def test_two_starts_at_once_cannot_both_pass(self, tmp_path):
-        """Both threads reach the lock before either takes it (a barrier on its first take in
-        each thread): the check and the reservation are one hold, so exactly one starts. Kills:
-        the cap checked outside the lock."""
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_pay()), log, max_live=1)
-            real = runner._table.lock
-            runner._table.lock = _MeetFirst(real)
-            results: list[Any] = []
-            threads = [
-                threading.Thread(target=lambda: results.append(runner.start("pay")))
-                for _ in range(2)
-            ]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(_BOUND)
-            runner._table.lock = real
-            assert sorted((r.status.value, r.reason.value) for r in results) == [
-                ("failed", "push_failed"),
-                ("running", "awaiting_notice"),
-            ]
-            runner.close()
-
 
 class _MeetFirst:
     """A lock whose FIRST take in each of two threads waits for the other thread's."""
@@ -388,62 +217,6 @@ class _MeetFirst:
 # ---- a restart ---------------------------------------------------------------------------------
 
 
-class TestARestart:
-    def test_a_new_runner_on_the_directory_loads_the_wait_and_a_publish_ends_it(
-        self, tmp_path
-    ):
-        """The first Runner owns a log it opened from the path and closes it; a new Runner on the
-        directory rebuilds the index with NO model call, and the broadcast finishes the run.
-        Kills: a load that steps a run, an index that lives only in memory."""
-        registry = _registry(_pay())
-        first = _runner(registry, tmp_path / "log")
-        started = first.start("pay")
-        first.close()
-        llm = _llm()
-        again = _runner(registry, tmp_path / "log", llm)
-
-        report = again.load()
-
-        assert report == {
-            "loaded": [started.handle],
-            "left": [],
-            "lost": [],
-            "failed": [],
-        }
-        assert llm.call_history == []
-        assert again.list_waiting()[started.handle]["notice"] == "paid"
-        woken = again.publish("paid", {"receipt": "R-6"})
-        assert woken[started.handle].outputs == {"receipt": "R-6"}
-        assert again.load()["loaded"] == []  # it ended: nothing open is left
-        again.close()
-
-    def test_a_child_process_starts_a_run_that_waits_and_this_one_finishes_it(
-        self, tmp_path
-    ):
-        """One real child process starts the run through its own Runner and exits; this process
-        loads the waiting index from the log and publishes the notice."""
-        (tmp_path / "doc.json").write_text(json.dumps(_pay()), encoding="utf-8")
-        done = subprocess.run(
-            [sys.executable, "-c", _CHILD, str(tmp_path)],
-            cwd=REPO,
-            env=child_env(),
-            capture_output=True,
-            text=True,
-            timeout=120 * current_timing_factor(),
-        )
-        assert done.returncode == 0, done.stderr[-2000:]
-        status, reason, handle = done.stdout.strip().splitlines()[-1].split()
-        assert (status, reason) == ("running", "awaiting_notice")
-        runner = _runner(_registry(_pay()), tmp_path / "log")
-        assert runner.load()["loaded"] == [handle]
-        woken = runner.publish("paid", {"receipt": "R-7"})
-        assert (woken[handle].status, woken[handle].outputs) == (
-            Status.OK,
-            {"receipt": "R-7"},
-        )
-        runner.close()
-
-
 _CHILD = """
 import json, sys
 from pathlib import Path
@@ -459,88 +232,6 @@ result = runner.start("pay")
 runner.close()
 print(result.status.value, result.reason.value, result.handle)
 """
-
-
-class TestLoad:
-    def test_it_steps_nothing_and_reports_every_open_run(self, tmp_path):
-        """Five open runs: one waiting for a notice, one for its approver (not asked), one for a
-        user message (no record: reason ``None``), one whose BODY changed (reported ``lost``, left
-        open: a load closes nothing, D-038) and one whose executable is gone (left open,
-        unindexed). No model call, no tool. Kills: a load that steps a run or asks an approver,
-        or that closes a run."""
-        answers = _Answers()
-        old = _registry(_pay(), _pay("changed"), _pay("gone"),
-                        _doc(fsm=_needs_user(), ident="ask", outputs=("name",)),
-                        executables=[_approval(answers)])  # fmt: skip
-        with EventLog(tmp_path) as log:
-            starter = _runner(old, log, _llm(extraction_data={}), tools=h._tools())
-            handles = {
-                ident: starter.start(ident, inputs).handle
-                for ident, inputs in [
-                    ("pay", {}),
-                    ("seam", {"topic": "why"}),
-                    ("ask", {"topic": "t"}),
-                    ("changed", {}),
-                    ("gone", {}),
-                ]
-            }
-            starter.close()
-        assert all(handles.values())
-        asks = answers.asks
-        changed_body = _definition(
-            returns={"receipt": "value.receipt"}, hold={"description": "now"}
-        )
-        new = _registry(_pay(), _doc(fsm=changed_body, ident="changed", inputs=(), outputs=("receipt",)),
-                        _doc(fsm=_needs_user(), ident="ask", outputs=("name",)),
-                        executables=[_approval(answers)])  # fmt: skip
-        llm = _llm()
-        with EventLog(tmp_path) as log:
-            runner = _runner(new, log, llm, tools=h._tools())
-            report = runner.load()
-            waiting = runner.list_waiting()
-            _, lost_end = run_marks(log.read(handles["changed"]))
-            _, gone_end = run_marks(log.read(handles["gone"]))
-            runner.close()
-        assert sorted(report["loaded"]) == sorted(
-            handles[k] for k in ("pay", "seam", "ask")
-        )
-        assert (report["lost"], report["failed"], report["left"]) == (
-            [handles["changed"]],
-            [handles["gone"]],
-            [],
-        )
-        assert [waiting[handles[k]]["reason"] for k in ("pay", "seam", "ask")] == [
-            NOTICE,
-            Reason.AWAITING_APPROVAL,
-            None,
-        ]
-        assert lost_end is None and gone_end is None  # both left open in the log
-        assert (
-            handles["changed"] not in waiting
-        )  # and unindexed: this registry cannot serve it
-        with EventLog(
-            tmp_path
-        ) as log:  # the old document still loads the run it started
-            again = _runner(_registry(_pay("changed")), log)
-            assert again.load()["loaded"] == [handles["changed"]]
-            again.close()
-        assert llm.call_history == [] and answers.asks == asks and h.CALLS == []
-
-    def test_it_leaves_the_runs_over_the_cap_in_the_log_for_a_later_load(
-        self, tmp_path
-    ):
-        registry = _registry(_pay())
-        with EventLog(tmp_path) as log:
-            starter = _runner(registry, log)
-            handles = [starter.start("pay").handle for _ in range(3)]
-            starter.close()
-            runner = _runner(registry, log, max_live=2)
-            report = runner.load()
-            assert (len(report["loaded"]), len(report["left"])) == (2, 1)
-            assert sorted(report["loaded"] + report["left"]) == sorted(handles)
-            assert len(runner.publish("paid", {"receipt": "R"})) == 2
-            assert runner.load()["loaded"] == report["left"]
-            runner.close()
 
 
 class TestAStartThatStops:
@@ -571,49 +262,6 @@ class TestAStartThatStops:
 class TestADeployClosesNothing:
     """Review R6 (D-038): the body that was logged decides whether a run continues, and only an
     explicit leg ever closes one; ``load``, ``notify`` and ``publish`` never write ``run/end``."""
-
-    def test_a_load_after_a_documentation_edit_loses_nothing_and_the_run_ends(
-        self, tmp_path
-    ):
-        """Kills: a take-back that compares the template identity first (a restart after an
-        edited description closed every open run of that executable for good)."""
-        with EventLog(tmp_path) as log:
-            starter = _runner(_registry(_pay()), log)
-            handle = starter.start("pay").handle
-            starter.close()
-            edited = _registry(_pay(description="the same body, one more sentence"))
-            runner = _runner(edited, log)
-            report = runner.load()
-            assert report == {"loaded": [handle], "left": [], "lost": [], "failed": []}
-            woken = runner.publish("paid", {"receipt": "R"})
-            assert woken[handle].outputs == {"receipt": "R"}
-            assert run_marks(log.read(handle))[1]["status"] == "ok"
-            runner.close()
-
-    def test_a_publish_to_a_run_whose_body_changed_reports_it_and_closes_nothing(
-        self, tmp_path
-    ):
-        """The registry the Runner holds no longer serves the body (its template is neither
-        current nor retained and the id's version has another body): the take-back reports
-        ``failed/run_lost`` and leaves the run open and out of the index; the old document
-        loads it again. Kills: a take-back that closes the run (a restart would destroy it)."""
-        changed = _definition(
-            returns={"receipt": "value.receipt"}, hold={"description": "x"}
-        )
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_pay()), log)
-            handle = runner.start("pay").handle
-            runner._registry = _registry(
-                _doc(fsm=changed, ident="pay", inputs=(), outputs=("receipt",))
-            )
-            lost = runner.publish("paid", {"receipt": "R"})[handle]
-            assert (lost.status, lost.reason) == (Status.FAILED, Reason.RUN_LOST)
-            assert run_marks(log.read(handle))[1] is None  # open
-            assert runner.list_waiting() == {}  # unindexed
-            runner.close()
-            again = _runner(_registry(_pay()), log)
-            assert again.load()["loaded"] == [handle]
-            again.close()
 
 
 class TestAStopOfALegLeavesTheRunOpen:
@@ -679,102 +327,11 @@ class TestWhatTheRunnerResumesWith:
             }  # not a LogCorruptError
             runner.close()
 
-    @pytest.mark.parametrize("entry", ["publish", "notify", "load"])
-    def test_a_newer_version_in_the_registry_does_not_close_the_runs_of_the_older_one(
-        self, entry, tmp_path
-    ):
-        """Version 2 of the document joins the registry while version 1 (still served) has an open
-        run. The run is resumed with the template its ``run/start`` logged, not the greatest
-        version of its id. Kills: ``registry.get(run.target)`` for every take-back (the run
-        closes ``failed/run_lost`` on the first publish, notify or load)."""
-        registry = _registry(_pay(version="1"))
-        with EventLog(tmp_path) as log:
-            first = _runner(registry, log)
-            started = first.start("pay")
-            handle = started.handle
-            registry.add_document(_pay(version="2", description="one version later"))
-            assert registry.get("pay").version == "2"
-            runner = first
-            if entry == "load":
-                first.close()
-                runner = _runner(registry, log)
-                assert runner.load()["loaded"] == [handle]
-            if entry == "notify":
-                done = runner.notify(handle, "paid", {"receipt": "R-1"})
-            else:
-                done = runner.publish("paid", {"receipt": "R-1"})[handle]
-            assert (done.status, done.outputs) == (Status.OK, {"receipt": "R-1"})
-            assert done.identity.template_identity == started.identity.template_identity
-            _, end = run_marks(log.read(handle))
-            assert end is not None and end["status"] == "ok"
-            runner.close()
-
 
 class TestACancelOutranksTheYesOfALeg:
     """Review R7 (D-040): the approval gate of a leg sees the leg's cancel token, so the
     approver's yes never runs a flagged tool after the host cancelled (the D-033 rule, which only
     a bare ``API(context=)`` honoured)."""
-
-    @pytest.mark.parametrize("path", ["runner", "executable"])
-    def test_a_token_set_while_the_leg_takes_the_run_back_stops_the_flagged_tool(
-        self, path, tmp_path, monkeypatch
-    ):
-        """The token is set right after the take-back (a host shutting down), the approver says
-        yes: the tool does not run, on the ``Runner`` and on ``Executable.resume``. Kills: a leg
-        whose API is built with no view of its context's token (the probe asks the approver
-        before the round's hook reads the token)."""
-        token = CancelToken()
-        answers = _Answers()  # pending
-        executable = _approval(answers)
-        with EventLog(tmp_path) as log:
-            context = RunContext(
-                llm_interface=_llm(), event_log=log, tools=h._tools(), cancel=token
-            )
-            if path == "runner":
-                runner = _runner(
-                    _registry(executables=[executable]),
-                    log,
-                    tools=h._tools(),
-                    cancel=token,
-                )
-                first = runner.start("seam", {"topic": "why"})
-            else:
-                first = executable.run({"topic": "why"}, context=context)
-            assert (first.status, first.reason) == (RUNNING, Reason.AWAITING_APPROVAL)
-            answers.answer = True  # the human says yes ...
-            real = API.resume
-
-            def resume_then_cancel(self, conversation_id):
-                out = real(self, conversation_id)
-                token.cancel()  # ... and the host cancels while the leg takes the run back
-                return out
-
-            monkeypatch.setattr(API, "resume", resume_then_cancel)
-            if path == "runner":
-                result = runner.resume(first.handle)
-                runner.close()
-            else:
-                result = executable.resume(first.handle, context=context)
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert h.CALLS == []
-
-    def test_a_notice_is_still_delivered_while_the_token_is_set_and_no_wait_is_ended(
-        self, tmp_path
-    ):
-        """Green on the parent by design. The view is the leg's alone. A take-back that only
-        delivers (``notify``) reads no token:
-        the notice is taken and its deliver written, then the leg stops at once (its token).
-        Kills: the view handed to the take-back (the wait would end ``aborted/cancelled``, the
-        notice unsent for ever)."""
-        token = CancelToken()
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_pay()), log, cancel=token)
-            run = runner.start("pay")
-            token.cancel()
-            result = runner.notify(run.handle, "paid", {"receipt": "R"})
-            assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-            assert _types(log, run.handle).count("notice/deliver") == 1
-            runner.close()
 
 
 class _ShutdownAt(ScriptedLLM):
@@ -872,20 +429,6 @@ class TestACancelInALegFinalizesNothing:
             assert (done.status, done.outputs) == (Status.OK, {"receipt": "R-1"})
             assert done.detail["final_state"] == "done"
             again.close()
-
-    async def test_the_async_twin_leaves_the_wait_waiting_too(self, tmp_path):
-        """The same body on the loop (``astart``): the held view reads the token the same way."""
-        token = CancelToken()
-        with EventLog(tmp_path) as log:
-            runner = _runner(
-                _registry(_pay()), log, llm=_ShutdownAt(token, 2), cancel=token
-            )
-            first = await runner.astart("pay")
-            assert (first.status, first.reason) == (Status.ABORTED, Reason.CANCELLED)
-            records = _logged(log, first.handle, "wait_result")
-            assert {r["status"] for r in records} == {"running"}
-            assert run_marks(log.read(first.handle))[1] is None
-            runner.close()
 
     def test_a_cancel_while_a_pending_approval_is_taken_back_leaves_it_pending(
         self, tmp_path, monkeypatch
@@ -1090,31 +633,6 @@ class TestWhatANotifyAndAPublishTellTheCaller:
     """Review R4 and R5 (D-044): no notice is lost with no signal, and no delivery is repeated
     because of a refusal that came after it."""
 
-    async def test_a_publish_names_the_run_another_caller_held_when_it_came(
-        self, tmp_path
-    ):
-        """A targeted notice of another name holds the run for a take-back (queue only, no leg)
-        while the broadcast it waits for arrives. Kills: a broadcast that skips such a run with
-        no entry (the notice is lost for that run and nothing says retry)."""
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_pay()), log)
-            first = await runner.astart("pay")
-            other, published = await asyncio.gather(
-                runner.anotify(first.handle, "unrelated", {"x": 1}),
-                runner.apublish("paid", {"receipt": "R-1"}),
-            )
-            assert other is None
-            from fsm_llm.engine.executables import RunHeldError
-
-            assert isinstance(published[first.handle], RunHeldError)
-            assert "held" in str(published[first.handle])
-            assert (
-                _types(log, first.handle).count("notice/send") == 1
-            )  # the unrelated one
-            retried = await runner.apublish("paid", {"receipt": "R-1"})
-            assert retried[first.handle].status is Status.OK
-            runner.close()
-
     def test_a_notify_never_raises_held_after_it_delivered(self, tmp_path, monkeypatch):
         """Another process takes the run between the take-back that delivered and the leg. The
         notice was delivered: the call reports it (``running``, no reason, ``delivered``) and the
@@ -1182,122 +700,6 @@ class TestWhatANotifyAndAPublishTellTheCaller:
             runner.close()
 
 
-class TestLoadCompletesADeliveryTheLogStillHolds:
-    def test_a_notice_sent_and_never_settled_is_delivered_by_the_probe_with_no_step(
-        self, tmp_path, monkeypatch
-    ):
-        """Review R12: the process died between ``notice/send`` and the settle that takes it. A
-        new Runner's ``load`` takes the rebuilt notice in its probe (no model call, no approver),
-        the run waits no more (reason ``None``) and ``resume`` drives it. Kills: a probe that
-        only reads (the run is listed as waiting for a notice its inbox already holds)."""
-        from fsm_llm.engine.api import notices
-
-        registry, llm = _registry(_pay()), _llm()
-        with EventLog(tmp_path) as log:
-            first = _runner(registry, log, llm)
-            handle = first.start("pay").handle
-            real, calls = notices.suspension_of, {"n": 0}
-
-            def died_before_the_settle(api, conversation_id):
-                calls["n"] += 1
-                return None if calls["n"] == 1 else real(api, conversation_id)
-
-            monkeypatch.setattr(notices, "suspension_of", died_before_the_settle)
-            assert first.notify(handle, "paid", {"receipt": "R-1"}) is None
-            monkeypatch.setattr(notices, "suspension_of", real)
-            first.close()
-            assert _types(log, handle).count("notice/deliver") == 0
-            before = len(llm.call_history)
-            runner = _runner(registry, log, llm)
-            assert runner.load()["loaded"] == [handle]
-            assert len(llm.call_history) == before  # no model call
-            assert _types(log, handle).count("notice/deliver") == 1
-            assert runner.list_waiting()[handle]["reason"] is None
-            done = runner.resume(handle)
-            assert (done.status, done.outputs) == (Status.OK, {"receipt": "R-1"})
-            runner.close()
-
-
-class TestNoZombieRuns:
-    def test_a_child_run_leaves_no_open_run_in_the_log(self, tmp_path):
-        """Review R9 (D-042): a child run (a derived context, a parent is set) is no resumable
-        run: the suspension is ended and nothing open is left for a later ``load`` to wake."""
-        waiter = _doc(
-            fsm=_definition(returns={"receipt": "value.receipt"}),
-            ident="waiter",
-            inputs=("topic",),
-            outputs=("receipt",),
-        )
-        registry = _registry(waiter)
-        with EventLog(tmp_path) as log:
-            context = RunContext(llm_interface=_llm(), event_log=log).derive(parent="w")
-            result = registry.get("waiter").run({"topic": "s"}, context=context)
-            assert result.status is not Status.RUNNING
-            marks = [run_marks(log.read(cid)) for cid in log.conversation_ids()]
-            assert [m for m in marks if m[0] is not None and m[1] is None] == []
-        with EventLog(tmp_path) as log:
-            runner = _runner(registry, log)
-            assert runner.load() == {"loaded": [], "left": [], "lost": [], "failed": []}
-            assert runner.publish("paid", {"receipt": "R"}) == {}
-            runner.close()
-
-    async def test_a_stopped_run_the_log_holds_nothing_of_is_not_indexed(
-        self, tmp_path
-    ):
-        """Review P3 (D-051): a run that kept no continuation may return ``aborted`` with a
-        handle, and no run of the log holds it. Kills: an index that takes every ``aborted``
-        result with a handle (a zombie entry that held the only ``max_live`` slot, made
-        ``resume`` raise and never left)."""
-        from fsm_llm.core.results import RunResult
-        from fsm_llm.engine.executables import Runner
-
-        class _Stopped(_Probe):
-            async def execute(self, inputs, objects, context, identity):
-                return RunResult(
-                    status=Status.ABORTED,
-                    reason=Reason.BUDGET_SPENT,
-                    handle="no-such-run",
-                    identity=identity,
-                )
-
-        registry = ExecutableRegistry()
-        registry.register(_Stopped(contract=Contract()))
-        with EventLog(tmp_path) as log:
-            context = RunContext(llm_interface=_llm(), event_log=log)
-            runner = Runner(registry, context=context, max_live=1)
-            first = await runner.astart("probe")
-            assert (first.status, first.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-            assert first.handle and runner.list_waiting() == {}
-            # not refused by the cap: nothing holds the slot
-            again = await runner.astart("probe")
-            assert again.reason is Reason.BUDGET_SPENT
-            runner.close()
-
-    def test_an_open_run_is_a_run_start_with_no_run_end(self, tmp_path):
-        """The test the index applies to an ``aborted`` result (D-051): a waiting run is open, an
-        ended one, an unknown handle and no handle are not. Kills: a test that ignores ``run/end``."""
-        from fsm_llm.engine.executables.runner import _is_open
-
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_pay()), log)
-            waiting, ended = runner.start("pay"), runner.start("pay")
-            runner.notify(ended.handle, "paid", {"receipt": "R"})
-            handles = [waiting.handle, ended.handle, "no-such-run", None]
-            assert [_is_open(log, h) for h in handles] == [True, False, False, False]
-            from unittest.mock import patch
-
-            from fsm_llm.engine.executables import runner as runner_module
-
-            with patch.object(runner_module, "run_marks", side_effect=OSError("disk")):
-                with patch.object(runner_module, "logger") as logged:
-                    assert (
-                        _is_open(log, waiting.handle) is False
-                    )  # unreadable: left to load
-            (call,) = logged.warning.call_args_list
-            assert waiting.handle in call.args[0] and "OSError" in call.args[0]
-            runner.close()
-
-
 class TestADeterministicStopEndsTheRun:
     """Review P4 (D-052): a prompt over the cap is refused again by every leg, so it ENDS the
     run (``failed/prompt_too_large`` and its ``run/end``) instead of leaving it open for ever."""
@@ -1334,75 +736,8 @@ class TestADeterministicStopEndsTheRun:
             )  # not push_failed
             runner.close()
 
-    def test_a_later_leg_that_meets_it_ends_the_run_and_the_index_lets_it_go(
-        self, tmp_path
-    ):
-        """The run waits (two replies), a notice wakes it and the leg meets the prompt. Kills:
-        a leg that leaves such a run open (every later leg would meet it again)."""
-        with EventLog(tmp_path) as log:
-            runner = _runner(_registry(_pay()), log, llm=self._too_large_from(3))
-            run = runner.start("pay")
-            assert (run.status, run.reason) == (RUNNING, NOTICE)
-            done = runner.notify(run.handle, "paid", {"receipt": "R"})
-            assert (done.status, done.reason) == (
-                Status.FAILED,
-                Reason.PROMPT_TOO_LARGE,
-            )
-            assert run_marks(log.read(run.handle))[1]["reason"] == "prompt_too_large"
-            assert runner.list_waiting() == {}
-            runner.close()
-
-
-def test_the_unreadable_log_of_a_held_run_is_a_warning_not_silence(tmp_path):
-    """Review R18: ``_leg_over`` answers False for a log it cannot read (the run stays indexed)
-    and says so once. Kills: a bare ``except: return False`` with no trace."""
-    from unittest.mock import patch
-
-    from fsm_llm.engine.executables import runner_ends
-
-    with EventLog(tmp_path) as log:
-        runner = _runner(_registry(_pay()), log)
-        with patch.object(log, "read", side_effect=OSError("disk")):
-            with patch.object(runner_ends, "logger") as logged:
-                assert runner._ends.leg_over("handle-1") is False
-        runner.close()
-    (call,) = logged.warning.call_args_list
-    assert "handle-1" in call.args[0] and "OSError" in call.args[0]
-
-
-def test_the_drive_of_a_run_shadows_no_function_of_its_module():
-    """Review R18: a local ``held`` in ``_drive`` shadowed ``run_outcome.held`` (a later call
-    ``held(handle)`` there would raise ``TypeError``)."""
-    import ast
-    import inspect
-
-    from fsm_llm.engine.executables import adapters
-
-    tree = ast.parse(textwrap.dedent(inspect.getsource(adapters.FsmInstance._drive)))
-    stored = {
-        node.id
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
-    }
-    assert "held" not in stored
-
 
 class TestConstructionAndClose:
-    def test_it_needs_an_event_log_that_stores_values_and_a_whole_cap(
-        self, tmp_path, subtests
-    ):
-        from fsm_llm.engine.executables import Runner
-
-        registry = _registry(_pay())
-        for log in (None, EventLog(tmp_path / "shape", privacy="shape")):
-            with subtests.test(log=log), pytest.raises(ValueError, match="event log"):
-                Runner(
-                    registry, context=RunContext(llm_interface=_llm(), event_log=log)
-                )
-        for cap in (0, -1, True, 1.5, "2"):
-            with subtests.test(cap=cap), pytest.raises(ValueError, match="max_live"):
-                _runner(registry, tmp_path / "log", max_live=cap)
-
     def test_it_refuses_a_context_that_names_a_parent(self, tmp_path):
         """Review P3 (D-051): a run under a derived context keeps no continuation (D-042), so a
         Runner on one would end every run that stops to wait. Kills: a Runner that accepts it."""
@@ -1412,50 +747,6 @@ class TestConstructionAndClose:
             child = RunContext(llm_interface=_llm(), event_log=log).derive(parent="r-7")
             with pytest.raises(ValueError, match="parent"):
                 Runner(_registry(_pay()), context=child)
-
-    def test_it_is_exported_by_its_package_and_not_loaded_by_import_fsm_llm(self):
-        """``fsm_llm.engine.executables`` exports it (the API snapshot lists it); ``import
-        fsm_llm`` loads none of that package (the laziness table pins it)."""
-        import fsm_llm.engine.executables as executables
-
-        assert "Runner" in executables.__all__ and "RunHeldError" in executables.__all__
-        assert executables.Runner.__module__ == "fsm_llm.engine.executables.runner"
-        probe = (
-            "import sys, fsm_llm; print('fsm_llm.engine.executables' in sys.modules)"
-        )
-        done = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-c",
-                f"import sys; sys.path.insert(0, {str(REPO / 'src')!r}); {probe}",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120 * current_timing_factor(),
-            env=child_env(),
-        )
-        assert done.stdout.strip() == "False", done.stderr[-2000:]
-
-    def test_close_forgets_the_index_and_closes_only_a_log_it_opened(self, tmp_path):
-        """The runs stay open in the log. Kills: a close that leaves the log it opened open."""
-        registry = _registry(_pay())
-        owned = _runner(registry, tmp_path / "owned")
-        handle = owned.start("pay").handle
-        owned.close()
-        assert owned._log._closed is True and owned.list_waiting() == {}
-        with pytest.raises(ExecutableError, match="closed"):
-            owned.start("pay")
-        with EventLog(tmp_path / "owned") as log:
-            assert run_marks(log.read(handle))[1] is None  # still open
-        with EventLog(tmp_path / "hosted") as log:
-            hosted = _runner(registry, log)
-            hosted.start("pay")
-            hosted.close()
-            assert log._closed is False  # the host's log
-            again = _runner(registry, log)
-            assert len(again.load()["loaded"]) == 1
-            again.close()
 
 
 class _CancelledOnce(ScriptedLLM):

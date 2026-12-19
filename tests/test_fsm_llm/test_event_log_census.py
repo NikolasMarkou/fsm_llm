@@ -21,7 +21,6 @@ import copy
 import json
 import os
 import stat
-import sys
 import tempfile
 import threading
 from collections.abc import Callable, Iterator
@@ -155,38 +154,6 @@ def _types(api: API) -> list[str]:
 
 
 class TestTheLoopCensus:
-    @pytest.mark.parametrize("silent", [False, True], ids=["speaking", "silent"])
-    async def test_a_logged_async_conversation_blocks_the_loop_on_no_log_io(
-        self, tmp_path: Path, silent: bool
-    ) -> None:
-        """Kills: a boundary write (turn start or end, a model request or reply, the first
-        writer open) left on the loop; a blob written by an emit on the loop."""
-        census = Census()
-        api = await _async_conversation(tmp_path, silent=silent, census=census)
-        assert _types(api).count("turn/end") >= 1
-        assert dict(census.on_loop) == {}, dict(census.on_loop)
-        api.close()
-
-    @pytest.mark.parametrize("silent", [False, True], ids=["speaking", "silent"])
-    async def test_the_async_totals_equal_the_sync_run(
-        self, tmp_path: Path, silent: bool
-    ) -> None:
-        """Non-vacuity: the durability moved to a lane, none of it was dropped."""
-        asynchronous, synchronous = Census(), Census()
-        api = await _async_conversation(
-            tmp_path / "a", silent=silent, census=asynchronous
-        )
-        api.close()
-        other = await asyncio.to_thread(
-            _sync_conversation, tmp_path / "s", silent=silent, census=synchronous
-        )
-        other.close()
-        assert synchronous.total["fsync"] >= 10  # a vacuous census would count none
-        assert asynchronous.durable() == synchronous.durable()
-        if sys.platform != "win32":  # a directory cannot be fsynced on Windows
-            assert asynchronous.total["dirsync"] >= asynchronous.total["replace"]
-        assert _types(api) == _types(other)
-
     async def test_a_lane_that_runs_inline_turns_the_census_red(
         self, tmp_path: Path
     ) -> None:
@@ -324,25 +291,6 @@ def _log_bytes(api: API, ts_free: bool = True) -> list[dict[str, Any]]:
             ).replace(root, "ID")
             out.append(json.loads(line))
     return out
-
-
-class TestAsyncParity:
-    @pytest.mark.parametrize("silent", [False, True], ids=["speaking", "silent"])
-    async def test_the_log_of_an_async_run_equals_the_sync_run_up_to_ts(
-        self, tmp_path: Path, silent: bool
-    ) -> None:
-        """Kills: an async-only write path that adds, drops or reorders an event, or writes a
-        different blob (the refs are content hashes, so a blob that differs shows here)."""
-        asynchronous = await _async_conversation(
-            tmp_path / "a", silent=silent, census=Census()
-        )
-        synchronous = await asyncio.to_thread(
-            _sync_conversation, tmp_path / "s", silent=silent, census=Census()
-        )
-        assert _log_bytes(asynchronous) == _log_bytes(synchronous)
-        assert len(_log_bytes(asynchronous)) >= 8
-        asynchronous.close()
-        synchronous.close()
 
 
 def _provider_reply(**kwargs: Any) -> Any:

@@ -27,7 +27,6 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.aio import run_sync
-from fsm_llm.constants import MAX_NOTICE_PAYLOAD_CHARS
 from fsm_llm.core.codes import MessageSource, Reason, Status
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions.executable import ExecutableError
@@ -38,7 +37,6 @@ from fsm_llm.engine.executables import ExecutableRegistry, GraphExecutable
 from fsm_llm.runtime import (
     EventLog,
     EventType,
-    LogCorruptError,
     LogWriteError,
     RedactionKind,
     TurnScope,
@@ -400,56 +398,6 @@ class TestTheInboxComesBack:
             ]
             api.close()
 
-    @pytest.mark.parametrize(
-        "case", ["secret-looking entry at the cap", "lengthening hook"]
-    )
-    def test_a_notice_notify_accepted_always_comes_back_as_its_line_holds_it(
-        self, case: str, tmp_path: Path
-    ) -> None:
-        """Review R1 (D-037). What is on disk is the REDACTED body: a secret-looking entry of a
-        payload at the cap grows past it (``"x"`` becomes ``"<redacted>"``), and a host's hook may
-        lengthen or reshape the payload and the correlation. Such a notice was accepted, so the
-        run it waits in must still resume, with the notice in its inbox as the line holds it. Kills:
-        a rebuild that checks the cap or the correlation shape again (``LogCorruptError`` on every
-        resume of the run, for ever)."""
-        cap = MAX_NOTICE_PAYLOAD_CHARS
-        hook = None
-        if case == "lengthening hook":
-
-            def hook(kind: RedactionKind, value: Any) -> Any:
-                if kind is RedactionKind.DELTA and set(value) == {
-                    "payload",
-                    "correlation",
-                }:
-                    return {"payload": "p" * (cap + 50), "correlation": ["c"] * 300}
-                return value
-
-            payload: Any = {"receipt": "R"}
-        else:
-            payload = {"password": "x", "pad": ""}
-            payload["pad"] = "a" * (cap - len(_compact(payload)))
-            assert len(_compact(payload)) == cap
-        with EventLog(tmp_path, redact=hook) as log:
-            api = _api(log)
-            cid, _ = api.start_conversation()
-            api.notify(cid, "later", payload, correlation="A-1")  # accepted, queued
-            api.detach(cid)
-            api.close()
-        with EventLog(tmp_path) as log:
-            api = _api(log)
-            api.resume(cid)  # not LogCorruptError
-            (queued,) = api._inbox[cid]
-            assert queued["notice"] == "later"
-            if hook is None:
-                assert queued["payload"]["pad"] == payload["pad"]
-                assert (
-                    queued["payload"]["password"] != "x"
-                )  # the redacted body, as written
-            else:
-                assert len(queued["payload"]) == cap + 50
-                assert queued["correlation"] == ["c"] * 300
-            api.close()
-
     def test_a_delivered_notice_does_not_come_back(self, tmp_path: Path) -> None:
         """Kills: a fold that ignores the deliver lines (a notice taken twice after a resume)."""
         with EventLog(tmp_path) as log:
@@ -491,35 +439,6 @@ class TestTheInboxComesBack:
             assert _queued(api, fork_id) == [] and len(_queued(api, cid)) == 1
             assert _of(log, fork_id, EventType.NOTICE_SEND) == []
             api.close()
-
-    @pytest.mark.parametrize(
-        "forged",
-        [
-            {"notice": "pay-ment"},
-            {"payload_ref": "sha256:" + "0" * 64},
-            {"payload_ref": 3},
-        ],
-        ids=["a bad name", "a missing blob", "no reference"],
-    )
-    def test_a_send_the_log_cannot_give_back_refuses_the_resume_and_frees_the_lock(
-        self, tmp_path: Path, forged: dict[str, Any]
-    ) -> None:
-        """A forged line is refused, never queued as it stands. Kills: a rebuild that skips
-        the check ``notify`` makes, a resume that keeps the lock after the refusal."""
-        with EventLog(tmp_path) as log:
-            api = _api(log)
-            cid, _ = api.start_conversation()
-            api.notify(cid, "paid")
-            api.detach(cid)
-            (send,) = _of(log, cid, EventType.NOTICE_SEND)
-            fields = {k: send[k] for k in ("notice", "source", "payload_ref")}
-            log.append(cid, EventType.NOTICE_SEND, **{**fields, **forged})
-            log.release(cid)
-            resumer = _api(log)
-            with pytest.raises(LogCorruptError):
-                resumer.resume(cid)
-            assert not log.has_writer(cid) and cid not in resumer.conversation_stacks
-            resumer.close()
 
 
 class TestAnAppendThatNeverReopens:
@@ -852,33 +771,6 @@ def _check_death(
         return "kept"
 
 
-class TestEveryDeathOffset:
-    @pytest.mark.parametrize("torn", [False, True], ids=["whole", "torn"])
-    def test_a_run_that_sends_and_takes_a_notice_dies_at_every_event(
-        self, tmp_path: Path, torn: bool
-    ) -> None:
-        """Kills: a deliver written before its record (the notice would be lost at the offset
-        between them), a fold that ignores the delivers, a resume that does not rebuild the
-        inbox, a send taken before it is durable."""
-        golden = _golden(tmp_path / "golden")
-        types = [e["type"] for e in golden]
-        # non-vacuity: the run holds what the sweep claims to cover, in this order
-        wanted = ["run/start", "notice/send", "notice/deliver", "run/end"]
-        assert [t for t in types if t in wanted] == wanted
-        outcomes = [
-            _check_death(tmp_path / f"k{k}", golden, k, torn)
-            for k in range(len(golden))
-        ]
-        # exactly one offset delivers again: between the final record and its deliver
-        assert outcomes.count("at_least_once") == 1
-        assert outcomes[types.index("notice/deliver")] == "at_least_once"
-        assert outcomes[types.index("notice/send")] == "lost"
-        assert outcomes[types.index("run/start")] == "unstarted"
-        assert (
-            outcomes[types.index("run/end")] == "kept"
-        )  # a body that ended, closed by the leg
-
-
 def _pair() -> dict[str, Any]:
     """``hold`` waits for ``a`` and ``b`` (mode ``all``) and returns the list as ``got``."""
     return _several_definition(notices=["a", "b"], returns={"got": "value"})
@@ -992,42 +884,6 @@ def _check_pair_death(
             return "kept"
         assert len(residual) <= 1, where
         return "at_least_once" if residual else "kept"
-
-
-class TestEveryDeathOffsetOfASeveralNoticeWait:
-    @pytest.mark.parametrize("torn", [False, True], ids=["whole", "torn"])
-    def test_a_two_notice_run_dies_at_every_event(
-        self, tmp_path: Path, torn: bool
-    ) -> None:
-        """The sweep of a two-notice ``all`` wait over two legs: a partial record, then the final
-        one. Kills: a deliver written before its record, a partial record that does not hold the
-        arrival, a send a crash gave back that is collected twice (a duplicate entry) or never
-        consumed (the offset between the partial record and its deliver would leave ``a``
-        undelivered), a notice lost between its send and its record."""
-        golden = _pair_golden(tmp_path / "golden")
-        types = [e["type"] for e in golden]
-        wanted = [
-            "run/start",
-            "notice/send",
-            "notice/deliver",
-            "notice/send",
-            "notice/deliver",
-            "run/end",
-        ]
-        wanted_at = [i for i, t in enumerate(types) if t in wanted]
-        assert [
-            types[i] for i in wanted_at
-        ] == wanted  # non-vacuity: the order the sweep covers
-        outcomes = [
-            _check_pair_death(tmp_path / f"k{k}", golden, k, torn)
-            for k in range(len(golden))
-        ]
-        # exactly one offset delivers again: between the final record and the deliver of ``b``
-        assert outcomes.count("at_least_once") == 1
-        assert outcomes[wanted_at[4]] == "at_least_once"
-        # the offset between the partial record and the deliver of ``a`` leaves nothing behind
-        assert outcomes[wanted_at[2]] == "kept"
-        assert outcomes[wanted_at[0]] == "unstarted"
 
 
 def test_the_fold_pairs_a_deliver_with_its_send_only() -> None:

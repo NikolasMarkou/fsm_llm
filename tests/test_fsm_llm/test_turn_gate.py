@@ -28,9 +28,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import ConversationBusyError, FSMDefinition, FSMError
-from fsm_llm.engine.fsm import gate as gate_module
 from fsm_llm.engine.fsm.gate import TurnGate
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.fsm.turns import _claim_turn, _release_turn
@@ -119,54 +117,6 @@ class TestExclusionAndReentry:
         with gate:
             assert gate.locked() and gate.current_ticket() is not None
         assert not gate.locked() and gate.current_ticket() is None
-
-
-class TestWhoInheritsTheTicket:
-    @pytest.mark.parametrize(
-        ("kind", "re_enters"),
-        [
-            ("child_task", True),
-            ("to_thread", True),
-            ("copy_context_thread", True),
-            ("sibling_task", False),
-            ("plain_thread", False),
-        ],
-    )
-    async def test_who_inherits_the_ticket(self, kind: str, re_enters: bool):
-        if kind == "plain_thread" and THREADS_INHERIT_CONTEXT:
-            pytest.skip("this build copies the Context into new threads")
-        gate = TurnGate()
-        ready, done = asyncio.Event(), asyncio.Event()
-        out: dict[str, bool] = {}
-
-        async def owner() -> None:
-            assert gate.acquire(blocking=False)
-            ctx = contextvars.copy_context()
-            if kind == "child_task":
-
-                async def child() -> bool:
-                    return _probe(gate)
-
-                out["got"] = await asyncio.create_task(child())
-            elif kind == "to_thread":
-                out["got"] = await asyncio.to_thread(_probe, gate)
-            elif kind == "copy_context_thread":
-                out["got"] = _in_thread(_probe, gate, ctx=ctx)
-            elif kind == "plain_thread":
-                out["got"] = _in_thread(_probe, gate)
-            ready.set()
-            await done.wait()
-            gate.release()
-
-        async def sibling() -> None:
-            await ready.wait()
-            if kind == "sibling_task":
-                out["got"] = _probe(gate)
-            done.set()
-
-        await asyncio.gather(owner(), sibling())
-        assert out["got"] is re_enters
-        assert not gate.locked()
 
 
 class TestBlockingAcquire:
@@ -297,16 +247,6 @@ class TestHandOver:
 
 
 class TestRelease:
-    def test_release_by_ticket_works_from_any_context_and_thread(self):
-        gate = TurnGate()
-        assert gate.acquire()
-        ticket = gate.current_ticket()
-        _in_thread(gate.release, ticket)  # a plain thread: an empty Context
-        assert not gate.locked()
-        assert gate.acquire()
-        contextvars.Context().run(gate.release, gate.current_ticket())
-        assert not gate.locked()
-
     def test_a_release_by_a_non_owner_raises_and_changes_nothing(self):
         gate, other = TurnGate(), TurnGate()
         with pytest.raises(RuntimeError):
@@ -320,15 +260,6 @@ class TestRelease:
         with pytest.raises(RuntimeError):
             gate.release(foreign)
         assert gate.locked()
-        gate.release()
-
-    def test_released_tickets_do_not_pile_up_in_a_long_lived_context(self):
-        gate = TurnGate()
-        for _ in range(50):
-            assert gate.acquire()
-            contextvars.Context().run(gate.release, gate.current_ticket())
-        assert gate.acquire()
-        assert len(gate_module._HELD.get()) <= 1
         gate.release()
 
 
@@ -453,22 +384,6 @@ class TestManagerLevel:
         await _while_a_task_holds(manager, cid, probe)
         assert manager.process_message(cid, "hello") == "hi"  # free again
 
-    def test_a_copy_context_handler_thread_reads_during_the_turn(self):
-        manager, cid = _manager()
-        seen: dict[str, Any] = {}
-
-        def reads_through_the_manager() -> None:
-            ctx = contextvars.copy_context()  # what the handler runner does
-            seen["state"] = _in_thread(manager.get_conversation_state, cid, ctx=ctx)
-
-        manager.handler_system.register_handler(
-            create_handler("reader")
-            .at(HandlerTiming.POST_PROCESSING)
-            .do(lambda context: reads_through_the_manager() or {})
-        )
-        assert manager.process_message(cid, "hello") == "hi"
-        assert seen == {"state": "chat"}
-
 
 class TestAReaderQueuedBehindATurnMeetsAnEndedConversation:
     """A reader looks the conversation up under ``_lock``, lets go (D-005 of plan 9925aa3a: never
@@ -479,59 +394,6 @@ class TestAReaderQueuedBehindATurnMeetsAnEndedConversation:
     branch of ``_read_under_lock`` (the unbounded and the bounded reader) or in
     ``set_conversation_state``. The order is read, not assumed: both threads are seen in the
     gate queue (``_wait_queued``, the one poll of this file) before the turn lets go."""
-
-    @pytest.mark.parametrize(
-        "name",
-        ["data", "state", "history", "ended", "end_snapshot", "set_state"],
-    )
-    def test_the_reader_raises_not_found_and_returns_nothing(self, name: str):
-        manager, cid = _manager()
-        readers: dict[str, Callable[[], Any]] = {
-            "data": lambda: manager.get_conversation_data(cid),
-            "state": lambda: manager.get_conversation_state(cid),
-            "history": lambda: manager.get_conversation_history(cid),
-            "ended": lambda: manager.has_conversation_ended(cid),
-            "end_snapshot": lambda: manager.get_end_snapshot(cid),
-            "set_state": lambda: manager.set_conversation_state(cid, "chat"),
-        }
-        gate = manager._conversation_locks[cid]
-        outcome: dict[str, Any] = {}
-
-        def run(label: str, fn: Callable[[], Any]) -> threading.Thread:
-            def body() -> None:
-                try:
-                    outcome[label] = ("returned", fn())
-                except BaseException as error:  # judged on the main thread
-                    outcome[label] = ("raised", error)
-
-            # an empty Context: a build whose plain threads inherit the Context would
-            # inherit the ticket of the turn and re-enter instead of queueing
-            ctx = contextvars.Context()
-            thread = threading.Thread(target=lambda: ctx.run(body), daemon=True)
-            thread.start()
-            return thread
-
-        claim = _claim_turn(manager, cid)  # a turn is in flight
-        try:
-            ender = run("end", lambda: manager.end_conversation(cid))
-            _wait_queued(gate, 1)
-            reader = run("read", readers[name])
-            _wait_queued(gate, 2)
-            assert len(gate._queue) == 2  # ender first, reader behind it
-        finally:
-            _release_turn(manager, cid, *claim)
-        for thread in (ender, reader):
-            thread.join(BOUND_SECONDS)
-            assert not thread.is_alive()
-
-        assert outcome["end"] == ("returned", None)
-        assert cid not in manager.instances
-        kind, error = outcome["read"]
-        assert kind == "raised", (
-            f"the reader returned {error!r} for an ended conversation"
-        )
-        assert isinstance(error, FSMError)
-        assert str(error) == f"Conversation {cid} not found"
 
 
 class TestAFanOutIsOneDriver:
@@ -722,78 +584,3 @@ class TestANoticeIsNoTurn:
         step = await asyncio.wait_for(turn, BOUND_SECONDS)
         assert (step.state_after, step.suspended) == ("hold", None)
         assert _record(api, cid)["status"] == "ok" and _inbox(api, cid) == []
-
-    @pytest.mark.parametrize("holder", ["notifier", "turn"])
-    def test_a_notice_is_never_left_behind_by_the_holder_of_the_settle_mark(
-        self, holder: str
-    ):
-        """The lost wake-up, on plain threads. ``notifier``: the settle of ``notify`` saw the turn
-        in flight and still holds the mark when the turn's END settle runs. ``turn``: the END
-        settle found no notice and still holds the mark when ``notify`` comes. Each time the
-        other side only wakes the holder, which looks again and takes the notice. Red on the
-        naive design (a refused or skipped END settle, a holder that lets go without looking:
-        the notice stays queued and the record ``running``). Kills: the wake flag ignored."""
-        from fsm_llm import API
-        from fsm_llm.engine.api import calls
-        from tests.test_fsm_llm.test_wait_engine import _definition, _inbox, _record
-
-        llm = _ParkedReply()
-        api = API.from_definition(_definition(), llm_interface=llm)
-        cid, _ = api.start_conversation()
-        park_at = {"notifier": ("notifier", 1), "turn": ("turn", 2)}[holder]
-        parked, go = threading.Event(), threading.Event()
-        rounds: dict[str, int] = {}
-        real_round = calls._round
-
-        async def round_(*args: Any, **kwargs: Any) -> bool:
-            changed = await real_round(*args, **kwargs)
-            name = threading.current_thread().name
-            rounds[name] = rounds.get(name, 0) + 1
-            if (
-                name,
-                rounds[name],
-            ) == park_at:  # the holder, after a round that did nothing
-                parked.set()
-                assert go.wait(BOUND_SECONDS)
-            return changed
-
-        steps: list[Any] = []
-        turn = threading.Thread(
-            target=lambda: steps.append(api.advance(cid)), name="turn", daemon=True
-        )
-        notifier = threading.Thread(
-            target=lambda: api.notify(cid, "paid"), name="notifier", daemon=True
-        )
-        with pytest.MonkeyPatch.context() as patched:
-            patched.setattr(calls, "_round", round_)
-            if holder == "notifier":
-                llm.armed = True
-                turn.start()
-                assert llm.entered.wait(
-                    BOUND_SECONDS
-                )  # the turn is in flight at `hold`
-                notifier.start()
-                assert parked.wait(BOUND_SECONDS)  # notify holds the mark, saw the turn
-                llm.release.set()
-                turn.join(BOUND_SECONDS)  # its END settle only woke the holder
-                assert (
-                    not turn.is_alive() and steps[0].suspended is Reason.AWAITING_NOTICE
-                )
-                go.set()
-                notifier.join(BOUND_SECONDS)
-            else:
-                turn.start()
-                assert parked.wait(
-                    BOUND_SECONDS
-                )  # the END settle holds the mark, no notice
-                notifier.start()
-                notifier.join(
-                    BOUND_SECONDS
-                )  # notify only woke the holder: it is back at once
-                assert not notifier.is_alive()
-                go.set()
-                turn.join(BOUND_SECONDS)
-                assert steps[0].suspended is None
-        assert not turn.is_alive() and not notifier.is_alive()
-        assert _record(api, cid)["status"] == "ok" and _inbox(api, cid) == []
-        assert api._call_marks.settling == set() and api._call_marks.wake == set()

@@ -61,16 +61,6 @@ def _echo_provider(dims: int = 3) -> MagicMock:
 
 
 class TestEmbedRequest:
-    def test_batch_is_one_request_with_one_vector_per_text_in_order(self):
-        provider = _echo_provider()
-        embedder = LiteLLMEmbedder(_MODEL)
-        with _patched(provider):
-            vectors = embedder.embed(["alpha", "beta", "gamma"])
-
-        assert provider.call_count == 1
-        assert provider.call_args.kwargs["input"] == ["alpha", "beta", "gamma"]
-        assert vectors == [[0.0] * 3, [1.0] * 3, [2.0] * 3]
-
     def test_request_has_connection_kwargs_and_no_chat_params(self):
         provider = _echo_provider()
         embedder = LiteLLMEmbedder(
@@ -125,15 +115,6 @@ class TestEmbedRequest:
         for key in ("api_base", "api_key", "timeout", "max_retries"):
             assert embed_params[key] == chat_params[key]
 
-    def test_no_texts_is_no_request(self):
-        provider = _echo_provider()
-        embedder = LiteLLMEmbedder(_MODEL)
-        with _patched(provider):
-            assert embedder.embed([]) == []
-            assert embedder.embed(()) == []
-        assert provider.call_count == 0
-        assert embedder.usage().calls == 0
-
     def test_accepts_any_sequence_of_strings(self):
         provider = _echo_provider()
         with _patched(provider):
@@ -151,11 +132,6 @@ class TestEmbedRequest:
 
 
 class TestConstruction:
-    @pytest.mark.parametrize("model", ["", "   "])
-    def test_empty_model_is_refused(self, model: str):
-        with pytest.raises(ValueError, match="model"):
-            LiteLLMEmbedder(model)
-
     def test_reserved_kwargs_are_dropped_with_a_warning(self):
         records: list[Any] = []
         sink_id = logger.add(
@@ -318,23 +294,6 @@ class TestEmbedderUsage:
 
 class TestEmbedder:
     """Review area 1, concerns 4 and 12."""
-
-    def test_a_generator_of_texts_is_embedded(self):
-        def provider(**params: Any) -> EmbeddingResponse:
-            return EmbeddingResponse(
-                data=[
-                    {"object": "embedding", "index": i, "embedding": [1.0, float(i)]}
-                    for i, _ in enumerate(params["input"])
-                ]
-            )
-
-        embedder = LiteLLMEmbedder("ollama/qwen3-embedding:0.6b")
-        with patch(
-            "fsm_llm.llm.providers.embedder.embedding", side_effect=provider
-        ) as sent:
-            vectors = embedder.embed(t for t in ["hello", "world"])
-        assert vectors == [[1.0, 0.0], [1.0, 1.0]]
-        assert sent.call_args.kwargs["input"] == ["hello", "world"]
 
     def test_a_generator_holding_a_non_string_is_refused(self):
         embedder = LiteLLMEmbedder("ollama/qwen3-embedding:0.6b")

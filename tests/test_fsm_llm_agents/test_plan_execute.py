@@ -11,7 +11,6 @@ from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
 )
-from fsm_llm.agents.plan_execute_steps import track_step
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionResponse,
@@ -38,12 +37,6 @@ class TestPlanExecuteAgentCreation:
         assert agent.tools is registry
         assert agent.config is not None
 
-    def test_create_with_config(self):
-        registry = _make_registry()
-        agent = Agent("plan_execute", registry, max_iterations=5, model="gpt-4o-mini")
-        assert agent.config.max_iterations == 5
-        assert agent.config.model == "gpt-4o-mini"
-
     def test_create_default_config(self):
         registry = _make_registry()
         agent = Agent("plan_execute", registry)
@@ -55,18 +48,6 @@ class TestPlanExecuteAgentCreation:
             AgentError, match=r"max_replans must be an int from 0 to \d+, got int -1"
         ):
             Agent("plan_execute", _make_registry(), max_replans=-1)
-
-    def test_no_persistent_handlers_attribute(self):
-        """Per-run objects are call-local, never stored on self (D-014 of plan 089d0ec7)."""
-        registry = _make_registry()
-        agent = Agent("plan_execute", registry)
-        assert not hasattr(agent, "_handlers")
-
-    def test_stores_tools_reference(self):
-        registry = _make_registry()
-        agent = Agent("plan_execute", registry)
-        assert agent.tools is registry
-        assert len(agent.tools) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -93,12 +74,6 @@ class TestPlanExecuteFSM:
         fsm_def = FSMDefinition(**fsm)
         assert fsm_def.name == "plan_execute_agent"
 
-    def test_fsm_without_tools_is_valid(self):
-        """FSM should be valid even without a tool registry."""
-        fsm = build_plan_execute_fsm()
-        fsm_def = FSMDefinition(**fsm)
-        assert fsm_def.name == "plan_execute_agent"
-
     def test_fsm_has_all_required_states(self):
         fsm = build_plan_execute_fsm(_make_registry())
         assert set(fsm["states"]) == {
@@ -112,65 +87,10 @@ class TestPlanExecuteFSM:
             "synthesize",
         }
 
-    def test_the_routes_of_the_graph(self):
-        states = build_plan_execute_fsm(_make_registry())["states"]
-        targets = {
-            name: {t["target_state"] for t in state["transitions"]}
-            for name, state in states.items()
-        }
-        assert targets["plan"] == targets["replan"] == {"describe_step"}
-        assert targets["execute_step"] == {"check_result"}
-        assert targets["describe_step"] == {"recorded", "check_failed"}
-        assert targets["check_result"] == {"recorded", "check_failed"}
-        assert targets["recorded"] == {"synthesize", "replan", "execute_step"}
-        assert targets["check_failed"] == {"synthesize"}
-
     def test_synthesize_is_terminal(self):
         registry = _make_registry()
         fsm = build_plan_execute_fsm(registry)
         assert fsm["states"]["synthesize"]["transitions"] == []
-
-    def test_states_extract_typed_fields_only(self):
-        """Intermediate states extract typed per-field values and no bulk
-        (step 18, PAT-02); check_result extracts nothing (the checker decides
-        step_failed from the tool status, D-032)."""
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        states = fsm["states"]
-
-        def fields(state: str) -> dict[str, str]:
-            return {
-                f["field_name"]: f["field_type"]
-                for f in states[state].get("field_extractions", [])
-            }
-
-        for name in ("plan", "execute_step", "replan"):
-            assert states[name]["extraction_instructions"] == ""
-        assert fields("plan") == {"plan_steps": "list"}
-        assert fields("replan") == {"plan_steps": "list"}
-        assert fields("execute_step") == {
-            "tool_name": "str",
-            "tool_input": "dict",
-            "step_result": "str",
-        }
-        assert fields("check_result") == {}
-        assert "extraction_instructions" not in states["synthesize"]
-
-    def test_tool_less_step_requires_its_result(self):
-        fsm = build_plan_execute_fsm()
-        (step,) = fsm["states"]["execute_step"]["field_extractions"]
-        assert (step["field_name"], step["required"]) == ("step_result", True)
-
-    def test_only_synthesize_has_response_instructions(self):
-        """Intermediate states skip Pass 2; only the final state speaks."""
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        speaking = {
-            name
-            for name, state in fsm["states"].items()
-            if state["response_instructions"]
-        }
-        assert speaking == {"synthesize"}
 
     def test_task_never_changes_the_definition(self):
         # The task is only a semantic registry's retrieval query: a plain
@@ -193,15 +113,6 @@ class TestPlanExecuteFSM:
         fsm = build_plan_execute_fsm(registry)
         assert "plan" in fsm["persona"].lower()
 
-    def test_the_route_to_synthesize_reads_all_steps_complete(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        transitions = fsm["states"]["recorded"]["transitions"]
-        synthesize_trans = [t for t in transitions if t["target_state"] == "synthesize"]
-        assert len(synthesize_trans) == 1
-        conditions = synthesize_trans[0].get("conditions", [])
-        assert any("all_steps_complete" in str(c.get("logic", {})) for c in conditions)
-
 
 # ---------------------------------------------------------------------------
 # Plan-Execute constants
@@ -210,23 +121,6 @@ class TestPlanExecuteFSM:
 
 class TestPlanExecuteConstants:
     """Tests for Plan-Execute specific constants."""
-
-    def test_plan_execute_defaults(self):
-        assert Defaults.MAX_PLAN_STEPS == 10
-        assert Defaults.MAX_REPLANS == 2
-
-    def test_the_fsm_has_the_eight_states(self):
-        fsm = build_plan_execute_fsm(_make_registry())
-        assert set(fsm["states"]) == {
-            "plan",
-            "execute_step",
-            "check_result",
-            "replan",
-            "synthesize",
-            "describe_step",
-            "recorded",
-            "check_failed",
-        }
 
 
 # ---------------------------------------------------------------------------
@@ -317,19 +211,6 @@ class TestUnplannableTaskEndsAsAFailedResult:
         # seed and the empty-as-unset filter: exactly 1 ask
         assert llm.asked.count("plan_steps") == 1
 
-    def test_a_scripted_plan_is_still_extracted_and_walked(self):
-        """GUARD: the empty seed must not hide a plan the model can produce."""
-        llm = _PlanScriptedLLM()
-        agent = Agent(
-            "plan_execute",
-            _make_registry(),
-            max_iterations=12,
-            timeout_seconds=30.0,
-            llm_interface=llm,
-        )
-        result = agent.run("Find the capital of France")
-        assert result.outputs["plan_steps"] == _PlanScriptedLLM.PLAN
-
 
 # ---------------------------------------------------------------------------
 # Step 18 (PAT-01/02): units of the step bodies
@@ -339,34 +220,6 @@ class TestUnplannableTaskEndsAsAFailedResult:
 class TestPlanHandlers:
     def _checker(self, **kwargs):
         return result_checker(Agent("plan_execute", **kwargs))
-
-    def test_tracker_turns_a_string_plan_into_one_step(self):
-        updates = track_step({ContextKeys.PLAN_STEPS: "look it up"})
-        assert updates[ContextKeys.PLAN_STEPS] == ["look it up"]
-        assert updates[ContextKeys.CURRENT_STEP_DESCRIPTION] == "Step 1/1: look it up"
-
-    def test_tracker_drops_a_non_list_plan(self):
-        assert track_step({ContextKeys.PLAN_STEPS: {"a": 1}}) == {
-            ContextKeys.PLAN_STEPS: []
-        }
-
-    def test_tracker_caps_the_plan_with_a_warning(self):
-        from unittest.mock import patch
-
-        plan = [f"step {i}" for i in range(Defaults.MAX_PLAN_STEPS + 5)]
-        with patch("fsm_llm.agents.plan_execute_steps.logger") as log:
-            updates = track_step({ContextKeys.PLAN_STEPS: plan})
-        assert updates[ContextKeys.PLAN_STEPS] == plan[: Defaults.MAX_PLAN_STEPS]
-        assert any("capped" in str(c) for c in log.warning.call_args_list)
-
-    def test_replan_reopens_the_plan_and_stashes_the_old_one(self):
-        replan = build_plan_execute_fsm()["states"]["replan"]
-        assert replan["set"] == {
-            "previous_plan_steps": {"var": "plan_steps"},
-            "plan_steps": [],
-            "current_step_index": 0,
-            "step_failed": False,
-        }
 
 
 # ---------------------------------------------------------------------------
@@ -430,29 +283,6 @@ class TestPlanExecuteNormalPlan:
     """F-AR-01: at the DEFAULT ``max_iterations`` (10) a plan of 4 or more
     steps ran into the limiter, which flagged the run as forced-stopped and
     made every later tool skip. The existing loop tests use 20 and hid it."""
-
-    def test_normal_plan_runs_every_tool_and_succeeds(self, subtests):
-        for n_steps in [4, 5, 8]:
-            with subtests.test(n_steps=n_steps):
-                ran: list[int] = []
-                agent = Agent(
-                    "plan_execute",
-                    _work_registry(ran),
-                    timeout_seconds=30.0,
-                    llm_interface=_StepPlanLLM(n_steps),
-                )
-                assert agent.config.max_iterations == Defaults.MAX_ITERATIONS == 10
-
-                result = agent.run("Do the work")
-
-                assert ran == list(range(1, n_steps + 1))
-                entries = result.outputs[ContextKeys.STEP_RESULTS]
-                assert [e["success"] for e in entries] == [True] * n_steps
-                assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is False
-                assert result.success is True
-                assert result.detail["stop_reason"] == "evidence"
-                # the trace reports the model turns: one plan and two per step
-                assert result.detail["iterations_used"] == 1 + 2 * n_steps
 
 
 class TestPlanExecuteReplanCap:

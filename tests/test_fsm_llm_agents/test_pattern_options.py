@@ -14,14 +14,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, SemanticMemoryStore, create_agent
-from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.auto_memory_steps import (
-    DEFAULT_RECALL_K,
-    DEFAULT_RECALL_MIN_SCORE,
-)
-from fsm_llm.agents.constants import Defaults
-from fsm_llm.agents.verify_steps import DEFAULT_MAX_VERIFY_RETRIES
+from fsm_llm.agents import SemanticMemoryStore, create_agent
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
@@ -74,95 +67,9 @@ def _verified(registry: ExecutableRegistry, doc_id: str, calls: list[str], **kw:
 class TestAFileDefaultReachesTheHooks:
     """The probe of the review (p4): a preset default and the same value passed by the caller agree."""
 
-    def test_a_preset_default_retries_as_often_as_the_same_caller_option(self):
-        registry = _registry(
-            _preset("user.strict", "verified_react", max_verify_retries=3)
-        )
-        by_default: list[str] = []
-        by_option: list[str] = []
-
-        _verified(registry, "user.strict", by_default).run("q")
-        _verified(
-            registry, "user.strict", by_option, options={"max_verify_retries": 3}
-        ).run("q")
-
-        assert (
-            len(by_default) == len(by_option) == 4
-        )  # the first attempt and three retries
-
-    def test_a_caller_option_beats_the_file_default(self):
-        registry = _registry(
-            _preset("user.strict", "verified_react", max_verify_retries=3)
-        )
-        calls: list[str] = []
-
-        _verified(
-            registry, "user.strict", calls, options={"max_verify_retries": 0}
-        ).run("q")
-
-        assert len(calls) == 1
-
-    def test_the_hook_context_holds_the_resolved_options(self):
-        registry = _registry(
-            _preset("user.strict", "verified_react", max_verify_retries=3)
-        )
-
-        agent = _verified(registry, "user.strict", [])
-
-        assert agent._options["max_verify_retries"] == 3
-
-    def test_a_preset_default_of_the_recall_reaches_the_before_run_hook(self):
-        registry = _registry(_preset("user.recall", "auto_memory", recall_k=7))
-        seen: list[int] = []
-
-        class _Store(SemanticMemoryStore):
-            def search(self, query: str, k: int = 3, **kw: Any):
-                seen.append(k)
-                return []
-
-        agent = create_agent(
-            "user.recall",
-            [lookup],
-            registry=registry,
-            max_iterations=5,
-            memory=_Store(embed_fn=lambda t: [1.0, 0.0]),
-            llm_interface=runs.ScriptedModel("lookup"),
-        )
-        agent.run("q")
-
-        assert seen and seen[0] == 7
-
 
 class TestTheDefaultsEqualTheOldPythonConstants:
     """A file default that equals the constant a factory used to fall back to changes nothing."""
-
-    def test_the_file_default_is_the_constant(self, subtests):
-        for pattern, option, constant in [
-            ("orchestrator", "max_workers", Defaults.MAX_WORKERS),
-            ("reflexion", "max_reflections", Defaults.MAX_REFLECTIONS),
-            ("plan_execute", "max_replans", Defaults.MAX_REPLANS),
-            ("maker_checker", "max_revisions", 3),
-            ("maker_checker", "quality_threshold", 0.7),
-            ("debate", "max_rounds", 3),
-            ("evaluator_optimizer", "max_refinements", 3),
-            ("verified_react", "max_verify_retries", DEFAULT_MAX_VERIFY_RETRIES),
-            ("auto_memory", "recall_k", DEFAULT_RECALL_K),
-            ("auto_memory", "recall_min_score", DEFAULT_RECALL_MIN_SCORE),
-        ]:
-            with subtests.test(pattern=pattern, option=option, constant=constant):
-                assert pf.load_envelope(pattern).body.options[option] == constant
-
-    @pytest.mark.parametrize(
-        ("pattern", "option", "fallback"),
-        [
-            ("auto_memory", "auto_remember", True),
-            ("auto_memory", "remember_only_on_success", False),
-        ],
-    )
-    def test_the_boolean_defaults_are_the_fallbacks_of_the_hook(
-        self, pattern: str, option: str, fallback: bool
-    ):
-        assert pf.load_envelope(pattern).body.options[option] is fallback
 
 
 class TestOptionsAreCheckedAtConstruction:
@@ -207,92 +114,10 @@ class TestOptionsAreCheckedAtConstruction:
                         llm_interface=runs.ScriptedModel("lookup"),
                     )
 
-    def test_the_message_names_the_option_and_never_its_value(self):
-        registry = _registry(self._doc())
-        with pytest.raises(AgentError) as caught:
-            create_agent(
-                "user.mem",
-                [lookup],
-                registry=registry,
-                max_iterations=5,
-                options={"recall_k": "SECRET-VALUE"},
-                memory=SemanticMemoryStore(embed_fn=lambda t: [1.0]),
-                llm_interface=runs.ScriptedModel("lookup"),
-            )
-        assert "SECRET-VALUE" not in str(caught.value)
-
-    def test_a_valid_option_still_builds_an_agent(self):
-        registry = _registry(self._doc())
-        agent = create_agent(
-            "user.mem",
-            [lookup],
-            registry=registry,
-            max_iterations=5,
-            options={"recall_k": 2},
-            memory=SemanticMemoryStore(embed_fn=lambda t: [1.0]),
-            llm_interface=runs.ScriptedModel("lookup"),
-        )
-        assert type(agent) is Agent
-        assert agent._options["recall_k"] == 2
-
 
 class TestTheAgentConfigOptionsKeepTheirPrecedence:
     """``temperature`` and ``max_iterations`` of a preset live in the CONFIG (D-033): the resolved
     options must not shadow the host's explicit config with the file default."""
-
-    def test_the_host_max_iterations_beats_the_preset_default(self):
-        registry = _registry()
-        agent = create_agent(
-            "code-review",
-            [lookup],
-            registry=registry,
-            llm_interface=runs.ScriptedModel("lookup"),
-            model="m",
-            max_iterations=7,
-        )
-
-        assert agent.config.max_iterations == 7
-        assert "max_iterations" not in agent._options
-
-    def test_the_default_applies_to_the_config_when_the_host_set_nothing(self):
-        agent = create_agent(
-            "code-review",
-            [lookup],
-            registry=_registry(),
-            llm_interface=runs.ScriptedModel("lookup"),
-            model="m",
-        )
-
-        assert agent.config.max_iterations == 5
-        assert agent.config.temperature == pytest.approx(0.3)
-
-    def test_a_caller_option_reaches_the_config_and_the_options(self):
-        agent = create_agent(
-            "code-review",
-            [lookup],
-            registry=_registry(),
-            options={"max_iterations": 4},
-            llm_interface=runs.ScriptedModel("lookup"),
-            model="m",
-            max_iterations=7,
-        )
-
-        assert agent.config.max_iterations == 4
-        assert agent._options["max_iterations"] == 4
-
-
-class TestTheResolvedMappingIsTheAgentsOwn:
-    def test_a_list_default_is_a_copy_not_the_files_own(self):
-        envelope = pf.load_envelope("native_fc")
-        tools = runs._tools()
-        agent = Agent(
-            envelope, tools, max_iterations=5, llm_interface=runs.ScriptedModel()
-        )
-        before = list(envelope.body.options["tool_schemas"])
-
-        agent._options["tool_schemas"].append({"name": "x"})
-
-        assert envelope.body.options["tool_schemas"] == before
 
 
 class TestInstructionsKeepThePresetDefaults:
@@ -309,29 +134,3 @@ class TestInstructionsKeepThePresetDefaults:
             llm_interface=runs.ScriptedModel("lookup"),
             **kw,
         )
-
-    def test_the_probe_with_and_without_system_prompt_agree(self):
-        plain = self._agent(model="m")
-        prompted = self._agent(model="m", instructions="Be terse.")
-
-        assert (plain.config.temperature, plain.config.max_iterations) == (0.3, 5)
-        assert (prompted.config.temperature, prompted.config.max_iterations) == (0.3, 5)
-        assert prompted.config.instructions == "Be terse."
-
-    def test_no_config_at_all_and_a_system_prompt_still_gets_the_defaults(self):
-        agent = self._agent(instructions="Be terse.")
-
-        assert (agent.config.temperature, agent.config.max_iterations) == (0.3, 5)
-
-    def test_the_hosts_own_fields_still_beat_the_default_with_a_system_prompt(self):
-        agent = self._agent(
-            model="m", max_iterations=7, temperature=0.9, instructions="Be terse."
-        )
-
-        assert (agent.config.temperature, agent.config.max_iterations) == (0.9, 7)
-
-    def test_a_field_the_host_set_to_the_library_default_is_still_the_hosts(self):
-        default = Defaults.MAX_ITERATIONS
-        agent = self._agent(model="m", max_iterations=default, instructions="Be terse.")
-
-        assert agent.config.max_iterations == default

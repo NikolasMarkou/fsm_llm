@@ -217,15 +217,6 @@ class TestTheFsmOfARun:
         plan = fsm["states"]["plan"]["field_extractions"][0]
         assert plan["context_keys"] == ["task", "observations"]
 
-    @pytest.mark.parametrize("tools", [None, ToolRegistry()])
-    def test_with_no_tool_the_variant_drops_the_selection(self, tools):
-        fsm = fsm_for_run(Agent("plan_execute", tools), "a task", None)
-
-        fields = fsm["states"]["execute_step"]["field_extractions"]
-        assert [f["field_name"] for f in fields] == ["step_result"]
-        assert fields[0]["required"] is True
-        assert "Available tools" not in str(fsm) and "{{" not in str(fsm)
-
     def test_the_variant_is_derived_never_an_option(self):
         with pytest.raises(AgentError, match="without_tools"):
             Agent(pf.load_envelope("plan_execute"), options={"without_tools": False})

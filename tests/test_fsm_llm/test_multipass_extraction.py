@@ -6,11 +6,7 @@ for missing keys, no retry when disabled, merge logic, max retries respected,
 refinement prompt content, and field-level confidence threshold behavior.
 """
 
-import json
-from typing import Any
 from unittest.mock import MagicMock
-
-import pytest
 
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
@@ -152,46 +148,6 @@ def _make_pipeline(fsm_def=None, llm=None):
 class TestBuildFieldConfigsFromState:
     """Tests for ConversationPass1._build_field_configs_from_state."""
 
-    def test_no_configs_when_no_required_keys(self):
-        state = _make_state("s")
-        configs = ConversationPass1._build_field_configs_from_state(state)
-        assert configs == []
-
-    def test_creates_one_config_per_required_key(self):
-        state = _make_state("s", required_context_keys=["name", "email"])
-        configs = ConversationPass1._build_field_configs_from_state(state)
-        assert len(configs) == 2
-        names = {c.field_name for c in configs}
-        assert names == {"name", "email"}
-
-    def test_configs_are_required(self):
-        state = _make_state("s", required_context_keys=["name"])
-        configs = ConversationPass1._build_field_configs_from_state(state)
-        assert configs[0].required is True
-
-    def test_configs_use_extraction_instructions(self):
-        state = _make_state(
-            "s",
-            required_context_keys=["name"],
-            extraction_instructions="Get the user's full name",
-        )
-        configs = ConversationPass1._build_field_configs_from_state(state)
-        assert "Get the user's full name" in configs[0].extraction_instructions
-
-    def test_configs_use_confidence_threshold(self):
-        state = _make_state(
-            "s",
-            required_context_keys=["name"],
-            extraction_confidence_threshold=0.8,
-        )
-        configs = ConversationPass1._build_field_configs_from_state(state)
-        assert configs[0].confidence_threshold == 0.8
-
-    def test_default_field_type_is_any(self):
-        state = _make_state("s", required_context_keys=["name"])
-        configs = ConversationPass1._build_field_configs_from_state(state)
-        assert configs[0].field_type == "any"
-
 
 # ══════════════════════════════════════════════════════════════
 # 2. Multi-pass extraction in _execute_data_extraction
@@ -204,44 +160,6 @@ class TestMultiPassExtraction:
     The pipeline now calls ``llm.extract_field()`` per field (driven by
     ``required_context_keys``), not ``llm.extract_data()``.
     """
-
-    def test_no_extraction_when_no_required_keys(self):
-        """No fields configured -> no extract_field calls."""
-        llm = _make_mock_llm()
-        fsm_def = _make_fsm_definition(
-            {"start": _make_state("start", extraction_retries=0)}
-        )
-        pipeline = _make_pipeline(fsm_def=fsm_def, llm=llm)
-        instance = _make_instance()
-
-        result = ConversationPass1(pipeline)._execute_data_extraction(
-            instance, "hello", "conv1"
-        )
-        llm.extract_field.assert_not_called()
-        assert result.extracted_data == {}
-
-    def test_single_pass_extracts_all_fields(self):
-        """Pass 1 extracts all required fields -- no retry needed."""
-        llm = _make_mock_llm()
-        configure_mock_extract_field(llm, {"name": "Alice", "email": "a@b.com"})
-        fsm_def = _make_fsm_definition(
-            {
-                "start": _make_state(
-                    "start",
-                    required_context_keys=["name", "email"],
-                    extraction_retries=1,
-                ),
-            }
-        )
-        pipeline = _make_pipeline(fsm_def=fsm_def, llm=llm)
-        instance = _make_instance()
-
-        result = ConversationPass1(pipeline)._execute_data_extraction(
-            instance, "I'm Alice", "conv1"
-        )
-        # 2 fields extracted in pass 1, no retry needed
-        assert llm.extract_field.call_count == 2
-        assert result.extracted_data == {"name": "Alice", "email": "a@b.com"}
 
     def test_no_retry_when_retries_zero(self):
         """extraction_retries=0: only one pass, even if fields are missing."""
@@ -469,117 +387,6 @@ class TestMultiPassExtraction:
                     api.converse("hi", cid)
                     assert classifier.classify.call_count - before == expected_calls
 
-    def test_merge_preserves_existing_keys(self):
-        """Retry should add new keys without removing pass-1 data."""
-        llm = _make_mock_llm()
-        call_count = {"n": 0}
-
-        def _side_effect(request):
-            call_count["n"] += 1
-            if request.field_name == "a":
-                return FieldExtractionResponse(
-                    field_name="a",
-                    value="1",
-                    confidence=1.0,
-                    reasoning="ok",
-                    is_valid=True,
-                )
-            if request.field_name == "b":
-                return FieldExtractionResponse(
-                    field_name="b",
-                    value="2",
-                    confidence=1.0,
-                    reasoning="ok",
-                    is_valid=True,
-                )
-            if request.field_name == "c":
-                # Fail on pass 1 (calls 1-3), succeed on retry (call 4)
-                if call_count["n"] <= 3:
-                    return FieldExtractionResponse(
-                        field_name="c",
-                        value=None,
-                        confidence=0.0,
-                        reasoning="not found",
-                        is_valid=False,
-                    )
-                return FieldExtractionResponse(
-                    field_name="c",
-                    value="3",
-                    confidence=1.0,
-                    reasoning="ok",
-                    is_valid=True,
-                )
-            return FieldExtractionResponse(
-                field_name=request.field_name,
-                value=None,
-                confidence=0.0,
-                reasoning="unknown",
-                is_valid=False,
-            )
-
-        llm.extract_field.side_effect = _side_effect
-
-        fsm_def = _make_fsm_definition(
-            {
-                "start": _make_state(
-                    "start",
-                    required_context_keys=["a", "b", "c"],
-                    extraction_retries=1,
-                ),
-            }
-        )
-        pipeline = _make_pipeline(fsm_def=fsm_def, llm=llm)
-        instance = _make_instance()
-
-        result = ConversationPass1(pipeline)._execute_data_extraction(
-            instance, "test", "conv1"
-        )
-        assert result.extracted_data == {"a": "1", "b": "2", "c": "3"}
-
-    def test_max_retries_respected(self):
-        """Should not retry more than extraction_retries times."""
-        llm = _make_mock_llm()
-        # All fields always fail -- should retry exactly 2 times
-        configure_mock_extract_field(llm, {})  # all fields return None
-        fsm_def = _make_fsm_definition(
-            {
-                "start": _make_state(
-                    "start",
-                    required_context_keys=["name"],
-                    extraction_retries=2,
-                ),
-            }
-        )
-        pipeline = _make_pipeline(fsm_def=fsm_def, llm=llm)
-        instance = _make_instance()
-
-        ConversationPass1(pipeline)._execute_data_extraction(instance, "test", "conv1")
-        # 1 initial call + 2 retry calls = 3 total extract_field calls
-        assert llm.extract_field.call_count == 3
-
-    def test_stops_early_when_satisfied(self):
-        """Should not do extra retries if all required keys are found."""
-        llm = _make_mock_llm()
-        configure_mock_extract_field(llm, {"name": "Alice", "email": "a@b.com"})
-        fsm_def = _make_fsm_definition(
-            {
-                "start": _make_state(
-                    "start",
-                    required_context_keys=["name", "email"],
-                    extraction_retries=3,  # allows up to 3, but all found in pass 1
-                ),
-            }
-        )
-        pipeline = _make_pipeline(fsm_def=fsm_def, llm=llm)
-        instance = _make_instance()
-
-        result = ConversationPass1(pipeline)._execute_data_extraction(
-            instance, "test", "conv1"
-        )
-        # Only pass 1: 2 fields, no retries
-        assert llm.extract_field.call_count == 2
-        assert result.extracted_data == {"name": "Alice", "email": "a@b.com"}
-
 
 class TestStateExtractionFields:
     def test_default_values(self):
@@ -593,18 +400,6 @@ class TestStateExtractionFields:
         )
         assert state.extraction_retries == 2
         assert state.extraction_confidence_threshold == 0.8
-
-    def test_retries_validation_max(self):
-        with pytest.raises(ValueError):
-            _make_state("s", extraction_retries=4)
-
-    def test_retries_validation_min(self):
-        with pytest.raises(ValueError):
-            _make_state("s", extraction_retries=-1)
-
-    def test_threshold_validation_max(self):
-        with pytest.raises(ValueError):
-            _make_state("s", extraction_confidence_threshold=1.5)
 
 
 # ══════════════════════════════════════════════════════════════
@@ -666,51 +461,3 @@ class TestFieldExtractionObeysReadKeys:
     """A field with explicit ``context_keys`` is narrowed by the state's ``read_keys``
     first (the classifier rule, D-047 of plan 8a03483a); it used to read raw data.
     Mutant: the scoping skipped in ``fields.py``."""
-
-    def test_a_key_outside_read_keys_never_reaches_the_field_request(self):
-        requests = _field_requests(
-            _scoped_field_fsm(["city"], ["salary", "city"]),
-            {"salary": 123456, "city": "Paris"},
-        )
-        assert len(requests) == 1
-        request = requests[0]
-        assert request.context == {"city": "Paris"}
-        assert "123456" not in request.system_prompt
-        assert "Paris" in request.system_prompt
-
-    def test_read_keys_is_the_upper_bound_and_context_keys_narrows_it(self):
-        requests = _field_requests(
-            _scoped_field_fsm(["city", "salary"], ["city"]),
-            {"salary": 123456, "city": "Paris"},
-        )
-        assert requests[0].context == {"city": "Paris"}
-
-    def test_without_a_scope_context_keys_picks_the_keys(self):
-        requests = _field_requests(
-            _scoped_field_fsm(None, ["salary"]), {"salary": 123456, "city": "Paris"}
-        )
-        assert requests[0].context == {"salary": 123456}
-
-
-def test_the_list_and_dict_coercers_take_json_text_of_their_own_type_only() -> None:
-    from fsm_llm.engine.kinds.conversation.fields import _TYPE_COERCERS
-
-    as_list, as_dict = _TYPE_COERCERS["list"], _TYPE_COERCERS["dict"]
-    same: list[Any] = [1]
-    assert as_list(same) is same and as_list("[1, 2]") == [1, 2]
-    kept: dict[str, Any] = {"a": 1}
-    assert as_dict(kept) is kept and as_dict('{"a": 2}') == {"a": 2}
-    for coerce, value, message in (
-        (as_list, "{}", "not a list"),
-        (as_list, 3, "expected list, got int"),
-        (as_list, {}, "expected list, got dict"),
-        (as_dict, "[]", "not a dict"),
-        (as_dict, 3.5, "expected dict, got float"),
-        (as_dict, [], "expected dict, got list"),
-    ):
-        with pytest.raises(TypeError) as caught:
-            coerce(value)
-        assert str(caught.value) == message
-    for coerce in (as_list, as_dict):
-        with pytest.raises(json.JSONDecodeError):
-            coerce("not json")

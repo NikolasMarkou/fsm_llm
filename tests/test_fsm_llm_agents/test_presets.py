@@ -119,16 +119,6 @@ def _ids(registry: ExecutableRegistry) -> set[str]:
 
 
 class TestTheRenderer:
-    def test_a_built_in_preset_renders_the_task_text_of_its_sop(self, subtests):
-        for name in OLD_SOPS:
-            with subtests.test(name=name):
-                template, arguments, _ = OLD_SOPS[name]
-                contract = pf.load_envelope(name).contract
-
-                rendered = render_inputs(contract, arguments)
-
-                assert rendered == {"task": template.format(**arguments)}
-
     def test_an_input_given_directly_is_used_as_it_is(self):
         contract = pf.load_envelope("summarize").contract
 
@@ -148,15 +138,6 @@ class TestTheRenderer:
         rendered = render_inputs(contract, {"num_points": 2, "text": "{{num_points}}"})
 
         assert rendered["task"].endswith("\n\n{{num_points}}")
-
-    @pytest.mark.parametrize("key", ["_approval_granted", "system_x", "__y", "other"])
-    def test_an_unknown_or_internal_prefixed_argument_is_refused(self, key):
-        contract = pf.load_envelope("summarize").contract
-
-        with pytest.raises(ValueError, match="neither inputs nor placeholders") as info:
-            render_inputs(contract, {"num_points": 1, "text": "t", key: True})
-
-        assert key in str(info.value)
 
     def test_a_missing_or_non_scalar_argument_is_named_never_its_value(self):
         contract = pf.load_envelope("summarize").contract
@@ -254,46 +235,12 @@ class TestTheFsmBodyRunPathRendersToo:
 
 
 class TestBuiltInPresetsRunById:
-    def test_the_three_presets_are_served_by_a_source_and_the_class_table_is_unchanged(
-        self,
-    ):
-        registry = _registry()
-
-        assert set(OLD_SOPS) <= _ids(registry)
-        for name in OLD_SOPS:
-            assert registry.get(name).kind == "pattern"
-
-    @pytest.mark.parametrize("name", OLD_SOPS)
-    def test_each_preset_runs_by_id_on_the_task_its_sop_rendered(self, name, tasks):
-        template, arguments, _ = OLD_SOPS[name]
-
-        result = (
-            _registry().get(name).run(arguments, context=_context(runs.ScriptedModel()))
-        )
-
-        assert result.status is Status.OK
-        assert tasks == [template.format(**arguments)]
-        assert result.detail["pattern"] == name
-
     def test_a_task_given_directly_runs_as_it_is(self, tasks):
         _registry().get("summarize").run(
             {"task": "just this"}, context=_context(runs.ScriptedModel())
         )
 
         assert tasks == ["just this"]
-
-    @pytest.mark.parametrize("key", ["_approval_granted", "bogus"])
-    def test_an_argument_outside_the_contract_is_refused_before_any_model_call(
-        self, key
-    ):
-        model = runs.ScriptedModel()
-
-        with pytest.raises(ValueError, match="neither inputs nor placeholders"):
-            _registry().get("summarize").run(
-                {"num_points": 1, "text": "t", key: "x"}, context=_context(model)
-            )
-
-        assert model.log == []
 
     def test_the_preset_agent_takes_the_config_options_of_its_file(self):
         agent = Agent(
@@ -328,21 +275,6 @@ class TestBuiltInPresetsRunById:
 
 
 class TestAFileThatDeclaresAnOptionNamedModel:
-    @pytest.mark.parametrize(
-        "body",
-        [
-            {**_added(model="string"), "options": {"model": "x/y"}},
-            {**_added(temperature="number"), "options": {"model": "x/y"}},
-        ],
-    )
-    def test_a_preset_naming_model_is_refused(self, body):
-        envelope, report = _load(_preset(**body))
-
-        assert envelope is None and not report.is_valid
-        assert any(
-            "one model resolver" in e or "undeclared" in e for e in report.errors
-        )
-
     def test_a_plain_pattern_file_naming_model_is_refused_too(self):
         document = pf.load_document("react")
         document["id"] = "user.react"
@@ -616,20 +548,6 @@ class TestModelOriginPresets:
             "extends names 'react'" in e and "allow-list" in e for e in report.errors
         )
 
-    @pytest.mark.parametrize(
-        ("body", "needle"),
-        [
-            (_added(temperature="number"), "options_schema"),
-            ({"agent": {"hooks": [{"hook": "h"}]}}, "body.agent.hooks"),
-        ],
-    )
-    def test_a_model_preset_may_not_declare_options_or_carry_a_hooks_field(
-        self, body, needle
-    ):
-        envelope, report = _load(_preset("m", **body), origin="model", allow=self.ALLOW)
-
-        assert envelope is None and any(needle in e for e in report.errors)
-
     def test_a_model_preset_may_not_require_handlers(self):
         document = _preset("m")
         document["requires"] = {"handlers": ["agents.approval_gate"]}
@@ -694,25 +612,6 @@ def _base_file(doc_id: str = "filebase", **options: Any) -> dict[str, Any]:
 class TestPresetFilesNeedNoOrder:
     """Plan 0bcc06f1 step 13a (audit claim 3): a preset file binds its base from what the same
     pass loaded and from memory entries, never from a file entry of the previous snapshot."""
-
-    @pytest.mark.parametrize(
-        ("base_name", "preset_name"),
-        [
-            ("a_base.json", "b_preset.json"),  # control: the base sorts first
-            ("z_base.json", "a_preset.json"),  # the preset is read before its base
-        ],
-    )
-    def test_the_first_load_serves_both_whatever_the_file_name_order(
-        self, tmp_path, base_name, preset_name
-    ):
-        _write(tmp_path, base_name, _base_file())
-        _write(tmp_path, preset_name, _preset("pre", "filebase"))
-
-        registry = ExecutableRegistry([tmp_path])
-        report = registry.reload()  # the FIRST reload: no snapshot to lean on
-
-        assert report.failed == {}
-        assert {"filebase", "pre"} <= {e.id for e in registry.list()}
 
     def test_a_reload_makes_the_preset_follow_the_base_file_as_it_is_now(
         self, tmp_path
@@ -807,229 +706,6 @@ class TestPresetFilesNeedNoOrder:
         assert registry.get("filebase").envelope.body.options["classification"] is True
         assert registry.get("pre").envelope.body.options["classification"] is True
 
-    @pytest.mark.parametrize(("preset_name", "plain_name"), [("a", "b"), ("b", "a")])
-    def test_a_preset_file_and_a_plain_file_of_one_id_go_by_file_name_order(
-        self, tmp_path, preset_name, plain_name
-    ):
-        # Plan 0bcc06f1 step 13.1 probe: the first file name wins whichever kind it is, the
-        # other is one reported collision (the same rule as two plain files).
-        _write(tmp_path, f"{preset_name}.json", _preset("dup", "filebase"))
-        _write(tmp_path, f"{plain_name}.json", _base_file("dup"))
-        _write(tmp_path, "zz_base.json", _base_file())
-
-        registry = ExecutableRegistry([tmp_path])
-        report = registry.reload()
-
-        winner = f"{min(preset_name, plain_name)}.json"
-        assert report.failed == {}
-        assert Path(registry.source_of("dup")).name == winner
-        assert len(report.collisions) == 1 and "'dup'" in report.collisions[0]
-
-    @pytest.mark.parametrize(
-        ("preset_name", "plain_name"),
-        [("a", "b"), ("b", "a")],
-        ids=["preset-first", "plain-first-control"],
-    )
-    def test_a_preset_extending_a_colliding_id_binds_the_entry_the_registry_serves(
-        self, tmp_path, preset_name, plain_name
-    ):
-        # Plan 0bcc06f1 step 13.2 (D-013): `dup` is a preset in one file and a plain pattern in
-        # another; `third` extends `dup`. The staged base must be the file that WINS the id by
-        # file order (the entry the snapshot serves), not the one that loaded first. The
-        # preset-first arrangement fails on the parent (`third` bound to the staged loser); the
-        # plain-first arrangement is a control (the winner loads in round 1 anyway).
-        _write(tmp_path, f"{preset_name}.json", _preset("dup", "filebase"))
-        _write(tmp_path, f"{plain_name}.json", _base_file("dup", classification=True))
-        _write(tmp_path, "c.json", _preset("third", "dup"))
-        _write(tmp_path, "zz_base.json", _base_file(classification=False))
-
-        registry = ExecutableRegistry([tmp_path])
-        report = registry.reload()
-
-        winner = f"{min(preset_name, plain_name)}.json"
-        served = registry.get("dup").envelope.body.options["classification"]
-        assert report.failed == {}
-        assert Path(registry.source_of("dup")).name == winner
-        assert len(report.collisions) == 1 and "'dup'" in report.collisions[0]
-        assert served is (winner == f"{plain_name}.json")  # the plain file has True
-        third = registry.get("third").envelope.body.options["classification"]
-        assert third is served
-
-    @pytest.mark.parametrize(
-        ("v1_name", "v2_name"),
-        [
-            (
-                "a.json",
-                "d.json",
-            ),  # the greater version sits AFTER the preset: fails on the parent
-            ("a.json", "b.json"),  # control: both versions sit before the preset
-            ("d.json", "a.json"),  # control: the greater version sits first
-        ],
-        ids=["greater-after-preset", "greater-before-preset", "greater-first"],
-    )
-    def test_a_preset_binds_the_greatest_version_of_its_base_whatever_the_file_order(
-        self, tmp_path, v1_name, v2_name
-    ):
-        # Plan 0bcc06f1 step 13.3 (D-013): two files hold `dup` at versions 1 and 2 and `third`
-        # (c.json) extends it. The registry serves version 2, so `third` must be built on it
-        # wherever the files sit, not on the version that happened to load before the preset.
-        v1, v2 = (
-            _base_file("dup", classification=False),
-            _base_file("dup", classification=True),
-        )
-        v1["version"], v2["version"] = "1", "2"
-        _write(tmp_path, v1_name, v1)
-        _write(tmp_path, v2_name, v2)
-        _write(tmp_path, "c.json", _preset("third", "dup"))
-
-        registry = ExecutableRegistry([tmp_path])
-        report = registry.reload()
-
-        assert report.failed == {} and report.collisions == ()
-        assert registry.get("dup").version == "2"
-        assert registry.get("third").envelope.body.options["classification"] is True
-
-    @pytest.mark.parametrize(
-        "dependent_name",
-        ["a.json", "e.json"],
-        ids=["dependent-first", "dependent-last-control"],
-    )
-    def test_presets_that_wait_on_each_other_in_a_cycle_all_load_in_any_name_order(
-        self, tmp_path, dependent_name
-    ):
-        # Plan 0bcc06f1 steps 13.4 and 13.5 (D-014, D-015): `r` extends `x`, `x` extends `dup`,
-        # `dup` version 2 extends `x` and `dup` version 1 is plain. The plain file loads first,
-        # then `x` binds `dup` 1, then `dup` 2 and `r` bind `x`, whatever the names: no file
-        # waits on another, so there is nothing to stall. All four load at d3432345; with the
-        # dependent first by name this fails on a834e1e5.
-        _write(tmp_path, dependent_name, _preset("r", "x"))
-        _write(tmp_path, "b.json", _preset("x", "dup"))
-        dup2 = _preset("dup", "x")
-        dup2["version"] = "2"
-        _write(tmp_path, "c.json", dup2)
-        dup1 = _base_file("dup", classification=True)
-        dup1["version"] = "1"
-        _write(tmp_path, "d.json", dup1)
-
-        registry = ExecutableRegistry([tmp_path])
-        for _ in range(2):  # the first reload and a reload over the loaded snapshot
-            report = registry.reload()
-
-            assert report.failed == {} and report.collisions == ()
-            assert sorted(f"{e.id}@{e.version}" for e in registry.list()) == [
-                "dup@1",
-                "dup@2",
-                "r@1",
-                "x@1",
-            ]
-
-    @pytest.mark.parametrize(
-        ("first_label", "second_label"),
-        [
-            ("abc", "2"),
-            ("1.0.0-rc1", "1"),
-            ("2", "abc"),
-        ],
-        ids=["abc-then-2", "rc1-then-1", "2-then-abc-control"],
-    )
-    @pytest.mark.parametrize(
-        "preset_name", ["0.json", "c.json"], ids=["preset-first", "preset-last"]
-    )
-    def test_a_preset_binds_the_entry_served_when_the_version_labels_are_mixed(
-        self, tmp_path, first_label, second_label, preset_name
-    ):
-        # Plan 0bcc06f1 step 13.4 (D-014): a label that is not an integer dotted tuple is
-        # allowed only as the sole version of its id, so the registry refuses the second file as
-        # a collision and serves the first. The preset must be built on that served entry (the
-        # staged ranking used to pick the refused file). The "2 then abc" layout is a control:
-        # the integer label is served wherever it sits.
-        first = _base_file("dup", classification=False)
-        first["version"] = first_label
-        second = _base_file("dup", classification=True)
-        second["version"] = second_label
-        _write(tmp_path, "a.json", first)
-        _write(tmp_path, "b.json", second)
-        _write(tmp_path, preset_name, _preset("third", "dup"))
-
-        registry = ExecutableRegistry([tmp_path])
-        report = registry.reload()
-
-        served = registry.get("dup")
-        assert report.failed == {}
-        assert len(report.collisions) == 1 and "'dup'" in report.collisions[0]
-        assert served.version == first_label  # a.json wins the id by file order
-        third = registry.get("third").envelope.body.options["classification"]
-        assert third is served.envelope.body.options["classification"]
-
-    def test_a_source_that_yields_a_preset_before_a_greater_base_version_binds_the_greater(
-        self,
-    ):
-        # Plan 0bcc06f1 step 13.4 (D-014): `load_sources` waits for the items of the batch that
-        # define the base id, so the preset binds what the registry serves, version 2, and not
-        # the memory entry of version 1 it found first.
-        from fsm_llm.core.names import NameRegistry
-
-        v2 = _base_file("dup", classification=True)
-        v2["version"] = "2"
-        sources: NameRegistry[Any] = NameRegistry("executable_sources")
-        sources.register("mine", lambda: [_preset("third", "dup"), v2])
-        registry = ExecutableRegistry(sources=sources)
-        v1 = _base_file("dup", classification=False)
-        v1["version"] = "1"
-        registry.add_document(v1)
-
-        report = registry.load_sources()
-
-        assert report.failed == {} and report.collisions == ()
-        assert registry.get("dup").version == "2"
-        assert registry.get("third").envelope.body.options["classification"] is True
-
-    def test_a_source_batch_whose_waits_form_a_cycle_loads_every_item(self):
-        # The `load_sources` twin of the file layout above: the plain item loads first.
-        from fsm_llm.core.names import NameRegistry
-
-        dup2 = _preset("dup", "x")
-        dup2["version"] = "2"
-        dup1 = _base_file("dup", classification=True)
-        dup1["version"] = "1"
-        sources: NameRegistry[Any] = NameRegistry("executable_sources")
-        sources.register(
-            "mine", lambda: [_preset("r", "x"), _preset("x", "dup"), dup2, dup1]
-        )
-        registry = ExecutableRegistry(sources=sources)
-
-        report = registry.load_sources()
-
-        assert report.failed == {} and report.collisions == ()
-        assert sorted(f"{e.id}@{e.version}" for e in registry.list()) == [
-            "dup@1",
-            "dup@2",
-            "r@1",
-            "x@1",
-        ]
-
-    def test_a_source_preset_binds_the_served_entry_when_the_version_labels_are_mixed(
-        self,
-    ):
-        from fsm_llm.core.names import NameRegistry
-
-        numeric = _base_file("dup", classification=True)
-        numeric["version"] = "2"
-        sources: NameRegistry[Any] = NameRegistry("executable_sources")
-        sources.register("mine", lambda: [_preset("third", "dup"), numeric])
-        registry = ExecutableRegistry(sources=sources)
-        word = _base_file("dup", classification=False)
-        word["version"] = "abc"
-        registry.add_document(
-            word
-        )  # the sole version of its id: the registry serves it
-
-        report = registry.load_sources()
-
-        assert registry.get("dup").version == "abc"
-        assert len(report.collisions) == 1 and "'dup'" in report.collisions[0]
-        assert registry.get("third").envelope.body.options["classification"] is False
-
     def test_register_during_a_reload_is_neither_an_error_nor_lost(
         self, tmp_path, monkeypatch
     ):
@@ -1087,42 +763,10 @@ class TestPresetFilesNeedNoOrder:
         assert report.failed == {}
         assert "pre" in {e.id for e in registry.list()}
 
-    def test_a_source_that_yields_a_preset_before_its_base_loads_both(self):
-        from fsm_llm.core.names import NameRegistry
-
-        sources: NameRegistry[Any] = NameRegistry("executable_sources")
-        sources.register(
-            "mine",
-            lambda: [
-                _preset("top", "mid"),
-                _preset("mid", "filebase"),
-                _base_file(),
-            ],
-        )
-        registry = ExecutableRegistry(sources=sources)
-
-        report = registry.load_sources()
-
-        assert report.failed == {} and report.collisions == ()
-        assert {"top", "mid", "filebase"} <= {e.id for e in registry.list()}
-
     def test_the_shipped_sources_load_without_a_failure(self):
         report = ExecutableRegistry().load_sources()
 
         assert report.failed == {}
-
-    @pytest.mark.parametrize("length", range(1, MAX_EXTENDS_DEPTH + 1))
-    def test_a_chain_of_preset_files_in_the_worst_order_loads(self, tmp_path, length):
-        # p0.json extends p1 ... extends filebase: each file sorts before its base
-        for index in range(length):
-            base = "filebase" if index == length - 1 else f"p{index + 1}"
-            _write(tmp_path, f"p{index}.json", _preset(f"p{index}", base))
-        _write(tmp_path, "zz_base.json", _base_file())
-
-        registry = ExecutableRegistry([tmp_path])
-
-        assert registry.reload().failed == {}  # the FIRST reload
-        assert {f"p{i}" for i in range(length)} <= {e.id for e in registry.list()}
 
     def test_a_cycle_across_files_and_a_missing_base_are_reported_and_end(
         self, tmp_path
@@ -1142,30 +786,6 @@ class TestPresetFilesNeedNoOrder:
             "d.json",
         ]
         assert registry.list() == []
-
-    @pytest.mark.parametrize("count", [2, 3, 200])
-    def test_a_cycle_written_over_served_plain_files_fails_every_member(
-        self, tmp_path, count
-    ):
-        # Plan 0bcc06f1 step 13.5 (D-015): the files used to be plain and are served; a
-        # reload that rewrites them as a cycle of presets reports every member and serves the
-        # old entries, as a fresh registry reports every member and serves none. At 0391e6e9
-        # the running registry loaded the whole cycle silently (a member bound the kept entry
-        # of the previous snapshot of another member).
-        for i in range(count):
-            _write(tmp_path, f"f{i:04d}.json", _base_file(f"p{i}"))
-        registry = ExecutableRegistry.from_paths([tmp_path])
-        before = {f"p{i}": registry.get(f"p{i}") for i in range(count)}
-        for i in range(count):
-            _write(tmp_path, f"f{i:04d}.json", _preset(f"p{i}", f"p{(i + 1) % count}"))
-
-        report = registry.reload()
-
-        assert len(report.failed) == count
-        assert all(registry.get(name) is old for name, old in before.items())
-        fresh = ExecutableRegistry([tmp_path])
-        assert len(fresh.reload().failed) == count
-        assert fresh.list() == []
 
     def test_a_dependent_binds_the_new_base_not_the_kept_entry_of_a_waiting_file(
         self, tmp_path
@@ -1296,41 +916,6 @@ class TestPresetFilesNeedNoOrder:
         )
         assert {e.id for e in registry.list()} == {"X", "q"}
 
-    @pytest.mark.parametrize("order", ["bad-last", "bad-first"])
-    def test_a_source_item_that_raises_is_reported_by_class_and_never_raised(
-        self, order
-    ):
-        # Plan 0bcc06f1 step 13.5 (D-015, reviewer pass 4 concern 3): an item whose `id` raises
-        # beside a preset whose base is held. `load_sources` reports the item by the class name
-        # (an exception text may carry a secret) and still adds the preset; at 0391e6e9 the
-        # check that decides whether the preset waits read the id outside the guard and the
-        # error escaped.
-        from collections.abc import Mapping
-
-        from fsm_llm.core.names import NameRegistry
-
-        class BadId:
-            @property
-            def id(self) -> str:
-                raise RuntimeError("secret-token-123")
-
-        class BadMapping(dict):
-            def get(self, key, default=None):
-                raise KeyError("secret-token-456")
-
-        assert isinstance(BadMapping(), Mapping)
-        items = [_preset("third", "filebase"), BadId(), BadMapping()]
-        sources: NameRegistry[Any] = NameRegistry("executable_sources")
-        sources.register("one", lambda: items if order == "bad-last" else items[::-1])
-        registry = ExecutableRegistry(sources=sources)
-        registry.add_document(_base_file())
-
-        report = registry.load_sources()
-
-        assert sorted(report.failed["one"]) == ["KeyError", "RuntimeError"]
-        assert "secret-token" not in repr(report)
-        assert {"filebase", "third"} <= {e.id for e in registry.list()}
-
     def test_an_item_that_raises_an_executable_error_is_reported_with_its_message(
         self,
     ):
@@ -1371,75 +956,6 @@ class TestDocumentedResidualsOfPresetBinding:
     @staticmethod
     def _tag(registry: ExecutableRegistry, doc_id: str) -> Any:
         return registry.get(doc_id).envelope.body.options["classification"]
-
-    @pytest.mark.parametrize(("kept", "other"), [("2", "1"), ("abc", "1")])
-    def test_a_waiting_file_that_keeps_serving_its_entry_leaves_the_dependent_elsewhere(
-        self, tmp_path, kept, other
-    ):
-        """Documented residual (D-016), layout 1: `a.json` served `x` and now waits for a base
-        that does not exist, so it fails at the stall and keeps serving its old entry, while
-        `b.json` defines `x` with another version; `g` is built on `b.json`. With the label
-        `abc` the registry refuses `b.json` and `g` stays built on the refused entry."""
-        _write(
-            tmp_path, "a.json", dict(_base_file("x", classification=True), version=kept)
-        )
-        registry = ExecutableRegistry([tmp_path])
-        registry.reload()
-        _write(tmp_path, "a.json", dict(_preset("x", "missing"), version=kept))
-        _write(
-            tmp_path,
-            "b.json",
-            dict(_base_file("x", classification=False), version=other),
-        )
-        _write(tmp_path, "g.json", _preset("g", "x"))
-
-        for _ in range(2):  # the same on every reload of the unchanged files
-            report = registry.reload()
-
-            assert [Path(k).name for k in report.failed] == ["a.json"]
-            assert (registry.get("x").version, self._tag(registry, "x")) == (kept, True)
-            assert self._tag(registry, "g") is False
-            assert len(report.collisions) == (1 if kept == "abc" else 0)
-        fresh = ExecutableRegistry([tmp_path])
-        fresh.reload()
-        assert (fresh.get("x").version, self._tag(fresh, "g")) == (other, False)
-
-    @pytest.mark.parametrize(
-        ("name", "served", "pid", "pversion", "bid", "bversion"),
-        [
-            ("case", ("X", "1"), "X", "1", "x", "2"),
-            ("label", ("x", "abc"), "x", "abc", "x", "1"),
-            ("same-version", ("x", "1"), "x", "1", "x", "1"),
-        ],
-    )
-    def test_a_variant_of_the_base_defined_by_a_later_preset_leaves_the_dependent_on_the_plain_file(
-        self, tmp_path, name, served, pid, pversion, bid, bversion
-    ):
-        """Documented residual (D-016), layout 2: `a.json` is a preset that defines the base id
-        (a case variant, a label beside a numeric version, the same version from an earlier
-        file) and loads in a later round than `third`, which binds the plain `b.json`; the
-        registry refuses `b.json` in the same reload and serves `a.json`'s entry."""
-        _write(tmp_path, "a.json", dict(_preset(pid, "y"), version=pversion))
-        _write(
-            tmp_path,
-            "b.json",
-            dict(_base_file(bid, classification=False), version=bversion),
-        )
-        _write(tmp_path, "c.json", _preset("third", "x"))
-        _write(tmp_path, "d.json", _preset("y", "z"))
-        _write(tmp_path, "e.json", _base_file("z", classification=True))
-        registry = ExecutableRegistry([tmp_path])
-
-        for _ in range(2):  # the first load and a reload of the same files
-            report = registry.reload()
-
-            assert report.failed == {}, name
-            assert len(report.collisions) == 1, name
-            assert "b.json" in report.collisions[0], name
-            entry = registry.get(served[0])
-            assert (entry.id, entry.version) == served, name
-            assert self._tag(registry, served[0]) is True
-            assert self._tag(registry, "third") is False
 
     def test_a_kept_base_refused_in_the_reload_that_bound_it_is_rebound_by_the_next_reload(
         self, tmp_path

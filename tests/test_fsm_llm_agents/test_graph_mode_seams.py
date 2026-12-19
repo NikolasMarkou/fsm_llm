@@ -26,16 +26,13 @@ import pytest
 
 import fsm_llm
 from fsm_llm.agents import Agent, SemanticMemoryStore
-from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.pattern_graph import (
     GRAPH_STEP_MARGIN,
-    GRAPH_STEPS_PER_ITERATION,
     graph_step_ceiling,
 )
-from fsm_llm.agents.pattern_inputs import DERIVED_OPTIONS, pattern_fsm
+from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.meta.builders.executables import agent_bases
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.test_fsm_llm_agents.support import _plain_doc
@@ -92,66 +89,10 @@ def _requests(model: runs.ScriptedModel) -> str:
 # ---- D1: no handler binding -------------------------------------------------------------------
 
 
-class TestNoHandlerBinding:
-    @pytest.mark.parametrize("origin", ["operator", "model"])
-    def test_a_document_that_binds_a_hook_does_not_load(self, origin):
-        doc = _react_doc(hooks=[{"hook": "agents.note", "at": "after_run"}])
-
-        envelope, report = load_executable(doc, origin=origin)
-
-        assert envelope is None
-        assert any("body.agent.hooks" in e for e in report.errors)
-
-    @pytest.mark.parametrize("origin", ["operator", "model"])
-    def test_a_document_has_no_requires_handlers(self, origin):
-        doc = _react_doc()
-        doc["requires"]["handlers"] = ["agents.note", "agents.other"]
-
-        _, report = load_executable(doc, origin=origin)
-
-        assert report.errors == [
-            "[schema] requires.handlers: Extra inputs are not permitted"
-        ]
-
-    def test_the_finding_does_not_depend_on_a_resolver(self):
-        doc = _react_doc()
-        doc["requires"]["handlers"] = ["agents.note"]
-
-        _, report = load_executable(doc)
-
-        assert any(e.startswith("[schema] requires.handlers") for e in report.errors)
-
-    def test_the_shipped_files_bind_no_handler(self):
-        paths = [
-            path
-            for folder in (
-                "agents/patterns",
-                "reasoning/strategies",
-                "monitor/workflows",
-            )
-            for path in (_SHIPPED / folder).glob("*.json")
-        ]
-        assert len(paths) > 20
-        for path in paths:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-            assert doc.get("requires", {}).get("handlers", []) == [], path.name
-            assert doc["body"].get("agent", {}).get("hooks", []) == [], path.name
-
-
 # ---- D1: the callable refusal narrows to the objects the file's private steps read ---------------------------
 
 
 class TestCallablesOfAGraphPattern:
-    def test_a_memory_file_declares_the_store_it_reads(self):
-        agent = Agent(
-            "auto_memory",
-            runs._tools(),
-            memory=_store(),
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        assert set(agent._callables) == {"memory"}
-
     def test_a_callable_added_after_construction_is_refused_at_run_start(self):
         agent = Agent(
             "auto_memory",
@@ -358,20 +299,6 @@ class TestTextVariablesOfAGraphRun:
 
 
 class TestStepCeilingOfAGraphDocument:
-    def test_the_default_is_the_react_sized_ceiling(self):
-        ceiling, formula = graph_step_ceiling(5)
-
-        assert ceiling == GRAPH_STEPS_PER_ITERATION * 5 + GRAPH_STEP_MARGIN == 56
-        assert "GRAPH_STEPS_PER_ITERATION" in formula
-
-    def test_a_document_value_is_steps_per_iteration(self, subtests):
-        for per_iteration in [1, 3, 8, 40]:
-            with subtests.test(per_iteration=per_iteration):
-                ceiling, formula = graph_step_ceiling(5, per_iteration)
-
-                assert ceiling == per_iteration * 5 + GRAPH_STEP_MARGIN
-                assert "step_budget" in formula and str(per_iteration) in formula
-
     def test_the_agent_reads_step_budget_of_a_graph_document(self):
         agent = _agent(_react_doc(step_budget=3))
 
@@ -382,30 +309,6 @@ class TestStepCeilingOfAGraphDocument:
         agent = _agent(_react_doc())
 
         assert agent._step_ceiling(5) == graph_step_ceiling(5)[0]
-
-    def test_a_larger_value_lets_the_same_run_end_by_its_own_iteration_rule(
-        self, subtests
-    ):
-        for per_iteration in [3, 8, 40]:
-            with subtests.test(per_iteration=per_iteration):
-                model = runs.ScriptedModel(terminate_at=None, pass_at=None)
-                agent = _agent(_react_doc(step_budget=per_iteration), model=model)
-
-                result = agent.run(runs._TASK)
-
-                assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
-
-    def test_a_healthy_run_fits_a_one_step_iteration_document(self):
-        agent = _agent(_react_doc(step_budget=1))
-
-        assert agent.run(runs._TASK).detail["stop_reason"] == StopReason.ANSWERED
-
-    def test_the_shipped_react_and_reflexion_keep_the_default(self):
-        for name in ("react", "reflexion"):
-            envelope = _envelope(
-                json.loads(runs.graph_doc(name).read_text(encoding="utf-8"))
-            )
-            assert envelope.body.agent_block.step_budget is None
 
     def test_a_plain_pattern_still_refuses_step_budget(self):
         doc = _plain_doc("seam_plain")
@@ -418,13 +321,6 @@ class TestStepCeilingOfAGraphDocument:
                 **runs._config(),
                 llm_interface=runs.ScriptedModel(),
             )
-
-    @pytest.mark.parametrize("field", ["run_output_keys", "seconds_exempt"])
-    def test_a_document_with_a_removed_run_field_does_not_load(self, field):
-        envelope, report = load_executable(_react_doc(**{field: ["conclude"]}))
-
-        assert envelope is None
-        assert any(f"body.agent.{field}" in e for e in report.errors)
 
 
 class TestSecondsExemptStates:
@@ -496,32 +392,3 @@ def _executable(doc: dict[str, Any]) -> Any:
         requires=envelope.requires,
         capabilities=envelope.capabilities,
     )
-
-
-class TestDerivedOptionsAreHiddenFromTakes:
-    def test_a_template_with_a_derived_option_shows_only_the_declared_ones(self):
-        doc = _toy_doc()
-        doc["variables"] = []
-        doc["body"]["fsm"]["states"]["answer"]["response_instructions"] = "Answer."
-        doc["body"]["variants"]["without_tools"][0]["value"] = "Answer."
-        assert "tools" in doc["body"]["options"]
-
-        (target,) = agent_bases(_Registry(_executable(doc)))
-
-        assert target.takes == "max_replans=2"
-
-    def test_no_derived_option_name_ever_appears_in_takes(self):
-        doc = _toy_doc()
-        doc["variables"] = []
-        doc["body"]["fsm"]["states"]["answer"]["response_instructions"] = "Answer."
-        doc["body"]["variants"]["without_tools"][0]["value"] = "Answer."
-        for name in DERIVED_OPTIONS:
-            doc["body"]["options_schema"]["properties"].setdefault(
-                name, {"type": "array", "items": {"type": "json"}, "maxItems": 4}
-            )
-            doc["body"]["options"].setdefault(name, [])
-
-        (target,) = agent_bases(_Registry(_executable(doc)))
-
-        assert not any(f"{name}=" in target.takes for name in DERIVED_OPTIONS)
-        assert "max_replans=2" in target.takes

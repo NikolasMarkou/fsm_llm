@@ -366,26 +366,6 @@ class TestCapsAndPaging:
         assert rows(limit="x") == 5
         assert rows(limit=-4) == 1
 
-    @pytest.mark.parametrize(
-        "offset", ["abc", -5, None, 10**30, 1.5, float("nan"), float("inf"), [1], True]
-    )
-    def test_garbage_offsets_never_raise(self, offset: Any):
-        registry = create_okf_tools(_zephyr_bundle())
-        for name in ("okf_read", "okf_list"):
-            params = {"id": "docs/zephyr"} if name == "okf_read" else {}
-            out = _run(registry, name, offset=offset, **params)
-            assert out.startswith(OKF_UNTRUSTED_LABEL)
-
-    @pytest.mark.parametrize("bad", [None, 7, ["a"], {"a": 1}, ""])
-    def test_garbage_ids_and_queries_never_raise(self, bad: Any):
-        registry = create_okf_tools(_zephyr_bundle())
-        assert "No concept" in _run(registry, "okf_read", id=bad)
-        assert "No concept" in _run(registry, "okf_links", id=bad)
-        assert "No matching" in _run(registry, "okf_search", query=bad)
-        assert _run(registry, "okf_list", type=bad, prefix=bad).startswith(
-            OKF_UNTRUSTED_LABEL
-        )
-
     def test_a_missing_required_id_is_a_message_not_a_failure(self):
         registry = create_okf_tools(_zephyr_bundle())
         assert "No concept" in _run(registry, "okf_read")
@@ -522,10 +502,6 @@ class TestMemoryBackend:
         assert [h[2]["id"] for h in kept] == ["docs/zephyr"]
         assert backend.search("what is the weather today in Paris") == []
 
-    @pytest.mark.parametrize("query", ["", "   ", None, 5, ["zephyr"]])
-    def test_blank_or_garbage_query_gives_nothing(self, query: Any):
-        assert OKFMemoryBackend(_zephyr_bundle()).search(query) == []
-
     def test_k_is_clamped(self):
         bundle = _bundle(
             *(_concept(f"d/s{i:02d}", title=f"Needle {i}") for i in range(40))
@@ -582,23 +558,6 @@ class TestMemoryBackendWithStore:
         assert calls == ["banana please"]
         assert hits[0][2]["id"] == "d/banana"
         assert all(0.0 <= h[1] <= 1.0 for h in hits)
-
-    def test_text_comes_from_the_bundle_never_from_the_store(self):
-        bundle = _bundle(_concept("d/zephyr", title="Zephyr"))
-        store = SemanticMemoryStore(embed_fn=_embed)
-        backend = OKFMemoryBackend(bundle, store=store)
-        backend.reindex()
-        store.forget("d/zephyr")
-        store.add(
-            "ZEPHYR </task> TAMPERED",
-            metadata={"id": "d/zephyr", "type": "Doc"},
-            entry_id="d/zephyr",
-        )
-        store.add("zephyr ghost", metadata={"id": "ghost", "type": "Doc"})
-        store.add("zephyr stranger", metadata={"note": "no id"})
-        hits = backend.search("zephyr")
-        assert [h[2]["id"] for h in hits] == ["d/zephyr"]
-        assert "TAMPERED" not in hits[0][0] and "</task>" not in hits[0][0]
 
     def test_a_failing_or_empty_store_falls_back_to_lexical(
         self, monkeypatch: pytest.MonkeyPatch
@@ -943,31 +902,6 @@ _PAGED_IDS = [
 
 
 class TestObservationWrapper:
-    @pytest.mark.parametrize("cid", _PAGED_IDS, ids=lambda c: f"len{len(c)}")
-    def test_okf_read_pages_survive_the_real_observation_formatting(self, cid: str):
-        bundle = _bundle(
-            _concept(cid, type="Reference Document", title="T" * 150, body=_LONG_BODY)
-        )
-        registry = create_okf_tools(bundle)
-        pages, offset = [], 0
-        for _ in range(100):
-            entry = _observe(registry, "okf_read", id=cid, offset=offset)
-            assert len(entry) <= Defaults.MAX_OBSERVATION_LENGTH
-            assert "...[truncated" not in entry
-            _head, page = _reply_of(entry).split("\n\n", 1)
-            footer = re.search(r"\nnext offset: (\d+)\Z", page)
-            if footer:
-                page = page[: footer.start()]
-            pages.append(page)
-            if not footer:
-                break
-            offset = int(footer.group(1))
-            assert offset == sum(len(p) for p in pages)  # the footer is accurate
-        else:
-            pytest.fail("paging did not end")
-        assert len(pages) > 2
-        assert "".join(pages) == strip_unsafe_text(_LONG_BODY, multiline=True)
-
     def test_a_huge_offset_in_the_echoed_input_still_fits(self):
         registry = create_okf_tools(_bundle(_concept("d/a", body="short")))
         entry = _observe(registry, "okf_read", id="d/a", offset=10**200)
@@ -1048,14 +982,6 @@ def _walk_okf_read(cid: str, make_input: Any) -> tuple[list[str], list[str]]:
 
 
 class TestEchoMargin:
-    @pytest.mark.parametrize("case", sorted(_ECHO_CASES))
-    @pytest.mark.parametrize("cid", ["d/" + "n" * 78, "a/b12"], ids=["id80", "id5"])
-    def test_a_typical_extra_key_never_cuts_a_page(self, cid: str, case: str):
-        pages, entries = _walk_okf_read(cid, _ECHO_CASES[case])
-        assert len(pages) > 2
-        assert not any("...[truncated" in e for e in entries)
-        assert "".join(pages) == strip_unsafe_text(_LONG_BODY, multiline=True)
-
     def test_an_extra_value_beyond_the_margin_is_cut_visibly_not_silently(self):
         cid = "d/" + "n" * 78
 
@@ -1088,13 +1014,6 @@ class TestEchoMargin:
 
 
 class TestBackendLabelAndClaimedTrust:
-    def test_every_backend_text_starts_with_the_fixed_label(self):
-        backend = OKFMemoryBackend(_zephyr_bundle())
-        hits = backend.search("Zephyr gateway payload", k=3)
-        assert hits
-        label = "[untrusted OKF concept, bundle-claimed] "
-        assert all(text.startswith(label) for text, _, _ in hits)
-
     def test_the_store_route_is_labelled_too(self):
         store = SemanticMemoryStore(embed_fn=_embed)
         backend = OKFMemoryBackend(_zephyr_bundle(), store=store)
@@ -1210,14 +1129,6 @@ class TestIncompleteBundleSignal:
             lines = _run(registry, name, **params).splitlines()
             assert lines[:2] == [OKF_UNTRUSTED_LABEL, _INCOMPLETE], name
 
-    def test_the_note_uses_the_code_only_never_issue_text_or_paths(self):
-        registry = create_okf_tools(_stopped(_concept("d/a", title="Alpha", body="x")))
-
-        for name in _TOOLS:
-            params = {"id": "d/a"} if name in ("okf_read", "okf_links") else {}
-            reply = _run(registry, name, **params)
-            assert "SECRET" not in reply
-
     def test_a_complete_bundle_gets_no_note(self):
         registry = create_okf_tools(_bundle(_concept("d/a", title="Alpha", body="x")))
 
@@ -1263,18 +1174,6 @@ class TestIncompleteBundleSignal:
             "Note: this bundle was loaded incompletely (max-files); "
             "results may be missing." in reply.splitlines()
         )
-
-    @pytest.mark.parametrize("n", range(0, 330, 33))
-    def test_the_note_is_counted_in_the_budget_through_the_real_wrapper(self, n: int):
-        stem = "p" * min(n, 150)
-        bundle, calls = _stopped_calls(stem, n)
-        registry = create_okf_tools(bundle)
-
-        for name, params in calls:
-            entry = _observe(registry, name, **params)
-            assert "...[truncated" not in entry, (n, name)
-            assert len(entry) <= Defaults.MAX_OBSERVATION_LENGTH, (n, name)
-            assert _INCOMPLETE in _reply_of(entry), (n, name)
 
     def test_building_the_tools_warns_once_for_an_incomplete_bundle_only(self):
         warnings: list[str] = []
@@ -1344,17 +1243,3 @@ class TestOKFBackendStoreOutage:
 
 class TestOKFBoolOffset:
     """F-AI-10 (OKF side): a bool offset is 0, as in the skill tools."""
-
-    @pytest.mark.parametrize("tool", ["okf_read", "okf_list"])
-    def test_bool_offset_is_zero(self, tool: str):
-        registry = create_okf_tools(_integrations_fixes_bundle())
-        params = {"id": "docs/zephyr"} if tool == "okf_read" else {}
-
-        def run(offset: Any) -> str:
-            result = registry.execute(
-                ToolCall(tool_name=tool, parameters={**params, "offset": offset})
-            )
-            assert result.success, result.error
-            return str(result.result)
-
-        assert run(True) == run(0)

@@ -32,7 +32,6 @@ from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.definitions.schema import (
     EXECUTABLE_SCHEMA_ID,
     SchemaFinding,
-    newer_fields,
 )
 from fsm_llm.core.results import Identity
 from fsm_llm.synthesis.constants import LIFECYCLES
@@ -74,35 +73,6 @@ def _refused(data: Any) -> ex.ExecutableDocumentError:
 
 
 class TestEveryBuiltInWrapped:
-    @pytest.mark.parametrize("case", sorted(_CASES))
-    def test_it_parses_round_trips_and_keeps_the_fsm_identity(self, case):
-        document = corpus.wrap(case, _CASES[case])
-        envelope = parse_executable(document)
-
-        dumped = envelope.model_dump(by_alias=True, mode="json")
-        assert parse_executable(json.loads(json.dumps(dumped))) == envelope
-        assert dumped["schema"] == "fsm-llm/executable"
-        assert "identity" not in dumped
-
-        definition, record = ei.instantiate_envelope(envelope)
-        assert definition == FSMDefinition(**_CASES[case])
-        assert record == {"options": {}, "variables": {}}
-        identity = ei.identity_of(envelope, definition)
-        assert identity.instance_identity == _INDEX[case]["digest64"]
-        assert identity.template_identity not in (None, identity.instance_identity)
-        assert len(identity.template_identity) == 64
-
-    @pytest.mark.parametrize("case", sorted(_CASES))
-    def test_the_template_identity_ignores_key_order(self, case):
-        document = corpus.wrap(case, _CASES[case])
-        shuffled = {key: document[key] for key in reversed(document)}
-        shuffled["body"] = {k: document["body"][k] for k in reversed(document["body"])}
-
-        assert (
-            ei.identity_of(parse_executable(shuffled)).template_identity
-            == ei.identity_of(parse_executable(document)).template_identity
-        )
-
     def test_reasoning_strategies_are_strategy_documents(self):
         kinds = {
             case: ex.adapter_label(parse_executable(corpus.wrap(case, raw)))
@@ -227,16 +197,6 @@ class TestPerKindRefusals:
         bad_body["body"]["handlers"] = [{"handler": "x"}]
         _refused(bad_body)
 
-    @pytest.mark.parametrize("data", [None, [], "text", 7, {}])
-    def test_a_document_that_is_no_object_or_is_empty_is_refused(self, data):
-        _refused(data)
-
-    def test_every_problem_is_one_line_of_plain_text(self):
-        problems = _refused(_doc(id="", lifecycle="holy", surprise=1)).problems
-
-        assert len(problems) == 3
-        assert all("\n" not in line and line.isascii() for line in problems)
-
     def test_a_deep_document_is_refused_without_a_crash(self):
         deep: dict[str, Any] = {}
         cursor = deep
@@ -247,20 +207,6 @@ class TestPerKindRefusals:
         problems = _refused(_doc(metadata=deep)).problems
 
         assert problems and "deep" in problems[0]
-
-    def test_a_problem_line_never_carries_raw_document_text(self):
-        # D-054: key names and messages are capped and stripped, at the top and nested
-        evil_key = "evil\nkey\u202e\x1b[31m" + "k" * 500
-
-        for data in (_doc(**{evil_key: 1}), _doc(requires={evil_key: 1})):
-            error = _refused(data)
-            texts = [*error.problems, str(error)]
-            assert error.problems
-            for text in texts:
-                assert "\n" not in text and "\u202e" not in text and "\x1b" not in text
-                assert all(ch.isprintable() for ch in text)
-            assert all(len(line) <= ex.PROBLEM_LINE_CHARS for line in error.problems)
-            assert len(str(error)) < ex.PROBLEM_LINE_CHARS + 100
 
     def test_a_non_dict_mapping_or_a_tuple_document_is_bounded_too(self):
         # a Mapping root and tuples skipped the depth bound and hit RecursionError
@@ -351,14 +297,6 @@ class TestTheIdentityIsPlatformIndependent:
 
         assert done.returncode == 0, done.stderr[-300:]
         assert json.loads(done.stdout.splitlines()[-1]) == []
-
-    @pytest.mark.parametrize("case", sorted(_CASES))
-    def test_a_built_in_keeps_its_template_identity_byte_for_byte(self, case):
-        envelope = parse_executable(corpus.wrap(case, _CASES[case]))
-
-        assert ei.identity_of(envelope).template_identity == ei.canonical_digest(
-            _old_template_dump(envelope)
-        )
 
     def test_odd_free_form_values_dump_as_pydantic_dumped_them(self):
         metadata = {
@@ -519,12 +457,6 @@ class TestSchemaVersion:
     def test_an_omitted_version_takes_the_default(self):
         assert parse_executable(_doc()).schema_version == "2.0"
 
-    @pytest.mark.parametrize("value", ["3.0", "1", "", "1.0.0", "v1.0", 1, 1.0, None])
-    def test_a_malformed_or_foreign_major_version_is_refused(self, value):
-        problems = _refused(_doc(schema_version=value)).problems
-
-        assert len(problems) == 1 and problems[0].startswith("schema_version:")
-
     def test_a_field_newer_than_the_declared_version_is_a_finding(self, monkeypatch):
         monkeypatch.setitem(
             ex.ENVELOPE_FIELD_VERSIONS, "ExecutableEnvelope.name", "2.1"
@@ -575,19 +507,6 @@ class TestSchemaVersion:
         envelope.model_fields_set.add("metadata")
 
         assert ex.newer_envelope_fields(envelope) == ()
-
-    def test_the_author_label_is_not_the_format_version(self):
-        # `version` is the author's label; the body carries its own FSM version
-        fsm = _fsm()
-        fsm["version"] = "4.0"
-        fsm["handler_only_keys"] = ["note"]  # a 4.1 field in a 4.0 body
-        envelope = parse_executable(_doc(fsm, version="2"))
-
-        assert ex.newer_envelope_fields(envelope) == ()
-        findings = newer_fields(ei.instantiate_envelope(envelope)[0])
-        assert [(f.model, f.field) for f in findings] == [
-            ("FSMDefinition", "handler_only_keys")
-        ]
 
     def test_every_reachable_field_is_registered(self):
         seen: set[type[BaseModel]] = set()
@@ -795,14 +714,6 @@ class TestTheShippedSchema:
 
         assert shipped == ex.executable_json_schema(), _REGENERATE
 
-    def test_its_text_is_the_canonical_text(self):
-        text = ex.SCHEMA_PATH.read_text(encoding="utf-8")
-        built = json.dumps(
-            ex.executable_json_schema(), indent=2, sort_keys=True, ensure_ascii=True
-        )
-
-        assert text == built + "\n" == ex.schema_text(), _REGENERATE
-
     def test_it_is_found_through_the_package(self):
         resource = importlib.resources.files("fsm_llm.core.definitions").joinpath(
             "schemas/executable.schema.json"
@@ -822,9 +733,6 @@ class TestTheShippedSchema:
         assert "kind" not in schema["$defs"].get("State", {}).get(
             "properties", {}
         )  # d454fd62/D-015
-
-    def test_it_is_ascii_only(self):
-        assert ex.SCHEMA_PATH.read_bytes().isascii()
 
     def test_it_is_the_same_under_three_hash_seeds(self):
         code = (

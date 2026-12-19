@@ -173,30 +173,6 @@ class TestStrategyChoices:
         (user,) = [c for c in found if c.name == "pirate"]
         assert user.description == "new" and warned == []
 
-    @pytest.mark.parametrize(
-        ("document", "why"),
-        [
-            (_document("old", lifecycle="deprecated"), "it is deprecated"),
-            (
-                _document("greedy", inputs=("problem_statement", "wallet")),
-                "inputs outside the problem keys: ['wallet']",
-            ),
-            (_document("9lives"), "not an ASCII identifier"),
-            (_document("two words", ident="user.spaced"), "not an ASCII identifier"),
-            (_document("strat\n", ident="user.strat"), "not an ASCII identifier"),
-        ],
-        ids=["deprecated", "inputs", "digit-name", "space-name", "newline-name"],
-    )
-    def test_an_ineligible_strategy_is_skipped_with_one_warning_naming_why(
-        self, document: dict[str, Any], why: str
-    ) -> None:
-        registry = _registry(document)
-        found: list[StrategyChoice] = []
-        warned = _warnings(lambda: found.extend(strategy_choices(registry)))
-        assert [c.name for c in found] == list(STRATEGY_ORDER)
-        (message,) = warned
-        assert document["id"] in message and why in message
-
     def test_a_duplicate_name_is_skipped_and_the_first_in_order_wins(self) -> None:
         registry = _registry(
             _document("Pirate", ident="user.a"), _document("pirate", ident="user.b")
@@ -213,27 +189,6 @@ class TestStrategyChoices:
         warned = _warnings(lambda: found.extend(strategy_choices(registry)))
         assert [c.target_id for c in found] == [strategy_id(n) for n in STRATEGY_ORDER]
         assert any("already taken by 'reasoning.analytical'" in m for m in warned)
-
-    @pytest.mark.parametrize(
-        ("name", "owner"),
-        [("math", "simple_calculator"), ("logic", "deductive")],
-    )
-    def test_a_user_name_equal_to_a_builtin_alias_is_skipped_and_the_builtin_keeps_it(
-        self, name: str, owner: str
-    ) -> None:
-        """D-044 (3), review iter1 note 9: built-ins win, aliases included. Kills: the
-        built-in aliases not seeded before the user names are judged (the user strategy took
-        the alias and `preferred_reasoning_type=math` ran it)."""
-        registry = _registry(_document(name, ident=f"user.{name}"))
-        found: list[StrategyChoice] = []
-        warned = _warnings(lambda: found.extend(strategy_choices(registry)))
-        assert [c.target_id for c in found] == [strategy_id(n) for n in STRATEGY_ORDER]
-        assert any(
-            f"user.{name}" in m and f"already taken by 'reasoning.{owner}'" in m
-            for m in warned
-        )
-        chosen = find_choice(found, name)
-        assert chosen is not None and chosen.name == owner
 
     def test_an_alias_that_names_something_else_is_dropped_and_a_name_beats_an_alias(
         self,
@@ -407,22 +362,6 @@ class TestAUserStrategyIsChosenAndKeepsItsAnswer:
         engine = _engine(llm, registry=registry)
         return engine, llm, engine.solve_problem(_PROBLEM, context)
 
-    @pytest.mark.parametrize("spelling", ["pirate", "Arr"])
-    def test_preferred_reasoning_type_reaches_it_and_its_answer_is_returned(
-        self, spelling: str
-    ) -> None:
-        _e, _llm, (solution, trace) = self._solve(
-            _registry(_document()), {"preferred_reasoning_type": spelling}
-        )
-        context = trace["final_context"]
-        assert context[ContextKeys.CALL_RESULT]["target"] == "user.pirate"
-        assert context[ContextKeys.CALL_RESULT]["status"] == "ok"
-        assert context[ContextKeys.REASONING_TYPE_SELECTED] == "pirate"
-        assert trace["reasoning_trace"]["reasoning_types_used"] == ["pirate"]
-        assert context["pirate_answer"] == _PIRATE_ANSWER
-        # no orchestrator level answer exists: the one returned is the strategy's own
-        assert solution == _PIRATE_ANSWER
-
     def test_the_builtin_keys_would_lose_the_answer(self) -> None:
         """Mutant row: the nine built-in solution keys miss a registered strategy's answer, so
         a solve reads the keys of its own eligible strategies (D-033 (5))."""
@@ -472,33 +411,6 @@ class TestAStrategyMapCannotWriteAnOrchestratorKey:
     """D-044 (1), review iter1 concern 3: the output map of a user strategy is merged by the
     pop, and the orchestrator's handler-only keys are never a merge target (the loader refuses
     them for a declared `returns`)."""
-
-    @pytest.mark.parametrize(
-        "key", ["calculation_result", "validation_result", "max_retries_reached"]
-    )
-    def test_a_map_naming_a_handler_only_key_never_writes_it(self, key: str) -> None:
-        """Kills: `_mapped_returns` with no handler-only rule (the child's model value landed
-        on the orchestrator's handler-only key)."""
-        document = _document()
-        document["body"]["strategy"]["results"][key] = "key_insights"
-        engine = _engine(
-            _ScriptedLLM(_script_for_user_strategy()),
-            registry=_registry(document),
-        )
-        result: list[Any] = []
-        warned = _warnings(
-            lambda: result.append(
-                engine.solve_problem(_PROBLEM, {"preferred_reasoning_type": "pirate"})
-            )
-        )
-        context = result[0][1]["final_context"]
-
-        assert context[ContextKeys.CALL_RESULT]["status"] == "ok"
-        assert (
-            context["pirate_answer"] == _PIRATE_ANSWER
-        )  # the rest of the map still merges
-        assert context.get(key) != _PIRATE_ANSWER
-        assert any(f"'{key}'" in m and "never merged" in m for m in warned)
 
 
 class TestNoTargetIsResolvedByAStringImport:

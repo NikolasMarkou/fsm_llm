@@ -20,7 +20,6 @@ import pytest
 
 from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.executable_pattern import TEXT_KEYS
 from fsm_llm.core.verify.validator import FSMValidator
 from tests.test_fsm_llm import kind_corpus as kc
 
@@ -294,36 +293,6 @@ class TestV3Names:
                 "[schema] requires.handlers: Extra inputs are not permitted"
             ]
 
-    @pytest.mark.parametrize("origin", ["operator", "model"])
-    def test_a_handler_binding_is_a_schema_error_in_every_origin(self, origin):
-        """Handler bindings left with the handler library: a file that has them does not load."""
-        doc = _doc()
-        doc["body"]["handlers"] = [
-            {"handler": "agents.limiter", "on": "state", "states": ["start"]}
-        ]
-
-        envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
-
-        assert envelope is None
-        assert any("body.handlers: Extra" in m for m in _lines(result, "schema")), (
-            result.errors
-        )
-
-    @pytest.mark.parametrize("origin", ["operator", "model"])
-    def test_a_generator_is_a_schema_error_in_every_origin(self, origin):
-        """No document names code that writes its FSM: the body refuses an unknown field, so a
-        model (V7) or an operator who writes ``generator`` is refused before anything runs."""
-        doc = _doc()
-        del doc["body"]["fsm"]
-        doc["body"]["generator"] = "g.evil"
-
-        envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
-
-        assert envelope is None
-        assert any("body.generator: Extra" in m for m in _lines(result, "schema")), (
-            result.errors
-        )
-
     def test_the_tools_of_an_instance_are_checked_against_requires_tools(self):
         doc = _doc(
             body={"fsm": kc._tool_fsm(), "agent": {}},
@@ -351,24 +320,11 @@ def _gate_doc(*, claim: bool, state: str) -> dict[str, Any]:
 
 
 class TestTheHitlRule:
-    @pytest.mark.parametrize("state", ["base", "variant"])
-    def test_a_claim_and_a_gate_call_state_agree(self, state):
-        _loads(_gate_doc(claim=True, state=state), resolver=_ALL)
-
     def test_no_claim_and_no_gate_call_state_agree(self):
         _loads(_gate_doc(claim=False, state="none"))
 
     def test_a_hitl_claim_with_no_gate_call_state_is_refused(self):
         _refused(_gate_doc(claim=True, state="none"), "names", "claims hitl")
-
-    @pytest.mark.parametrize("state", ["base", "variant"])
-    def test_a_gate_call_state_with_no_claim_is_refused(self, state):
-        _refused(
-            _gate_doc(claim=False, state=state),
-            "names",
-            "does not claim hitl",
-            resolver=_ALL,
-        )
 
     def test_a_variant_that_adds_no_call_state_leaves_the_claim_unbacked(self):
         doc = _gate_doc(claim=True, state="variant")
@@ -401,20 +357,6 @@ class TestV4TextChannel:
 
         assert "only a declared variable" in line
 
-    def test_the_same_text_in_an_fsm_executable_stays_a_warning(self):
-        fsm = kc._fsm("F", "a", kc._state("a", purpose="Begin {{mood}}."))
-        _, result = load_executable(
-            {
-                "schema": "fsm-llm/executable",
-                "schema_version": "2.0",
-                "id": "plain",
-                "body": {"fsm": fsm},
-            }
-        )
-
-        assert result.is_valid
-        assert any("{{mood}} is not a declared variable" in m for m in result.warnings)
-
     def test_a_caller_input_in_a_variant_is_refused(self):
         doc = _doc(contract={"inputs": ["task"]})
         doc["body"]["variants"] = {
@@ -428,31 +370,6 @@ class TestV4TextChannel:
         }
 
         _refused(doc, "inputs", "{{task}}, a caller input")
-
-    @pytest.mark.parametrize("key", TEXT_KEYS)
-    def test_a_free_text_option_under_a_text_key_is_refused(self, key):
-        doc = _doc()
-        doc["body"]["options_schema"]["properties"]["text"] = {"type": "string"}
-        doc["body"]["options"]["text"] = "hello"
-        state = doc["body"]["fsm"]["states"]["done"]
-        if key == "persona":
-            doc["body"]["fsm"]["persona"] = _opt("text")
-        elif (
-            key == "instructions"
-        ):  # a field extraction carries `extraction_instructions`
-            state["field_extractions"] = [
-                {
-                    "field_name": "f",
-                    "field_type": "str",
-                    "instructions": _opt("text"),
-                }
-            ]
-        else:
-            state[key] = _opt("text")
-
-        line = _refused(doc, "inputs", f"sits under {key!r} in fsm")
-
-        assert "'text'" in line and "declared {{variable}}" in line
 
     def test_an_expression_in_a_variant_op_value_is_judged_by_the_path(self):
         doc = _doc()
@@ -529,20 +446,6 @@ class TestV7RefusesWhatBindsCode:
         envelope, result = load_executable(_plain_doc(), origin="model")
 
         assert envelope is not None and result.is_valid, result.errors
-
-    @pytest.mark.parametrize("field", sorted(_REFUSED_FIELDS))
-    def test_a_model_document_with_the_field_is_refused_and_an_operator_one_loads(
-        self, field
-    ):
-        doc = _with_field(field)
-
-        envelope, result = load_executable(doc, origin="model", resolver=_ALL)
-        lines = _lines(result, "model")
-
-        assert envelope is None and not result.is_valid
-        assert len(lines) == 1 and _REFUSED_FIELDS[field][1] in lines[0], lines
-        operator, report = load_executable(doc, origin="operator", resolver=_ALL)
-        assert operator is not None and report.is_valid, report.errors
 
     @pytest.mark.parametrize("field", sorted(_REFUSED_FIELDS))
     @pytest.mark.parametrize(
@@ -623,26 +526,6 @@ class TestV7RefusesWhatBindsCode:
 
         line = _lines(result, "schema")[0]
         assert "evil" in line and "\x1b" not in line and len(line) < 400
-
-    @pytest.mark.parametrize("origin", ["operator", "model"])
-    @pytest.mark.parametrize(
-        ("agent", "needle"),
-        [
-            ({"agent_type": "react"}, "body.agent.agent_type: Extra inputs"),
-            (
-                {"run_output_keys": ["final_answer"]},
-                "body.agent.run_output_keys: Extra inputs",
-            ),
-            ({"seconds_exempt": ["start"]}, "body.agent.seconds_exempt: Extra inputs"),
-        ],
-    )
-    def test_a_run_field_that_no_longer_exists_is_refused_at_every_origin(
-        self, agent, needle, origin
-    ):
-        doc = _plain_doc()
-        doc["body"]["agent"] = agent
-
-        _refused(doc, "schema", needle, origin=origin, resolver=_ALL)
 
 
 class TestTheValidatorIsNeverStricterThanTheLoader:

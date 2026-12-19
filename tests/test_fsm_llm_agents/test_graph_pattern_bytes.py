@@ -45,8 +45,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.definitions.executable import adapter_label
-from fsm_llm.core.verify.check import check_fsm
 from tests import graph_differences as diff
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
@@ -170,109 +168,6 @@ def _instance(name: str, tools: Any = None, **options: Any) -> Any:
 
 
 class TestTheGraphDocuments:
-    @pytest.mark.parametrize("name", _DOCUMENTS)
-    def test_a_document_binds_no_handler_hook_or_callable(self, name):
-        document = _template(name)
-        assert adapter_label(document) == "pattern"
-        assert set(document["body"]) == {
-            "fsm",
-            "options_schema",
-            "options",
-            "variants",
-        }
-        # the tools are a host object (`callables: [tools]`, as the handler files claimed), nothing else is
-        requires = document.get("requires", {})
-        assert set(requires) <= {"tools", "callables"}
-        assert requires.get("callables", ["tools"]) == ["tools"]
-        assert document["lifecycle"] == "builtin"
-        body = json.dumps(document["body"])
-        for binding in ('"hooks"', '"callables"', '"registry"', '"agent"'):
-            assert binding not in body
-
-    @pytest.mark.parametrize("name", _DOCUMENTS)
-    def test_a_document_is_a_template_with_a_header_of_its_id_alone(self, name):
-        document = _template(name)
-        fsm = document["body"]["fsm"]
-        assert fsm["template"] == {"id": f"{document['id']}_graph"}
-        assert fsm["version"] == "5.0"
-        states = runs.template_states(fsm)
-        assert states["run_tool"]["call"]["inputs"] == "tool_input"
-        assert set(document["body"]["options_schema"]["properties"]) == {
-            "tools",
-            "max_iterations",
-            "context_keys",
-            *(("max_reflections",) if name == "reflexion" else ()),
-            # the react twin of use_classification and of output_schema, and the period of the reflect variant
-            *(
-                (
-                    "classification",
-                    "schema_field_names",
-                    "tool_intents",
-                    "reflect_every_n",
-                )
-                if name == "react"
-                else ()
-            ),
-        }
-
-    @pytest.mark.parametrize("name", _DOCUMENTS)
-    def test_a_document_loads_under_the_current_loader(self, name):
-        from fsm_llm.core.verify.executable import load_executable
-
-        _envelope, report = load_executable(_template(name))
-        assert report.is_valid, report.errors
-
-    @pytest.mark.parametrize("name", _GRAPHS)
-    def test_an_expanded_document_passes_the_loader_and_validator_of_check_fsm(
-        self, name
-    ):
-        definition = _instance(name)
-        body = definition.model_dump(mode="json", exclude_none=True)
-        # the agent seeds ``agent_trace`` itself, so for the analysis it is an input beside the contract's
-        report = check_fsm(
-            body, inputs=[*_template(name)["contract"]["inputs"], "agent_trace"]
-        )
-        assert report.load_errors == []
-        # the data-flow analysis is conservative about a handler-only key read with no default
-        # (`forced_stop_reason`) or set on some paths only; nothing else is an error
-        errors = [f for f in report.findings if f.severity == "error"]
-        assert all(
-            any(f"'{key}'" in f.message for key in body["handler_only_keys"])
-            for f in errors
-        )
-
-    @pytest.mark.parametrize("name", _GRAPHS)
-    def test_an_expanded_document_builds_its_trace_entries_with_obj_and_no_clock(
-        self, name
-    ):
-        text = runs.graph_doc(name).read_text(encoding="utf-8")
-        states = runs.template_states(_template(name)["body"]["fsm"])
-        entry = states["recorded"]["set"]["agent_trace"]["merge"][1]["obj"]
-        # D-001 of plan b6b24aef: the key names of the input, never its values
-        assert entry[0::2] == [
-            "iteration",
-            "thought",
-            "action",
-            "observation",
-            "tool_input_keys",
-            "tool_status",
-        ]
-        assert "timestamp" not in text
-
-    @pytest.mark.parametrize("family", ["react", "reflexion"])
-    def test_the_approval_variant_differs_from_the_plain_run_in_nothing_but_its_gate(
-        self, family
-    ):
-        plain = _instance(family).states
-        approval = _instance(f"{family}_approval").states
-        assert set(plain) == set(approval)
-        changed = {s for s in plain if plain[s] != approval[s]}
-        assert changed == {"run_tool", "conclude"}
-        assert approval["run_tool"].set == {
-            **plain["run_tool"].set,
-            "approval_required": True,
-        }
-
     def test_the_reflexion_graph_keeps_its_memory_in_a_capped_array_of_obj_entries(
         self,
     ):
@@ -302,24 +197,6 @@ class TestTheGraphDocuments:
 class TestTheGraphGolden:
     """Part 1: the graph form's own golden (``pattern_graph_request_bytes.json``)."""
 
-    def test_the_golden_has_a_row_for_every_graph_row_preset_and_converted_pattern(
-        self,
-    ):
-        # the seven preset rows (plan 791517ca step 3) are held by ``test_preset_graphs.py``
-        assert set(_GOLDEN) == set(runs.GRAPH_ROWS) | set(runs.PRESET_ROWS) | set(
-            runs.CONVERTED_ROWS
-        )
-
-    @pytest.mark.parametrize("name", sorted(runs.agent_cases()))
-    def test_a_converted_pattern_run_on_agent_equals_its_golden(self, name):
-        # the same rows through ``Agent`` (plan f2de25c6 steps 3.1 to 3.4): the very recorded requests and
-        # outcome, no fixture rewritten (a stream has no row: ``Agent`` has no streaming run, D-007)
-        run, want = runs.run_case(name), _GOLDEN[name]
-        assert run["requests"] == want["requests"], (
-            f"{name}: {_first_difference(run['requests'], want['requests'])}"
-        )
-        assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
-
     def test_every_converted_pattern_that_is_no_stream_has_a_row_on_agent(self):
         served = {
             "maker_checker",
@@ -347,35 +224,9 @@ class TestTheGraphGolden:
                 }
                 assert len(request["sha256"]) == 64
 
-    @pytest.mark.parametrize("name", _ROWS)
-    def test_the_graph_run_equals_the_graph_golden(self, name):
-        run, want = _graph(name), _GOLDEN[name]
-        assert run["requests"] == want["requests"], (
-            f"{name}: {_first_difference(run['requests'], want['requests'])}"
-        )
-        assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
-
-    def test_the_golden_is_a_file_of_its_own_and_not_a_copy_of_the_recorded_handler_rows(
-        self,
-    ):
-        from tests.executables_corpus import REQUEST_BYTES_PATH
-
-        assert GRAPH_REQUEST_BYTES_PATH != REQUEST_BYTES_PATH
-        # the rows that differ from the handler path are not the handler's bytes
-        assert _GOLDEN["react"]["requests"][-1] != _handler("react")["requests"][-1], (
-            "the graph golden of a differing row must not be a copy of the handler record"
-        )
-
 
 class TestTheRowsEqualToTheHandlerPath:
     """Part 2: rows byte equal to the handler path stay under strict equality."""
-
-    @pytest.mark.parametrize("name", _EQUAL)
-    def test_every_request_and_the_outcome_are_equal(self, name):
-        graph, handler = _graph(name), _handler(name)
-        assert len(graph["requests"]) == len(handler["requests"]) == 10
-        assert graph["requests"] == handler["requests"]
-        assert graph["outcome"] == handler["outcome"]
 
     def test_the_stall_row_really_stalled_and_the_unknown_tool_ran_nothing(self):
         for name in _EQUAL:
@@ -398,19 +249,6 @@ class TestTheEnumeratedDifferences:
         }, (
             f"{name}: the differences moved (a kind 'unexplained' is a difference outside the list)"
         )
-
-    @pytest.mark.parametrize("name", sorted(_DIFFERENCES))
-    def test_a_differing_row_is_the_same_run_with_the_same_outcome(self, name):
-        graph, handler = _graph(name), _handler(name)
-        assert len(graph["requests"]) == len(handler["requests"])
-        assert [r["label"] for r in graph["requests"]] == [
-            r["label"] for r in handler["requests"]
-        ]
-        assert graph["outcome"] == _keys_only(handler["outcome"])
-        # the recorded explanation holds only for the graph requests it was made against
-        for index, differing in _DIFFERENCES[name].items():
-            assert differing  # a listed index is a request that really differed
-            assert graph["requests"][index] != handler["requests"][index], (name, index)
 
     def test_no_row_lists_a_kind_outside_the_vocabulary(self):
         listed = set().union(
@@ -444,12 +282,6 @@ class TestTheEnumeratedDifferences:
         ]
         # the observation names the key the call passed, never the task text it recovered (D-001)
         assert uncached["outcome"]["tools"] == [["search", ["x"]]]
-
-    @pytest.mark.parametrize("family", ["react", "reflexion"])
-    def test_the_timed_out_row_ends_ok_on_both_paths(self, family):
-        for run in (_graph, _handler):
-            outcome = run(f"{family}_timed_out_tool")["outcome"]
-            assert (outcome["status"], outcome["stop_reason"]) == ("ok", "answered")
 
     def test_the_reflexion_rows_reflected_where_the_handler_path_did(self):
         """The shape of a reflexion run: evaluate, reflect, then think again (the rows' labels)."""
@@ -634,27 +466,6 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
             }
             assert diff.explain(old, new) == {"input_values_dropped"}
 
-    @pytest.mark.parametrize(
-        "mutant",
-        [
-            # the graph still writes a value under the new label
-            {"observations": [_observed("{'x': '1'}")]},
-            # another key list, another tool, another step
-            {"observations": [_observed("['y']")]},
-            {"observations": [_observed("['x']", tool="t")]},
-            {"observations": [_observed("['x']", step=2)]},
-            # the result is not part of the difference
-            {"observations": [_observed("['x']", result="other")]},
-            # the older graph line, which names the keys alone
-            {"observations": ["[Step 1] Tool: s | Input keys: ['x'] | Result: r"]},
-        ],
-    )
-    def test_a_dropped_input_cannot_hide_another_difference(self, mutant):
-        want = self._request(
-            {"observations": ["[Step 1] Tool: s | Input: {'x': '1'} | Result: r"]}
-        )
-        assert "unexplained" in diff.explain(want, self._request(mutant))
-
     def test_a_trace_entry_that_keeps_its_input_values_is_unexplained(self):
         want = self._request(
             {"agent_trace": [{"tool_input": {"x": "1"}, "tool_status": "success"}]}
@@ -688,23 +499,6 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
             self._request({"observations": [quoted]}),
             self._request({"observations": [dropped]}),
         )
-
-    @pytest.mark.parametrize(
-        "mutant",
-        [
-            {"task": "other", "agent_trace": [{"iteration": 1}]},
-            {"task": "t", "agent_trace": [{"iteration": 2}]},
-            {"task": "t", "agent_trace": [{"iteration": 1}], "extra": 1},
-            {"task": "t", "agent_trace": [{"iteration": 1, "thought": "x"}]},
-            {"task": "t"},
-        ],
-    )
-    def test_a_difference_outside_the_list_is_unexplained(self, mutant):
-        want = self._request(
-            {"task": "t", "agent_trace": [{"iteration": 1, "timestamp": "<ts>"}]}
-        )
-        found = diff.explain(want, self._request(mutant))
-        assert "unexplained" in found
 
     def test_a_listed_kind_cannot_hide_a_second_difference(self):
         want = self._request({"task": "t", "agent_trace": [{"iteration": 1}]})

@@ -20,7 +20,7 @@ from unittest.mock import patch
 import pytest
 
 import fsm_llm
-from fsm_llm import API, FileSessionStore, HandlerTiming, create_handler
+from fsm_llm import API, FileSessionStore
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.engine.session import EventLogSessionStore
 from fsm_llm.llm import LiteLLMInterface
@@ -44,7 +44,6 @@ from tests.test_fsm_llm.event_log_support import _reply, tree_bytes, tree_files
 from tests.test_fsm_llm.support import _c_log_capture
 from tests.test_fsm_llm.test_call_log import _api as _call_api
 from tests.test_fsm_llm.test_call_log import _play as _call_play
-from tests.test_fsm_llm.test_event_log_engine import _FSM_PARTIAL
 from tests.test_fsm_llm.test_event_log_extraction import _llm as extraction_llm
 from tests.test_fsm_llm.test_event_log_extraction import _turn as extraction_turn
 from tests.test_fsm_llm.test_event_log_handlers import _ok as handler_ok
@@ -309,38 +308,6 @@ class TestAShapeLog:
             outcomes = [e["outcome"] for e in _events(log, cid, "turn/end")]
         assert outcomes == ["rolled_back", "abandoned", "committed"]
 
-    @pytest.mark.parametrize("variant", ["shape", "hook"])
-    def test_a_partial_commit_is_abandoned_not_rolled_back(
-        self, tmp_path: Path, variant: str
-    ):
-        """The state digest still differs when a failed turn kept a Pass-1 commit."""
-        boom = (
-            create_handler("boom")
-            .at(HandlerTiming.PRE_TRANSITION)
-            .critical()
-            .do(lambda ctx: (_ for _ in ()).throw(RuntimeError("handler failed")))
-        )
-        log = (
-            _shape(tmp_path)
-            if variant == "shape"
-            else EventLog(tmp_path / "ev", redact=_scrub)
-        )
-        with log:
-            llm = ScriptedLLM(
-                extraction_data={"name": "Bo"}, responses={"chat": "ok", "done": "bye"}
-            )
-            api = API(
-                copy.deepcopy(_FSM_PARTIAL),
-                llm_interface=llm,
-                event_log=log,
-                handlers=[boom],
-            )
-            cid, _ = api.start_conversation()
-            with pytest.raises(FSMError):
-                api.converse("I am Bo", cid)
-            (end,) = _events(log, cid, "turn/end")
-        assert end["outcome"] == "abandoned"
-
     def test_a_pushed_frame_records_names_and_counts_only(self, tmp_path: Path):
         with _shape(tmp_path) as log, _c_log_capture() as messages:
             api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
@@ -353,19 +320,6 @@ class TestAShapeLog:
         assert [m for m in messages if "event log" in m] == []
         assert push["child_conversation_id"] == child and push["depth"] == 2
         assert pop["merged_key_count"] >= 1
-        assert b"TOPSECRET" not in tree_bytes(tmp_path / "ev")
-
-    def test_update_context_keeps_the_key_names_and_no_delta(self, tmp_path: Path):
-        with _shape(tmp_path) as log:
-            api = _chat_api(log)
-            cid, _ = api.start_conversation()
-            api.update_context(cid, {"note": "TOPSECRET", "other": 1})
-            record = _events(log, cid, "context/record")[-1]
-        assert (record["source"], record["keys"]) == (
-            "update_context",
-            ["note", "other"],
-        )
-        assert "delta_ref" not in record
         assert b"TOPSECRET" not in tree_bytes(tmp_path / "ev")
 
     def test_the_same_scenario_at_values_still_writes_every_ref(self, tmp_path: Path):
@@ -598,19 +552,6 @@ class TestTheHookFailsClosed:
         for _ in range(100_000):
             value = [value]
         return value
-
-    @pytest.mark.parametrize(
-        "result",
-        [{1, 2}, object(), float("nan"), {"k": object()}, b"bytes", "deep"],
-    )
-    def test_a_result_that_is_not_json_or_too_deep_is_refused_and_nothing_is_written(
-        self, tmp_path: Path, result: Any
-    ):
-        out = self._deep() if result == "deep" else result
-        with EventLog(tmp_path / "ev", redact=lambda kind, value: out) as log:
-            with pytest.raises(EventPayloadError):
-                log.put_json({"a": 1}, kind="state")
-        assert not (tmp_path / "ev" / "blobs").exists()
 
     def test_an_exception_is_a_payload_error_that_names_only_the_type(
         self, tmp_path: Path

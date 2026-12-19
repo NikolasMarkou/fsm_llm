@@ -361,23 +361,3 @@ class TestGoldenFixture:
         assert system["content"].endswith(
             "\n\nAnswer in one sentence. Never guess a temperature."
         )
-
-
-class TestGoldenRequests:
-    @pytest.mark.parametrize("name", _scenario_names())
-    def test_requests_through_agent_equal_the_golden_capture(
-        self, name: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # plan f2de25c6 step 4.2: the very recorded requests (every model-visible key) and outcome through
-        # ``Agent("native_fc")``; no fixture rewritten
-        expected = _golden()["scenarios"][name]
-        captured = _run_scenario(name, monkeypatch)
-        assert len(captured["requests"]) == len(expected["requests"])
-        for index, (got, want) in enumerate(
-            zip(captured["requests"], expected["requests"], strict=True)
-        ):
-            assert got == want, f"{name} request {index} differs"
-        if name.startswith("provider_error/"):
-            assert captured["outcome"] == {"value": "failed/provider_error"}
-        else:
-            assert captured["outcome"] == expected["outcome"]

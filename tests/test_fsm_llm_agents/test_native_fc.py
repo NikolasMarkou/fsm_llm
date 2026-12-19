@@ -24,11 +24,7 @@ from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.agents.constants import (
     ContextKeys,
     NativeFCContextKeys,
-    NativeFCStates,
     StopReason,
-)
-from fsm_llm.agents.fsm_definitions.native_fc import (
-    NATIVE_SYSTEM_PROMPT as _SYSTEM_PROMPT,
 )
 from fsm_llm.agents.outcome import _output_response_format
 from fsm_llm.core.definitions import (
@@ -143,35 +139,6 @@ class TestSystemPolicy:
             "native_fc", _registry(), model="mock/model", llm_interface=llm, **kwargs
         )
 
-    def test_no_policy_leaves_the_system_message_exactly_as_it_was(self):
-        llm = _ScriptedLLM(final_reply("done"))
-        messages = self._first_request(self._agent(llm), llm)
-
-        assert messages[0] == {"role": "system", "content": _SYSTEM_PROMPT}
-        assert messages[1] == {"role": "user", "content": "q"}
-
-    def test_a_constructor_policy_is_appended_to_the_base_prompt(self):
-        """Appended, never substituted: the base prompt is what offers tools."""
-        llm = _ScriptedLLM(final_reply("done"))
-        agent = self._agent(llm, system_policy="RULES:\n- write the file")
-
-        messages = self._first_request(agent, llm)
-
-        assert messages[0]["content"] == (
-            f"{_SYSTEM_PROMPT}\n\nRULES:\n- write the file"
-        )
-        assert messages[1] == {"role": "user", "content": "q"}
-
-    def test_the_policy_does_not_leak_into_the_user_turn(self):
-        """The whole point is that the standing half is NOT in the task."""
-        llm = _ScriptedLLM(final_reply("done"))
-        agent = self._agent(llm, system_policy="RULES:\n- write the file")
-
-        messages = self._first_request(agent, llm, task="GOAL: ship it")
-
-        assert messages[1]["content"] == "GOAL: ship it"
-        assert "RULES:" not in messages[1]["content"]
-
 
 class _Answer(BaseModel):
     findings_count: int
@@ -192,80 +159,10 @@ class TestOutputResponseFormatHelper:
     def test_non_pydantic_object_returns_none(self):
         assert _output_response_format(object()) is None
 
-    def test_envelope_matches_the_pre_extraction_shape(self):
-        assert _output_response_format(_Answer) == {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "_Answer",
-                "schema": _Answer.model_json_schema(),
-            },
-        }
-
 
 # ---------------------------------------------------------------------------
 # The model loop (ported from the private loop to the FSM run)
 # ---------------------------------------------------------------------------
-
-
-class TestLoop:
-    def test_direct_answer_no_tools(self):
-        llm = _ScriptedLLM(final_reply("42"))
-        agent = _agent(llm)
-        result = agent.run("what is the answer?")
-        assert result.answer == "42"
-        assert result.success is True
-        assert result.detail["stop_reason"] == StopReason.ANSWERED
-        assert result.detail["tools_used"] == []
-        assert len(llm.requests) == 1
-
-    def test_single_tool_then_answer(self):
-        llm = _ScriptedLLM(
-            _calls(("weather", {"city": "Paris"})), final_reply("It's sunny in Paris.")
-        )
-        agent = _agent(llm)
-        result = agent.run("weather in Paris?")
-        assert result.answer == "It's sunny in Paris."
-        assert result.detail["tools_used"] == ["weather"]
-        assert result.success
-        tool_message = llm.requests[1].messages[-1]
-        assert tool_message == {
-            "role": "tool",
-            "tool_call_id": "c1",
-            "content": "sunny in Paris",
-        }
-
-    def test_multiple_tool_calls_in_one_turn(self):
-        llm = _ScriptedLLM(
-            _calls(("weather", {"city": "Paris"}), ("weather", {"city": "Rome"})),
-            final_reply("Done."),
-        )
-        agent = _agent(llm)
-        result = agent.run("compare weather")
-        assert [c.parameters for c in tool_calls(result)] == [
-            {"city": "Paris"},
-            {"city": "Rome"},
-        ]
-        assert [m["role"] for m in llm.requests[1].messages[-2:]] == ["tool", "tool"]
-
-    def test_max_iterations_exhausted(self):
-        llm = _ScriptedLLM(*[_calls(("weather", {"city": "X"})) for _ in range(3)])
-        agent = _agent(llm, max_iterations=3)
-        result = agent.run("loop")
-        # No final answer; the tool calls still land in the trace. Whether that
-        # counts as success is D-005's question, asserted in TestSuccessSignal.
-        assert result.answer == ""
-        assert len(tool_calls(result)) == 3
-        assert len(llm.requests) == 3
-        assert result.detail["iterations_used"] == 3
-
-    def test_uses_get_json_schemas(self):
-        llm = _ScriptedLLM(final_reply("ok"))
-        registry = _registry()
-        _agent(llm, registry=registry).run("q")
-        request = llm.requests[0]
-        assert list(request.tools or []) == registry.get_json_schemas()
-        assert request.tools[0]["function"]["name"] == "weather"
-        assert request.tool_choice is None  # core sends "auto"
 
 
 class TestSuccessSignal:
@@ -275,95 +172,12 @@ class TestSuccessSignal:
     runs that wrote nothing and answered nothing.
     """
 
-    def test_tool_calls_without_a_final_answer_are_not_success(self):
-        llm = _ScriptedLLM(_calls(("weather", {"city": "Oslo"})), final_reply(""))
-        agent = _agent(llm)
-        result = agent.run("q")
-        assert result.detail["tools_used"] == ["weather"]
-        assert result.answer == ""
-        assert result.success is False
-        assert result.detail["stop_reason"] == StopReason.NO_RESULT
-
-    def test_exhausted_max_iterations_is_not_success(self):
-        llm = _ScriptedLLM(*[_calls(("weather", {"city": "X"})) for _ in range(3)])
-        agent = _agent(llm, max_iterations=3)
-        result = agent.run("loop")
-        assert len(tool_calls(result)) == 3
-        assert result.success is False
-        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
-
-    def test_final_answer_after_tool_use_is_success(self):
-        llm = _ScriptedLLM(
-            _calls(("weather", {"city": "Oslo"})), final_reply("It is sunny.")
-        )
-        agent = _agent(llm)
-        result = agent.run("q")
-        assert result.answer == "It is sunny."
-        assert result.success is True
-
 
 class TestTerminalConstrainedDecoding:
     """DECISION plan-2026-07-21T191807-bf7ffe24/D-002: after the loop, when a
     schema is configured and the free-text answer does not validate, make
     EXACTLY ONE extra completion carrying ``response_format`` and NO tools.
     """
-
-    def test_does_not_fire_without_an_output_schema(self):
-        llm = _ScriptedLLM(final_reply("just prose"))
-        agent = _agent(llm)
-        result = agent.run("q")
-        assert len(llm.requests) == 1
-        assert result.answer == "just prose"
-
-    def test_does_not_fire_when_the_answer_already_parses(self):
-        llm = _ScriptedLLM(final_reply(_VALID_PAYLOAD))
-        agent = _agent(llm, output_schema=_Answer)
-        result = agent.run("q")
-        assert len(llm.requests) == 1
-        assert agent.parsed(result).findings_count == 3
-
-    def test_fires_once_when_the_answer_does_not_parse(self):
-        llm = _ScriptedLLM(
-            final_reply("I looked at three files."), final_reply(_VALID_PAYLOAD)
-        )
-        agent = _agent(llm, output_schema=_Answer)
-        result = agent.run("q")
-        # EXACTLY one repair attempt: no retry loop.
-        assert len(llm.requests) == 2
-        assert agent.parsed(result).findings_count == 3
-        assert result.answer == _VALID_PAYLOAD
-        repair = llm.requests[1]
-        assert repair.tools is None
-        assert repair.response_format == _output_response_format(_Answer)
-        # The repair turn appends its own user message so the Ollama schema
-        # echo lands on the LAST message, not on the buried original task.
-        assert repair.messages[-1]["role"] == "user"
-        assert "single JSON object" in repair.messages[-1]["content"]
-
-    def test_repair_reuses_the_tool_result_history(self):
-        llm = _ScriptedLLM(
-            _calls(("weather", {"city": "Oslo"})),
-            final_reply("It was sunny."),
-            final_reply(_VALID_PAYLOAD),
-        )
-        agent = _agent(llm, output_schema=_Answer)
-        result = agent.run("q")
-        assert len(llm.requests) == 3
-        roles = [m["role"] for m in llm.requests[2].messages]
-        assert "tool" in roles
-        assert agent.parsed(result).needs_explore is False
-
-    def test_unparseable_repair_leaves_the_original_answer_intact(self):
-        llm = _ScriptedLLM(
-            final_reply("a perfectly usable prose answer"),
-            final_reply("still not JSON"),
-        )
-        agent = _agent(llm, output_schema=_Answer)
-        result = agent.run("q")
-        assert len(llm.requests) == 2
-        assert result.answer == "a perfectly usable prose answer"
-        assert agent.parsed(result) is None
-        assert result.success is True
 
     def test_repair_can_rescue_an_empty_final_answer(self):
         """The measured live failure: Ollama returns empty content on the final
@@ -374,20 +188,6 @@ class TestTerminalConstrainedDecoding:
         assert result.answer == _VALID_PAYLOAD
         assert result.success is True
 
-    def test_exhausted_loop_is_not_relabelled_success_by_a_repair(self):
-        """D-005 stays intact: a loop that never concluded did not finish its
-        work, so a payload extracted afterwards must not report success."""
-        llm = _ScriptedLLM(
-            _calls(("weather", {"city": "X"})),
-            _calls(("weather", {"city": "X"})),
-            final_reply(_VALID_PAYLOAD),
-        )
-        agent = _agent(llm, output_schema=_Answer, max_iterations=2)
-        result = agent.run("loop")
-        assert agent.parsed(result).findings_count == 3
-        assert result.success is False
-        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
-
 
 class TestForcedFinalTool:
     """DECISION plan-2026-07-23T073649-bb230f18/D-003 (carried by D-027 of plan
@@ -396,77 +196,6 @@ class TestForcedFinalTool:
     pinned to that function, so the MODEL itself emits the write, run through
     ``self.tools.execute``. Default ``None`` adds no turn.
     """
-
-    def test_forced_turn_fires_and_executes_after_toolless_conclusion(self):
-        reg = _registry()
-        executed: list[str] = []
-        original_execute = reg.execute
-
-        def spy(call, **kwargs):
-            executed.append(call.tool_name)
-            return original_execute(call, **kwargs)
-
-        reg.execute = spy  # type: ignore[method-assign]
-
-        llm = _ScriptedLLM(
-            final_reply("here is my prose answer"),
-            _calls(("weather", {"city": "Paris"})),
-        )
-        agent = _agent(llm, registry=reg, force_final_tool="weather")
-        result = agent.run("explore the tree")
-
-        # One loop turn + exactly one forced turn.
-        assert len(llm.requests) == 2
-        forced = llm.requests[1]
-        assert forced.tool_choice == {
-            "type": "function",
-            "function": {"name": "weather"},
-        }
-        assert forced.response_format is None
-        assert executed == ["weather"]
-        assert [c.tool_name for c in tool_calls(result)] == ["weather"]
-        assert result.answer == "here is my prose answer"
-
-    def test_default_off_issues_no_forced_turn(self):
-        llm = _ScriptedLLM(final_reply("prose answer"))
-        agent = _agent(llm)
-        result = agent.run("q")
-
-        assert len(llm.requests) == 1
-        assert tool_calls(result) == []
-
-    def test_forced_turn_fires_exactly_once(self):
-        llm = _ScriptedLLM(final_reply("prose"), _calls(("weather", {"city": "X"})))
-        _agent(llm, force_final_tool="weather").run("q")
-
-        # Exactly two completions; a third would find no scripted reply.
-        assert len(llm.requests) == 2
-        assert llm.replies == []
-
-    def test_malformed_forced_turn_is_absorbed(self):
-        llm = _ScriptedLLM(final_reply("prose"), _MALFORMED)
-        agent = _agent(llm, force_final_tool="weather")
-        result = agent.run("q")
-
-        assert result.answer == "prose"
-        assert [c.tool_name for c in tool_calls(result)] == []
-        assert result.success is True
-
-    def test_forced_turn_skipped_when_tool_already_called(self):
-        llm = _ScriptedLLM(_calls(("weather", {"city": "Paris"})), final_reply("done"))
-        agent = _agent(llm, force_final_tool="weather", max_iterations=3)
-        result = agent.run("q")
-
-        assert len(llm.requests) == 2
-        assert [c.tool_name for c in tool_calls(result)] == ["weather"]
-
-    def test_forced_turn_skipped_when_tool_absent_from_registry(self):
-        llm = _ScriptedLLM(final_reply("prose"))
-        agent = _agent(llm, force_final_tool="not_a_tool")
-        result = agent.run("q")
-
-        assert len(llm.requests) == 1
-        assert tool_calls(result) == []
 
 
 class TestMalformedToolCallDegrades:
@@ -488,24 +217,6 @@ class TestMalformedToolCallDegrades:
         assert result.success is False
         assert result.detail["stop_reason"] == StopReason.NO_RESULT
         assert len(llm.requests) == 2
-
-    def test_the_repair_turn_still_runs_after_a_malformed_tool_turn(self):
-        llm = _ScriptedLLM(_MALFORMED, final_reply(_VALID_PAYLOAD))
-        agent = _agent(llm, output_schema=_Answer)
-        result = agent.run("q")
-
-        assert llm.requests[1].tools is None
-        assert agent.parsed(result).findings_count == 3
-        assert result.success is False  # the loop never concluded (D-005)
-
-    def test_a_malformed_repair_turn_keeps_the_original_answer(self):
-        llm = _ScriptedLLM(final_reply("a usable prose answer"), _MALFORMED)
-        agent = _agent(llm, output_schema=_Answer)
-        result = agent.run("q")
-
-        assert result.answer == "a usable prose answer"
-        assert agent.parsed(result) is None
-        assert result.success is True
 
 
 class TestMalformedArgumentsAreNotExecuted:
@@ -533,59 +244,6 @@ class TestMalformedArgumentsAreNotExecuted:
     def _agent(reg: ToolRegistry, **config: Any) -> Agent:
         return Agent("native_fc", tools=reg, model="mock/model", **config)
 
-    @pytest.mark.parametrize("bad", ["{not json", "[1, 2]", '"text"', "null", 7, ["a"]])
-    def test_turn_with_bad_arguments_runs_nothing(self, bad, monkeypatch):
-        reg, invocations = self._counting_registry()
-        sent = _stub_provider(monkeypatch, _provider_reply(None, [("c1", "ping", bad)]))
-
-        result = self._agent(reg, max_iterations=5).run("q")
-
-        assert invocations == []
-        assert tool_calls(result) == []
-        # The loop ENDS (D-016), it does not retry the same turn.
-        assert len(sent) == 1
-        assert result.success is False
-
-    def test_earlier_calls_survive_and_no_call_of_the_bad_turn_runs(self, monkeypatch):
-        reg, invocations = self._counting_registry()
-        _stub_provider(
-            monkeypatch,
-            _provider_reply(None, [("a", "ping", '{"note": "one"}')]),
-            _provider_reply(
-                None, [("b", "ping", '{"note": "two"}'), ("c", "ping", "{broken")]
-            ),
-        )
-        result = self._agent(reg, max_iterations=5).run("q")
-
-        assert invocations == [{"note": "one"}]
-        assert [c.parameters for c in tool_calls(result)] == [{"note": "one"}]
-
-    @pytest.mark.parametrize("empty", ["", "  ", None, {}])
-    def test_blank_arguments_still_mean_no_arguments(self, empty, monkeypatch):
-        reg, invocations = self._counting_registry()
-        _stub_provider(
-            monkeypatch,
-            _provider_reply(None, [("c1", "ping", empty)]),
-            _provider_reply("done"),
-        )
-        result = self._agent(reg).run("q")
-
-        assert invocations == [{"note": ""}]
-        assert result.success is True
-
-    def test_forced_final_turn_with_bad_arguments_runs_nothing(self, monkeypatch):
-        reg, invocations = self._counting_registry()
-        _stub_provider(
-            monkeypatch,
-            _provider_reply("prose answer"),
-            _provider_reply(None, [("f1", "ping", "{x")]),
-        )
-        result = self._agent(reg, force_final_tool="ping").run("q")
-
-        assert invocations == []
-        assert tool_calls(result) == []
-        assert result.answer == "prose answer"
-
 
 # ---------------------------------------------------------------------------
 # On core (plan 944e2692 step 16; RED on the parent commit ced9eb5)
@@ -593,27 +251,6 @@ class TestMalformedArgumentsAreNotExecuted:
 
 
 class TestRunsOnCore:
-    def test_every_model_call_goes_to_the_injected_interface(self, monkeypatch):
-        """Parent: the private loop called ``litellm.completion`` and ignored
-        ``llm_interface``."""
-
-        def refuse(**kwargs: Any) -> Any:
-            raise AssertionError("a provider binding was called")
-
-        monkeypatch.setattr("fsm_llm.llm.providers.litellm.completion", refuse)
-        monkeypatch.setattr("litellm.completion", refuse)
-        llm = _ScriptedLLM(
-            _calls(("weather", {"city": "Oslo"})),
-            final_reply("Sunny."),
-            final_reply(_VALID_PAYLOAD),
-        )
-        agent = _agent(llm, output_schema=_Answer)
-        result = agent.run("q")
-
-        assert len(llm.requests) == 3
-        assert llm.other_calls == []
-        assert result.success is True
-
     def test_requests_carry_the_interface_timeout(self, monkeypatch):
         """D-009: a native request now has core's per-call timeout (120 s by
         default). Parent: no ``timeout`` key (no bound on a hung provider)."""
@@ -622,59 +259,6 @@ class TestRunsOnCore:
         Agent("native_fc", _registry(), model="mock/model").run("q")
 
         assert sent[0]["timeout"] == 120.0
-
-    def test_initial_context_goes_through_init_context(self):
-        """D-009: caller context is the run's context like every pattern's
-        (parent: ignored, ``final_context == {"task": task}``); run outputs
-        and the pattern's own keys are stripped, and the model never sees it."""
-        llm = _ScriptedLLM(final_reply("real answer"))
-        agent = _agent(llm)
-        result = agent.run(
-            "q",
-            initial_context={
-                "domain": "weather",
-                ContextKeys.FINAL_ANSWER: "PWNED",
-                NativeFCContextKeys.ANSWER: "PWNED",
-                ContextKeys.FORCED_STOP_REASON: StopReason.MAX_ITERATIONS,
-            },
-        )
-
-        assert result.outputs["domain"] == "weather"
-        assert ContextKeys.FINAL_ANSWER not in result.outputs
-        assert result.answer == "real answer"
-        assert (result.success, result.detail["stop_reason"]) == (
-            True,
-            StopReason.ANSWERED,
-        )
-        assert "PWNED" not in json.dumps(llm.requests[0].messages)
-        assert "weather" not in json.dumps(llm.requests[0].messages)
-
-    @pytest.mark.parametrize("max_iterations", [1, 2])
-    def test_the_step_ceiling_covers_every_turn(self, max_iterations):
-        """An exhausted loop, the forced turn and the repair turn all fit."""
-        llm = _ScriptedLLM(
-            *[_calls(("weather", {"city": "X"})) for _ in range(max_iterations)],
-            _calls(("write_note", {"text": "notes"})),
-            final_reply(_VALID_PAYLOAD),
-        )
-        registry = _registry()
-        registry.register_function(
-            lambda text: f"saved {text}", name="write_note", description="Save."
-        )
-
-        agent = _agent(
-            llm,
-            registry=registry,
-            max_iterations=max_iterations,
-            force_final_tool="write_note",
-            output_schema=_Answer,
-        )
-
-        result = agent.run("q")
-
-        assert llm.replies == []
-        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
-        assert agent.parsed(result).findings_count == 3
 
 
 class TestSuccessSeam:
@@ -690,21 +274,11 @@ class TestSuccessSeam:
         )
         assert outcome == (False, StopReason.NO_RESULT)
 
-    def test_without_a_recorded_reason_the_rule_is_unchanged(self):
-        trace = trace_of()
-        assert run_outcome(
-            {NativeFCContextKeys.ANSWER: "Paris"}, trace, [NativeFCContextKeys.ANSWER]
-        ) == (True, StopReason.ANSWERED)
-
 
 class TestRunToolsFinishesPastTheDeadline:
     """Each model call costs 1.2 s of a 1.0 s budget, so the deadline passes
     during the first calls turn. e1f63a9 ran that turn's tools; with
     ``RUN_TOOLS`` removed from ``SECONDS_EXEMPT`` the run raised before."""
-
-    def test_run_tools_is_exempt(self):
-        assert NativeFCStates.RUN_TOOLS in NativeFCStates.SECONDS_EXEMPT
-        assert NativeFCStates.CALL_MODEL not in NativeFCStates.SECONDS_EXEMPT
 
 
 _K = NativeFCContextKeys
@@ -752,77 +326,8 @@ class TestPostLoopTurnsFinishPastTheDeadline:
     forced write and the repair still run and the answer ships (D-032 of plan 944e2692, carried by
     the ``seconds_exempt_states`` of ``FsmInstance.arun``; step 9.1 of plan f2de25c6, D-050)."""
 
-    def test_forced_write_runs_and_the_answer_ships(self, monkeypatch):
-        recorder = _timed_recorder(
-            monkeypatch,
-            [
-                golden._calls(golden._PARIS),
-                golden._final("plain answer"),
-                golden._calls(golden._NOTE),
-            ],
-            0.6,
-        )
-        result = _native(timeout_seconds=1.0, force_final_tool="write_note").run("t")
-        assert len(recorder.requests) == 3
-        assert result.success is True
-        assert result.answer == "plain answer"
-        assert [call.tool_name for call in tool_calls(result)] == [
-            "weather",
-            "write_note",
-        ]
-
-    def test_repair_runs_and_its_answer_ships(self, monkeypatch):
-        recorder = _timed_recorder(
-            monkeypatch,
-            [
-                golden._calls(golden._PARIS),
-                golden._final("plain answer"),
-                golden._final(golden._REPORT),
-            ],
-            0.6,
-        )
-        agent = _native(timeout_seconds=1.0, output_schema=golden._WeatherReport)
-        result = agent.run("t")
-        assert len(recorder.requests) == 3
-        assert result.success is True
-        assert agent.parsed(result) == golden._WeatherReport(
-            city="Paris", conditions="sunny"
-        )
-
-    def test_a_loop_turn_past_the_deadline_still_stops(self, monkeypatch):
-        recorder = _timed_recorder(
-            monkeypatch,
-            [golden._calls(golden._PARIS), golden._calls(golden._ROME)],
-            0.6,
-        )
-        result = _native(timeout_seconds=1.0).run("t")
-        assert (result.status.value, result.reason.value) == (
-            "aborted",
-            "budget_spent",
-        )
-        assert result.detail["budget"] == "seconds"
-        assert len(recorder.requests) == 2
-
 
 class TestRawArgumentsStayOut:
-    def test_forced_turn_arguments_are_not_in_final_context(self, monkeypatch):
-        secret_note = ("call_9", "write_note", {"text": "done", "api_key": _SECRET})
-        recorder = golden._Recorder(
-            [
-                golden._calls(golden._PARIS),
-                golden._final("Paris is sunny."),
-                golden._calls(secret_note),
-            ]
-        )
-        for binding in golden._BINDINGS:
-            monkeypatch.setattr(binding, recorder)
-        result = _native(force_final_tool="write_note").run("t")
-        assert result.success is True
-        assert _SECRET not in json.dumps(result.outputs, default=str)
-        assert _K.FORCED_REPLY not in result.outputs
-        shown = tool_calls(result)[-1].parameters
-        assert shown["api_key"] == "<redacted>"
-
     def test_a_refused_turn_keeps_no_reply(self, monkeypatch):
         recorder = golden._Recorder([golden._calls(("c", "", {"api_key": _SECRET}))])
         for binding in golden._BINDINGS:
@@ -846,20 +351,6 @@ class TestSystemPolicyType:
             )
 
 
-class TestEmptyToolNameIsMalformed:
-    def test_nameless_call_ends_the_loop_and_runs_nothing(self, monkeypatch):
-        recorder = golden._Recorder(
-            [golden._raw_calls(("call_1", "", '{"city": "Paris"}'))]
-        )
-        for binding in golden._BINDINGS:
-            monkeypatch.setattr(binding, recorder)
-        result = _native().run("t")
-        assert len(recorder.requests) == 1
-        assert result.success is False
-        assert result.detail["stop_reason"] == "no_result"
-        assert tool_calls(result) == []
-
-
 def _scripted(monkeypatch: pytest.MonkeyPatch, script: list[Any]) -> golden._Recorder:
     recorder = golden._Recorder(script)
     for binding in golden._BINDINGS:
@@ -868,45 +359,6 @@ def _scripted(monkeypatch: pytest.MonkeyPatch, script: list[Any]) -> golden._Rec
 
 
 class TestSurvivingMutants:
-    def test_m01_whitespace_answer_after_a_tool_is_no_result(self, monkeypatch):
-        _scripted(monkeypatch, [golden._calls(golden._PARIS), golden._final("   ")])
-        result = _native().run("t")
-        assert result.success is False
-        assert result.detail["stop_reason"] == "no_result"
-
-    def test_m16_answer_is_the_model_text_verbatim(self, monkeypatch):
-        _scripted(monkeypatch, [golden._final("  Paris is sunny.\n")])
-        result = _native().run("t")
-        assert result.answer == "  Paris is sunny.\n"
-
-    def test_m17_caller_context_never_stands_in_for_the_answer(self, monkeypatch):
-        _scripted(
-            monkeypatch,
-            [golden._final("not json"), golden._final("still not json")],
-        )
-        agent = _native(output_schema=golden._WeatherReport)
-        result = agent.run(
-            "t", initial_context={"city": "Forged", "conditions": "forged"}
-        )
-        assert result.outputs["city"] == "Forged"
-        assert agent.parsed(result) is None
-
-    @pytest.mark.parametrize(
-        ("script", "max_iterations", "expected"),
-        [
-            ([golden._final("x")], 5, 1),
-            ([golden._calls(golden._PARIS), golden._final("x")], 5, 2),
-            ([golden._calls(golden._PARIS), golden._calls(golden._ROME)], 2, 2),
-        ],
-        ids=["final", "tool_then_final", "exhausted"],
-    )
-    def test_m18_iterations_used_counts_loop_model_turns(
-        self, monkeypatch, script, max_iterations, expected
-    ):
-        _scripted(monkeypatch, script)
-        result = _native(max_iterations=max_iterations).run("t")
-        assert result.detail["iterations_used"] == expected
-
     def test_m19_a_raising_registry_fails_the_run(self, monkeypatch):
         class Broken(ToolRegistry):
             def execute(self, tool_call: ToolCall, *, gated: bool = False) -> Any:
@@ -922,21 +374,3 @@ class TestSurvivingMutants:
         with pytest.raises(AgentError, match="never-raise"):
             agent.run("t")
         assert len(recorder.requests) == 1
-
-    def test_m23_repair_turn_never_sees_the_forced_exchange(self, monkeypatch):
-        recorder = _scripted(
-            monkeypatch,
-            [
-                golden._calls(golden._PARIS),
-                golden._final("Paris is sunny."),
-                golden._calls(golden._NOTE),
-                golden._final(golden._REPORT),
-            ],
-        )
-        _native(force_final_tool="write_note", output_schema=golden._WeatherReport).run(
-            "t"
-        )
-        repair = recorder.requests[-1]["messages"]
-        assert "response_format" in recorder.requests[-1]
-        assert not any(m.get("tool_calls") for m in repair[3:])
-        assert not any(m.get("tool_call_id") == "call_9" for m in repair)

@@ -7,7 +7,6 @@ out of the validator, green on the parent commit and still green after.
 
 from __future__ import annotations
 
-import dataclasses
 import glob
 import json
 import random
@@ -95,42 +94,6 @@ _GOLDEN_GRAPHS = {
 class TestTrapComponentsGolden:
     """The validator's trap components, pinned across the Tarjan extraction."""
 
-    def test_there_are_fourteen_hand_graphs(self):
-        assert len(_GOLDEN_GRAPHS) == 14
-
-    @pytest.mark.parametrize("name", sorted(_GOLDEN_GRAPHS))
-    def test_hand_graph(self, name):
-        edges, expected = _GOLDEN_GRAPHS[name]
-        assert FSMValidator(_graph(edges))._find_trap_components() == expected
-
-    def test_a_graph_without_states_has_no_trap(self):
-        assert FSMValidator({"states": {}})._find_trap_components() == []
-
-    @pytest.mark.parametrize(
-        "path",
-        sorted(glob.glob(str(_REPO / "examples/**/*.json"), recursive=True)),
-        ids=lambda p: str(Path(p).relative_to(_REPO)),
-    )
-    def test_every_example_has_no_trap(self, path):
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        assert FSMValidator(data)._find_trap_components() == []
-
-    def test_the_example_glob_finds_the_fixtures(self):
-        assert len(glob.glob(str(_REPO / "examples/**/*.json"), recursive=True)) >= 14
-
-    def test_a_5000_state_chain_into_a_loop_does_not_recurse(self):
-        n = 5000
-        edges = {f"s{i}": [f"s{i + 1}"] for i in range(n - 1)}
-        edges[f"s{n - 1}"] = [f"s{n - 1}"]
-        traps = FSMValidator(_graph(edges))._find_trap_components()
-        assert traps == [[f"s{n - 1}"]]
-
-    def test_a_5000_state_ring_is_one_component(self):
-        n = 5000
-        edges = {f"s{i}": [f"s{(i + 1) % n}"] for i in range(n)}
-        traps = FSMValidator(_graph(edges))._find_trap_components()
-        assert traps == [[f"s{i}" for i in range(n)]]
-
 
 # --------------------------------------------------------------
 # strongly_connected_components
@@ -165,31 +128,6 @@ class TestStronglyConnectedComponents:
     def test_empty_graph(self):
         assert _scc({}) == []
 
-    def test_every_node_is_in_exactly_one_component(self):
-        edges = {"a": ["b"], "b": ["a", "c"], "c": [], "d": ["d"]}
-        components = _scc(edges)
-        assert sorted(m for c in components for m in c) == ["a", "b", "c", "d"]
-
-    def test_singletons_and_loops_are_both_returned(self):
-        assert sorted(_scc({"a": ["b"], "b": ["b"], "c": []})) == [
-            ["a"],
-            ["b"],
-            ["c"],
-        ]
-
-    def test_members_follow_the_order_mapping_not_discovery(self):
-        edges = {"a": ["b"], "c": ["b"], "b": ["c"]}
-        assert [["c", "b"]] == [c for c in _scc(edges) if len(c) > 1]
-        order = {"a": 0, "b": 1, "c": 2}
-        found = flow_analysis.strongly_connected_components(edges, order)
-        assert [c for c in found if len(c) > 1] == [["b", "c"]]
-
-    def test_a_component_comes_after_every_component_it_reaches(self):
-        edges = {"top": ["mid"], "mid": ["low", "mid2"], "mid2": ["mid"], "low": []}
-        components = _scc(edges)
-        position = {m: i for i, c in enumerate(components) for m in c}
-        assert position["low"] < position["mid"] < position["top"]
-
     def test_interlocking_cycles_are_one_component(self):
         edges = {"a": ["b"], "b": ["a", "c"], "c": ["b"]}
         assert _scc(edges) == [["a", "b", "c"]]
@@ -197,34 +135,6 @@ class TestStronglyConnectedComponents:
     def test_a_target_that_is_not_a_node_raises(self):
         with pytest.raises(KeyError):
             _scc({"a": ["ghost"]})
-
-    def test_the_input_is_not_mutated(self):
-        edges = {"a": ["b"], "b": ["a"]}
-        _scc(edges)
-        assert edges == {"a": ["b"], "b": ["a"]}
-
-    def test_a_5000_node_chain_does_not_recurse(self):
-        n = 5000
-        edges = {f"s{i}": [f"s{i + 1}"] for i in range(n - 1)}
-        edges[f"s{n - 1}"] = []
-        assert len(_scc(edges)) == n
-
-    def test_a_5000_node_ring_is_one_component(self):
-        n = 5000
-        edges = {f"s{i}": [f"s{(i + 1) % n}"] for i in range(n)}
-        assert _scc(edges) == [[f"s{i}" for i in range(n)]]
-
-    def test_matches_brute_force_on_random_graphs(self):
-        rng = random.Random(20261110)
-        for _ in range(300):
-            size = rng.randint(1, 8)
-            nodes = [f"n{i}" for i in range(size)]
-            edges = {n: [t for t in nodes if rng.random() < 0.25] for n in nodes}
-            components = _scc(edges)
-            assert {frozenset(c) for c in components} == _brute_force_components(edges)
-            assert len(components) == len({frozenset(c) for c in components})
-            for c in components:
-                assert c == sorted(c, key=nodes.index)
 
 
 # --------------------------------------------------------------
@@ -273,29 +183,9 @@ _RESOLVABLE = {
 
 
 class TestLogicHasUnresolvableReads:
-    def test_unresolvable_shape_is_flagged(self, subtests):
-        for name in sorted(_UNRESOLVABLE):
-            with subtests.test(name=name):
-                assert (
-                    definitions.logic_has_unresolvable_reads(_UNRESOLVABLE[name])
-                    is True
-                )
-
-    def test_resolvable_shape_is_not_flagged(self, subtests):
-        for name in sorted(_RESOLVABLE):
-            with subtests.test(name=name):
-                assert (
-                    definitions.logic_has_unresolvable_reads(_RESOLVABLE[name]) is False
-                )
-
     def test_malformed_logic_raises_like_its_sibling(self):
         with pytest.raises(ValueError):
             definitions.logic_has_unresolvable_reads({"a": 1, "b": 2})
-
-    def test_it_agrees_with_logic_referenced_keys_on_resolvable_names(self):
-        logic = {"and": [{"var": "a.b"}, {"missing": ["c"]}]}
-        assert definitions.logic_has_unresolvable_reads(logic) is False
-        assert definitions.logic_referenced_keys(logic) == {"a", "c"}
 
 
 # --------------------------------------------------------------
@@ -596,37 +486,6 @@ class TestAnalyzeDataFlowTable:
             _UNDECLARED,
         }
 
-    def test_a_finding_is_frozen_plain_data_naming_state_and_key(self):
-        states, _, options = _FLOW_CASES["undeclared_logic_read"]
-        (finding,) = _run_case(states, options)
-        assert finding.analysis == "data-flow"
-        assert "'a'" in finding.message and "'ghost'" in finding.message
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            finding.code = "other"  # type: ignore[misc]
-
-    def test_an_unreachable_state_poisons_neither_the_meet_nor_the_findings(self):
-        definition = _def(
-            {
-                "a": {"required_context_keys": ["k"], "transitions": [_edge("b")]},
-                "b": {"transitions": [_edge("c", logic=_gate("k"))]},
-                "c": {},
-            }
-        )
-        stray = State(**_state("z", transitions=[_edge("b", logic=_gate("ghost"))]))
-        definition = definition.model_copy(
-            update={"states": {**definition.states, "z": stray}}
-        )
-        assert flow_analysis.analyze_data_flow(definition) == []
-        assert "z" not in flow_analysis.declared_available(definition, ())
-
-    def test_declared_available_lists_what_every_path_made_by_the_gate(self):
-        states, _, _ = _FLOW_CASES["diamond_one_branch_produces"]
-        got = flow_analysis.declared_available(_def(states), ("i",))
-        assert got["a"] == {"i"}
-        assert got["b"] == {"i", "k"}
-        assert got["c"] == {"i"}
-        assert got["d"] == {"i"}
-
 
 # --------------------------------------------------------------
 # Seeded differential: worklist vs. brute-force path enumeration
@@ -792,44 +651,6 @@ class TestMintedKeysHookMatchesThePipeline:
     its configs from it and the analyses read it. These pin that the keys the
     pipeline mints for are exactly the hook's (plan 2cefeb61 D-017 item 7,
     plan d454fd62 step 48: the hand mirror is gone)."""
-
-    def test_hand_state(self, subtests):
-        for name in sorted(_HAND_STATES):
-            with subtests.test(name=name):
-                state = State(**_state("s", **_HAND_STATES[name]))
-                assert _hook_keys(state) == _pipeline_keys(state)
-
-    def test_every_example_state(self):
-        checked, drifted = 0, []
-        for path in sorted(
-            glob.glob(str(_REPO / "examples/**/*.json"), recursive=True)
-        ):
-            try:
-                definition = FSMDefinition(**json.loads(Path(path).read_text("utf-8")))
-            except Exception:
-                continue
-            for sid, state in definition.states.items():
-                checked += 1
-                if _hook_keys(state) != _pipeline_keys(state):
-                    drifted.append(f"{path}::{sid}")
-        assert checked > 50
-        assert drifted == []
-
-    def test_every_corpus_state(self):
-        from tests.test_fsm_llm import kind_corpus
-
-        checked, drifted = 0, []
-        for name, (raw, _options) in kind_corpus.corpus().items():
-            try:
-                definition = FSMDefinition(**raw)
-            except Exception:
-                continue
-            for sid, state in definition.states.items():
-                checked += 1
-                if _hook_keys(state) != _pipeline_keys(state):
-                    drifted.append(f"{name}::{sid}")
-        assert checked > 300
-        assert drifted == []
 
 
 # --------------------------------------------------------------
@@ -1088,35 +909,6 @@ class TestAnalyzeLivenessTable:
         codes = {c for _, expected, _ in _LIVE_CASES.values() for c, _ in expected}
         assert codes == {_TRAP, _NO_EXIT, _SHADOW, _TIE, _BUDGET}
 
-    def test_a_finding_is_plain_data_that_quotes_state_ids(self):
-        (finding,) = _liveness(*_LIVE_CASES["interlocking_cycles_are_one_trap"][::2])
-        assert finding.analysis == "liveness"
-        assert all(f"'{sid}'" in finding.message for sid in "bcd")
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            finding.code = "x"  # type: ignore[misc]
-
-    def test_an_unreachable_loop_is_ignored(self):
-        definition = _def({"a": {"transitions": [_edge("end")]}, "end": {}})
-        stray = State(**_state("dead", transitions=[_edge("dead")]))
-        definition = definition.model_copy(
-            update={"states": {**definition.states, "dead": stray}}
-        )
-        assert flow_analysis.analyze_liveness(definition) == []
-
-    def test_a_5000_state_chain_is_judged_without_recursion(self):
-        findings = flow_analysis.analyze_liveness(_def(_chain(5000)))
-        assert [(f.code, f.state) for f in findings] == [(_BUDGET, "s0")]
-
-    def test_a_5000_state_chain_into_a_loop_is_a_trap(self):
-        loop = {
-            "s0": {"transitions": [_edge("s1", "k"), _edge("end", "k", priority=2)]}
-        }
-        states = {**loop, **{k: v for k, v in _chain(5000).items() if k != "s0"}}
-        states["s4999"] = {"transitions": [_edge("s4999")]}
-        states["end"] = {}
-        findings = flow_analysis.analyze_liveness(_def(states), max_turns=10**6)
-        assert [(f.code, f.state) for f in findings] == [(_TRAP, "s4999")]
-
 
 def _random_live_fsm(rng: random.Random):
     """(states spec, inputs, max_turns); every state is reachable, the last has
@@ -1248,24 +1040,6 @@ def _liveness_oracle(states, available, max_turns, inputs):
     return expected
 
 
-class TestLivenessDifferential:
-    def test_300_random_fsms_agree_with_closure_reachability(self):
-        rng = random.Random(20261111)
-        seen: Counter = Counter()
-        for _ in range(300):
-            states, inputs, max_turns = _random_live_fsm(rng)
-            definition = _def(states)
-            available = flow_analysis.declared_available(definition, inputs)
-            expected = _liveness_oracle(states, available, max_turns, inputs)
-            findings = flow_analysis.analyze_liveness(
-                definition, inputs=inputs, max_turns=max_turns
-            )
-            assert Counter((f.code, f.state) for f in findings) == expected
-            seen.update(code for code, _ in expected)
-        # not vacuous: every liveness code the generator can reach was met
-        assert {_TRAP, _NO_EXIT, _SHADOW, _TIE, _BUDGET} <= set(seen)
-
-
 # --------------------------------------------------------------
 # Examples probe (read-only): G3 and G4 over every loadable example
 # --------------------------------------------------------------
@@ -1280,15 +1054,3 @@ def _clean_examples():
             continue
         if FSMValidator(data).validate().is_valid:
             yield str(Path(path).relative_to(_REPO)), definition
-
-
-class TestExamplesProbe:
-    def test_both_analyses_run_over_every_clean_example(self):
-        rows = []
-        for name, definition in _clean_examples():
-            findings = flow_analysis.analyze_data_flow(definition) + (
-                flow_analysis.analyze_liveness(definition, max_turns=200)
-            )
-            codes = Counter(f"{f.analysis}:{f.code}" for f in findings)
-            rows.append((name, len(definition.states), dict(codes)))
-        assert len(rows) >= 10

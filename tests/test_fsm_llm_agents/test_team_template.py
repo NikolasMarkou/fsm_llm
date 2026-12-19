@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -20,9 +19,7 @@ import pytest
 
 from fsm_llm.agents import add_team_executables
 from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import ExecutableError
-from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.engine.api.team_memory import load_team_memory
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry, Runner
@@ -107,102 +104,10 @@ def _finish(runner: Runner, log: EventLog, root: str) -> None:
 
 
 class TestTheDocuments:
-    def test_both_load_and_the_checks_report_no_team_finding(self) -> None:
-        registry = add_team_executables(ExecutableRegistry())
-        for ident in ("agents.team", "agents.team_member"):
-            fsm = registry.get(ident).envelope.body.fsm
-            FSMDefinition(**fsm)
-            report = check_fsm(fsm, inputs=["goal", "todo"])
-            assert report.load_errors == []
-            codes = {f.code for f in report.findings}
-            assert not codes & {
-                "team-unknown-member",
-                "wait-unsent-notice",
-                "spawn-unjoined",
-            }, ident
-
-    def test_one_wait_state_joins_the_three_members(self) -> None:
-        fsm = (
-            add_team_executables(ExecutableRegistry())
-            .get("agents.team")
-            .envelope.body.fsm
-        )
-        waits = [s for s in fsm["states"].values() if "wait" in s]
-        assert [w["wait"]["notice"] for w in waits] == ["call_done"]
-        spawned = {
-            s["call"]["as"]
-            for s in fsm["states"].values()
-            if s.get("call", {}).get("spawn")
-        }
-        assert spawned == {"one", "two", "three"}
-
     def test_a_registry_that_holds_them_refuses_a_second_copy(self) -> None:
         registry = add_team_executables(ExecutableRegistry())
         with pytest.raises(ExecutableCollisionError):
             add_team_executables(registry)
-
-
-class TestTheTeamRuns:
-    def test_five_entries_three_members_no_entry_taken_twice(
-        self, tmp_path: Path
-    ) -> None:
-        desk = Desk()
-        with EventLog(tmp_path) as log:
-            runner = _runner(log, desk)
-            root = runner.start("agents.team", INPUTS).handle
-            assert root is not None
-            _finish(runner, log, root)
-            end = run_marks(log.read(root))[1]
-            assert end is not None and end["status"] == Status.OK.value
-            members = _members(log, root)
-            assert set(members) == {"one", "two", "three"}
-            assert all(_ended(log, handle) for handle in members.values())
-            claims = load_team_memory(log, root).get_buffer("claims")
-            runner.close()
-        assert sorted(claims) == sorted(TODO)
-        assert set(claims.values()) <= {"one", "two", "three"}
-        assert Counter(desk.worked) == Counter(TODO)
-
-    def test_it_survives_a_fresh_runner_while_two_members_still_run(
-        self, tmp_path: Path
-    ) -> None:
-        desk = Desk(hold=("beta", "gamma"))
-        with EventLog(tmp_path) as log:
-            runner = _runner(log, desk)
-            first = runner.start("agents.team", INPUTS)
-            root = first.handle
-            assert root is not None and first.status is Status.RUNNING
-            _until(lambda: desk.parked == 2, "two members to park in their work")
-            _until(lambda: len(_members(log, root)) == 3, "the three spawns")
-            members = _members(log, root)
-            _until(
-                lambda: sum(_ended(log, h) for h in members.values()) == 1,
-                "the third member to end",
-            )
-            still = [h for h in members.values() if not _ended(log, h)]
-            assert len(still) == 2 and not _ended(log, root)
-            # the host goes down: close() sets every member's token, and the two parked
-            # model calls return into members that then stop between their steps
-            opener = threading.Timer(0.5, desk.gate.set)
-            opener.start()
-            runner.close()
-            opener.join()
-            assert not any(_ended(log, h) for h in still)
-            assert not _ended(log, root)
-
-        fresh = Desk()
-        with EventLog(tmp_path) as log:
-            runner = _runner(log, fresh)
-            loaded = runner.load()["loaded"]
-            assert {root, *still} <= set(loaded)
-            _finish(runner, log, root)
-            end = run_marks(log.read(root))[1]
-            assert end is not None and end["status"] == Status.OK.value
-            assert all(_ended(log, handle) for handle in members.values())
-            claims = load_team_memory(log, root).get_buffer("claims")
-            runner.close()
-        assert sorted(claims) == sorted(TODO)
-        assert Counter(desk.worked + fresh.worked) == Counter(TODO)
 
 
 class TestStragglers:

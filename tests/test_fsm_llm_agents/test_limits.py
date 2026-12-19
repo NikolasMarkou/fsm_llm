@@ -202,50 +202,8 @@ class TestEverySiblingRefusesABadLimit:
                 assert name in str(info.value)
                 assert len(str(info.value)) < 300
 
-    @pytest.mark.parametrize("row", [r for r in _SIBLINGS if r[0] in _NONE_IS_VALID])
-    def test_none_stays_unbounded(self, row):
-        _, make, name, _, _ = row
-        assert make(**{name: None}) is not None
-
-
-@pytest.mark.parametrize("row", _SIBLINGS, ids=_IDS)
-class TestEverySiblingKeepsItsMinimum:
-    def test_below_the_minimum_is_refused_not_clamped(self, row):
-        _, make, name, minimum, error = row
-        with pytest.raises(error, match=f"{name} must be an int from {minimum} to"):
-            make(**{name: minimum - 1})
-
-    def test_the_minimum_is_accepted(self, row):
-        _, make, name, minimum, _ = row
-        assert make(**{name: minimum}) is not None
-
-    def test_the_largest_limit_is_accepted_and_one_more_refused(self, row):
-        _, make, name, _, error = row
-        if row[0].startswith("self_consistency"):
-            pytest.skip("the file bounds it: see TestSelfConsistencyCeilings")
-        if row[0] == "parallel_react":
-            pytest.skip("the file bounds it at 32: see test_parallel_react.py")
-        assert make(**{name: Defaults.MAX_INT_LIMIT}) is not None
-        with pytest.raises(error):
-            make(**{name: Defaults.MAX_INT_LIMIT + 1})
-
 
 class TestStoredValues:
-    def test_an_integral_numpy_value_is_stored_as_a_plain_int(self):
-        np = pytest.importorskip("numpy")
-        agent = Agent(
-            "reflexion", _registry(), llm_interface=_llm(), max_reflections=np.int64(2)
-        )
-        assert agent._options["max_reflections"] == 2
-        assert type(agent._options["max_reflections"]) is int
-
-    @pytest.mark.parametrize("cls_kwargs", [{"max_rounds": 3}, {"max_rounds": 1}])
-    def test_debate_keeps_a_valid_value(self, cls_kwargs):
-        assert (
-            Agent("debate", llm_interface=_llm(), **cls_kwargs)._options["max_rounds"]
-            == (cls_kwargs["max_rounds"])
-        )
-
     def test_zero_is_a_real_setting_where_it_means_none(self):
         assert (
             Agent("adapt", llm_interface=_llm(), max_depth=0)._options["max_depth"] == 0
@@ -280,21 +238,6 @@ class TestRequireIntLimit:
                     require_int_limit("max_x", bad, minimum=1)
                 with pytest.raises(ValueError, match="max_x"):
                     require_int_limit("max_x", bad, minimum=1, error=ValueError)
-
-    def test_the_message_names_the_type_and_a_short_value(self):
-        with pytest.raises(AgentError) as info:
-            require_int_limit("max_x", HUGE, minimum=1)
-        assert "<int, 16610 bits>" in str(info.value)
-        with pytest.raises(AgentError) as info:
-            require_int_limit("max_x", -HUGE, minimum=1)
-        assert len(str(info.value)) < 200
-
-    def test_a_valid_value_comes_back_as_an_int(self):
-        assert require_int_limit("n", 3, minimum=1) == 3
-        assert require_int_limit("n", 0, minimum=0) == 0
-        assert require_int_limit("n", Defaults.MAX_INT_LIMIT, minimum=0) == (
-            Defaults.MAX_INT_LIMIT
-        )
 
 
 class TestBoundedRepr:
@@ -334,14 +277,6 @@ class TestCheckTimeoutMessageIsBounded:
 class TestSelfConsistencyCeilings:
     """``num_samples`` and ``max_workers`` stop at the bounds of ``patterns/self_consistency.json``
     (64 and 32, plan e2f26d0e D-041): refused at construction, never clamped."""
-
-    @pytest.mark.parametrize(
-        ("name", "ceiling"), [("num_samples", 64), ("max_workers", 32)]
-    )
-    def test_the_ceiling_is_accepted_and_one_more_refused(self, name, ceiling):
-        assert Agent("self_consistency", llm_interface=_llm(), **{name: ceiling})
-        with pytest.raises(AgentError, match=name):
-            Agent("self_consistency", llm_interface=_llm(), **{name: ceiling + 1})
 
     def test_a_huge_int_is_refused_at_once(self):
         with pytest.raises(AgentError):

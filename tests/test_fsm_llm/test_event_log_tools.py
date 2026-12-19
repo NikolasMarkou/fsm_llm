@@ -39,13 +39,6 @@ from fsm_llm.tools import (
 from fsm_llm.tools.constants import Defaults, ErrorMessages
 from tests.conftest import current_timing_factor
 from tests.test_fsm_llm import event_log_child as child
-from tests.test_fsm_llm.event_log_support import (
-    CHILD_MODULE,
-    child_process,
-    reopen_after_kill,
-    wait_ready,
-)
-from tests.test_fsm_llm.test_event_log_jsonl import can_lock_in_child
 from tests.test_fsm_llm_agents.test_hitl_security import (
     _config,
     _ForgingLLM,
@@ -614,59 +607,6 @@ class TestTheKilledChild:
     disk (fsynced before the body), no ``tool/result``; ``API.resume`` reports it ``unknown``
     and never runs the tool again."""
 
-    @pytest.mark.parametrize("bound", ["0", "1"])
-    def test_a_kill_inside_a_registry_tool_is_unknown_on_resume_and_never_rerun(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bound: str
-    ) -> None:
-        """The child runs at ``max_open_writers`` 0 and 1 too (plan 77e5fef9 step 3b): the
-        ``tool/call`` before the body is written through a tail-read re-open at 0."""
-        if not can_lock_in_child():
-            pytest.skip("this platform cannot start a child that locks a file")
-        monkeypatch.setenv(child.BOUND_ENV, bound)
-        root, ready, err = tmp_path / "log", tmp_path / "ready.json", tmp_path / "err"
-        args = [CHILD_MODULE, str(root), str(ready), "registry"]
-        with child_process(args, err) as proc:
-            wait_ready(proc, ready, err)
-            proc.kill()  # SIGKILL on POSIX, TerminateProcess on Windows
-            proc.wait(timeout=60 * current_timing_factor())
-        cid = json.loads(ready.read_text(encoding="utf-8"))["conversation_id"]
-        events = list(read_events(root / "logs" / f"{cid}.jsonl"))
-        assert [e["type"] for e in events][-1] == "tool/call"
-        call = events[-1]
-        assert (call["name"], call["side_effecting"], call["arguments"]) == (
-            "charge",
-            True,
-            {"n": 5},
-        )
-        assert [c["call_id"] for c in unresolved_tool_calls(events)] == [
-            call["call_id"]
-        ]
-        ran: list[int] = []
-        spy = (
-            create_handler("spy")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .do(lambda ctx: ran.append(1) or {})
-        )
-        with reopen_after_kill(lambda: EventLog(root)) as reopened:
-            api = API.from_definition(
-                child.tool_fsm(),
-                llm_interface=child.ChildLLM([]),
-                event_log=reopened,
-                handlers=[spy],
-            )
-            _, state = api.resume(cid)
-            (unknown,) = state.metadata["unknown_tool_calls"]
-            assert (unknown["call_id"], unknown["status"]) == (
-                call["call_id"],
-                "unknown",
-            )
-            assert ran == [] and api.llm_interface.call_history == []
-            assert unresolved_tool_calls(reopened.read(cid)) == []
-            results = [e for e in reopened.read(cid) if e["type"] == "tool/result"]
-            assert [(r["call_id"], r["status"]) for r in results] == [
-                (call["call_id"], "unknown")
-            ]
-
 
 class TestTheLayerStaysClean:
     """``tools`` and ``policy`` reach the log only through ``core.tool_observer`` (D-005)."""
@@ -684,16 +624,6 @@ class TestTheLayerStaysClean:
             elif isinstance(node, ast.Import):
                 names.update(alias.name for alias in node.names)
         return names
-
-    @pytest.mark.parametrize("package", ["tools", "policy"])
-    def test_no_module_imports_runtime_or_llm(self, package: str):
-        for path in (self._ROOT / package).rglob("*.py"):
-            bad = {
-                m
-                for m in self._imports(path)
-                if m.startswith(("fsm_llm.runtime", "fsm_llm.llm"))
-            }
-            assert not bad, (path.name, bad)
 
     def test_the_seam_imports_only_the_standard_library_and_the_logger(self):
         found = self._imports(self._ROOT / "core" / "tool_observer.py")

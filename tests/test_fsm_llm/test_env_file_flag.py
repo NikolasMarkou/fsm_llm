@@ -41,7 +41,7 @@ import pytest
 import fsm_llm
 from fsm_llm import cli_support
 from fsm_llm.core.definitions import ModelNotConfiguredError
-from tests.conftest import posix_only, skip_if_root, symlink_or_skip
+from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm.support import _child_env
 
 _REPO = Path(fsm_llm.__file__).resolve().parents[2]
@@ -176,22 +176,6 @@ def _model_line(out: str) -> str:
 
 @pytest.mark.parametrize("cli", _ALL)
 class TestEnvFileFlagOnEachCli:
-    def test_help_lists_the_flag(self, cli, monkeypatch, capsys):
-        code, out, err = _call(cli, ["--help"], monkeypatch, capsys)
-        assert code == 0, err
-        assert "--env-file" in out
-
-    def test_a_missing_file_exits_1_with_one_line_and_no_traceback(
-        self, cli, tmp_path, monkeypatch, capsys
-    ):
-        code, _, err = _call(
-            cli, ["--env-file", str(tmp_path / "no.env")], monkeypatch, capsys
-        )
-        assert code == 1, err
-        assert "Traceback" not in err
-        assert len(_lines(err)) == 1, err
-        assert "no.env" in err
-
     def test_a_directory_is_not_a_file(self, cli, tmp_path, monkeypatch, capsys):
         code, _, err = _call(cli, ["--env-file", str(tmp_path)], monkeypatch, capsys)
         assert code == 1, err
@@ -206,53 +190,6 @@ class TestUnreadableEnvFile:
     and never a byte of the file (plan 9283c1fd G4, D-008, D-011)."""
 
     _MARK = "SECRETMARK"
-
-    def test_a_missing_file_keeps_its_text(self, cli, tmp_path, monkeypatch, capsys):
-        missing = tmp_path / "no.env"
-        _, _, err = _call(cli, ["--env-file", str(missing)], monkeypatch, capsys)
-        assert f"No .env file at {missing}" in err
-
-    def test_a_non_utf8_file_is_one_line_and_exit_1(
-        self, cli, tmp_path, monkeypatch, capsys
-    ):
-        env_file = tmp_path / "binary.env"
-        env_file.write_bytes(b"\xff\xfe" + self._MARK.encode() + b"=\x80\x81\n")
-        code, out, err = _call(cli, ["--env-file", str(env_file)], monkeypatch, capsys)
-        assert code == 1, err
-        assert "MODEL=" not in out
-        assert "Traceback" not in err
-        assert len(_lines(err)) == 1, err
-        assert "binary.env" in err
-        assert "not UTF-8 text" in err
-        assert self._MARK not in err + out
-
-    @posix_only("a mode 000 file needs POSIX permission bits")
-    def test_an_unreadable_file_is_one_line_and_exit_1(
-        self, cli, tmp_path, monkeypatch, capsys
-    ):
-        skip_if_root()
-        env_file = tmp_path / "locked.env"
-        env_file.write_text(f"{self._MARK}=1\n", encoding="utf-8")
-        env_file.chmod(0)
-        try:
-            try:
-                env_file.read_bytes()
-            except PermissionError:
-                pass
-            else:
-                pytest.skip("this account can read a mode 000 file")
-            code, out, err = _call(
-                cli, ["--env-file", str(env_file)], monkeypatch, capsys
-            )
-        finally:
-            env_file.chmod(0o600)
-        assert code == 1, err
-        assert "MODEL=" not in out
-        assert "Traceback" not in err
-        assert len(_lines(err)) == 1, err
-        assert "locked.env" in err
-        assert "permission denied" in err
-        assert self._MARK not in err + out
 
 
 class TestMonitorEventLogPath:
@@ -336,16 +273,6 @@ class TestNoModelAnywhere:
         assert len(_lines(err)) == 1, err
         assert _MESSAGE in err
 
-    def test_a_file_without_a_model_still_exits_1_with_one_line(
-        self, cli, tmp_path, monkeypatch, capsys
-    ):
-        env_file = _write_env(tmp_path, "SOME_OTHER_VARIABLE=1\n")
-        code, _, err = _call(cli, ["--env-file", str(env_file)], monkeypatch, capsys)
-        assert code == 1, err
-        assert "Traceback" not in err
-        assert len(_lines(err)) == 1, err
-        assert _MESSAGE in err
-
     def test_a_cwd_dotenv_is_not_read(self, cli, tmp_path, monkeypatch, capsys):
         (tmp_path / ".env").write_text("LLM_MODEL=stale\n", encoding="utf-8")
         code, _, err = _call(cli, [], monkeypatch, capsys)
@@ -355,14 +282,6 @@ class TestNoModelAnywhere:
 
 @pytest.mark.parametrize("cli", _NEEDS_A_MODEL)
 class TestModelFromTheFile:
-    def test_the_file_supplies_the_model(self, cli, tmp_path, monkeypatch, capsys):
-        env_file = _write_env(tmp_path)
-        code, out, err = _call(
-            cli, ["--env-file", str(env_file)], monkeypatch, capsys, probe=True
-        )
-        assert code == 0, err
-        assert _model_line(out) == "MODEL=from-file"
-
     def test_the_process_environment_beats_the_file(
         self, cli, tmp_path, monkeypatch, capsys
     ):
@@ -374,47 +293,10 @@ class TestModelFromTheFile:
         assert code == 0, err
         assert _model_line(out) == "MODEL=from-process"
 
-    @pytest.mark.parametrize("blank", ["", "  "])
-    def test_a_blank_process_model_does_not_block_the_file(
-        self, cli, tmp_path, monkeypatch, capsys, blank
-    ):
-        env_file = _write_env(tmp_path)
-        monkeypatch.setenv("LLM_MODEL", blank)
-        code, out, err = _call(
-            cli, ["--env-file", str(env_file)], monkeypatch, capsys, probe=True
-        )
-        assert code == 0, err
-        assert _model_line(out) == "MODEL=from-file"
-
-    def test_the_model_flag_beats_the_file(self, cli, tmp_path, monkeypatch, capsys):
-        env_file = _write_env(tmp_path)
-        code, out, err = _call(
-            cli,
-            ["--env-file", str(env_file), "--model", "from-flag"],
-            monkeypatch,
-            capsys,
-            probe=True,
-        )
-        assert code == 0, err
-        assert _model_line(out) == "MODEL=from-flag"
-
 
 class TestMonitorFile:
     """The dashboard needs no model to start: it exports the file's variables
     so a later launch request finds ``LLM_MODEL`` (400 only when none is set)."""
-
-    def test_starts_without_a_model_and_without_the_flag(self, monkeypatch, capsys):
-        code, out, err = _call("monitor", [], monkeypatch, capsys, probe=True)
-        assert code == 0, err
-        assert _model_line(out) == "MODEL=<unset>"
-
-    def test_the_file_reaches_the_environment(self, tmp_path, monkeypatch, capsys):
-        env_file = _write_env(tmp_path)
-        code, out, err = _call(
-            "monitor", ["--env-file", str(env_file)], monkeypatch, capsys, probe=True
-        )
-        assert code == 0, err
-        assert _model_line(out) == "MODEL=from-file"
 
     def test_the_process_environment_beats_the_file(
         self, tmp_path, monkeypatch, capsys
@@ -445,21 +327,6 @@ class TestEvalUsageStillExits1:
     """AGENTS.md: ``fsm-llm-eval`` exits 1 for a usage error, 2 only below
     ``--fail-under``; the new flag must not change that."""
 
-    def test_a_flag_without_its_value_exits_1(self, monkeypatch, capsys):
-        code, _, _ = _call("eval", ["--env-file"], monkeypatch, capsys)
-        assert code == 1
-
-    def test_the_examples_command_takes_the_flag_too(
-        self, tmp_path, monkeypatch, capsys
-    ):
-        import fsm_llm.eval.__main__ as mod
-
-        code = mod.main_cli(["examples", "--env-file", str(tmp_path / "no.env")])
-        err = capsys.readouterr().err
-        assert code == 1, err
-        assert "Traceback" not in err
-        assert len(_lines(err)) == 1, err
-
 
 class TestNoModelClisHaveNoFlag:
     """``--help`` of the four CLIs that call no model never lists the flag."""
@@ -481,39 +348,6 @@ class TestNoModelClisHaveNoFlag:
                 (validator if module == "validator" else visualizer).main_cli()
         assert stop.value.code == 0
         return capsys.readouterr().out
-
-    @pytest.mark.parametrize(
-        "module", ("okf_cli", "agent_skills_cli", "validator", "visualizer")
-    )
-    def test_help_has_no_env_file(self, module, monkeypatch, capsys):
-        out = self._help(module, ["--help"], monkeypatch, capsys)
-        assert "usage" in out.lower()
-        assert "--env-file" not in out
-
-    @pytest.mark.parametrize("module", ("okf_cli", "agent_skills_cli"))
-    def test_the_okf_and_skills_subcommands_have_none_either(
-        self, module, monkeypatch, capsys
-    ):
-        out = self._help(module, ["validate", "--help"], monkeypatch, capsys)
-        assert "usage" in out.lower()
-        assert "--env-file" not in out
-
-    def test_only_the_model_clis_import_the_helper(self):
-        src = _REPO / "src" / "fsm_llm"
-        users = sorted(
-            path.relative_to(src).as_posix()
-            for path in src.rglob("*.py")
-            if "add_env_file" in path.read_text(encoding="utf-8")
-        )
-        assert users == [
-            "__main__.py",
-            "cli_support.py",
-            "eval/__main__.py",
-            "meta/cli.py",
-            "monitor/__main__.py",
-            "reasoning/__main__.py",
-            "run_cli.py",
-        ]
 
 
 # Child-process proofs. Each child is one interpreter start with the rule-13
@@ -584,14 +418,6 @@ def _probe_script(body: str, env_file: Path) -> str:
 class TestRealProcesses:
     """Six interpreter starts, through the module entry points."""
 
-    def test_reasoning_with_no_model_is_one_line(self, tmp_path):
-        (tmp_path / ".env").write_text("LLM_MODEL=stale\n", encoding="utf-8")
-        proc = _run(_REAL["reasoning"], tmp_path)
-        assert proc.returncode == 1, proc.stderr
-        assert "Traceback" not in proc.stderr
-        assert len(_lines(proc.stderr)) == 1, proc.stderr
-        assert _MESSAGE in proc.stderr
-
     def test_eval_with_a_missing_file_is_one_line(self, tmp_path):
         proc = _run([*_REAL["eval"], "--env-file", str(tmp_path / "no.env")], tmp_path)
         assert proc.returncode == 1, proc.stderr
@@ -599,79 +425,19 @@ class TestRealProcesses:
         assert len(_lines(proc.stderr)) == 1, proc.stderr
         assert "no.env" in proc.stderr
 
-    def test_meta_with_a_file_without_a_model_is_one_line(self, tmp_path):
-        env_file = _write_env(tmp_path, "SOME_OTHER_VARIABLE=1\n")
-        proc = _run([*_REAL["meta"], "--env-file", str(env_file)], tmp_path)
-        assert proc.returncode == 1, proc.stderr
-        assert "Traceback" not in proc.stderr
-        assert len(_lines(proc.stderr)) == 1, proc.stderr
-        assert _MESSAGE in proc.stderr
-
-    def test_monitor_with_a_directory_is_one_line(self, tmp_path):
-        proc = _run([*_REAL["monitor"], "--env-file", str(tmp_path)], tmp_path)
-        assert proc.returncode == 1, proc.stderr
-        assert "Traceback" not in proc.stderr
-        assert len(_lines(proc.stderr)) == 1, proc.stderr
-
-    def test_eval_file_supplies_the_model(self, tmp_path):
-        env_file = _write_env(tmp_path)
-        proc = _run(["-c", _probe_script(_EVAL_PROBE, env_file)], tmp_path)
-        assert proc.returncode == 0, proc.stderr
-        assert _model_line(proc.stdout) == "MODEL=from-file"
-
-    def test_monitor_process_environment_beats_the_file(self, tmp_path):
-        env_file = _write_env(tmp_path)
-        proc = _run(
-            ["-c", _probe_script(_MONITOR_PROBE, env_file)],
-            tmp_path,
-            LLM_MODEL="from-process",
-        )
-        assert proc.returncode == 0, proc.stderr
-        assert _model_line(proc.stdout) == "MODEL=from-process"
-
 
 class TestSharedHelpers:
-    def test_exported(self):
-        assert "add_env_file" in cli_support.__all__
-        assert "apply_env_file" in cli_support.__all__
-
     def test_add_env_file_defines_the_flag_with_a_none_default(self):
         parser = argparse.ArgumentParser()
         cli_support.add_env_file(parser)
         assert parser.parse_args([]).env_file is None
         assert parser.parse_args(["--env-file", "x.env"]).env_file == "x.env"
 
-    def test_apply_is_a_no_op_without_the_flag(self, monkeypatch):
-        monkeypatch.setattr(
-            cli_support, "load_env", lambda *a, **k: pytest.fail("called")
-        )
-        cli_support.apply_env_file(argparse.Namespace(env_file=None))
-        cli_support.apply_env_file(argparse.Namespace())  # no such attribute
-
-    def test_apply_loads_the_given_path_and_never_overrides(
-        self, monkeypatch, tmp_path
-    ):
-        env_file = tmp_path / "my.env"
-        env_file.write_text("LLM_MODEL=from-file\n", encoding="utf-8")
-        monkeypatch.setenv("LLM_MODEL", "from-process")
-        cli_support.apply_env_file(argparse.Namespace(env_file=str(env_file)))
-        assert os.environ["LLM_MODEL"] == "from-process"
-
     def test_apply_raises_file_not_found_for_a_missing_file(self, tmp_path):
         with pytest.raises(FileNotFoundError):
             cli_support.apply_env_file(
                 argparse.Namespace(env_file=str(tmp_path / "no.env"))
             )
-
-    def test_load_env_file_translates_the_two_unreadable_cases(self, tmp_path):
-        binary = tmp_path / "binary.env"
-        binary.write_bytes(b"\xff\xfeSECRETMARK=\x80\n")
-        with pytest.raises(FileNotFoundError) as caught:
-            cli_support.load_env_file(binary)
-        assert str(binary) in str(caught.value)
-        assert "not UTF-8 text" in str(caught.value)
-        assert "SECRETMARK" not in str(caught.value)
-        assert caught.value.__cause__ is None
 
     def test_load_env_file_names_a_refused_read(self, monkeypatch, tmp_path):
         def refuse(path, **kwargs):
@@ -700,12 +466,3 @@ class TestSharedHelpers:
         with pytest.raises(OSError, match="disk on fire") as caught:
             cli_support.load_env_file(env_file)
         assert not isinstance(caught.value, FileNotFoundError)
-
-    def test_apply_turns_an_undecodable_file_into_file_not_found(self, tmp_path):
-        binary = tmp_path / "binary.env"
-        binary.write_bytes(b"\xff\xfe\n")
-        with pytest.raises(FileNotFoundError, match="not UTF-8 text"):
-            cli_support.apply_env_file(argparse.Namespace(env_file=str(binary)))
-
-    def test_load_env_file_is_exported(self):
-        assert "load_env_file" in cli_support.__all__

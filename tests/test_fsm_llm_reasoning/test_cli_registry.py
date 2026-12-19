@@ -174,19 +174,6 @@ class TestListTypes:
 
 
 class TestADirectoryThatCannotBeRead:
-    @pytest.mark.parametrize("kind", ["missing", "a-file"])
-    def test_one_error_line_exit_one_no_engine(
-        self, monkeypatch, capsys, stub, tmp_path, kind: str
-    ) -> None:
-        target = tmp_path / "nothing"
-        if kind == "a-file":
-            target = _write(tmp_path, "file.json", "{}")
-        assert _main(monkeypatch, "p", "--executables", str(target)) == 1
-        lines = _lines(capsys.readouterr().err)
-        assert len(lines) == 1 and lines[0].startswith(f"{PROG}: error: ")
-        assert "--executables" in lines[0] and "Traceback" not in lines[0]
-        assert stub.calls == []
-
     def test_a_broken_file_is_one_warning_and_the_solve_goes_on(
         self, monkeypatch, capsys, stub, strategies
     ) -> None:

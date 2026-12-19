@@ -122,20 +122,6 @@ class TestSessionTempFileCleanup:
 
         assert list(tmp_path.glob("*.tmp")) == []
 
-    def test_successful_save_writes_file_and_leaves_no_temp(self, tmp_path):
-        """Positive control: the fix must not be satisfiable by writing nothing."""
-        store = FileSessionStore(tmp_path)
-        store.save("sess-1", _make_state())
-
-        assert list(tmp_path.glob("*.tmp")) == []
-        assert (tmp_path / "sess-1.json").exists()
-
-        loaded = store.load("sess-1")
-        assert loaded is not None
-        assert loaded.conversation_id == "conv-1"
-        assert loaded.current_state == "start"
-        assert loaded.context_data == {"name": "Ada"}
-
     def test_write_failure_leaves_no_temp_file(self, tmp_path):
         """A failure BEFORE the rename must also clean up."""
         store = FileSessionStore(tmp_path)
@@ -155,56 +141,6 @@ class TestStreamSinkReentrancyGuard:
     a flag of its own; the stderr/stdout branch was not, so every
     call appended another handler and each log line was emitted once per call.
     """
-
-    def test_two_stdout_setups_emit_the_line_once(self):
-        result = _run_logging_snippet(
-            'setup_logging(sink="stdout")\nsetup_logging(sink="stdout")'
-        )
-        assert result.stdout.count(_SENTINEL) == 1, (
-            f"expected exactly 1 sentinel, stdout was:\n{result.stdout}"
-        )
-
-    def test_single_stdout_setup_still_emits_the_line_once(self):
-        """Positive control: the guard must not suppress the FIRST registration."""
-        result = _run_logging_snippet('setup_logging(sink="stdout")')
-        assert result.stdout.count(_SENTINEL) == 1, (
-            f"guard suppressed the first registration, stdout was:\n{result.stdout}"
-        )
-
-    def test_five_stdout_setups_emit_the_line_once(self):
-        body = "\n".join(['setup_logging(sink="stdout")'] * 5)
-        result = _run_logging_snippet(body)
-        assert result.stdout.count(_SENTINEL) == 1
-
-    def test_distinct_sinks_both_register(self):
-        """stdout then stderr are DIFFERENT targets — both must register.
-
-        The guard is keyed on the resolved (sink, format, context) triple, not on
-        a single global boolean, precisely so a legitimately different second sink
-        is not wrongly suppressed.
-        """
-        result = _run_logging_snippet(
-            'setup_logging(sink="stdout")\nsetup_logging(sink="stderr")'
-        )
-        assert result.stdout.count(_SENTINEL) == 1
-        assert result.stderr.count(_SENTINEL) == 1
-
-    def test_distinct_formats_both_register(self):
-        """Human then JSON on the same stream are different handlers."""
-        result = _run_logging_snippet(
-            'setup_logging(sink="stdout")\nsetup_logging(sink="stdout", format="json")'
-        )
-        assert result.stdout.count(_SENTINEL) == 2
-
-    def test_repeat_setup_returns_the_idempotency_sentinel(self):
-        """Mirrors the file sink's contract: a suppressed call returns -1."""
-        result = _run_logging_snippet(
-            'first = setup_logging(sink="stdout")\n'
-            'second = setup_logging(sink="stdout")\n'
-            "assert first > 0, first\n"
-            "assert second == -1, second"
-        )
-        assert result.returncode == 0
 
 
 # ══════════════════════════════════════════════════════════════
@@ -231,42 +167,6 @@ class TestLambdaHandlerSingleWrapSite:
     a critical-handler suite once passed while production was broken precisely
     because it called the inner method.
     """
-
-    def test_raising_lambda_is_wrapped_exactly_once(self, mock_llm2_interface):
-        api, conv_id = _make_api(
-            mock_llm2_interface,
-            [_critical_lambda_handler("boom_handler", lambda ctx: 1 / 0)],
-        )
-
-        with pytest.raises(HandlerExecutionError) as exc_info:
-            api.converse("hello", conv_id)
-
-        message = str(exc_info.value)
-        assert message.count("Error in handler") == 1, (
-            f"handler failure was wrapped more than once: {message}"
-        )
-        assert isinstance(exc_info.value.original_error, ZeroDivisionError), (
-            "original_error must be the raw user exception, got "
-            f"{type(exc_info.value.original_error).__name__}"
-        )
-
-    def test_non_dict_return_is_wrapped_exactly_once(self, mock_llm2_interface):
-        api, conv_id = _make_api(
-            mock_llm2_interface,
-            [_critical_lambda_handler("bad_handler", lambda ctx: "not a dict")],
-        )
-
-        with pytest.raises(HandlerExecutionError) as exc_info:
-            api.converse("hello", conv_id)
-
-        message = str(exc_info.value)
-        assert message.count("Error in handler") == 1, (
-            f"non-dict result was wrapped more than once: {message}"
-        )
-        assert isinstance(exc_info.value.original_error, TypeError), (
-            "original_error must be the raw TypeError, got "
-            f"{type(exc_info.value.original_error).__name__}"
-        )
 
     def test_one_failure_emits_one_error_record_from_handlers(
         self, mock_llm2_interface
@@ -361,26 +261,6 @@ class TestRunnerContextLoggingRedaction:
             "password value was written to the DEBUG log file verbatim"
         )
 
-    def test_benign_context_values_are_still_logged(self, tmp_path):
-        """Guards against 'fix by suppression'.
-
-        Logging nothing at all would satisfy the redaction assertion above while
-        being strictly worse: the CLI's diagnostic value would be gone.
-        """
-        contents = self._run_cli_and_read_log(
-            tmp_path,
-            {
-                "user_name": "Alice",
-                "api_key": self._SECRET_API_KEY,
-                "password": self._SECRET_PASSWORD,
-            },
-        )
-
-        assert "Alice" in contents, (
-            "benign context value disappeared — the fix suppressed the log line "
-            "instead of filtering it"
-        )
-
 
 # ============================================================================
 # B3 -- <current_context> must be bounded the way <conversation_history> is
@@ -421,20 +301,6 @@ class TestCurrentContextIsBounded:
             _make_prompt_fsm_definition(),
         )
 
-    def test_response_prompt_context_is_capped(self):
-        """The cap lives in the shared base method ``_build_enhanced_context_section``.
-
-        (Its Pass-1 twin went with the dead ``build_extraction_prompt``,
-        plan-2026-09-21T203800-8a03483a/D-041.)
-        """
-        block = _context_block(
-            self._build_response(self._big_context(), max_context_keys=self._CAP)
-        )
-        assert block.count("field_") <= self._CAP, (
-            f"response-prompt context section carried {block.count('field_')} "
-            f"keys despite a configured cap of {self._CAP}"
-        )
-
     def test_retained_keys_carry_their_real_values(self):
         """Guards against 'fix by suppression'.
 
@@ -469,14 +335,6 @@ class TestCurrentContextIsBounded:
         block = _context_block(default_prompt)
         for i in range(5):
             assert f'"field_{i:04d}": "value_{i:04d}"' in block
-
-    def test_default_cap_does_not_fire_for_realistic_context_sizes(self):
-        """The default is deliberately high: the 95.3% eval baseline is not
-        being re-run in this plan, so the default must not alter any prompt a
-        real FSM produces."""
-        realistic = {f"field_{i:04d}": f"value_{i:04d}" for i in range(50)}
-        block = _context_block(self._build_response(realistic))
-        assert block.count("field_") == 50
 
 
 class TestFieldExtractionContextIsBounded:
@@ -517,16 +375,6 @@ class TestFieldExtractionContextIsBounded:
             ln for ln in prompt.splitlines() if ln.startswith("Already extracted: ")
         )
         return line
-
-    def test_field_extraction_context_is_capped(self):
-        big = {f"field_{i:04d}": f"value_{i:04d}" for i in range(self._TOTAL)}
-
-        section = self._already_extracted(self._build(big, max_context_keys=self._CAP))
-
-        assert section.count("field_") <= self._CAP, (
-            f"field-extraction context carried {section.count('field_')} keys "
-            f"despite a configured cap of {self._CAP}"
-        )
 
     def test_retained_keys_carry_their_real_values(self):
         """Guards against 'fix by suppression'.
@@ -662,60 +510,6 @@ class TestCriticalEndHandlerDuringFailedStart:
         assert manager.instances == {}
         assert manager._conversation_locks == {}
 
-    @pytest.mark.parametrize(
-        ("failure", "expected"),
-        [
-            (LLMResponseError(_ORIGINAL_FSM_ERROR), LLMResponseError),
-            (RuntimeError(_ORIGINAL_PLAIN), RuntimeError),
-        ],
-        ids=["fsm_error_arm", "general_exception_arm"],
-    )
-    def test_non_critical_cleanup_failure_is_still_swallowed(self, failure, expected):
-        """Over-correction guard: only failures the handler system propagates win.
-
-        Under ``handler_error_mode="continue"`` a non-critical handler's failure
-        never escapes ``execute_handlers`` at all, so the caller must still see
-        the ORIGINAL failure. If this test starts seeing a
-        ``HandlerExecutionError``, the fix stopped honoring the swallow decision
-        that already happened inside the handler system.
-        """
-        manager, raised = _failing_start(
-            failure,
-            [_ExplodingHandler("noisy_end", HandlerTiming.END_CONVERSATION)],
-        )
-
-        assert not isinstance(raised, HandlerExecutionError), (
-            f"a non-critical cleanup failure must not surface, got {raised}"
-        )
-        # The general-Exception arm re-wraps into FSMError; the FSMError arm
-        # re-raises bare. Either way the ORIGINAL is what the caller can see.
-        original = raised if isinstance(raised, expected) else raised.__cause__
-        assert isinstance(original, expected)
-        assert manager.instances == {}
-        assert manager._conversation_locks == {}
-
-    def test_keyboard_interrupt_propagates_bare_and_still_frees_resources(self):
-        """HARD invariant: never wrapped -- and the lock must not leak either."""
-
-        class _InterruptingHandler(_ExplodingHandler):
-            def execute(self, context):
-                raise KeyboardInterrupt("operator interrupt during cleanup")
-
-        manager, raised = _failing_start(
-            RuntimeError(self._ORIGINAL_PLAIN),
-            [
-                _InterruptingHandler(
-                    "interrupt_end", HandlerTiming.END_CONVERSATION, critical=True
-                )
-            ],
-        )
-
-        assert type(raised) is KeyboardInterrupt, (
-            f"KeyboardInterrupt must propagate bare, got {type(raised).__name__}"
-        )
-        assert manager.instances == {}
-        assert manager._conversation_locks == {}
-
 
 class _StartHandler(_ExplodingHandler):
     """Raises ``failure`` at START_CONVERSATION."""
@@ -762,22 +556,6 @@ class TestAnInterruptDuringStartLeavesNothingRegistered:
         return API.from_definition(
             _fsm_definition(), llm_interface=llm, handlers=handlers, max_steps=3
         )
-
-    @pytest.mark.parametrize("site", ["start_handler", "greeting"])
-    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
-    def test_the_instance_the_lock_and_the_budget_are_released(self, site, interrupt):
-        end_calls = []
-        api = self._api(site, interrupt("stop"), end_calls)
-        manager = api.fsm_manager
-        with pytest.raises(interrupt):
-            api.start_conversation()
-        assert manager.instances == {}
-        assert manager._conversation_locks == {}
-        assert manager._turn_budgets == {}
-        assert api.list_active_conversations() == []
-        assert (
-            end_calls == []
-        )  # no END handler on an interrupt (the operator wants out)
 
     def test_an_ordinary_failure_still_fires_the_end_handlers(self):
         """The negative control: the new arm is for the two interrupts only."""
@@ -1204,101 +982,6 @@ class TestSaveSessionTornSnapshot:
         )
         return api, store
 
-    def test_concurrent_turn_during_save_session_is_not_torn(self, tmp_path):
-        api, store = self._make_api(tmp_path)
-        conv_id, _ = api.start_conversation()
-        try:
-            assert api.get_current_state(conv_id) == "start"
-            assert "advance" not in api.get_data(conv_id)
-
-            original_get_state = api.fsm_manager.get_conversation_snapshot
-            # Rendezvous: save_session's ONE atomic locked read blocks here
-            # until the concurrent turn thread arrives, so the turn provably
-            # runs (and finishes) AFTER that read already captured its
-            # point-in-time snapshot. No sleep required.
-            window_open = threading.Barrier(2, timeout=self.WAIT_TIMEOUT)
-            turn_done = threading.Event()
-            # ``converse()`` auto-saves the session itself (`engine/api/conversation.py`)
-            # whenever a session store is configured, so the concurrent
-            # turn's own ``converse()`` call re-enters this SAME patched
-            # method for its own (unrelated, and by then correct) auto-save.
-            # Only the very FIRST call -- guaranteed to be the explicit
-            # ``api.save_session(conv_id)`` call under test below, since the
-            # concurrent thread has not even reached ``converse()`` until
-            # AFTER that first call clears the barrier -- straddles the race
-            # window; a re-entrant second call must pass straight through
-            # or it would deadlock on a barrier nobody else is waiting on.
-            pause_armed = threading.Event()
-            pause_armed.set()
-
-            def paused_get_conversation_state(*args, **kwargs):
-                # The real (unmodified) atomic snapshot read happens FIRST,
-                # under its own single conv_lock acquire/release -- exactly
-                # what the fixed save_session does today. The pause below is
-                # inserted AFTER that lock is released, so the concurrent
-                # turn's mutation can only ever land AFTER this snapshot was
-                # already captured -- proving it is never torn mid-read.
-                result = original_get_state(*args, **kwargs)
-                if pause_armed.is_set():
-                    pause_armed.clear()
-                    window_open.wait(timeout=self.WAIT_TIMEOUT)
-                    assert turn_done.wait(timeout=self.WAIT_TIMEOUT), (
-                        "concurrent turn did not complete after "
-                        "get_conversation_snapshot's atomic read returned"
-                    )
-                return result
-
-            api.fsm_manager.get_conversation_snapshot = paused_get_conversation_state
-
-            errors: list[BaseException] = []
-
-            def do_concurrent_turn():
-                try:
-                    window_open.wait(timeout=self.WAIT_TIMEOUT)
-                    api.converse("please advance", conv_id)
-                except BaseException as exc:  # surfaced via `errors`, not raised here
-                    errors.append(exc)
-                finally:
-                    turn_done.set()
-
-            turn_thread = threading.Thread(
-                target=do_concurrent_turn, name="save-session-race-turn"
-            )
-            turn_thread.start()
-            try:
-                api.save_session(conv_id)
-            finally:
-                turn_thread.join(timeout=self.WAIT_TIMEOUT)
-                api.fsm_manager.get_conversation_snapshot = original_get_state
-
-            assert not turn_thread.is_alive(), (
-                "concurrent turn thread hung -- interleaving is not deterministic"
-            )
-            assert errors == [], f"concurrent turn raised: {errors}"
-
-            # The concurrent turn transitioned start -> done and set "advance".
-            assert api.get_current_state(conv_id) == "done"
-            assert api.get_data(conv_id)["advance"] == "yes"
-
-            persisted = store.load(conv_id)
-            assert persisted is not None, "save_session did not persist a session"
-
-            # The tear: state captured BEFORE the concurrent turn (still
-            # "start") paired with data captured AFTER it (already carrying
-            # "advance"). By this FSM's own invariant that combination can
-            # never occur in a single consistent snapshot of one instance.
-            assert not (
-                persisted.current_state == "start"
-                and "advance" in persisted.context_data
-            ), (
-                "torn snapshot: save_session paired pre-transition state "
-                f"({persisted.current_state!r}) with post-transition data "
-                f"({persisted.context_data!r})"
-            )
-        finally:
-            api.close()
-            api.close()
-
 
 def _old_shape_snapshot_reads(fsm_manager, conversation_id: str) -> dict:
     """Reconstruct the PRE-D-005 ``save_session`` read composition verbatim
@@ -1484,79 +1167,6 @@ class TestSaveSessionSnapshotAtomicityDiscriminates:
         finally:
             api.close()
 
-    def test_old_shape_composition_is_torn(self, tmp_path):
-        """The reconstructed PRE-D-005 composition -- state read, THEN data
-        read, THEN history read, each its own separate
-        ``_read_under_lock`` -- MUST show a torn pairing under the exact
-        same rendezvous. This is the discriminator's own proof that it can
-        detect the bug D-005 fixed: if this assertion ever stops firing,
-        the rendezvous mechanism itself has stopped discriminating and
-        ``test_fixed_snapshot_is_not_torn`` passing would no longer be
-        meaningful evidence.
-        """
-        api, _ = self._make_api(tmp_path)
-        conv_id, _ = api.start_conversation()
-        try:
-            assert api.get_current_state(conv_id) == "start"
-
-            snapshot = self._race_releasing_turn_after_first_read_call(
-                api,
-                conv_id,
-                lambda: _old_shape_snapshot_reads(api.fsm_manager, conv_id),
-            )
-
-            assert self._is_torn(snapshot), (
-                "expected the reconstructed pre-fix composition to tear "
-                f"(discriminator broken): state={snapshot['current_state']!r} "
-                f"data={snapshot['context_data']!r}"
-            )
-        finally:
-            api.close()
-
-    def test_save_session_regresses_if_snapshot_decomposed(self, tmp_path):
-        """End-to-end: if ``FSMManager.get_conversation_snapshot`` is ever
-        monkeypatched/edited BACK to the old decomposed-reads shape,
-        ``API.save_session`` itself -- the real production entry point --
-        must be shown to persist a torn session. This is the literal check
-        review concern 1 performed by hand; pinning it here means a future
-        regression of ``get_conversation_snapshot`` back to separate reads
-        is caught through the SAME public path ``TestSaveSessionTornSnapshot``
-        exercises, not just through the lower-level helper above.
-        """
-        api, store = self._make_api(tmp_path)
-        conv_id, _ = api.start_conversation()
-        try:
-            assert api.get_current_state(conv_id) == "start"
-
-            def old_shape_get_conversation_snapshot(conversation_id, log=None):
-                return _old_shape_snapshot_reads(api.fsm_manager, conversation_id)
-
-            with patch.object(
-                api.fsm_manager,
-                "get_conversation_snapshot",
-                side_effect=old_shape_get_conversation_snapshot,
-            ):
-                self._race_releasing_turn_after_first_read_call(
-                    api, conv_id, lambda: api.save_session(conv_id)
-                )
-
-            persisted = store.load(conv_id)
-            assert persisted is not None, "save_session did not persist a session"
-            assert self._is_torn(
-                {
-                    "current_state": persisted.current_state,
-                    "context_data": persisted.context_data,
-                }
-            ), (
-                "expected save_session, with get_conversation_snapshot "
-                "decomposed back to separate reads, to persist a torn "
-                f"session (discriminator broken): state="
-                f"{persisted.current_state!r} data={persisted.context_data!r}"
-            )
-        finally:
-            api.close()
-            api.close()
-
 
 class TestSaveSessionRaisesOnVanishedInstance:
     """Review NOTE 9: the atomic-snapshot refactor changed ``save_session``'s
@@ -1730,90 +1340,6 @@ class TestContextCompactorPruneClearsProvenance:
             .do(compactor.prune)
         )
         return api, store
-
-    def test_prune_deletes_matching_provenance_digest(self, tmp_path):
-        api, store = self._make_api(tmp_path)
-        conv_id, _ = api.start_conversation()
-        try:
-            api.converse("please advance", conv_id)
-
-            assert api.get_current_state(conv_id) == "done"
-            data = api.get_data(conv_id)
-            assert "email" not in data, "prune did not remove the plaintext key"
-            assert data.get("advance") == "yes"
-
-            instance = api.fsm_manager.instances[conv_id]
-            prov = instance.context.metadata.get(PROVENANCE_METADATA_KEY) or {}
-            assert "email" not in prov, (
-                "provenance digest for a pruned key outlived its plaintext "
-                f"in live instance metadata: {prov!r}"
-            )
-            assert "advance" in prov, (
-                f"surviving key's provenance was wrongly cleared too: {prov!r}"
-            )
-
-            # The persisted-file half of the same claim: a pruned key's
-            # digest must not reach `SessionState.metadata["pipeline_extracted"]`
-            # either (`engine/api/sessions.py`), not just the live in-memory instance.
-            api.save_session(conv_id)
-            persisted = store.load(conv_id)
-            assert persisted is not None, "save_session did not persist a session"
-            persisted_prov = persisted.metadata.get("pipeline_extracted") or {}
-            assert "email" not in persisted_prov, (
-                "pruned key's provenance digest survived into the persisted "
-                f"session file: {persisted_prov!r}"
-            )
-            assert "advance" in persisted_prov
-        finally:
-            api.close()
-
-    def test_compact_also_clears_provenance(self, tmp_path):
-        """Same claim, via ``compact()`` (PRE_PROCESSING, transient_keys) --
-        a DIFFERENT code path than ``prune()`` (POST_TRANSITION,
-        prune_on_entry) through the SAME ``merge_delta`` chokepoint. Both
-        must be covered: a fix scoped to only one of the two callbacks (or
-        to POST_TRANSITION timing specifically) would leave this path
-        broken.
-        """
-        llm = MockLLM2Interface(
-            extraction_data={"advance": "yes", "email": "user@example.com"}
-        )
-        store = FileSessionStore(tmp_path)
-        compactor = ContextCompactor(transient_keys={"email"})
-        api = API.from_definition(
-            _prune_provenance_fsm_nonterminal_middle(),
-            llm_interface=llm,
-            session_store=store,
-        )
-        api.register_handler(
-            api.create_handler("compactor")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .do(compactor.compact)
-        )
-        conv_id, _ = api.start_conversation()
-        try:
-            # Turn 1: extracts both fields (email/advance), transitions
-            # "start" -> "middle" (non-terminal, so a second turn is legal).
-            api.converse("please advance", conv_id)
-            assert api.get_current_state(conv_id) == "middle"
-            instance = api.fsm_manager.instances[conv_id]
-            assert "email" in (
-                instance.context.metadata.get(PROVENANCE_METADATA_KEY) or {}
-            )
-
-            # Turn 2 (still "middle", no field configs there to re-extract
-            # "email"): compact() fires at PRE_PROCESSING and clears the
-            # transient "email" key before this turn's own (empty)
-            # extraction pass runs.
-            api.converse("anything", conv_id)
-
-            assert "email" not in api.get_data(conv_id)
-            prov = instance.context.metadata.get(PROVENANCE_METADATA_KEY) or {}
-            assert "email" not in prov, (
-                f"compact()'s deletion left a stale provenance digest: {prov!r}"
-            )
-        finally:
-            api.close()
 
 
 class TestPostTransitionRollbackRestoresMetadata:

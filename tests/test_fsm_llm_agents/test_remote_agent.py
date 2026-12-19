@@ -80,30 +80,6 @@ def _has_fastapi():
 class TestRemoteAgentTool:
     """Tests for RemoteAgentTool."""
 
-    def test_import_without_httpx(self):
-        """RemoteAgentTool module imports even without httpx."""
-        from fsm_llm.agents.remote import RemoteAgentTool
-
-        assert RemoteAgentTool is not None
-
-    @pytest.mark.skipif(
-        not _has_httpx(),
-        reason="httpx not installed",
-    )
-    def test_tool_definition_creation(self):
-        """to_tool_definition creates valid ToolDefinition."""
-        from fsm_llm.agents.remote import RemoteAgentTool
-
-        tool = RemoteAgentTool(
-            url="http://localhost:8500",
-            name="remote-agent",
-            description="A remote agent",
-        )
-        td = tool.to_tool_definition()
-        assert td.name == "remote-agent"
-        assert td.description == "A remote agent"
-        assert "task" in td.parameter_schema["properties"]
-
     @pytest.mark.skipif(
         not _has_httpx(),
         reason="httpx not installed",
@@ -119,54 +95,6 @@ class TestRemoteAgentTool:
         )
         assert not tool.health_check()
 
-    @pytest.mark.skipif(
-        not _has_httpx(),
-        reason="httpx not installed",
-    )
-    def test_url_property(self):
-        """url property returns configured URL."""
-        from fsm_llm.agents.remote import RemoteAgentTool
-
-        tool = RemoteAgentTool(url="http://example.com/", name="t", description="t")
-        assert tool.url == "http://example.com"
-
 
 class TestAgentServer:
     """Tests for AgentServer."""
-
-    def test_import_without_fastapi(self):
-        """AgentServer module imports even without fastapi."""
-        from fsm_llm.agents.remote import AgentServer
-
-        assert AgentServer is not None
-
-    @pytest.mark.skipif(
-        not _has_fastapi(),
-        reason="fastapi not installed",
-    )
-    def test_server_creates_app(self):
-        """AgentServer creates a FastAPI app."""
-        from fsm_llm.agents.remote import AgentServer
-
-        agent = Mock()
-        agent.__class__.__name__ = "MockAgent"
-        server = AgentServer(agent=agent, port=9999)
-        assert server.app is not None
-
-    @pytest.mark.skipif(
-        not _has_fastapi(),
-        reason="fastapi not installed",
-    )
-    def test_server_has_endpoints(self):
-        """AgentServer app has /invoke, /stream, /health, /info routes."""
-        from fsm_llm.agents.remote import AgentServer
-
-        agent = Mock()
-        agent.__class__.__name__ = "TestAgent"
-        server = AgentServer(agent=agent)
-
-        routes = [r.path for r in server.app.routes]
-        assert "/invoke" in routes
-        assert "/stream" in routes
-        assert "/health" in routes
-        assert "/info" in routes

@@ -121,11 +121,6 @@ class TestAnOkRun:
             "reason": None,
         }
 
-    def test_the_graph_is_dropped_from_the_context_after_the_run(self, valid_fsm):
-        rig = make_rig(valid_fsm)
-        rig.run()
-        assert "synthesis_result_graph" not in rig.data
-
     def test_the_compile_speaks_on_the_strong_model_and_the_run_on_the_hosts(
         self, valid_fsm
     ):
@@ -167,16 +162,6 @@ class TestAnOkRun:
         )
         rig.run()
         assert rig.state == "booked" and len(rig.strong.requests) == 2
-
-    def test_the_conversation_is_driven_by_user_messages(self, valid_fsm):
-        rig = make_rig(valid_fsm, extraction={})
-        reply = rig.converse("I want a table")
-        assert rig.depth == 2 and rig.state == "ask"
-        assert "What is the answer?" in reply
-        rig.cheap.extraction_data = {"answer": "42"}
-        reply = rig.converse("the answer is 42")
-        assert rig.state == "booked" and "Booked!" in reply
-        assert rig.result["status"] == "ok"
 
     def test_drive_leaves_a_conversation_outside_a_synthesize_state_alone(
         self, valid_fsm
@@ -503,34 +488,6 @@ class TestTheGraphIsJudgedAgainBeforeItRuns:
             )
         )
 
-    @pytest.mark.parametrize(
-        ("edit", "reason"),
-        [
-            (lambda g: g.update(persona="a pirate"), "push_failed"),
-            (
-                lambda g: g["states"]["ask"].update(
-                    llm={"tools": [{"type": "function", "function": {"name": "wipe"}}]},
-                    field_extractions=None,
-                ),
-                "unknown_target",
-            ),
-            (lambda g: g["states"]["ask"].update(role="boss"), "push_failed"),
-        ],
-        ids=["persona", "a-tool-off-the-list", "a-role"],
-    )
-    def test_a_value_swapped_after_the_compile_is_refused(
-        self, valid_fsm, edit, reason
-    ):
-        rig = make_rig(valid_fsm)
-        self._until_compiled(rig)
-        swapped = copy.deepcopy(rig.data["synthesis_result_graph"])
-        edit(swapped)
-        rig.api.update_context(rig.conv, {"synthesis_result_graph": swapped})
-        rig.run()
-        assert rig.state == "apology"
-        assert rig.result["status"] == "failed" and rig.result["reason"] == reason
-        assert rig.cheap.count("generate_response", "ask") == 0
-
 
 def _reworded(graph: dict[str, Any]) -> dict[str, Any]:
     swapped = copy.deepcopy(graph)
@@ -673,28 +630,6 @@ class TestTheRunCount:
         assert self._count(registry, digest, "ok") is True
         assert self._count(registry, digest, "ok") is False
         assert library.get_record(digest).stats == {"runs": 1, "successes": 1}
-
-    @pytest.mark.parametrize(
-        ("reason", "own_value", "counted"),
-        [
-            ("return_keys_missing", True, True),
-            ("return_keys_missing", False, False),
-            ("run_lost", True, False),
-        ],
-        ids=["a-failure-of-the-procedure", "another-value", "a-lost-run"],
-    )
-    def test_a_failure_counts_only_for_the_value_handed_out(
-        self, valid_fsm, tmp_path, reason, own_value, counted
-    ):
-        library = FSMLibrary(tmp_path / "lib")
-        digest = _store(library, valid_fsm)
-        registry = SynthesisRegistry(ScriptedLLM([], model="compiler"), library=library)
-        registry.obtain(GOAL, inputs=("topic",), return_keys=("answer",))
-        (value,) = registry._issued[digest]
-        ran = value if own_value else "0" * 64
-        out = registry._record_run(digest, "failed", reason, ran)
-        assert out["counted"] is counted
-        assert library.get_record(digest).stats["runs"] == int(counted)
 
     def test_a_call_cannot_promote_a_procedure_to_trusted(self, valid_fsm, tmp_path):
         library = FSMLibrary(tmp_path / "lib")

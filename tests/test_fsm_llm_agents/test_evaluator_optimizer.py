@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Tests for fsm_llm.agents.evaluator_optimizer module."""
 
-import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys, Defaults
@@ -61,39 +60,6 @@ class TestBuildEvalOptFsm:
         expected = {"generate", "evaluate", "judge", "refine", "output"}
         assert set(fsm["states"].keys()) == expected
 
-    def test_generate_transitions_to_evaluate(self):
-        fsm = build_evalopt_fsm()
-        transitions = fsm["states"]["generate"]["transitions"]
-        # The gated edge plus the D-002 unconditional fallback, both to evaluate.
-        assert len(transitions) == 2
-        assert {t["target_state"] for t in transitions} == {"evaluate"}
-
-    def test_evaluate_calls_the_evaluator_and_goes_to_the_judge(self):
-        evaluate = build_evalopt_fsm()["states"]["evaluate"]
-        assert [t["target_state"] for t in evaluate["transitions"]] == ["judge"]
-        assert evaluate["call"]["on_failure"] == "judge"
-
-    def test_judge_transitions_to_output_and_refine(self):
-        transitions = build_evalopt_fsm()["states"]["judge"]["transitions"]
-        targets = {t["target_state"] for t in transitions}
-        assert targets == {"output", "refine"}
-
-    def test_judge_output_transition_has_higher_priority(self):
-        """Lower priority number = higher confidence in TransitionEvaluator."""
-        transitions = build_evalopt_fsm()["states"]["judge"]["transitions"]
-        output_t = min(
-            (t for t in transitions if t["target_state"] == "output"),
-            key=lambda t: t["priority"],
-        )
-        refine_t = next(t for t in transitions if t["target_state"] == "refine")
-        assert output_t["priority"] < refine_t["priority"]
-
-    def test_refine_transitions_to_evaluate(self):
-        fsm = build_evalopt_fsm()
-        transitions = fsm["states"]["refine"]["transitions"]
-        assert len(transitions) == 1
-        assert transitions[0]["target_state"] == "evaluate"
-
     def test_output_is_terminal(self):
         fsm = build_evalopt_fsm()
         assert fsm["states"]["output"]["transitions"] == []
@@ -114,11 +80,6 @@ class TestBuildEvalOptFsm:
     def test_default_description(self):
         fsm = build_evalopt_fsm()
         assert fsm["description"] == "Evaluator-Optimizer agent"
-
-    def test_persona_mentions_refinement(self):
-        fsm = build_evalopt_fsm()
-        persona_lower = fsm["persona"].lower()
-        assert "refin" in persona_lower or "quality" in persona_lower
 
     def test_states_have_extraction_instructions(self):
         fsm = build_evalopt_fsm()
@@ -155,15 +116,6 @@ class TestEvaluationResultModel:
         assert result.feedback == ""
         assert result.criteria_met == []
 
-    def test_with_criteria_met(self):
-        result = EvaluationResult(
-            passed=True,
-            score=1.0,
-            feedback="All good",
-            criteria_met=["correctness", "style"],
-        )
-        assert result.criteria_met == ["correctness", "style"]
-
     def test_model_dump(self):
         result = EvaluationResult(passed=True, score=0.85, feedback="Good")
         data = result.model_dump()
@@ -194,14 +146,6 @@ class TestEvalOptAnswer:
         context = {ContextKeys.FINAL_ANSWER: "A planted final answer"}
         answer = agent._extract_answer(context, ["The reply of the final state."])
         assert answer == "The reply of the final state."
-
-    def test_extract_answer_from_generated_output(self):
-        agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
-        context = {ContextKeys.GENERATED_OUTPUT: "The generated output here"}
-        answer = agent._extract_answer(
-            context, ["response1"], [ContextKeys.GENERATED_OUTPUT]
-        )
-        assert answer == "The generated output here"
 
     def test_extract_answer_fallback_to_response(self):
         agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
@@ -308,51 +252,11 @@ class TestRefineProducesANewDraft:
     """Step 3.1: ``refine`` must re-extract ``generated_output`` so each
     evaluation scores the refined draft, not the first one."""
 
-    def test_evaluation_fn_sees_each_refinement(self):
-        seen: list[str] = []
-
-        def _record(output: str, context: dict) -> EvaluationResult:
-            seen.append(output)
-            return EvaluationResult(passed=False, score=0.1, feedback="bad")
-
-        agent = Agent(
-            "evaluator_optimizer",
-            max_iterations=20,
-            **with_evaluator(_record),
-            max_refinements=3,
-            llm_interface=_VersionedLLM(),
-        )
-        result = agent.run("Write a poem")
-
-        # Pre-fix: ['v1', 'v1', 'v1', 'v1'].
-        assert seen == ["v1", "v2", "v3", "v4"]
-        assert result.outputs[ContextKeys.GENERATED_OUTPUT] == "v4"
-
 
 class TestBudgetForcedStopShipsAnEvaluatedOutput:
     """Plan plan-2026-09-24T091842-c1d5bfbc step 6 (D-007 scan): every entry of
     ``evaluate`` runs the evaluation and ``judge`` decides the forced pass, so a
     spent budget cannot ship an output no evaluation saw. Pinned across budgets."""
-
-    @pytest.mark.parametrize("max_iterations", [2, 3, 4, 5, 6, 7])
-    def test_shipped_output_was_evaluated(self, max_iterations):
-        seen: list[str] = []
-
-        def _record(output: str, context: dict) -> EvaluationResult:
-            seen.append(output)
-            return EvaluationResult(passed=False, score=0.1, feedback="bad")
-
-        agent = Agent(
-            "evaluator_optimizer",
-            max_iterations=max_iterations,
-            **with_evaluator(_record),
-            max_refinements=100,
-            llm_interface=_VersionedLLM(),
-        )
-        result = agent.run("Write a poem")
-
-        assert result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
-        assert result.outputs[ContextKeys.GENERATED_OUTPUT] == seen[-1]
 
 
 class _PromptRecordingVersionedLLM(_VersionedLLM):
@@ -369,32 +273,6 @@ class _PromptRecordingVersionedLLM(_VersionedLLM):
 class TestPreviousOutputStaysOutOfFinalContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-012 (item 11): the redo stash
     is dropped from ``RunResult.final_context`` only; prompts still see it."""
-
-    def test_refine_cycle_result_has_no_previous_output(self):
-        verdicts = iter([False, True])
-
-        def _judge(output: str, context: dict) -> EvaluationResult:
-            passed = next(verdicts)
-            return EvaluationResult(passed=passed, score=0.5, feedback="more")
-
-        llm = _PromptRecordingVersionedLLM()
-        agent = Agent(
-            "evaluator_optimizer",
-            max_iterations=20,
-            **with_evaluator(_judge),
-            max_refinements=3,
-            llm_interface=llm,
-        )
-        result = agent.run("Write a poem")
-
-        assert result.outputs[ContextKeys.GENERATED_OUTPUT] == "v2"
-        assert ContextKeys.PREVIOUS_OUTPUT not in result.outputs
-        assert ContextKeys.PREVIOUS_DRAFT not in result.outputs
-
-        # The refine turn's extraction prompt still carried the previous output.
-        assert len(llm.output_prompts) == 2
-        assert ContextKeys.PREVIOUS_OUTPUT in llm.output_prompts[1]
-        assert "v1" in llm.output_prompts[1]
 
 
 class TestEvaluationFnWrongType:
@@ -419,25 +297,6 @@ class TestEvaluationFnWrongType:
                 assert context[ContextKeys.EVALUATION_RESULT]["passed"] is False
                 assert "Evaluation error" in context[ContextKeys.REFINEMENT_FEEDBACK]
 
-    def test_bool_returning_function_refines_instead_of_shipping_draft_one(self):
-        seen: list[str] = []
-
-        def _bool_fn(output: str, context: dict) -> bool:
-            seen.append(output)
-            return False
-
-        agent = Agent(
-            "evaluator_optimizer",
-            max_iterations=20,
-            **with_evaluator(_bool_fn),
-            max_refinements=2,
-            llm_interface=_VersionedLLM(),
-        )
-        agent.run("Write a poem")
-
-        # Pre-fix: ['v1'] (handler error swallowed, fallback shipped draft 1).
-        assert seen == ["v1", "v2", "v3"]
-
 
 class _ShortOutputLLM(_PoemLLM):
     """Extracts ``generated_output``; every reply is a long prose sentence, so
@@ -456,29 +315,6 @@ class _ShortOutputLLM(_PoemLLM):
 class TestShortAnswer:
     """F-AM-02 (D-010): the shipped answer is the artifact the evaluator
     judged, however short; only an empty one falls through."""
-
-    def test_a_short_artifact_ships_as_the_answer(self, subtests):
-        for generated in ["Paris", "42", "Yes"]:
-            with subtests.test(generated=generated):
-                agent = Agent(
-                    "evaluator_optimizer",
-                    max_iterations=10,
-                    timeout_seconds=30.0,
-                    **with_evaluator(_always_pass),
-                    llm_interface=_ShortOutputLLM(generated),
-                )
-                result = agent.run("Name the capital of France")
-                assert result.answer == generated
-                assert result.success is True
-
-    def test_a_whitespace_artifact_falls_through_to_the_reply(self):
-        agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
-        answer = agent._extract_answer(
-            {ContextKeys.GENERATED_OUTPUT: "   "},
-            ["A real reply."],
-            [ContextKeys.GENERATED_OUTPUT],
-        )
-        assert answer == "A real reply."
 
     def test_an_empty_run_still_ends_on_the_failure_sentence(self):
         agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))

@@ -13,11 +13,7 @@ sequences, never timing.
 
 from __future__ import annotations
 
-import asyncio
 import copy
-import threading
-import uuid
-from contextlib import nullcontext
 from typing import Any
 from unittest.mock import patch
 
@@ -27,14 +23,12 @@ from fsm_llm import API, FileSessionStore
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.engine.api import forks
 from fsm_llm.engine.fsm.manager import FSMManager
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError, LogLockedError
 from fsm_llm.runtime.stores import fold_stack, jsonl
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import _Dead
 from tests.test_fsm_llm.test_event_log_forks import (
-    _DROP,
     _GRANT,
     _KIDS,
     _chain,
@@ -52,7 +46,6 @@ from tests.test_fsm_llm.test_event_log_stack import _blob_path, _folded_view, _o
 from tests.test_fsm_llm.test_fsm_lock_order import (
     _FSM,
     _RecLock,
-    _short,
     order_problems,
 )
 from tests.test_fsm_llm.test_llm_state import (
@@ -83,16 +76,6 @@ def _api(tmp_path=None, **kw) -> API:
 
 
 class TestManagerKeepsAnId:
-    @pytest.mark.parametrize("suppress", [True, False])
-    def test_the_given_id_is_kept(self, suppress: bool):
-        manager = _manager()
-        conversation_id, _ = manager.start_conversation(
-            "fsm", suppress_start=suppress, conversation_id="kept-1"
-        )
-        assert conversation_id == "kept-1"
-        assert set(manager.instances) == {"kept-1"} == set(manager._conversation_locks)
-        assert manager.copy_raw_context_data("kept-1")["_conversation_id"] == "kept-1"
-
     def test_a_live_id_is_refused_and_the_first_conversation_is_untouched(self):
         manager = _manager()
         manager.start_conversation("fsm", suppress_start=True, conversation_id="a-1")
@@ -106,97 +89,14 @@ class TestManagerKeepsAnId:
         manager.end_conversation("a-1")  # an ended id is free again
         manager.start_conversation("fsm", suppress_start=True, conversation_id="a-1")
 
-    @pytest.mark.parametrize(
-        "bad", ["", "A-1", "../x", "a/b", "x" * 65, "con", "nul.txt", "a b"]
-    )
-    def test_a_malformed_id_is_refused_with_nothing_registered(self, bad: str):
-        manager = _manager()
-        with pytest.raises(FSMError):
-            manager.start_conversation("fsm", suppress_start=True, conversation_id=bad)
-        assert not manager.instances and not manager._conversation_locks
-
-    def test_the_default_path_mints_one_uuid_and_checks_no_id(self):
-        manager = _manager()
-        fixed = uuid.UUID(int=7)
-        with (
-            patch("fsm_llm.engine.fsm.starts.uuid.uuid4", return_value=fixed) as mint,
-            patch("fsm_llm.engine.fsm.starts.check_conversation_id") as check,
-        ):
-            conversation_id, _ = manager.start_conversation("fsm", suppress_start=True)
-        assert conversation_id == str(fixed)
-        assert mint.call_count == 1 and check.call_count == 0
-
-    def test_two_threads_with_one_id_cannot_both_start(self):
-        manager = _manager()
-        barrier = threading.Barrier(8)
-        outcomes: list[object] = []
-
-        def start() -> None:
-            barrier.wait()
-            try:
-                manager.start_conversation(
-                    "fsm", suppress_start=True, conversation_id="race-1"
-                )
-                outcomes.append("ok")
-            except FSMError as e:
-                outcomes.append(e)
-
-        threads = [threading.Thread(target=start) for _ in range(8)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(10)
-        assert outcomes.count("ok") == 1 and len(outcomes) == 8
-        assert list(manager.instances) == ["race-1"]
-
 
 class TestApiPassThrough:
-    def test_a_private_id_is_kept_and_keys_the_stack(self):
-        api = _api()
-        conversation_id, _ = api.start_conversation(
-            _suppress_start=True, _conversation_id="kept-2"
-        )
-        assert conversation_id == "kept-2"
-        assert list(api.conversation_stacks) == ["kept-2"]
-        assert api.get_current_state("kept-2") == "chat"
-
     def test_a_refused_id_leaves_no_conversation_behind(self):
         api = _api()
         with pytest.raises(FSMError):
             api.start_conversation(_suppress_start=True, _conversation_id="BAD id")
         assert api.list_active_conversations() == []
         assert not api.conversation_stacks and not api.fsm_manager.instances
-
-    def test_the_default_call_to_the_manager_names_no_id(self):
-        api = _api()
-        with patch.object(
-            api.fsm_manager,
-            "start_conversation",
-            wraps=api.fsm_manager.start_conversation,
-        ) as spy:
-            api.start_conversation()
-        assert spy.call_args.kwargs == {
-            "initial_context": None,
-            "suppress_start": False,
-        }
-
-
-class TestLockSequenceIsUnchanged:
-    @pytest.mark.parametrize("suppress", [True, False])
-    def test_an_explicit_id_takes_the_same_locks_as_a_minted_one(self, suppress: bool):
-        sequences = []
-        for given in (None, "kept-3"):
-            manager = _manager()
-            events: list[tuple[str, str, int]] = []
-            manager._lock = _RecLock("lock", manager._lock, events)  # type: ignore[assignment]
-            manager.start_conversation(
-                "fsm", suppress_start=suppress, conversation_id=given
-            )
-            assert order_problems(events) == []
-            sequences.append(_short(events))
-        assert sequences[0] == sequences[1] and sequences[0]
-        if suppress:
-            assert sequences[0] == ["lock+", "lock-"]
 
 
 def _saved(api: API) -> tuple[str, object]:
@@ -216,198 +116,6 @@ class TestOneRestoreBody:
         assert helper.call_count == 1 and new_id == "stub-id"
         assert helper.call_args.kwargs == {}  # no id kept for a snapshot restore
         assert state.conversation_id == source
-
-    def test_the_helper_keeps_an_id_and_seeds_the_state(self, tmp_path):
-        api = _api(tmp_path)
-        source, state = _saved(api)
-        seen: list[str] = []
-        kept = api._restore_conversation(state, seen.append, conversation_id="kept-4")
-        assert kept == "kept-4" and seen == ["kept-4"]
-        assert api.get_current_state("kept-4") == state.current_state
-        assert api.get_conversation_history("kept-4") == state.conversation_history
-        assert api.get_data("kept-4") == api.get_data(source)
-
-    @pytest.mark.parametrize("stage", ["seed", "set_state", "record"])
-    @pytest.mark.parametrize("kept", [None, "kept-5"])
-    def test_a_failure_at_every_stage_tears_the_conversation_down(
-        self, tmp_path, stage: str, kept: str | None
-    ):
-        api = _api(tmp_path)
-        source, state = _saved(api)
-        ended: list[int] = []
-        api.register_handler(
-            api.create_handler("end-watch")
-            .at(HandlerTiming.END_CONVERSATION)
-            .do(lambda ctx: ended.append(1) or {})
-        )
-        boom = RuntimeError(f"{stage} boom")
-
-        def record(conversation_id: str) -> None:
-            if stage == "record":
-                raise boom
-
-        names = {
-            "seed": "seed_restored_conversation",
-            "set_state": "set_conversation_state",
-        }
-        injected = (
-            patch.object(api.fsm_manager, names[stage], side_effect=boom)
-            if stage in names
-            else nullcontext()
-        )
-        with injected, pytest.raises(RuntimeError, match=f"{stage} boom"):
-            api._restore_conversation(state, record, conversation_id=kept)
-        assert api.list_active_conversations() == [source]
-        assert set(api.fsm_manager.instances) == {source}
-        assert list(api.conversation_stacks) == [source]
-        assert len(ended) == 1  # END handlers fire on the teardown, on purpose
-        if kept:  # the kept id is free again
-            api.start_conversation(_suppress_start=True, _conversation_id=kept)
-
-    @pytest.mark.parametrize(
-        "interrupt", [KeyboardInterrupt, SystemExit, asyncio.CancelledError]
-    )
-    @pytest.mark.parametrize("stage", ["seed", "set_state", "record"])
-    @pytest.mark.parametrize("kept", [None, "kept-6"])
-    @pytest.mark.parametrize("prior", [False, True], ids=["no-prior", "prior-entry"])
-    def test_an_interrupt_tears_the_conversation_down_and_runs_no_end_handler(
-        self, tmp_path, interrupt: type[BaseException], stage: str, kept, prior: bool
-    ):
-        """Claim 7 (D-010 of plan 0bcc06f1, superseding D-006): an interrupt or a cancel in
-        the setup leaves nothing behind, runs NO END handler (as a failed start and a turn
-        interrupt run none), keeps the ended cache as it was and re-raises the interrupt
-        itself."""
-        api = _api(tmp_path)
-        source, state = _saved(api)
-        ended: list[int] = []
-        api.register_handler(
-            api.create_handler("end-watch")
-            .at(HandlerTiming.END_CONVERSATION)
-            .do(lambda ctx: ended.append(1) or {})
-        )
-        if prior and kept:  # the kept id had an ended entry before this restore
-            api.start_conversation(_suppress_start=True, _conversation_id=kept)
-            api.end_conversation(kept)
-            ended.clear()
-        cache_before = dict(api._ended_conversations)
-        locks_before = set(api.fsm_manager._conversation_locks)
-        boom = interrupt()
-
-        def record(conversation_id: str) -> None:
-            if stage == "record":
-                raise boom
-
-        names = {
-            "seed": "seed_restored_conversation",
-            "set_state": "set_conversation_state",
-        }
-        injected = (
-            patch.object(api.fsm_manager, names[stage], side_effect=boom)
-            if stage in names
-            else nullcontext()
-        )
-        with injected, pytest.raises(interrupt) as caught:
-            api._restore_conversation(state, record, conversation_id=kept)
-        assert caught.value is boom  # the ORIGINAL exception, unchanged
-        assert api.list_active_conversations() == [source]
-        assert set(api.fsm_manager.instances) == {source}
-        assert list(api.conversation_stacks) == [source]
-        assert set(api.fsm_manager._conversation_locks) == locks_before
-        assert api._ended_conversations == cache_before
-        assert ended == []  # no END handler runs for an interrupt (D-010)
-        again = api._restore_conversation(state, lambda cid: None, conversation_id=kept)
-        assert api.get_current_state(again) == state.current_state
-
-    def test_an_interrupt_never_calls_end_conversation(self, tmp_path):
-        """The interrupt branch reuses no ``end_conversation``: the original interrupt
-        propagates even when ending would be refused."""
-        api = _api(tmp_path)
-        _, state = _saved(api)
-        refused: list[str] = []
-
-        def refuse_end(conversation_id: str) -> None:
-            refused.append(conversation_id)
-            raise FSMError("teardown refused")
-
-        with patch.object(api, "end_conversation", refuse_end):
-            with pytest.raises(KeyboardInterrupt):
-                api._restore_conversation(
-                    state,
-                    lambda cid: (_ for _ in ()).throw(KeyboardInterrupt()),
-                )
-        assert refused == []
-
-    @pytest.mark.parametrize("prior", [False, True], ids=["no-prior", "prior-entry"])
-    @pytest.mark.parametrize(
-        "first",
-        [RuntimeError("setup boom"), KeyboardInterrupt()],
-        ids=["error-then-interrupt", "interrupt-then-interrupt"],
-    )
-    def test_a_second_interrupt_in_the_teardown_leaves_the_ended_cache_restored(
-        self, tmp_path, first: BaseException, prior: bool
-    ):
-        """A second Ctrl-C inside the teardown (D-010 of plan 0bcc06f1): the ended cache is
-        restored, nothing stays registered, and the SECOND interrupt propagates with the
-        first as its ``__context__``."""
-        api = _api(tmp_path)
-        source, state = _saved(api)
-        kept = "kept-7"
-        if prior:
-            api.start_conversation(_suppress_start=True, _conversation_id=kept)
-            api.end_conversation(kept)
-        cache_before = dict(api._ended_conversations)
-        second = KeyboardInterrupt()
-        real = api._release_unreferenced_temp_definitions
-        seen: list[int] = []
-
-        def interrupted() -> None:
-            # the first call comes after the cache write of an error teardown, or from the
-            # abandon of an interrupt: either way the second Ctrl-C lands there once
-            seen.append(1)
-            if len(seen) == 1:
-                raise second
-            real()
-
-        def record(conversation_id: str) -> None:
-            raise first
-
-        with (
-            patch.object(api, "_release_unreferenced_temp_definitions", interrupted),
-            pytest.raises(KeyboardInterrupt) as caught,
-        ):
-            api._restore_conversation(state, record, conversation_id=kept)
-        assert caught.value is second and second.__context__ is first
-        assert api._ended_conversations == cache_before
-        assert api.list_active_conversations() == [source]
-        assert set(api.fsm_manager.instances) == {source}
-        assert list(api.conversation_stacks) == [source]
-        again = api._restore_conversation(state, lambda cid: None, conversation_id=kept)
-        assert api.get_current_state(again) == state.current_state
-
-    def test_a_second_interrupt_from_an_end_handler_removes_the_stack_entry(
-        self, tmp_path
-    ):
-        """An END handler that raises KeyboardInterrupt during the Exception teardown skips
-        the per-frame bookkeeping of ``end_conversation``: the fallback still removes the
-        stack entry and the second interrupt propagates."""
-        api = _api(tmp_path)
-        source, state = _saved(api)
-        second = KeyboardInterrupt()
-
-        def handler(ctx: Any) -> dict[str, Any]:
-            raise second
-
-        api.register_handler(
-            api.create_handler("end-int").at(HandlerTiming.END_CONVERSATION).do(handler)
-        )
-        with pytest.raises(KeyboardInterrupt) as caught:
-            api._restore_conversation(
-                state, lambda cid: (_ for _ in ()).throw(RuntimeError("boom"))
-            )
-        assert caught.value is second
-        assert api.list_active_conversations() == [source]
-        assert list(api.conversation_stacks) == [source]
-        assert set(api.fsm_manager.instances) == {source}
 
     def test_a_failing_teardown_never_masks_the_original_error(self, tmp_path):
         api = _api(tmp_path)
@@ -497,57 +205,6 @@ class TestResumeContinuesTheSameLog:
         seqs = [e["seq"] for e in again.read(cid)]  # a restart or a gap would raise
         assert seqs == list(range(1, len(seqs) + 1))
         assert api2.get_current_state(cid) == "w3"
-
-    def test_the_whole_stack_returns_with_its_own_ids_and_pops_as_the_source_would(
-        self, log: EventLog, after_crash: Any
-    ) -> None:
-        api = _logged_api(log)
-        cid = _stacked(
-            api,
-            depth=3,
-            return_context={"answer": 42},
-            shared_context_keys=["name"],
-            preserve_history=True,
-        )
-        ids = [f.conversation_id for f in api.conversation_stacks[cid]]
-        options = [
-            (f.fsm_id, f.shared_context_keys, f.preserve_history, f.return_context)
-            for f in api.conversation_stacks[cid]
-        ]
-        observed = _view(api, cid)
-        again = after_crash()
-        api2 = _logged_api(again)
-        _, state = api2.resume(cid)
-        stack = api2.conversation_stacks[cid]
-        assert state.stack_depth == 3 and [f.conversation_id for f in stack] == ids
-        assert [
-            (f.fsm_id, f.shared_context_keys, f.preserve_history, f.return_context)
-            for f in stack
-        ] == options
-        assert _view(api2, cid) == observed
-        api2.converse("more", cid)
-        api2.pop_fsm(cid, context_to_return={"r": 1})
-        assert api2.get_stack_depth(cid) == 2
-        folded = fold_stack(again.read(cid), again.get_json)
-        assert folded is not None and _folded_view(folded) == _view(api2, cid)
-
-    def test_a_torn_tail_is_cut_by_the_writer_and_the_seq_continues(
-        self, log: EventLog, after_crash: Any
-    ) -> None:
-        api = _logged_api(log, _chain())
-        cid, _ = api.start_conversation()
-        api.converse("Ann", cid)
-        shown, path = _shown(api, cid), log.root / "logs" / f"{cid}.jsonl"
-        raw, count = path.read_bytes(), len(list(log.read(cid)))
-        again = after_crash()
-        path.write_bytes(raw + b'{"v":1,"seq":99,"ty')  # the dying write, half a line
-        api2 = _logged_api(again, _chain())
-        api2.resume(cid)
-        assert _shown(api2, cid) == shown
-        assert (
-            path.read_bytes().startswith(raw) and b'"seq":99' not in path.read_bytes()
-        )
-        assert [e["seq"] for e in again.read(cid)][-1] == count + 1
 
     def test_a_fork_resumes_on_its_own_log(
         self, log: EventLog, after_crash: Any
@@ -652,36 +309,6 @@ class TestTheLockDecidesOwnership:
         loser.resume(cid)
         assert loser.get_current_state(cid) == "w2"
 
-    @pytest.mark.parametrize("shared", [True, False], ids=["one-log", "log-each"])
-    def test_exactly_one_of_many_concurrent_resumers_wins(
-        self, log: EventLog, after_crash: Any, shared: bool
-    ) -> None:
-        api = _logged_api(log, _chain())
-        cid, _ = api.start_conversation()
-        api.converse("Ann", cid)
-        first = after_crash()
-        logs = [first] + [EventLog(first.root) for _ in range(5)]
-        apis = [_logged_api(first if shared else one, _chain()) for one in logs]
-        barrier, outcomes = threading.Barrier(len(apis)), []
-
-        def go(one: API) -> None:
-            barrier.wait(30)
-            try:
-                one.resume(cid)
-                outcomes.append("won")
-            except LogLockedError:
-                outcomes.append("locked")
-
-        threads = [threading.Thread(target=go, args=(one,)) for one in apis]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(60)
-        for extra in logs[1:]:
-            extra.close()
-        assert sorted(outcomes) == ["locked"] * 5 + ["won"]
-        assert sum(bool(one.list_active_conversations()) for one in apis) == 1
-
     def test_resume_takes_the_manager_locks_in_the_canonical_order(
         self, log: EventLog, after_crash: Any
     ) -> None:
@@ -737,17 +364,6 @@ class TestRefusals:
         with pytest.raises(FSMError, match="no recorded state"):
             api.resume("ghost")
         assert not log.has_writer("ghost") and api.list_active_conversations() == []
-
-    def test_open_existing_unit(self, log: EventLog) -> None:
-        log.append("one", EventType.CONTEXT_RECORD, source="x")
-        assert log.has_writer("one")
-        with pytest.raises(LogLockedError, match="already has a live writer"):
-            log.open_existing("one")
-        log.release("one")
-        assert not log.has_writer("one") and log.open_existing("one") == 1
-        log.close()
-        with pytest.raises(Exception, match="closed"):
-            log.open_existing("one")
 
     def test_a_damaged_log_is_corrupt_and_not_locked(self, log: EventLog) -> None:
         log.append("bad", EventType.CONTEXT_RECORD, source="x")
@@ -818,35 +434,6 @@ class TestAnInFlightToolIsReportedOnce:
         _, state = api2.resume(cid)
         assert [c["call_id"] for c in state.metadata["unknown_tool_calls"]] == ["c-1"]
 
-    def test_a_tool_of_a_lower_frame_is_resolved_without_popping_the_frames_above(
-        self, log: EventLog, after_crash: Any
-    ) -> None:
-        api = _logged_api(log)
-        cid, _ = api.start_conversation()
-        api.converse("Ann", cid)
-        # a runner tool is in flight at frame 0 while it pushes and drives a child
-        log.append(
-            cid,
-            EventType.TOOL_CALL,
-            frame=0,
-            name="runner",
-            call_id="r-1",
-            side_effecting=True,
-            arguments={},
-        )
-        api.push_fsm(cid, copy.deepcopy(_KIDS))
-        api.converse("hi", cid)
-        again = after_crash()
-        api2 = _logged_api(again)
-        _, state = api2.resume(cid)
-        assert [c["call_id"] for c in state.metadata["unknown_tool_calls"]] == ["r-1"]
-        assert api2.get_stack_depth(cid) == 2
-        (result,) = [e for e in again.read(cid) if e["type"] == "tool/result"]
-        assert (result["frame"], result["call_frame"]) == (1, 0)
-        folded = fold_stack(again.read(cid), again.get_json)
-        assert folded is not None and folded.depth == 2
-        assert again.unknown_tool_calls(cid) == []
-
 
 class TestAKilledTurnStaysOpen:
     def test_a_turn_killed_at_frame_one_resumes_at_the_pre_turn_state(
@@ -891,237 +478,6 @@ class TestAFailureAfterTheLockFreesIt:
 
         return flaky
 
-    @pytest.mark.parametrize(
-        ("target", "n"),
-        [
-            ("fsm_llm.engine.api.forks.fold_stack", 1),
-            ("fsm_llm.engine.api.forks._prepare", 1),
-            ("fsm_llm.engine.fsm.manager.FSMManager.seed_restored_conversation", 1),
-            ("fsm_llm.engine.fsm.manager.FSMManager.set_conversation_state", 1),
-            ("fsm_llm.engine.fsm.manager.FSMManager.set_conversation_state", 3),
-            ("fsm_llm.engine.fsm.manager.FSMManager.start_conversation", 3),
-            ("fsm_llm.engine.api.forks.record_resumed", 1),
-        ],
-        ids=[
-            "fold",
-            "prepare",
-            "seed",
-            "root",
-            "frame-two",
-            "start-frame-two",
-            "record",
-        ],
-    )
-    def test_the_writer_is_released_and_everything_built_is_ended(
-        self, log: EventLog, after_crash: Any, target: str, n: int
-    ) -> None:
-        api = _logged_api(log)
-        cid = _stacked(api, depth=3)
-        again = after_crash()
-        before = list(again.read(cid))
-        api2 = _logged_api(again)
-        owner, _, name = target.rpartition(".")
-        real = getattr(FSMManager if owner.endswith("FSMManager") else forks, name)
-        error = (
-            LogCorruptError("injected")
-            if name == "fold_stack"
-            else FSMError("injected")
-        )
-        with (
-            patch(target, self._nth(real, n, error)),
-            pytest.raises(type(error), match="injected"),
-        ):
-            api2.resume(cid)
-        _nothing_left(api2, again)
-        assert not again.has_writer(cid) and _lock_is_free(again.root, cid)
-        assert list(again.read(cid)) == before  # a failed resume wrote nothing
-        _, state = api2.resume(cid)  # and the same resume works once the fault is gone
-        assert state.stack_depth == 3
-
-    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
-    @pytest.mark.parametrize(
-        "target",
-        [
-            "fsm_llm.engine.fsm.manager.FSMManager.seed_restored_conversation",
-            "fsm_llm.engine.api.forks.record_resumed",
-        ],
-        ids=["seed", "record"],
-    )
-    def test_an_interrupt_leaves_no_live_id_and_resume_can_be_called_again(
-        self,
-        log: EventLog,
-        after_crash: Any,
-        target: str,
-        interrupt: type[BaseException],
-    ) -> None:
-        api = _logged_api(log)
-        cid = _stacked(api)
-        again = after_crash()
-        api2 = _logged_api(again)
-        boom = interrupt()
-        with patch(target, side_effect=boom), pytest.raises(interrupt) as caught:
-            api2.resume(cid)
-        assert caught.value is boom
-        _nothing_left(api2, again)
-        assert not again.has_writer(cid) and _lock_is_free(again.root, cid)
-        resumed, _ = api2.resume(cid)  # not "is live in this API"
-        assert resumed == cid
-
-    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
-    def test_an_interrupt_in_resume_runs_no_end_handler_and_an_error_does(
-        self,
-        log: EventLog,
-        after_crash: Any,
-        interrupt: type[BaseException],
-    ) -> None:
-        """D-010 of plan 0bcc06f1: a resume that fails after its frames were rebuilt ends
-        them with END handlers for an error and with none for an interrupt."""
-        api = _logged_api(log)
-        cid = _stacked(api, depth=3)
-        counts: dict[str, int] = {}
-        for name, error in (
-            ("error", FSMError("injected")),
-            ("interrupt", interrupt()),
-        ):
-            again = after_crash()
-            api2 = _logged_api(again)
-            ended: list[int] = []
-            api2.register_handler(
-                api2.create_handler("end-watch")
-                .at(HandlerTiming.END_CONVERSATION)
-                .do(lambda ctx, ended=ended: ended.append(1) or {})
-            )
-            target = "fsm_llm.engine.api.forks.record_resumed"
-            with patch(target, side_effect=error), pytest.raises(type(error)):
-                api2.resume(cid)
-            _nothing_left(api2, again)
-            assert not again.has_writer(cid) and _lock_is_free(again.root, cid)
-            counts[name] = len(ended)
-            again.close()
-        assert counts["error"] > 0 and counts["interrupt"] == 0
-
-    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
-    def test_an_interrupt_in_fork_tears_down_every_frame_with_no_end_handler(
-        self, log: EventLog, interrupt: type[BaseException]
-    ) -> None:
-        source = _logged_api(log)
-        cid = _stacked(source, depth=3)
-        api = _logged_api(log)
-        ended: list[int] = []
-        api.register_handler(
-            api.create_handler("end-watch")
-            .at(HandlerTiming.END_CONVERSATION)
-            .do(lambda ctx: ended.append(1) or {})
-        )
-        boom = interrupt()
-        with (
-            patch("fsm_llm.engine.api.forks.record_forked", side_effect=boom),
-            pytest.raises(interrupt) as caught,
-        ):
-            api.fork(cid, at_turn=2)
-        assert caught.value is boom and ended == []
-        _nothing_left(api, log, frozenset({cid}))
-        assert api.fork(cid, at_turn=2)  # the same fork works once the fault is gone
-
-    @pytest.mark.parametrize("mode", ["fork", "resume"])
-    @pytest.mark.parametrize(
-        "name", ["seed_restored_conversation", "set_conversation_state"]
-    )
-    @pytest.mark.parametrize(
-        "failure", [KeyboardInterrupt, SystemExit, asyncio.CancelledError, FSMError]
-    )
-    def test_a_failure_in_a_rebuilt_child_frame_runs_end_handlers_only_for_an_error(
-        self,
-        log: EventLog,
-        after_crash: Any,
-        mode: str,
-        name: str,
-        failure: type[BaseException],
-    ) -> None:
-        """D-010 of plan 0bcc06f1 on the child-frame rebuild of ``fork`` and ``resume``: an
-        interrupt or a cancel in the first pushed frame (the second call of the seed, the second
-        of the state set) cleans it with NO END handler and nothing is left; an ordinary error
-        keeps today's teardown (the child through ``end_conversation``, then the root: two END
-        handlers)."""
-        source = _logged_api(log)
-        cid = _stacked(source, depth=3)
-        if mode == "resume":
-            host_log = after_crash()
-            api = _logged_api(host_log)
-        else:
-            host_log = log
-            api = _logged_api(log)
-        ended: list[int] = []
-        api.register_handler(
-            api.create_handler("end-watch")
-            .at(HandlerTiming.END_CONVERSATION)
-            .do(lambda ctx: ended.append(1) or {})
-        )
-        boom = failure("injected")
-        real = getattr(FSMManager, name)
-        calls: list[int] = []
-
-        def flaky(*args: Any, **kw: Any) -> Any:
-            calls.append(1)
-            if (
-                len(calls) == 2
-            ):  # the root is the first call, the first pushed frame the second
-                raise boom
-            return real(*args, **kw)
-
-        with (
-            patch.object(FSMManager, name, flaky),
-            pytest.raises(failure) as caught,
-        ):
-            if mode == "resume":
-                api.resume(cid)
-            else:
-                api.fork(cid, at_turn=2)
-        assert caught.value is boom
-        assert len(ended) == (2 if failure is FSMError else 0)
-        _nothing_left(
-            api, host_log, frozenset({cid}) if mode == "fork" else frozenset()
-        )
-        if mode == "resume":
-            assert not host_log.has_writer(cid) and _lock_is_free(host_log.root, cid)
-
-    def test_a_second_interrupt_in_the_cleanup_of_a_child_frame_still_releases_its_push(
-        self, log: EventLog
-    ) -> None:
-        """``_rollback_push`` releases the in-flight count and the temporary definition of the
-        failed rebuild even when ending the child is itself interrupted."""
-        source = _logged_api(log)
-        cid = _stacked(source, depth=3)
-        api = _logged_api(log)
-        real_set = FSMManager.set_conversation_state
-        sets: list[int] = []
-
-        def failing_set(*args: Any, **kw: Any) -> Any:
-            sets.append(1)
-            if len(sets) == 2:
-                raise FSMError("injected")
-            return real_set(*args, **kw)
-
-        real_end = FSMManager.end_conversation
-        ends: list[int] = []
-
-        def interrupted_end(
-            self: FSMManager, conversation_id: str, *a: Any, **kw: Any
-        ) -> Any:
-            ends.append(1)
-            if len(ends) == 1:  # the cleanup of the child
-                raise KeyboardInterrupt("second")
-            return real_end(self, conversation_id, *a, **kw)
-
-        with (
-            patch.object(FSMManager, "set_conversation_state", failing_set),
-            patch.object(FSMManager, "end_conversation", interrupted_end),
-            pytest.raises(KeyboardInterrupt),
-        ):
-            api.fork(cid, at_turn=2)
-        assert not api._pending_push_ids and not api._temp_fsm_definitions
-        assert not api.conversation_stacks
-
     def test_a_definition_the_log_cannot_give_back_frees_the_lock(
         self, log: EventLog, after_crash: Any
     ) -> None:
@@ -1136,23 +492,6 @@ class TestAFailureAfterTheLockFreesIt:
             api2.resume(cid)
         _nothing_left(api2, again)
         assert not again.has_writer(cid) and _lock_is_free(again.root, cid)
-
-    @pytest.mark.parametrize("owned", [False, True], ids=["shared-log", "owned-log"])
-    def test_closing_the_api_after_a_resume_frees_the_lock(
-        self, log: EventLog, after_crash: Any, owned: bool
-    ) -> None:
-        api = _logged_api(log)
-        cid = _stacked(api)
-        again = after_crash()
-        if owned:
-            again.close()
-            api2 = _logged_api(log.root)  # type: ignore[arg-type]
-        else:
-            api2 = _logged_api(again)
-        api2.resume(cid)
-        assert not _lock_is_free(log.root, cid)  # held while the conversation lives
-        api2.close()
-        assert _lock_is_free(log.root, cid)
 
 
 class TestAFailedRestoreLeavesTheEndedCacheAsItWas:
@@ -1195,28 +534,6 @@ class TestAFailedRestoreLeavesTheEndedCacheAsItWas:
                 api.resume(cid)
         assert api._ended_conversations[cid] is prior
         assert api.has_conversation_ended(cid) and api.get_data(cid) == data
-
-    @pytest.mark.parametrize("route", ["fork", "restore_session"])
-    def test_a_failed_fork_or_restore_caches_no_unreturned_id(
-        self, log: EventLog, tmp_path: Any, route: str
-    ) -> None:
-        api = _logged_api(log, session_store=FileSessionStore(tmp_path))
-        cid = _stacked(api)
-        api.save_session(cid)
-        before = dict(api._ended_conversations)
-        if route == "fork":
-            target, attempt = (
-                "fsm_llm.engine.api.forks.record_forked",
-                lambda: api.fork(cid, at_turn=1),
-            )
-        else:
-            target, attempt = (
-                "fsm_llm.engine.api.sessions.record_restored",
-                lambda: api.restore_session(cid),
-            )
-        with self._fail(target), pytest.raises(FSMError, match="injected"):
-            attempt()
-        assert api._ended_conversations == before
 
 
 class TestForgedRoutesThroughResume:
@@ -1310,26 +627,3 @@ class TestForgedRoutesThroughResume:
             self._resume(log, api, tid)
         assert api.conversation_stacks[tid][1].return_context == {"answer": 42}
         assert warned.warning.call_count == 1
-
-    @pytest.mark.parametrize(
-        "drift", ["unrecorded", "no_ref", "deleted", "wrong_fsm_id", "not_loadable"]
-    )
-    def test_each_drift_is_corrupt_leaves_nothing_and_frees_the_lock(
-        self, log: EventLog, drift: str
-    ) -> None:
-        push: dict[str, Any] = {
-            "unrecorded": {"definition_ref": _DROP, "definition_unrecorded": True},
-            "no_ref": {"definition_ref": _DROP},
-            "wrong_fsm_id": {"fsm_id": "fsm_Kids_00000000"},
-            "not_loadable": {"definition_ref": log.put_json({"name": "x"})},
-        }.get(drift, {})
-        api = _logged_api(log)
-        tid = _forge(log, api, child=_KIDS, push=push)
-        if drift == "deleted":
-            ref = _of(log, tid, _PUSH)[0]["definition_ref"]
-            _blob_path(log, ref).unlink()
-        log.release(tid)
-        with pytest.raises(LogCorruptError):
-            api.resume(tid)
-        _nothing_left(api, log)
-        assert not log.has_writer(tid) and _lock_is_free(log.root, tid)

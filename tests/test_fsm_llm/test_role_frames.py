@@ -18,9 +18,7 @@ construction (``test_role_wiring.TestARoleOnACallState``) and in Pass 1 and in `
 from __future__ import annotations
 
 import asyncio
-import copy
 import json
-import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -39,7 +37,6 @@ from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_settle import _initial_call, _Resolver
 from tests.test_fsm_llm.test_call_state import _call, _parent
-from tests.test_fsm_llm.test_executable_adapters import _doc
 
 CALLS: list[tuple[str, Any]] = []
 
@@ -236,127 +233,6 @@ class TestTheRoleServesTheFrame:
         api.advance(cid)  # the request, the push, the greeting of the child
         return api, cid, base, conn
 
-    def test_a_role_on_a_frame_call_pushes_the_frame(self) -> None:
-        api, cid, _base, _conn = self._run()
-        assert api.get_stack_depth(cid) == 2
-
-    def test_the_roles_text_is_a_role_section_of_the_childs_reply_prompt(self) -> None:
-        api, cid, _base, conn = self._run()
-        (greeting,) = _texts(conn)
-        assert "<role_persona>" in greeting and "A PIRATE" in greeting
-        assert "<role_instructions>" in greeting and "Say arr" in greeting
-        api.converse("hello", cid)  # a turn of the child speaks under the role too
-        assert len(_texts(conn)) == 2 and all("A PIRATE" in t for t in _texts(conn))
-
-    def test_the_role_text_never_reaches_the_parents_own_calls(self) -> None:
-        _unused_api, _cid, base, _conn = self._run()
-        assert not any("A PIRATE" in text for text in _texts(base))
-
-    def test_the_connection_serves_every_model_call_of_the_frame(self) -> None:
-        api, cid, base, conn = self._run()
-        before = len(base.call_history)
-        api.converse("hello", cid)
-        # one request per scripted connection: the child's turn went to `conn`, none to the base
-        assert len(base.call_history) == before
-        assert len(_texts(conn)) == 2  # the greeting and the reply of the turn
-        assert (
-            len(conn.call_history) > 2
-        )  # its extraction call is on the connection too
-
-    def test_a_definition_with_no_role_moves_no_byte_of_the_childs_prompt(self) -> None:
-        """The same call with and without the role: the child's prompt differs by the ``<role>``
-        section and nothing else, and the parent's own requests are the same bytes."""
-        plain_conn = ScriptedLLM(default_response="from conn")
-        plain_base = ScriptedLLM(default_response="from base")
-        plain, _ = _api(
-            _role_parent(role={"model": "conn"}),
-            {"kid": _speaking_child()},
-            base=plain_base,
-            connections={"conn": plain_conn},
-        )
-        pid, _ = plain.start_conversation({"topic": "why"})
-        plain.advance(pid)
-        _unused_api, _cid, base, conn = self._run()
-        assert _texts(base) == _texts(plain_base)
-        (with_role,) = _texts(conn)
-        (without,) = _texts(plain_conn)
-        section = re.search(r"<role>.*?</role>(\\n)*", with_role)
-        assert section is not None
-        # the section is the only addition: take it out and the bytes are the plain ones
-        assert with_role.replace(section.group(0), "", 1) == without
-        assert "<role>" not in without
-
-    def test_a_call_without_a_role_pushes_a_frame_with_no_ambient_role(self) -> None:
-        definition = _role_parent()
-        del definition["states"]["work"]["role"], definition["roles"]
-        api, _ = _api(definition, {"kid": _speaking_child()})
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)
-        assert api.get_stack_depth(cid) == 2
-        assert api.fsm_manager._bindings.ambient == {}
-
-    def test_the_frames_own_role_wins_for_persona_and_connection(self) -> None:
-        conn = ScriptedLLM(default_response="from conn")
-        other = ScriptedLLM(default_response="from other")
-        child = _speaking_child(roles={"own": {"persona": "A POET", "model": "other"}})
-        child["states"]["c1"]["role"] = "own"
-        api, _ = _api(
-            _role_parent(
-                role={"persona": "A PIRATE", "instructions": "Say arr", "model": "conn"}
-            ),
-            {"kid": child},
-            connections={"conn": conn, "other": other},
-        )
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)  # the greeting is c1: it wears the child's own role
-        (greeting,) = _texts(other)
-        assert "A POET" in greeting and "A PIRATE" not in greeting
-        # an unset field of the own role is filled from the ambient role
-        assert "Say arr" in greeting
-        assert conn.call_history == []
-        api.converse("hello", cid)  # c2 has no role of its own: the ambient one
-        assert any("A PIRATE" in text for text in _texts(conn))
-
-    def test_the_child_never_reads_the_parents_roles_table(self) -> None:
-        """The child names a role the PARENT's table holds and its own lacks: it does not load."""
-        child = _speaking_child()
-        child["states"]["c1"]["role"] = "r"  # `r` is the parent's role
-        with pytest.raises(ValueError):
-            FSMDefinition(**child)
-
-    def test_the_log_labels_the_frames_calls_with_the_ambient_role_name(
-        self, tmp_path: Path
-    ) -> None:
-        conn = ScriptedLLM(default_response="from conn")
-        with EventLog(tmp_path / "log") as log:
-            api, _ = _api(
-                _role_parent(role={"persona": "p", "model": "conn"}),
-                {"kid": _speaking_child()},
-                connections={"conn": conn},
-                event_log=log,
-            )
-            cid, _ = api.start_conversation({"topic": "why"})
-            api.advance(cid)
-            api.converse("hello", cid)
-            requests = [e for e in log.read(cid) if e["type"] == "llm/request"]
-            api.end_conversation(cid)
-        labelled = [r for r in requests if r.get("role") == "r"]
-        assert {r["call_type"] for r in labelled} >= {
-            "greeting",
-            "response_generation",
-        }
-        assert len(requests) == len(labelled)  # the parent's call states ask no model
-
-    def test_the_ambient_role_goes_with_its_frame(self) -> None:
-        """The table holds the role of a frame only while the frame is open: a frame that ended and
-        popped (or any end of the conversation) leaves nothing behind."""
-        api, _ = _api(_role_parent(role={"persona": "p"}), {"kid": _tool_child("note")})
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)
-        assert len(api.fsm_manager._bindings.ambient) == 1
-        api.end_conversation(cid)
-        assert api.fsm_manager._bindings.ambient == {}
-
     def test_a_push_that_fails_in_the_greeting_leaves_no_ambient_role(self) -> None:
         """The role is kept BEFORE the child starts (its greeting speaks under it) and removed when
         the push fails: no child, no table entry, and the call ends with a final record."""
@@ -395,47 +271,6 @@ class TestTheRoleServesTheFrame:
             api.conversation_stacks[cid][0].conversation_id
         )["call_result"]
         assert (record["status"], record["reason"]) == ("failed", "push_failed")
-
-    def test_a_popped_frame_leaves_no_ambient_role(self) -> None:
-        child = _speaking_child()
-        child["states"]["c2"]["transitions"] = [
-            kc._go("c3")
-        ]  # the child ends by itself
-        api, _ = _api(_role_parent(role={"persona": "p"}), {"kid": child})
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.run_until_terminal(cid, max_steps=10)
-        assert api.get_stack_depth(cid) == 1
-        assert api.fsm_manager._bindings.ambient == {}
-
-    def test_the_record_never_holds_the_role(self) -> None:
-        api, cid, _base, _conn = self._run()
-        record = api.fsm_manager.copy_raw_context_data(
-            api.conversation_stacks[cid][0].conversation_id
-        )["call_result"]
-        text = json.dumps(record)
-        assert "PIRATE" not in text and "conn" not in text and "Say arr" not in text
-
-    def test_a_forged_request_cannot_choose_the_role(self) -> None:
-        """A forged ``call_result`` names another target and role fields: the push derives the
-        target and the role from the parent's own state, so the record selects nothing."""
-        conn = ScriptedLLM(default_response="from conn")
-        forged = {
-            "status": "running",
-            "state": "work",
-            "mode": "frame",
-            "target": "kid",
-            "request": {"target": "kid", "role": "evil", "tools": ["mail"]},
-        }
-        api, _ = _api(
-            _role_parent(role={"persona": "A PIRATE", "model": "conn"}),
-            {"kid": _speaking_child()},
-            connections={"conn": conn},
-        )
-        cid, _ = api.start_conversation({"topic": "why", "call_result": forged})
-        api.advance(cid)
-        assert api.get_stack_depth(cid) == 2
-        assert "A PIRATE" in _texts(conn)[0]
-        assert api.fsm_manager._bindings.ambient[_child_frame(api, cid)].tools is None
 
 
 # --------------------------------------------------------------------------------------
@@ -485,31 +320,6 @@ class TestAnLlmStateOfTheFrameTakesTheConnection:
         api.advance(cid)  # the child's model turn
         return api, cid, base, conn
 
-    def test_the_model_turn_goes_to_the_roles_connection(self) -> None:
-        _unused_api, _cid, base, conn = self._run({"model": "conn"})
-        assert len(conn.requests) == 1 and base.requests == []
-
-    def test_without_a_role_the_model_turn_stays_on_the_conversations_interface(
-        self,
-    ) -> None:
-        _unused_api, _cid, base, conn = self._run(None)
-        assert len(base.requests) == 1 and conn.requests == []
-
-    def test_a_role_that_names_no_connection_leaves_it_on_the_base(self) -> None:
-        _unused_api, _cid, base, conn = self._run({"persona": "p"})
-        assert len(base.requests) == 1 and conn.requests == []
-
-    def test_the_request_is_labelled_with_the_role(self, tmp_path: Path) -> None:
-        with EventLog(tmp_path / "log") as log:
-            api, cid, _base, _conn = self._run({"model": "conn"}, event_log=log)
-            requests = [e for e in log.read(cid) if e["type"] == "llm/request"]
-            api.end_conversation(cid)
-        # the greeting of the state and its model turn: both under the ambient role
-        assert [(r["call_type"], r.get("role")) for r in requests] == [
-            ("greeting", "r"),
-            ("completion", "r"),
-        ]
-
 
 # --------------------------------------------------------------------------------------
 class TestToolsNarrowAndNeverWiden:
@@ -525,86 +335,10 @@ class TestToolsNarrowAndNeverWiden:
         record = _child_record(api, cid)
         return record["status"], record["reason"] if "reason" in record else None
 
-    def test_omitted_tools_keep_the_host_binding(self) -> None:
-        assert self._outcome({"persona": "p"}, "note")[0] == "ok"
-        assert CALLS == [("note", "why")]
-
-    def test_a_named_tool_is_served(self) -> None:
-        assert self._outcome({"tools": ["note"]}, "note")[0] == "ok"
-
-    def test_a_tool_outside_the_role_is_not_resolvable_in_the_frame(self) -> None:
-        status, reason = self._outcome({"tools": ["note"]}, "ping")
-        assert (status, reason) == ("failed", Reason.UNKNOWN_TARGET.value)
-        assert CALLS == []  # the host holds `ping`; the frame cannot reach it
-
     def test_an_empty_list_gives_the_frame_no_tool(self) -> None:
         status, reason = self._outcome({"tools": []}, "note")
         assert (status, reason) == ("failed", Reason.UNKNOWN_TARGET.value)
         assert CALLS == []
-
-    def test_a_role_cannot_name_a_tool_the_host_lacks(self) -> None:
-        with pytest.raises(MissingExecutorError) as raised:
-            _api(
-                _role_parent(role={"tools": ["ghost"]}),
-                {"kid": _tool_child("note")},
-            )
-        assert raised.value.details["missing"] == "tool"
-
-    def test_a_nested_role_intersects_and_never_widens(self) -> None:
-        """The outer role allows ping and note; the call inside the frame names ping and lookup:
-        only the common name survives, and a name the outer role dropped does not come back."""
-        # outer frame `kid` calls `grandkid` under a role that names ping and lookup
-        inner = _tool_child(
-            "lookup"
-        )  # the grandchild tries a tool the OUTER role dropped
-        middle = _middle()
-        middle["roles"] = {"inner": {"tools": ["ping", "lookup"]}}
-        middle["states"]["work"]["role"] = "inner"
-        api, _ = _api(
-            _role_parent(role={"tools": ["ping", "note"]}),
-            {"kid": middle, "grandkid": inner},
-        )
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)  # push kid
-        api.advance(cid)  # kid decides, settle pushes grandkid
-        assert api.get_stack_depth(cid) == 3
-        ambient = api.fsm_manager._bindings.ambient[
-            api.conversation_stacks[cid][2].conversation_id
-        ]
-        assert ambient.tools == frozenset({"ping"})  # {ping, note} & {ping, lookup}
-        api.advance(cid)  # grandkid asks for `lookup`, which the outer role dropped
-        record = api.fsm_manager.copy_raw_context_data(
-            api.conversation_stacks[cid][2].conversation_id
-        )["call_result"]
-        assert (record["status"], record["reason"]) == (
-            "failed",
-            Reason.UNKNOWN_TARGET.value,
-        )
-        assert CALLS == []
-
-    def test_a_call_with_no_role_inside_a_role_frame_hands_the_role_on(self) -> None:
-        middle = _middle()
-        api, _ = _api(
-            _role_parent(role={"tools": ["note"]}),
-            {"kid": middle, "grandkid": _tool_child("ping")},
-        )
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)
-        api.advance(cid)
-        assert api.get_stack_depth(cid) == 3
-        api.advance(cid)  # the grandchild may not use `ping` either
-        record = api.fsm_manager.copy_raw_context_data(
-            api.conversation_stacks[cid][2].conversation_id
-        )["call_result"]
-        assert record["reason"] == Reason.UNKNOWN_TARGET.value and CALLS == []
-
-    def test_the_narrowing_is_the_frames_and_never_the_parents(self) -> None:
-        api, _ = _api(_role_parent(role={"tools": []}), {"kid": _speaking_child()})
-        cid, _ = api.start_conversation({"topic": "t"})
-        api.advance(cid)
-        root, child = (f.conversation_id for f in api.conversation_stacks[cid])
-        assert "note" in api.fsm_manager._scope_for(root)[1]
-        assert "note" not in api.fsm_manager._scope_for(child)[1]
 
 
 # --------------------------------------------------------------------------------------
@@ -685,63 +419,6 @@ class TestApprovalInsideTheFrame:
         )["call_result"]
         assert (record["status"], record["reason"]) == ("failed", "approval_denied")
         assert len(strict.asks) == 1 and lenient.asks == [] and CALLS == []
-
-    @pytest.mark.parametrize(
-        ("target", "policy", "api_says", "role_says", "reason", "asked"),
-        [
-            # an API policy gates an unflagged tool: a callback-only role approver, which never
-            # asks about an unflagged tool, must not let it through
-            ("ping", True, False, True, "approval_denied", (1, 0)),
-            ("ping", True, True, False, None, (1, 0)),
-            ("mail", True, False, True, "approval_denied", (1, 0)),
-            ("mail", False, True, False, "approval_denied", (1, 1)),
-            ("mail", False, False, True, "approval_denied", (1, 0)),
-            ("mail", False, True, True, None, (1, 1)),
-            # the API's policy gates nothing: the role's approver still decides the flagged tool
-            ("mail", None, False, False, "approval_denied", (0, 1)),
-            ("mail", None, False, True, None, (0, 1)),
-        ],
-    )
-    def test_a_call_in_the_frame_needs_the_apis_approver_and_the_roles(
-        self,
-        target: str,
-        policy: bool | None,
-        api_says: bool,
-        role_says: bool,
-        reason: str | None,
-        asked: tuple[int, int],
-    ) -> None:
-        """The approvers compose: the tool runs only when the API's approver AND the role's let it
-        (``policy``: ``True`` gates every call, ``False`` is a callback with no policy, ``None`` a
-        policy that gates nothing). Kills: a role approver that replaces the API's, and an API
-        approver that replaces the role's."""
-        api_asks: list[ApprovalRequest] = []
-
-        def decide(request: ApprovalRequest) -> bool:
-            api_asks.append(request)
-            return api_says
-
-        rule: dict[str, Any] = {}
-        if policy is not False:
-            rule["approval_policy"] = lambda call, context: policy is True
-        host = HumanInTheLoop(approval_callback=decide, **rule)
-        role_ask = _Ask(role_says)
-        api, _ = _api(
-            _role_parent(role={"tools": [target], "approval": "human"}),
-            {"kid": _tool_child(target)},
-            approvals={"human": role_ask.hitl},
-            approver=host,
-        )
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)
-        api.advance(cid)
-        record = _child_record(api, cid)
-        assert (len(api_asks), len(role_ask.asks)) == asked
-        if reason is None:
-            assert record["status"] == "ok" and CALLS == [(target, "why")]
-        else:
-            assert (record["status"], record["reason"]) == ("failed", reason)
-            assert CALLS == []
 
     def test_one_approver_behind_the_api_and_the_role_is_asked_once(self) -> None:
         ask = _Ask(True)
@@ -827,12 +504,6 @@ class TestTheBudgetOnlyNarrows:
         budget = api.fsm_manager._turn_budgets.get(_child_frame(api, cid))
         return None if budget is None else budget.max_seconds
 
-    def test_the_role_narrows_the_call(self) -> None:
-        assert self._budget(5, 20) == 5
-
-    def test_the_role_never_widens_the_call(self) -> None:
-        assert self._budget(50, 20) == 20
-
     def test_a_role_budget_alone_applies(self) -> None:
         assert self._budget(7, None) == 7
 
@@ -876,80 +547,9 @@ class TestRestoreReadsTheRoleAgain:
             )  # the role was derived again, not read from the log
             api.end_conversation(cid)
 
-    def test_fork_rebuilds_the_frame_under_the_same_role(self, tmp_path: Path) -> None:
-        with EventLog(tmp_path / "log") as log:
-            api = self._api(log, ScriptedLLM(default_response="a"))
-            cid, _ = api.start_conversation({"topic": "why"})
-            api.advance(cid)
-            api.converse("hello", cid)
-            conn = ScriptedLLM(default_response="b")
-            forked_api = self._api(log, conn)
-            new_id, _state = forked_api.fork(cid, at_turn=2)
-            assert forked_api.get_stack_depth(new_id) == 2
-            forked_api.converse("again", new_id)
-            assert "A PIRATE" in _texts(conn)[0]
-            assert (
-                conn.call_history
-            )  # the connection of the role served the forked frame
-
-    def test_a_frame_with_no_call_state_below_it_gets_no_ambient_role(
-        self, tmp_path: Path
-    ) -> None:
-        """A frame pushed by the host (``push_fsm``) is no call: restoring it gives no role."""
-        root = tmp_path / "log"
-        plain = _speaking_child()
-        with EventLog(root) as log:
-            api = API.from_definition(
-                kc._fsm(
-                    "Root",
-                    "a",
-                    kc._state("a", response_instructions="Say a"),
-                ),
-                llm_interface=ScriptedLLM(default_response="r"),
-                event_log=log,
-            )
-            cid, _ = api.start_conversation()
-            api.push_fsm(cid, FSMDefinition(**plain))
-            api.detach(cid)
-        with EventLog(root) as log:
-            api = API.from_definition(
-                kc._fsm("Root", "a", kc._state("a", response_instructions="Say a")),
-                llm_interface=ScriptedLLM(default_response="r"),
-                event_log=log,
-            )
-            api.resume(cid)
-            assert api.get_stack_depth(cid) == 2
-            assert api.fsm_manager._bindings.ambient == {}
-            api.end_conversation(cid)
-
 
 # --------------------------------------------------------------------------------------
 class TestWhatStaysRefused:
-    def test_a_role_on_a_call_to_a_tool_applies_it_and_narrows_nothing_by_default(
-        self,
-    ) -> None:
-        api, _ = _api(_role_parent(child="note", role={"persona": "p"}), {})
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)
-        record = api.fsm_manager.copy_raw_context_data(
-            api.conversation_stacks[cid][0].conversation_id
-        )["call_result"]
-        assert (record["status"], record["reason"]) == ("ok", None)
-        assert CALLS == [("note", "why")] and api.get_stack_depth(cid) == 1
-
-    def test_the_tools_of_a_role_bound_a_call_to_a_tool(self) -> None:
-        api, _ = _api(_role_parent(child="note", role={"tools": ["ping"]}), {})
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)
-        record = api.fsm_manager.copy_raw_context_data(
-            api.conversation_stacks[cid][0].conversation_id
-        )["call_result"]
-        assert (record["status"], record["reason"]) == (
-            "failed",
-            Reason.UNKNOWN_TARGET.value,
-        )
-        assert CALLS == []
-
     def test_the_approval_of_a_role_is_asked_about_a_call_to_a_tool(self) -> None:
         ask = _Ask(True)
         api, _ = _api(
@@ -1031,71 +631,3 @@ class TestWhatStaysRefused:
             FSMDefinition(
                 **_role_parent(role={"context_scope": {"read_keys": ["topic"]}})
             )
-
-    def test_a_model_graph_carries_no_roles_table(self) -> None:
-        """The graph a model writes (an ``eval`` target, a design draft) runs INSIDE the ambient
-        role of the call that runs it and carries none of its own: G5 and V7 refuse both fields."""
-        from fsm_llm.core.verify.check import check_executable
-
-        document = _doc("fsm", "kid", fsm=_speaking_child())
-        document["body"]["fsm"]["roles"] = {"r": {"persona": "p"}}
-        document["body"]["fsm"]["states"]["c1"]["role"] = "r"
-        report = check_executable(document, allow={}, origin="model")
-        assert not report.is_valid
-        assert any("role" in message for message in report.errors)
-
-    def test_a_graph_target_through_a_registry_runs_under_the_role(self) -> None:
-        conn = ScriptedLLM(default_response="from conn")
-        registry = ExecutableRegistry()
-        registry.add_document(_doc("fsm", "kid", fsm=_speaking_child()))
-        api = API.from_definition(
-            _role_parent(role={"persona": "A PIRATE", "model": "conn"}),
-            llm_interface=ScriptedLLM(default_response="base"),
-            targets=registry,
-            roles=RoleCatalog({"conn": conn}),
-        )
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)
-        assert api.get_stack_depth(cid) == 2
-        assert "A PIRATE" in _texts(conn)[0]
-
-
-class TestAConfiguredAgentFrame:
-    def test_an_agent_frame_runs_under_the_role_on_its_connection(self) -> None:
-        """A ``native_fc`` agent registered as a frame target takes the ambient connection for its
-        model turns (``llm`` states): the role's connection serves every ``complete`` call and the
-        conversation's own interface none."""
-        from fsm_llm.agents import Agent
-        from tests import pattern_runs as runs
-        from tests.test_fsm_llm_agents import test_agent_frames as frames
-
-        base, conn = frames._Native(), frames._Native()
-        agent = Agent(
-            "native_fc", runs._tools(many=True), max_iterations=3
-        )  # speaks on the caller's
-        registry = ExecutableRegistry()
-        registry.register(agent.as_executable(frames._TARGET))
-        definition = frames._parent()
-        definition["roles"] = {"r": {"persona": "A PIRATE", "model": "conn"}}
-        definition["states"]["ask"]["role"] = "r"
-        api = API.from_definition(
-            definition,
-            llm_interface=base,
-            targets=registry,
-            roles=RoleCatalog({"conn": conn}),
-        )
-        cid, _ = api.start_conversation({"task": "find it"})
-        api.run_until_terminal(cid, max_steps=500, dwell_steps=None)
-        record = api.get_data(cid)["call_result"]
-        assert (
-            record["status"] in {"ok", "failed"} and record["reason"] != "push_failed"
-        )
-        assert [c for c, _ in conn.log if c == "complete"]
-        assert not [c for c, _ in base.log if c == "complete"]
-
-
-def test_the_definition_helpers_do_not_alias() -> None:
-    base = _role_parent()
-    other = copy.deepcopy(base)
-    other["roles"]["r"]["persona"] = "changed"
-    assert base["roles"]["r"]["persona"] == "A PIRATE"

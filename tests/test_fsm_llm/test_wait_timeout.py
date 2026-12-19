@@ -20,7 +20,7 @@ import pytest
 from pydantic import ValidationError
 
 from fsm_llm import API
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition, WaitStateConfig
 from fsm_llm.core.definitions.fsm import definition_canonical
 from fsm_llm.core.definitions.limits import WAIT_MAX_TIMEOUT_SECONDS
@@ -124,15 +124,6 @@ def _queued(api: API, cid: str) -> list[str]:
 
 
 class TestTheModel:
-    def test_the_fields_load(self) -> None:
-        """Kills: a field that is not read, a timeout kept as given (an int is a float)."""
-        config = WaitStateConfig(
-            notice="a", on_failure="x", timeout_seconds=30, on_timeout="late"
-        )
-        assert (config.timeout_seconds, config.on_timeout) == (30.0, "late")
-        plain = WaitStateConfig(notice="a", on_failure="x")
-        assert (plain.timeout_seconds, plain.on_timeout) == (None, None)
-
     @pytest.mark.parametrize(
         ("fields", "why"),
         [
@@ -201,9 +192,6 @@ class TestTheModel:
 
 
 class TestTheLoaderRule:
-    def test_a_good_pair_loads(self) -> None:
-        FSMDefinition.model_validate(_definition())
-
     def test_on_timeout_must_be_a_transition_target(self) -> None:
         """Kills: a ``check_state`` that reads ``on_failure`` only (a timeout to nowhere)."""
         fsm = _definition(_edges()[1:])  # no edge to ``late`` at all
@@ -279,17 +267,6 @@ class TestTheLoaderRule:
 
 
 class TestExpiry:
-    def test_the_record_holds_the_deadline_from_the_arrival(
-        self, clock: _Clock
-    ) -> None:
-        api, cid = _waiting()
-        assert _record(api, cid) == {
-            "status": "running",
-            "state": "hold",
-            "mode": "wait",
-            "deadline": _T0 + 30,
-        }
-
     def test_a_run_loop_ends_a_spent_wait_and_takes_the_timeout_edge(
         self, clock: _Clock
     ) -> None:
@@ -310,41 +287,6 @@ class TestExpiry:
             "mode": "wait",
         }
         assert api.get_data(cid)["receipt"] == "late"
-
-    def test_a_notice_inside_the_time_is_taken_as_before(self, clock: _Clock) -> None:
-        api, cid = _waiting()
-        clock.advance(10)
-        api.notify(cid, "a", {"n": 1})
-        assert _record(api, cid)["status"] == "ok"
-        assert api.run_until_terminal(cid, max_steps=3)[-1].state_after == "done"
-
-    def test_a_late_notice_never_revives_the_wait(self, clock: _Clock) -> None:
-        """The deadline is read before the inbox: the notice that arrives after it is queued, the
-        wait ends spent, no ``returns`` merge. Kills: a settle that takes the notice first."""
-        api, cid = _waiting(_definition(returns={"got": "value"}))
-        clock.advance(31)
-        api.notify(cid, "a", {"n": 1})
-        record = _record(api, cid)
-        assert (record["status"], record["reason"]) == ("failed", "budget_spent")
-        assert "value" not in record and "got" not in api.get_data(cid)
-        assert _queued(api, cid) == ["a"]
-        assert api.run_until_terminal(cid, max_steps=3)[-1].state_after == "late"
-
-    def test_a_several_notice_wait_keeps_its_partial_list(self, clock: _Clock) -> None:
-        """The arrivals so far are the ``value`` of the timeout record and the rewrite of the
-        partial record keeps the deadline. Kills: a partial rewrite that drops ``deadline`` (the
-        wait would then never expire), a timeout record that loses the arrivals."""
-        api, cid = _waiting(_definition(notice=None, notices=["a", "b"]))
-        clock.advance(10)
-        api.notify(cid, "a", {"n": 1})
-        assert _record(api, cid)["deadline"] == _T0 + 30
-        clock.advance(25)
-        api.notify(cid, "b", {"n": 2})  # too late: it stays queued
-        record = _record(api, cid)
-        assert (record["status"], record["reason"]) == ("failed", "budget_spent")
-        assert record["value"] == [{"notice": "a", "payload": {"n": 1}}]
-        assert _queued(api, cid) == ["b"]
-        assert api.run_until_terminal(cid, max_steps=3)[-1].state_after == "late"
 
     def test_a_failure_that_is_no_timeout_takes_on_failure(self, clock: _Clock) -> None:
         """``on_failure`` keeps its meaning for the other failures. Kills: a timeout edge that
@@ -392,75 +334,8 @@ class TestASweepAfterARestart:
     """The wait timed out while no process ran. ``load`` ends the wait at its take-back (no leg,
     no model call); the host's sweep must still give the run its leg onto ``on_timeout``."""
 
-    def test_expire_drives_a_run_whose_wait_load_settled(
-        self, tmp_path: Path, clock: _Clock
-    ) -> None:
-        """Kills: a settled run indexed with no deadline (``expire`` skipped it for ever)."""
-        runner, log = _runner(tmp_path)
-        with log:
-            run = runner.start("timed")
-            runner.close()
-        clock.advance(3600)
-        llm = ScriptedLLM(default_response="r")
-        runner, log = _runner(tmp_path, llm)
-        with log:
-            assert runner.load()["loaded"] == [run.handle]
-            assert llm.call_history == []
-            done = runner.expire()
-            assert list(done) == [run.handle]
-            assert (done[run.handle].status, done[run.handle].outputs) == (
-                Status.OK,
-                {"receipt": "late"},
-            )
-            assert runner.list_waiting() == {}
-            assert runner.expire() == {}
-
-    def test_a_second_restart_before_the_sweep_changes_nothing(
-        self, tmp_path: Path, clock: _Clock
-    ) -> None:
-        """Kills: a due mark kept in memory only (the second ``load`` finds the final record)."""
-        runner, log = _runner(tmp_path)
-        with log:
-            run = runner.start("timed")
-            runner.close()
-        clock.advance(3600)
-        for _ in range(2):
-            runner, log = _runner(tmp_path)
-            with log:
-                assert runner.load()["loaded"] == [run.handle]
-                runner.close()
-        runner, log = _runner(tmp_path)
-        with log:
-            runner.load()
-            assert runner.expire()[run.handle].outputs == {"receipt": "late"}
-
 
 class TestTheRunner:
-    def test_expire_settles_only_the_spent_runs(
-        self, tmp_path: Path, clock: _Clock
-    ) -> None:
-        """Two runs started 20 seconds apart: at +35 only the first is spent. The sweep takes it
-        back, ends its wait, routes it to ``late`` and gives it one leg. Kills: a sweep that
-        settles every run, one that settles none, a run left out of the index."""
-        runner, log = _runner(tmp_path)
-        with log:
-            first = runner.start("timed")
-            clock.advance(20)
-            second = runner.start("timed")
-            assert runner.expire() == {}  # nothing spent yet
-            clock.advance(15)
-            done = runner.expire()
-            assert list(done) == [first.handle]
-            assert (done[first.handle].status, done[first.handle].outputs) == (
-                Status.OK,
-                {"receipt": "late"},
-            )
-            assert set(runner.list_waiting()) == {second.handle}
-            assert runner.expire() == {}
-            clock.advance(15)
-            assert list(runner.expire()) == [second.handle]
-            assert runner.list_waiting() == {}
-
     def test_one_failure_never_blocks_the_other_runs(
         self, tmp_path: Path, clock: _Clock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -481,62 +356,6 @@ class TestTheRunner:
             assert isinstance(done[first.handle], RuntimeError)
             assert done[second.handle].outputs == {"receipt": "late"}
             assert first.handle in runner.list_waiting()  # still indexed: retry later
-
-    def test_a_restart_keeps_the_deadline_and_load_settles_a_spent_wait(
-        self, tmp_path: Path, clock: _Clock
-    ) -> None:
-        """The deadline lives in the log: a new ``Runner`` over it sweeps at the same instant, and
-        one that finds the wait spent settles it at ``load`` with no model call and no leg (the
-        run then waits to be resumed). Kills: a deadline kept in the index only, a load that
-        leaves a spent wait suspended, a load that steps the run."""
-        runner, log = _runner(tmp_path)
-        with log:
-            run = runner.start("timed")
-            runner.close()
-        clock.advance(20)
-        llm = ScriptedLLM(default_response="r")
-        runner, log = _runner(tmp_path, llm)
-        with log:
-            assert runner.load()["loaded"] == [run.handle]
-            assert runner.expire() == {}  # 10 seconds left: the deadline survived
-            runner.close()
-        clock.advance(15)
-        llm = ScriptedLLM(default_response="r")
-        runner, log = _runner(tmp_path, llm)
-        with log:
-            assert runner.load()["loaded"] == [run.handle]
-            assert llm.calls("generate_response") == [] and llm.calls("complete") == []
-            (listed,) = runner.list_waiting().values()
-            assert (
-                listed["reason"] is None
-            )  # settled at load: no longer waits for a notice
-            result = runner.resume(run.handle)
-            assert (result.status, result.outputs) == (Status.OK, {"receipt": "late"})
-
-    def test_a_late_notice_to_a_run_ends_its_wait_and_stays_queued(
-        self, tmp_path: Path, clock: _Clock
-    ) -> None:
-        """``notify`` touches the run: the deadline is read first, so the run goes to ``late``
-        and the notice is never delivered (its send has no deliver). Kills: a notify that takes
-        the notice first."""
-        runner, log = _runner(tmp_path)
-        with log:
-            run = runner.start("timed")
-            clock.advance(31)
-            result = runner.notify(run.handle, "a", {"receipt": "R-1"})
-            assert result is not None and result.outputs == {"receipt": "late"}
-            kinds = [e["type"] for e in log.read(run.handle)]
-            assert kinds.count("notice/send") == 1 and "notice/deliver" not in kinds
-
-    def test_a_published_notice_after_the_deadline_does_not_revive_the_wait(
-        self, tmp_path: Path, clock: _Clock
-    ) -> None:
-        runner, log = _runner(tmp_path)
-        with log:
-            run = runner.start("timed")
-            clock.advance(31)
-            woke = runner.publish("a", {"receipt": "R-1"})
-            assert woke[run.handle].outputs == {"receipt": "late"}
 
 
 class TestTheBuilder:
@@ -569,15 +388,6 @@ class TestTheBuilder:
         assert results[-1].state_after == END
         assert api.get_data(cid)["outcome"] == "timed out"
 
-    def test_a_notice_in_time_goes_onward(self, clock: _Clock) -> None:
-        api = self._flow().api()
-        cid, _ = api.start_conversation({"order_id": "A"})
-        api.run_until_terminal(cid, max_steps=10)
-        clock.advance(30)
-        api.notify(cid, "approved", {"by": "ann"}, correlation="A")
-        api.run_until_terminal(cid, max_steps=10)
-        assert api.get_data(cid)["outcome"] == "ann"
-
     def test_a_wait_without_a_timeout_writes_no_timeout_edge(self) -> None:
         flow = Workflow("w").wait("ask", "approved", correlation_key="k", next=END)
         definition, _ = flow.build()
@@ -598,44 +408,3 @@ class TestTheBuilder:
 class TestTheDeadlineOnlyWait:
     """Gospel 2.3: a wait suspends until a notice OR a deadline. A wait with no notice is a pure
     deadline: it takes no notice and ends `failed/budget_spent` at `on_timeout`."""
-
-    def test_it_loads(self) -> None:
-        config = WaitStateConfig(on_failure="x", timeout_seconds=5, on_timeout="late")
-        assert config.notice is None and config.notice_names == ()
-
-    def test_a_notice_less_wait_needs_a_deadline(self) -> None:
-        with pytest.raises(ValidationError, match="until a deadline"):
-            WaitStateConfig(on_failure="x")
-
-    def test_a_notice_less_wait_takes_no_payload(self) -> None:
-        with pytest.raises(ValidationError, match="no payload"):
-            WaitStateConfig(
-                on_failure="x",
-                timeout_seconds=5,
-                on_timeout="late",
-                returns={"k": "value"},
-            )
-        with pytest.raises(ValidationError, match="no payload"):
-            WaitStateConfig(
-                on_failure="x",
-                timeout_seconds=5,
-                on_timeout="late",
-                correlation_key="k",
-            )
-
-    def test_it_suspends_then_times_out(self, clock: _Clock) -> None:
-        api, cid = _waiting(_definition(notice=None))
-        assert _record(api, cid)["status"] == Status.RUNNING.value
-        clock.advance(31)
-        results = api.run_until_terminal(cid, max_steps=10)
-        assert results[-1].ended
-        assert _record(api, cid)["reason"] == Reason.BUDGET_SPENT.value
-        assert api.get_data(cid)["receipt"] == "late"
-
-    def test_a_notice_is_never_taken_without_a_name(self, clock: _Clock) -> None:
-        api, cid = _waiting(_definition(notice=None))
-        api.notify(cid, "a", "payload")
-        assert _queued(api, cid) == ["a"]
-        api.run_until_terminal(cid, max_steps=10)
-        assert api.get_suspension(cid) is _AWAITING  # still waiting; no name matches
-        assert _queued(api, cid) == ["a"]

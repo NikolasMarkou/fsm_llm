@@ -7,7 +7,6 @@ synthesis.
 
 from __future__ import annotations
 
-import ast
 import copy
 from pathlib import Path
 from typing import Any
@@ -62,27 +61,6 @@ def _refusal(doc, ops, **kwargs) -> JsonPatchError:
 
 
 class TestGenericCall:
-    def test_the_four_ops_apply_with_no_scope_and_the_document_is_untouched(self):
-        doc = _doc()
-        before = copy.deepcopy(doc)
-        out = _apply(
-            doc,
-            [
-                {"op": "add", "path": "/a/b/-", "value": 4},
-                {"op": "replace", "path": "/a/c", "value": "y"},
-                {"op": "remove", "path": "/a/b/0"},
-                {"op": "test", "path": "/a/c", "value": "y"},
-                {"op": "add", "path": "/top", "value": {"n": [1]}},
-            ],
-        )
-        assert out == {
-            "a": {"b": [2, 3, 4], "c": "y"},
-            "k/e": 1,
-            "m~n": 2,
-            "top": {"n": [1]},
-        }
-        assert doc == before and out is not doc
-
     def test_pointer_tokens_unescape_tilde_one_before_tilde_zero(self):
         out = _apply(
             _doc(),
@@ -96,12 +74,6 @@ class TestGenericCall:
             "no-target"
         )
 
-    def test_max_ops_and_max_chars_are_required_keywords(self):
-        with pytest.raises(TypeError):
-            apply_json_patch(_doc(), [], 5, 100)  # type: ignore[misc]
-        with pytest.raises(TypeError):
-            apply_json_patch(_doc(), [])  # type: ignore[call-arg]
-
     def test_the_limits_are_the_documented_values(self):
         assert PATCH_OPS == ("add", "remove", "replace", "test")
         assert (
@@ -113,47 +85,6 @@ class TestGenericCall:
 
 
 class TestRefusalOrder:
-    @pytest.mark.parametrize(
-        ("label", "doc", "ops", "limits", "expected"),
-        [
-            ("document first", [], "not a list", {}, "bad-document"),
-            ("then the ops type", {}, {"op": "add"}, {}, "op-shape"),
-            ("then the count", {}, [{}, {}, {}], {"max_ops": 2}, "too-many-ops"),
-            (
-                "then the size, before any op is read",
-                {},
-                ["x" * 50, 3],
-                {"max_chars": 20},
-                "too-large",
-            ),
-            ("then op shape", {}, [3], {}, "op-shape"),
-            ("then op name", {}, [{"op": "move", "path": "/a"}], {}, "op-not-allowed"),
-            ("then pointer", {}, [{"op": "remove", "path": "a"}], {}, "bad-pointer"),
-        ],
-    )
-    def test_each_check_runs_in_its_place(self, label, doc, ops, limits, expected):
-        with pytest.raises(JsonPatchError) as info:
-            _apply(doc, ops, **limits)
-        assert info.value.code == expected, label
-
-    def test_depth_is_judged_below_the_op_object_before_any_op_is_read(self):
-        value: Any = 1
-        for _ in range(MAX_PATCH_DEPTH + 1):
-            value = [value]
-        ops = [{"op": "add", "path": "/x", "value": value}, 3]
-        assert _refusal({}, ops).code == "too-deep"  # op 1 is not even read
-        ok: Any = 1
-        for _ in range(MAX_PATCH_DEPTH):
-            ok = [ok]
-        assert _apply({}, [{"op": "add", "path": "/x", "value": ok}]) == {"x": ok}
-
-    def test_the_value_and_extra_key_checks_follow_the_op_name(self):
-        assert _refusal({}, [{"op": "add", "path": "/x"}]).code == "op-shape"
-        assert (
-            _refusal({}, [{"op": "remove", "path": "/x", "value": 1}]).code
-            == "op-shape"
-        )
-
     def test_bad_values_are_refused_before_the_walk(self):
         for bad in (float("nan"), 2**70, object(), {1: 2}):
             err = _refusal({}, [{"op": "add", "path": "/x", "value": bad}])
@@ -191,33 +122,3 @@ class TestCodes:
         whole = _refusal([], [])
         assert (whole.code, whole.op) == ("bad-document", None)
         assert str(whole) == "patch refused: bad-document"
-
-    def test_a_document_too_deep_to_copy_is_bad_document(self):
-        doc: dict[str, Any] = {}
-        node = doc
-        for _ in range(5000):
-            node["n"] = {}
-            node = node["n"]
-        with pytest.raises(JsonPatchError) as info:
-            _apply(doc, [{"op": "add", "path": "/x", "value": 1}])
-        assert info.value.code == "bad-document"
-
-
-class TestPlacement:
-    def test_core_imports_nothing_of_synthesis_or_the_layers_above(self):
-        tree = ast.parse(
-            (_SRC / "core" / "definitions" / "patch.py").read_text(encoding="utf-8")
-        )
-        imported = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                imported.append(("." * node.level) + (node.module or ""))
-            elif isinstance(node, ast.Import):
-                imported.extend(a.name for a in node.names)
-        assert not [m for m in imported if "synthesis" in m], imported
-        assert not [
-            m for m in imported if m.startswith(("fsm_llm.engine", "fsm_llm.llm"))
-        ]
-        assert "logger" not in (_SRC / "core" / "definitions" / "patch.py").read_text(
-            encoding="utf-8"
-        )

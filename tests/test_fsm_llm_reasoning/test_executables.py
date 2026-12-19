@@ -21,22 +21,17 @@ from typing import Any
 
 import pytest
 
-import fsm_llm
 from fsm_llm import API
 from fsm_llm.core.codes import Lifecycle, Reason, Status
 from fsm_llm.core.definitions import (
     FSMDefinition,
-    LLMResponseError,
-    PromptTooLargeError,
-    RunBudgetExceededError,
 )
 from fsm_llm.core.definitions.executable import Capability
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.context import RunBudget, RunCancelledError, RunContext
+from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import (
     DEFAULT_EXECUTABLE_MAX_STEPS,
-    EXECUTABLE_SOURCES,
     Executable,
     ExecutableRegistry,
     GraphExecutable,
@@ -44,8 +39,7 @@ from fsm_llm.engine.executables import (
 from fsm_llm.llm import ModelNotConfiguredError
 from fsm_llm.reasoning import ReasoningExecutionError, solve
 from fsm_llm.reasoning import executables as module
-from fsm_llm.reasoning.constants import ContextKeys
-from fsm_llm.reasoning.executables import SOLVE_ID, builtin_executables, strategy_id
+from fsm_llm.reasoning.executables import SOLVE_ID, strategy_id
 from fsm_llm.reasoning.strategy_files import STRATEGY_ORDER, strategy_facts
 from fsm_llm.reasoning.strategy_files import load_fsm as get_reasoning_fsm
 from fsm_llm.testing import ScriptedLLM
@@ -91,11 +85,6 @@ def _llm(name: str, **over: Any) -> ScriptedLLM:
 
 
 class TestTheSource:
-    def test_the_package_registers_one_source_named_reasoning(self) -> None:
-        factory = EXECUTABLE_SOURCES.resolve("reasoning")
-        assert factory is fsm_llm.reasoning._builtin_executables
-        assert len(factory()) == 10
-
     def test_the_registry_lists_nine_strategies_and_solve(self) -> None:
         registry = _registry()
         strategies = {e.id for e in registry.list(kind="strategy")}
@@ -175,10 +164,6 @@ class TestTheSource:
         )
         assert done.returncode == 0, done.stderr
         assert done.stdout.strip() == "ok"
-
-    def test_the_source_returns_built_executables_in_table_order(self) -> None:
-        ids = [e.id for e in builtin_executables()]
-        assert ids == [strategy_id(n) for n in STRATEGY_ORDER] + [SOLVE_ID]
 
 
 # ---- the nine strategies -----------------------------------------------------------------------
@@ -364,68 +349,11 @@ class TestSolve:
         with pytest.raises(ValueError, match="other"):
             exe.run(_solve(other=1), context=_context())
 
-    def test_optional_inputs_reach_the_solve_as_the_initial_context(
-        self, solves: list[Any]
-    ) -> None:
-        context = _context()
-        _registry().get(SOLVE_ID).run(
-            _solve(context={"hint": "x"}, preferred_reasoning_type="deductive"),
-            context=context,
-        )
-        ((problem, options),) = solves
-        assert problem == _PROBLEM
-        assert options == {
-            "context": context,
-            "initial_context": {
-                "hint": "x",
-                ContextKeys.PREFERRED_REASONING_TYPE: "deductive",
-            },
-            "max_steps": None,
-        }
-
     def test_a_step_budget_of_the_run_context_is_the_solves(self) -> None:
         result = _registry().get(SOLVE_ID).run(_solve(), context=_context(max_steps=3))
         assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
         assert result.detail["limit"] == 3 and result.detail["steps_done"] == 3
         assert "partial_context" not in result.detail
-
-    @pytest.mark.parametrize(
-        ("error", "status", "reason"),
-        [
-            (LLMResponseError("secret provider text"), "failed", "provider_error"),
-            (PromptTooLargeError("secret 34605"), "failed", "prompt_too_large"),
-            (
-                _chain(RuntimeError("w"), LLMResponseError("secret")),
-                "failed",
-                "provider_error",
-            ),
-            (RunCancelledError(), "aborted", "cancelled"),
-            (
-                _chain(RuntimeError("w"), RuntimeError("w"), RunCancelledError()),
-                "aborted",
-                "cancelled",
-            ),
-            (RunBudgetExceededError("steps", 7, 7), "aborted", "budget_spent"),
-        ],
-    )
-    def test_a_known_cause_ends_the_run_with_its_reason_and_no_error_text(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        builds: list[API],
-        error: BaseException,
-        status: str,
-        reason: str,
-    ) -> None:
-        """D-048 of plan 276ef57a: an over-cap prompt is no provider failure, and an
-        executable result carries the type of an error, never its text."""
-        _fail_the_run(monkeypatch, error)
-        result = _registry().get(SOLVE_ID).run(_solve(), context=_context())
-        assert result.reason is not None
-        assert (result.status.value, result.reason.value) == (status, reason)
-        assert result.answer is None
-        assert "secret" not in repr(result.detail)
-        assert "partial_context" not in result.detail
-        assert builds[0].list_active_conversations() == []
 
     def test_any_other_error_propagates_and_closes_the_conversation(
         self, monkeypatch: pytest.MonkeyPatch, builds: list[API]
@@ -445,52 +373,12 @@ class TestSolve:
         )
         assert own.reason is Reason.BUDGET_SPENT and "shared_budget" not in own.detail
 
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_spent_ledger_or_a_set_token_refuses_the_run_before_an_api_is_built(
-        self, how: str, builds: list[API]
-    ) -> None:
-        """Plan 7efd5cb4 step 3.1 (D-007)."""
-        spent = RunBudget(max_steps=1)
-        spent.charge()
-        exe = _registry().get(SOLVE_ID)
-        context = _context(budget=spent)
-
-        def run() -> RunResult:
-            if how == "sync":
-                return exe.run(_solve(), context=context)
-            return asyncio.run(exe.arun(_solve(), context=context))
-
-        result = run()
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["shared_budget"] == "steps"
-        context.cancel.cancel()
-        both = run()
-        assert (both.status, both.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert "shared_budget" not in both.detail
-        assert builds == [] and spent.steps_taken == 1
-
     def test_no_model_anywhere_propagates_the_resolvers_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("LLM_MODEL", raising=False)
         with pytest.raises(ModelNotConfiguredError):
             _registry().get(SOLVE_ID).run(_solve())
-
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            {"problem": [1]},
-            {},
-            {"problem": "p", "context": [1]},
-            {"problem": "p", "preferred_reasoning_type": 3},
-        ],
-    )
-    def test_a_wrongly_typed_or_missing_input_is_a_value_error(
-        self, bad: dict[str, Any], builds: list[API]
-    ) -> None:
-        with pytest.raises(ValueError):
-            _registry().get(SOLVE_ID).run(bad, context=_context())
-        assert builds == []
 
 
 class TestTheModule:

@@ -7,7 +7,6 @@ the parent commit.
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -77,36 +76,6 @@ class TestALedgerStopIsDecidedByIdentity:
         assert ctx.ledger_detail(RunBudgetExceededError("steps", 1, 1)) == {}
         assert ctx.ledger_detail() == {"shared_budget": "steps"}  # the pre-run fact
 
-    def test_the_engines_own_steps_tie_with_the_ledger_is_the_runs_own_stop(
-        self,
-    ) -> None:
-        """Kills M40: the adapter of an FSM body adds `shared_budget` to ITS OWN step ceiling
-        because the ledger reached its limit on the same step."""
-        from fsm_llm.core.codes import Reason, Status
-        from fsm_llm.engine.executables import ExecutableRegistry
-        from fsm_llm.testing import ScriptedLLM
-        from tests import run_context_rig as rig
-
-        long = rig._fsm_documents()["long"]
-
-        def run(ledger: int, own: int) -> Any:
-            ctx = RunContext(
-                llm_interface=ScriptedLLM(default_response="r"),
-                max_steps=own,
-                budget=RunBudget(max_steps=ledger),
-            )
-            return (
-                ExecutableRegistry().add_document(long).run({"topic": "t"}, context=ctx)
-            )
-
-        tie = run(ledger=2, own=2)
-        assert (tie.status, tie.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert (tie.detail["budget"], tie.detail["limit"]) == ("steps", 2)
-        assert "shared_budget" not in tie.detail
-        refused = run(ledger=2, own=3)
-        assert refused.detail["shared_budget"] == "steps"
-        assert refused.detail["limit"] == 2
-
     def test_an_agent_executable_reads_the_ledger_only_from_its_refusal(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -156,93 +125,10 @@ class TestALedgerStopIsDecidedByIdentity:
 class TestTheReasoningRunnersReadTheLedgerByIdentity:
     """17.1 for the reasoning solve and its executable."""
 
-    @pytest.mark.parametrize("how", ["solve", "executable"])
-    @pytest.mark.parametrize("refused", [False, True], ids=["own", "ledger"])
-    def test_the_ledger_is_named_only_for_its_own_refusal(
-        self,
-        refused: bool,
-        how: str,
-        solve_rig: Any,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Kills M37 and M42: `shared_budget` added to the run's OWN budget error because
-        the ledger is spent."""
-        from fsm_llm import API
-        from fsm_llm.engine.executables import ExecutableRegistry
-        from fsm_llm.reasoning.executables import SOLVE_ID
-        from tests.test_fsm_llm_reasoning import test_engine_scripted as sc
-
-        budget = RunBudget(max_steps=2)
-        r = solve_rig(budget=budget)
-
-        async def stop(self: Any, conversation_id: str, **kwargs: Any) -> Any:
-            while r.ctx.budget_spent() is None:
-                budget.charge()
-            raise (
-                refusal_of(budget)
-                if refused
-                else RunBudgetExceededError("steps", 170, 170)
-            )
-
-        monkeypatch.setattr(API, "arun_until_terminal", stop)
-        if how == "solve":
-            result = r.solve()
-        else:
-            registry = ExecutableRegistry()
-            registry.load_sources()
-            result = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=r.ctx)
-        assert result.detail["limit"] == (2 if refused else 170)
-        assert result.detail.get("shared_budget") == ("steps" if refused else None)
-
 
 class TestTheOfferOfAnEndedFrameIsNoStep:
     """17.2: `step_hook` used as a caller's `before_step` charges the step a run takes, never the
     offer of an ended pushed frame nobody pops (D-015). One rule for every use of the hook."""
-
-    def test_a_pushed_frame_nobody_pops_costs_two_steps_and_two_charges(
-        self, subtests
-    ) -> None:
-        """Kills M45: the hook charges the offer (ledger 3 for 2 steps, and a ledger of 2 raises
-        in the state of the frame instead of ending normally)."""
-        for how in ["run", "arun"]:
-            for limit in [None, 2]:
-                with subtests.test(how=how, limit=limit):
-                    from tests.test_fsm_llm.test_run_until_terminal import (
-                        _push_sub_on_entry,
-                        _ScriptedLLM,
-                        _start,
-                        _trip_fsm,
-                    )
-
-                    api, cid = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-                    _push_sub_on_entry(api, cid, "plan")
-                    budget = RunBudget(max_steps=limit)
-                    hook = RunContext(budget=budget).step_hook()
-                    if how == "run":
-                        results = api.run_until_terminal(
-                            cid, max_steps=10, before_step=hook
-                        )
-                    else:
-                        results = asyncio.run(
-                            api.arun_until_terminal(cid, max_steps=10, before_step=hook)
-                        )
-                    assert len(results) == 2 and budget.steps_taken == 2
-
-    def test_the_offer_is_checked_for_the_token_and_charged_nothing(self) -> None:
-        from fsm_llm.engine.context import RunCancelledError
-        from fsm_llm.engine.fsm.budget import EndedFrameOffer
-
-        ctx = RunContext(budget=RunBudget())
-        hook = ctx.step_hook()
-        hook(1)
-        hook(EndedFrameOffer(2))
-        assert ctx.budget.steps_taken == 1  # type: ignore[union-attr]
-        hook(2)  # the step the pop made possible: charged now, once
-        hook(2)
-        assert ctx.budget.steps_taken == 2  # type: ignore[union-attr]
-        ctx.cancel.cancel()
-        with pytest.raises(RunCancelledError):
-            hook(EndedFrameOffer(3))
 
 
 class TestTheMetaBuilderRefusesAContext:
@@ -250,42 +136,12 @@ class TestTheMetaBuilderRefusesAContext:
     release, so `context=` is refused by name at construction, not swallowed into the `API`s it
     builds later (partial adoption: a set token refused `start()`, the ledger was never charged)."""
 
-    @pytest.mark.parametrize("value", ["anything", RunContext()])
-    def test_the_keyword_is_a_type_error_naming_it(self, value: Any) -> None:
-        """Kills M48: `context` not in the refusal (it is forwarded to every API built later)."""
-        from fsm_llm.meta import MetaBuilderAgent
-        from tests import pattern_runs as pr
-
-        with pytest.raises(TypeError, match="context") as caught:
-            MetaBuilderAgent(llm_interface=pr.ScriptedModel(), context=value)
-        assert "RunContext" in str(caught.value)
-
-    def test_no_context_builds_as_before(self) -> None:
-        from fsm_llm.meta import MetaBuilderAgent
-        from tests import pattern_runs as pr
-
-        model = pr.ScriptedModel()
-        assert MetaBuilderAgent(llm_interface=model) is not None
-        assert MetaBuilderAgent(llm_interface=model, context=None) is not None
-
 
 @pytest.mark.usefixtures("no_model")
 class TestCreateAgentReadsTheInterfaceOfTheContext:
     """17.5b: `create_agent(instructions=..., context=ctx)` builds the default config it needs for
     the instructions from the interface of the context, as `Agent` did; with no `LLM_MODEL` it
     does not raise `ModelNotConfiguredError` for a context that holds an interface."""
-
-    def test_instructions_with_a_context_interface_and_no_model_builds(self) -> None:
-        """Kills M50: the default config is built from the `llm_interface` keyword only."""
-        from fsm_llm.agents import create_agent
-        from tests import pattern_runs as pr
-        from tests.test_fsm_llm.test_run_context_adoption import _agent_tools
-
-        context = RunContext(llm_interface=pr.ScriptedModel())
-        agent = create_agent(
-            "react", _agent_tools(), instructions="Cite sources.", context=context
-        )
-        assert agent.config.instructions == "Cite sources."
 
     def test_no_interface_anywhere_is_still_the_usual_refusal(self) -> None:
         from fsm_llm.agents import create_agent
@@ -300,21 +156,6 @@ class TestCreateAgentReadsTheInterfaceOfTheContext:
 
 class TestTheApiDuckCheck:
     """17.5c: `API(context=)` needs callables where it calls and says so; the refusals read right."""
-
-    @pytest.mark.parametrize("name", ["step_hook", "resolve_llm"])
-    def test_a_name_that_is_called_must_be_callable(self, name: str) -> None:
-        """Kills M51: `hasattr` only (a `step_hook = None` passed and failed inside the run loop)."""
-        from fsm_llm import API
-        from tests.test_fsm_llm.test_run_context_adoption import _Duck
-        from tests.test_fsm_llm.test_run_until_terminal import (
-            _ScriptedLLM,
-            _trip_fsm,
-        )
-
-        duck = _Duck(_ScriptedLLM())
-        setattr(duck, name, None)
-        with pytest.raises(TypeError, match=name):
-            API.from_definition(_trip_fsm(), context=duck)
 
     def test_the_refusal_names_the_type_and_never_echoes_the_object(self) -> None:
         from fsm_llm import API

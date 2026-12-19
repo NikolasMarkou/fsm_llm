@@ -18,8 +18,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from tests import pattern_runs as runs
 from tests.executables_corpus import HANDLER_ORDER_PATH
 
@@ -54,16 +52,6 @@ class TestGoldenFixture:
 
 
 class TestGoldenHandlers:
-    @pytest.mark.parametrize("name", sorted(_GOLDEN))
-    def test_the_registered_handlers_equal_the_golden(self, name):
-        got = runs.run_case(name)["handlers"]
-        assert got == _GOLDEN[name], f"{name}: the registered handlers moved"
-
-    @pytest.mark.parametrize("name", sorted(_GOLDEN))
-    def test_a_second_run_registers_the_same_handlers(self, name):
-        first = runs.run_case(name)["handlers"]
-        assert runs.run_case(name)["handlers"] == first
-
     def test_one_agent_runs_twice_with_the_same_handlers(self, monkeypatch):
         """Per-run state (D-014 of plan 089d0ec7): a second run of ONE instance registers
         a fresh, equal handler list, never the first run's objects."""

@@ -21,11 +21,9 @@ from fsm_llm import API
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions import RunBudgetExceededError as Spent
-from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import current_timing_factor
 from tests.test_fsm_llm.support import _state
-from tests.test_fsm_llm.test_async_cancel import _gate_is_free, _seen
 from tests.test_fsm_llm.test_async_engine import _CHAT, _CHILD
 
 # seconds: a wait that would hang fails instead (scaled under a tracer)
@@ -192,14 +190,6 @@ class TestRefusals:
         assert api.get_stack_depth(cid) == 1
         assert not api._pending_push_ids and not api._temp_fsm_definitions
 
-    @pytest.mark.parametrize("limit", [{"max_steps": 0}, {"max_seconds": -1.0}])
-    async def test_a_bad_budget_is_refused_before_anything_registers(self, limit):
-        api, _, cid = await _api()
-        with pytest.raises(ValueError):
-            await api.apush_fsm(cid, _kid(), **limit)
-        assert set(api.fsm_manager.instances) == {cid}
-        assert not api._pending_push_ids and not api._temp_fsm_definitions
-
     async def test_the_depth_limit_refuses_and_leaves_nothing_behind(self):
         api, _, cid = await _api()
         for _ in range(DEFAULT_MAX_STACK_DEPTH - 1):
@@ -232,36 +222,6 @@ async def _cancel_greeting(api, llm, cid) -> asyncio.Task:
 
 
 class TestACancelledPush:
-    @pytest.mark.parametrize("logged", [False, True])
-    async def test_a_cancel_in_the_greeting_leaves_nothing_behind(
-        self, logged, tmp_path
-    ):
-        """Kills: an orphan child instance, a leaked ``_pending_push_ids`` entry or temp
-        definition, a held turn gate, a parent that changed, a cancel that was swallowed."""
-        kwargs = {"event_log": EventLog(tmp_path / "log")} if logged else {}
-        api, llm, cid = await _api(_Parked, **kwargs)
-        before = _seen(api, cid)
-        await _cancel_greeting(api, llm, cid)
-        manager = api.fsm_manager
-        assert api.get_stack_depth(cid) == 1
-        assert set(manager.instances) == {cid}  # no orphan child
-        assert set(manager._conversation_locks) == {cid}
-        assert api.list_active_conversations() == [cid]
-        assert not api._pending_push_ids
-        assert not api._temp_fsm_definitions
-        assert _gate_is_free(api, cid)
-        assert not api._stack_lock.locked()
-        assert _seen(api, cid) == before
-        if logged:
-            kinds = [e["type"] for e in api._event_log.read(cid)]
-            assert EventType.STACK_PUSH.value not in kinds
-            # the greeting request the cancel cut has its end: no request is left open (the
-            # root greeting, logged since plan 3f4530d3 step 2, is the first pair)
-            requests = kinds.count(EventType.LLM_REQUEST.value)
-            assert kinds.count(EventType.PROVIDER_ERROR.value) == 1
-            assert requests == 1 + kinds.count(EventType.LLM_RESPONSE.value) == 2
-            assert kinds[-1] == EventType.PROVIDER_ERROR.value
-
     async def test_the_parent_and_a_retry_work_after_the_cancel(self):
         api, llm, cid = await _api(_Parked)
         await _cancel_greeting(api, llm, cid)

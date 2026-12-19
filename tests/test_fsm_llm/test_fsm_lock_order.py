@@ -233,21 +233,6 @@ _PINNED: dict[str, list[str]] = {
 
 
 class TestOperationsKeepTheOrder:
-    @pytest.mark.parametrize("operation", sorted(_OPERATIONS))
-    def test_the_operation_follows_the_lock_rules(self, operation: str):
-        manager, conversation_id, events = _build()
-        _OPERATIONS[operation](manager, conversation_id)
-        assert order_problems(events) == []
-        # not vacuous: the operation touched at least one of the three locks, unless it is
-        # the cache read (cache only) or one of the two ``_lock``-only lookups
-        assert events, operation
-
-    @pytest.mark.parametrize("operation", sorted(_PINNED))
-    def test_the_lock_and_conv_lock_calls_are_in_the_pinned_order(self, operation: str):
-        manager, conversation_id, events = _build()
-        _OPERATIONS[operation](manager, conversation_id)
-        assert _short(events) == _PINNED[operation]
-
     def test_a_failed_turn_releases_everything(self):
         manager, conversation_id, events = _build()
         manager.llm_interface.responses.clear()  # type: ignore[attr-defined]

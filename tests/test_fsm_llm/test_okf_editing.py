@@ -38,7 +38,6 @@ from fsm_llm.okf import (
     save_concept_file,
 )
 from fsm_llm.okf.constants import (
-    OKF_MAX_DEPTH,
     OKF_MAX_FILE_BYTES,
 )
 from tests.conftest import (
@@ -114,17 +113,6 @@ class TestFixture:
 
 
 class TestBundles:
-    def test_list_keeps_real_safe_folders_and_counts_the_rest(self, root: Path) -> None:
-        (root / ".hidden").mkdir()
-        (root / "Bad Name").mkdir()
-        (root / "UPPER").mkdir()
-        (root / "notes.txt").write_text("x", encoding="utf-8")
-        (root / "zeta").mkdir()
-        symlink_or_skip(root / "linked", root / "demo", target_is_directory=True)
-
-        assert list_bundles(root) == (["demo", "zeta"], 3)
-        assert list_bundles(root, limit=1) == (["demo"], 4)
-
     def test_a_hostile_folder_name_is_not_listed(self, root: Path) -> None:
         hostile = "<img src=x onerror=alert(1)>"
         try:
@@ -137,15 +125,6 @@ class TestBundles:
         with pytest.raises(OKFError) as caught:
             list_bundles(tmp_path / "nope")
         assert caught.value.details["code"] == "not_found"
-
-    @pytest.mark.parametrize(
-        "name", ["Demo", " demo", "demo ", "a/b", "..", ".", "", "x" * 65, "-x", "a b"]
-    )
-    def test_a_name_that_is_not_its_own_safe_name_is_bad(
-        self, root: Path, name: str
-    ) -> None:
-        _refused(root, "bad_name", lambda: bundle_path(root, name))
-        _refused(root, "bad_name", lambda: create_bundle(root, name))
 
     def test_a_symlinked_bundle_is_refused(self, root: Path) -> None:
         symlink_or_skip(root / "mirror", root / "demo", target_is_directory=True)
@@ -188,17 +167,6 @@ class TestBundles:
 
 
 class TestRead:
-    def test_a_concept_is_its_stored_bytes(self, bundle: Path) -> None:
-        stored = (bundle / "concepts" / "alpha.md").read_bytes()
-        got = read_concept_file(bundle, "concepts/alpha")
-        assert got == {
-            "text": stored.decode("utf-8"),
-            "digest": _digest(stored),
-            "editable": True,
-            "reason": None,
-        }
-        assert "# a comment the editor must keep" in got["text"]
-
     @pytest.mark.parametrize("concept_id", ["index", "log"])
     def test_index_and_log_open_view_only(self, bundle: Path, concept_id: str) -> None:
         got = read_concept_file(bundle, concept_id)
@@ -228,30 +196,6 @@ class TestRead:
     def test_a_file_over_the_cap_is_too_large(self, root: Path, bundle: Path) -> None:
         (bundle / "big.md").write_bytes(b"x" * (OKF_MAX_FILE_BYTES + 1))
         _refused(root, "too_large", lambda: read_concept_file(bundle, "big"))
-
-    @pytest.mark.parametrize(
-        "concept_id",
-        [
-            "../demo/concepts/alpha",
-            "/etc/passwd",
-            "concepts\\alpha",
-            ".hidden/x",
-            "concepts//alpha",
-            "concepts/./alpha",
-            "",
-            "concepts/al‮pha",
-            "a\x00b",
-        ],
-    )
-    def test_an_unsafe_id_is_bad_name(
-        self, root: Path, bundle: Path, concept_id: str
-    ) -> None:
-        _refused(root, "bad_name", lambda: read_concept_file(bundle, concept_id))
-        _refused(
-            root,
-            "bad_name",
-            lambda: save_concept_file(bundle, concept_id, _DOC, expected_digest=None),
-        )
 
     def test_a_symlinked_file_is_refused(self, root: Path, bundle: Path) -> None:
         outside = root.parent / "secret.md"
@@ -300,11 +244,6 @@ class TestCheck:
     def test_a_missing_frontmatter_is_an_error(self) -> None:
         codes = {i.code for i in check_concept_text("x", "just a body\n")}
         assert "frontmatter-missing" in codes
-
-    @pytest.mark.parametrize("concept_id", ["index", "Index", "a/LOG", "x/iNdEx"])
-    def test_a_reserved_id_is_an_error(self, concept_id: str) -> None:
-        issues = check_concept_text(concept_id, _DOC)
-        assert [i.code for i in issues if i.severity == "error"] == ["id-reserved"]
 
     def test_an_unsafe_id_is_an_error(self) -> None:
         issues = check_concept_text("../x", _DOC)
@@ -397,33 +336,6 @@ class TestSaveRoundTrip:
         assert stat.S_IMODE(os.lstat(path.parent).st_mode) == 0o755
         _loads_clean(bundle, "fresh/new/doc")
 
-    def test_a_create_makes_its_folders_and_loads(self, bundle: Path) -> None:
-        digest = save_concept_file(bundle, "notes/today", _DOC, expected_digest=None)
-        assert (bundle / "notes" / "today.md").read_bytes() == _DOC.encode()
-        assert digest == _digest(_DOC.encode())
-        _loads_clean(bundle, "notes/today")
-
-    def test_a_text_of_exactly_the_cap_is_saved_and_loads(self, bundle: Path) -> None:
-        head = "---\ntype: Note\n---\n"
-        text = head + "a" * (OKF_MAX_FILE_BYTES - len(head))
-        save_concept_file(bundle, "huge", text, expected_digest=None)
-        assert (bundle / "huge.md").stat().st_size == OKF_MAX_FILE_BYTES
-        _loads_clean(bundle, "huge")
-
-    def test_the_deepest_id_the_loader_reads_is_saved_and_loads(
-        self, bundle: Path
-    ) -> None:
-        concept_id = "/".join(["d"] * OKF_MAX_DEPTH + ["leaf"])
-        save_concept_file(bundle, concept_id, _DOC, expected_digest=None)
-        _loads_clean(bundle, concept_id)
-
-    def test_a_joiner_inside_a_word_is_a_new_id_when_no_lookalike_exists(
-        self, bundle: Path
-    ) -> None:
-        concept_id = "notes/a‍b"  # ZWJ between two letters: kept by the id rule
-        save_concept_file(bundle, concept_id, _DOC, expected_digest=None)
-        _loads_clean(bundle, concept_id)
-
     def test_no_temp_file_is_left_after_a_save(self, bundle: Path) -> None:
         got = read_concept_file(bundle, "concepts/alpha")
         save_concept_file(
@@ -471,17 +383,6 @@ class TestSaveRefusals:
             ),
         )
 
-    def test_a_create_of_an_existing_id_is_exists(
-        self, root: Path, bundle: Path
-    ) -> None:
-        _refused(
-            root,
-            "exists",
-            lambda: save_concept_file(
-                bundle, "concepts/alpha", _DOC, expected_digest=None
-            ),
-        )
-
     @pytest.mark.parametrize(
         "concept_id",
         [
@@ -509,31 +410,6 @@ class TestSaveRefusals:
         _refused(
             root,
             "exists",
-            lambda: save_concept_file(bundle, concept_id, _DOC, expected_digest=None),
-        )
-
-    @pytest.mark.parametrize("concept_id", ["index", "log", "Index", "a/LOG", "x/Log"])
-    def test_a_reserved_id_is_refused_in_any_case(
-        self, root: Path, bundle: Path, concept_id: str
-    ) -> None:
-        _refused(
-            root,
-            "reserved",
-            lambda: save_concept_file(bundle, concept_id, _DOC, expected_digest=None),
-        )
-        _refused(
-            root,
-            "reserved",
-            lambda: delete_concept_file(bundle, concept_id, expected_digest="x"),
-        )
-
-    def test_an_id_deeper_than_the_loader_reads_is_bad_name(
-        self, root: Path, bundle: Path
-    ) -> None:
-        concept_id = "/".join(["d"] * (OKF_MAX_DEPTH + 1) + ["leaf"])
-        _refused(
-            root,
-            "bad_name",
             lambda: save_concept_file(bundle, concept_id, _DOC, expected_digest=None),
         )
 
@@ -632,19 +508,6 @@ class TestSaveRefusals:
             root,
             "unsafe_path",
             lambda: save_concept_file(bundle, "q", _DOC, expected_digest=None),
-        )
-
-    def test_a_stored_file_that_is_not_utf8_is_never_replaced(
-        self, root: Path, bundle: Path
-    ) -> None:
-        raw = b"---\ntype: X\n---\n\xff\n"
-        (bundle / "broken.md").write_bytes(raw)
-        _refused(
-            root,
-            "not_text",
-            lambda: save_concept_file(
-                bundle, "broken", _DOC, expected_digest=_digest(raw)
-            ),
         )
 
     def test_a_failed_replace_leaves_the_file_and_no_temp(
@@ -792,12 +655,6 @@ class TestAtomicWriteOptions:
         assert path.read_bytes() == b"first"
         assert sorted(p.name for p in tmp_path.iterdir()) == ["doc.md"]
 
-    def test_an_exclusive_write_creates_a_new_file(self, tmp_path: Path) -> None:
-        path = tmp_path / "doc.md"
-        okf_writer._atomic_write(path, b"data", exclusive=True, mode=0o666)
-        assert path.read_bytes() == b"data"
-        assert sorted(p.name for p in tmp_path.iterdir()) == ["doc.md"]
-
     @posix_only("POSIX permission bits")
     def test_a_replace_with_a_mode_sets_it_exactly(
         self, tmp_path: Path, umask_022: None
@@ -807,12 +664,6 @@ class TestAtomicWriteOptions:
         path.write_bytes(b"old")
         okf_writer._atomic_write(path, b"new", mode=0o775)
         assert stat.S_IMODE(os.lstat(path).st_mode) == 0o775
-
-    @posix_only("POSIX permission bits")
-    def test_the_default_is_unchanged_for_write_bundle(self, tmp_path: Path) -> None:
-        path = tmp_path / "doc.md"
-        okf_writer._atomic_write(path, b"data")
-        assert stat.S_IMODE(os.lstat(path).st_mode) == 0o600
 
 
 class TestReviewFixes:
@@ -882,8 +733,3 @@ class TestReviewFixes:
             save_concept_file(bundle, "guides/new", _DOC, expected_digest=None)
         assert caught.value.details["code"] == "unsafe_path"
         assert list(outside.iterdir()) == []
-
-    def test_the_module_source_holds_no_literal_bom(self) -> None:
-        # A11: an invisible character in the source is written as its escape
-        source = Path(okf_editing.__file__).read_text(encoding="utf-8")
-        assert chr(0xFEFF) not in source

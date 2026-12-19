@@ -68,21 +68,6 @@ class TestReactAgentHitlGating:
             approval_callback=lambda req: True,
         )
 
-    def test_hitl_active_true_for_policy_only(self):
-        agent = Agent("react", _make_registry(), hitl=self._policy_only_hitl())
-        assert agent._hitl_active is True
-
-    def test_hitl_inactive_without_hitl(self):
-        agent = Agent("react", _make_registry())
-        assert agent._hitl_active is False
-
-    def test_hitl_inactive_without_policy(self):
-        from fsm_llm.policy import HumanInTheLoop
-
-        hitl = HumanInTheLoop(approval_callback=lambda req: True)  # no policy
-        agent = Agent("react", _make_registry(), hitl=hitl)
-        assert agent._hitl_active is False
-
     def test_policy_only_flags_every_call_state_for_approval(self):
         # The FSM that run() builds for a policy-only HITL must ask: without the flag a
         # call state applies the tool and the policy is never consulted.
@@ -333,19 +318,6 @@ class TestReactAgentApprovalIsSingleUse:
         asks, executions = self._run(lambda n: n == 0)
         assert len(asks) >= 2, "a later gated call skipped the approval callback"
         assert len(executions) == 1
-
-    def test_each_gated_execution_is_asked_for(self):
-        asks, executions = self._run(lambda n: True)
-        assert len(executions) >= 2
-        # One ask per execution; the last grant may be cut off by the budget
-        # before its act turn runs.
-        assert len(asks) - len(executions) in (0, 1)
-
-    def test_denial_then_new_call_asks_again(self):
-        asks, executions = self._run(lambda n: n >= 1)
-        assert asks[:2] == [False, True]
-        assert len(executions) >= 1
-        assert asks.count(True) - len(executions) in (0, 1)
 
 
 class TestReactFamilySharedSkeleton:

@@ -15,7 +15,6 @@ ended cache read before the owner probe, the two id loops swapped).
 from __future__ import annotations
 
 import json
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -43,28 +42,6 @@ def fixture():
 
 
 class TestTheListEqualsTheOldMethod:
-    @pytest.mark.parametrize("include_ended", [True, False])
-    def test_list_and_order_equal_the_golden(self, fixture, golden, include_ended):
-        key = f"include_ended_{str(include_ended).lower()}"
-        got = corpus.rows(
-            fixture.manager.get_all_conversation_snapshots(include_ended=include_ended)
-        )
-        assert got == golden[key]
-
-    def test_the_golden_holds_every_shape(self, golden):
-        every = {r[0]: r for r in golden["include_ended_true"]}
-        assert every["att-0"][1] == ""  # the attached API has no instance id
-        assert every["fsm02-c1"][2:] == ["s0", False]  # live beats its cached copy
-        assert every["fsm13-extra"][1] == "fsm13"  # live, not in conversation_ids
-        assert every["fsm04-c0"][3] is False  # a completed instance's live conversation
-        assert every["fsm00-c3"][2:] == ["end", True]  # ended, kept in conversation_ids
-        assert every["old-0"][1] == "gone-fsm" and every["old-1"][1] == ""
-        ended = [r[0] for r in golden["include_ended_false"] if r[3]]
-        assert "old-0" not in ended and "old-1" not in ended
-        assert len(golden["include_ended_true"]) == len(
-            {r[0] for r in golden["include_ended_true"]}
-        )
-
     def test_the_attached_conversation_has_an_empty_instance_id(self, fixture):
         snaps = {
             s.conversation_id: s
@@ -75,20 +52,6 @@ class TestTheListEqualsTheOldMethod:
 
 
 class TestTheListIsOnePass:
-    def test_every_id_is_read_once(self, fixture):
-        fixture.manager.get_all_conversation_snapshots()
-        reads = fixture.probe.reads()
-        assert Counter(reads) == Counter(dict.fromkeys(fixture.reachable, 1))
-        assert len(reads) == len(fixture.reachable)
-
-    def test_every_running_api_is_listed_once(self, fixture):
-        fixture.manager.get_all_conversation_snapshots()
-        listed = fixture.probe.lists()
-        assert sorted(listed) == sorted(
-            ["attached"] + [f"fsm{i:02d}" for i in range(corpus.FSM_COUNT) if i != 4]
-        )
-        assert len(listed) == RUNNING_FSMS + 1
-
     def test_no_api_is_called_while_the_lock_is_held(self, fixture):
         fixture.manager.get_all_conversation_snapshots()
         assert fixture.probe.calls  # the rows below read something

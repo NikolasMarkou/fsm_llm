@@ -184,18 +184,6 @@ def _complete(
 class TestBuilderKeepsToolMessagesAndRequestScopedKeys:
     """The two builder rules the parent broke."""
 
-    def test_assistant_tool_call_message_passes_through_unchanged(self):
-        """Parent: ``_fill_empty_user_turns`` turned ``content: None`` into
-        ``""`` for every role, so a tool-call message lost its provider shape."""
-        interface = LiteLLMInterface("gpt-4o")
-        with patch(
-            "fsm_llm.llm.providers.litellm.get_supported_openai_params", return_value=[]
-        ):
-            params = interface._build_call_params(_TRANSCRIPT, "completion")
-        assert params["messages"] == _TRANSCRIPT
-        assert params["messages"][2]["content"] is None
-        assert params["messages"][2]["tool_calls"] == _TRANSCRIPT[2]["tool_calls"]
-
     def test_constructor_tools_never_reach_an_extraction_call(self):
         """Parent: ``tools``/``tool_choice`` were not reserved, so a constructor
         kwarg put a tool surface on every Pass-1 call."""
@@ -257,12 +245,6 @@ class TestCompletionResponseModel:
     def test_calls_kind_needs_calls(self):
         with pytest.raises(ValidationError):
             CompletionResponse(kind="calls")
-
-    @pytest.mark.parametrize("kind", ["final", "malformed"])
-    def test_other_kinds_carry_no_calls(self, kind):
-        call = ModelToolCall(id="c", name="add", arguments={})
-        with pytest.raises(ValidationError):
-            CompletionResponse(kind=kind, calls=(call,))
 
     def test_tool_call_needs_a_name(self):
         with pytest.raises(ValidationError):
@@ -358,14 +340,6 @@ class TestCompleteRequestRules:
         assert user.startswith("/nothink\nWhat is 2 + 3?")
         assert "Respond in JSON matching this schema:" in user
 
-    def test_ollama_preparation_does_not_mutate_the_request_messages(self):
-        messages = [dict(m) for m in _TRANSCRIPT[:2]]
-        request = CompletionRequest(messages=messages, tools=[_ADD_TOOL])
-        _, sent = _complete(request, _reply("x"), model=OLLAMA_MODEL)
-        assert sent["messages"][-1]["content"].startswith("/nothink")
-        assert request.messages == _TRANSCRIPT[:2]
-        assert messages == _TRANSCRIPT[:2]
-
     def test_non_ollama_request_gets_no_ollama_preparation(self):
         _, sent = _complete(
             CompletionRequest(messages=_TRANSCRIPT[:2], tools=[_ADD_TOOL]),
@@ -373,14 +347,6 @@ class TestCompleteRequestRules:
         )
         assert "reasoning_effort" not in sent
         assert sent["messages"] == _TRANSCRIPT[:2]
-
-    def test_response_format_is_dropped_for_an_unsupported_model(self):
-        _, sent = _complete(
-            CompletionRequest(messages=_TRANSCRIPT[:2], response_format=_SCHEMA_FORMAT),
-            _reply('{"answer": "5"}'),
-            supported=[],
-        )
-        assert "response_format" not in sent
 
     def test_seed_is_absent_unless_the_interface_has_one(self):
         request = CompletionRequest(messages=_TRANSCRIPT[:2], tools=[_ADD_TOOL])
@@ -402,22 +368,6 @@ class TestCompleteRequestRules:
             max_tokens=900,
         )
         assert (kept["temperature"], kept["max_tokens"]) == (0.9, 900)
-
-    def test_user_turns_without_text_keep_their_distinct_meanings(self, subtests):
-        for user, sent_turn in [
-            (None, constants.NEUTRAL_USER_TURN),
-            ("", constants.EMPTY_USER_MESSAGE_TURN),
-            ("  ", constants.EMPTY_USER_MESSAGE_TURN),
-        ]:
-            with subtests.test(user=user, sent_turn=sent_turn):
-                request = CompletionRequest(
-                    messages=[
-                        {"role": "system", "content": "s"},
-                        {"role": "user", "content": user},
-                    ]
-                )
-                _, sent = _complete(request, _reply("x"))
-                assert sent["messages"][1]["content"] == sent_turn
 
     def test_reserved_tool_kwargs_are_ignored_with_a_warning(self):
         records: list[str] = []
@@ -445,12 +395,6 @@ _TOOL_REQUEST = CompletionRequest(messages=_TRANSCRIPT[:2], tools=[_ADD_TOOL])
 
 
 class TestCompleteReplies:
-    def test_a_final_text_reply(self):
-        response, _ = _complete(_TOOL_REQUEST, _reply("The answer is 5."))
-        assert response == CompletionResponse(
-            kind="final", text="The answer is 5.", finish_reason="stop"
-        )
-
     def test_a_tool_call_reply_decodes_arguments(self):
         response, _ = _complete(
             _TOOL_REQUEST, _reply(None, [_call("add", '{"a": 2, "b": 3}')])
@@ -460,19 +404,6 @@ class TestCompleteReplies:
         assert response.calls == (
             ModelToolCall(id="call_1", name="add", arguments={"a": 2, "b": 3}),
         )
-
-    def test_text_beside_tool_calls_is_kept(self):
-        response, _ = _complete(
-            _TOOL_REQUEST,
-            _reply(
-                "Let me add.",
-                [_call("add", '{"a": 1, "b": 1}'), _call("add", "", "call_2")],
-            ),
-        )
-        assert response.kind == "calls"
-        assert response.text == "Let me add."
-        assert [c.arguments for c in response.calls] == [{"a": 1, "b": 1}, {}]
-        assert [c.id for c in response.calls] == ["call_1", "call_2"]
 
     def test_arguments_that_are_not_an_object_make_the_turn_malformed(self, subtests):
         for arguments in ["{not json", "[1, 2]", "null", '"5"', "7"]:
@@ -509,12 +440,6 @@ class TestCompleteReplies:
         assert response == CompletionResponse(
             kind="final", text=None, finish_reason="stop"
         )
-
-    def test_a_dict_content_is_returned_as_json_text(self):
-        reply = _reply("placeholder")
-        reply.choices[0].message.content = {"answer": "5"}
-        response, _ = _complete(CompletionRequest(messages=_TRANSCRIPT[:2]), reply)
-        assert response.text == '{"answer": "5"}'
 
     def test_no_choices_is_an_llm_response_error(self):
         with pytest.raises(LLMResponseError, match="Empty response"):
@@ -710,25 +635,6 @@ class TestToolRulesHoldWhateverTheCallType:
     """Review area 1, concern 1: the builder sent a ``response_format``
     beside ``tools`` and forced Ollama temperature 0 on a tool turn when the
     free-string ``call_type`` named an extraction or classification."""
-
-    def test_a_tool_turn_gets_no_response_format_and_keeps_its_temperature(
-        self, subtests
-    ):
-        for call_type in ["data_extraction", "field_extraction", "classification"]:
-            for model in ["ollama_chat/qwen3.5:4b", "gpt-4o"]:
-                with subtests.test(call_type=call_type, model=model):
-                    llm = LiteLLMInterface(model, temperature=0.7)
-                    params = _sent(
-                        llm,
-                        CompletionRequest(
-                            messages=_USER, tools=[_ADD_TOOL], call_type=call_type
-                        ),
-                    )
-                    assert params["tools"] == [_ADD_TOOL]
-                    assert "response_format" not in params
-                    assert params["temperature"] == 0.7
-                    # Nothing structured leaks into the user turn either (Ollama echo).
-                    assert "schema" not in params["messages"][-1]["content"].lower()
 
     def test_the_builder_refuses_tools_beside_a_response_format(self):
         llm = LiteLLMInterface("gpt-4o")

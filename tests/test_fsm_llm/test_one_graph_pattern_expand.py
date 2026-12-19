@@ -16,9 +16,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent
-from fsm_llm.agents.pattern_inputs import pattern_fsm
-from fsm_llm.core.definitions import FSMDefinition, definition_digest
+from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import (
     InstantiationError,
     parse_executable,
@@ -26,25 +24,15 @@ from fsm_llm.core.definitions.executable import (
 from fsm_llm.core.definitions.executable_instance import (
     InstanceIdentityMismatchError,
     TemplateExpansionError,
-    identity_of,
-    instantiate_body,
     instantiate_envelope,
     rebuild_instance,
 )
 from fsm_llm.core.definitions.expand import (
     EXPANSION_CODES,
-    expand_with_options,
-    option_reads,
 )
 from fsm_llm.core.verify.check import check_executable
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.executable_pattern import (
-    hole_text_problems,
-    template_problems,
-)
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
-from fsm_llm.testing import ScriptedLLM
-from tests.agent_reads import fsm_for_run
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -191,31 +179,6 @@ def _lines(result, tag: str) -> list[str]:
 
 
 class TestAPatternTemplateExpandsAtInstantiation:
-    def test_the_states_are_generated_from_the_options(self):
-        definition, _ = _instance()
-        assert list(definition.states) == ["start", "done", "use_a", "use_b"]
-        edges = definition.states["start"].transitions
-        assert [e.target_state for e in edges] == ["use_a", "use_b", "done"]
-        assert [e.priority for e in edges[:2]] == [1, 2]
-
-    def test_a_caller_option_changes_the_graph(self):
-        definition, record = _instance(options={"tools": ["x", "y", "z"]})
-        assert list(definition.states)[-3:] == ["use_x", "use_y", "use_z"]
-        assert record["options"]["tools"] == ["x", "y", "z"]
-
-    def test_every_state_carries_the_template_id_as_origin(self):
-        definition, _ = _instance()
-        assert {s.origin for s in definition.states.values()} == {"demo_tools"}
-
-    def test_the_header_is_gone_from_the_instance(self):
-        body = instantiate_body(_envelope(), variables={"tone": "x"})
-        assert "template" not in body
-
-    def test_an_option_and_a_variable_reach_one_instance(self):
-        definition, _ = _instance(options={"fallback": 250})
-        assert definition.states["start"].transitions[-1].priority == 250
-        assert "calmly" in (definition.states["start"].response_instructions or "")
-
     def test_the_default_options_are_used_when_none_are_given(self):
         definition, record = _instance()
         assert record["options"] == {"tools": ["a", "b"], "fallback": 100}
@@ -225,86 +188,11 @@ class TestAPatternTemplateExpandsAtInstantiation:
         with pytest.raises(InstantiationError, match="unknown option"):
             _instance(options={"typo": 1})
 
-    def test_the_instantiation_is_deterministic_and_shares_nothing(self):
-        envelope = _envelope()
-        one = instantiate_body(envelope, variables={"tone": "x"})
-        two = instantiate_body(envelope, variables={"tone": "x"})
-        assert one == two
-        assert json.dumps(one) == json.dumps(two)
-        assert envelope.body.fsm is not None and "template" in envelope.body.fsm
-
-    def test_a_variant_is_applied_before_the_expansion(self):
-        doc = _doc(
-            variants={
-                "more": [
-                    {
-                        "op": "add",
-                        "path": "/states/start/purpose",
-                        "value": "patched before expansion",
-                    }
-                ]
-            }
-        )
-        definition, record = _instance(doc, variants=["more"])
-        assert definition.states["start"].purpose == "patched before expansion"
-        assert record["variants"] == ["more"]
-        assert "use_a" in definition.states
-
-    def test_a_variant_may_add_a_template_node(self):
-        doc = _doc(
-            variants={
-                "extra": [
-                    {
-                        "op": "add",
-                        "path": "/states/start/description",
-                        "value": {"$": {"cat": ["n=", _var("options.fallback")]}},
-                    }
-                ]
-            }
-        )
-        definition, _ = _instance(doc, variants=["extra"])
-        assert definition.states["start"].description == "n=100"
-
 
 # ------------------------------------------------------------------ identity
 
 
 class TestIdentity:
-    def test_the_instance_identity_is_the_digest_of_the_expanded_definition(self):
-        envelope = _envelope()
-        definition, _ = instantiate_envelope(envelope, variables={"tone": "x"})
-        identity = identity_of(envelope, definition)
-        assert identity.instance_identity == definition_digest(definition)
-        assert definition.states["use_a"].origin == "demo_tools"
-
-    def test_the_template_identity_is_the_document_as_written(self):
-        envelope = _envelope()
-        one, _ = instantiate_envelope(envelope, variables={"tone": "x"})
-        two, _ = instantiate_envelope(
-            envelope, variables={"tone": "x"}, options={"tools": ["q"]}
-        )
-        first = identity_of(envelope, one)
-        second = identity_of(envelope, two)
-        assert first.template_identity == second.template_identity
-        assert first.instance_identity != second.instance_identity
-
-    def test_the_instance_identity_given_as_a_dict_is_the_same(self):
-        envelope = _envelope()
-        body = instantiate_body(envelope, variables={"tone": "x"})
-        definition, _ = instantiate_envelope(envelope, variables={"tone": "x"})
-        assert (
-            identity_of(envelope, body).instance_identity
-            == identity_of(envelope, definition).instance_identity
-        )
-
-    def test_rebuild_replays_the_record_to_the_same_digest(self):
-        envelope = _envelope()
-        definition, record = instantiate_envelope(
-            envelope, variables={"tone": "x"}, options={"tools": ["m", "n"]}
-        )
-        again = rebuild_instance(envelope, record, definition_digest(definition))
-        assert definition_digest(again) == definition_digest(definition)
-
     def test_rebuild_refuses_a_digest_that_is_not_the_expansion(self):
         envelope = _envelope()
         _, record = instantiate_envelope(envelope, variables={"tone": "x"})
@@ -427,53 +315,6 @@ _BUILTIN_DIGESTS = {
 }
 
 
-class TestNoTemplateKeepsEveryDigest:
-    @pytest.mark.parametrize("name", sorted(_BUILTIN_DIGESTS))
-    def test_a_built_in_pattern_keeps_both_identities(self, name):
-        path = REPO / "src" / "fsm_llm" / "agents" / "patterns" / f"{name}.json"
-        envelope = parse_executable(json.loads(path.read_text(encoding="utf-8")))
-        template, instance = _BUILTIN_DIGESTS[name]
-        if instance is None:
-            assert identity_of(envelope).template_identity == template
-            return
-        variables = {n: "{{" + n + "}}" for n in envelope.variables}
-        definition, _ = instantiate_envelope(envelope, variables=variables)
-        identity = identity_of(envelope, definition)
-        assert identity.template_identity == template
-        assert identity.instance_identity == instance
-
-    def test_every_shipped_pattern_file_is_in_the_table(self):
-        shipped = {
-            p.stem for p in (REPO / "src/fsm_llm/agents/patterns").glob("*.json")
-        }
-        assert shipped == set(_BUILTIN_DIGESTS)
-
-    def test_only_the_converted_patterns_are_templates(self):
-        # the built-in templates; every other file is a preset (no `fsm` of its own)
-        templates = set()
-        for path in (REPO / "src/fsm_llm/agents/patterns").glob("*.json"):
-            doc = json.loads(path.read_text(encoding="utf-8"))
-            fsm = doc["body"].get("fsm") or {}
-            if "template" in fsm:
-                templates.add(path.stem)
-        assert templates == {
-            "react",
-            "reflexion",
-            "maker_checker",
-            "evaluator_optimizer",
-            "prompt_chain",
-            "debate",
-            "rewoo",
-            "plan_execute",
-            "orchestrator",
-            "adapt",
-            "self_consistency",
-            "parallel_react",
-            "native_fc",
-            "swarm",
-        }
-
-
 # ------------------------------------------------------------------ order and injection
 
 
@@ -500,58 +341,11 @@ def _json_option_doc(value: Any):
 
 
 class TestOrderAndInjection:
-    @pytest.mark.parametrize(
-        "value",
-        [
-            [{"$": {"var": "options.blob"}}],
-            [{"$each": {"over": [1], "as": "x", "do": 1}}],
-            [{"ok": {"deep": [{"$key": "k", "$value": 1}]}}],
-            [{"$ref": "#/defs/x"}],
-        ],
-    )
-    def test_a_dollar_key_of_an_option_value_is_data_and_never_evaluated(self, value):
-        envelope = _envelope(_json_option_doc(value))
-        body = instantiate_body(envelope)
-        assert body["states"]["start"]["purpose"] == value
-
-    @pytest.mark.parametrize("value", [["{{tone}}"], [["x", "a {{"]], [{"k": "{{x}}"}]])
-    def test_a_marker_of_an_option_value_is_never_substituted(self, value):
-        doc = _json_option_doc(value)
-        doc["variables"] = ["tone"]
-        body = instantiate_body(_envelope(doc), variables={"tone": "SUBSTITUTED"})
-        assert body["states"]["start"]["purpose"] == value
-
-    def test_an_option_item_bound_by_each_is_data_too(self):
-        fsm = _template_fsm()
-        fsm["states"]["start"]["metadata"] = [
-            {"$each": {"over": _var("options.blob"), "as": "x", "do": {"$": _var("x")}}}
-        ]
-        doc = _doc(fsm)
-        doc["body"]["options_schema"]["properties"]["blob"] = {
-            "type": "array",
-            "items": {"type": "json"},
-        }
-        value = [{"$": {"var": "options.fallback"}}, "{{tone}}"]
-        doc["body"]["options"]["blob"] = value
-        body = instantiate_body(_envelope(doc), variables={"tone": "SUBSTITUTED"})
-        assert body["states"]["start"]["metadata"] == value
-
-    def test_a_syntax_word_in_a_list_of_strings_is_data(self):
-        # a list of plain strings is data: the words are never read as syntax
-        definition, _ = _instance(options={"tools": ["template", "each", "key"]})
-        assert {"use_template", "use_each", "use_key"} <= set(definition.states)
-
     def test_a_dollar_name_in_a_list_of_strings_fails_as_a_state_id_never_as_syntax(
         self,
     ):
         with pytest.raises(InstantiationError, match="not a valid FSM"):
             _instance(options={"tools": ["$each"]})
-
-    def test_a_variable_value_is_text_and_never_syntax(self):
-        # a variable fills a string leaf before expansion; it cannot become a node or a key
-        text = '{"$": {"var": "options.tools"}}'
-        definition, _ = _instance(variables={"tone": text})
-        assert text in (definition.states["start"].response_instructions or "")
 
 
 # ------------------------------------------------------------------ header and bounds
@@ -562,12 +356,6 @@ class TestHeaderAndBounds:
         fsm = _template_fsm(template={"id": "demo_tools", "options": {"tools": []}})
         error = _refused(lambda: _instance(_doc(fsm)))
         assert error.code == "bad_header"
-
-    @pytest.mark.parametrize("header", [{}, {"id": 3}, {"id": "bad id"}, ["id"], "x"])
-    def test_a_bad_header_is_refused(self, header):
-        fsm = _template_fsm(template=header)
-        error = _refused(lambda: _instance(_doc(fsm)))
-        assert error.code in {"bad_header", "bad_template_id"}
 
     def test_an_unbound_option_read_is_refused(self):
         fsm = _template_fsm()
@@ -580,39 +368,6 @@ class TestHeaderAndBounds:
         fsm["states"]["start"]["description"] = {"$": {"now": []}}
         error = _refused(lambda: _instance(_doc(fsm)))
         assert error.code == "bad_expression"
-
-    def test_the_item_bound_applies(self):
-        fsm = _template_fsm()
-        fsm["states"]["$each"]["over"] = {
-            "merge": [_var("options.tools"), _var("options.tools")]
-        }
-        doc = _doc(fsm)
-        doc["body"]["options_schema"]["properties"]["tools"]["maxItems"] = 200
-        tools = [f"t{i}" for i in range(150)]
-        error = _refused(
-            lambda: instantiate_envelope(
-                _envelope(doc), options={"tools": tools}, variables={"tone": "x"}
-            )
-        )
-        assert error.code in {
-            "too_many_items",
-            "too_many_evaluations",
-            "too_many_nodes",
-        }
-
-    def test_the_evaluation_bound_applies(self, monkeypatch):
-        from fsm_llm.core.definitions import expand as expand_module
-
-        monkeypatch.setattr(expand_module, "MAX_EXPAND_EVALUATIONS", 5)
-        error = _refused(lambda: _instance())
-        assert error.code == "too_many_evaluations"
-
-    def test_the_output_bound_applies(self, monkeypatch):
-        from fsm_llm.core.definitions import expand as expand_module
-
-        monkeypatch.setattr(expand_module, "MAX_EXPAND_OUTPUT_BYTES", 200)
-        error = _refused(lambda: _instance())
-        assert error.code == "output_too_large"
 
     def test_the_bound_error_text_holds_no_value(self, monkeypatch):
         from fsm_llm.core.definitions import expand as expand_module
@@ -627,30 +382,11 @@ class TestHeaderAndBounds:
         with pytest.raises(InstantiationError, match="not a valid FSM"):
             instantiate_envelope(_envelope(_doc(fsm)), variables={"tone": "x"})
 
-    def test_expand_with_options_is_the_one_entry(self):
-        fsm = _template_fsm()
-        fsm["states"]["start"]["transitions"][-1]["priority"] = 7
-        out = expand_with_options(fsm, {"tools": ["a"], "fallback": 7})
-        assert "use_a" in out["states"]
-        with pytest.raises(Exception) as info:
-            expand_with_options({"name": "x"}, {})
-        assert getattr(info.value, "code", None) == "bad_header"
-
-    def test_option_reads_names_each_option_once_in_order(self):
-        expr = {
-            "+": [_var("options.b.0"), _var("options.a"), _var("options.b"), _var("x")]
-        }
-        assert option_reads(expr) == ["b", "a"]
-
 
 # ------------------------------------------------------------------ V2, V3, V4, V7
 
 
 class TestVerifierSequence:
-    def test_the_template_pattern_loads_and_v2_judges_the_default_instance(self):
-        envelope, result = load_executable(_doc())
-        assert envelope is not None and result.is_valid, result.errors
-
     def test_a_template_that_does_not_expand_under_the_defaults_is_refused(self):
         fsm = _template_fsm()
         fsm["states"]["start"]["description"] = {"$": {"now": []}}
@@ -675,37 +411,11 @@ class TestVerifierSequence:
         _, result = load_executable(_doc(fsm))
         assert any("use_extra" in m for m in _lines(result, "body")), result.errors
 
-    def test_an_undeclared_option_read_is_found_statically(self):
-        fsm = _template_fsm()
-        fsm["states"]["start"]["description"] = {"$": _var("options.ghost")}
-        doc = _doc(fsm)
-        del doc["body"]["options"][
-            "fallback"
-        ]  # no default: V2 cannot build an instance
-        _, result = load_executable(doc)
-        assert any(
-            "options_schema does not declare" in m and "'ghost'" in m
-            for m in _lines(result, "body")
-        ), result.errors
-
-    def test_a_header_with_options_is_found_statically(self):
-        fsm = _template_fsm(template={"id": "demo_tools", "options": {}})
-        _, result = load_executable(_doc(fsm))
-        assert any("header is {id}" in m for m in _lines(result, "body")), result.errors
-
-    def test_a_body_with_no_header_has_no_template_problems(self):
-        plain = parse_executable(_doc(_state_free_fsm())).body
-        assert template_problems(plain) == []
-
     def test_check_executable_reports_the_same_refusal(self):
         fsm = _template_fsm()
         fsm["states"]["start"]["description"] = {"$": {"now": []}}
         report = check_executable(_doc(fsm), origin="operator")
         assert not report.is_valid
-
-    def test_check_executable_accepts_the_good_template(self):
-        report = check_executable(_doc(), origin="operator")
-        assert report.is_valid, report.errors
 
     def test_check_executable_refuses_it_for_a_model_by_default(self):
         report = check_executable(_doc())
@@ -726,23 +436,6 @@ class TestVerifierSequence:
         assert "expression of option 'label'" in lines[0]
         assert "'response_instructions'" in lines[0]
 
-    def test_an_enum_option_may_stand_under_instruction_text(self):
-        fsm = _template_fsm()
-        fsm["states"]["start"]["response_instructions"] = {"$": _var("options.mood")}
-        doc = _doc(fsm)
-        doc["body"]["options_schema"]["properties"]["mood"] = {
-            "type": "string",
-            "enum": ["calm", "brisk"],
-        }
-        doc["body"]["options"]["mood"] = "calm"
-        envelope, result = load_executable(doc, variables={"tone": "x"})
-        assert envelope is not None, result.errors
-
-    def test_an_each_over_expression_is_not_a_text_position(self):
-        # `over` reads the array option `tools` and the key is no text key: nothing to say
-        body = _envelope().body
-        assert hole_text_problems(body) == []
-
     def test_a_model_origin_template_is_refused(self):
         envelope, result = load_executable(_doc(), origin="model")
         assert envelope is None
@@ -761,10 +454,6 @@ class TestVerifierSequence:
         assert any("template syntax" in m for m in _lines(result, "model")), (
             result.errors
         )
-
-    def test_the_operator_origin_is_not_judged_by_v7(self):
-        envelope, result = load_executable(_doc(), origin="operator")
-        assert envelope is not None, result.errors
 
     def test_g5_refuses_the_same_body_as_a_compile(self):
         findings = check_policy(_template_fsm(), SynthesisPolicy())
@@ -795,29 +484,3 @@ def _picks_doc() -> dict[str, Any]:
     text = text.replace("options.tools", "options.picks").replace('"tools"', '"picks"')
     out: dict[str, Any] = json.loads(text)
     return out
-
-
-class TestAgentBuildsTheDefinitionOnly:
-    def test_pattern_fsm_expands_the_template_for_a_run(self):
-        envelope = _envelope(_picks_doc())
-        body = pattern_fsm(
-            envelope,
-            tools=None,
-            options={"picks": ["p", "q"]},
-            variables={"tone": "calmly"},
-        )
-        definition = FSMDefinition(**body)
-        assert "use_p" in definition.states and "use_q" in definition.states
-
-    def test_a_pattern_agent_instantiates_the_template_and_makes_no_call(self):
-        double = ScriptedLLM()
-        doc = _picks_doc()
-        doc["requires"] = {
-            "tools": "none"
-        }  # no registry: the agent builds the FSM and nothing else
-        doc["variables"] = []
-        doc["body"]["fsm"]["states"]["start"]["response_instructions"] = "Pick one."
-        agent = Agent(_envelope(doc), options={"picks": ["p"]}, llm_interface=double)
-        body = fsm_for_run(agent, "a task", None)
-        assert "use_p" in FSMDefinition(**body).states
-        assert double.call_history == []

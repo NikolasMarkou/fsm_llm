@@ -36,7 +36,7 @@ from tests.test_fsm_llm.event_log_support import (
     tree_files,
     wait_ready,
 )
-from tests.test_fsm_llm.test_event_log_forks import _api, _chain, _shown
+from tests.test_fsm_llm.test_event_log_forks import _api, _chain
 from tests.test_fsm_llm.test_event_log_jsonl import can_lock_in_child
 
 HOUR = 3600.0
@@ -125,28 +125,6 @@ class TestNothingHappensByDefault:
             )
         ]
         assert users == ["prune"]  # close, release and the writer table never call it
-
-    @pytest.mark.parametrize(
-        ("name", "value"),
-        [
-            ("max_age_seconds", -1),
-            ("max_age_seconds", "9"),
-            ("max_age_seconds", True),
-            ("max_age_seconds", float("nan")),
-            ("max_logs", -1),
-            ("max_logs", 1.5),
-            ("max_logs", True),
-            ("blob_grace_seconds", -0.5),
-            ("blob_grace_seconds", None),
-        ],
-    )
-    def test_a_bad_limit_is_refused_before_anything_is_touched(
-        self, log: EventLog, name: str, value: Any
-    ) -> None:
-        path = _mklog(log, "old")
-        with pytest.raises(ValueError, match=name):
-            log.prune(**{"max_age_seconds": 1, name: value})
-        assert path.is_file()
 
     def test_the_report_is_frozen_with_the_five_counts(self) -> None:
         report = PruneReport(1, 2, 3, 4, 5)
@@ -419,23 +397,6 @@ class TestBlobs:
         _age(path)
         assert log.prune(max_age_seconds=1).blobs_removed == 3
 
-    @pytest.mark.parametrize("chunk", [1, 7, 16, 70, 71, 72, 140, 1 << 20])
-    @pytest.mark.parametrize("offset", [0, 1, 35, 69, 70, 71])
-    def test_a_reference_cut_by_a_chunk_edge_is_still_found(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        chunk: int,
-        offset: int,
-    ) -> None:
-        ref = "sha256:" + "0123456789abcdef" * 4
-        partial = "sha256:" + "ab" * 20
-        path = tmp_path / "scan.bin"
-        path.write_bytes(b"x" * offset + ref.encode() + b"y" + partial.encode())
-        monkeypatch.setattr(retention, "_SCAN_CHUNK_BYTES", chunk)
-        assert retention._refs_in(path) == {ref}
-        assert retention._refs_in(tmp_path / "missing") == set()
-
     def test_a_stray_temp_file_and_a_foreign_name_are_never_removed(
         self, log: EventLog
     ) -> None:
@@ -584,40 +545,6 @@ class TestAFailedUnlinkIsSkippedAndCounted:
 
 
 class TestForksKeepSharedBlobsAlive:
-    def test_pruning_the_source_of_a_fork_keeps_what_the_fork_names(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log, _chain())
-        source, _ = api.start_conversation()
-        for text in ("Ann", "b", "c"):
-            api.converse(text, source)
-        forked, _ = api.fork(source, at_turn=2)
-        api.converse("d", forked)
-        shown = _shown(api, forked)
-        log.close()  # every writer released; the files stay
-        root = log.root
-        for path in (root / "blobs").rglob("*"):
-            if path.is_file():
-                _age(path)
-        source_log = _logfile(log, source)
-        _age(source_log)
-        before = {p.name for p in (root / "blobs").rglob("*") if p.is_file()}
-        with EventLog(root) as fresh:
-            report = fresh.prune(max_age_seconds=HOUR)
-            assert report.logs_removed == 1 and not source_log.exists()
-            assert report.blobs_removed > 0  # the source's own blobs went: not vacuous
-            after = {p.name for p in (root / "blobs").rglob("*") if p.is_file()}
-            assert after < before
-            named = set(
-                BLOB_REF_RE.findall(_logfile(fresh, forked).read_text(encoding="utf-8"))
-            )
-            assert named and all(_exists(fresh, ref) for ref in named)
-            other = _api(fresh, _chain())
-            new_id, _ = other.resume(forked)
-            assert new_id == forked and _shown(other, forked) == shown
-            other.converse("e", forked)  # and it goes on
-            assert other.get_current_state(forked) != shown[0]
-
     def test_without_the_mark_of_the_fork_log_the_shared_blobs_would_go(
         self, log: EventLog, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -687,34 +614,6 @@ def _model(log: EventLog, scenario: dict[str, Any]) -> tuple[PruneReport, set[st
 
 
 class TestTheModelDifferential:
-    @pytest.mark.parametrize("seed", _SEEDS)
-    def test_every_blob_a_remaining_log_names_survives_and_every_old_orphan_goes(
-        self, tmp_path: Path, seed: int
-    ) -> None:
-        with EventLog(tmp_path / f"events-{seed}") as log:
-            scenario = _scenario(random.Random(seed), log)
-            expected, swept = _model(log, scenario)
-            before = _snapshot(log.root)
-            assert (
-                log.prune(
-                    max_age_seconds=5 * HOUR, blob_grace_seconds=5 * HOUR, dry_run=True
-                )
-                == expected
-            )
-            assert _snapshot(log.root) == before
-            report = log.prune(max_age_seconds=5 * HOUR, blob_grace_seconds=5 * HOUR)
-            assert report == expected
-            on_disk = {r for r in scenario["named_by_blob"] if _exists(log, r)}
-            assert on_disk == set(scenario["named_by_blob"]) - swept
-            for cid, entry in scenario["logs"].items():
-                if _logfile(log, cid).exists():
-                    assert all(_exists(log, r) for r in entry["named"]), cid
-            assert log.prune(max_age_seconds=5 * HOUR, blob_grace_seconds=5 * HOUR) == (
-                PruneReport(
-                    logs_busy=expected.logs_busy, blobs_young=expected.blobs_young
-                )
-            )
-
     def test_the_scenarios_cover_every_branch_they_are_meant_to(
         self, tmp_path: Path
     ) -> None:

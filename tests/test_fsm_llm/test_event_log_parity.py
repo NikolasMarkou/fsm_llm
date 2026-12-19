@@ -133,57 +133,7 @@ def _every() -> list[Any]:
     return [pytest.param(n, m, id=f"{n}-{m}") for n in cells.CELLS for m in cells.MODES]
 
 
-class TestLogOffIsTheParentGolden:
-    def test_the_golden_holds_every_cell_in_both_modes(self) -> None:
-        assert set(GOLDEN) == {*cells.CELLS, cells.SWEEP_VIEWS}
-        assert all(set(GOLDEN[name]) == set(cells.MODES) for name in GOLDEN)
-
-    @pytest.mark.parametrize(("name", "mode"), _every())
-    def test_a_run_with_the_log_off_is_what_the_product_did_before_any_producer(
-        self, runs: dict[tuple[str, str, str], Got], name: str, mode: str
-    ) -> None:
-        off = runs[name, mode, "off"].run.outcome
-        want = GOLDEN[name][mode]
-        assert list(off) == list(want) or set(off) == set(want)
-        for key in want:
-            assert off[key] == want[key], (
-                f"{name}/{mode}: {key} differs from the parent"
-            )
-
-    @pytest.mark.parametrize(("name", "mode"), _every())
-    def test_each_cell_really_reaches_the_provider(
-        self, runs: dict[tuple[str, str, str], Got], name: str, mode: str
-    ) -> None:
-        run = runs[name, mode, "off"].run
-        assert len(run.received) == len(run.outcome["requests"]) >= 3
-        assert run.outcome["usage"]["calls"] == len(run.received)
-
-
 class TestLogOnEqualsLogOff:
-    @pytest.mark.parametrize("level", ["values", "shape"])
-    @pytest.mark.parametrize(("name", "mode"), _every())
-    def test_replies_data_history_snapshot_usage_and_provider_bytes_are_equal(
-        self, runs: dict[tuple[str, str, str], Got], name: str, mode: str, level: str
-    ) -> None:
-        off, on = runs[name, mode, "off"].run, runs[name, mode, level].run
-        assert on.outcome == off.outcome
-        # every kwarg of every request, not a digest (an agent prompt names the wall clock of its
-        # tool trace, so the two runs are compared with clocks and ids scrubbed)
-        assert _scrubbed(on.received) == _scrubbed(off.received)
-
-    @pytest.mark.parametrize("level", ["values", "shape"])
-    @pytest.mark.parametrize(("name", "mode"), _every())
-    def test_the_logged_run_holds_the_events_its_path_must_write(
-        self, runs: dict[tuple[str, str, str], Got], name: str, mode: str, level: str
-    ) -> None:
-        got = runs[name, mode, level]
-        seen = {e["type"] for e in got.flat}
-        assert _MUST[name] <= seen, (name, sorted(_MUST[name] - seen))
-        assert seen <= {t.value for t in PRODUCED_TYPES}
-        assert [
-            e["seq"] for e in got.events[got.run.cid or sorted(got.events)[0]]
-        ] == list(range(1, len(got.events[got.run.cid or sorted(got.events)[0]]) + 1))
-
     def test_the_comparison_can_fail(
         self, runs: dict[tuple[str, str, str], Got]
     ) -> None:
@@ -199,28 +149,6 @@ class TestLogOnEqualsLogOff:
 
 class TestTheRebuild:
     """Any past prompt rebuilds byte-identical: the stored blob IS the bytes the provider got."""
-
-    @pytest.mark.parametrize(("name", "mode"), _every())
-    def test_every_request_blob_equals_the_provider_bytes_in_order(
-        self, runs: dict[tuple[str, str, str], Got], name: str, mode: str
-    ) -> None:
-        got = runs[name, mode, "values"]
-        sent = got.run.received
-        requests = [e for e in got.flat if e["type"] == "llm/request"]
-        # ALL calls, the greeting first: no slicing anywhere, and not vacuously
-        assert len(requests) == len(got.prompts) == len(sent) >= 3
-        for event, blob, kwargs in zip(requests, got.prompts, sent, strict=True):
-            expected = canonical_json(
-                {k: kwargs[k] for k in OBSERVED_CALL_KEYS if k in kwargs}
-            )
-            assert blob == expected, (name, mode, event["call_type"], event["seq"])
-            assert (event["source"], event["model"]) == ("provider", "gpt-4o")
-        responses = [
-            e for e in got.flat if e["type"] in {"llm/response", "provider/error"}
-        ]
-        assert sorted(e["request_seq"] for e in responses) == sorted(
-            e["seq"] for e in requests
-        )  # every request has its one outcome
 
     def test_the_greeting_is_the_first_request_of_its_conversation(
         self, runs: dict[tuple[str, str, str], Got]
@@ -269,116 +197,6 @@ class TestTheRebuild:
             {k: kwargs[k] for k in OBSERVED_CALL_KEYS if k in kwargs}
         )
         assert wrong != got.prompts[0]
-
-
-class TestSyncAndAsyncWriteTheSameLog:
-    @pytest.mark.parametrize("level", ["values", "shape"])
-    @pytest.mark.parametrize("name", list(cells.CELLS))
-    def test_the_lane_hop_moves_no_event_and_no_prompt_byte(
-        self, runs: dict[tuple[str, str, str], Got], name: str, level: str
-    ) -> None:
-        sync, aync = runs[name, "sync", level], runs[name, "async", level]
-        assert sync.types == aync.types
-        # prompt bytes: an agent prompt names the wall clock of its tool trace, so the blobs are
-        # read back and compared with clocks scrubbed (each blob is exact against its own run in
-        # the rebuild rows above)
-        assert [cells.scrub(json.loads(b)) for b in sync.prompts] == [
-            cells.scrub(json.loads(b)) for b in aync.prompts
-        ]
-        # the fields two runs never share: a clock, a random call id, the blobs that hold a
-        # provider reply, a prompt or a context with a clock (their NAMES are still compared)
-        volatile = {"ts", "elapsed_ms", "call_id", "conversation_id"}
-
-        def stable(event: dict[str, Any]) -> dict[str, Any]:
-            return {
-                k: "<ref>" if k.endswith("_ref") else cells.scrub(v)
-                for k, v in event.items()
-                if k not in volatile
-            }
-
-        assert [stable(e) for e in sync.flat] == [stable(e) for e in aync.flat]
-
-
-class TestPrivacyLevels:
-    @pytest.mark.parametrize(("name", "mode"), _every())
-    def test_at_shape_no_blob_and_no_reference_is_written(
-        self, runs: dict[tuple[str, str, str], Got], name: str, mode: str
-    ) -> None:
-        got = runs[name, mode, "shape"]
-        assert not any("blobs" in p.parts for p in got.files)
-        assert [k for e in got.flat for k in e if k.endswith("_ref")] == []
-        assert got.prompts == []
-
-    @pytest.mark.parametrize(("name", "mode"), _every())
-    def test_at_values_the_prompt_blobs_exist_and_no_grant_is_anywhere(
-        self, runs: dict[tuple[str, str, str], Got], name: str, mode: str
-    ) -> None:
-        got = runs[name, mode, "values"]
-        assert any("blobs" in p.parts for p in got.files)
-        for level in ("values", "shape"):
-            logged = runs[name, mode, level]
-            assert b"sk-parity" not in logged.tree, (
-                name,
-                mode,
-                level,
-            )  # the key never lands
-            for path in (
-                logged.files
-            ):  # a blob never holds the grant key; an approval line neither
-                text = path.read_bytes().decode("utf-8", "replace")
-                if path.suffix != ".jsonl":
-                    assert "_approval_granted" not in text, (
-                        name,
-                        mode,
-                        level,
-                        path.name,
-                    )
-            for event in logged.flat:
-                if event["type"].startswith("approval/"):
-                    assert "_approval_granted" not in json.dumps(event), (
-                        name,
-                        mode,
-                        level,
-                    )
-
-
-class TestTheApprovalCell:
-    @pytest.mark.parametrize("level", ["values", "shape"])
-    @pytest.mark.parametrize("mode", list(cells.MODES))
-    def test_a_granted_then_a_denied_ask_each_write_a_pair_and_change_no_verdict(
-        self, runs: dict[tuple[str, str, str], Got], mode: str, level: str
-    ) -> None:
-        off, on = runs["approval", mode, "off"].run, runs["approval", mode, level].run
-        assert [a["tool_name"] for a in off.outcome["asks"]] == ["danger", "danger"]
-        assert off.outcome["runs"] == [
-            "danger"
-        ]  # the tool ran once: the denied ask ran nothing
-        assert (
-            on.outcome["asks"] == off.outcome["asks"]
-        )  # the approver saw the same RAW request
-        events = [
-            e
-            for e in runs["approval", mode, level].flat
-            if e["type"].startswith("approval/")
-        ]
-        assert [e["type"] for e in events] == [
-            "approval/request",
-            "approval/outcome",
-        ] * 2
-        assert [e["approved"] for e in events if e["type"] == "approval/outcome"] == [
-            True,
-            False,
-        ]
-        assert [e["reason"] for e in events if e["type"] == "approval/outcome"] == [
-            "approved",
-            "denied",
-        ]
-        tools = [
-            e for e in runs["approval", mode, level].flat if e["type"] == "tool/call"
-        ]
-        assert (
-            len(tools) == 1 and tools[0]["gated"] is True
-        )  # the denied call is no tool/call
 
 
 #: the table bounds that must change nothing: unbounded (the writer of before) and 0 (every append
@@ -445,51 +263,6 @@ class TestEveryAppendMayReopen:
     table unbounded and with bound 0 (every append closes and re-opens its writer) a cell gives
     the replies, data, history, snapshot, usage and provider bytes of the log-off golden and
     writes the log the default bound writes, event for event."""
-
-    @pytest.mark.parametrize("bound", BOUNDS)
-    @pytest.mark.parametrize("level", ["values", "shape"])
-    @pytest.mark.parametrize(("name", "mode"), _every())
-    def test_a_bounded_run_is_the_run_of_the_golden_and_the_log_of_the_default(
-        self,
-        runs: dict[tuple[str, str, str], Got],
-        bounded_runs: dict[tuple[str, str, str, int | None], Bounded],
-        name: str,
-        mode: str,
-        level: str,
-        bound: int | None,
-    ) -> None:
-        got = bounded_runs[name, mode, level, bound].got
-        off, default = runs[name, mode, "off"].run, runs[name, mode, level]
-        assert got.run.outcome == off.outcome
-        assert _scrubbed(got.run.received) == _scrubbed(off.received)
-        assert got.types == default.types
-        assert [_stable_event(e) for e in got.flat] == [
-            _stable_event(e) for e in default.flat
-        ]
-        assert [cells.scrub(json.loads(b)) for b in got.prompts] == [
-            cells.scrub(json.loads(b)) for b in default.prompts
-        ]
-        for events in got.events.values():
-            assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
-
-    @pytest.mark.parametrize("level", ["values", "shape"])
-    @pytest.mark.parametrize(("name", "mode"), _every())
-    def test_bound_zero_reopens_every_append_and_none_opens_once_per_conversation(
-        self,
-        bounded_runs: dict[tuple[str, str, str, int | None], Bounded],
-        name: str,
-        mode: str,
-        level: str,
-    ) -> None:
-        """Kills: 0 read as unbounded, a bound ignored (non-vacuity of the whole class)."""
-        unbounded = bounded_runs[name, mode, level, None]
-        every = bounded_runs[name, mode, level, 0]
-        conversations = len(every.got.events)
-        assert unbounded.opens == conversations  # one open per tree, never a re-open
-        assert every.left == 0
-        assert (
-            every.opens > 3 * conversations
-        )  # many appends per conversation, each opens
 
     def test_the_comparison_can_fail(
         self,

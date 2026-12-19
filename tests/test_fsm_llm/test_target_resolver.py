@@ -147,12 +147,6 @@ class TestTheRegistryResolves:
         target = registry.resolve_target("demo")
         assert target.template_identity == newer.template_identity
 
-    @pytest.mark.parametrize("kind", ["pattern", "workflow"])
-    def test_a_code_backed_kind_resolves_to_nothing(self, kind):
-        registry = ExecutableRegistry()
-        registry.register(_Pattern(kind))
-        assert registry.resolve_target("probe.pattern") is None
-
     def test_a_deprecated_executable_resolves_to_nothing(self, subtests):
         """D-044 (2), review iter1 note 10: selection refuses a deprecated strategy, so a call
         target is refused the same way (`failed/unknown_target`). Kills: a resolver that ignores

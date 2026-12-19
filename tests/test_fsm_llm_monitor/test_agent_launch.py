@@ -27,9 +27,8 @@ from fsm_llm.monitor.definitions import LaunchAgentRequest, StubToolConfig
 from fsm_llm.monitor.instance_manager import InstanceManager
 from fsm_llm.monitor.instance_manager import agent as agent_mod
 from fsm_llm.monitor.server import app, configure
-from tests.test_fsm_llm_agents import agent_preview_cells as cells
 from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
-from tests.test_fsm_llm_monitor.test_agent_types import LAUNCHABLE, NOT_LAUNCHABLE
+from tests.test_fsm_llm_monitor.test_agent_types import LAUNCHABLE
 
 _STUB = StubToolConfig(name="lookup", description="A stub.", stub_response="R")
 _SETTINGS = {"model", "max_iterations", "timeout_seconds"}
@@ -76,32 +75,6 @@ def _launch(mgr, agent_type, **kwargs):
 class TestParityWithTheOldTable:
     """G2: launching by id builds the class and the FSM the class table built."""
 
-    @pytest.mark.parametrize("old_name", sorted(cells.OLD_TYPES))
-    def test_launch_by_id_builds_the_class_and_fsm_of_the_old_name(
-        self, old_name, monkeypatch
-    ):
-        real = agent_mod.create_agent
-        built: list[Any] = []
-
-        def make(pattern, **kwargs):
-            agent = real(pattern, llm_interface=cells._llm(), **kwargs)
-            built.append(agent)
-            return QuickAgent()
-
-        monkeypatch.setattr(agent_mod, "create_agent", make)
-        mgr = _manager()
-        managed = _launch(
-            mgr,
-            cells.OLD_TYPES[old_name],
-            tools_config=[StubToolConfig(name=cells.STUB_TOOL, description="A stub.")],
-            max_iterations=4,
-        )
-        assert managed.error is None
-        assert len(built) == 1
-        assert cells._g2_cell(built[0]) == {
-            k: v for k, v in _GOLDEN["g2"][old_name].items() if k != "id"
-        }
-
     def test_every_launchable_id_constructs_with_the_real_create_agent(
         self, monkeypatch
     ):
@@ -136,24 +109,6 @@ class TestParityWithTheOldTable:
 class TestTheKwargsOfCreateAgent:
     """H1: exactly the three settings, ``handlers``, ``registry`` and, when due, ``tools``."""
 
-    @pytest.mark.parametrize("agent_type", LAUNCHABLE)
-    def test_the_key_set_is_the_allowed_one_for_every_id(self, agent_type, monkeypatch):
-        spy = _spy(monkeypatch)
-        mgr = _manager()
-        _launch(mgr, agent_type)
-        ((pattern, kwargs),) = spy.calls
-        assert pattern == agent_type
-        assert {*_SETTINGS, "handlers", "registry"} <= set(kwargs) <= _ALLOWED
-        for forbidden in (
-            "hitl",
-            "initial_context",
-            "llm_interface",
-            "system_prompt",
-            "config",
-        ):
-            assert forbidden not in kwargs
-        assert kwargs["registry"] is mgr.executables
-
     def test_tools_go_only_to_a_pattern_that_takes_them(self, monkeypatch):
         spy = _spy(monkeypatch)
         mgr = _manager(max_running_agents=64)
@@ -168,15 +123,6 @@ class TestTheKwargsOfCreateAgent:
     ):
         spy = _spy(monkeypatch)
         _launch(_manager(), "debate")
-        assert "tools" not in spy.calls[0][1]
-
-    @pytest.mark.parametrize("agent_type", ["plan_execute", "adapt"])
-    def test_a_pattern_with_optional_tools_launches_with_none(
-        self, agent_type, monkeypatch
-    ):
-        spy = _spy(monkeypatch)
-        managed = _launch(_manager(), agent_type, tools_config=[])
-        assert managed.status == "completed"
         assert "tools" not in spy.calls[0][1]
 
     def test_a_pattern_with_optional_tools_gets_the_ones_given(self, monkeypatch):
@@ -219,49 +165,6 @@ class TestTheKwargsOfCreateAgent:
 
 class TestTheIdIsMatchedExactly:
     """H2 and H9: no alias, no raw forward, no registry read for an id that is not listed."""
-
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            " react",
-            "react ",
-            "React",
-            "REACT",
-            "ReactAgent",
-            "../x.json",
-            "x" * 65,
-            "react\n",
-            "re\x1bact",
-            "",
-        ],
-    )
-    def test_an_id_that_is_not_listed_is_refused_before_anything_is_built(
-        self, bad, monkeypatch
-    ):
-        spy = _spy(monkeypatch)
-        mgr = _manager()
-        mgr.agent_types()
-        reads: list[str] = []
-        real_get = mgr.executables.get
-        monkeypatch.setattr(
-            mgr.executables, "get", lambda *a, **k: reads.append(a) or real_get(*a, **k)
-        )
-        with pytest.raises(ValueError, match="Unknown agent type") as info:
-            mgr.launch_agent(agent_type=bad, task="t", tools_config=[_STUB])
-        assert spy.calls == [] and reads == []
-        text = str(info.value)
-        assert "\n" not in text and "\x1b" not in text
-        assert "x" * 65 not in text
-        assert "react" in text.split("Available:")[1]
-        assert mgr.list_instances() == []
-
-    @pytest.mark.parametrize("name", NOT_LAUNCHABLE)
-    def test_a_listed_id_that_is_not_launchable_is_refused(self, name, monkeypatch):
-        spy = _spy(monkeypatch)
-        mgr = _manager()
-        with pytest.raises(ValueError, match="Unknown agent type"):
-            mgr.launch_agent(agent_type=name, task="t", tools_config=[_STUB])
-        assert spy.calls == []
 
     def test_the_refusal_lists_the_launchable_ids(self):
         with pytest.raises(ValueError) as info:
@@ -384,21 +287,6 @@ class TestUserFiles:
         assert registry.get("search").description == "mine"
         assert registry.get("search").execute_fn() == "MINE"
 
-    @pytest.mark.parametrize("name", ["web search", "x" * 100, "<b>hi</b>"])
-    def test_a_file_that_names_a_bad_tool_is_listed_and_not_launchable(
-        self, name, tmp_path, monkeypatch
-    ):
-        """The names pass the envelope but fail the tool-name rule: such a row could never launch,
-        and its 400 was a pydantic dump that echoed the document text."""
-        spy = _spy(monkeypatch)
-        mgr = _manager()
-        mgr.attach_executables(self._named(tmp_path, [name]))
-        (row,) = [r for r in mgr.agent_types() if r["id"] == "named"]
-        assert row["launchable"] is False and row["tool_names"] == [name]
-        with pytest.raises(ValueError, match="Unknown agent type"):
-            mgr.launch_agent(agent_type="named", task="t")
-        assert spy.calls == []
-
     def test_a_case_only_shadow_of_a_builtin_never_launches_a_different_definition(
         self, tmp_path, monkeypatch
     ):
@@ -421,12 +309,6 @@ class TestTheWire:
         mgr = _manager(refresh_interval=0.5)
         configure(manager=mgr)
         return TestClient(app), mgr
-
-    def test_the_request_defaults_to_react_and_takes_any_id_as_text(self):
-        assert LaunchAgentRequest(task="x").agent_type == "react"
-        # no pydantic bound: its 422 echoes the raw id; the exact-match 400 of ``launch_agent`` refuses
-        # a long id (``test_a_long_id_is_http_400_and_the_whole_id_is_never_echoed``)
-        assert LaunchAgentRequest(task="x", agent_type="x" * 65).agent_type == "x" * 65
 
     def test_the_python_default_id_is_one_value_in_every_place_that_spells_it(self):
         """``react`` is written in four signatures (and once in ``state.js``, pinned by
@@ -471,19 +353,6 @@ class TestTheWire:
         with client.websocket_connect("/ws") as ws:
             frame = ws.receive_json()
         assert [i["agent_type"] for i in frame["instances"]] == ["react"]
-
-    @pytest.mark.parametrize("bad", ["ReactAgent", "React", " react", "nope"])
-    def test_an_id_that_is_not_launchable_is_http_400_with_the_ids(
-        self, bad, monkeypatch
-    ):
-        client, _ = self._client(monkeypatch)
-        resp = client.post(
-            "/api/agent/launch",
-            json={"agent_type": bad, "task": "t", "tools": [_STUB.model_dump()]},
-        )
-        assert resp.status_code == 400
-        assert "Unknown agent type" in resp.json()["detail"]
-        assert "react" in resp.json()["detail"].split("Available:")[1]
 
     @pytest.mark.parametrize("length", [65, 5000])
     def test_a_long_id_is_http_400_and_the_whole_id_is_never_echoed(

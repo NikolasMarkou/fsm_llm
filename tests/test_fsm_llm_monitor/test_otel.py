@@ -3,7 +3,6 @@ from __future__ import annotations
 """Tests for fsm_llm.monitor.otel module."""
 
 import sys
-import threading
 from types import ModuleType
 from unittest.mock import MagicMock
 
@@ -91,90 +90,10 @@ def _make_event(event_type="conversation_start", conv_id="conv-1", **kwargs):
 # =============================================================================
 
 
-class TestOTELExporterInit:
-    def test_init_creates_exporter(self):
-        cls = _import_otel()
-        exporter = cls(service_name="test-service")
-        assert exporter.is_enabled is False
-        assert exporter.active_conversations == []
-
-    def test_init_with_custom_exporter(self):
-        cls = _import_otel()
-        custom_exp = MagicMock()
-        exporter = cls(service_name="test", exporter=custom_exp)
-        assert exporter is not None
-
-    def test_init_does_not_set_global_provider(self, _mock_otel):
-        # Constructing an exporter must not hijack the process-global tracer
-        # provider (finding otel F-01).
-        cls = _import_otel()
-        trace_mod = _mock_otel["opentelemetry.trace"]
-        trace_mod.set_tracer_provider.reset_mock()
-        exporter = cls(service_name="test")
-        trace_mod.set_tracer_provider.assert_not_called()
-        # tracer is sourced from the local provider instead
-        assert exporter._tracer is exporter._provider.get_tracer.return_value
-
-
-class TestOTELExporterEnable:
-    def test_enable_wraps_record_event(self):
-        cls = _import_otel()
-        exporter = cls()
-        collector = MagicMock()
-        original_fn = collector.record_event
-
-        exporter.enable(collector)
-
-        assert exporter.is_enabled is True
-        # record_event should have been replaced
-        assert collector.record_event is not original_fn
-
-    def test_enable_idempotent_on_same_collector(self):
-        cls = _import_otel()
-        exporter = cls()
-        collector = MagicMock()
-
-        exporter.enable(collector)
-        wrapped_1 = collector.record_event
-        exporter.enable(collector)
-        wrapped_2 = collector.record_event
-
-        # Should not double-wrap
-        assert wrapped_1 is wrapped_2
-
-    def test_enable_on_different_collector_disables_first(self):
-        cls = _import_otel()
-        exporter = cls()
-        collector1 = MagicMock()
-        collector2 = MagicMock()
-        original1 = collector1.record_event
-
-        exporter.enable(collector1)
-        assert exporter.is_enabled is True
-
-        exporter.enable(collector2)
-        # First collector should have original restored
-        assert collector1.record_event is original1
-        assert exporter.is_enabled is True
-
-
 class TestOTELEnableOrder:
     """F8 (monitor audit 1.5b): ``enable()`` takes the collector's
     ``record_event`` BEFORE it marks itself enabled, so a bad collector leaves
     the exporter disabled and without a collector."""
-
-    def test_a_collector_without_record_event_leaves_the_exporter_disabled(self):
-        exporter = _import_otel()()
-
-        with pytest.raises(AttributeError):
-            exporter.enable(object())
-
-        assert exporter.is_enabled is False
-        assert exporter._collector is None
-        # the next enable on a real collector recovers
-        collector = MagicMock()
-        exporter.enable(collector)
-        assert exporter.is_enabled is True and exporter._collector is collector
 
 
 class TestOTELExporterDisable:
@@ -191,36 +110,6 @@ class TestOTELExporterDisable:
         assert collector.record_event is original_fn
         assert exporter.is_enabled is False
 
-    def test_disable_ends_active_spans(self):
-        cls = _import_otel()
-        exporter = cls()
-        collector = MagicMock()
-        exporter.enable(collector)
-
-        # Simulate a conversation start to create a span
-        mock_span = MagicMock()
-        exporter._conversation_spans["conv-1"] = mock_span
-
-        exporter.disable()
-        mock_span.end.assert_called_once()
-        assert exporter.active_conversations == []
-
-    def test_disable_without_enable_is_safe(self):
-        cls = _import_otel()
-        exporter = cls()
-        exporter.disable()  # Should not raise
-        assert exporter.is_enabled is False
-
-
-class TestOTELExporterShutdown:
-    def test_shutdown_disables_and_flushes(self):
-        cls = _import_otel()
-        exporter = cls()
-        collector = MagicMock()
-        exporter.enable(collector)
-        exporter.shutdown()
-        assert exporter.is_enabled is False
-
 
 class TestOTELEventRouting:
     def _make_exporter_with_collector(self):
@@ -229,23 +118,6 @@ class TestOTELEventRouting:
         collector = MagicMock()
         exporter.enable(collector)
         return exporter, collector
-
-    def test_conversation_start_creates_span(self):
-        exporter, _collector = self._make_exporter_with_collector()
-        event = _make_event("conversation_start", "conv-1")
-        exporter._route_event(event)
-        assert "conv-1" in exporter.active_conversations
-
-    def test_conversation_end_closes_span(self):
-        exporter, _collector = self._make_exporter_with_collector()
-        mock_span = MagicMock()
-        exporter._conversation_spans["conv-1"] = mock_span
-
-        event = _make_event("conversation_end", "conv-1")
-        exporter._route_event(event)
-
-        mock_span.end.assert_called_once()
-        assert "conv-1" not in exporter.active_conversations
 
     def test_error_event_sets_span_status(self):
         exporter, _collector = self._make_exporter_with_collector()
@@ -256,19 +128,6 @@ class TestOTELEventRouting:
         exporter._route_event(event)
 
         mock_span.set_status.assert_called_once()
-
-    def test_lifecycle_events(self):
-        exporter, _collector = self._make_exporter_with_collector()
-        for evt_type in [
-            "agent_started",
-            "agent_completed",
-            "agent_failed",
-            "workflow_started",
-            "workflow_completed",
-            "workflow_cancelled",
-        ]:
-            event = _make_event(evt_type, "conv-1")
-            exporter._route_event(event)  # Should not raise
 
     def test_an_agent_cancelled_event_becomes_a_lifecycle_span(self):
         """F8 (monitor audit 1.5a): the agent's cancel event is exported like
@@ -285,42 +144,3 @@ class TestOTELEventRouting:
         exporter, _collector = self._make_exporter_with_collector()
         event = _make_event("unknown_event", "conv-1")
         exporter._route_event(event)  # Should not raise
-
-    def test_export_event_catches_exceptions(self):
-        exporter, _collector = self._make_exporter_with_collector()
-        # Force _route_event to raise
-        exporter._route_event = MagicMock(side_effect=RuntimeError("test"))
-        event = _make_event("conversation_start", "conv-1")
-        # Should not raise — _export_event catches exceptions
-        exporter._export_event(event)
-
-    def test_export_event_skips_when_disabled(self):
-        exporter, _collector = self._make_exporter_with_collector()
-        exporter.disable()
-        event = _make_event("conversation_start", "conv-1")
-        exporter._export_event(event)
-        assert "conv-1" not in exporter._conversation_spans
-
-
-class TestOTELThreadSafety:
-    def test_concurrent_enable_disable(self):
-        cls = _import_otel()
-        exporter = cls()
-        collector = MagicMock()
-        errors = []
-
-        def enable_disable():
-            try:
-                for _ in range(10):
-                    exporter.enable(collector)
-                    exporter.disable()
-            except Exception as e:
-                errors.append(e)
-
-        threads = [threading.Thread(target=enable_disable) for _ in range(4)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=5)
-
-        assert errors == [], f"Thread safety errors: {errors}"

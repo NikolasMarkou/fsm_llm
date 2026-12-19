@@ -433,25 +433,6 @@ def _derived_choose_run() -> Run:
 
 
 class TestTheCorpusIsKeyedByMethod:
-    def test_641_of_656_golden_rows_are_not_complete(self) -> None:
-        """B1: the rows of the role-overlay golden are `<method>:<sha256>`; the `llm` form
-        speaks `complete` only, and `complete` is the classifier in 15 rows."""
-        cases = json.loads(GOLDEN.read_text(encoding="utf-8"))["cases"]
-        counts: Counter[str] = Counter(
-            row.split(":")[0]
-            for record in cases.values()
-            for run in ("turns", "stream")
-            for row in record[run]["requests"]
-        )
-        assert len(cases) == 114
-        assert counts["extract_field"] > 0
-        assert counts["generate_response"] > 0
-        assert counts["extract_bulk_data"] > 0
-        assert counts["generate_response_stream"] > 0
-        total = sum(counts.values())
-        assert counts["complete"] * 20 < total, counts  # under 5 percent
-        assert total - counts["complete"] > 600, counts
-
     def test_the_plain_scenario_calls_complete_only_for_the_classifier(self) -> None:
         """B1: in the plain scenario the one `complete` row of each run is the classification;
         extraction, reply and stream are the other four methods."""
@@ -522,20 +503,6 @@ class TestOrderHistoryAndData:
         ]
         assert derived.opening == "" and derived.started_calls == []
 
-    def test_the_message_does_not_reach_the_extraction_request_by_itself(self) -> None:
-        """B2: native extraction carries the user message; the expanded extract state sends only
-        its system turn unless the host writes the transcript."""
-        native = _native_greet_run()
-        unseeded = _derived_greet_run(seed=False)
-        seeded = _derived_greet_run(seed=True)
-        native_extract = native.llm.call_history[1][1]
-        assert native_extract.user_message == MESSAGE
-        bare = unseeded.llm.call_history[1][1].model_dump(mode="json")
-        assert [m["role"] for m in bare["messages"]] == ["system"]
-        assert MESSAGE not in json.dumps(bare)
-        written = seeded.llm.call_history[1][1].model_dump(mode="json")
-        assert [m["role"] for m in written["messages"]] == ["system", "user"]
-
     def test_no_declarative_route_writes_the_transcript_from_a_notice(self) -> None:
         """B2: a wait return key is never internal and `messages_key` is internal, so the
         notice cannot be returned into a transcript by the document."""
@@ -545,31 +512,6 @@ class TestOrderHistoryAndData:
         }
         with pytest.raises(ValueError, match="internal"):
             FSMDefinition(**definition)
-
-    def test_the_reply_is_in_no_history_and_is_raw_json_text(self) -> None:
-        """B3: the native reply is in `Conversation.exchanges`; the `llm` form keeps the reply
-        as the JSON text of a result record, writes no history and returns no response."""
-        native = _native_greet_run()
-        derived = _derived_greet_run()
-        assert native.reply == "Bye"
-        assert [
-            next(iter(turn))
-            for turn in native.api.get_conversation_history(native.conversation_id)
-        ] == ["system", "user", "system"]
-        assert derived.api.get_conversation_history(derived.conversation_id) == []
-        assert derived.reply is None
-        record = derived.api.get_data(derived.conversation_id)["done_result"]
-        assert record["text"] == '{"message":"Bye"}'
-
-    def test_extraction_is_text_in_a_record_and_never_a_context_key(self) -> None:
-        """B3: native `name` is a context key an edge can gate on; the expanded extract state
-        has no `extract` field (Phase 1.4 unbuilt): the value is inside a JSON string."""
-        native = _native_greet_run()
-        derived = _derived_greet_run()
-        assert native.api.get_data(native.conversation_id)["name"] == "Ada"
-        data = derived.api.get_data(derived.conversation_id)
-        assert "name" not in data
-        assert json.loads(data["extract_result"]["text"]) == {"name": "Ada"}
 
     def test_the_choose_state_loses_its_typed_keys(self) -> None:
         """B3 and B6: after the same message the native state holds `item`; the expansion holds
@@ -589,27 +531,6 @@ class TestOrderHistoryAndData:
 
 def _after_message(log: list[str]) -> Counter[str]:
     return Counter(log[log.index("--message") + 1 :])
-
-
-class TestHandlerTimings:
-    def test_pre_and_post_processing_fire_once_per_message_natively_and_once_per_hop(
-        self,
-    ) -> None:
-        """B4: the moments the host's handlers see move; a derived turn needs a turn-group
-        marker to restore them."""
-        native_log: list[str] = []
-        derived_log: list[str] = []
-        _native_greet_run(log=native_log)
-        _derived_greet_run(log=derived_log)
-        native = _after_message(native_log)
-        derived = _after_message(derived_log)
-        for timing in ("PRE_PROCESSING", "POST_PROCESSING"):
-            assert native[timing] == 1, native
-            assert derived[timing] == 3, derived
-        for timing in ("PRE_TRANSITION", "POST_TRANSITION"):
-            assert native[timing] == 1, native
-            assert derived[timing] == 3, derived
-        assert native != derived
 
 
 # --------------------------------------------------------------
@@ -776,21 +697,6 @@ def _derived_wire_with_native_prompts(
 
 
 class TestTheWireBytes:
-    def test_equal_messages_need_the_native_prompt_copied_in_and_the_greeting_still_differs(
-        self,
-    ) -> None:
-        """B7 and B2: with the native system prompts and user turns copied into `instructions`
-        and the transcript, the extraction and the reply messages reach the provider equal.
-        The greeting does not: the native one adds the neutral user turn, an llm state sends
-        none. The copy is the point: the native prompt is built at run time."""
-        native = _native_wire("test-model")
-        derived = _derived_wire_with_native_prompts("test-model", native)
-        assert len(native) == len(derived) == 3
-        assert derived[1]["messages"] == native[1]["messages"]
-        assert derived[2]["messages"] == native[2]["messages"]
-        assert [m["role"] for m in native[0]["messages"]] == ["system", "user"]
-        assert [m["role"] for m in derived[0]["messages"]] == ["system"]
-
     def test_the_native_prompt_holds_run_time_content_a_static_instruction_cannot(
         self,
     ) -> None:

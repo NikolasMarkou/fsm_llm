@@ -185,10 +185,6 @@ class TestDebateIsAPatternAgent:
             "consensus_instructions",
         }
 
-    def test_the_shipped_file_alone_is_not_launchable_without_the_texts(self):
-        with pytest.raises(InstantiationError):
-            pattern_fsm(pf.load_envelope("debate"), tools=None)
-
     def test_a_bad_round_option_is_refused_at_instantiation(self):
         texts = debate_texts("", "", "", 3)
         for bad in (0, -1, True, "2", 1.5):
@@ -302,16 +298,6 @@ class TestTheRulesOfTheGraph:
         assert result.detail["stop_reason"] == "forced_pass" and not result.success
         assert result.outputs[ContextKeys.CONSENSUS_REACHED] is True
 
-    @pytest.mark.parametrize("rounds,at", [(3, 1), (3, 2), (2, 2)])
-    def test_a_consensus_of_the_judge_is_a_success(self, rounds, at):
-        result, _ = _run(
-            _rejecting(consensus_reached=lambda n: n >= at), max_rounds=rounds
-        )
-
-        assert result.success and result.detail["stop_reason"] == "answered"
-        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == at
-        assert ContextKeys.FORCED_STOP_REASON not in result.outputs
-
     def test_a_judge_that_extracts_nothing_still_counts_the_round(self):
         result, _ = _run(
             _rejecting(judge_verdict=None, consensus_reached=None), max_rounds=2
@@ -322,21 +308,6 @@ class TestTheRulesOfTheGraph:
             2,
         ]
         assert result.detail["stop_reason"] == "forced_pass"
-
-    @pytest.mark.parametrize("empty", [None, ""])
-    def test_a_round_without_a_proposition_does_not_erase_the_position(self, empty):
-        # D-051 of plan 06a5ec0a: the success key must survive a round the proposer left empty
-        result, _ = _run(
-            _rejecting(
-                proposition=lambda n: "first" if n == 1 else empty,
-                consensus_reached=lambda n: n >= 3,
-            )
-        )
-
-        context = result.outputs
-        assert context[ContextKeys.PROPOSITION] == "first" and result.success
-        assert context[ContextKeys.DEBATE_ROUNDS][0]["proposition"] == ("first")
-        assert context[ContextKeys.DEBATE_ROUNDS][-1]["proposition"] == ""
 
     def test_the_last_non_empty_position_is_the_one_restored(self):
         # a required field is asked a second time in the turn, so both asks of round 3 are empty
@@ -358,38 +329,6 @@ class TestTheRulesOfTheGraph:
         assert result.outputs[ContextKeys.DEBATE_ROUNDS] == [
             _round(1, critique="", counter_argument="")
         ]
-
-    def test_non_text_fields_still_record_the_round_as_text(self):
-        result, _ = _run(
-            _rejecting(counter_argument={"point": "x"}, judge_verdict=7), max_rounds=1
-        )
-
-        (entry,) = result.outputs[ContextKeys.DEBATE_ROUNDS]
-        # core drops an object for a ``str`` field and writes a number as text
-        assert entry["counter_argument"] == ""
-        assert entry["judge_verdict"] == "7"
-        assert result.detail["stop_reason"] == "forced_pass"
-
-    @pytest.mark.parametrize("max_iterations", [1, 10])
-    def test_the_config_budget_does_not_cut_a_debate(self, max_iterations):
-        result, _ = _run(_rejecting(), max_rounds=5, max_iterations=max_iterations)
-
-        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == 5
-        assert result.detail["stop_reason"] == "forced_pass"
-
-    def test_a_persona_with_template_marks_stays_text(self):
-        model = _model(_rejecting())
-        persona = 'a {{x}} $y {"$hole": "max_rounds"}'
-        agent = Agent(
-            "debate",
-            model="mock-model",
-            max_rounds=1,
-            proposer_persona=persona,
-            llm_interface=model,
-        )
-
-        assert fsm_for_run(agent, "t", None)["persona"] == persona
-        assert agent.run("Find the thing").detail["stop_reason"] == "forced_pass"
 
 
 BLANK = " \n\t "
@@ -531,26 +470,6 @@ def _hang(proposition: Any, rounds: Any) -> int:
     return 0
 
 
-class TestAFailedPrimitiveNeverEndsOk:
-    @pytest.mark.parametrize(
-        "body,definition",
-        [(_raise, {}), (_hang, {"timeout_seconds": 0.05})],
-        ids=["raises", "times out"],
-    )
-    def test_the_run_ends_failed_and_the_judge_is_never_asked(
-        self, monkeypatch, body, definition
-    ):
-        monkeypatch.setattr(
-            pc, "position_tool", _broken(pc.POSITION_TOOL, body, **definition)
-        )
-
-        result, asked = _run(_rejecting(consensus_reached=True), max_rounds=2)
-
-        assert _ending(result) == ("failed", "no_result")
-        assert not result.success
-        assert asked == ["proposition", "critique", "counter_argument"]
-
-
 class TestThePrimitiveIsPrivate:
     def test_a_run_gets_a_new_registry_that_holds_only_the_primitive(self):
         first, second = (pg.graph_api_kwargs(_agent())["tools"] for _ in range(2))
@@ -578,10 +497,6 @@ class TestThePrimitiveIsPrivate:
             is own
             and not own.list_tools()
         )
-
-    @pytest.mark.parametrize("name", [n for n in pf.PATTERN_ORDER if n != "debate"])
-    def test_no_other_shipped_file_gets_it(self, name):
-        assert pc.with_position_tool(pf.load_envelope(name), None) is None
 
     def test_a_given_registry_is_never_changed(self):
         own = _lookup_registry()

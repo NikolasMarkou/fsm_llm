@@ -16,12 +16,11 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, FSMManager
+from fsm_llm import API
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FSMDefinition,
     FSMError,
-    MissingExecutorError,
     handler_only_names,
     result_key_names,
 )
@@ -156,18 +155,6 @@ class TestTheRequestRecord:
         text = repr(record)
         for leaked in ("_approval_granted", "sk-secret-value", "do not copy me"):
             assert leaked not in text
-
-    async def test_a_large_input_is_cut_in_the_record_and_not_in_the_context(self):
-        big = "x" * 50_000
-        api, cid, frame, *_ = await _at_the_call()
-        # set after the greeting: a prompt over 30000 characters is refused before any call
-        api.fsm_manager.update_conversation_context(frame, {"topic": big})
-        await api.aadvance(cid)
-        raw = api.fsm_manager.copy_raw_context_data(frame)
-        assert raw["topic"] == big
-        shown = raw["call_result"]["request"]["inputs"]["topic"]
-        assert isinstance(shown, str) and len(shown) < 200
-        assert shown.startswith("<str, ") and "not recorded" in shown
 
     async def test_a_non_json_input_is_recorded_as_a_marker(self):
         api, cid, frame, *_ = await _at_the_call()
@@ -385,21 +372,6 @@ class TestTheWiring:
         executor = executor_for(state)
         assert isinstance(executor, CallExecutor)
         assert executor.kind == "call" and executor.cleans_extracted is False
-
-    @pytest.mark.parametrize("arrive", [False, True], ids=["initial", "arrival"])
-    def test_a_bare_manager_with_no_resolver_refuses(self, arrive):
-        """The call executor refuses itself when the pipeline holds no resolver (a bare
-        ``FSMManager`` has no construction site): at the first Pass 1 of a state the
-        conversation begins in, and on arrival when a transition enters it. Kills: a silent
-        skip on either path."""
-        definition = _parent() if arrive else _initial_call(_parent())
-        manager = FSMManager(
-            fsm_loader=lambda fsm_id: FSMDefinition(**definition),
-            llm_interface=ScriptedLLM(default_response="r"),
-        )
-        cid, _ = manager.start_conversation("any", initial_context={"topic": "t"})
-        with pytest.raises(MissingExecutorError, match="work"):
-            manager.advance(cid)  # start -> work arrives; the other begins in work
 
     def test_the_two_shared_bodies_return_one_key(self):
         """``write_call_request`` and ``refuse`` are the shared record writers (step

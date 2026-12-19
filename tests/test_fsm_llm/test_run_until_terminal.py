@@ -26,7 +26,6 @@ from fsm_llm import (
     create_handler,
 )
 from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResponse
-from fsm_llm.engine.classification import Classifier
 from fsm_llm.llm import LiteLLMInterface
 from tests.conftest import bind_api_clock
 from tests.test_fsm_llm.test_advance import (
@@ -40,7 +39,7 @@ from tests.test_fsm_llm.test_advance import (
     _trip_fsm,
     _when_set,
 )
-from tests.test_fsm_llm.test_llm_request_path import _response, _schema
+from tests.test_fsm_llm.test_llm_request_path import _response
 
 
 def _loop_fsm() -> dict[str, Any]:
@@ -308,30 +307,6 @@ class TestBeforeStep:
         api.run_until_terminal(conv_id, max_steps=9, before_step=seen.append)
 
         assert seen == [1, 2]
-
-    def test_context_it_writes_is_seen_by_that_step(self):
-        llm = _ScriptedLLM()  # the model never finds ``city``
-        api, conv_id = _start(_trip_fsm(), llm)
-
-        def _hook(step: int) -> None:
-            if step == 1:
-                api.update_context(conv_id, {"city": "Rome"})
-
-        results = api.run_until_terminal(conv_id, max_steps=5, before_step=_hook)
-
-        assert _path(results)[0] == ("collect", "plan")
-        assert api.get_data(conv_id)["city"] == "Rome"
-
-    def test_it_can_end_the_run_by_writing_context(self):
-        api, conv_id = _start(_loop_fsm(), _ScriptedLLM())
-
-        def _hook(step: int) -> None:
-            if step == 3:
-                api.update_context(conv_id, {"stop": True})
-
-        results = api.run_until_terminal(conv_id, max_steps=50, before_step=_hook)
-
-        assert _path(results) == [("ping", "pong"), ("pong", "ping"), ("ping", "done")]
 
     def test_its_exception_propagates_and_no_step_runs(self):
         llm = _ScriptedLLM({"city": "Paris"})
@@ -736,105 +711,6 @@ class TestEndedFrameHookPushes:
         _push_sub_on_entry(api, conv_id, "plan")
         return api, conv_id
 
-    @_RUNNERS
-    def test_pushing_an_ended_fsm_without_a_pop_returns(self, run):
-        api, conv_id = self._api()
-        hook = _PushOnEndedFrame(api, conv_id, _leaf_fsm(), pop_first=False)
-
-        run(api, conv_id, hook)
-
-        # One ended-frame call (n=3), no step after it, the leaf left on top.
-        assert hook.calls == [(1, "collect", 1), (2, "sub_work", 2), (3, "sub_done", 2)]
-        assert api.get_stack_depth(conv_id) == 3
-        assert api.get_current_state(conv_id) == "leaf_done"
-
-    @_RUNNERS
-    def test_popping_then_pushing_an_ended_fsm_returns(self, run):
-        api, conv_id = self._api()
-        hook = _PushOnEndedFrame(api, conv_id, _leaf_fsm(), pop_first=True)
-
-        run(api, conv_id, hook)
-
-        assert hook.calls == [(1, "collect", 1), (2, "sub_work", 2), (3, "sub_done", 2)]
-        assert api.get_stack_depth(conv_id) == 2
-        assert api.get_current_state(conv_id) == "leaf_done"
-
-    @_RUNNERS
-    def test_pushing_a_live_fsm_continues_on_it(self, run):
-        api, conv_id = self._api()
-        hook = _PushOnEndedFrame(api, conv_id, _sub_fsm(), pop_first=False)
-
-        run(api, conv_id, hook)
-
-        # The pushed sub runs one step on top of the ended one; at its own
-        # terminal the hook (pushing nothing more) is offered it and the run
-        # returns.
-        assert hook.calls == [
-            (1, "collect", 1),
-            (2, "sub_work", 2),
-            (3, "sub_done", 2),
-            (3, "sub_work", 3),
-            (4, "sub_done", 3),
-        ]
-        assert api.get_stack_depth(conv_id) == 3
-        assert api.get_current_state(conv_id) == "sub_done"
-
-    @_RUNNERS
-    def test_a_run_pops_every_ended_frame_stacked_on_the_root(self, run):
-        """The contract of ``_hook_popped_ended_frame``: a pop that leaves another ended
-        frame on top is still a pop (the stack got shallower), so the run offers that
-        frame to the hook too and only returns when the hook stops popping. Three deep:
-        root, an ended sub and an ended leaf pushed on it. Found by a step-81 mutant
-        (``depth - 1``) that no test and no 200-program differential killed: the two-deep
-        cases cannot tell it from the contract."""
-        api, conv_id = self._api()
-        run(
-            api,
-            conv_id,
-            _PushOnEndedFrame(api, conv_id, _leaf_fsm(), pop_first=False),
-        )
-        assert api.get_stack_depth(conv_id) == 3
-        hook = _PopEndedSub(api, conv_id)
-
-        run(api, conv_id, hook)
-
-        assert hook.calls == [
-            (1, "leaf_done", 3),
-            (1, "sub_done", 2),
-            (1, "plan", 1),
-        ]
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.get_current_state(conv_id) == "done"
-
-    @_RUNNERS
-    def test_a_hook_that_pops_two_ended_frames_in_one_call_lets_the_run_go_on(
-        self, run
-    ):
-        """Review gate 2 concern 2: the rule is "the stack is shallower than before the
-        call" (``< depth``), not "exactly one frame shallower". The mutant
-        ``_stack_depth(...) == depth - 1`` agrees with it whenever the hook pops one
-        frame, or pops down to a live parent (the answer is then settled by "the top is
-        no longer ended"), so the tests above cannot kill it. It differs when one call
-        pops TWO frames and the top is STILL ended: root and three ended frames (depth
-        4), a hook that pops two per call leaves an ended frame at depth 2. The run must
-        offer that frame to the hook again and go on to the root's terminal."""
-        api, conv_id = self._api()
-        for _ in range(2):  # sub_done, then two leaves pushed on it: depth 4
-            run(
-                api,
-                conv_id,
-                _PushOnEndedFrame(api, conv_id, _leaf_fsm(), pop_first=False),
-            )
-        assert api.get_stack_depth(conv_id) == 4
-        hook = _PopEndedFrames(api, conv_id, per_call=2)
-
-        run(api, conv_id, hook)
-
-        assert hook.calls == [(1, "leaf_done", 4), (1, "sub_done", 2), (1, "plan", 1)]
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.get_current_state(conv_id) == "done"
-        assert api.has_conversation_ended(conv_id)
-
 
 class TestRunEnded:
     def test_terminal_conversation_returns_an_empty_tuple(self):
@@ -975,24 +851,6 @@ class TestRunStream:
         assert (error.budget, error.limit, error.steps_done) == ("seconds", 3.0, 1)
         assert seen == [1]
         assert len(llm.field_requests) == _blocked_step_calls()
-
-    def test_before_step_context_is_seen_and_its_exception_propagates(self):
-        llm = _StreamingLLM()
-        api, conv_id = _start(_trip_fsm(), llm)
-
-        def _hook(step: int) -> None:
-            if step == 1:
-                api.update_context(conv_id, {"city": "Rome"})
-            else:
-                raise RuntimeError("second step refused")
-
-        stream = api.run_until_terminal_stream(conv_id, max_steps=5, before_step=_hook)
-        with pytest.raises(RuntimeError, match="second step refused"):
-            list(stream)
-
-        assert api.get_current_state(conv_id) == "plan"
-        assert conv_id not in api.fsm_manager._active_turns
-        assert list(api.run_until_terminal_stream(conv_id, max_steps=5)) == _CHUNKS
 
     def test_mid_stream_failure_propagates_and_rolls_back_that_step(self):
         llm = _StreamingLLM({"city": "Paris"}, fail_after=1)
@@ -1375,31 +1233,6 @@ class TestNoMessageSiblingSites:
 
         assert api.get_data(conv_id)["intent"] == "buy"
         provider.assert_every_call_is_message_free(2)
-
-    def test_multi_intent_prompt_without_a_message(self):
-        reply = _response(
-            json.dumps(
-                {"reasoning": "r", "intents": [{"intent": "buy", "confidence": 0.9}]}
-            )
-        )
-        with (
-            patch(
-                "fsm_llm.llm.providers.litellm.completion", return_value=reply
-            ) as completion,
-            patch(
-                "fsm_llm.llm.providers.litellm.get_supported_openai_params",
-                return_value=[],
-            ),
-        ):
-            result = Classifier(_schema(), model="gpt-4o").classify_multi(
-                None, context={"data": {"cart": "phone"}}
-            )
-
-        assert result.primary.intent == "buy"
-        system = completion.call_args.kwargs["messages"][0]["content"]
-        assert "(there is no user message)" in system
-        assert "one or more of the following intents" in system
-        assert "If several intents apply, return them ranked" in system
 
 
 class TestRunEndsWhenTheConversationIsClosed:

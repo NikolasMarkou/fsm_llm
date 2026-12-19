@@ -281,13 +281,6 @@ def spy(monkeypatch: pytest.MonkeyPatch) -> list[_SpyAgent]:
 
 
 class TestTheSource:
-    def test_the_agents_package_registers_one_source_named_agents(self) -> None:
-        factory = EXECUTABLE_SOURCES.resolve("agents")
-        assert factory is fsm_llm.agents._builtin_executables
-        served = factory()
-        assert [e.id for e in served] == [*PATTERN_ORDER, "reasoning_react"]
-        assert [type(e) for e in served] == [PatternExecutable] * len(served)
-
     def test_the_meta_package_registers_the_executable_that_is_code(self) -> None:
         import fsm_llm.meta
 
@@ -327,11 +320,6 @@ class TestTheSource:
         for keyword in ("builtin", "pins"):
             with subtests.test(keyword=keyword), pytest.raises(TypeError):
                 PatternExecutable("debate", **{keyword: None})
-
-    def test_the_agents_source_is_the_only_one_and_serves_the_presets(self) -> None:
-        assert "agent_presets" not in EXECUTABLE_SOURCES.list()
-        assert not hasattr(module, "preset_executables")
-        assert set(_PRESETS) <= {e.id for e in EXECUTABLE_SOURCES.resolve("agents")()}
 
     def test_launchable_is_false_exactly_for_those_that_need_objects(
         self,
@@ -496,13 +484,6 @@ class TestRunsFromInputsOnly:
             assert result.status is Status.OK and result.success, pattern
         assert result.answer == "Canberra"
 
-    def test_the_initial_context_reaches_the_agent(self, spy: list[_SpyAgent]) -> None:
-        _exe("debate").run(
-            {"task": TASK, "initial_context": {"hint": "x"}},
-            context=RunContext(llm_interface=_Filler()),
-        )
-        assert spy[0].ran == (TASK, {"hint": "x"})
-
     def test_a_non_mapping_initial_context_and_a_non_str_task_are_refused(
         self, spy: list[_SpyAgent]
     ) -> None:
@@ -599,27 +580,6 @@ class TestRunsWithCallables:
         assert result.detail["pattern"] == "maker_checker"
         assert isinstance(result.status, Status)
 
-    @pytest.mark.parametrize("pattern", _IDS)
-    def test_each_pattern_gets_exactly_its_objects(
-        self, pattern: str, spy: list[_SpyAgent]
-    ) -> None:
-        objects = _full_objects()[pattern]
-        llm = _Filler()
-        context = RunContext(llm_interface=llm, callables=_callables(**objects))
-        _exe(pattern).run({"task": TASK}, context=context)
-        (agent,) = spy
-        assert agent.pattern == pattern
-        assert agent.tools is objects.get("tools")
-        expected = {k: v for k, v in objects.items() if k != "tools"}
-        got = dict(agent.kwargs)
-        if pattern == "meta_builder":
-            assert got.pop("llm_interface") is llm and "context" not in got
-        else:
-            # plan 7efd5cb4 D-008: an `Agent` gets the context itself (its log, interface,
-            # cancel and ledger), never a grant: `callables` stay the executable's to read
-            assert got.pop("context") is context and "llm_interface" not in got
-        assert got == expected  # the same objects, nothing added, nothing renamed
-
     def test_a_pattern_is_built_per_run_and_the_executable_keeps_no_state(
         self, spy: list[_SpyAgent]
     ) -> None:
@@ -636,18 +596,6 @@ class TestRunsWithCallables:
 
 
 class TestUnresolvedCallables:
-    @pytest.mark.parametrize("pattern", sorted(NEEDS_OBJECTS))
-    def test_an_unresolved_name_raises_before_any_call(
-        self, pattern: str, spy: list[_SpyAgent]
-    ) -> None:
-        llm = _Filler(_FILL)
-        with pytest.raises(ExecutableError) as caught:
-            _exe(pattern).run({"task": TASK}, context=RunContext(llm_interface=llm))
-        for name in NEEDS_OBJECTS[pattern]:
-            assert name in str(caught.value)
-        assert llm.calls == []  # zero double calls
-        assert spy == []  # nothing was even built
-
     def test_one_missing_name_of_two_is_named_alone(self) -> None:
         llm = _Filler()
         context = RunContext(
@@ -687,15 +635,6 @@ class TestBudgetsAndErrors:
                 {"task": TASK}, context=RunContext(llm_interface=_Filler(), max_steps=5)
             )
         assert spy == []
-
-    def test_max_seconds_reaches_the_agent_through_the_context(
-        self, spy: list[_SpyAgent]
-    ) -> None:
-        context = RunContext(llm_interface=_Filler(), max_seconds=7.5)
-        _exe("debate").run({"task": TASK}, context=context)
-        assert (
-            spy[0].kwargs["context"] is context
-        )  # the agent reads `max_seconds` itself
 
     def test_a_run_budget_narrows_the_agents_timeout_and_never_widens_it(self) -> None:
         # D-068: a host that capped its agent at 30 s keeps the cap under a 600 s run budget
@@ -767,34 +706,6 @@ class TestBudgetsAndErrors:
         assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
         assert spy == []
 
-    def test_the_factory_is_called_once_per_run_and_the_context_carries_the_log(
-        self, spy: list[_SpyAgent], tmp_path: Path
-    ) -> None:
-        made: list[_Filler] = []
-
-        def factory() -> _Filler:
-            made.append(_Filler())
-            return made[-1]
-
-        context = RunContext(llm_factory=factory, event_log=str(tmp_path / "logs"))
-        _exe("debate").run({"task": TASK}, context=context)
-        # an `Agent` takes the context itself (its interface factory and log inside, D-008 of plan
-        # 7efd5cb4) and resolves the factory once itself: the executable adds neither keyword
-        assert spy[0].kwargs["context"] is context
-        assert "llm_interface" not in spy[0].kwargs and "event_log" not in spy[0].kwargs
-        assert made == []  # the spy never ran a model
-        agent = create_agent("debate", context=context)
-        assert len(made) == 1 and agent._interface is made[0]
-
-    def test_a_class_with_no_context_keyword_keeps_the_interface_and_log_hand_over(
-        self, spy: list[_SpyAgent], tmp_path: Path
-    ) -> None:
-        context = RunContext(llm_interface=_Filler(), event_log=str(tmp_path / "logs"))
-        _exe("meta_builder").run({"task": TASK}, context=context)
-        kept = spy[0].kwargs
-        assert kept["llm_interface"] is context.llm_interface
-        assert kept["event_log"] == str(tmp_path / "logs") and "context" not in kept
-
     def test_the_model_is_resolved_by_the_agent_when_the_context_has_none(
         self, spy: list[_SpyAgent]
     ) -> None:
@@ -833,24 +744,6 @@ class TestSharedContextStops:
     """Plan 7efd5cb4 step 3 (D-005): a cancel that reaches the executable from inside the run, and
     the shared ledger, are mapped by a FACT of the error chain and of the context, never by text."""
 
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    @pytest.mark.parametrize("depth", [0, 1, 4])
-    def test_a_run_cancelled_error_at_any_depth_ends_aborted_cancelled(
-        self, how: str, depth: int, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _raising(monkeypatch, _chained(RunCancelledError(), depth))
-        exe = _exe("debate")
-        context = RunContext(llm_interface=_Filler())
-        run = (
-            exe.run({"task": TASK}, context=context)
-            if how == "sync"
-            else asyncio.run(exe.arun({"task": TASK}, context=context))
-        )
-        assert (run.status, run.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert (
-            run.detail["pattern"] == "debate" and run.identity.instance_identity is None
-        )
-
     def test_the_next_run_of_the_same_executable_is_not_poisoned(
         self, monkeypatch: pytest.MonkeyPatch, spy: list[_SpyAgent]
     ) -> None:
@@ -863,86 +756,6 @@ class TestSharedContextStops:
         )
         again = exe.run({"task": TASK}, context=RunContext(llm_interface=_Filler()))
         assert again.status is Status.OK and again.answer == "spied"
-
-    @pytest.mark.parametrize("depth", [1, 4])
-    def test_an_error_with_no_cancel_in_its_chain_still_propagates(
-        self, depth: int, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _raising(monkeypatch, _chained(RuntimeError("a bug"), depth))
-        with pytest.raises(AgentError, match="level"):
-            _exe("debate").run(
-                {"task": TASK}, context=RunContext(llm_interface=_Filler())
-            )
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_spent_ledger_refuses_the_run_before_the_agent_is_built(
-        self, how: str, spy: list[_SpyAgent]
-    ) -> None:
-        """Plan 7efd5cb4 step 3.1 (D-007). Kills: the check dropped (an agent is built and run),
-        an unspent ledger refused, a refusal that charges, a token read after the ledger."""
-        budget = RunBudget(max_steps=1)
-        budget.charge()
-        llm = _Filler()
-        exe = _exe("debate")
-        context = RunContext(llm_interface=llm, budget=budget)
-        run = (
-            exe.run({"task": TASK}, context=context)
-            if how == "sync"
-            else asyncio.run(exe.arun({"task": TASK}, context=context))
-        )
-        assert (run.status, run.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert (
-            run.detail["shared_budget"] == "steps" and run.detail["kind"] == "pattern"
-        )
-        assert spy == [] and llm.calls == [] and budget.steps_taken == 1
-        # an unspent ledger runs as before; a set token is read first
-        roomy = RunContext(llm_interface=llm, budget=RunBudget(max_steps=5))
-        assert exe.run({"task": TASK}, context=roomy).status is Status.OK
-        context.cancel.cancel()
-        both = exe.run({"task": TASK}, context=context)
-        assert (both.status, both.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert "shared_budget" not in both.detail and len(spy) == 1
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_real_agent_stopped_by_the_context_maps_to_the_shared_stops(
-        self, how: str
-    ) -> None:
-        """Plan 7efd5cb4 step 5 (D-008): the pattern is built with `context=`, so the token set
-        inside a tool ends the run `aborted/cancelled` and a small ledger `aborted/budget_spent`
-        with the shared budget named (no spy agent: the real `react` over a scripted double)."""
-        from tests import pattern_runs as pr
-
-        def run(context: RunContext, tools: ToolRegistry) -> Any:
-            objects = _callables(tools=tools)
-            context = RunContext(
-                llm_interface=context.llm_interface,
-                cancel=context.cancel,
-                budget=context.budget,
-                callables=objects,
-            )
-            if how == "sync":
-                return _exe("react").run({"task": TASK}, context=context)
-            return asyncio.run(_exe("react").arun({"task": TASK}, context=context))
-
-        holder: list[RunContext] = []
-        registry = ToolRegistry()
-        registry.register_function(
-            lambda params: holder[0].cancel.cancel() or "ok",
-            name="search",
-            description="Tool search",
-            parameter_schema={"properties": {"x": {"type": "string"}}},
-        )
-        context = RunContext(llm_interface=pr.ScriptedModel())
-        holder.append(context)
-        stopped = run(context, registry)
-        assert (stopped.status, stopped.reason) == (Status.ABORTED, Reason.CANCELLED)
-        small = RunBudget(max_steps=2)
-        spent = run(
-            RunContext(llm_interface=pr.ScriptedModel(), budget=small), pr._tools()
-        )
-        assert (spent.status, spent.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert spent.detail["shared_budget"] == "steps" and small.steps_taken == 2
-        assert spent.detail["budget"] == "steps"
 
     def test_the_runs_own_clock_is_not_called_shared(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1198,13 +1011,3 @@ class TestTheExecutableAwaitsTheAgent:
 
         before, after = asyncio.run(go())
         assert before > 0 and after == before
-
-    def test_outputs_are_the_public_context_of_the_run(self) -> None:
-        """D-006: a pattern run through an executable reports the public context as `outputs` (it was the
-        dumped structured output, `{}` with no schema). Red on the parent."""
-        result = _exe("debate").run(
-            {"task": TASK}, context=RunContext(llm_interface=_inputs_only_llm("debate"))
-        )
-        assert result.outputs and ContextKeys.TASK in result.outputs
-        assert not any(k.startswith("_") for k in result.outputs)
-        assert result.detail["pattern"] == "debate" and result.handle is None

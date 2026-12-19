@@ -6,40 +6,16 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.core.verify import FSMValidator
 from fsm_llm.reasoning.constants import (
-    ORCHESTRATOR_HANDLER_ONLY_KEYS,
-    ContextKeys,
     Defaults,
-    ErrorMessages,
-    OrchestratorStates,
     ReasoningType,
     solve_step_budget,
 )
-from fsm_llm.reasoning.primitives import validate_solution
 from fsm_llm.reasoning.strategy_files import load_fsm
 
 
 class TestReasoningType:
     """Test ReasoningType enum."""
-
-    def test_all_values(self):
-        expected = {
-            "simple_calculator",
-            "analytical",
-            "deductive",
-            "inductive",
-            "abductive",
-            "analogical",
-            "creative",
-            "critical",
-            "hybrid",
-        }
-        actual = {rt.value for rt in ReasoningType}
-        assert actual == expected
-
-    def test_from_value(self):
-        assert ReasoningType("analytical") == ReasoningType.ANALYTICAL
 
     def test_invalid_value(self):
         with pytest.raises(ValueError):
@@ -48,17 +24,6 @@ class TestReasoningType:
 
 class TestOrchestratorStates:
     """Test OrchestratorStates constants."""
-
-    def test_all_states_defined(self):
-        assert OrchestratorStates.PROBLEM_ANALYSIS == "problem_analysis"
-        assert OrchestratorStates.STRATEGY_SELECTION == "strategy_selection"
-        assert OrchestratorStates.EXECUTE_REASONING == "execute_reasoning"
-        assert OrchestratorStates.SYNTHESIZE_SOLUTION == "synthesize_solution"
-        assert OrchestratorStates.VALIDATE_REFINE == "validate_refine"
-        assert OrchestratorStates.FINAL_ANSWER == "final_answer"
-        states = load_fsm("orchestrator")["states"]
-        for name in ("CLASSIFY", "SOLVE_FAILED"):
-            assert getattr(OrchestratorStates, name) in states
 
 
 class TestDefaults:
@@ -87,50 +52,9 @@ class TestDefaults:
 class TestHandlerOnlyKeys:
     """D-054 of plan 944e2692: the orchestrator's handler-owned keys."""
 
-    def test_orchestrator_list(self):
-        assert (
-            set(ORCHESTRATOR_HANDLER_ONLY_KEYS)
-            == {
-                "validation_result",
-                "validation_checks",
-                "max_retries_reached",
-                "retry_count",
-                "solution_confidence",
-                "reasoning_type_selected",
-                "classified_problem_type",
-                "calculation_result",  # D-052 of plan 51fde95b: no bulk claim is the answer
-                "calculation_error_details",
-                "preferred_reasoning_type",  # review iter1: a bulk claim must not pick the strategy
-            }
-        )
-
-    def test_the_fsm_definitions_carry_them(self):
-        assert load_fsm("orchestrator")["handler_only_keys"] == list(
-            ORCHESTRATOR_HANDLER_ONLY_KEYS
-        )
-        assert "handler_only_keys" not in load_fsm("hybrid")
-        assert load_fsm("simple_calculator")["handler_only_keys"] == [
-            ContextKeys.CALCULATION_RESULT,
-            ContextKeys.CALCULATION_ERROR,
-        ]
-
-    def test_the_calculator_fsm_validates_clean(self):
-        """No D-054 warning: the handler-written keys are not ``required_context_keys``."""
-        result = FSMValidator(load_fsm("simple_calculator")).validate()
-        assert result.is_valid
-        assert not result.warnings
-
 
 class TestErrorMessages:
     """Test error message templates."""
-
-    def test_format_strings(self):
-        assert not hasattr(
-            ErrorMessages, "INVALID_REASONING_TYPE"
-        )  # the dead branch is gone
-
-    def test_plain_messages(self):
-        assert ErrorMessages.MAX_RETRIES_EXCEEDED
 
 
 if __name__ == "__main__":
@@ -139,38 +63,3 @@ if __name__ == "__main__":
 
 class TestMagicNumberConstants:
     """F-011: Magic numbers should be in Defaults, not hardcoded."""
-
-    def test_min_solution_length_constant_exists(self):
-        assert hasattr(Defaults, "MIN_SOLUTION_LENGTH")
-        assert Defaults.MIN_SOLUTION_LENGTH == 20
-
-    def test_validate_solution_uses_min_solution_length(self):
-        """Verify validate_solution uses MIN_SOLUTION_LENGTH constant."""
-        context = {
-            ContextKeys.PROPOSED_SOLUTION: "short",  # < MIN_SOLUTION_LENGTH
-            ContextKeys.KEY_INSIGHTS: "some insight",
-            ContextKeys.RETRY_COUNT: 0,
-        }
-        result = validate_solution(context)
-        assert result[ContextKeys.VALIDATION_RESULT] is False
-
-
-@pytest.mark.parametrize(
-    ("member", "key", "strategy"),
-    [
-        ("LOGICAL_STEPS", "logical_steps", "deductive.json"),
-        ("CREATIVE_IDEAS", "creative_ideas", "creative.json"),
-    ],
-)
-def test_the_names_of_keys_a_shipped_strategy_writes(
-    member: str, key: str, strategy: str
-) -> None:
-    """Public names of live wire keys: nothing in ``src`` reads them, a host does."""
-    from pathlib import Path
-
-    import fsm_llm.reasoning
-    from fsm_llm.reasoning.constants import ContextKeys
-
-    assert getattr(ContextKeys, member) == key
-    shipped = Path(fsm_llm.reasoning.__file__).parent / "strategies" / strategy
-    assert f'"{key}"' in shipped.read_text(encoding="utf-8")

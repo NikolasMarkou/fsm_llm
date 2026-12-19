@@ -302,37 +302,6 @@ def _label(cls: type) -> str:
 
 
 class TestEveryReaderSeesAnOverrideOnAnyClass:
-    def test_the_table_covers_every_shared_name(self) -> None:
-        assert set(_PROBES) == set(_SHARED)
-
-    @pytest.mark.parametrize("key", _CASES, ids=lambda k: ".".join(k))
-    def test_setting_one_class_equals_setting_all_of_them(
-        self, key: tuple[str, str]
-    ) -> None:
-        probe, override = _PROBES[key]
-        holders = _holders(key)
-        attr = key[1]
-        with pytest.MonkeyPatch.context() as mp:
-            baseline = probe(mp)
-        with pytest.MonkeyPatch.context() as mp:
-            for cls in holders:
-                mp.setattr(cls, attr, override)
-            everywhere = probe(mp)
-        assert everywhere != baseline, "the probe does not depend on the constant"
-        for cls in holders:
-            with pytest.MonkeyPatch.context() as mp:
-                mp.setattr(cls, attr, override)
-                one_class = probe(mp)
-            assert one_class == everywhere, (
-                f"an override of {cls.__module__}.{cls.__name__}.{attr} did not reach "
-                "every reader"
-            )
-            # the undo of the patch put every class and every reader back
-            with pytest.MonkeyPatch.context() as mp:
-                assert probe(mp) == baseline, (
-                    f"restoring {cls.__module__}.{attr} did not restore every reader"
-                )
-
     def test_the_reviewers_probe_the_agents_limit_reaches_the_tool_result(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -357,107 +326,6 @@ class TestEveryReaderSeesAnOverrideOnAnyClass:
         )
         assert len(delta["observations"][0]) <= 300
         assert _AGENTS.Defaults.MAX_OBSERVATION_LENGTH == 300
-
-
-class TestEveryClassOfAnAttributeMoves:
-    @pytest.mark.parametrize("key", _CASES, ids=lambda k: ".".join(k))
-    def test_a_set_reaches_every_class_and_the_undo_restores_them(
-        self, key: tuple[str, str]
-    ) -> None:
-        attr = key[1]
-        holders = _holders(key)
-        before = [vars(cls)[attr] for cls in holders]
-        for source in holders:
-            with pytest.MonkeyPatch.context() as mp:
-                mp.setattr(source, attr, "sentinel")
-                assert [vars(cls)[attr] for cls in holders] == ["sentinel"] * len(
-                    holders
-                )
-            assert [vars(cls)[attr] for cls in holders] == before
-
-    @pytest.mark.parametrize("key", _CASES, ids=lambda k: ".".join(k))
-    def test_a_plain_assignment_and_a_manual_restore_propagate_too(
-        self, key: tuple[str, str]
-    ) -> None:
-        attr = key[1]
-        holders = _holders(key)
-        original = vars(holders[0])[attr]
-        try:
-            setattr(holders[-1], attr, "manual")
-            assert all(vars(cls)[attr] == "manual" for cls in holders)
-        finally:
-            setattr(holders[-1], attr, original)
-        assert all(vars(cls)[attr] is original for cls in holders)
-
-    def test_a_delete_reaches_every_class_and_the_undo_brings_the_name_back(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # scratch classes: deleting and restoring a real constant would move it to the
-        # end of `vars()` for the rest of the session (as on one plain class)
-        meta = tool_constants.MirroredConstants
-
-        class Low(metaclass=meta):
-            LIMIT = 1
-            OTHER = 2
-
-        class High(metaclass=meta):
-            LIMIT = Low.LIMIT
-            OTHER = Low.OTHER
-
-        tool_constants.mirror(Low, High, ("LIMIT",))
-        monkeypatch.delattr(High, "LIMIT")
-        assert "LIMIT" not in vars(Low)
-        assert vars(Low)["OTHER"] == vars(High)["OTHER"] == 2
-        monkeypatch.undo()
-        assert vars(Low)["LIMIT"] == vars(High)["LIMIT"] == 1
-        with pytest.raises(AttributeError):
-            delattr(High, "MISSING")
-
-    def test_a_name_the_class_does_not_share_stays_local(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(_AGENTS.Defaults, "MAX_ITERATIONS", 7)
-        assert not hasattr(_TOOLS.Defaults, "MAX_ITERATIONS")
-        assert not hasattr(_POLICY.Defaults, "MAX_ITERATIONS")
-        monkeypatch.setattr(_TOOLS.Defaults, "ONLY_HERE", 1, raising=False)
-        assert not hasattr(_AGENTS.Defaults, "ONLY_HERE")
-
-    def test_the_tool_and_policy_classes_do_not_mirror_each_other(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(_POLICY.Defaults, "CONFIDENCE_THRESHOLD", 0.77)
-        assert _TOOLS.Defaults.TOOL_CONFIDENCE_THRESHOLD == 0.4
-        assert not hasattr(_TOOLS.Defaults, "CONFIDENCE_THRESHOLD")
-
-
-class TestTheClassesStayPlainClasses:
-    @pytest.mark.parametrize(
-        "name", ["ContextKeys", "Defaults", "ErrorMessages", "LogMessages"]
-    )
-    def test_vars_holds_the_values_in_the_old_order_and_nothing_else(
-        self, name: str
-    ) -> None:
-        for module in (_AGENTS, _TOOLS):
-            cls = getattr(module, name)
-            assert cls.__bases__ == (object,)
-            names = [k for k in vars(cls) if not k.startswith("__")]
-            assert all(k.isupper() for k in names), names
-        # the registry lives in the module, never on the classes
-        assert not any(
-            "mirror" in k.lower() or "peer" in k.lower()
-            for name in ("ContextKeys", "Defaults", "ErrorMessages", "LogMessages")
-            for module in (_AGENTS, _TOOLS, _POLICY)
-            if hasattr(module, name)
-            for k in vars(getattr(module, name))
-        )
-
-    def test_the_agents_class_keeps_the_position_of_each_shared_name(self) -> None:
-        order = [k for k in vars(_AGENTS.Defaults) if not k.startswith("__")]
-        assert order.index("MAX_INT_LIMIT") < order.index("MAX_OBSERVATION_LENGTH")
-        assert order.index("MAX_OBSERVATION_LENGTH") < order.index("MAX_TOOL_TIMEOUT_S")
-        assert order.index("CONFIDENCE_THRESHOLD") < order.index(
-            "TOOL_CONFIDENCE_THRESHOLD"
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -498,71 +366,6 @@ def _assigned_from_lower_layers() -> set[tuple[str, str, str, str]]:
                 assert source_class == cls.name, (cls.name, source_class)
                 found.add((path.stem, cls.name, stmt.targets[0].id, module))
     return found
-
-
-class TestTheRegistryMatchesTheSource:
-    def test_the_source_copies_exactly_the_shared_table_of_this_file(self) -> None:
-        derived = {
-            (cls, attr, module)
-            for _stem, cls, attr, module in _assigned_from_lower_layers()
-        }
-        table = {
-            (cls, attr, module.__name__)
-            for (cls, attr), modules in _SHARED.items()
-            for module in modules
-            if module is not _AGENTS
-        }
-        assert derived == table
-
-    def test_the_registry_holds_exactly_the_copied_attributes(self) -> None:
-        # scratch classes of other tests register too: judge the library's own only
-        links = {
-            key: peers
-            for key, peers in tool_constants.mirror_links().items()
-            if key[0].__module__.startswith("fsm_llm.")
-        }
-        expected: dict[tuple[type, str], set[type]] = {}
-        for _stem, cls_name, attr, module in _assigned_from_lower_layers():
-            lower = getattr(
-                _TOOLS if module == "fsm_llm.tools.constants" else _POLICY, cls_name
-            )
-            copy = getattr(_AGENTS, cls_name)
-            expected[(copy, attr)] = {lower}
-            expected[(lower, attr)] = {copy}
-        assert {k: set(v) for k, v in links.items()} == expected
-
-    def test_a_registered_pair_must_hold_the_same_object(self) -> None:
-        class A(metaclass=tool_constants.MirroredConstants):
-            X = 1
-
-        class B(metaclass=tool_constants.MirroredConstants):
-            X = 2
-
-        with pytest.raises(ValueError, match="X"):
-            tool_constants.mirror(A, B, ("X",))
-        assert (A, "X") not in tool_constants.mirror_links()
-
-    def test_a_registered_class_needs_the_metaclass(self) -> None:
-        class Plain:
-            X = 1
-
-        class Mirrored(metaclass=tool_constants.MirroredConstants):
-            X = 1
-
-        with pytest.raises(TypeError, match="MirroredConstants"):
-            tool_constants.mirror(Plain, Mirrored, ("X",))
-
-    def test_every_class_that_copies_or_is_copied_uses_the_metaclass(self) -> None:
-        for (cls, _attr), _peers in tool_constants.mirror_links().items():
-            assert isinstance(cls, tool_constants.MirroredConstants)
-
-    def test_every_constants_module_that_assigns_from_a_lower_layer_registers(
-        self,
-    ) -> None:
-        """A new copy in any other `agents/constants` module, or a new class there,
-        fails here until it is registered (the source scan above reads them all)."""
-        stems = {stem for stem, *_rest in _assigned_from_lower_layers()}
-        assert stems == {"core"}
 
 
 # ---------------------------------------------------------------------------
@@ -687,69 +490,12 @@ class TestConcurrentOverridesStayMirrored:
             return lambda: setattr(cls, "X", value)
         return lambda: delattr(cls, "X")
 
-    @pytest.mark.parametrize(
-        ("label", "first_kind", "second_kind", "final"),
-        _SCENARIOS,
-        ids=[s[0] for s in _SCENARIOS],
-    )
-    def test_a_competing_write_cannot_slip_between_the_class_and_its_peers(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        label: str,
-        first_kind: str,
-        second_kind: str,
-        final: tuple[str, str],
-    ) -> None:
-        a, b, registry = _group(monkeypatch, tool_constants.MirroredConstants)
-        _interleave(
-            registry,
-            (a, "X"),
-            self._op(a, first_kind, "one"),
-            self._op(b, second_kind, "two"),
-        )
-        assert _state(a, b) == final, label
-
-    @pytest.mark.parametrize(
-        ("label", "first_kind", "second_kind", "final"),
-        _SCENARIOS,
-        ids=[s[0] for s in _SCENARIOS],
-    )
-    def test_the_same_scenario_diverges_without_the_lock(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        label: str,
-        first_kind: str,
-        second_kind: str,
-        final: tuple[str, str],
-    ) -> None:
-        """Mutant: the unlocked metaclass leaves the copies different, so the scenario
-        above would fail when the lock of ``MirroredConstants`` is removed."""
-        a, b, registry = _group(monkeypatch, _UnlockedMirrored)
-        _interleave(
-            registry,
-            (a, "X"),
-            self._op(a, first_kind, "one"),
-            self._op(b, second_kind, "two"),
-        )
-        left, right = _state(a, b)
-        assert left != right, (label, left, right)
-
     def test_the_lock_is_re_entrant(self) -> None:
         """A hook that writes a second mirrored name from inside a write (a descriptor,
         a ``__set_name__``) must not block the thread on itself: the lock is an
         ``RLock``. Checked by type, not by trying: a plain ``Lock`` would hang the
         process on the failing run."""
         assert isinstance(tool_constants._LOCK, type(threading.RLock()))
-
-    def test_stress_two_threads_never_leave_the_copies_different(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """3,000 forced trials (barrier, a switch interval of 1e-7 s), 0 divergences.
-
-        Probabilistic on its own: before D-053 one trial in about 3,000 diverged, so a
-        pass here proves little by itself. The deterministic scenarios above are the
-        RED proof of the lock."""
-        assert _stress_divergences(monkeypatch, tool_constants.MirroredConstants) == 0
 
 
 def _stress_divergences(

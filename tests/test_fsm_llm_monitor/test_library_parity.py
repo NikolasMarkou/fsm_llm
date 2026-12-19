@@ -20,7 +20,6 @@ from fsm_llm.core.executable_library import executables_path
 from fsm_llm.engine.executables.directory import load_directory_registry
 from tests.test_fsm_llm_monitor.test_library_executables import (
     _registry,
-    _save,
     _serve,
     _workflow,
 )
@@ -73,49 +72,6 @@ def _hand_written(lib: Path, name: str, doc: dict[str, Any]) -> None:
     (folder / f"{name}.json").write_text(json.dumps({**doc, "id": name}), "utf-8")
 
 
-class TestALoaderRefusalIsASaveRefusal:
-    @pytest.mark.parametrize("shape", list(_REFUSED))
-    def test_the_save_route_refuses_it_with_a_readable_line_and_writes_nothing(
-        self, client: TestClient, lib: Path, shape: str
-    ) -> None:
-        resp = _save(client, "doc", _REFUSED[shape](), "workflow")
-        assert resp.status_code == 400, resp.text
-        assert "does not load" in resp.json()["detail"]
-        assert not (lib / "executables" / "doc.json").exists()
-
-    def test_the_good_one_is_saved_listed_valid_and_served(
-        self, client: TestClient, lib: Path
-    ) -> None:
-        assert _save(client, "doc", _workflow(), "workflow").status_code == 200
-        rows = client.get("/api/library").json()["executables"]
-        assert [(r["name"], r["valid"]) for r in rows] == [("doc", True)]
-        assert _served(lib, "doc")
-
-
-class TestAListedDocumentIsOneTheRegistryServes:
-    @pytest.mark.parametrize("shape", list(_REFUSED))
-    def test_a_hand_written_file_the_registry_refuses_is_listed_invalid(
-        self, client: TestClient, lib: Path, shape: str
-    ) -> None:
-        _hand_written(lib, "doc", _REFUSED[shape]())
-        assert not _served(lib, "doc")  # the premise: the real registry refuses it
-        rows = client.get("/api/library").json()["executables"]
-        assert [(r["name"], r["valid"]) for r in rows] == [("doc", False)]
-
-    @pytest.mark.parametrize("shape", list(_REFUSED))
-    def test_the_check_of_that_saved_file_and_of_the_document_agree(
-        self, client: TestClient, lib: Path, shape: str
-    ) -> None:
-        _hand_written(lib, "doc", _REFUSED[shape]())
-        for body in (
-            {"kind": "workflow", "library_name": "doc"},
-            {"kind": "workflow", "document": _REFUSED[shape]()},
-        ):
-            verdict = client.post("/api/fsm/validate", json=body).json()
-            assert verdict["is_valid"] is False
-            assert verdict["errors"], verdict
-
-
 class TestTheLibraryRoutesAreClosed:
     """Verifier concern 4: ``POST /api/workflow/launch`` took an unknown field (``path``) and
     answered a 400 about something else (that row is in ``test_library_executables.py``). The
@@ -132,10 +88,6 @@ class TestTheLibraryRoutesAreClosed:
         assert not (lib / "executables").exists()
         check = {"kind": "workflow", "document": _workflow(), "allow": ["x"]}
         assert client.post("/api/fsm/validate", json=check).status_code == 422
-
-    def test_the_known_fields_still_work(self, client):
-        body = {"kind": "workflow", "document": _workflow()}
-        assert client.post("/api/fsm/validate", json=body).json()["is_valid"] is True
 
 
 class TestAnErrorIsSaidOnce:

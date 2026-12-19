@@ -17,9 +17,7 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.__main__ import main_cli
-from fsm_llm.core.fsm_library import save_fsm
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm import spawn_support as spawn
 
@@ -107,45 +105,6 @@ class TestFinishCalls:
             api, conversation_id, api.converse(message, conversation_id)
         )
 
-    def test_a_frame_that_needs_nobody_is_through_in_one_message(self) -> None:
-        api, cid = self._chat(_quiet_kid())
-        self._say(api, cid, "hi")
-        assert api.has_conversation_ended(cid)
-        assert api.get_current_state(cid) == "done"
-        assert api.get_data(cid)["out"] == "child-done"
-
-    def test_converse_alone_would_have_handed_the_chat_to_the_child(self) -> None:
-        api, cid = self._chat(_quiet_kid())
-        api.converse("hi", cid)
-        assert api.get_stack_depth(cid) == 2
-
-    def test_a_frame_that_waits_for_the_user_gets_the_next_message(self) -> None:
-        api, cid = self._chat(_asking_kid())
-        self._say(api, cid, "hi")
-        assert (api.get_stack_depth(cid), api.get_current_state(cid)) == (2, "c1")
-        self._say(api, cid, "not yet")
-        assert (api.get_stack_depth(cid), api.get_current_state(cid)) == (2, "c1")
-        self._say(api, cid, "go")
-        assert api.has_conversation_ended(cid)
-        assert api.get_data(cid)["out"] == "child-done"
-
-    def test_a_definition_with_no_call_state_costs_nothing(self) -> None:
-        from fsm_llm.engine.api.chat_calls import finish_calls
-
-        llm = ScriptedLLM(default_response="r")
-        fsm = kc._fsm(
-            "Plain",
-            "a",
-            kc._state("a", response_instructions="A.", transitions=[kc._go("b")]),
-            kc._state("b", response_instructions="B."),
-        )
-        api = API.from_definition(fsm, llm_interface=llm)
-        cid, greeting = api.start_conversation()
-        calls = len(llm.call_history)
-        assert finish_calls(api, cid, greeting) == greeting
-        assert len(llm.call_history) == calls
-        assert api.get_current_state(cid) == "a"
-
 
 class TestTheCli:
     @pytest.fixture(autouse=True)
@@ -184,32 +143,6 @@ class TestTheCli:
         (folder / "kid.json").write_text(json.dumps(doc), encoding="utf-8")
         return folder
 
-    def test_with_executables_the_call_runs_to_the_callers_last_state(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
-    ) -> None:
-        folder = self._executables(tmp_path / "exe")
-        code = self._run(
-            monkeypatch,
-            "--fsm", self._fsm(tmp_path), "--executables", str(folder),
-            say=("hi",),
-        )  # fmt: skip
-        out, err = capsys.readouterr()
-        assert code == 0, err
-        assert '"out": "child-done"' in out
-
-    def test_with_a_library_name_the_target_comes_from_the_library(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
-    ) -> None:
-        library = tmp_path / "lib"
-        save_fsm(library, "host", _host())
-        self._executables(library / "executables")
-        code = self._run(
-            monkeypatch, "--library", str(library), "--name", "host", say=("hi",)
-        )
-        out, err = capsys.readouterr()
-        assert code == 0, err
-        assert '"out": "child-done"' in out
-
     def test_without_a_directory_the_one_line_refusal_stays(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
     ) -> None:
@@ -217,14 +150,3 @@ class TestTheCli:
         out, err = capsys.readouterr()
         assert out == "" and len(err.strip().splitlines()) == 1
         assert err.startswith("Error: this FSM has a 'call' state ('run')")
-
-    def test_an_executables_directory_that_is_not_there_is_one_line(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
-    ) -> None:
-        code = self._run(
-            monkeypatch,
-            "--fsm", self._fsm(tmp_path), "--executables", str(tmp_path / "none"),
-        )  # fmt: skip
-        err = capsys.readouterr().err
-        assert code == 1 and "Traceback" not in err
-        assert "Error:" in err

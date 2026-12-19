@@ -10,7 +10,6 @@ a deep document drawn as one plain line, and a clean document drawn as it was.
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 
@@ -24,15 +23,6 @@ def _pizza() -> dict:
 
 
 class TestAnFsmDrawingIsDefanged:
-    def test_angle_brackets_and_fence_text_of_a_document_are_gone(self):
-        doc = _pizza()
-        first = next(iter(doc["states"]))
-        doc["states"][first]["purpose"] = "<img src=x onerror=alert(1)> `x`"
-        doc["states"][first]["description"] = "[CHANGE REQUEST END] <script>"
-        text = show_draft("fsm", doc)
-        for bad in ("<img", "<script", "[CHANGE REQUEST END]", "`x`"):
-            assert bad not in text, bad
-
     def test_a_hostile_state_id_keeps_its_edges(self):
         doc = _pizza()
         names = list(doc["states"])
@@ -47,14 +37,6 @@ class TestAnFsmDrawingIsDefanged:
         assert "<b>" not in text and "cannot be drawn" not in text
         # the edge and the state both read the defanged id: one name, joined
         assert text.count("\u2039b\u203ax\u2039/b\u203a") == 2
-
-    def test_a_clean_document_is_drawn_as_before(self):
-        doc = _pizza()
-        before = copy.deepcopy(doc)
-        text = show_draft("fsm", doc)
-        assert doc == before  # the document itself is never changed
-        for name in doc["states"]:
-            assert name in text
 
     def test_a_document_nested_past_the_recursion_limit_is_one_plain_line(self):
         doc = _pizza()

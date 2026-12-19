@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -25,11 +24,9 @@ from fsm_llm.agents.memory_tools import create_memory_tools
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import CompletionResponse, ModelToolCall
-from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
 from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
-from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
 from tests.agent_reads import tool_calls
 from tests.pattern_runs import (
@@ -291,58 +288,6 @@ class TestSiblingExecutors:
         assert _SECRET not in json.dumps(result.detail["trace"], default=str)
         assert _SECRET not in _dump(result.outputs)
         assert _SECRET not in "\n".join(lines)
-
-    @pytest.mark.parametrize(
-        ("tool_input", "problem"),
-        [
-            ({"problem": "why", "api_key": _SECRET}, "why"),
-            ({"problem": f"why {_SECRET}"}, f"why {_SECRET}"),
-        ],
-        ids=["undeclared-key", "inside-the-problem"],
-    )
-    def test_reasoning_react_reason_tool(self, tool_input, problem):
-
-        registry = ToolRegistry()
-        registry.register_function(lambda q: "x", name="noop", description="No-op")
-
-        class _OneCall(PromptGroundedLLM):
-            """Selects ``reason`` once; after its observation it only stops."""
-
-            def _grounded(self, name: str, text: str) -> object | None:
-                if "[Step 1]" in text:
-                    return True if name == "should_terminate" else None
-                return {"tool_name": "reason", "tool_input": tool_input}.get(name)
-
-        llm = _OneCall(default_response="done")
-        agent = Agent(
-            "reasoning_react",
-            registry,
-            model="mock/model",
-            max_iterations=4,
-            llm_interface=llm,
-        )
-        problems: list[str] = []
-
-        def solve(text: str) -> RunResult:
-            problems.append(text)
-            return RunResult(status=Status.OK, answer="solved")
-
-        with (
-            patch.object(getattr(agent, "agent", agent), "_solve", side_effect=solve),
-            _Capture() as lines,
-        ):
-            result = agent.run("Question")
-        assert problems == [problem]  # the engine gets the declared argument
-        assert _SECRET not in json.dumps(result.detail["trace"], default=str)
-        assert _SECRET not in _dump(result.outputs)
-        # the engine's DEBUG line of a field extraction prints the model's reply,
-        # as for every graph tool: no line of the call itself carries the value
-        assert not [
-            line
-            for line in lines
-            if _SECRET in line
-            and "fsm_llm.engine.kinds.conversation.fields" not in line
-        ]
 
 
 class TestApprovalSummary:

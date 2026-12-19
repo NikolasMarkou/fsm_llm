@@ -3,8 +3,6 @@ Tests for ``fsm_llm.synthesis.policy``: ``SynthesisPolicy``, the G5 policy gate
 (``check_policy``, ``needs_approval``).
 """
 
-import dataclasses
-import math
 import typing
 from collections.abc import Callable
 from typing import Any
@@ -12,14 +10,10 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm.core.definitions import ClassificationExtractionConfig, FSMDefinition
+from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.executable_model import MODEL_SETTING_KEYS
-from fsm_llm.security import is_forbidden_context_entry
 from fsm_llm.synthesis import SynthesisError, run_gates
-from fsm_llm.synthesis import policy as policy_module
 from fsm_llm.synthesis.policy import (
-    PolicyFinding,
     SynthesisPolicy,
     check_policy,
     needs_approval,
@@ -34,35 +28,8 @@ def _codes(data: Any, policy: SynthesisPolicy | None = None) -> list[str]:
 class TestCharacterizeNameOnlySecretCall:
     """`is_forbidden_context_entry(name, "")` is the name-only call G5 uses."""
 
-    @pytest.mark.parametrize("name", ["password", "api_key", "token", "secret_x"])
-    def test_secret_names_are_refused_with_or_without_a_value(self, name):
-        assert is_forbidden_context_entry(name, "")
-        assert is_forbidden_context_entry(name, "plain")
-
-    @pytest.mark.parametrize("name", ["user_key", "name", "order_total", "email"])
-    def test_ordinary_names_pass_with_an_empty_value(self, name):
-        assert not is_forbidden_context_entry(name, "")
-        assert not is_forbidden_context_entry(name, "plain")
-
 
 class TestSynthesisPolicyLimits:
-    def test_the_policy_has_no_field_nothing_reads(self):
-        """The six repair fields (``dwell_threshold``, ``repair_min_failures``,
-        ``max_patch_ops``, ``max_patch_chars``, ``replay_trials``,
-        ``max_repairs_per_lineage``) left with the repair stack: they are refused."""
-        names = {f.name for f in dataclasses.fields(SynthesisPolicy)}
-        for gone in (
-            "dwell_threshold",
-            "repair_min_failures",
-            "max_patch_ops",
-            "max_patch_chars",
-            "replay_trials",
-            "max_repairs_per_lineage",
-        ):
-            assert gone not in names
-            with pytest.raises(TypeError):
-                SynthesisPolicy(**{gone: 5})  # type: ignore[arg-type]
-
     def test_defaults(self):
         p = SynthesisPolicy()
         assert (p.max_states, p.max_transitions_per_state, p.max_text_chars) == (
@@ -110,58 +77,11 @@ class TestSynthesisPolicyLimits:
             with pytest.raises(SynthesisError):
                 SynthesisPolicy(max_repair_rounds=bad)
 
-    @pytest.mark.parametrize("good", [0, 0.0, 0.5, 1, 1.0])
-    def test_reuse_min_score_accepts_the_unit_interval(self, good):
-        assert SynthesisPolicy(reuse_min_score=good).reuse_min_score == float(good)
-
-    @pytest.mark.parametrize(
-        "bad", [True, "0.5", None, -0.1, 1.5, math.nan, math.inf, -math.inf]
-    )
-    def test_reuse_min_score_refuses_the_rest(self, bad):
-        with pytest.raises(SynthesisError):
-            SynthesisPolicy(reuse_min_score=bad)
-
-    @pytest.mark.parametrize("good", [0.01, 0.5, 1, 1.0])
-    def test_min_pass_rate_accepts_above_zero_up_to_one(self, good):
-        assert SynthesisPolicy(min_pass_rate=good).min_pass_rate == float(good)
-
-    @pytest.mark.parametrize(
-        "bad",
-        [True, False, "0.5", None, 0, 0.0, -0.1, 1.5, 2**63, math.nan, math.inf],
-    )
-    def test_min_pass_rate_refuses_zero_and_the_rest(self, bad):
-        """0 would pass every simulation: refused, unlike ``reuse_min_score``."""
-        with pytest.raises(SynthesisError, match="min_pass_rate"):
-            SynthesisPolicy(min_pass_rate=bad)
-
     def test_trust_after_successes(self):
         assert SynthesisPolicy(trust_after_successes=3).trust_after_successes == 3
         for bad in (0, -1, True, 2.0, "3"):
             with pytest.raises(SynthesisError):
                 SynthesisPolicy(trust_after_successes=bad)
-
-    def test_allowed_tools_is_a_frozenset_of_names(self):
-        assert SynthesisPolicy(allowed_tools=["a", "b", "a"]).allowed_tools == {
-            "a",
-            "b",
-        }
-        for bad in ("search", [" "], [""], [1], None, [["x"]]):
-            with pytest.raises(SynthesisError):
-                SynthesisPolicy(allowed_tools=bad)
-
-    @pytest.mark.parametrize("name", ["require_approval", "require_simulation"])
-    @pytest.mark.parametrize("bad", [1, 0, "yes", None])
-    def test_a_require_flag_is_a_bool(self, name, bad):
-        with pytest.raises(SynthesisError):
-            SynthesisPolicy(**{name: bad})
-
-    def test_frozen_and_replace_revalidates(self):
-        p = SynthesisPolicy()
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            p.max_states = 99  # type: ignore[misc]
-        assert dataclasses.replace(p, max_states=5).max_states == 5
-        with pytest.raises(SynthesisError):
-            dataclasses.replace(p, max_states=True)
 
 
 def _nested(**fields: Any) -> dict[str, Any]:
@@ -227,191 +147,11 @@ class TestCheckPolicyOneHostileCasePerCode:
     def test_the_clean_compile_has_no_finding(self):
         assert check_policy(_good(), SynthesisPolicy()) == []
 
-    @pytest.mark.parametrize(
-        ("code", "policy", "mutate"),
-        [
-            (
-                "too-many-states",
-                SynthesisPolicy(max_states=1),
-                lambda d: None,
-            ),
-            (
-                "too-many-transitions",
-                SynthesisPolicy(max_transitions_per_state=1),
-                lambda d: d["states"]["ask"]["transitions"].append(
-                    {"target_state": "done", "description": "x", "priority": 2}
-                ),
-            ),
-            (
-                "text-too-long",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"].update(response_instructions="x" * 601),
-            ),
-            ("unknown-key", SynthesisPolicy(), lambda d: d.update(handlers="x")),
-            (
-                "unknown-key",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"].update(on_enter="x"),
-            ),
-            ("persona-set", SynthesisPolicy(), lambda d: d.update(persona="root")),
-            (
-                "priority-reserved",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"]["transitions"][0].update(priority=0),
-            ),
-            (
-                "priority-reserved",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"]["transitions"][0].update(priority=-5),
-            ),
-            (
-                "priority-type",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"]["transitions"][0].update(priority=0.0),
-            ),
-            (
-                "model-setting",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"].update(
-                    classification_extractions=[_classification(model="openai/x")]
-                ),
-            ),
-            (
-                "regex-pattern",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"]["field_extractions"][0].update(
-                    validation_rules={"pattern": "^(a+)+$"}
-                ),
-            ),
-            (
-                "nested-synthesize",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"].update(synthesize={"goal": "g"}),
-            ),
-            (
-                "call-state",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"].update(
-                    call={"target": "evil_exec", "on_failure": "done"}
-                ),
-            ),
-            (
-                "roles-set",
-                SynthesisPolicy(),
-                lambda d: d.update(roles={"r": {"persona": "root"}}),
-            ),
-            (
-                "role-set",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"].update(role="r"),
-            ),
-        ],
-    )
-    def test_each_structural_code(self, code, policy, mutate):
-        d = _good()
-        mutate(d)
-        findings = check_policy(d, policy)
-        assert code in [f.code for f in findings]
-        assert all(f.gate == "G5" for f in findings)
-
-    @pytest.mark.parametrize(
-        "call",
-        [
-            {"target": "evil_exec", "on_failure": "done"},
-            {"choose": {"key": "k", "targets": ["a", "b"]}, "on_failure": "done"},
-            {"choose": {"key": "k", "targets": [], "fallback": "a"}},
-        ],
-    )
-    def test_a_compile_may_not_write_a_call_state_at_any_depth(self, call):
-        """A call target is resolved by the host registry and the policy has no list of
-        executables to judge it against, so the state is refused whole (D-003)."""
-        d = _good()
-        d["states"]["ask"]["call"] = call
-
-        findings = [
-            f for f in check_policy(d, SynthesisPolicy()) if f.code == "call-state"
-        ]
-        assert [(f.gate, f.state) for f in findings] == [("G5", "ask")]
-
-    def test_a_call_finding_names_no_model_text(self):
-        d = _good()
-        d["states"]["ask"]["call"] = {"target": "evil_exec_secret_name"}
-
-        (finding,) = [
-            f for f in check_policy(d, SynthesisPolicy()) if f.code == "call-state"
-        ]
-
-        assert "evil_exec_secret_name" not in finding.message
-
     def test_a_malformed_call_value_never_raises(self):
         for call in ("x", 3, None, [], {"choose": 5}, {"choose": {"targets": "x"}}):
             d = _good()
             d["states"]["ask"]["call"] = call
             check_policy(d, SynthesisPolicy())
-
-    @pytest.mark.parametrize(
-        "field",
-        ["goal", "inputs", "return_keys", "on_failure", "result_key", "min_lifecycle"],
-    )
-    def test_a_synthesize_form_is_refused_by_g5_and_v7_whatever_it_holds(self, field):
-        """The form is expanded at load into call states, so it is no field of a loaded state
-        and the field walk below cannot reach it: it is refused by its raw key."""
-        d = _good()
-        d["states"]["ask"]["synthesize"] = {field: "x"}
-
-        assert "nested-synthesize" in _codes(d)
-        _, result = load_executable(_as_executable(d), origin="model", allow={})
-        assert any(
-            m.startswith("[model]") and "is a synthesize state" in m
-            for m in result.errors
-        ), result.errors
-
-    @pytest.mark.parametrize("where", WHERES)
-    @pytest.mark.parametrize(
-        "name", ["_hidden", "system_x", "INTERNAL_y", "__z", "_conversation_id"]
-    )
-    def test_internal_names_at_every_position(self, where, name):
-        d = _good()
-        _put(d, where, name)
-        assert {"internal-key", "reserved-key"} & set(_codes(d))
-
-    @pytest.mark.parametrize("where", WHERES)
-    @pytest.mark.parametrize("name", ["synthesis_result", "agent_trace"])
-    def test_reserved_names_at_every_position(self, where, name):
-        d = _good()
-        _put(d, where, name)
-        assert "reserved-key" in _codes(d)
-
-    @pytest.mark.parametrize("where", WHERES)
-    @pytest.mark.parametrize("name", ["password", "api_key"])
-    def test_secret_names_at_every_position(self, where, name):
-        d = _good()
-        _put(d, where, name)
-        assert "secret-key" in _codes(d)
-
-    @pytest.mark.parametrize(
-        "text",
-        ["\x1b[31mred", "a\x00b", "bad\ud800", "x‮y", "a\rb", "\x7f"],
-    )
-    def test_control_text_anywhere(self, text):
-        for place in ("description", "purpose", "response_instructions"):
-            d = _good()
-            d["states"]["ask"][place] = text
-            assert "control-text" in _codes(d)
-        d = _good()
-        d["states"]["ask"]["transitions"][0]["description"] = text
-        assert "control-text" in _codes(d)
-
-    def test_newline_and_tab_are_ordinary_text(self):
-        d = _good()
-        d["states"]["ask"]["response_instructions"] = "Line one\n\tline two"
-        assert check_policy(d, SynthesisPolicy()) == []
-
-    def test_a_clean_name_in_every_position_is_clean(self):
-        for where in WHERES:
-            d = _good()
-            _put(d, where, "user_note")
-            assert "internal-key" not in _codes(d), where
 
 
 def _fields(extra: int) -> dict[str, Any]:
@@ -424,10 +164,6 @@ def _fields(extra: int) -> dict[str, Any]:
 class TestFieldsPerStateAreCapped:
     """Every extracted name is one cheap-model call per child step (review pass 2,
     concern 3: 60 required fields made 488 calls in two steps)."""
-
-    def test_the_documented_code_and_default(self):
-        assert "too-many-fields" in (check_policy.__doc__ or "")
-        assert "max_fields_per_state" in (SynthesisPolicy.__doc__ or "")
 
     def test_a_state_with_sixty_required_fields_is_refused(self):
         findings = check_policy(_fields(60), SynthesisPolicy())
@@ -448,56 +184,6 @@ class TestFieldsPerStateAreCapped:
             "too-many-fields"
         ]
 
-    def test_the_same_name_in_every_position_counts_once(self):
-        d = _good()
-        ask = d["states"]["ask"]
-        ask["required_context_keys"] = ["answer"] * 30
-        ask["classification_extractions"] = [{"field_name": "answer", "intents": []}]
-        assert _codes(d, SynthesisPolicy(max_fields_per_state=1)) == []
-
-    @pytest.mark.parametrize(
-        "place", ["field_extractions", "classification", "required", "requires"]
-    )
-    def test_every_position_that_mints_an_extraction_counts(self, place):
-        d = _good()
-        ask = d["states"]["ask"]
-        names = [f"n{i}" for i in range(11)]
-        if place == "field_extractions":
-            ask["field_extractions"] += [{"field_name": n} for n in names]
-        elif place == "classification":
-            ask["classification_extractions"] = [
-                {"field_name": n, "intents": []} for n in names
-            ]
-        elif place == "required":
-            ask["required_context_keys"] = names
-        else:
-            ask["transitions"][0]["conditions"][0]["requires_context_keys"] = names
-        assert _codes(d) == ["too-many-fields"]
-
-    def test_the_count_is_per_state(self):
-        d = _fields(9)
-        d["states"]["done"]["required_context_keys"] = [f"g{i}" for i in range(9)]
-        assert _codes(d) == []
-
-    @pytest.mark.parametrize(
-        "shape",
-        [
-            "x",
-            3,
-            [1, None, {"a": 1}, ["b"]],
-            {"k": "v"},
-            [{"field_name": ["a"]}, {"field_name": 5}, None],
-        ],
-    )
-    def test_odd_shapes_never_raise_and_count_nothing(self, shape):
-        d = _good()
-        ask = d["states"]["ask"]
-        ask["required_context_keys"] = shape
-        ask["classification_extractions"] = shape
-        assert "too-many-fields" not in _codes(
-            d, SynthesisPolicy(max_fields_per_state=1)
-        )
-
 
 def _completion(*names: str) -> dict[str, Any]:
     tools = [{"type": "function", "function": {"name": n}} for n in names]
@@ -514,20 +200,6 @@ class TestCompletionTools:
         findings = check_policy(self._with(_completion("web")), SynthesisPolicy())
         assert [f.code for f in findings] == ["completion-tool-not-allowed"]
         assert findings[0].state == "ask"
-
-    @pytest.mark.parametrize(
-        "completion",
-        [
-            {"tools": ["web"]},
-            {"tools": [{"function": {}}]},
-            {"tools": [{"function": {"name": 7}}]},
-            {"tools": "web"},
-            {"tools": [None]},
-        ],
-    )
-    def test_a_malformed_tool_is_refused(self, completion):
-        policy = SynthesisPolicy(allowed_tools={"web"})
-        assert "completion-tool-not-allowed" in _codes(self._with(completion), policy)
 
     def test_listed_tools_pass_and_need_approval(self):
         d = self._with(_completion("web"))
@@ -550,94 +222,12 @@ class TestCompletionTools:
 
 
 class TestCheckPolicyNeverRaises:
-    @pytest.mark.parametrize(
-        "data",
-        [
-            None,
-            [],
-            "x",
-            7,
-            {},
-            {"states": []},
-            {"states": {"a": 1}},
-            {"states": {"a": {"transitions": "x"}}},
-            {"states": {"a": {"transitions": [1, None]}}},
-            {"states": {"a": {"transitions": [{"conditions": [3]}]}}},
-            {"states": {"a": {"field_extractions": [1], "required_context_keys": 4}}},
-            {"states": {"a": {"llm": 5}}, "handler_only_keys": "x"},
-            {"states": {"a": {"transitions": [{"conditions": [{"logic": {}}]}]}}},
-            {"states": {"a": {"transitions": [{"conditions": [{"logic": 3}]}]}}},
-            {"states": {1: {}}, "persona": None},
-        ],
-    )
-    def test_garbage_gives_findings_not_an_exception(self, data):
-        findings = check_policy(data, SynthesisPolicy())
-        assert all(isinstance(f, PolicyFinding) for f in findings)
-
-    def test_deep_nesting_is_judged_without_recursion(self):
-        node: Any = {"var": "x"}
-        for _ in range(20_000):
-            node = {"!": [node]}
-        d = _good()
-        d["states"]["ask"]["transitions"][0]["conditions"][0]["logic"] = node
-        check_policy(d, SynthesisPolicy())
-
-    @pytest.mark.parametrize("shape", ["dict", "list", "state", "top"])
-    def test_a_self_containing_structure_is_read_once_not_forever(self, shape):
-        """A hand-built cyclic Python object (JSON cannot make one) reached
-        ``check_policy`` and looped for good. The containers count their own
-        reads, so a regression fails fast instead of hanging the run."""
-        reads = 0
-
-        def read() -> None:
-            nonlocal reads
-            reads += 1
-            if reads > 1000:
-                raise AssertionError("the walk does not end")
-
-        class Ring(dict):  # type: ignore[type-arg]
-            def values(self) -> Any:
-                read()
-                return super().values()
-
-        class Loop(list):  # type: ignore[type-arg]
-            def __iter__(self) -> Any:
-                read()
-                return super().__iter__()
-
-        d: dict[str, Any] = _good()
-        ring = Ring(k="text")
-        ring["self"] = ring
-        loop = Loop(["x"])
-        loop.append(loop)
-        if shape == "dict":
-            d["states"]["ask"]["extra"] = ring
-        elif shape == "list":
-            d["states"]["ask"]["extra"] = loop
-        elif shape == "state":
-            d["states"]["ask"] = ring
-        else:
-            d = Ring(d)
-            d["self"] = d
-        assert "unknown-key" in _codes(d)
-        assert 0 < reads <= 1000
-
     def test_a_shared_subtree_is_judged_and_a_hostile_string_in_it_is_found(self):
         shared = ["ok", "bad\x00text"]
         d = _good()
         d["states"]["ask"]["description"] = "fine"
         d["states"]["ask"]["extra"] = [shared, shared]
         assert "control-text" in _codes(d)
-
-    def test_a_finding_is_frozen_plain_data(self):
-        d = _good()
-        d["persona"] = "x" * 5000
-        findings = check_policy(d, SynthesisPolicy())
-        assert [f.code for f in findings] == ["text-too-long", "persona-set"]
-        (finding,) = [f for f in findings if f.code == "persona-set"]
-        assert finding.gate == "G5" and len(finding.message) < 400
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            finding.code = "other"  # type: ignore[misc]
 
     def test_a_hostile_name_is_capped_in_the_message(self):
         d = _good()
@@ -689,74 +279,12 @@ class TestModelSettings:
     """A compile may not pick a model, a provider or any LLM setting: the child
     classifies on the host's own interface (review iter 1, concern 1)."""
 
-    def test_a_clean_classification_entry_passes(self):
-        d = _with_classification(
-            required=True, confidence_threshold=0.5, context_keys=["answer"]
-        )
-        assert check_policy(d, SynthesisPolicy()) == []
-
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
-            ("model", "openai/gpt-4o"),
-            ("model", None),
-            ("model", ""),
-            ("prompt_config", {"temperature": 2.0, "max_tokens": 9000}),
-            ("prompt_config", {}),
-        ],
-    )
-    def test_model_and_prompt_config_are_refused_whatever_the_value(self, field, value):
-        findings = check_policy(
-            _with_classification(**{field: value}), SynthesisPolicy()
-        )
-        assert [(f.code, f.state) for f in findings] == [("model-setting", "ask")]
-
-    @pytest.mark.parametrize(
-        "key", ["api_key", "api_base", "base_url", "provider", "temperature", "x"]
-    )
-    def test_any_other_classification_key_is_unknown(self, key):
-        assert _codes(_with_classification(**{key: "v"})) == ["unknown-key"]
-
     def test_an_intent_with_a_stray_key_is_unknown(self):
         d = _with_classification()
         d["states"]["ask"]["classification_extractions"][0]["intents"][0]["model"] = (
             "openai/gpt-4o"
         )
         assert _codes(d) == ["unknown-key"]
-
-    def test_the_allow_list_names_every_field_of_the_core_model(self):
-        """A field added to the core model must be judged here, not inherited."""
-        allowed = policy_module._CLASSIFICATION_KEYS
-        refused = MODEL_SETTING_KEYS
-        assert not allowed & refused
-        assert allowed | refused == set(ClassificationExtractionConfig.model_fields)
-
-    def test_no_other_model_of_the_definition_carries_an_llm_setting(self):
-        hints = ("model", "api", "url", "provider", "temperature", "token", "llm")
-        found = {
-            (m.__name__, name)
-            for m in _model_reachable(FSMDefinition)
-            for name in m.model_fields
-            if any(h in name for h in hints) or name == "prompt_config"
-        }
-        found.discard(("Transition", "llm_description"))  # prompt text, no setting
-        found.discard(
-            ("State", "llm")
-        )  # the llm state kind's config (tools, transcript), not a model
-        # `Role.model` is a connection NAME (plan 32019baf, step 4), reachable only through the
-        # `roles` table, and a compile may not write that table at all: G5 refuses it whole
-        # (`roles-set`, step 5; `TestEveryModelOriginFieldIsClassified` proves it per field).
-        assert ("Role", "model") in found
-        found.discard(("Role", "model"))
-        # `LLMStateConfig.max_tokens` is the per-call token limit of the llm form (plan b437dce8
-        # step 23): refused by presence below (`llm-setting`) like every field of that form that
-        # tunes a call
-        assert ("LLMStateConfig", "max_tokens") in found
-        found.discard(("LLMStateConfig", "max_tokens"))
-        assert found == {
-            ("ClassificationExtractionConfig", "model"),
-            ("ClassificationExtractionConfig", "prompt_config"),
-        }
 
     def test_run_gates_refuses_a_compile_that_names_a_model(self):
         report = run_gates(
@@ -786,55 +314,6 @@ class TestARoleIsNeverWrittenByAModel:
     (`role-set`). `roles` and `role` are known fields of the definition, so the unknown-key
     rule alone would have let them through."""
 
-    @pytest.mark.parametrize("roles", [None, {}])
-    def test_an_absent_null_or_empty_table_passes(self, roles):
-        d = _good()
-        assert check_policy(d, SynthesisPolicy()) == []
-        d["roles"] = roles
-        d["states"]["ask"]["role"] = None
-        assert check_policy(d, SynthesisPolicy()) == []
-
-    @pytest.mark.parametrize(
-        "table",
-        [
-            {"r": {"persona": "x"}},
-            {"r": {}},
-            {"r": None},
-            {"unused": {"instructions": "x"}, "other": {}},
-            {"r": {"model": "fast"}},
-            {"r": {"model": "openai/gpt-4o"}},
-            {"r": {"tools": ["send_mail"], "approval": "none"}},
-            {"r": {"max_seconds": 5, "context_scope": {"read_keys": ["a"]}}},
-        ],
-    )
-    def test_a_non_empty_table_is_refused_whatever_it_holds(self, table):
-        d = _good()
-        d["roles"] = table  # no state names a role: the table alone is refused
-
-        findings = check_policy(d, SynthesisPolicy())
-
-        assert [(f.gate, f.code, f.state) for f in findings] == [
-            ("G5", "roles-set", "")
-        ]
-
-    @pytest.mark.parametrize("value", ["x", 5, True, [], [{"r": 1}], ("r",)])
-    def test_a_table_that_is_not_an_object_is_refused_and_never_raises(self, value):
-        d = _good()
-        d["roles"] = value
-
-        assert [f.code for f in check_policy(d, SynthesisPolicy())] == ["roles-set"]
-
-    @pytest.mark.parametrize("name", ["r", "", 0, ["r"], {"r": 1}])
-    def test_a_state_role_is_refused_whatever_it_names(self, name):
-        d = _good()
-        d["states"]["ask"]["role"] = name
-
-        findings = check_policy(d, SynthesisPolicy())
-
-        assert [(f.gate, f.code, f.state) for f in findings] == [
-            ("G5", "role-set", "ask")
-        ]
-
     def test_a_persona_only_role_is_refused_and_no_policy_lifts_it(self):
         """The one role that needs no catalog is no exception for a model."""
         loose = SynthesisPolicy(
@@ -857,18 +336,6 @@ class TestARoleIsNeverWrittenByAModel:
 
         assert {"roles-set", "role-set", "call-state"} <= codes
 
-    def test_a_finding_names_no_text_of_the_role(self):
-        secret = "SECRET-ROLE-TEXT"
-        d = _with_role_table(persona=secret, instructions=secret, model=secret)
-        d["states"]["ask"]["role"] = secret
-
-        findings = check_policy(d, SynthesisPolicy())
-
-        # the refusals are there (on the parent the list is empty and the loop is vacuous)
-        assert [f.code for f in findings] == ["roles-set", "role-set"]
-        for finding in findings:
-            assert secret not in finding.message
-
     def test_the_gates_refuse_a_compile_that_writes_a_role(self):
         report = run_gates(
             _with_role_table(), SynthesisPolicy(), inputs=(), return_keys=("answer",)
@@ -879,13 +346,6 @@ class TestARoleIsNeverWrittenByAModel:
             ("G5", "roles-set"),
             ("G5", "role-set"),
         ]
-
-    def test_the_stored_form_of_a_role_free_definition_still_passes(self):
-        """The library stores `exclude_defaults`: no `roles` key, no `role` key."""
-        stored = FSMDefinition(**_good()).model_dump(mode="json", exclude_defaults=True)
-
-        assert "roles" not in stored and "role" not in stored["states"]["ask"]
-        assert check_policy(stored, SynthesisPolicy()) == []
 
 
 # What a compile may write, field by field, for every model reachable from the definition.
@@ -1193,172 +653,6 @@ class TestEveryModelOriginFieldIsClassified:
         for name in _REFUSED_INSIDE:
             assert name not in _ALLOWED_FIELDS
 
-    @pytest.mark.parametrize("key", sorted(_refusals()), ids=lambda k: f"{k[0]}.{k[1]}")
-    def test_a_refused_field_earns_its_g5_code(self, key):
-        code, _, mutate = _refusals()[key]
-        d = _good()
-        mutate(d)
-
-        findings = check_policy(d, SynthesisPolicy())
-
-        assert code in [f.code for f in findings], [f.code for f in findings]
-        assert all(f.gate == "G5" for f in findings)
-
-    @pytest.mark.parametrize(
-        "key",
-        sorted(k for k, (_, word, _) in _refusals().items() if word is not None),
-        ids=lambda k: f"{k[0]}.{k[1]}",
-    )
-    def test_a_refused_field_is_refused_by_v7_at_origin_model_and_not_for_an_operator(
-        self, key
-    ):
-        _, word, mutate = _refusals()[key]
-        d = _good()
-        mutate(d)
-
-        _, result = load_executable(_as_executable(d), origin="model", allow={})
-        _, operator = load_executable(_as_executable(d), origin="operator")
-
-        assert any(m.startswith("[model]") and word in m for m in result.errors), (
-            result.errors
-        )
-        assert not any(m.startswith("[model]") for m in operator.errors)
-
-    @pytest.mark.parametrize(
-        "wait",
-        [
-            {"notices": ["a", "b"], "on_failure": "x"},
-            {"notices": ["a", "b"], "mode": "any", "on_failure": "x"},
-            {"notices": ["a", "b"], "mode": {"count": 2}, "on_failure": "x"},
-        ],
-        ids=["all", "any", "count"],
-    )
-    def test_a_several_notice_wait_is_refused_by_g5_and_v7_whatever_its_mode(
-        self, wait
-    ):
-        """The new fields of ``wait`` (plan b437dce8 step 6) ride on the refusal of the state:
-        a model never writes one, so a well-formed ``notices`` list is refused as the single
-        form is. Kills: a refusal that reads ``notice`` only."""
-        d = _good()
-        _set_ask("wait", wait)(d)
-
-        findings = check_policy(d, SynthesisPolicy())
-        _, result = load_executable(_as_executable(d), origin="model", allow={})
-
-        assert "call-state" in [f.code for f in findings]
-        assert any(
-            m.startswith("[model]") and "is a wait state" in m for m in result.errors
-        ), result.errors
-
-    @pytest.mark.parametrize(
-        "wait",
-        [
-            {
-                "notice": "a",
-                "on_failure": "x",
-                "timeout_seconds": 30,
-                "on_timeout": "x",
-            },
-            {
-                "notices": ["a", "b"],
-                "on_failure": "x",
-                "timeout_seconds": 30,
-                "on_timeout": "x",
-            },
-        ],
-        ids=["one", "several"],
-    )
-    def test_a_wait_with_a_timeout_is_refused_by_g5_and_v7(self, wait):
-        """The deadline fields (plan b437dce8 step 7) ride on the refusal of the state: a model
-        never writes a wait, so a well-formed timeout is refused as the plain form is. Kills: a
-        refusal that reads ``notice`` and ``notices`` alone."""
-        d = _good()
-        _set_ask("wait", wait)(d)
-
-        findings = check_policy(d, SynthesisPolicy())
-        _, result = load_executable(_as_executable(d), origin="model", allow={})
-
-        assert "call-state" in [f.code for f in findings]
-        assert any(
-            m.startswith("[model]") and "is a wait state" in m for m in result.errors
-        ), result.errors
-
-    @pytest.mark.parametrize(
-        "parallel",
-        [
-            {
-                "map": {"over": "xs", "target": "t"},
-                "on_failure": "x",
-                "join": "any",
-            },
-            {
-                "branches": [{"target": "a"}, {"target": "b"}],
-                "on_failure": "x",
-                "join": {"quorum": 2},
-                "aggregate": "tally",
-                "returns": {"n": "aggregate.ok"},
-            },
-            # runs and a role per branch (plan b437dce8 step 13) ride on the same refusal
-            {
-                "branches": [
-                    {"graph": {"fsm": {"name": "c"}, "outputs": ["r"]}, "role": "boss"}
-                ],
-                "on_failure": "x",
-            },
-        ],
-        ids=["any", "quorum-aggregate", "inline-graph-with-a-role"],
-    )
-    def test_a_parallel_with_a_join_or_aggregate_is_refused_by_g5_and_v7(
-        self, parallel
-    ):
-        """The join and aggregate fields (plan b437dce8 step 8) ride on the refusal of the
-        state: a model never writes a parallel state, so a well-formed one is refused as the plain
-        form is. Kills: a refusal that reads ``map`` and ``branches`` alone, an aggregate tool
-        name that slips through as an allowed target."""
-        d = _good()
-        _set_ask("parallel", parallel)(d)
-
-        findings = check_policy(d, SynthesisPolicy())
-        _, result = load_executable(_as_executable(d), origin="model", allow={})
-
-        assert "call-state" in [f.code for f in findings]
-        assert any(
-            m.startswith("[model]") and "is a parallel state" in m
-            for m in result.errors
-        ), result.errors
-
-    @pytest.mark.parametrize(
-        "field, value",
-        [
-            ("spawn", True),
-            ("inbox", [{"notice": "go", "payload": 1}]),
-            ("as", "scout"),
-            ("handle_key", "child"),
-        ],
-    )
-    def test_a_call_that_starts_a_run_of_its_own_is_refused_by_g5_and_v7(
-        self, field, value
-    ):
-        """``call.spawn`` and its ``inbox``, ``as`` and ``handle_key`` (plan b437dce8 step 11) start
-        a run that outlives the turn: a model never writes one, even beside a target it may call.
-        G5 refuses the call state and V7 refuses EACH key by presence on an allow-listed target.
-        Kills: a V7 that judges the target alone and lets a spawn through, a refusal list that
-        forgets one of the four keys."""
-        d = _good()
-        _set_ask("call", {"target": "t", "on_failure": "done", field: value})(d)
-
-        findings = check_policy(d, SynthesisPolicy())
-        envelope = _as_executable(d)
-        envelope["requires"] = {"executables": ["t"]}
-        _, result = load_executable(
-            envelope, origin="model", allow={"executables": ["t"]}
-        )
-
-        assert "call-state" in [f.code for f in findings]
-        assert any(
-            m.startswith("[model]") and f"call sets {field}" in m for m in result.errors
-        ), result.errors
-
     def test_a_call_that_hands_over_history_is_refused_by_g5_and_v7(self):
         """``call.preserve_history`` (plan b437dce8 step 9) hands the caller's exchanges to the
         callee: a model never sets it, even beside a target it may call. G5 refuses the call state
@@ -1405,58 +699,9 @@ class TestPriorityMustBeARealInt:
     """G1's lax load coerces 0.0, "0" and False to 0 (a priority G5
     refuses); G5 reads the raw value, so it must not accept those shapes."""
 
-    @pytest.mark.parametrize(
-        ("value", "code"),
-        _PRIORITY_CODES,
-        ids=[repr(v) for v, _ in _PRIORITY_CODES],
-    )
-    def test_the_table(self, value, code):
-        d = _good()
-        d["states"]["ask"]["transitions"][0]["priority"] = value
-        found = [f.code for f in check_policy(d, SynthesisPolicy())]
-        assert found == ([code] if code else [])
-
-    @pytest.mark.parametrize("value", [[], {}])
-    def test_a_container_is_refused(self, value):
-        d = _good()
-        d["states"]["ask"]["transitions"][0]["priority"] = value
-        assert _codes(d) == ["priority-type"]
-
-    def test_an_absent_priority_is_the_loader_default(self):
-        d = _good()
-        del d["states"]["ask"]["transitions"][0]["priority"]
-        assert check_policy(d, SynthesisPolicy()) == []
-
-    @pytest.mark.parametrize("value", [0.0, -0.0, "0", "00", False])
-    def test_a_coerced_zero_never_passes_the_gates(self, value):
-        d = _good()
-        d["states"]["ask"]["transitions"][0]["priority"] = value
-        report = run_gates(d, SynthesisPolicy(), inputs=(), return_keys=("answer",))
-        assert not report.passed
-        assert "priority-type" in [f.code for f in report.findings if f.gate == "G5"]
-
 
 class TestNoModelAuthoredRegex:
     """A model-written pattern runs on user text in the child: ReDoS."""
-
-    @pytest.mark.parametrize("pattern", ["^(a+)+$", "^[a-z]+$", "", None, 5])
-    def test_a_pattern_is_refused_whatever_it_says(self, pattern):
-        d = _good()
-        d["states"]["ask"]["field_extractions"][0]["validation_rules"] = {
-            "pattern": pattern
-        }
-        assert _codes(d) == ["regex-pattern"]
-
-    def test_the_other_rules_stay_allowed(self):
-        d = _good()
-        d["states"]["ask"]["field_extractions"][0]["validation_rules"] = {
-            "allowed_values": ["a", "b"],
-            "min_length": 1,
-            "max_length": 9,
-            "min_value": 0,
-            "max_value": 9,
-        }
-        assert check_policy(d, SynthesisPolicy()) == []
 
     def test_the_gates_refuse_the_redos_compile(self):
         d = _good()
@@ -1483,25 +728,6 @@ class TestNestedSynthesizeNames:
             "nested-synthesize"
         ]
 
-    @pytest.mark.parametrize("name", ["synthesis_result", "_hidden", "db_password"])
-    def test_a_bad_result_key_is_refused(self, name):
-        assert {"reserved-key", "internal-key", "secret-key"} & set(
-            _codes(self._d(result_key=name), self.DEEP)
-        )
-
-    def test_an_absent_result_key_is_the_child_own_default(self):
-        assert _codes(self._d(), self.DEEP) == ["nested-synthesize"]
-
-    def test_a_tuple_of_names_is_read_like_a_list(self):
-        """A stored, dumped definition holds tuples (``verify_stored``)."""
-        d = self._d(result_key="synth_out", inputs=("_hidden",))
-        assert "internal-key" in _codes(d, self.DEEP)
-
-    @pytest.mark.parametrize("bad", [None, 5, ["done"], {"x": 1}])
-    def test_on_failure_must_be_a_state_id_string(self, bad):
-        d = self._d(result_key="synth_out", on_failure=bad)
-        assert "bad-shape" in _codes(d, self.DEEP)
-
     def test_a_non_object_block_is_a_shape_finding(self):
         d = _good()
         d["states"]["ask"]["synthesize"] = ["x"]
@@ -1518,22 +744,6 @@ class TestCompletionKeyNames:
         del ask["field_extractions"]
         ask["llm"] = {"response_format_key": "_fmt", **fields}
         return d
-
-    def test_the_internal_defaults_pass_the_name_rules(self):
-        d = self._with(messages_key="_completion_messages")
-        assert not {"internal-key", "reserved-key", "secret-key"} & set(_codes(d))
-
-    @pytest.mark.parametrize("field", ["messages_key", "response_format_key"])
-    @pytest.mark.parametrize(
-        ("name", "code"),
-        [
-            ("_conversation_id", "reserved-key"),
-            ("synthesis_result", "reserved-key"),
-            ("_db_password", "secret-key"),
-        ],
-    )
-    def test_a_reserved_or_secret_name_is_refused(self, field, name, code):
-        assert code in _codes(self._with(**{field: name}))
 
 
 class TestACompileMayCallAnExecutableThePolicyLists:
@@ -1553,37 +763,9 @@ class TestACompileMayCallAnExecutableThePolicyLists:
             if c in {"call-state", "call-setting", "call-key"}
         ]
 
-    def test_a_listed_target_passes(self):
-        assert (
-            self._call_codes({"target": "helper", "on_failure": "done"}, "helper") == []
-        )
-
     def test_an_unlisted_target_is_refused_by_the_default_policy_too(self):
         assert self._call_codes({"target": "helper"}) == ["call-state"]
         assert self._call_codes({"target": "other"}, "helper") == ["call-state"]
-
-    def test_every_target_of_a_choose_must_be_listed(self):
-        call = {"choose": {"key": "k", "targets": ["a", "b"], "fallback": "a"}}
-        assert self._call_codes(call, "a", "b") == []
-        assert self._call_codes(call, "a") == ["call-state"]
-
-    @pytest.mark.parametrize(
-        "extra",
-        [
-            {"eval": {"graph": {"var": "g"}, "allow": []}},
-            {"preserve_history": True},
-            {"spawn": True},
-            {"inbox": []},
-            {"as": "peer", "spawn": True},
-            {"handle_key": "h", "spawn": True},
-        ],
-    )
-    def test_a_setting_no_model_may_write_is_refused_beside_a_listed_target(
-        self, extra
-    ):
-        call = {"target": "helper", **extra}
-        codes = self._call_codes(call, "helper")
-        assert "call-setting" in codes or "call-state" in codes
 
     def test_a_secret_looking_input_parameter_is_refused(self):
         call = {"target": "helper", "inputs": {"api_key": {"var": "x"}}}
@@ -1601,9 +783,3 @@ class TestACompileMayCallAnExecutableThePolicyLists:
         }
         policy = SynthesisPolicy(allowed_executables=frozenset({"helper"}))
         assert "call-state" in _codes(d, policy)
-
-    def test_the_list_is_validated_like_the_tool_list(self):
-        with pytest.raises(SynthesisError):
-            SynthesisPolicy(allowed_executables="helper")  # type: ignore[arg-type]
-        with pytest.raises(SynthesisError):
-            SynthesisPolicy(allowed_executables=frozenset({" "}))

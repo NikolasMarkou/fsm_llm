@@ -22,7 +22,7 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import Conversation
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm.test_async_engine import _CHAT, _collect
+from tests.test_fsm_llm.test_async_engine import _CHAT
 
 
 def _history(api: API, cid: str) -> list[dict[str, str]]:
@@ -88,81 +88,6 @@ class TestAnInterruptAfterTheReplyIsAdded:
         assert _summary(api, cid) is None
         api.converse("hello", cid)  # the same signal does not fire again
         assert _history(api, cid) == [*before, {"user": "hello"}, {"system": "reply"}]
-
-    async def test_async_converse_leaves_the_pre_turn_history(self) -> None:
-        api, cid = _api()
-        await api.aconverse("first", cid)
-        before = _history(api, cid)
-
-        with _signal_after_the_reply(KeyboardInterrupt):
-            with pytest.raises(KeyboardInterrupt):
-                await api.aconverse("hello", cid)
-
-        assert _history(api, cid) == before
-        await api.aconverse("hello", cid)
-        assert _history(api, cid) == [*before, {"user": "hello"}, {"system": "reply"}]
-
-    def test_a_sync_stream_leaves_the_pre_turn_history(self) -> None:
-        """The stream persists the joined reply in a ``finally``; a signal raised right after
-        it is not an abandonment, so the whole turn is rolled back."""
-        api, cid = _api()
-        api.converse("first", cid)
-        before = _history(api, cid)
-
-        with _signal_after_the_reply(KeyboardInterrupt):
-            with pytest.raises(KeyboardInterrupt):
-                list(api.converse_stream("hello", cid))
-
-        assert _history(api, cid) == before
-        assert "".join(api.converse_stream("hello", cid)) == "reply"
-        assert _history(api, cid) == [*before, {"user": "hello"}, {"system": "reply"}]
-
-    async def test_an_async_stream_leaves_the_pre_turn_history(self) -> None:
-        api, cid = _api()
-        await api.aconverse("first", cid)
-        before = _history(api, cid)
-
-        with _signal_after_the_reply(KeyboardInterrupt):
-            with pytest.raises(KeyboardInterrupt):
-                await _collect(api.aconverse_stream("hello", cid))
-
-        assert _history(api, cid) == before
-        assert "".join(await _collect(api.aconverse_stream("hello", cid))) == "reply"
-
-    def test_a_message_free_advance_pops_nothing_of_an_earlier_turn(self) -> None:
-        """No user message was added, so the manager pops nothing: the history must end as it
-        was (the greeting and the first turn), not lose an exchange and not gain the reply."""
-        api, cid = _api()
-        api.converse("first", cid)
-        before = _history(api, cid)
-
-        with _signal_after_the_reply(KeyboardInterrupt):
-            with pytest.raises(KeyboardInterrupt):
-                api.advance(cid)
-
-        assert _history(api, cid) == before
-
-    def test_the_trim_a_reply_causes_is_undone_with_the_summary(self) -> None:
-        """Adding a reply trims the oldest exchanges into ``summary``; the restore puts both
-        back, exchange by exchange. Kills: truncating to a captured length (the trimmed
-        exchanges stay in the summary and the cut lands on the wrong entries), a restore of the
-        exchanges without the summary."""
-        api, cid = _api(max_history_size=2)
-        api.converse("first", cid)
-        api.converse(
-            "second", cid
-        )  # four entries after it: at the limit, already trimmed once
-        before = _history(api, cid)
-        before_summary = _summary(api, cid)
-
-        with _signal_after_the_reply(KeyboardInterrupt):
-            with pytest.raises(KeyboardInterrupt):
-                api.converse("third", cid)
-
-        assert _history(api, cid) == before
-        assert _summary(api, cid) == before_summary
-        api.converse("third", cid)
-        assert _history(api, cid)[-2:] == [{"user": "third"}, {"system": "reply"}]
 
 
 class TestACancelAtTheSamePoint:

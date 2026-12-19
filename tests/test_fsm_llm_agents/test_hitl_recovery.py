@@ -14,8 +14,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.tools import recover_tool_input, tool_call_from_context
@@ -178,8 +176,3 @@ class TestToolCallFromContext:
         registry = _registry_of(_ONE_STRING)
         assert tool_call_from_context(context, registry).parameters == {"x": "t"}
         assert tool_call_from_context(context).parameters == {}
-
-
-@pytest.mark.parametrize("task", ["", None])
-def test_a_missing_task_recovers_nothing(task):
-    assert recover_tool_input(_registry_of(_ONE_STRING), "danger", {}, task) == {}

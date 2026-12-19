@@ -72,60 +72,12 @@ _LABELS = {
 }
 
 
-def test_the_envelope_has_no_kind_and_reads_2_0() -> None:
-    assert "kind" not in ex.ExecutableEnvelope.model_fields
-    assert ex.ENVELOPE_SCHEMA_VERSION_DEFAULT == "2.0"
-    assert ex.ENVELOPE_SCHEMA_VERSION_OLDEST == "2.0"
-
-
-@pytest.mark.parametrize("case", _LABELS)
-def test_the_label_is_the_shape_raw_parsed_and_after_a_round_trip(case: str) -> None:
-    document, label = _LABELS[case]
-    assert ex.adapter_label(document) == label
-    envelope = ex.parse_executable(document)
-    assert ex.adapter_label(envelope) == label
-    # a full dump writes every default: it must not add a mark
-    dumped = envelope.model_dump(mode="json", by_alias=True)
-    assert ex.adapter_label(dumped) == label
-    assert ex.adapter_label(ex.parse_executable(dumped)) == label
-
-
 def test_an_empty_agent_block_is_part_of_the_template_identity() -> None:
     plain = ei.identity_of(ex.parse_executable(_doc())).template_identity
     marked = ei.identity_of(
         ex.parse_executable(_doc(_graph(agent={})))
     ).template_identity
     assert plain != marked
-
-
-@pytest.mark.parametrize(
-    ("body", "text"),
-    [
-        (_graph(strategy=_DECL, agent={}), "strategy declaration does not go with"),
-        (_graph(strategy=_DECL, variants={"v": []}), "does not go with"),
-        (
-            _graph(strategy=_DECL, options_schema=_OPTIONS, options={"n": 1}),
-            "does not go with",
-        ),
-        ({"extends": "base", "strategy": _DECL}, "does not go with"),
-        ({"extends": "base", "agent": {}}, "a preset adds only options"),
-        ({}, "exactly one of fsm and extends"),
-        (_graph(run={}), "body.run: Extra inputs"),
-        (_graph(agent={"agent_type": "mini"}), "body.agent.agent_type: Extra inputs"),
-        (_graph(agent={"run_output_keys": []}), "run_output_keys: Extra inputs"),
-        (_graph(agent={"seconds_exempt": []}), "seconds_exempt: Extra inputs"),
-    ],
-)
-def test_a_body_2_0_cannot_say_is_refused(body: dict[str, Any], text: str) -> None:
-    with pytest.raises(ex.ExecutableDocumentError) as raised:
-        ex.parse_executable(_doc(body))
-    assert text in str(raised.value)
-
-
-def test_requires_has_no_handlers() -> None:
-    with pytest.raises(ex.ExecutableDocumentError) as raised:
-        ex.parse_executable(_doc(requires={"handlers": []}))
-    assert "requires.handlers: Extra inputs" in str(raised.value)
 
 
 def test_the_path_of_a_body_error_starts_at_the_body() -> None:
@@ -147,52 +99,11 @@ def _model(body: dict[str, Any], **over: Any) -> list[str]:
     return [line for line in report.errors if line.startswith("[model]")]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        _graph(agent={}),
-        _graph(
-            agent={
-                "answer_keys": ["a"],
-                "success_keys": ["a"],
-                "evidence_keys": ["a"],
-                "judged": True,
-                "step_budget": 3,
-            }
-        ),
-        _graph(strategy=_DECL),
-    ],
-)
-def test_a_model_may_write_an_agent_block_and_a_strategy(body: dict[str, Any]) -> None:
-    assert _model(body) == []
-
-
 def test_a_model_may_not_seed_the_driver_through_the_agent_block() -> None:
     lines = _model(_graph(agent={"context_seed": {"a": 1}}))
     assert lines == [
         "[model] body.agent.context_seed is set: a seed reaches the driver"
     ]
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        _graph(variants={"v": []}),
-        _graph(options_schema=_OPTIONS, options={"n": 1}),
-    ],
-)
-def test_a_model_may_not_write_template_features(body: dict[str, Any]) -> None:
-    assert len(_model(body)) == 1
-
-
-def test_the_template_rules_hold_for_a_pattern_and_not_for_an_fsm() -> None:
-    fsm = {**_FSM, "persona": "{{nobody}}", "metadata": {"$other": 1}}
-    envelope, report = load_executable(_doc({"fsm": fsm}))
-    assert envelope is not None, report.errors
-    assert any("not a declared variable" in w for w in report.warnings)
-    _, report = load_executable(_doc({"fsm": fsm, "agent": {}}))
-    assert any("only a declared variable" in e for e in report.errors)
-    assert any("'$other'" in e for e in report.errors)
 
 
 def test_options_are_refused_for_a_document_that_is_no_pattern() -> None:

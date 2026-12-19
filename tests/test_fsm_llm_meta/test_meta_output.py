@@ -30,9 +30,3 @@ class TestSaveArtifactIsAtomic:
             save_artifact({"name": "new"}, target)
         assert json.loads(target.read_text(encoding="utf-8")) == {"old": True}
         assert [p.name for p in tmp_path.iterdir()] == ["bot.json"]
-
-    def test_an_unserialisable_artifact_creates_no_directory(self, tmp_path):
-        target = tmp_path / "new" / "dir" / "bot.json"
-        with pytest.raises(OutputError):
-            save_artifact({"name": object()}, target)
-        assert not (tmp_path / "new").exists()

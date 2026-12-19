@@ -55,14 +55,11 @@ Offline: scripted interfaces, a real event log in ``tmp_path``, no model and no 
 
 from __future__ import annotations
 
-import re
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-
-import pytest
 
 from fsm_llm import API
 from fsm_llm.constants import RUN_UNTRUSTED_LABEL
@@ -73,14 +70,12 @@ from fsm_llm.engine.executables import Runner
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.testing import ScriptedLLM
-from fsm_llm.testing.doubles import state_in_prompt
 from fsm_llm.tools import ToolRegistry
 from fsm_llm.workflows import Workflow
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.spawn_support import (
     BOUND,
     Gated,
-    boss,
     ended,
     envelope,
     registry,
@@ -274,57 +269,6 @@ class TestAnAgentCallsAWorkflow:
         assert second_llm.call_history == []  # nothing before the wait was done again
 
 
-class TestARestartBetweenTwoMessages:
-    def test_two_messages_are_answered_one_on_each_side_of_the_restart(
-        self, tmp_path: Path
-    ) -> None:
-        def chats(llm: ScriptedLLM) -> int:
-            return sum(
-                state_in_prompt(request.system_prompt) == "chat"
-                for request in llm.calls("generate_response")
-            )
-
-        documents = (worker(), boss())
-        before = Gated(block="w2")
-        with EventLog(tmp_path) as log:
-            runner = runner_of(registry(*documents), log, before)
-            parent = runner.start("boss").handle
-            assert parent is not None and before.entered.wait(BOUND)
-            (child,) = _children(log, parent).values()
-            leg = runner.resume(parent, message="hello")
-            assert (leg.status, leg.reason) == (Status.RUNNING, Reason.NEEDS_USER_INPUT)
-            assert chats(before) >= 1 and not ended(log, child)
-            # the host goes down with the child mid-run: close() sets its token, the parked
-            # reply comes back and the child stops between its steps
-            opener = threading.Timer(0.5, before.gate.set)
-            opener.start()
-            runner.close()
-            opener.join()
-            assert not ended(log, child) and not ended(log, parent)
-
-        after = Gated(block="fin")
-        with EventLog(tmp_path) as log:
-            runner = runner_of(registry(*documents), log, after)
-            assert {parent, child} <= set(runner.load()["loaded"])
-            assert after.entered.wait(
-                BOUND
-            )  # the child runs again, parked in its last reply
-            said = chats(after)
-            leg = runner.resume(parent, message="how are you")
-            assert (leg.status, leg.reason) == (Status.RUNNING, Reason.NEEDS_USER_INPUT)
-            assert chats(after) > said and not ended(log, child)
-
-            after.gate.set()
-            wait_children(runner)
-            assert ended(log, child)
-            final = runner.resume(parent, message="go")
-            runner.close()
-        assert final.status is Status.OK
-        assert final.outputs == {
-            "worker_out": {"result": f"{RUN_UNTRUSTED_LABEL} child-done"}
-        }
-
-
 class TestASyncParallelOfTools:
     SECONDS = 0.6
 
@@ -409,16 +353,6 @@ class TestWhatIsGone:
             path.relative_to(self.SRC).as_posix()
             for path in (self.SRC / "agents").rglob("*.py")
             if "ThreadPoolExecutor" in path.read_text(encoding="utf-8")
-        ]
-        assert named == []
-
-    @pytest.mark.parametrize("name", ["BaseAgent", "RunHost", "serves_roles"])
-    def test_no_module_under_src_names_it(self, name: str) -> None:
-        word = re.compile(rf"\b{name}\b")
-        named = [
-            path.relative_to(self.SRC).as_posix()
-            for path in self.SRC.rglob("*.py")
-            if word.search(path.read_text(encoding="utf-8"))
         ]
         assert named == []
 

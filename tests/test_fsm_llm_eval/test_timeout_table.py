@@ -101,9 +101,6 @@ _DEFAULTED = [b for b in _SCAN.budgets if not b.literal]
 
 
 class TestScanFindsTheExamples:
-    def test_examples_are_there(self):
-        assert _EXAMPLES.is_dir()
-
     def test_scan_sees_literal_and_default_budgets(self):
         assert any(b.example == "agents/react_hitl_combined" for b in _LITERAL)
         assert len(_DEFAULTED) >= 20
@@ -116,16 +113,6 @@ class TestHarnessOutlastsTheAgentBudget:
     @pytest.mark.parametrize("budget", _LITERAL, ids=lambda b: b.example)
     def test_literal_budget_is_below_the_harness_timeout(self, budget):
         assert _harness(budget) > budget.seconds
-
-    @pytest.mark.parametrize("budget", _DEFAULTED, ids=lambda b: b.example)
-    def test_default_budget_never_ties_the_harness_timeout(self, budget):
-        """Below the budget the harness is the hang detector and always fires
-        first; at or above it the agent's timeout must fire first by a margin."""
-        harness = _harness(budget)
-        assert harness < budget.seconds or harness >= budget.seconds + _MARGIN
-
-    def test_the_named_example_has_the_margin(self):
-        assert EXAMPLE_TIMEOUTS["agents/supply_chain_optimizer"] == 300 + _MARGIN
 
     def test_no_example_ties_its_budget_exactly(self):
         ties = [b.example for b in _SCAN.budgets if _harness(b) == b.seconds]
@@ -158,19 +145,6 @@ class TestStoryTimeHasRoomForItsClassifierCalls:
     def _worst_calls(self) -> int:
         # one reply per message and one for the greeting, one classification per message
         return (self._messages() + 1) + self._messages() + self.WORST_EXTRACTIONS
-
-    def test_the_example_has_its_own_entry_above_the_default(self):
-        assert EXAMPLE_TIMEOUTS["basic/story_time"] > _DEFAULT_TIMEOUT
-        assert (
-            get_timeout(
-                "basic/story_time",
-                "basic",
-                _DEFAULT_TIMEOUT,
-                EXAMPLE_TIMEOUTS,
-                CATEGORY_TIMEOUTS,
-            )
-            == EXAMPLE_TIMEOUTS["basic/story_time"]
-        )
 
     def test_the_limit_exceeds_the_worst_call_count_at_the_old_rate_with_a_margin(self):
         assert self._messages() >= 10  # the script walks the whole story

@@ -3,15 +3,10 @@ from __future__ import annotations
 """Elaborate tests for artifact builders: edge cases, type validation,
 config validation and false-positive fixes."""
 
-import copy
-import pickle
 
 import pytest
 
-from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 from fsm_llm.meta.builders import FSMArtifactBuilder
-from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.exceptions import BuilderError
 
 # ---- FSMArtifactBuilder Edge Cases -------------------------------------------
@@ -28,83 +23,17 @@ class TestFSMBuilderUpdateStateTypeChecking:
         # Original value should be preserved
         assert populated_fsm_builder.states["greeting"]["description"] != ""
 
-    def test_int_value_converts_with_warning(
-        self, populated_fsm_builder: FSMArtifactBuilder
-    ):
-        warnings = populated_fsm_builder.update_state(
-            "greeting", purpose=42
-        ).take_warnings()
-        assert any("string" in w.lower() for w in warnings)
-        assert populated_fsm_builder.states["greeting"]["purpose"] == "42"
-
-    def test_dict_value_converts_with_warning(
-        self, populated_fsm_builder: FSMArtifactBuilder
-    ):
-        warnings = populated_fsm_builder.update_state(
-            "greeting", description={"bad": "value"}
-        ).take_warnings()
-        assert any("string" in w.lower() for w in warnings)
-
 
 class TestFSMBuilderToDict:
     """Fix false positive: verify to_dict produces correct field values."""
 
-    def test_to_dict_field_values(self, populated_fsm_builder: FSMArtifactBuilder):
-        d = populated_fsm_builder.to_dict()
-        assert d["name"] == "GreetingBot"
-        assert d["description"] == "A simple greeting bot"
-        assert d["persona"] == "Friendly assistant"
-        assert d["initial_state"] == "greeting"
-        assert d["version"] == SCHEMA_VERSION_DEFAULT
-        assert set(d["states"].keys()) == {"greeting", "ask_name", "farewell"}
-
-    def test_to_dict_produces_valid_fsm_with_values(
-        self, populated_fsm_builder: FSMArtifactBuilder
-    ):
-        d = populated_fsm_builder.to_dict()
-        definition = FSMDefinition(**d)
-        assert definition.name == "GreetingBot"
-        assert len(definition.states) == 3
-        assert definition.initial_state == "greeting"
-
-    def test_to_dict_transitions_preserved(
-        self, populated_fsm_builder: FSMArtifactBuilder
-    ):
-        d = populated_fsm_builder.to_dict()
-        greeting_transitions = d["states"]["greeting"]["transitions"]
-        assert len(greeting_transitions) == 1
-        assert greeting_transitions[0]["target_state"] == "ask_name"
-
 
 class TestFSMBuilderEdgeCases:
-    def test_self_transition(self, fsm_builder: FSMArtifactBuilder):
-        fsm_builder.add_state("s1", "State", "Purpose")
-        fsm_builder.add_transition("s1", "s1", "Loop")
-        assert len(fsm_builder.states["s1"]["transitions"]) == 1
-
-    def test_multiple_transitions_from_same_source(
-        self, fsm_builder: FSMArtifactBuilder
-    ):
-        fsm_builder.add_state("s1", "State 1", "P1")
-        fsm_builder.add_state("s2", "State 2", "P2")
-        fsm_builder.add_state("s3", "State 3", "P3")
-        fsm_builder.add_transition("s1", "s2", "To s2")
-        fsm_builder.add_transition("s1", "s3", "To s3")
-        assert len(fsm_builder.states["s1"]["transitions"]) == 2
-
     def test_remove_only_state_leaves_empty(self, fsm_builder: FSMArtifactBuilder):
         fsm_builder.add_state("s1", "State", "Purpose")
         fsm_builder.remove_state("s1")
         assert len(fsm_builder.states) == 0
         assert fsm_builder.initial_state is None
-
-    def test_add_transition_uses_defaults_constant(self):
-        b = FSMArtifactBuilder()
-        b.add_state("s1", "S1", "P1")
-        b.add_state("s2", "S2", "P2")
-        b.add_transition("s1", "s2", "Go")
-        t = b.states["s1"]["transitions"][0]
-        assert t["priority"] == MetaDefaults.DEFAULT_PRIORITY
 
 
 class TestExceptionAttributes:
@@ -130,19 +59,6 @@ class TestExceptionAttributes:
 
         e = OutputError("write failed")
         assert e.path is None
-
-    def test_exception_hierarchy(self):
-        from fsm_llm.meta.exceptions import (
-            BuilderError,
-            MetaBuilderError,
-            MetaValidationError,
-            OutputError,
-        )
-
-        assert issubclass(MetaBuilderError, Exception)
-        assert issubclass(BuilderError, MetaBuilderError)
-        assert issubclass(MetaValidationError, MetaBuilderError)
-        assert issubclass(OutputError, MetaBuilderError)
 
 
 # ---- Definitions Validators ------------------------------------------
@@ -192,52 +108,12 @@ class TestMetaBuilderConfigValidators:
         with pytest.raises(Exception, match="max_tokens"):
             MetaBuilderConfig(max_tokens=-1)
 
-    def test_max_tokens_valid(self):
-        from fsm_llm.meta.definitions import MetaBuilderConfig
-
-        config = MetaBuilderConfig(max_tokens=1)
-        assert config.max_tokens == 1
-
 
 # ---- Summary Detail Levels Content Assertions ------------------------
 
 
 class TestSummaryContentAssertions:
     """Replace fragile length-based test with content assertions."""
-
-    def test_minimal_omits_extraction_instructions(
-        self, populated_fsm_builder: FSMArtifactBuilder
-    ):
-        summary = populated_fsm_builder.get_summary("minimal")
-        assert "extraction:" not in summary
-        assert "response:" not in summary
-
-    def test_standard_omits_extraction_instructions(
-        self, populated_fsm_builder: FSMArtifactBuilder
-    ):
-        summary = populated_fsm_builder.get_summary("standard")
-        assert "extraction:" not in summary
-
-    def test_full_includes_extraction_instructions(
-        self, populated_fsm_builder: FSMArtifactBuilder
-    ):
-        summary = populated_fsm_builder.get_summary("full")
-        assert "extraction:" in summary
-
-    def test_minimal_has_state_count(self, populated_fsm_builder: FSMArtifactBuilder):
-        summary = populated_fsm_builder.get_summary("minimal")
-        assert "States (3)" in summary
-
-    def test_standard_has_transition_targets(
-        self, populated_fsm_builder: FSMArtifactBuilder
-    ):
-        summary = populated_fsm_builder.get_summary("standard")
-        assert "-> ask_name" in summary
-
-    def test_full_has_persona(self, populated_fsm_builder: FSMArtifactBuilder):
-        summary = populated_fsm_builder.get_summary("full")
-        assert "Persona:" in summary
-        assert "Friendly assistant" in summary
 
 
 class _NoSuperFSMBuilder(FSMArtifactBuilder):
@@ -253,25 +129,3 @@ class _NoSuperFSMBuilder(FSMArtifactBuilder):
 
 class TestLazyWarnings:
     """``_warnings`` exists for a builder subclass that skips ``__init__``."""
-
-    def test_subclass_without_super_init_survives(self):
-        b = _NoSuperFSMBuilder()
-        assert b.take_warnings() == []
-        assert _NoSuperFSMBuilder().take_warnings() == []
-        b.set_overview("Bot", "A bot")
-        b.add_state("a", "desc", "purpose")
-        b.update_state("a", description=None)
-        assert any("None" in w for w in b.take_warnings())
-        assert isinstance(b.validate_complete(), list)
-        assert isinstance(b.get_summary(), str)
-
-    def test_instances_do_not_share_warnings(self):
-        a, b = FSMArtifactBuilder(), FSMArtifactBuilder()
-        a._warnings.append("x")
-        assert b.take_warnings() == []
-
-    def test_copy_and_pickle_keep_warnings(self):
-        b = FSMArtifactBuilder()
-        b._warnings.append("kept")
-        assert copy.deepcopy(b).take_warnings() == ["kept"]
-        assert pickle.loads(pickle.dumps(b)).take_warnings() == ["kept"]

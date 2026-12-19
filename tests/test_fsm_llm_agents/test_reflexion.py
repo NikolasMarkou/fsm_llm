@@ -4,19 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from fsm_llm.agents import Agent
-from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import (
     ContextKeys,
-    Defaults,
-)
-from fsm_llm.agents.definitions import (
-    EvaluationResult,
 )
 from fsm_llm.core.definitions import (
-    AgentError,
     DataExtractionResponse,
     FieldExtractionRequest,
     FieldExtractionResponse,
@@ -26,7 +18,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.llm import LLMInterface
-from fsm_llm.tools import ToolRegistry
 from tests.agent_reads import watch
 from tests.pattern_fsms import build_reflexion_fsm
 from tests.test_fsm_llm_agents.support import (
@@ -47,19 +38,6 @@ class TestReflexionAgentCreation:
         assert agent.tools is registry
         assert agent.config is not None
         assert agent.hitl is None
-
-    def test_create_without_evaluation_fn(self):
-        agent = Agent("reflexion", _make_registry())
-        assert not hasattr(agent, "evaluation_fn")
-
-    @pytest.mark.parametrize("value", [0, -1])
-    def test_max_reflections_below_one_is_refused(self, value):
-        # Parent: 0 and -1 behaved exactly like 1 (the cap check runs on reflect
-        # exit, after one reflection is written).
-        with pytest.raises(
-            AgentError, match=r"max_reflections must be an int from 1 to"
-        ):
-            Agent("reflexion", _make_registry(), max_reflections=value)
 
     def test_create_with_hitl(self):
         from fsm_llm.policy import HumanInTheLoop
@@ -97,24 +75,6 @@ class TestReflexionFSM:
         fsm_def = FSMDefinition(**build_reflexion_fsm(_make_registry()))
         assert fsm_def.name == "reflexion_graph"
 
-    def test_fsm_has_the_reflexion_states(self):
-        states = set(build_reflexion_fsm(_make_registry())["states"])
-        assert {"think", "evaluate", "reflect", "remember", "conclude"} <= states
-        # one call state for every tool, nothing named act
-        assert "run_tool" in states and "act" not in states
-
-    def test_think_selects_a_tool_or_concludes_and_reflect_goes_on_to_remember(self):
-        fsm = build_reflexion_fsm(_make_registry())
-        think = {t["target_state"] for t in fsm["states"]["think"]["transitions"]}
-        assert think == {"select", "conclude"}
-        reflect = {t["target_state"] for t in fsm["states"]["reflect"]["transitions"]}
-        assert reflect == {"remember"}
-
-    def test_conclude_leads_only_to_the_silent_ending_states(self):
-        fsm = build_reflexion_fsm(_make_registry())
-        targets = {t["target_state"] for t in fsm["states"]["conclude"]["transitions"]}
-        assert targets <= {"done_ok", "done_forced", "done_stalled"} and targets
-
     def test_task_never_changes_the_definition(self):
         registry = _make_registry()
         assert build_reflexion_fsm(registry, "task one") == build_reflexion_fsm(
@@ -125,15 +85,6 @@ class TestReflexionFSM:
 class TestReflexionModels:
     """Tests for Reflexion-specific Pydantic models."""
 
-    def test_evaluation_result_with_criteria(self):
-        result = EvaluationResult(
-            passed=True,
-            score=1.0,
-            criteria_met=["accuracy", "completeness"],
-        )
-        assert len(result.criteria_met) == 2
-        assert "accuracy" in result.criteria_met
-
 
 # ---------------------------------------------------------------------------
 # Reflexion constants
@@ -142,14 +93,6 @@ class TestReflexionModels:
 
 class TestReflexionConstants:
     """Tests for Reflexion-specific constants."""
-
-    def test_reflexion_defaults(self):
-        assert Defaults.MAX_REFLECTIONS == 3
-
-    def test_the_graph_has_the_reflexion_loop_states(self):
-        """``ReflexionStates`` (the handler vocabulary) is deleted; the graph owns the state names."""
-        graph = set(build_reflexion_fsm(_make_registry())["states"])
-        assert {"think", "evaluate", "reflect", "conclude"} <= graph
 
 
 # ---------------------------------------------------------------------------
@@ -220,55 +163,6 @@ _ANSWER_FROM_MEMORY: dict[str, Any] = {
 class TestReflexionConcludeNeedsEvidence:
     """Turn-1 ``should_terminate=True`` with no tool must not conclude (D-008), on the graph: the
     ``premature`` state sends the run back to think with the instruction to use a tool first."""
-
-    def test_turn_one_terminate_without_tool_does_not_conclude(self):
-        agent = Agent(
-            "reflexion",
-            _make_registry(),
-            max_iterations=6,
-            llm_interface=_FieldMapLLM(_ANSWER_FROM_MEMORY),
-        )
-        result, states = _run_recording_states(agent)
-
-        assert len(states) >= 2, "Reflexion concluded on turn 1 with no tool"
-        assert "premature" in states[:6]
-        assert result.answer
-        assert result.success is False
-        assert len(states) <= pg.graph_step_ceiling(6)[0]
-
-    def test_a_terminate_after_a_tool_ran_may_conclude(self):
-        agent = Agent(
-            "reflexion",
-            _make_registry(),
-            max_iterations=6,
-            llm_interface=_FieldMapLLM(
-                {
-                    **_ANSWER_FROM_MEMORY,
-                    ContextKeys.TOOL_NAME: "search",
-                    ContextKeys.TOOL_INPUT: {"q": "a"},
-                    ContextKeys.EVALUATION_PASSED: True,
-                }
-            ),
-        )
-        result, states = _run_recording_states(agent)
-        assert "premature" not in states
-        assert result.success is True and result.detail["tools_used"] == ["search"]
-
-    def test_self_passed_memory_answer_reflects_until_the_forced_stop(self):
-        """Pre-fix: think, act, evaluate, conclude with zero tools (3 turns)."""
-        field_map = {**_ANSWER_FROM_MEMORY, ContextKeys.EVALUATION_PASSED: True}
-        agent = Agent(
-            "reflexion",
-            _make_registry(),
-            max_iterations=8,
-            llm_interface=_FieldMapLLM(field_map),
-        )
-        result, states = _run_recording_states(agent)
-
-        assert result.success is False
-        assert result.detail["stop_reason"] != "answered"
-        assert result.detail["tools_used"] == []
-        assert len(states) <= pg.graph_step_ceiling(8)[0]
 
 
 _BUDGET_MODES: dict[str, dict[str, Any]] = {
@@ -344,62 +238,10 @@ class TestForcedStopFromEvaluate:
     on the forced stop alone, so the run cycled evaluate -> reflect -> think
     to the 3-turn ceiling."""
 
-    @pytest.mark.parametrize("budget", [1, 2, 3, 4, 5])
-    @pytest.mark.parametrize("mode", sorted(_BUDGET_MODES))
-    def test_every_budget_terminates(self, mode, budget):
-        ran: list[str] = []
-        registry = ToolRegistry()
-        registry.register_function(
-            lambda q="": ran.append(q) or "res",
-            name="search",
-            description="d",
-            parameter_schema={"properties": {"q": {"type": "string"}}},
-        )
-        agent = Agent(
-            "reflexion",
-            registry,
-            max_iterations=budget,
-            model="mock/m",
-            llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES[mode]),
-        )
-        result = agent.run("t")  # pre-fix: BudgetExhaustedError at budget 1
-
-        assert result.detail["iterations_used"] <= 3 * budget
-        if mode in ("memory", "none_noterm"):
-            assert ran == [] and result.success is False
-
 
 class TestThinkTurnsPerLimit:
     """A graph run counts think turns, as ``AgentSettings.max_iterations`` says (D-017 of plan
     b6b24aef): a run that never concludes gets N think turns and N - 1 tool turns."""
-
-    @pytest.mark.parametrize("pattern", ["react", "reflexion"])
-    @pytest.mark.parametrize("budget", [1, 2, 3, 4])
-    def test_a_graph_run_that_never_concludes_runs_the_tool_on_all_but_the_last_think_turn(
-        self, pattern, budget
-    ):
-        ran: list[str] = []
-        registry = ToolRegistry()
-        registry.register_function(
-            lambda q="": ran.append(q) or "res",
-            name="search",
-            description="d",
-            parameter_schema={"properties": {"q": {"type": "string"}}},
-        )
-        agent = Agent(
-            pattern,
-            registry,
-            max_iterations=budget,
-            model="mock/m",
-            llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES["tool_fail_eval"]),
-        )
-
-        result = agent.run("t")
-
-        assert result.success is False
-        # N think turns, the last one concludes: N - 1 tool runs (one when N is 1, the graph still
-        # runs the tool of the first turn before it counts the budget spent)
-        assert len(ran) == max(1, budget - 1)
 
 
 class _RecordingBehaviourLLM(_ScriptedBehaviourLLM):

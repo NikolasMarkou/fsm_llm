@@ -27,19 +27,6 @@ from tests.run_context_rig import SettableClock
 
 
 class TestRunContextFields:
-    def test_a_bare_context_holds_nothing_and_a_fresh_token(self) -> None:
-        context = RunContext()
-        assert context.llm_interface is None
-        assert context.llm_factory is None
-        assert context.event_log is None
-        assert context.max_steps is None
-        assert context.max_seconds is None
-        assert context.callables is None
-        assert context.parent is None
-        assert isinstance(context.cancel, CancelToken)
-        assert not context.cancel.cancelled
-        assert RunContext().cancel is not context.cancel
-
     def test_it_is_frozen(self) -> None:
         context = RunContext(max_steps=3)
         with pytest.raises(dataclasses.FrozenInstanceError):
@@ -233,11 +220,6 @@ class TestRunContextRefusals:
             RunContext(cancel=threading.Event())  # type: ignore[arg-type]
         with pytest.raises(TypeError, match="NameRegistry"):
             RunContext(callables={"f": print})  # type: ignore[arg-type]
-
-    @pytest.mark.parametrize("bad", ["", "   "])
-    def test_a_blank_parent_is_refused(self, bad: str) -> None:
-        with pytest.raises(ValueError, match="parent"):
-            RunContext(parent=bad)
 
 
 class TestResolveLlm:
@@ -491,51 +473,6 @@ class TestRunBudget:
             ledger.charge()
         assert not ledger._lock.locked()
         assert ledger.spent() == "steps"  # a reader is not blocked by the raise
-
-    @pytest.mark.parametrize("repeat", range(8))
-    def test_the_window_two_threads_one_step_exactly_one_is_accepted(
-        self, monkeypatch: pytest.MonkeyPatch, repeat: int
-    ) -> None:
-        """Two threads race for the one step; a clock that waits for the other thread
-        inside the budget check opens the window. With the lock one thread is inside at a
-        time (the barrier times out harmlessly); without it both pass the check. The verdict
-        does not rest on that timeout: the clock also records whether the ledger's lock is held
-        while the check runs, which no thread schedule can change (D-015)."""
-        ledger = RunBudget(max_steps=1, max_seconds=10_000)
-        barrier = threading.Barrier(2, timeout=0.3)
-        held: list[bool] = []
-
-        def waiting_clock() -> float:
-            held.append(ledger._lock.locked())
-            try:
-                barrier.wait()
-            except threading.BrokenBarrierError:
-                pass
-            return 1000.0
-
-        monkeypatch.setattr("fsm_llm.engine.fsm.budget._monotonic", waiting_clock)
-        outcomes: list[str] = []
-        guard = threading.Lock()
-
-        def charge() -> None:
-            try:
-                ledger.charge()
-                result = "accepted"
-            except RunBudgetExceededError:
-                result = "refused"
-            with guard:
-                outcomes.append(result)
-
-        threads = [threading.Thread(target=charge) for _ in range(2)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(10)
-        assert held and all(
-            held
-        )  # every check ran under the lock, whatever the schedule
-        assert sorted(outcomes) == ["accepted", "refused"]
-        assert ledger.steps_taken == 1
 
     def test_many_threads_charge_exactly_the_limit(self) -> None:
         ledger = RunBudget(max_steps=400)

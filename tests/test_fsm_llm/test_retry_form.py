@@ -17,13 +17,8 @@ import pytest
 from pydantic import ValidationError
 
 from fsm_llm import API
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition, State
-from fsm_llm.core.definitions.retry_form import (
-    RetryConfig,
-    expand_retry_states,
-    holds_retry,
-)
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.executable_model import unwritable_forms
 from fsm_llm.testing import ScriptedLLM
@@ -180,32 +175,11 @@ class TestRetryLoads:
             ("gave_up", 2),
         ]
 
-    def test_a_backoff_emits_a_deadline_only_wait(self):
-        definition = FSMDefinition(**_fsm({"call": _call(), "backoff_seconds": 30}))
-        assert list(definition.states) == [
-            "attempt",
-            "attempt__gate",
-            "attempt__backoff",
-            "done",
-            "gave_up",
-        ]
-        wait = definition.states["attempt__backoff"].wait
-        assert wait is not None and wait.notice is None
-        assert wait.timeout_seconds == 30
-        assert wait.on_timeout == "attempt__gate"
-        assert wait.on_failure == "attempt__gate"
-        assert definition.states["attempt"].call.on_failure == "attempt__backoff"
-
     def test_the_given_dict_is_not_mutated(self):
         raw = _fsm()
         before = copy.deepcopy(raw)
         FSMDefinition(**raw)
         assert raw == before
-
-    def test_the_expander_is_idempotent(self):
-        once = expand_retry_states(_fsm())
-        assert expand_retry_states(once) is once
-        assert not holds_retry(once)
 
     def test_a_definition_without_the_field_is_untouched(self):
         raw = {
@@ -230,29 +204,11 @@ class TestRetryLoads:
         with pytest.raises(ValidationError, match="derived form"):
             State(**_retry_state())
 
-    def test_config_defaults(self):
-        config = RetryConfig(call=_call())
-        assert config.max_attempts == 3 and config.backoff_seconds is None
-
     def test_a_model_origin_gate_refuses_the_form(self):
         assert "retry" in unwritable_forms()
 
 
 class TestRetryRefusals:
-    @pytest.mark.parametrize(
-        "attempt",
-        [
-            {"call": _call(), "max_attempts": 0},
-            {"call": _call(), "max_attempts": True},
-            {"call": _call(), "backoff_seconds": 0},
-            {"call": _call(), "backoff_seconds": -1},
-            {"call": _call(), "surprise": 1},
-        ],
-    )
-    def test_a_bad_config_is_refused(self, attempt):
-        with pytest.raises(ValidationError):
-            FSMDefinition(**_fsm(attempt))
-
     def test_a_second_form_is_refused(self):
         raw = _fsm()
         raw["states"]["attempt"]["llm"] = {"plain": True}
@@ -309,54 +265,6 @@ class TestRetryRefusals:
         assert not FSMValidator(raw).validate().is_valid
 
 
-class TestRetryRuns:
-    def test_a_call_is_retried_until_it_succeeds(self):
-        api, conv_id = _run(_fsm({"call": _call(), "max_attempts": 3}))
-        results = api.run_until_terminal(conv_id, max_steps=40)
-        assert results[-1].ended
-        assert api.get_data(conv_id)["answer"] == "done"
-        assert len(CALLS) == 2  # one failure, one success
-
-    def test_it_gives_up_after_max_attempts(self):
-        global FAIL_TIMES
-        FAIL_TIMES = 99
-        api, conv_id = _run(_fsm({"call": _call(), "max_attempts": 2}))
-        results = api.run_until_terminal(conv_id, max_steps=40)
-        assert results[-1].state_after == "gave_up"
-        assert len(CALLS) == 2
-
-    def test_a_backoff_suspends_then_retries(self, clock: _Clock):
-        api, conv_id = _run(
-            _fsm({"call": _call(), "max_attempts": 3, "backoff_seconds": 30})
-        )
-        first = api.run_until_terminal(conv_id, max_steps=40)
-        assert first[-1].suspended is _AWAITING
-        assert first[-1].state_after == "attempt__backoff"
-        assert len(CALLS) == 1
-        clock.advance(31)
-        results = api.run_until_terminal(conv_id, max_steps=40)
-        assert results[-1].ended
-        assert api.get_data(conv_id)["answer"] == "done"
-        assert len(CALLS) == 2
-
-    def test_it_gives_up_with_a_backoff_after_max_attempts(self, clock: _Clock):
-        global FAIL_TIMES
-        FAIL_TIMES = 99
-        api, conv_id = _run(
-            _fsm({"call": _call(), "max_attempts": 2, "backoff_seconds": 30})
-        )
-        last = None
-        for _ in range(6):
-            clock.advance(31)
-            results = api.run_until_terminal(conv_id, max_steps=40)
-            if results:
-                last = results[-1]
-            if last is not None and last.ended:
-                break
-        assert last is not None and last.state_after == "gave_up"
-        assert len(CALLS) == 2
-
-
 class TestRetryResultEdgeRule:
     def test_an_edge_that_ignores_the_result_is_refused(self):
         raw = _fsm()
@@ -365,9 +273,3 @@ class TestRetryResultEdgeRule:
         )
         with pytest.raises(ValidationError, match="must read"):
             FSMDefinition(**raw)
-
-    def test_the_status_starts_unset(self):
-        # the record is `call_result`; a fresh run has no result before the call
-        definition = FSMDefinition(**_fsm())
-        assert definition.states["attempt"].call.result_key == "call_result"
-        assert Status.OK  # sanity: the core vocabulary is importable

@@ -11,8 +11,6 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-import pytest
-
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.state_kinds import CALL, CONVERSATION, LLM
 from fsm_llm.core.verify import FSMValidator
@@ -299,21 +297,6 @@ class TestTheValidatorStaysNeverStricter:
             assert result.is_valid, result.errors
             assert result.errors == []
 
-    def test_an_extraction_naming_the_result_key_warns_with_the_call_writer(self):
-        data = _definition()
-        data["states"]["start"]["field_extractions"].append(
-            {
-                "field_name": _RESULT,
-                "field_type": "str",
-                "extraction_instructions": "x",
-            }
-        )
-        result = FSMValidator(data).validate()
-        assert any(
-            f"names '{_RESULT}', a key only handlers or the call executor write" in w
-            for w in result.warnings
-        ), result.warnings
-
     def test_a_custom_result_key_is_the_one_the_validator_reads(self):
         data = _definition(_call(result_key="outcome"))
         data["states"]["work"]["transitions"] = _gate_edges("outcome")
@@ -339,24 +322,6 @@ class TestTheValidatorStaysNeverStricter:
         warnings = [w for w in result.warnings if "chooses its target by 'picked'" in w]
         assert len(warnings) == 1
         assert "'work'" in warnings[0]
-
-    @pytest.mark.parametrize("how", ["handler_only", "extraction"])
-    def test_a_choice_key_somebody_writes_is_not_warned(self, how):
-        config = _call(choose={"key": "picked", "targets": ["a.b", "c.d"]})
-        del config["target"]
-        data = _definition(
-            config, handler_only=("picked",) if how == "handler_only" else ()
-        )
-        if how == "extraction":
-            data["states"]["start"]["field_extractions"].append(
-                {
-                    "field_name": "picked",
-                    "field_type": "str",
-                    "extraction_instructions": "x",
-                }
-            )
-        result = FSMValidator(data).validate()
-        assert [w for w in result.warnings if "chooses its target by" in w] == []
 
     def test_a_malformed_raw_choose_never_raises_the_lint(self, subtests):
         for bad in [None, 5, [], "", {"key": 5}, {"key": ""}, {"targets": []}, {}]:

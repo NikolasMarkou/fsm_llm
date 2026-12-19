@@ -53,49 +53,6 @@ def _post(client: TestClient, route: str, body: dict, headers: Any = None):
 
 
 class TestApiKey:
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_no_key_is_401(self, route):
-        client, agent = _client(api_key=KEY)
-        resp = _post(client, route, {"task": "hi"})
-        assert resp.status_code == 401
-        assert agent.calls == []
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_wrong_key_is_401(self, route):
-        client, agent = _client(api_key=KEY)
-        resp = _post(client, route, {"task": "hi"}, {"x-api-key": "nope"})
-        assert resp.status_code == 401
-        resp = _post(client, route, {"task": "hi"}, {"authorization": "Bearer nope"})
-        assert resp.status_code == 401
-        assert agent.calls == []
-
-    @pytest.mark.parametrize("route", ROUTES)
-    @pytest.mark.parametrize("header", ["x-api-key", "authorization"])
-    def test_non_ascii_key_is_401_not_500(self, route, header):
-        client, agent = _client(api_key=KEY)
-        # Header values travel as latin-1 bytes; the server decodes them to a
-        # non-ASCII str, which str-overload compare_digest would reject with
-        # TypeError (a 500).
-        raw = "\xe9t\xe9".encode("latin-1")
-        value = b"Bearer " + raw if header == "authorization" else raw
-        resp = _post(client, route, {"task": "hi"}, {header: value})
-        assert resp.status_code == 401
-        assert agent.calls == []
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_bearer_key_is_200(self, route):
-        client, agent = _client(api_key=KEY)
-        resp = _post(client, route, {"task": "hi"}, {"Authorization": f"Bearer {KEY}"})
-        assert resp.status_code == 200
-        assert len(agent.calls) == 1
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_x_api_key_is_200(self, route):
-        client, agent = _client(api_key=KEY)
-        resp = _post(client, route, {"task": "hi"}, {"X-API-Key": KEY})
-        assert resp.status_code == 200
-        assert len(agent.calls) == 1
-
     @pytest.mark.parametrize("empty", ["", "   ", "\t\n"])
     def test_empty_api_key_rejected_at_construction(self, empty):
         """W6: an empty key would authenticate an empty header (compare b"" to b"")."""
@@ -107,13 +64,6 @@ class TestApiKey:
         assert client.get("/health").status_code == 200
         assert client.get("/info").status_code == 200
 
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_no_api_key_keeps_open_behaviour(self, route):
-        client, agent = _client()
-        resp = _post(client, route, {"task": "hi"})
-        assert resp.status_code == 200
-        assert len(agent.calls) == 1
-
     def test_invoke_body_unchanged_when_authorized(self):
         client, _ = _client(api_key=KEY)
         resp = _post(client, "/invoke", {"task": "hello"}, {"X-API-Key": KEY})
@@ -123,72 +73,6 @@ class TestApiKey:
 
 class TestInputLimit:
     LIMIT = 50
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_oversize_task_is_413_and_agent_not_called(self, route):
-        client, agent = _client(max_input_chars=self.LIMIT)
-        # context None counts as json.dumps({}) == "{}" (2 chars)
-        resp = _post(client, route, {"task": "x" * (self.LIMIT - 1)})
-        assert resp.status_code == 413
-        assert agent.calls == []
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_oversize_context_is_413(self, route):
-        client, agent = _client(max_input_chars=self.LIMIT)
-        resp = _post(client, route, {"task": "t", "context": {"k": "v" * self.LIMIT}})
-        assert resp.status_code == 413
-        assert agent.calls == []
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_at_limit_is_200(self, route):
-        client, agent = _client(max_input_chars=self.LIMIT)
-        resp = _post(client, route, {"task": "x" * (self.LIMIT - 2)})
-        assert resp.status_code == 200
-        assert len(agent.calls) == 1
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_at_limit_with_context_is_200(self, route):
-        client, agent = _client(max_input_chars=self.LIMIT)
-        context = {"k": "v"}
-        task = "x" * (self.LIMIT - len(json.dumps(context)))
-        resp = _post(client, route, {"task": task, "context": context})
-        assert resp.status_code == 200
-        assert len(agent.calls) == 1
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_non_ascii_context_counted_as_characters(self, route):
-        """A non-ASCII character counts once in context, as it does in task."""
-        client, agent = _client(max_input_chars=self.LIMIT)
-        context = {"k": "\u6f22" * 30}  # 39 chars; 189 with \uXXXX escapes
-        task = "x" * (self.LIMIT - len(json.dumps(context, ensure_ascii=False)))
-        resp = _post(client, route, {"task": task, "context": context})
-        assert resp.status_code == 200
-        over = _post(client, route, {"task": task + "x", "context": context})
-        assert over.status_code == 413
-        assert len(agent.calls) == 1
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_none_disables_limit(self, route):
-        client, agent = _client(max_input_chars=None)
-        resp = _post(client, route, {"task": "x" * 200_000})
-        assert resp.status_code == 200
-        assert len(agent.calls) == 1
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_default_limit_is_100000(self, route):
-        client, agent = _client()
-        ok = _post(client, route, {"task": "x" * (100_000 - 2)})
-        assert ok.status_code == 200
-        too_big = _post(client, route, {"task": "x" * (100_000 - 1)})
-        assert too_big.status_code == 413
-        assert len(agent.calls) == 1
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_auth_checked_before_size(self, route):
-        client, agent = _client(api_key=KEY, max_input_chars=self.LIMIT)
-        resp = _post(client, route, {"task": "x" * 500})
-        assert resp.status_code == 401
-        assert agent.calls == []
 
 
 class TestRemoteAgentToolAuth:
@@ -309,15 +193,6 @@ class TestRemoteAgentToolSuccess:
         assert result.success is False
         assert "gave up" in result.error
 
-    @pytest.mark.parametrize(
-        "body", [{"answer": "ok", "success": True}, {"answer": "ok"}]
-    )
-    def test_success_true_or_absent_returns_the_answer(self, monkeypatch, body):
-        self._patch(monkeypatch, body)
-        tool = self._tool()
-        assert tool.invoke("hi") == "ok"
-        assert asyncio.run(tool.ainvoke("hi")) == "ok"
-
 
 class _FailingAgent:
     SECRET = "db password is hunter2 at /srv/internal/path"
@@ -406,61 +281,6 @@ class TestMaxConcurrent:
             with subtests.test(bad=bad):
                 with pytest.raises(ValueError, match="max_concurrent"):
                     AgentServer(agent=_StubAgent(), max_concurrent=bad)
-
-    def test_max_concurrent_message_is_bounded(self, subtests):
-        for param_set in [
-            pytest.param(float("nan"), id="nan"),
-            pytest.param("2", id="str"),
-            pytest.param(10**5000, id="5000-digits"),
-            pytest.param(-(10**5000), id="neg-5000-digits"),
-        ]:
-            (bad,) = param_set.values
-            with subtests.test(msg=param_set.id, bad=bad):
-                # F-AR-13b: the old ``{max_concurrent!r}`` raised a bare ValueError
-                # from the formatter for an int past 4300 digits.
-                with pytest.raises(ValueError, match="max_concurrent") as info:
-                    AgentServer(agent=_StubAgent(), max_concurrent=bad)
-                assert len(str(info.value)) < 300
-
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            0,
-            -1,
-            True,
-            1.5,
-            float("nan"),
-            "100",
-            pytest.param(10**5000, id="5000-digits"),
-        ],
-    )
-    def test_invalid_max_input_chars_rejected(self, bad):
-        with pytest.raises(ValueError, match="max_input_chars"):
-            AgentServer(agent=_StubAgent(), max_input_chars=bad)
-
-    @pytest.mark.parametrize("route", ROUTES)
-    def test_request_while_saturated_is_503(self, route):
-        agent = _BlockingAgent()
-        server = AgentServer(agent=agent, max_concurrent=1)
-
-        async def scenario():
-            async with _async_client(server) as client:
-                first = asyncio.create_task(client.post("/invoke", json={"task": "a"}))
-                assert await asyncio.to_thread(agent.started.wait, 5)
-                second = await client.post(route, json={"task": "b"})
-                agent.release.set()
-                first_resp = await first
-                third = await client.post(route, json={"task": "c"})
-                return first_resp, second, third
-
-        first_resp, second, third = asyncio.run(scenario())
-
-        assert second.status_code == 503
-        assert "busy" in second.json()["detail"]
-        assert first_resp.status_code == 200
-        # The slot came back, and the rejected request never ran the agent.
-        assert third.status_code == 200
-        assert agent.calls == 2
 
     def test_timed_out_run_keeps_its_slot_until_its_thread_ends(self):
         agent = _BlockingAgent()

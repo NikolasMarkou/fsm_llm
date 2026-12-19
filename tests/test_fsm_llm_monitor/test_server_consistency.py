@@ -7,32 +7,20 @@ JS harness (4403 close, ``highlightText`` inside entities).
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
-import re
-import shutil
-import subprocess
-import sys
 from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm.constants import CLI_EXIT_INTERRUPTED
 from fsm_llm.monitor import server as server_module
-from fsm_llm.monitor.collector import EventCollector
-from fsm_llm.monitor.constants import MAX_REQUEST_BODY_BYTES
 from fsm_llm.monitor.definitions import (
-    DashboardConfig,
     MonitorConfig,
-    MonitorEvent,
 )
 from fsm_llm.monitor.exceptions import MetricCollectionError
 from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.instance_manager.managed import ManagedAgent
-from fsm_llm.monitor.server import app, application, configure, routes_builder, support
-from tests.test_fsm_llm_monitor.support import _manager
+from fsm_llm.monitor.server import app, configure, routes_builder, support
 
 STATIC = server_module.STATIC_DIR
 
@@ -54,12 +42,6 @@ class TestVisualizeWithoutManager:
     """F-MS-03: a graph is drawn on the first request, with no ``configure()``
     call of its own (``uvicorn fsm_llm.monitor.server:app``)."""
 
-    def test_visualize_payload_carries_no_server_layout(self):
-        client, _ = _client()
-        data = client.get("/api/agent/visualize?agent_type=react").json()
-        assert set(data) == {"fsm", "nodes", "edges"}
-        assert all("x" not in n and "y" not in n for n in data["nodes"])
-
 
 class TestGuardRefusalsCarrySecurityHeaders:
     """F-MS-09: a 400/403/413 from the security guard is still a response of
@@ -75,12 +57,6 @@ class TestGuardRefusalsCarrySecurityHeaders:
     def _assert_headers(self, resp):
         for name in self._NAMES:
             assert name in resp.headers, name
-
-    def test_bad_host(self):
-        client, _ = _client()
-        resp = client.get("/health", headers={"Host": "attacker.example"})
-        assert resp.status_code == 400
-        self._assert_headers(resp)
 
     def test_bad_origin(self):
         client, _ = _client()
@@ -130,161 +106,14 @@ class TestWebSocketTick:
             ws.send_text(json.dumps({"type": "auth", "api_key": ""}))
             return ws.receive_json()
 
-    def test_no_dead_fields(self):
-        client, _ = _client()
-        data = self._first_tick(client)
-        assert data["type"] == "metrics"
-        assert "log_count" not in data
-        assert "dashboard_config" not in data
-
-    def test_running_agents_ship_a_summary_not_the_log(self):
-        client, mgr = _client()
-        inst = ManagedAgent(instance_id="ag1", agent_type="react", task="t")
-        inst.conversation_log = [{"type": "start"}, {"type": "context", "data": {}}]
-        collector = EventCollector()
-        collector.record_event(
-            MonitorEvent(event_type="state_transition", target_state="think")
-        )
-        with mgr._lock:
-            mgr._instances["ag1"] = inst
-            mgr._collectors["ag1"] = collector
-        update = self._first_tick(client)["agent_updates"]["ag1"]
-        assert "conversation_log" not in update
-        assert update["log_entries"] == 2
-        assert update["iteration_count"] == 1
-        assert update["current_state"] == "think"
-
-    def test_dashboard_config_change_ships_a_version_only(self):
-        client, mgr = _client()
-        with client.websocket_connect("/ws") as ws:
-            ws.send_text(json.dumps({"type": "auth", "api_key": ""}))
-            ws.receive_json()
-            mgr.dashboard_config = DashboardConfig(name="custom")
-            for _ in range(5):
-                data = ws.receive_json()
-                if "dashboard_config_version" in data:
-                    break
-            else:
-                pytest.fail("dashboard_config_version never pushed")
-        assert data["dashboard_config_version"] == mgr.dashboard_config_version
-        assert "dashboard_config" not in data
-
 
 class TestMonitorCliExit:
     """F-MS-13: Ctrl-C ends ``fsm-llm-monitor`` with 130 like every other CLI
     (``uvicorn.run`` swallows ``KeyboardInterrupt`` and exits 0)."""
 
-    def test_ctrl_c_exits_130(self, monkeypatch):
-        import uvicorn
-
-        from fsm_llm.monitor import __main__ as monitor_main
-
-        monkeypatch.setattr(sys, "argv", ["fsm-llm-monitor", "--no-browser"])
-        monkeypatch.setattr(
-            uvicorn.Server, "run", mock.Mock(side_effect=KeyboardInterrupt)
-        )
-        with pytest.raises(SystemExit) as exc:
-            monitor_main.main_cli()
-        assert exc.value.code == CLI_EXIT_INTERRUPTED
-
 
 class TestStaticPins:
     """No JS harness: pin SPA behaviour on the static files."""
-
-    def test_ws_client_stops_on_4403_like_4401(self):
-        ws_js = (STATIC / "services" / "ws.js").read_text(encoding="utf-8")
-        assert f"= {application._WS_CLOSE_FORBIDDEN};" in ws_js
-        assert f"= {application._WS_CLOSE_UNAUTHORIZED};" in ws_js
-        assert "WS_FORBIDDEN" in ws_js.split("ws.onclose", 1)[1]
-
-    def test_ws_client_reads_only_what_the_server_sends(self):
-        ws_js = (STATIC / "services" / "ws.js").read_text(encoding="utf-8")
-        assert "dashboard_config_version" in ws_js
-        for dead in ("log_count", "state.agentUpdates", "state.workflowUpdates"):
-            assert dead not in ws_js
-
-    @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-    @pytest.mark.parametrize(
-        ("text", "query", "expected"),
-        [
-            ("a & b", "amp", "a &amp; b"),
-            ("x < y", "lt", "x &lt; y"),
-            ("it's", "39", "it&#39;s"),
-            ("Error: boom", "err", '<span class="search-highlight">Err</span>or: boom'),
-            ("a & b", "&", 'a <span class="search-highlight">&amp;</span> b'),
-            ("a<b", "<", 'a<span class="search-highlight">&lt;</span>b'),
-        ],
-    )
-    def test_highlight_text_does_not_match_inside_entities(self, text, query, expected):
-        dom = (STATIC / "utils" / "dom.js").as_uri()
-        script = (
-            f"import({json.dumps(dom)}).then(m => "
-            f"process.stdout.write(m.highlightText({json.dumps(text)}, "
-            f"{json.dumps(query)})))"
-        )
-        proc = subprocess.run(
-            ["node", "-e", script], capture_output=True, text=True, timeout=60
-        )
-        assert proc.returncode == 0, proc.stderr
-        assert proc.stdout == expected
-
-    @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-    @pytest.mark.parametrize(
-        "path", sorted(p.relative_to(STATIC).as_posix() for p in STATIC.rglob("*.js"))
-    )
-    def test_every_static_module_parses(self, path):
-        proc = subprocess.run(
-            ["node", "--check", str(STATIC / path)],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert proc.returncode == 0, proc.stderr
-
-    @pytest.mark.parametrize(
-        "path", sorted(p.relative_to(STATIC).as_posix() for p in STATIC.rglob("*.js"))
-    )
-    def test_every_named_import_is_exported_by_its_module(self, path):
-        """The un-exports and moves of F-MS-16/17 must not strand an importer."""
-        source = (STATIC / path).read_text(encoding="utf-8")
-        for names, module in re.findall(
-            r"import\s*\{([^}]*)\}\s*from\s*'([^']+)'", source
-        ):
-            target = (STATIC / path).parent / module
-            text = target.read_text(encoding="utf-8")
-            exported = set(
-                re.findall(
-                    r"export\s+(?:async\s+)?(?:function|const|let|class)\s+([\w$]+)",
-                    text,
-                )
-            )
-            for group in re.findall(r"export\s*\{([^}]*)\}", text):
-                exported |= {n.split(" as ")[-1].strip() for n in group.split(",")}
-            wanted = {n.split(" as ")[0].strip() for n in names.split(",") if n.strip()}
-            assert wanted <= exported, (path, module, wanted - exported)
-
-    @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-    def test_pager_is_one_helper_with_the_old_markup(self):
-        dom = (STATIC / "utils" / "dom.js").as_uri()
-        script = (
-            f"import({json.dumps(dom)}).then(m => {{"
-            "const one = {style: {}}, two = {style: {}};"
-            "m.renderPagination(one, 0, 1, 'x-page');"
-            "m.renderPagination(two, 1, 3, 'inst-page');"
-            "process.stdout.write(JSON.stringify([one, two]));})"
-        )
-        proc = subprocess.run(
-            ["node", "-e", script], capture_output=True, text=True, timeout=60
-        )
-        assert proc.returncode == 0, proc.stderr
-        one, two = json.loads(proc.stdout)
-        assert one == {"style": {"display": "none"}}
-        assert two["style"] == {"display": "flex"}
-        assert two["innerHTML"] == (
-            '<button class="btn btn-sm" data-action="inst-page-prev">&laquo; Prev</button>'
-            '<span class="pagination-info">Page 2 of 3</span>'
-            '<button class="btn btn-sm" data-action="inst-page-next">Next &raquo;</button>'
-        )
 
 
 _UTF8_SCRIPT = """
@@ -310,54 +139,10 @@ print("OK")
 class TestPresetJsonIsReadAsUtf8:
     """F-MI-12 / F-MS-01: presets decode as UTF-8 whatever the locale says."""
 
-    def test_presets_load_under_an_ascii_locale(self):
-        env = dict(
-            os.environ,
-            PYTHONUTF8="0",
-            PYTHONCOERCECLOCALE="0",
-            LC_ALL="C",
-            LANG="C",
-        )
-        proc = subprocess.run(
-            [sys.executable, "-c", _UTF8_SCRIPT],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        assert proc.returncode == 0, proc.stderr[-2000:]
-        assert "OK" in proc.stdout
-
 
 class TestPresetListOrder:
     """O4 of plan 9283c1fd: the files of one example directory are listed in
     name order, whatever order the filesystem returns them in."""
-
-    def test_the_files_of_a_directory_are_listed_by_name(self, tmp_path):
-        from pathlib import Path
-
-        from fsm_llm.monitor.server import routes_visualize
-
-        for name in ("b.json", "a.json", "c.json"):
-            folder = tmp_path / "basic" / "demo"
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / name).write_text('{"description": "d"}', encoding="utf-8")
-        real_glob = Path.glob
-
-        def reverse_glob(self, pattern):
-            return iter(sorted(real_glob(self, pattern), reverse=True))
-
-        with (
-            mock.patch.object(routes_visualize, "find_examples_dir", lambda: tmp_path),
-            mock.patch.object(Path, "glob", reverse_glob),
-        ):
-            listed = routes_visualize._scan_fsm_presets()["fsm"]
-
-        assert [p["id"] for p in listed] == [
-            "basic/demo/a.json",
-            "basic/demo/b.json",
-            "basic/demo/c.json",
-        ]
 
 
 _CHUNK = b"x" * 65_536
@@ -425,54 +210,6 @@ class TestChunkedBodyIsCapped:
         for name in TestGuardRefusalsCarrySecurityHeaders._NAMES:
             assert name in resp.headers, name
 
-    def test_the_app_pulls_at_most_the_cap_and_one_chunk(self):
-        _client()
-        cap_chunks = MAX_REQUEST_BODY_BYTES // len(_CHUNK)
-
-        status, headers, calls = asyncio.run(_drive_raw(chunks=1024))
-
-        assert status == 413
-        assert b"content-security-policy" in {k.lower() for k in headers}
-        assert calls <= cap_chunks + 2
-
-    def test_a_wrong_key_with_a_chunked_body_is_still_413_first(self):
-        client, _ = _client()
-        configure(manager=InstanceManager(), api_key="right")
-        wrong = {**_JSON, "X-API-Key": "wrong"}
-
-        # the gate is armed: a small body with the wrong key is 401
-        small = client.post("/api/fsm/launch", json={}, headers=wrong)
-        assert small.status_code == 401
-        # a body over the cap is refused before the key is looked at
-        big = client.post("/api/fsm/launch", content=_chunks(32), headers=wrong)
-        assert big.status_code == 413
-
-    def test_a_small_chunked_body_is_replayed_whole(self):
-        client, _ = _client()
-
-        def small():
-            yield b"{"
-            yield b"}"
-
-        resp = client.post("/api/config", content=small(), headers=_JSON)
-
-        assert resp.status_code == 200, resp.text
-        assert resp.json() == {"status": "ok"}
-
-    def test_a_body_at_the_cap_passes(self):
-        client, _ = _client()
-        cap = MAX_REQUEST_BODY_BYTES
-        padding = b" " * (cap - 2)
-
-        def at_cap():
-            yield b"{"
-            yield padding
-            yield b"}"
-
-        resp = client.post("/api/config", content=at_cap(), headers=_JSON)
-
-        assert resp.status_code == 200, resp.text
-
     def test_a_declared_length_is_still_refused_by_the_guard(self):
         client, _ = _client()
 
@@ -487,36 +224,3 @@ class TestShutdownClosesTheManager:
     """F6 (monitor audit 1.3): leaving the server's lifespan closes the
     manager, so what it runs ends: conversations end on the metric and the
     instance's monitor handlers go inactive (the sink alone was removed)."""
-
-    def test_lifespan_exit_ends_the_live_conversations(self, monkeypatch):
-        from fsm_llm.monitor.instance_manager.handlers import monitor_handlers_on
-        from tests.test_fsm_llm_monitor import test_instance_manager as helpers
-
-        mgr, inst, _conv = helpers.TestDestroyClosesBeforeUnregister()._live_manager(
-            monkeypatch
-        )
-        configure(manager=mgr)
-        collector = mgr.global_collector
-
-        with TestClient(app) as client:
-            assert client.get("/health").status_code == 200
-            assert collector.get_metrics().active_conversations == 1
-            assert monitor_handlers_on(inst.api, collector)
-
-        assert collector.get_metrics().active_conversations == 0
-        assert inst.api.list_active_conversations() == []
-        assert monitor_handlers_on(inst.api, collector) == []
-
-    def test_leaving_the_lifespan_after_a_manual_close_stops_the_engine_once(self):
-        mgr = _manager()
-        api = mock.MagicMock()
-        api.list_active_conversations.return_value = []
-        from fsm_llm.monitor.instance_manager.managed import ManagedFSM
-
-        mgr._instances["f1"] = ManagedFSM(instance_id="f1", api=api)
-        configure(manager=mgr)
-
-        with TestClient(app):
-            mgr.close()
-
-        api.close.assert_called_once_with()

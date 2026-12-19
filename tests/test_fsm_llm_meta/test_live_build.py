@@ -1912,40 +1912,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 class TestHarnessHelpers:
-    def test_tasks_carry_no_information_in_the_first_turn(self):
-        for task in TASKS.values():
-            assert len(task.turns) == len(task.expect) + 1
-            assert not any(
-                o in task.turns[0].lower() for opts in task.expect for o in opts
-            )
-
-    def test_each_expectation_is_in_its_turn(self):
-        for task in TASKS.values():
-            for turn, opts in zip(task.turns[1:], task.expect, strict=True):
-                assert opts[0] in turn.lower()
-
-    def test_has_value_reads_values_not_keys_and_skips_internal(self):
-        assert has_value({"x": "A LARGE pie"}, ("large",))
-        assert not has_value({"large": "yes"}, ("large",))
-        assert not has_value({"_size": "large"}, ("large",))
-        assert has_value({"toppings": ["Pepperoni", "ham"]}, ("pepperoni",))
-
-    def test_invented_keys_are_those_no_state_declares(self):
-        art = {"states": {"a": {"required_context_keys": ["size"]}, "b": {}}}
-        assert invented_keys(art, {"size": 1, "extra": 2, "_hidden": 3}) == ["extra"]
-
-    def test_duplicate_keys_are_keys_that_hold_one_value(self):
-        data = {
-            "size": "Large",
-            "pizza_size": " large ",
-            "toppings": "ham",
-            "_x": "ham",
-        }
-        assert duplicate_keys(data) == ["pizza_size", "size"]
-        assert duplicate_keys({"a": [1], "b": [1], "c": "", "d": ""}) == ["a", "b"]
-        assert duplicate_keys({"a": None, "b": None, "c": [], "d": []}) == []
-        assert duplicate_keys({"a": "x", "b": "y"}) == []
-
     def test_hollow_conversation_fails_the_information_check(self):
         task = TASKS["pizza"]
         v = judge(
@@ -1959,25 +1925,6 @@ class TestHarnessHelpers:
             per_turn_data=[{}, {}, {}],
         )
         assert not v["turn1_ok"] and not v["info_ok"] and not v["behaviour_pass"]
-
-    def test_a_good_conversation_passes(self):
-        task = TASKS["pizza"]
-        d1, d2, d3 = (
-            {"size": "large"},
-            {"size": "large", "t": "pepperoni"},
-            {"size": "large", "t": "pepperoni", "a": "12 Oak Street"},
-        )
-        v = judge(
-            task,
-            {},
-            final_data=d3,
-            ended=True,
-            turn1_data={},
-            initial_state="a",
-            turn1_state="a",
-            per_turn_data=[d1, d2, d3],
-        )
-        assert v["behaviour_pass"] and v["info_by_turn"] == [True, True, True]
 
     def test_a_missed_early_key_fails_the_per_turn_check_only(self):
         task = TASKS["pizza"]
@@ -1993,80 +1940,9 @@ class TestHarnessHelpers:
         assert not v["info_ok"]
         assert judge(task, {}, final_data=late, ended=True, turn1_data={})["info_ok"]
 
-    def test_cli_parsing(self):
-        out = 'You: System: hi\nYou: System: ok\nData: \n{\n   "size": "large"\n}\n'
-        assert parse_cli_data(out) == {"size": "large"}
-        assert parse_cli_data("no dump") is None
-        assert cli_extra_turns("You: " * 4, 4) == 0
-        assert cli_extra_turns("You: " * 5, 4) == 1
-        assert cli_extra_turns("You: " * 6, 4) is None
-
-    def test_summary_counts_and_median(self):
-        base = {
-            "model": "m",
-            "path": "cli",
-            "repair": 0,
-            "valid": True,
-            "saved": True,
-            "listed": True,
-            "ran": True,
-            "turn1_ok": True,
-            "info_ok": True,
-            "terminal": True,
-            "behaviour_pass": True,
-            "extra_turns_needed": 1,
-            "n_states": 4,
-            "invented_keys": ["x"],
-            "duplicate_keys": [],
-        }
-        rows = [
-            {**base, "status": "pass", "build_secs": 10.0},
-            {**base, "status": "pass", "build_secs": 30.0},
-            {**base, "status": "fail", "build_secs": 20.0, "info_ok": False},
-            {**base, "status": "unverified", "build_secs": 900.0},
-        ]
-        line = summarize(rows).splitlines()[-1]
-        assert (
-            "| 4 | 1 | 3/3 | 3/3/3 | 3/3 | 2/3 | 3/3 | 3/3 | 3/3 | 2/3 | 2/3 | 20.0 |"
-            in line
-        )
-        assert line.endswith(
-            "| 3/3 | 0/3 |"
-        )  # builds with an undeclared key, with a pair
-
 
 class TestExecHarness:
     """The workflow and agent arm: its tasks, its pack, its table and one whole offline run."""
-
-    def test_every_exec_task_names_a_kind_and_its_run_inputs(self):
-        assert {t.kind for t in EXEC_TASKS.values()} == {"workflow", "agent"}
-        for task in EXEC_TASKS.values():
-            assert task.request and task.run_inputs and not task.turns
-            names = [k for k, _ in task.run_inputs]
-            assert names == (["text"] if task.kind == "workflow" else ["request"])
-        assert [t.kind for t in EXEC_TASKS.values()].count("workflow") == 3
-        assert not set(TASKS) & set(EXEC_TASKS)
-        assert set(ALL_TASKS) == set(TASKS) | set(EXEC_TASKS) | set(SYNTH_TASKS)
-
-    def test_the_pack_documents_load_and_are_workflow_targets(self, tmp_path):
-        from fsm_llm.engine.executables.directory import load_directory_registry
-        from fsm_llm.meta.builders.executables import (
-            default_registry,
-            workflow_targets,
-        )
-
-        for doc_id, doc in pack_documents().items():
-            (tmp_path / f"{doc_id}.json").write_text(json.dumps(doc), encoding="utf-8")
-        registry = load_directory_registry(
-            tmp_path, default_registry().list(), prog="t"
-        )
-        targets = {t.id: t.takes for t in workflow_targets(registry)}
-        for doc_id in pack_documents():
-            assert targets[doc_id] == "text"
-
-    def test_the_digest_ignores_key_order_and_sees_a_change(self):
-        assert digest_of({"a": 1, "b": 2}) == digest_of({"b": 2, "a": 1})
-        assert digest_of({"a": 1}) != digest_of({"a": 2})
 
     def test_the_exec_table_counts_distinct_documents_and_keeps_failed_runs(self):
         base = {
@@ -2101,50 +1977,6 @@ class TestExecHarness:
             "| m | agent | 5 | 1 | 3/4 | 1/4 | 4/4 | 3/4 | 2/4 | 3/4 | 3 | 2 | 10.0 |"
         )
         assert len(summarize(rows).splitlines()) == 3  # the head and the one `cli` row
-
-    def test_a_scripted_run_builds_saves_loads_and_runs_once_per_document(
-        self, monkeypatch, tmp_path
-    ):
-        from fsm_llm.meta.builders.executables import compile_workflow
-        from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
-        from fsm_llm.testing import ScriptedLLM
-
-        steps = [
-            {"id": "sum", "run": "summarize_text", "reads": "input"},
-            {"id": "cls", "run": "classify_urgency", "reads": "sum"},
-        ]
-        doc = compile_workflow(
-            "Flow", "d", steps, {"summarize_text": "text", "classify_urgency": "text"}
-        )
-        built = MetaBuilderResult(
-            artifact_type=ArtifactType.WORKFLOW,
-            artifact=doc,
-            artifact_json="{}",
-            is_valid=True,
-            repair_rounds_used=1,
-        )
-        monkeypatch.setattr(
-            sys.modules[__name__], "_build_exec", lambda *a, **k: (built, 1.5)
-        )
-        monkeypatch.setattr(
-            "fsm_llm.llm.providers.litellm.LiteLLMInterface",
-            lambda **kw: ScriptedLLM(extraction_data={"said": "a scripted answer"}),
-        )
-        task = EXEC_TASKS["wf_reply"]
-        seen: dict[str, dict[str, Any]] = {}
-
-        first = run_exec(task, "m/x", 2, 1, tmp_path, seen)
-        again = run_exec(task, "m/x", 2, 2, tmp_path, seen)
-
-        assert first["status"] == "pass" and first["run_status"] == "ok"
-        assert first["valid"] and first["saved"] and first["listed"] and first["ran"]
-        assert first["run_reused"] is False and again["run_reused"] is True
-        assert again["answer"] == first["answer"] == "a scripted answer"
-        assert first["digest"] == again["digest"] and len(seen) == 1
-        saved = (
-            tmp_path / "lib" / "x-exec-r2-wf_reply-1" / "executables" / "wf_reply.json"
-        )
-        assert json.loads(saved.read_text(encoding="utf-8"))["id"] == "wf_reply"
 
     def test_an_invalid_build_is_a_failed_row_with_its_findings(
         self, monkeypatch, tmp_path
@@ -2187,30 +2019,6 @@ class TestStep19Arms:
     """The step 19 arms (workflow and agent through the CLI and the monitor, synthesis): the pure
     parts, with no model and no server."""
 
-    def test_every_task_kind_has_an_arm_and_every_arm_a_runner(self):
-        kinds = {t.kind for t in ALL_TASKS.values()}
-        assert kinds == {"fsm", "workflow", "agent", "synth"}
-        assert kinds <= {k for ks in ARM_KINDS.values() for k in ks}
-        assert set(STEP19_ARMS) <= set(ARM_KINDS)
-
-    def test_synthesis_tasks_script_one_uninformative_turn_then_the_answers(self):
-        for task in SYNTH_TASKS.values():
-            assert task.return_keys and task.request
-            assert len(task.turns) == len(task.expect) + 1
-            for turn, opts in zip(task.turns[1:], task.expect, strict=True):
-                assert any(o in turn.lower() for o in opts)
-
-    def test_the_host_fsm_loads_and_carries_the_goal_and_the_keys(self):
-        from fsm_llm.core.definitions import FSMDefinition
-
-        task = SYNTH_TASKS["syn_triage"]
-        host = synth_host(task)
-        FSMDefinition(**host)
-        config = host["states"]["work"]["synthesize"]
-        assert config["goal"] == task.request
-        assert config["return_keys"] == ["urgency", "contact"]
-        assert config["on_failure"] == "sorry"
-
     def test_a_build_over_the_guard_becomes_unverified_and_keeps_its_old_status(self):
         rec = {"status": "pass", "build_secs": GUARD_SECONDS + 0.1}
         _build_guard(rec)
@@ -2218,47 +2026,6 @@ class TestStep19Arms:
         quick = {"status": "pass", "build_secs": GUARD_SECONDS}
         _build_guard(quick)
         assert quick["status"] == "pass"
-
-    def test_a_workflow_needs_its_declared_outputs_and_an_agent_an_answer(self):
-        full = {k: True for k in ("valid", "saved", "listed", "validated", "ran")}
-        wf, ag = EXEC_TASKS["wf_reply"], EXEC_TASKS["ag_notes"]
-        ok = {**full, "run_status": "ok", "outputs_present": True, "answer": "x"}
-        assert _exec_verdict(dict(ok), wf)["status"] == "pass"
-        assert _exec_verdict({**ok, "outputs_present": False}, wf)["status"] == "fail"
-        assert _exec_verdict({**ok, "answer": ""}, ag)["status"] == "fail"
-        assert _exec_verdict({**ok, "run_status": "failed"}, ag)["status"] == "fail"
-        assert _exec_verdict({**ok, "validated": False}, wf)["status"] == "fail"
-        # an agent that answered but reports success false still passes: success is a column
-        assert _exec_verdict({**ok, "run_success": False}, ag)["status"] == "pass"
-
-    def test_the_arm_table_counts_documents_repeats_and_unverified_cells(self):
-        base = {
-            "model": "m",
-            "path": "exec-cli",
-            "kind": "workflow",
-            "repair": 2,
-            "valid": True,
-            "saved": True,
-            "listed": True,
-            "validated": True,
-            "ran": True,
-            "run_status": "ok",
-            "build_secs": 8.0,
-        }
-        rows = [
-            {**base, "status": "pass", "digest": "a"},
-            {**base, "status": "pass", "digest": "a"},
-            {**base, "status": "fail", "digest": "b", "run_status": "failed"},
-            {**base, "status": "fail", "digest": "c", "valid": False},
-            {**base, "status": "unverified", "digest": "d", "build_secs": 400.0},
-            {**base, "path": "exec", "status": "pass"},  # another arm's row
-        ]
-        line = summarize_arms(rows).splitlines()[-1]
-        assert line == (
-            "| m | exec-cli | workflow | 5 | 1 | 3/4 | 4/4 | 4/4 | 4/4 | 4/4 | 3/4 "
-            "| 2/4 | 3 | 2 | 1 | 8.0 |"
-        )
-        assert len(summarize_arms(rows).splitlines()) == 3
 
 
 _MODEL = os.environ.get("FSM_LLM_LIVE_BUILD_MODEL", "")

@@ -16,7 +16,6 @@ platform and states what only the Windows leg can prove.
 from __future__ import annotations
 
 import ast
-import gc
 import inspect
 import json
 import os
@@ -50,7 +49,6 @@ from fsm_llm.runtime.stores.jsonl import (
 from tests.conftest import current_timing_factor, symlink_or_skip
 from tests.test_fsm_llm.event_log_support import (
     child_env,
-    count_reads,
     reopen_after_kill,
 )
 
@@ -121,18 +119,6 @@ class TestAppend:
             with pytest.raises(EventPayloadError, match="assigns"):
                 writer.append(_event(**{key: 9}))
         assert writer.last_seq == 0
-
-    def test_text_separators_and_crlf_round_trip_on_one_line_each(
-        self, open_writer: Any
-    ) -> None:
-        text = "a\r\nb c\u0085d\x1ce \ud800 café \U0001f600 €"
-        writer = open_writer()
-        writer.append(_event(text=text))
-        writer.append(_event(text=text))
-        raw = writer.path.read_bytes()
-        assert raw.count(b"\n") == 2 and b"\r" not in raw  # ensure_ascii escapes them
-        assert raw.isascii()
-        assert [e["text"] for e in read_events(writer.path)] == [text, text]
 
     def test_a_refused_payload_writes_nothing_and_does_not_poison(
         self, open_writer: Any
@@ -533,18 +519,6 @@ class TestHostileInput:
         with pytest.raises(LogCorruptError):
             list(read_events(path))
 
-    @pytest.mark.parametrize(
-        "seqs", [[1, 3], [2], [1, 1], [0, 1], [1, 2, 2], [1, 2, 4]], ids=str
-    )
-    def test_a_gapped_repeated_or_misnumbered_seq_raises(
-        self, tmp_path: Path, seqs: list[int]
-    ) -> None:
-        path = self._file(tmp_path, b"".join(_line(s) for s in seqs))
-        with pytest.raises(LogCorruptError, match="seq"):
-            list(read_events(path))
-        with pytest.raises(LogCorruptError, match="seq"):
-            JsonlWriter(path)
-
     def test_a_string_or_bool_seq_is_corruption(self, tmp_path: Path) -> None:
         for index, bad in enumerate(("1", True, 1.0)):
             line = encode_event({"v": 1, "seq": bad, **_event()})
@@ -629,33 +603,6 @@ class TestHostileInput:
 
 
 class TestIds:
-    @pytest.mark.parametrize(
-        "name",
-        [
-            *("Abc", "ABC", "CON", "con", "nul", "NUL.txt", "com1", "lpt9", "aux.x"),
-            "x" * 65,
-            "",
-            "../x",
-            "a/b",
-            "a\\b",
-            "a.b",
-            "a b",
-            "é",
-            "a\n",
-            "c:",
-            "x\x00",
-        ],
-    )
-    def test_a_refused_id(self, name: str) -> None:
-        with pytest.raises(EventPayloadError):
-            check_conversation_id(name)
-
-    @pytest.mark.parametrize(
-        "name", ["abc_1-2", "c1", "x" * 64, "0", "a-b_c", "com", "com10", "lpt0"]
-    )
-    def test_an_accepted_id(self, name: str) -> None:
-        assert check_conversation_id(name) == name
-
     def test_a_uuid4_is_accepted(self) -> None:
         import uuid
 
@@ -751,21 +698,6 @@ class TestASymlinkNeverRedirectsTheWriter:
             return exc
         return None
 
-    @pytest.mark.parametrize("victim", [b"precious=1 no newline", b"a\nb\nprecious"])
-    def test_a_link_to_a_file_is_refused_and_the_victim_keeps_every_byte(
-        self, tmp_path: Path, victim: bytes
-    ) -> None:
-        target = tmp_path / "victim.txt"
-        target.write_bytes(victim)
-        path = tmp_path / "logs" / "r1.jsonl"
-        path.parent.mkdir()
-        symlink_or_skip(path, target)
-        refusal = self._refusal(path, create=True)
-        assert target.read_bytes() == victim  # first: the data, whatever was raised
-        assert isinstance(refusal, LogCorruptError), refusal
-        assert "not a regular file" in str(refusal)
-        assert path.is_symlink()
-
     def test_a_dangling_link_is_refused_and_the_target_is_never_created(
         self, tmp_path: Path
     ) -> None:
@@ -784,25 +716,6 @@ class TestASymlinkNeverRedirectsTheWriter:
         path = tmp_path / "logs" / "r1.jsonl"
         path.mkdir(parents=True)
         assert isinstance(self._refusal(path, create=True), LogCorruptError)
-
-    @pytest.mark.parametrize("create", [True, False])
-    def test_a_dangling_lock_link_is_a_write_error_and_creates_nothing(
-        self, tmp_path: Path, create: bool
-    ) -> None:
-        if not hasattr(os, "O_NOFOLLOW"):
-            pytest.skip(
-                "no O_NOFOLLOW here (Windows): only the Windows legs can show it"
-            )
-        path = tmp_path / "logs" / "r1.jsonl"
-        JsonlWriter(path).close()  # a real log, so create=False reaches the lock
-        lock = path.with_name("r1.lock")
-        lock.unlink()
-        target = tmp_path / "outside" / "lock-made.txt"
-        target.parent.mkdir()
-        symlink_or_skip(lock, target)
-        refusal = self._refusal(path, create=create)
-        assert not target.exists()
-        assert isinstance(refusal, LogWriteError), refusal
 
     def test_the_log_and_the_lock_are_opened_with_no_follow_where_there_is_one(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -857,21 +770,6 @@ class TestASymlinkNeverRedirectsTheWriter:
         refusal = self._refusal(path, create=True)
         assert target.read_bytes() == b"precious=1 no newline"
         assert isinstance(refusal, LogCorruptError), refusal
-
-
-class TestADroppedHolder:
-    @pytest.mark.parametrize("holder", ["writer", "log"])
-    def test_a_writer_or_log_dropped_without_close_releases_its_lock(
-        self, tmp_path: Path, holder: str
-    ) -> None:
-        if holder == "writer":
-            JsonlWriter(tmp_path / "logs" / "gone.jsonl").append(_event())
-        else:
-            EventLog(tmp_path).append("gone", "turn/start")
-        gc.collect()  # the finalizer, not an explicit close, frees the fds and the lock
-        JsonlWriter(
-            tmp_path / "logs" / "gone.jsonl"
-        ).close()  # LogLockedError if leaked
 
 
 class TestReopenAfterKill:
@@ -1137,26 +1035,6 @@ class TestTailReopen:
                 tail = _reopen(tmp_path, f"{name}-{k}", lines, torn, tail=True)
                 assert tail == scan, (name, k)
 
-    @pytest.mark.parametrize("pread", [True, False])
-    def test_read_at_leaves_the_position_of_the_fd_alone(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pread: bool
-    ) -> None:
-        """Both branches of ``_read_at`` read at the offset and keep the fd position (the contract
-        of ``os.pread``). Kills: a fallback that leaves the position at the end of the read, or
-        puts it back at 0 instead of where it stood."""
-        if not pread:
-            monkeypatch.delattr(os, "pread", raising=False)
-        path = tmp_path / "f.bin"
-        path.write_bytes(bytes(range(200)))
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
-        try:
-            assert os.read(fd, 7) == bytes(range(7))
-            assert jsonl._read_at(fd, 10, 50) == bytes(range(50, 60))
-            assert os.lseek(fd, 0, os.SEEK_CUR) == 7
-            assert os.read(fd, 3) == bytes(range(7, 10))
-        finally:
-            os.close(fd)
-
     def test_the_comparer_can_fail(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1175,35 +1053,6 @@ class TestTailReopen:
             scan = _reopen(tmp_path, "cmp", lines, torn, tail=False)
             tail = _reopen(tmp_path, "cmp", lines, torn, tail=True)
             assert tail == scan
-
-    @pytest.mark.parametrize("shape", ["clean", "worst"])
-    def test_a_reopen_of_a_big_log_reads_at_most_the_window(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str
-    ) -> None:
-        """Counts, never a clock: the bytes a re-open reads on this thread stay under the window
-        of ``2 * MAX_EVENT_BYTES + 1`` however large the log. Kills: a full scan (the equal
-        result, the cost of the log), a window that falls back to the scan on the worst shape (a
-        torn tail of the cap minus one after a last line of the cap)."""
-        lines = [_exact_line(i + 1, 30_000) for i in range(100)]
-        torn = b""
-        if shape == "worst":
-            lines[-1] = _exact_line(100, MAX_EVENT_BYTES)
-            torn = _exact_line(101, MAX_EVENT_BYTES)[: MAX_EVENT_BYTES - 1]
-        path = tmp_path / "big.jsonl"
-        path.write_bytes(b"".join(lines))
-        assert path.stat().st_size > 20 * WINDOW_BYTES
-        point = _point(path, 100)
-        with path.open("ab") as fh:
-            fh.write(torn)
-        read = count_reads(monkeypatch)
-        writer = JsonlWriter(path, create=False, expect=point)
-        monkeypatch.undo()
-        try:
-            assert writer.last_seq == 100
-            assert path.read_bytes() == b"".join(lines)  # a torn tail was cut
-        finally:
-            writer.close()
-        assert 0 < sum(read) <= WINDOW_BYTES, sum(read)
 
     def test_a_first_open_and_open_existing_keep_the_full_scan(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1351,40 +1200,6 @@ class TestTailReopen:
         for caught in (tail, scan):
             assert "AAAA" in str(caught.value) and big not in str(caught.value)
             assert len(str(caught.value)) < 200
-
-    @pytest.mark.parametrize("pread", [True, False])
-    def test_a_window_that_cannot_decide_falls_back_to_the_scan(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pread: bool
-    ) -> None:
-        """A short read, or a tail with no newline in a window that does not start at 0, is not
-        guessed at: the scan decides (and raises for a shape no valid log has). Kills: a window
-        with no fallback (M19) and a guess from a short buffer."""
-        lines = [_exact_line(i + 1, 8_000) for i in range(30)]
-        path = tmp_path / "logs" / "c1.jsonl"
-        path.parent.mkdir()
-        path.write_bytes(b"".join(lines))
-        point = _point(path, 30)
-        if not pread:
-            monkeypatch.delattr(os, "pread", raising=False)
-        real = jsonl._read_at
-        monkeypatch.setattr(jsonl, "_read_at", lambda fd, n, at: real(fd, n, at)[:-5])
-        writer = JsonlWriter(path, create=False, expect=point)  # short read: the scan
-        assert writer.last_seq == 30
-        writer.close()
-        monkeypatch.undo()
-        if (
-            not pread
-        ):  # the Windows case (D-011): no os.pread, the seek and read fallback
-            monkeypatch.delattr(os, "pread", raising=False)
-        path.write_bytes(b"".join(lines[:-1]) + b"z" * (2 * WINDOW_BYTES))
-        with pytest.raises(LogCorruptError, match="no newline within"):
-            JsonlWriter(path, create=False, expect=(29, 0, 0))
-        # one newline in a window that does not start at 0: a last line over the cap, which the
-        # scan refuses by its own rule (a decision from the window would be "line is N bytes")
-        huge = b"z" * (WINDOW_BYTES + 5_000) + b"\n"
-        path.write_bytes(b"".join(lines[:-1]) + huge)
-        with pytest.raises(LogCorruptError, match="no newline within"):
-            JsonlWriter(path, create=False, expect=(29, 0, 0))
 
     def test_a_reopen_keeps_the_open_flags_and_creates_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

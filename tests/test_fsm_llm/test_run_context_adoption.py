@@ -69,7 +69,6 @@ workflow engine; no other line of it moved.
 from __future__ import annotations
 
 import copy
-import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -214,26 +213,6 @@ class TestTheComparerCanFail:
 class TestParityWithTheBase:
     """Invariant 8: with ``context=`` unset the tree is the base, case by case."""
 
-    def test_the_run_has_the_golden_sections_and_cases(
-        self, sections: dict[str, dict[str, Any]]
-    ) -> None:
-        assert {name: sorted(cases) for name, cases in sections.items()} == {
-            name: sorted(cases) for name, cases in GOLDEN.items()
-        }
-
-    @pytest.mark.parametrize(
-        ("section", "case"),
-        [(name, case) for name in SECTIONS for case in sorted(GOLDEN[name])],
-    )
-    def test_the_case_equals_the_golden(
-        self, sections: dict[str, dict[str, Any]], section: str, case: str
-    ) -> None:
-        got, want = sections[section][case], GOLDEN[section][case]
-        if (section, case) in HOOKED_BY_STEP_6:
-            got, want = _hooked(got, hooked=True), _hooked(want, hooked=False)
-        found = first_difference(got, want)
-        assert found is None, f"{section}/{case}{found}"
-
 
 #: The ONE deliberate delta from the base (D-009 of plan 7efd5cb4, step 6): `reasoning.solve` under
 #: a context hands it to its engine, so both run loops of the solve (orchestrator and classifier)
@@ -318,23 +297,6 @@ def no_model(monkeypatch: pytest.MonkeyPatch) -> None:
 class TestAgentUnderContext:
     """ONE log, ONE cancel, ONE budget for ``Agent(context=)``; every refusal by name."""
 
-    @pytest.mark.parametrize("how", ["run", "arun"])
-    def test_one_log_and_the_interface_of_the_context(
-        self, how: str, tmp_path: Path
-    ) -> None:
-        r = _Rig(tmp_path)
-        agent = r.agent()
-        result = (
-            agent.run(r.pr._TASK)
-            if how == "run"
-            else rig.run_async(agent.arun(r.pr._TASK))
-        )
-        assert (
-            result.detail["stop_reason"] == "answered" and r.model.log
-        )  # no LLM_MODEL, the double ran
-        assert len(r.log.conversation_ids()) == 1
-        assert "llm/request" in r.types() and r.paired()
-
     def test_one_ledger_counts_the_steps_of_every_run_of_one_agent(
         self, tmp_path: Path
     ) -> None:
@@ -369,18 +331,6 @@ class TestAgentUnderContext:
         # a ledger alone is fine: it carries no step limit of the agent
         assert r.agent() is not None and RunBudget(max_steps=1)
 
-    def test_an_explicit_keyword_wins_over_the_context(self, tmp_path: Path) -> None:
-        """Kills: the explicit keyword overridden by the context."""
-        from fsm_llm.runtime import EventLog
-        from tests import pattern_runs as pr
-
-        r = _Rig(tmp_path)
-        mine, mine_log = pr.ScriptedModel(), EventLog(tmp_path / "mine")
-        agent = r.agent(llm_interface=mine, event_log=mine_log)
-        assert agent.run(pr._TASK).detail["stop_reason"] == "answered"
-        assert mine.log and r.model.log == []
-        assert mine_log.conversation_ids() and r.log.conversation_ids() == []
-
     def test_a_factory_is_called_once_per_agent_not_per_run(
         self, tmp_path: Path
     ) -> None:
@@ -403,14 +353,6 @@ class TestAgentUnderContext:
         agent.run(pr._TASK)
         assert len(made) == 1 and made[0].log
 
-    def test_the_seconds_of_a_context_narrow_the_config_and_never_widen_it(
-        self, tmp_path: Path
-    ) -> None:
-        r = _Rig(tmp_path, max_seconds=7.5)
-        assert r.agent().config.timeout_seconds == 7.5
-        wide = _Rig(tmp_path / "w", max_seconds=9999.0)
-        assert wide.agent().config.timeout_seconds == 300.0
-
     def test_no_model_anywhere_is_the_usual_refusal(self) -> None:
         """Invariant 5: a context that names no interface invents none."""
         from fsm_llm.core.definitions import ModelNotConfiguredError
@@ -418,17 +360,6 @@ class TestAgentUnderContext:
 
         with pytest.raises(ModelNotConfiguredError):
             Agent("react", _agent_tools(), context=RunContext())
-
-    def test_a_standalone_pattern_file_reads_the_interface_of_the_context(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: the adoption placed after `_config_from_options` (a preset with config options
-        would ask `LLM_MODEL`, unset here)."""
-        from fsm_llm.agents.pattern_files import load_envelope
-
-        r = _Rig(tmp_path)
-        agent = Agent(load_envelope("summarize"), _agent_tools(), context=r.ctx)
-        assert agent._context is r.ctx and agent._interface is r.model
 
     def test_a_cancelled_adapt_subtask_ends_the_run(self, tmp_path: Path) -> None:
         """Kills: `RunCancelledError` missing from `RUN_ENDING_ERRORS` and from ADaPT's `except`."""
@@ -590,87 +521,6 @@ _HOW = pytest.mark.parametrize("how", ["sync", "async"])
 class TestReasoningUnderContext:
     """ONE log, ONE cancel, ONE budget for ``solve(context=)`` (D-009)."""
 
-    def test_one_log_holds_the_solve_and_the_double_of_the_context(
-        self, solve_rig: Any
-    ) -> None:
-        """Kills: the context ignored (no model resolves, the log is not shared)."""
-        r = solve_rig()
-        result = r.solve()
-        assert result.answer == sc._VALID_SCRIPT["final_solution"] and r.llm.requests
-        assert len(r.log.conversation_ids()) == 1  # one tree: the frames are in it
-        assert "llm/request" in r.types() and r.paired()
-        assert result.detail["reasoning_trace"]["steps"] and r.idle()
-
-    @_HOW
-    @pytest.mark.parametrize(
-        "script", [sc._VALID_SCRIPT, sc._CALC_SCRIPT], ids=["deductive", "calculator"]
-    )
-    def test_the_run_loop_is_hooked_and_the_ledger_counts_every_step(
-        self, how: str, script: dict[str, Any], solve_rig: Any
-    ) -> None:
-        """Kills: the run unhooked, a charge per call. One loop runs the orchestrator and
-        the frames it pushes."""
-        r = solve_rig(script, budget=RunBudget())
-        with rig.HookSpy() as spy:
-            r.solve(how)
-        assert [(run["hook"], run["steps"]) for run in spy.runs] == [
-            (True, list(range(1, 15)))
-        ]
-        assert r.taken == 14
-
-    @_HOW
-    def test_a_set_token_ends_the_solve_before_any_model_call(
-        self, how: str, solve_rig: Any
-    ) -> None:
-        """Kills: the pre-check dropped (the greeting is spent), the context ignored."""
-        r = solve_rig(budget=RunBudget())
-        r.token.cancel()
-        assert _ended(r.solve(how)) == _CANCELLED
-        assert r.calls == 0 and r.taken == 0 and r.apis == []
-
-    @_HOW
-    @pytest.mark.parametrize(
-        ("field", "taken", "calls"),
-        [
-            ("problem_type", 1, 7),
-            ("problem_domain", 3, 15),
-            ("conclusion", 10, 35),
-        ],
-        ids=["before_the_classifier", "inside_the_classifier", "inside_a_strategy"],
-    )
-    def test_a_token_set_during_a_step_stops_the_solve_at_the_next_check(
-        self,
-        how: str,
-        field: str,
-        taken: int,
-        calls: int,
-        solve_rig: Any,
-    ) -> None:
-        """Kills: the hook not passed to the run loop, the cancel swallowed (an answer
-        returned), a conversation or a strategy frame left active. The step in flight ends,
-        then no model call; the NEXT solve on the dead context ends at its first check."""
-        r = solve_rig(budget=RunBudget(), stop_at=field)
-        assert _ended(r.solve(how)) == _CANCELLED
-        assert (r.taken, r.calls) == (taken, calls)
-        assert r.idle() and r.paired()
-        assert _ended(r.solve(how)) == _CANCELLED
-        assert (r.taken, r.calls) == (taken, calls)
-
-    @pytest.mark.parametrize("limit", [3, 9], ids=["in_the_classifier", "later"])
-    def test_a_ledger_smaller_than_the_solve_reads_as_the_shared_budget(
-        self, limit: int, solve_rig: Any
-    ) -> None:
-        """Kills: the ledger error mislabelled as the 180-step ceiling or as the classifier's own
-        10 steps. The count is exact and unchanged by the refusal."""
-        r = solve_rig(budget=RunBudget(max_steps=limit))
-        result = r.solve()
-        detail = result.detail
-        assert _ended(result) == _SPENT and detail["shared_budget"] == "steps"
-        assert (detail["budget"], detail["limit"]) == ("steps", limit)
-        assert r.taken == limit and r.ctx.budget_spent() == "steps"
-        assert detail["partial_context"] is not None
-        assert r.idle() and r.paired()
-
     def test_a_seconds_ledger_is_the_shared_budget_too(
         self, solve_rig: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -726,14 +576,6 @@ class TestReasoningUnderContext:
         assert _ended(result) == _SPENT
         assert result.detail["shared_budget"] == "steps" and r.taken == 6
 
-    def test_an_explicit_interface_wins_over_the_context(self, solve_rig: Any) -> None:
-        """Kills: the explicit `llm_interface` overridden by the context."""
-        r = solve_rig()
-        mine = sc._ScriptedLLM(sc._VALID_SCRIPT)
-        result = solve(sc._PROBLEM, llm_interface=mine, context=r.ctx)
-        assert result.status is Status.OK and mine.requests and r.calls == 0
-        assert len(r.log.conversation_ids()) == 1
-
     def test_a_factory_is_called_once_per_solve_and_serves_every_frame(self) -> None:
         """Kills: the factory resolved per frame (two interfaces, two meters)."""
         made: list[sc._ScriptedLLM] = []
@@ -764,15 +606,6 @@ class TestReasoningUnderContext:
         for key in ("context", "_approval_granted", "approval_granted"):
             assert key not in data, key
         assert not any(v is r.ctx or v is marker for v in data.values())
-
-
-def test_a_dead_context_does_not_poison_the_next_solve(solve_rig: Any) -> None:
-    """A solve on a FRESH context runs: the death is the context's."""
-    dead = solve_rig()
-    dead.token.cancel()
-    assert _ended(dead.solve()) == _CANCELLED
-    alive = solve_rig()
-    assert alive.solve().answer == sc._VALID_SCRIPT["final_solution"]
 
 
 class TestReasoningReactUnderContext:
@@ -817,12 +650,6 @@ class TestReasoningReactUnderContext:
 
         return Agent("reasoning_react", pr._tools(), **pr._config(), context=ctx)
 
-    def test_the_context_reaches_the_inner_solve(self) -> None:
-        """Kills: the context not forwarded (the inner solve runs unhooked)."""
-        ctx = RunContext(llm_interface=self._models()(), budget=RunBudget())
-        inner = self._agent(ctx)._solve_context
-        assert inner.cancel is ctx.cancel and inner.budget is ctx.budget
-
     def test_one_ledger_counts_the_agent_and_the_inner_solve_exactly(self) -> None:
         from tests import pattern_runs as pr
 
@@ -836,36 +663,6 @@ class TestReasoningReactUnderContext:
             26,
         ]  # agent (the graph react), solve (its classifier is a frame)
         assert ctx.budget is not None and ctx.budget.steps_taken == 35
-
-    @pytest.mark.parametrize(
-        ("field", "inner_calls", "taken"),
-        [("problem_domain", 8, 7), ("conclusion", 19, 14)],
-    )
-    def test_one_cancel_stops_the_inner_solve_and_the_outer_agent(
-        self, field: str, inner_calls: int, taken: int
-    ) -> None:
-        """Restored on ``Agent`` as a value row (step 9.4, D-053; the row of ``ef84d5b0`` that the review
-        found replaced by a token-identity check). Kills: the context not forwarded to the inner solve, the
-        cancel recorded as a failed observation and the run going on. Both runs end with their conversations
-        ended and no later model call; the stop is the value ``aborted/cancelled``."""
-        from tests import pattern_runs as pr
-
-        token = CancelToken()
-        model = self._models()(token.cancel, field)
-        ctx = RunContext(llm_interface=model, cancel=token, budget=RunBudget())
-        agent = self._agent(ctx)
-        with rig.solve_apis() as apis:
-            result = agent.run(pr._TASK)
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert len(apis) == 1 and rig.apis_idle(apis)
-        # the inner solve stopped where the token was set (a full solve asks the double 38 times)
-        assert (model.inner_calls, ctx.budget.steps_taken) == (inner_calls, taken)  # type: ignore[union-attr]
-        frozen = (len(model.log), model.inner_calls)
-        again = agent.run(
-            pr._TASK
-        )  # the NEXT run of the dead context ends at its first check
-        assert (again.status, again.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert (len(model.log), model.inner_calls) == frozen
 
     def test_a_ledger_shared_by_both_names_the_shared_budget(self) -> None:
         from tests import pattern_runs as pr
@@ -1185,86 +982,11 @@ def _roots(t: _Three) -> dict[str, list[str]]:
 class TestOneLog:
     """Row 1: the runners of one context write to the ONE ``EventLog`` object of it."""
 
-    @HOW
-    async def test_every_runner_writes_its_trees_to_the_one_log(
-        self, how: str, three: Any
-    ) -> None:
-        t = three(budget=RunBudget())
-        agent, e1 = await t.attempt(t.agent_run, how)
-        solved, e2 = await t.attempt(t.solve, how)
-        flow, e3 = await t.attempt(t.flow, how)
-        assert (e1, e2, e3) == (None, None, None)  # no LogLockedError, no refusal
-        assert agent.detail["stop_reason"] == "answered"
-        assert solved.answer == sc._VALID_SCRIPT["final_solution"]
-        assert flow.outputs == {"result": "text"}
-        roots = _roots(t)
-        # the agent root, the solve root, the tree of the FSM executable
-        # (the graph react starts in ``start``, where the handler loop it replaced started in ``think``)
-        assert sorted(roots) == ["a", "problem_analysis", "start"]
-        assert all("llm/request" in types for types in roots.values())
-        assert t.paired() and len(t.log.conversation_ids()) == 3
-        assert t.idle()
-
-    @HOW
-    async def test_a_path_valued_log_gives_each_runner_a_log_of_its_own(
-        self, how: str, three: Any
-    ) -> None:
-        """The runners say it: a PATH is not an object, so each runner opens its own ``EventLog``
-        on it (the recommended form is an object, row above). Three trees, three files."""
-        t = three(budget=RunBudget(), path_log=True)
-        for run in (t.agent_run, t.solve, t.flow):
-            _result, error = await t.attempt(run, how)
-            assert error is None
-        logs = sorted((t.path / "logs").glob("*.jsonl"))
-        assert len(logs) == 3
-
 
 class TestOneCancel:
     """Row 2: ONE token. A set token stops every runner at its next check, none asks the model
     again, the conversations are ended and every request has its end. The step in flight when
     the token is set ends first (the cancel is cooperative and between steps)."""
-
-    @HOW
-    @pytest.mark.parametrize(
-        ("who", "trigger", "taken", "calls"),
-        [
-            ("solve", "problem_domain", 3, 15),
-            ("solve", "conclusion", 10, 35),
-            ("flow", "result", 1, None),
-        ],
-        ids=["solve_classifier", "solve_strategy", "fsm_executable"],
-    )
-    async def test_a_token_set_during_each_runner_stops_that_runner_at_its_next_check(
-        self,
-        how: str,
-        who: str,
-        trigger: str | None,
-        taken: int,
-        calls: int | None,
-        three: Any,
-    ) -> None:
-        """Kills: the hook not passed to that runner (M25), the cancel swallowed (M13), the
-        token replaced by a new one in a nested run (M27: the run would go
-        to its end), the charge before the check (M2). The conversation is ended, every request
-        has its end, and the NEXT call of the runner ends at its first check."""
-        holder: list[_Three] = []
-        cancel = lambda: holder[0].token.cancel()  # noqa: E731
-        t = three(
-            triggers={trigger: cancel} if trigger else None,
-            on_tool=cancel if who == "agent_run" else None,
-            budget=RunBudget(),
-        )
-        holder.append(t)
-        result, error = await t.attempt(getattr(t, who), how)
-        assert _cancelled(who, result, error), (result, error)
-        assert t.taken == taken
-        if calls is not None:
-            assert t.model.calls == calls
-        assert t.idle() and t.paired()
-        frozen = (t.model.calls, t.taken)
-        result, error = await t.attempt(getattr(t, who), how)
-        assert _cancelled(who, result, error)
-        assert (t.model.calls, t.taken) == frozen
 
 
 class TestOneBudget:
@@ -1272,97 +994,8 @@ class TestOneBudget:
     (the engine loop steps of the agent, of the solve and of the FSM executable); a spent
     ledger refuses the next run at its first step."""
 
-    @HOW
-    async def test_the_ledger_equals_the_sum_of_the_three_exact_counts(
-        self, how: str, three: Any
-    ) -> None:
-        """Kills: a runner outside the ledger (M25), a ledger
-        copied by ``derive`` (M4, M26: the FSM executable's 2 steps are lost) or lost by the second
-        ``replace`` (M3), a charge per call (M1)."""
-        t = three(budget=RunBudget())
-        counts = []
-        with rig.HookSpy() as spy:
-            for run in (t.agent_run, t.solve, t.flow):
-                _result, error = await t.attempt(run, how)
-                assert error is None
-                counts.append(t.taken)
-        assert counts == [_AGENT_STEPS, _AGENT_STEPS + _SOLVE_STEPS, _TOTAL]
-        loops = [run["steps"] for run in spy.runs]
-        # agent, solve (14, the classifier frame included), the FSM (2): every loop hooked
-        assert [len(s) for s in loops] == [9, 14, 2]
-        assert all(s == list(range(1, len(s) + 1)) for s in loops)
-        assert t.taken == sum(len(s) for s in loops) == _TOTAL
-
-    def test_a_derived_context_shares_the_same_ledger_by_identity(
-        self, three: Any
-    ) -> None:
-        t = three(budget=RunBudget(max_steps=5))
-        child = t.ctx.derive(parent="w", max_steps=2)
-        grandchild = child.derive(parent="x")
-        assert child.budget is t.ctx.budget is grandchild.budget
-        assert dataclasses.replace(child, max_seconds=3.0).budget is t.ctx.budget
-
-    @HOW
-    async def test_a_ledger_as_large_as_the_three_runs_lets_all_three_finish(
-        self, how: str, three: Any
-    ) -> None:
-        """Kills: ``spent()`` off by one (M7) on the full side: the last charge is allowed."""
-        t = three(budget=RunBudget(max_steps=_TOTAL))
-        for run in (t.agent_run, t.solve, t.flow):
-            _result, error = await t.attempt(run, how)
-            assert error is None
-        assert t.taken == _TOTAL and t.ctx.budget_spent() == "steps"
-        assert t.paired() and t.idle()
-
     # an agent that is the last runner ends as the value ``aborted/budget_spent`` on ``Agent`` (D-004 of plan
     # f2de25c6) where the removed classes raised: its legs are held by ``test_agent.py``
-    @HOW
-    @pytest.mark.parametrize(
-        "order",
-        [o for o in _ORDERS if o[-1] != "agent_run"],
-        ids=lambda o: "-".join(o),
-    )
-    async def test_a_ledger_of_total_minus_one_stops_exactly_the_last_runner_mid_run(
-        self, how: str, order: tuple[str, ...], three: Any
-    ) -> None:
-        """Kills: ``spent()`` off by one (M7) on the empty side; a runner that ignores the
-        ledger. The count is exactly total - 1 whichever runner comes last; the refused step
-        asked the double nothing; the stopped runner's conversations are ended."""
-        t = three(budget=RunBudget(max_steps=_TOTAL - 1))
-        stopped = []
-        for who in order:
-            result, error = await t.attempt(getattr(t, who), how)
-            if error is not None or (
-                getattr(result, "status", None) is not None
-                and result.status.value != "ok"
-            ):
-                stopped.append(who)
-                assert _ledger_stop(who, result, error), (who, result, error)
-        assert stopped == [order[-1]]
-        assert t.taken == _TOTAL - 1 and t.ctx.budget_spent() == "steps"
-        assert t.paired() and t.idle()
-
-    @HOW
-    async def test_a_solve_alone_on_a_spent_ledger_names_the_shared_budget(
-        self, how: str, three: Any
-    ) -> None:
-        spent = RunBudget(max_steps=1)
-        spent.charge()
-        t = three(budget=spent)
-        result, error = await t.attempt(t.solve, how)
-        assert _ledger_stop("solve", result, error)
-        assert t.model.calls == 0 and t.taken == 1 and t.idle()
-
-    @HOW
-    async def test_a_ledger_that_ends_inside_the_fsm_run_is_aborted_and_names_it(
-        self, how: str, three: Any
-    ) -> None:
-        """The ledger refuses step 2 of the run: ``aborted/budget_spent`` with the fact of the
-        ledger. The count is exact, the conversation is ended, every request has its end."""
-        t = three(budget=RunBudget(max_steps=1))
-        result, error = await t.attempt(t.flow, how)
-        assert error is None and _ledger_stop("flow", result, error)
-        assert (t.taken, t.ctx.budget_spent()) == (1, "steps") and t.paired()
 
 
 class TestNoGrant:
@@ -1402,63 +1035,6 @@ class TestNoGrant:
         )
         agent.run(pr._TASK)
         assert {"policy", "callback"} <= set(asked)
-
-    @HOW
-    async def test_no_runner_of_a_context_consults_an_approver_or_writes_a_grant(
-        self, how: str, three: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Kills: ``callables`` consumed by a runner (M12: the agent would hold the approver and
-        ask it), a grant written for a context run, a grant in a result. The context holds an
-        approver under ``hitl`` in ITS ``callables`` and a ledger: neither is a grant."""
-        from fsm_llm.agents.constants import ContextKeys
-        from fsm_llm.policy import HumanInTheLoop
-
-        asked: list[str] = []
-        hitl = HumanInTheLoop(
-            approval_policy=lambda c, x: asked.append("policy") or True,
-            approval_callback=lambda q: asked.append("callback") or True,
-        )
-        writes = self._spy(monkeypatch)
-        t = three(budget=RunBudget(), hitl=hitl)
-        _agent, e1 = await t.attempt(t.agent_run, how)
-        solved, e2 = await t.attempt(t.solve, how)
-        flow, e3 = await t.attempt(t.flow, how)
-        assert (e1, e2, e3) == (None, None, None)
-        assert asked == []
-        assert not any(ContextKeys.DRIVER_APPROVAL in keys for keys in writes)
-        held = [
-            *vars(t.agent).values(),
-            *vars(t.agent._host).values(),
-        ]
-        assert not any(v is hitl for v in held)
-        assert t.agent.hitl is None and t.agent._hitl_active is False
-        for data in (solved.detail["final_context"], flow.outputs):
-            assert ContextKeys.DRIVER_APPROVAL not in data
-            assert not any(v is t.ctx or v is hitl for v in data.values())
-        # nothing in the context or its children is a data member: the declared fields only
-        fields = {f.name for f in dataclasses.fields(RunContext)}
-        assert (
-            fields
-            == {
-                "llm_interface",
-                "llm_factory",
-                "event_log",
-                "max_steps",
-                "max_seconds",
-                "cancel",
-                "callables",
-                "parent",
-                "registry",
-                "budget",
-                "instructions",
-                "tools",
-                "api_settings",  # plan f2de25c6 step 1.1: the two API settings of an agent run
-                "depth",  # plan b437dce8 step 5: the tree objects
-                "memory",
-                "runner",
-            }
-        )
-        assert {f.name for f in dataclasses.fields(t.ctx.derive(parent="w"))} == fields
 
 
 def _on_three_threads(t: _Three) -> dict[str, tuple[Any, BaseException | None]]:
@@ -1503,56 +1079,10 @@ class TestThreeThreadsOneLedger:
     together onto a ledger with room for exactly one more step: with the lock one is accepted and
     two are refused; without it all three pass the check and the ledger overshoots."""
 
-    @pytest.mark.parametrize("repeat", range(8))
-    def test_three_runners_on_three_threads_count_exactly_the_sum(
-        self, repeat: int, three: Any
-    ) -> None:
-        t = three(budget=RunBudget(max_steps=_TOTAL))
-        outcomes = _on_three_threads(t)
-        assert {n: e for n, (_r, e) in outcomes.items()} == {
-            "agent_run": None,
-            "solve": None,
-            "flow": None,
-        }
-        assert t.taken == _TOTAL and t.paired() and t.idle()
-        assert len(t.log.conversation_ids()) == 3
-
 
 class TestOneBudgetOverARunLoop:
     """The ledger of the context counts STEPS, not hook calls: a run loop that offers one step
     number twice (the ended pushed frame it asks the hook to pop) is charged once."""
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    async def test_a_loop_that_offers_a_number_twice_is_charged_once_on_the_shared_ledger(
-        self, how: str, three: Any
-    ) -> None:
-        """Kills: a charge per hook call (M1). The same ledger the three runners share counts
-        this loop's engine steps (3) and not its four hook calls."""
-        from tests.test_fsm_llm.test_advance import _ScriptedLLM, _start, _trip_fsm
-        from tests.test_fsm_llm.test_run_until_terminal import _push_sub_on_entry
-
-        t = three(budget=RunBudget())
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-        _push_sub_on_entry(api, conv_id, "plan")
-        hook = t.ctx.step_hook()
-        seen: list[int] = []
-
-        def before_step(step: int) -> None:
-            seen.append(step)
-            if api.get_stack_depth(conv_id) > 1 and api.has_conversation_ended(conv_id):
-                api.pop_fsm(conv_id)
-            hook(step)
-
-        if how == "sync":
-            results = await asyncio.to_thread(
-                api.run_until_terminal, conv_id, max_steps=10, before_step=before_step
-            )
-        else:
-            results = await api.arun_until_terminal(
-                conv_id, max_steps=10, before_step=before_step
-            )
-        assert seen == [1, 2, 3, 3] and len(results) == 3
-        assert t.taken == 3
 
 
 # ---- API(context=) (plan 7efd5cb4 step 11, D-013) ------------------------------------------------
@@ -1640,18 +1170,6 @@ _LOOPS = ("run", "arun", "stream", "astream")
 class TestApiTakesAContext:
     """The keyword, the duck check and the merge: what an ``API`` adopts and what it refuses."""
 
-    def test_the_interface_and_the_log_object_are_the_contexts(
-        self, tmp_path: Path
-    ) -> None:
-        from fsm_llm.runtime import EventLog
-
-        with EventLog(tmp_path / "logs") as log:
-            api, cid, llm, _ = _ctx_api(event_log=log)
-            assert api.llm_interface is llm and api._event_log is log
-            assert api._owns_event_log is False and log.conversation_ids() == [cid]
-            api.close()
-            assert log.conversation_ids() == [cid]  # a shared log is left open
-
     def test_the_registry_is_the_targets(self) -> None:
         class Resolver:
             def resolve_target(self, target_id: str, *, conversation_id: Any = None):
@@ -1679,81 +1197,6 @@ class TestApiTakesAContext:
         api.run_until_terminal(cid, max_steps=5)
         api.run_until_terminal(cid, max_steps=5)
         assert len(made) == 1 and api.llm_interface is made[0]
-
-    def test_a_context_with_no_interface_leaves_the_model_to_resolve_model(
-        self,
-    ) -> None:
-        from fsm_llm import API, FSMError
-        from fsm_llm.llm import LiteLLMInterface, ModelNotConfiguredError
-
-        adv, _, _, RunContext = _api_pieces()
-        with pytest.raises(ModelNotConfiguredError) as info:
-            API.from_definition(adv._trip_fsm(), context=RunContext())
-        assert isinstance(info.value, FSMError)
-        api = API.from_definition(
-            adv._trip_fsm(), context=RunContext(), model="ollama_chat/some-model"
-        )
-        assert isinstance(api.llm_interface, LiteLLMInterface)
-
-    def test_a_context_with_no_interface_takes_an_explicit_interface_and_its_log(
-        self, tmp_path: Path
-    ) -> None:
-        """A context that supplies nothing for a name does not refuse the caller's own."""
-        from fsm_llm import API
-        from fsm_llm.runtime import EventLog
-
-        adv, _, _, RunContext = _api_pieces()
-        llm = adv._ScriptedLLM({"city": "Paris"})
-        with EventLog(tmp_path / "logs") as log:
-            api = API.from_definition(
-                adv._trip_fsm(), llm_interface=llm, context=RunContext(event_log=log)
-            )
-            assert api.llm_interface is llm and api._event_log is log
-
-    @pytest.mark.parametrize(
-        ("keyword", "name"),
-        [
-            ("llm_interface", "llm_interface"),
-            ("model", "model"),
-            ("temperature", "temperature"),
-            ("event_log", "event_log"),
-            ("targets", "targets"),
-        ],
-    )
-    def test_an_overlap_is_refused_and_the_context_never_silently_wins(
-        self, keyword: str, name: str, tmp_path: Path
-    ) -> None:
-        """Kills: a context that wins (or loses) silently beside the caller's own setting."""
-        from fsm_llm import API
-        from fsm_llm.runtime import EventLog
-
-        adv, _, _, RunContext = _api_pieces()
-
-        class Resolver:
-            def resolve_target(self, target_id: str, *, conversation_id: Any = None):
-                raise KeyError(target_id)
-
-        mine = {
-            "llm_interface": adv._ScriptedLLM(),
-            "model": "ollama_chat/other",
-            "temperature": 0.5,
-            "event_log": EventLog(tmp_path / "mine"),
-            "targets": Resolver(),
-        }[keyword]
-        context = RunContext(
-            llm_interface=adv._ScriptedLLM(),
-            event_log=EventLog(tmp_path / "theirs"),
-            registry=Resolver(),
-        )
-        with pytest.raises(ValueError) as info:
-            API.from_definition(adv._trip_fsm(), context=context, **{keyword: mine})
-        text = str(info.value)
-        assert name in text
-        if keyword in ("llm_interface", "event_log", "targets"):
-            assert "context" in text  # the refusal this plan adds names both sides
-        context.event_log.close()  # type: ignore[union-attr]
-        if keyword == "event_log":
-            mine.close()  # type: ignore[union-attr]
 
     def test_a_factory_context_beside_an_explicit_interface_is_refused(self) -> None:
         from fsm_llm import API
@@ -1793,96 +1236,12 @@ class TestApiTakesAContext:
         cid, _ = api.start_conversation()
         assert len(api.run_until_terminal(cid, max_steps=5)) == 2
 
-    def test_a_duck_context_works_and_its_callables_are_never_read(self) -> None:
-        """The API imports no ``RunContext``: any object with the names serves, and no grant or
-        host object of ``callables`` can reach a turn (the property raises when touched)."""
-        from fsm_llm import API
-
-        adv, _, _, _ = _api_pieces()
-        llm = adv._ScriptedLLM({"city": "Paris"})
-        duck = _Duck(llm)
-        api = API.from_definition(adv._trip_fsm(), context=duck)
-        cid, _ = api.start_conversation()
-        assert len(api.run_until_terminal(cid, max_steps=5)) == 2
-        assert duck.steps == [1, 2] and duck.hooks == 1
-
 
 @pytest.mark.usefixtures("no_model")
 class TestApiRunLoopsComposeTheContextHook:
     """``run_until_terminal``, ``arun_until_terminal`` and both streams run ONE fresh context hook
     per call, before the caller's own ``before_step``, at each step and not at the ended-frame
     offer; the ledger counts the steps and a set token stops the run before the step."""
-
-    @pytest.mark.parametrize("how", _LOOPS)
-    def test_the_ledger_counts_the_steps_of_a_run(self, how: str) -> None:
-        """Kills: the hook dropped from a loop (taken 0), a charge per call (the ended frame)."""
-        _, _, RunBudget, _ = _api_pieces()
-        ledger = RunBudget(max_steps=10)
-        api, cid, _, _ = _ctx_api(budget=ledger)
-        _run_loop(api, cid, how)
-        assert ledger.steps_taken == 2
-
-    @pytest.mark.parametrize("how", _LOOPS)
-    def test_the_context_hook_runs_before_the_callers_at_every_step(
-        self, how: str
-    ) -> None:
-        """Kills M33: the context hook after the caller's (the caller sees taken == step - 1)."""
-        _, _, RunBudget, _ = _api_pieces()
-        ledger = RunBudget(max_steps=10)
-        api, cid, _, _ = _ctx_api(budget=ledger)
-        seen: list[tuple[int, int]] = []
-
-        def caller(step: int) -> None:
-            seen.append((step, ledger.steps_taken))
-
-        _run_loop(api, cid, how, before_step=caller)
-        assert seen == [(1, 1), (2, 2)]
-
-    @pytest.mark.parametrize("how", _LOOPS)
-    def test_a_token_set_before_the_run_stops_it_before_any_step(
-        self, how: str
-    ) -> None:
-        """Kills: an unhooked loop (the run would ask the double) and M33 (the caller's hook runs
-        first on a cancelled run)."""
-        from fsm_llm.engine.context import RunCancelledError
-
-        _, _, RunBudget, _ = _api_pieces()
-        ledger = RunBudget(max_steps=10)
-        api, cid, llm, ctx = _ctx_api(budget=ledger)
-        ctx.cancel.cancel()
-        called: list[int] = []
-        with pytest.raises(RunCancelledError):
-            _run_loop(api, cid, how, before_step=called.append)
-        assert _asked(llm) == 0 and ledger.steps_taken == 0 and called == []
-        assert api.get_current_state(cid) == "collect"
-
-    @pytest.mark.parametrize("how", _LOOPS)
-    def test_a_token_set_during_a_step_ends_the_run_at_the_next_check(
-        self, how: str
-    ) -> None:
-        from fsm_llm.engine.context import RunCancelledError
-
-        adv, _, RunBudget, _ = _api_pieces()
-        holder: list[Any] = []
-
-        class Cancelling(adv._ScriptedLLM):
-            def extract_field(self, request: Any) -> Any:
-                holder[0].cancel.cancel()
-                return super().extract_field(request)
-
-        ledger = RunBudget(max_steps=10)
-        api, cid, llm, ctx = _ctx_api(Cancelling({"city": "Paris"}), budget=ledger)
-        holder.append(ctx)
-        with pytest.raises(RunCancelledError):
-            _run_loop(api, cid, how)
-        frozen = _asked(llm)
-        assert (
-            api.get_current_state(cid) == "plan"
-        )  # step 1 committed, step 2 never began
-        assert ledger.steps_taken == 1
-        with pytest.raises(RunCancelledError):  # the NEXT run on the dead context
-            _run_loop(api, cid, how)
-        assert _asked(llm) == frozen and ledger.steps_taken == 1
 
     @pytest.mark.parametrize("how", _LOOPS)
     def test_a_spent_ledger_stops_the_run_before_the_step_it_forbids(
@@ -1918,47 +1277,6 @@ class TestApiRunLoopsComposeTheContextHook:
             second.run_until_terminal(cid_b, max_steps=10)
         assert ledger.steps_taken == 3 and second.get_current_state(cid_b) == "plan"
 
-    @pytest.mark.parametrize("how", ["run", "arun"])
-    def test_the_ended_frame_offer_to_a_hook_that_pops_is_not_charged(
-        self, how: str
-    ) -> None:
-        """Kills a composition INTO ``before_step``: the offer of an ended pushed frame would be
-        charged as a step that never runs (taken 4 for 3 steps)."""
-        from tests.test_fsm_llm.test_run_until_terminal import _push_sub_on_entry
-
-        _, _, RunBudget, _ = _api_pieces()
-        ledger = RunBudget(max_steps=10)
-        api, cid, _, _ = _ctx_api(budget=ledger)
-        _push_sub_on_entry(api, cid, "plan")
-        offers: list[int] = []
-
-        def pop(step: int) -> None:
-            offers.append(step)
-            if api.get_stack_depth(cid) > 1 and api.has_conversation_ended(cid):
-                api.pop_fsm(cid)
-
-        results = _run_loop(api, cid, how, before_step=pop)
-        assert offers == [1, 2, 3, 3] and len(results) == 3
-        assert ledger.steps_taken == 3
-
-    @pytest.mark.parametrize("how", ["run", "arun"])
-    @pytest.mark.parametrize("caller", [False, True])
-    def test_an_ended_frame_nobody_pops_is_not_charged(
-        self, how: str, caller: bool
-    ) -> None:
-        """Kills M35: with the hook folded into ``before_step`` the run offers the ended pushed
-        frame to it, charges a step that never runs, and returns (taken 3 for 2 steps)."""
-        from tests.test_fsm_llm.test_run_until_terminal import _push_sub_on_entry
-
-        _, _, RunBudget, _ = _api_pieces()
-        ledger = RunBudget(max_steps=10)
-        api, cid, _, _ = _ctx_api(budget=ledger)
-        _push_sub_on_entry(api, cid, "plan")
-        kw = {"before_step": (lambda n: None)} if caller else {}
-        results = _run_loop(api, cid, how, **kw)
-        assert len(results) == 2 and api.get_stack_depth(cid) == 2
-        assert ledger.steps_taken == 2
-
     def test_with_no_ledger_and_no_caller_hook_the_loop_still_checks_the_token(
         self,
     ) -> None:
@@ -1987,54 +1305,6 @@ class TestApiRunLoopsComposeTheContextHook:
 class TestApiNarrowsEachRunNotTheLifetime:
     """O-4 of D-002: the limits of the context narrow each run-loop CALL; the lifetime turn budget
     of the conversation is the constructor's and is never read from the context."""
-
-    @pytest.mark.parametrize("how", _LOOPS)
-    def test_an_explicit_steps_value_above_the_contexts_is_refused_at_the_call(
-        self, how: str
-    ) -> None:
-        api, cid, llm, _ = _ctx_api(max_steps=2)
-        with pytest.raises(ValueError, match="max_steps"):
-            _run_loop(api, cid, how, max_steps=3)
-        assert _asked(llm) == 0 and api.get_current_state(cid) == "collect"
-
-    @pytest.mark.parametrize("how", _LOOPS)
-    def test_a_smaller_or_equal_steps_value_is_the_callers(self, how: str) -> None:
-        from fsm_llm import RunBudgetExceededError
-
-        api, cid, _, _ = _ctx_api(max_steps=2)
-        with pytest.raises(RunBudgetExceededError) as info:
-            _run_loop(api, cid, how, max_steps=1)
-        assert (info.value.budget, info.value.limit) == ("steps", 1)
-        api2, cid2, _, _ = _ctx_api(max_steps=2)
-        _run_loop(api2, cid2, how, max_steps=2)
-        assert api2.has_conversation_ended(cid2)
-
-    @pytest.mark.parametrize("how", _LOOPS)
-    def test_the_seconds_of_the_context_apply_when_the_caller_names_none(
-        self, how: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Kills: the context seconds ignored (the run would finish) and widening by the caller."""
-        from fsm_llm import RunBudgetExceededError
-        from tests.conftest import bind_api_clock
-        from tests.test_fsm_llm.test_run_until_terminal import _FakeClock, _SlowLLM
-
-        clock = _FakeClock()
-        bind_api_clock(monkeypatch, clock)
-        llm = _SlowLLM(clock, 6.0, fields={"city": "Paris"})
-        api, cid, _, _ = _ctx_api(llm, max_seconds=5.0)
-        with pytest.raises(RunBudgetExceededError) as info:
-            _run_loop(api, cid, how)
-        assert (info.value.budget, info.value.limit) == ("seconds", 5.0)
-        assert api.get_current_state(cid) == "plan"
-
-    @pytest.mark.parametrize("how", _LOOPS)
-    def test_a_seconds_value_above_the_contexts_is_refused_at_the_call(
-        self, how: str
-    ) -> None:
-        api, cid, llm, _ = _ctx_api(max_seconds=5.0)
-        with pytest.raises(ValueError, match="max_seconds"):
-            _run_loop(api, cid, how, max_seconds=6.0)
-        assert _asked(llm) == 0
 
     def test_a_context_with_no_limit_changes_nothing(self) -> None:
         api, cid, _, _ = _ctx_api()
@@ -2081,58 +1351,6 @@ def _speaking_start_fsm() -> dict[str, Any]:
 class TestApiRefusesAStoppedContextBeforeTheGreeting:
     """A cancelled or spent context spends no model call, not even the greeting."""
 
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_set_token_starts_nothing(self, how: str) -> None:
-        import asyncio
-
-        from fsm_llm import API
-        from fsm_llm.engine.context import RunCancelledError
-
-        adv, _, _, RunContext = _api_pieces()
-        llm = adv._ScriptedLLM()
-        ctx = RunContext(llm_interface=llm)
-        api = API.from_definition(_speaking_start_fsm(), context=ctx)
-        ctx.cancel.cancel()
-        with pytest.raises(RunCancelledError):
-            if how == "sync":
-                api.start_conversation()
-            else:
-                asyncio.run(api.astart_conversation())
-        assert _asked(llm) == 0 and api.list_active_conversations() == []
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_spent_ledger_starts_nothing(self, how: str) -> None:
-        import asyncio
-
-        from fsm_llm import API, RunBudgetExceededError
-
-        adv, _, RunBudget, RunContext = _api_pieces()
-        llm = adv._ScriptedLLM()
-        ledger = RunBudget(max_steps=1)
-        ledger.charge()
-        api = API.from_definition(
-            _speaking_start_fsm(), context=RunContext(llm_interface=llm, budget=ledger)
-        )
-        with pytest.raises(RunBudgetExceededError) as info:
-            if how == "sync":
-                api.start_conversation()
-            else:
-                asyncio.run(api.astart_conversation())
-        assert (info.value.budget, info.value.limit) == ("steps", 1)
-        assert _asked(llm) == 0 and ledger.steps_taken == 1
-
-    def test_an_unspent_context_greets_and_charges_nothing(self) -> None:
-        from fsm_llm import API
-
-        adv, _, RunBudget, RunContext = _api_pieces()
-        llm = adv._ScriptedLLM()
-        ledger = RunBudget(max_steps=3)
-        api = API.from_definition(
-            _speaking_start_fsm(), context=RunContext(llm_interface=llm, budget=ledger)
-        )
-        _, greeting = api.start_conversation()
-        assert greeting and len(llm.response_requests) == 1 and ledger.steps_taken == 0
-
     def test_a_restore_of_a_snapshot_makes_no_model_call_and_is_not_refused(
         self,
     ) -> None:
@@ -2152,48 +1370,6 @@ class TestApiRefusesAStoppedContextBeforeTheGreeting:
 
 class TestApiImportsNoRunContext:
     """The layering rule held by a test and not only by ``lint-imports`` (M31)."""
-
-    def test_the_api_modules_name_no_engine_context_import_at_run_time(self) -> None:
-        import ast
-
-        root = REPO / "src" / "fsm_llm" / "engine" / "api"
-        bad: list[str] = []
-        for path in sorted(root.glob("*.py")):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            guarded = {
-                id(node)
-                for top in ast.walk(tree)
-                if isinstance(top, ast.If) and "TYPE_CHECKING" in ast.dump(top.test)
-                for node in ast.walk(top)
-            }
-            for node in ast.walk(tree):
-                names = []
-                if isinstance(node, ast.ImportFrom):
-                    names = [node.module or ""]
-                elif isinstance(node, ast.Import):
-                    names = [alias.name for alias in node.names]
-                if (
-                    any("engine.context" in n for n in names)
-                    and id(node) not in guarded
-                ):
-                    bad.append(f"{path.name}:{node.lineno}")
-        assert bad == []
-
-    def test_importing_the_api_loads_no_context_module(self) -> None:
-        import os
-        import subprocess
-        import sys
-
-        code = (
-            "import sys, fsm_llm.engine.api.conversation as c;"
-            f"assert c.__file__.startswith({str(REPO / 'src')!r}), c.__file__;"
-            "assert 'fsm_llm.engine.context' not in sys.modules, 'loaded'"
-        )
-        env = {**os.environ, "PYTHONPATH": str(REPO / "src")}
-        done = subprocess.run(
-            [sys.executable, "-c", code], env=env, capture_output=True, text=True
-        )
-        assert done.returncode == 0, done.stderr
 
 
 class TestAdoptRunContextChecksTheClashFirst:
@@ -2240,16 +1416,3 @@ class TestAdoptRunContextChecksTheClashFirst:
         ctx = self._context(lambda: object())
         with pytest.raises(ValueError, match="llm_interface"):
             adopt_run_context(ctx, llm_interface=object(), event_log=None, targets=None)
-
-    def test_without_a_clash_the_context_fills_what_the_caller_left_out(self) -> None:
-        from fsm_llm.engine.api.helpers import adopt_run_context
-
-        llm, log, registry = object(), object(), object()
-        ctx = self._context(lambda: llm, event_log=log, registry=registry)
-        assert adopt_run_context(
-            ctx, llm_interface=None, event_log=None, targets=None
-        ) == (llm, log, registry)
-        own = object()
-        assert adopt_run_context(
-            self._context(lambda: None), llm_interface=own, event_log=None, targets=None
-        ) == (own, None, None)

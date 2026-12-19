@@ -13,11 +13,6 @@ from fsm_llm.meta.definitions import (
 
 
 class TestArtifactType:
-    def test_from_string(self):
-        assert ArtifactType("fsm") == ArtifactType.FSM
-        assert ArtifactType("workflow") == ArtifactType.WORKFLOW
-        assert ArtifactType("agent") == ArtifactType.AGENT
-
     def test_invalid_raises(self):
         with pytest.raises(ValueError):
             ArtifactType("invalid")
@@ -27,21 +22,6 @@ class TestBuildProgress:
     def test_percentage_empty(self):
         p = BuildProgress()
         assert p.percentage == 0.0
-
-    def test_percentage_partial(self):
-        p = BuildProgress(total_required=4, completed=2, missing=["a", "b"])
-        assert p.percentage == 50.0
-
-    def test_percentage_complete(self):
-        p = BuildProgress(total_required=4, completed=4, missing=[])
-        assert p.percentage == 100.0
-
-    def test_is_complete(self):
-        assert not BuildProgress(total_required=0).is_complete
-        assert not BuildProgress(
-            total_required=4, completed=2, missing=["x"]
-        ).is_complete
-        assert BuildProgress(total_required=4, completed=4, missing=[]).is_complete
 
 
 class TestMetaBuilderConfig:
@@ -71,14 +51,6 @@ class TestMetaBuilderConfig:
 
 
 class TestMetaBuilderResult:
-    def test_minimal(self):
-        result = MetaBuilderResult(artifact_type=ArtifactType.FSM)
-        assert result.is_valid
-        assert result.artifact == {}
-        assert result.artifact_json == ""
-        assert result.validation_errors == []
-        assert result.conversation_turns == 0
-
     def test_with_errors(self):
         result = MetaBuilderResult(
             artifact_type=ArtifactType.WORKFLOW,

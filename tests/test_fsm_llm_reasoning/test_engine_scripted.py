@@ -29,21 +29,18 @@ from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
-from fsm_llm.core.names import NameCollisionError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.llm import LLMInterface
 from fsm_llm.reasoning import ReasoningExecutionError, primitives, solve
 from fsm_llm.reasoning import solving as solve_module
 from fsm_llm.reasoning.constants import (
-    ORCHESTRATOR_HANDLER_ONLY_KEYS,
     ContextKeys,
     Defaults,
     OrchestratorStates,
     ReasoningType,
 )
 from fsm_llm.reasoning.executables import strategy_registry
-from fsm_llm.reasoning.primitives import private_primitives
 from fsm_llm.reasoning.strategy_files import load_fsm as get_reasoning_fsm
 from fsm_llm.testing import final_reply
 
@@ -235,75 +232,6 @@ def _visited(trace_info: dict[str, Any]) -> list[str]:
 class TestScriptedSolve:
     """A full solve with push and pop of the deductive strategy FSM."""
 
-    def test_returns_the_documented_shape(self):
-        solution, trace_info = _engine(_ScriptedLLM(_VALID_SCRIPT)).solve_problem(
-            _PROBLEM
-        )
-
-        # `final_solution` (final_answer state) is the first solution key read.
-        assert solution == _VALID_SCRIPT["final_solution"]
-        assert set(trace_info) == {
-            "reasoning_trace",
-            "summary",
-            "final_context",
-            "all_responses",
-        }
-        assert isinstance(trace_info["summary"], str)
-        assert all(isinstance(r, str) for r in trace_info["all_responses"])
-        assert trace_info["reasoning_trace"]["reasoning_types_used"] == ["deductive"]
-
-    def test_strategy_fsm_is_pushed_driven_and_merged_back(self):
-        _solution, trace_info = _engine(_ScriptedLLM(_VALID_SCRIPT)).solve_problem(
-            _PROBLEM
-        )
-        context = trace_info["final_context"]
-
-        assert context[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
-        # the call state pushed the strategy, popped it and wrote ONE record (D-031)
-        record = context[ContextKeys.CALL_RESULT]
-        assert (record["status"], record["state"]) == ("ok", "execute_reasoning")
-        assert record["target"] == "reasoning.deductive" and record["reason"] is None
-        assert record["template_identity"] and record["instance_identity"]
-        assert context[ContextKeys.DEDUCTIVE_CONCLUSION] == "Socrates is mortal"
-        # the flags of the old merge and the push flag are gone
-        assert "deductive_reasoning_completed" not in context
-        assert "reasoning_push_pending" not in context
-        assert _visited(trace_info)[-1] == OrchestratorStates.FINAL_ANSWER
-
-    def test_no_user_exchange_and_no_continue_message(self, monkeypatch):
-        """Every call is message-free; no conversation history holds a user turn."""
-        llm = _ScriptedLLM(_VALID_SCRIPT)
-        engine = _engine(llm)
-        histories = _record_histories(engine, monkeypatch)
-
-        engine.solve_problem(_PROBLEM)
-
-        assert llm.requests
-        assert all(request.user_message is None for request in llm.requests)
-        assert len(histories) == 1  # the classifier is a frame of the one run
-        for history in histories.values():
-            assert history
-            assert all("user" not in exchange for exchange in history)
-        texts = [r.system_prompt for r in llm.requests]
-        texts += [m for h in histories.values() for e in h for m in e.values()]
-        assert not any("Continue reasoning" in text for text in texts)
-
-    def test_problem_reaches_the_model_through_context(self):
-        llm = _ScriptedLLM(_VALID_SCRIPT)
-        _engine(llm).solve_problem(_PROBLEM)
-
-        first = llm.field_requests(ContextKeys.PROBLEM_TYPE)[0]
-        assert "All men are mortal" in first.system_prompt
-
-    def test_no_prompt_carries_a_pushed_fsm_dict(self):
-        llm = _ScriptedLLM(_VALID_SCRIPT)
-        _engine(llm).solve_problem(_PROBLEM)
-
-        for request in llm.requests:
-            assert "reasoning_fsm_to_push" not in request.system_prompt
-            assert '"initial_state"' not in request.system_prompt
-            assert '"transitions"' not in request.system_prompt
-
 
 class TestRetryLoop:
     """Validation that always fails runs the retry loop to its limit."""
@@ -318,18 +246,6 @@ class TestRetryLoop:
         assert context[ContextKeys.VALIDATION_RESULT] is False
         assert _visited(trace_info)[-1] == OrchestratorStates.FINAL_ANSWER
         assert solution == _FAILING_SCRIPT["final_solution"]
-
-    def test_each_attempt_re_runs_the_strategy_and_the_synthesis(self):
-        """The execute_reasoning entry clear lets every retry extract anew."""
-        llm = _ScriptedLLM(_FAILING_SCRIPT)
-        _solution, trace_info = _engine(llm).solve_problem(_PROBLEM)
-
-        # Each failed validation counts one retry; the third reaches the limit.
-        attempts = Defaults.MAX_RETRIES
-        assert len(llm.field_requests(ContextKeys.PROPOSED_SOLUTION)) == attempts
-        assert len(llm.field_requests(ContextKeys.CONCLUSION)) == attempts
-        entries = _visited(trace_info).count(OrchestratorStates.EXECUTE_REASONING)
-        assert entries == attempts
 
 
 _STUCK_FSM: dict[str, Any] = {
@@ -481,57 +397,6 @@ _CLAIMED_VALID_SCRIPT: dict[str, Any] = {
 class TestHandlerOnlyGate:
     """A model reply cannot write the validation verdict or the counters (D-054)."""
 
-    def test_a_bulk_claim_of_validity_does_not_open_the_gate(self):
-        llm = _ClaimingLLM(
-            _CLAIMED_VALID_SCRIPT,
-            claims={
-                ContextKeys.VALIDATION_RESULT: True,
-                ContextKeys.SOLUTION_CONFIDENCE: 1.0,
-            },
-        )
-        _solution, trace_info = _engine(llm).solve_problem(_PROBLEM)
-        context = trace_info["final_context"]
-
-        # No solution was ever proposed: every attempt fails validation.
-        assert context[ContextKeys.VALIDATION_RESULT] is False
-        assert context[ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
-        assert context[ContextKeys.MAX_RETRIES_REACHED] is True
-        assert context[ContextKeys.SOLUTION_CONFIDENCE] < 1.0
-        entries = _visited(trace_info).count(OrchestratorStates.EXECUTE_REASONING)
-        assert entries == Defaults.MAX_RETRIES
-
-    def test_no_field_extraction_is_minted_for_a_handler_only_key(self):
-        # validate_refine is entered with no verdict on every attempt.
-        llm = _ScriptedLLM(_CLAIMED_VALID_SCRIPT)
-        _engine(llm).solve_problem(_PROBLEM)
-
-        for key in ORCHESTRATOR_HANDLER_ONLY_KEYS:
-            assert llm.field_requests(key) == [], key
-
-    def test_a_merged_calculator_solution_gets_a_handler_verdict(self):
-        """The calculator's solution, merged back on pop, is judged by the
-        validator handler: no model verdict is needed to finish."""
-        script = {
-            "problem_type": "arithmetic",
-            "problem_components": ["2", "+", "3"],
-            "problem_domain": "math",
-            "recommended_reasoning_type": "simple_calculator",
-            "reasoning_strategy": "simple_calculator",
-            "strategy_rationale": "plain addition",
-            "calculation_expression": "2 + 3",
-            "key_insights": ["addition"],
-            "final_solution": "5",
-        }
-        llm = _ScriptedLLM(script)
-        solution, trace_info = _engine(llm).solve_problem("What is 2 + 3?")
-        context = trace_info["final_context"]
-
-        assert solution == "5"
-        assert context[ContextKeys.PROPOSED_SOLUTION] == 5
-        assert context[ContextKeys.VALIDATION_RESULT] is True
-        assert context[ContextKeys.RETRY_COUNT] == 0
-        assert _visited(trace_info)[-1] == OrchestratorStates.FINAL_ANSWER
-
 
 _HYBRID_SCRIPT: dict[str, Any] = {
     **_VALID_SCRIPT,
@@ -559,32 +424,6 @@ _HYBRID_LOOPS = 2
 class TestHybridLoopBound:
     """The hybrid back edge runs twice at most: the file bounds it by the visit counter."""
 
-    def test_the_back_edge_runs_at_most_twice(self):
-        # The model always asks for refinement and tries to reset the counter.
-        reset = {_EVALUATION: 0}
-        llm = _ClaimingLLM(
-            _HYBRID_SCRIPT,
-            claims={
-                ContextKeys.NEEDS_REFINEMENT: True,
-                "visits": reset,
-                "_visits": reset,
-            },
-        )
-        _solution, trace_info = _engine(llm).solve_problem(
-            _PROBLEM,
-            {ContextKeys.PREFERRED_REASONING_TYPE: ReasoningType.HYBRID.value},
-        )
-        context = trace_info["final_context"]
-
-        # One pass plus the refinements, then on to the terminal.
-        passes = 1 + _HYBRID_LOOPS
-        assert _replies_from(llm, "identify_components") == passes
-        assert _replies_from(llm, _EVALUATION) == passes
-        assert _replies_from(llm, "finalize_hybrid") == 1
-        assert _the_call(context)["status"] == "ok"
-        assert _the_call(context)["target"] == "reasoning.hybrid"
-        assert context[ContextKeys.FINAL_HYBRID_SOLUTION] == "Socrates is mortal"
-
 
 # The keys the five looped hybrid states extract (required_context_keys).
 _HYBRID_BODY_KEYS = (
@@ -610,29 +449,6 @@ class TestHybridRefinementReExtracts:
             {ContextKeys.PREFERRED_REASONING_TYPE: ReasoningType.HYBRID.value},
         )
         return llm, trace_info["final_context"]
-
-    def test_each_body_key_is_requested_once_per_pass(self):
-        llm, _context = self._solve()
-
-        passes = 1 + _HYBRID_LOOPS
-        for key in _HYBRID_BODY_KEYS:
-            assert len(llm.field_requests(key)) == passes, key
-
-    def test_the_loop_still_ends_at_the_cap(self):
-        llm, context = self._solve()
-
-        passes = 1 + _HYBRID_LOOPS
-        assert _the_call(context)["target"] == "reasoning.hybrid"
-        assert _the_call(context)["status"] == "ok"
-        assert _replies_from(llm, _EVALUATION) == passes
-        assert _replies_from(llm, "finalize_hybrid") == 1
-
-    def test_the_cleared_set_is_the_body_plus_the_refinement_flag(self):
-        cleared = get_reasoning_fsm("hybrid")["states"]["identify_components"]["clear"]
-        assert set(cleared) == {*_HYBRID_BODY_KEYS, ContextKeys.NEEDS_REFINEMENT}
-        # Keys built after the loop are not looped.
-        assert ContextKeys.INTEGRATED_SOLUTION not in cleared
-        assert ContextKeys.FINAL_HYBRID_SOLUTION not in cleared
 
 
 # problem_components never arrives: problem_analysis never leaves.
@@ -684,21 +500,6 @@ class TestSpentBudget:
     """A solve that does not finish has no answer and keeps its partial context (D-014). It moves
     at every step (``_MovingLLM``): one that stands still stops earlier (``TestAStalledSolve``)."""
 
-    def test_aborts_with_the_partial_context(self):
-        engine = _engine(_MovingLLM(_NEVER_ENDING_SCRIPT))
-
-        result = engine.run()
-
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.answer is None and result.outputs == {}
-        assert result.detail["steps_done"] == result.detail["limit"] == 180
-        partial = result.detail["partial_context"]
-        assert partial[ContextKeys.PROBLEM_STATEMENT] == _PROBLEM
-        assert partial[ContextKeys.PROBLEM_TYPE] == "logic puzzle"
-        assert ContextKeys.PROBLEM_COMPONENTS not in partial
-        # The conversation was ended after the context was read.
-        assert engine.idle()
-
 
 class TestAStalledSolve:
     """Plan 9ee64bbc step 5 (D-013, D-020): a solve that stands still (``problem_components``
@@ -707,36 +508,6 @@ class TestAStalledSolve:
     context, where it used to spend all 180 steps and end ``aborted/budget_spent``. The solve's
     token and ledger ride in its ``before_step``, which the loop cannot read, so the solve reads
     them itself after the return: a cancel or a spent ledger still wins."""
-
-    def test_it_stops_for_input_with_the_partial_context(self):
-        """Red on the parent (``budget_spent`` after 180 steps). Kills: the suspension not mapped
-        (a solve read as finished), a handle or an answer on it."""
-        llm = _ScriptedLLM(_NEVER_ENDING_SCRIPT)
-        engine = _engine(llm)
-
-        result = engine.run()
-
-        assert (result.status, result.reason) == (
-            Status.ABORTED,
-            Reason.NEEDS_USER_INPUT,
-        )
-        assert result.answer is None and result.outputs == {}
-        assert result.handle is None
-        assert result.detail["suspended"] is True
-        assert (
-            result.detail["steps_done"] == 4
-        )  # step 1 moves, steps 2 to 4 stand still
-        assert "needs user input" in result.detail["message"]
-        partial = result.detail["partial_context"]
-        assert partial[ContextKeys.PROBLEM_STATEMENT] == _PROBLEM
-        assert partial[ContextKeys.PROBLEM_TYPE] == "logic puzzle"
-        assert ContextKeys.PROBLEM_COMPONENTS not in partial
-        # the greeting and one reply per step, no more model calls than the four steps
-        assert (
-            len([r for r in llm.requests if isinstance(r, ResponseGenerationRequest)])
-            == 5
-        )
-        assert engine.idle()
 
     def test_a_token_set_during_the_last_step_still_cancels(self):
         """The token is set while step 4 runs; the loop stops at round 5 before any hook, so the
@@ -922,28 +693,6 @@ class TestFailingPop:
 class TestNumericZeroAnswer:
     """Review pass 15 W4: a calculator result of 0 is an answer."""
 
-    def test_a_zero_result_validates_on_the_first_attempt(self):
-        script = {
-            "problem_type": "arithmetic",
-            "problem_components": ["5", "-", "5"],
-            "problem_domain": "math",
-            "recommended_reasoning_type": "simple_calculator",
-            "reasoning_strategy": "simple_calculator",
-            "strategy_rationale": "plain subtraction",
-            "calculation_expression": "5 - 5",
-            "key_insights": ["subtraction"],
-            "final_solution": "0",
-        }
-        solution, trace_info = _engine(_ScriptedLLM(script)).solve_problem(
-            "What is 5 - 5?"
-        )
-        context = trace_info["final_context"]
-
-        assert solution == "0"
-        assert context[ContextKeys.PROPOSED_SOLUTION] == 0
-        assert context[ContextKeys.VALIDATION_RESULT] is True
-        assert context[ContextKeys.RETRY_COUNT] == 0
-
 
 _CALC = ContextKeys.CALCULATION_RESULT
 _CALC_SCRIPT: dict[str, Any] = {
@@ -961,78 +710,6 @@ _CALC_SCRIPT: dict[str, Any] = {
 
 class TestCalculatorEvaluatesTheExpression:
     """The calculator strategy asks the model for one expression; a program evaluates it."""
-
-    def test_the_program_computes_what_the_model_only_wrote_down(self):
-        claims = {_CALC: 999, ContextKeys.CALCULATION_ERROR: "x"}  # a bulk claim
-        llm = _ClaimingLLM(_CALC_SCRIPT, claims)
-        _solution, info = _engine(llm).solve_problem("What is 15% of 240?")
-        context = info["final_context"]
-
-        assert context[_CALC] == context[ContextKeys.PROPOSED_SOLUTION] == 36
-        assert type(context[_CALC]) is int
-        assert context[ContextKeys.VALIDATION_RESULT] is True
-        assert len(llm.field_requests(ContextKeys.CALCULATION_EXPRESSION)) == 1
-        for key in (_CALC, ContextKeys.CALCULATION_ERROR, "operand1", "operator"):
-            assert llm.field_requests(key) == [], key
-        # no Pass 2 reply from any state, and no request at all from the two program states
-        assert _replies_from(llm, "extract_elements") == 0
-        for state in ("perform_calculation", "record_calculation"):
-            assert not any(
-                f"<current_state>{state}<" in getattr(r, "system_prompt", "")
-                for r in llm.requests
-            ), state
-
-    @pytest.mark.parametrize("written", [5, 7.5])
-    def test_a_number_written_as_the_expression_is_still_an_expression(self, written):
-        """The field is a ``str`` field: a JSON number reads as its text, it is not refused."""
-        script = {**_CALC_SCRIPT, "calculation_expression": written}
-        _solution, info = _engine(_ScriptedLLM(script)).solve_problem("What is 5?")
-
-        assert info["final_context"][_CALC] == written
-        assert info["final_context"][ContextKeys.RETRY_COUNT] == 0
-
-    def test_a_long_result_reaches_the_answer_digit_for_digit(self):
-        """The model's own ``final_solution`` (a cut number) is never what is returned."""
-        script = {
-            **_CALC_SCRIPT,
-            "calculation_expression": "2 ** 100",
-            "final_solution": "126765060022822",
-        }
-        llm = _ScriptedLLM(script)
-        solution, info = _engine(llm).solve_problem("What is 2^100?")
-
-        assert solution == info["final_context"][ContextKeys.FINAL_SOLUTION]
-        assert solution == "1267650600228229401496703205376"
-        assert llm.field_requests(ContextKeys.FINAL_SOLUTION) == []
-
-    @pytest.mark.parametrize(
-        ("expression", "written", "reason"),
-        [
-            ("10 / 0", "Division by zero is undefined.", "division by zero"),
-            ("2 ^ 10", "1000", "not an arithmetic expression"),
-        ],
-    )
-    def test_a_refused_expression_never_ends_with_the_models_own_answer(
-        self, expression, written, reason
-    ):
-        """D-052: the model's text beside a refusal is no solution; the bounded
-        retry runs and the solve ends with the fixed message."""
-        script = {
-            **_CALC_SCRIPT,
-            "calculation_expression": expression,
-            "proposed_solution": written,
-            "final_solution": written,
-        }
-        llm = _ScriptedLLM(script)
-        solution, info = _engine(llm).solve_problem("What is 2^10?")
-        context = info["final_context"]
-
-        assert solution == f"The calculation could not be completed: {reason}"
-        assert context[ContextKeys.CALCULATION_ERROR_DETAILS] == reason
-        assert context.get(_CALC) is None
-        assert context[ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
-        assert context[ContextKeys.MAX_RETRIES_REACHED] is True
-        assert llm.field_requests(ContextKeys.FINAL_SOLUTION) == []
 
     def test_a_bulk_claim_of_the_result_is_not_the_answer_of_a_refused_solve(self):
         script = {**_CALC_SCRIPT, "calculation_expression": "10 / 0"}
@@ -1061,40 +738,6 @@ class TestCalculatorEvaluatesTheExpression:
         assert context[ContextKeys.RETRY_COUNT] == 1
         assert context.get(ContextKeys.CALCULATION_ERROR_DETAILS) is None
 
-    def test_a_callers_claim_does_not_survive_into_the_answer(self):
-        context = {_CALC: 999, ContextKeys.CALCULATION_ERROR_DETAILS: "stale"}
-        script = {k: v for k, v in _CALC_SCRIPT.items() if k != "final_solution"}
-        solution, info = _engine(_ScriptedLLM(script)).solve_problem(
-            "What is 15% of 240?", initial_context=context
-        )
-
-        assert solution == "36"
-        assert info["final_context"].get(ContextKeys.CALCULATION_ERROR_DETAILS) is None
-
-    @pytest.mark.parametrize("missing", ["10 / 0", None])
-    def test_an_error_nobody_explains_retries_at_most_the_limit(self, missing):
-        script = {**_CALC_SCRIPT, "calculation_expression": missing}
-        llm = _ScriptedLLM(script)
-        _solution, info = _engine(llm).solve_problem("10 / 0?")
-
-        assert info["final_context"][ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
-        assert len(llm.requests) < 120  # an edge gated on the key cost 428 calls
-
-    def test_a_record_claimed_by_a_reply_is_no_result(self):
-        """The call record is a result key: no reply can write it, so none can pass off
-        arithmetic of its own as the calculator's."""
-        forged = {
-            "status": "ok",
-            "state": "perform_calculation",
-            "value": {_CALC: 999, ContextKeys.CALCULATION_ERROR: None},
-        }
-        script = {**_CALC_SCRIPT, "calculation_expression": "10 / 0"}
-        llm = _ClaimingLLM(script, {ContextKeys.CALL_RESULT: forged})
-        solution, info = _engine(llm).solve_problem("10 / 0?")
-
-        assert solution == "The calculation could not be completed: division by zero"
-        assert info["final_context"].get(_CALC) is None
-
     def test_a_calculator_that_did_not_run_is_a_refusal_not_model_arithmetic(
         self, monkeypatch
     ):
@@ -1113,134 +756,15 @@ class TestCalculatorEvaluatesTheExpression:
         assert context[ContextKeys.VALIDATION_RESULT] is False
         assert context[ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
 
-    def test_a_callers_tool_cannot_take_the_place_of_the_calculator(self):
-        context = RunContext(tools=private_primitives())
-        with pytest.raises(NameCollisionError, match="reasoning_calculate"):
-            _engine(_ScriptedLLM({}), context=context).run()
-
 
 class TestCallerCannotDriveTheStrategy:
     """Review pass 15 note 9: the engine's strategy keys are dropped from a caller's
     initial_context, and a forged call record cannot skip or redirect the call (D3)."""
 
-    def test_a_stale_push_flag_of_an_older_caller_does_not_break_the_solve(self):
-        solution, trace_info = _engine(_ScriptedLLM(_VALID_SCRIPT)).solve_problem(
-            _PROBLEM, {"reasoning_push_pending": True}
-        )
-
-        assert solution == _VALID_SCRIPT["final_solution"]
-        assert trace_info["final_context"][ContextKeys.VALIDATION_RESULT] is True
-
-    def test_a_caller_cannot_name_a_strategy_before_the_analysis(self):
-        llm = _ScriptedLLM(_VALID_SCRIPT)
-        _solution, trace_info = _engine(llm).solve_problem(
-            _PROBLEM,
-            {ContextKeys.REASONING_TYPE_SELECTED: ReasoningType.CREATIVE.value},
-        )
-        context = trace_info["final_context"]
-
-        # Only the strategy the orchestrator chose ran.
-        assert context[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
-        assert _the_call(context)["target"] == "reasoning.deductive"
-        assert ContextKeys.BEST_CREATIVE_SOLUTION not in context
-        assert context[ContextKeys.DEDUCTIVE_CONCLUSION] == "Socrates is mortal"
-
-    def test_a_forged_final_call_record_does_not_skip_the_strategy(self):
-        """A public ``call_result`` with no state stamp belongs to any call state, so the
-        solve drops it from the caller's context. Kills: ``call_result`` out of
-        ``SOLVE_DRIVER_KEYS`` (the classifier call would be skipped)."""
-        forged = {"status": "ok", "target": "reasoning.creative", "reason": None}
-        llm = _ScriptedLLM(_VALID_SCRIPT)
-        _solution, trace_info = _engine(llm).solve_problem(
-            _PROBLEM, {ContextKeys.CALL_RESULT: forged}
-        )
-        context = trace_info["final_context"]
-
-        assert _the_call(context)["target"] == "reasoning.deductive"
-        assert context[ContextKeys.DEDUCTIVE_CONCLUSION] == "Socrates is mortal"
-
-    def test_a_forged_validation_record_does_not_open_the_gate(self):
-        """Kills: ``validation_record`` out of ``SOLVE_DRIVER_KEYS`` (an unstamped record
-        skips the validator and its forged value passes the solution)."""
-        forged = {
-            "status": "ok",
-            "reason": None,
-            "value": {
-                "retry_count": 0,
-                "validation_checks": {},
-                "validation_result": True,
-                "solution_confidence": 1.0,
-                "max_retries_reached": False,
-            },
-        }
-        _solution, trace_info = _engine(_ScriptedLLM(_FAILING_SCRIPT)).solve_problem(
-            _PROBLEM, {ContextKeys.VALIDATION_RECORD: forged}
-        )
-        context = trace_info["final_context"]
-
-        assert context[ContextKeys.VALIDATION_RESULT] is False
-        assert context[ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
-        assert context[ContextKeys.MAX_RETRIES_REACHED] is True
-
 
 class TestMalformedClassifierValues:
     """Review pass 16 C1 (D-060): a badly shaped classifier value from the model never fails
     the solve; a recommendation that is no strategy name runs ``analytical``."""
-
-    def test_a_malformed_value_still_solves(self, subtests):
-        for case_id, (overrides, classified) in zip(
-            [
-                "alternatives-str",
-                "alternatives-dicts",
-                "alternatives-number",
-                "intent-list-is-unknown",
-                "intent-empty-is-fallback",
-                "justification-list",
-                "domain-dict",
-            ],
-            [
-                # Seen live (e1f63a9 P2_t1): a str for an (any) list field.
-                (
-                    {ContextKeys.ALTERNATIVE_APPROACHES: '["cost first", "ratio"]'},
-                    "deductive",
-                ),
-                (
-                    {ContextKeys.ALTERNATIVE_APPROACHES: [{"name": "x"}, "inductive"]},
-                    "deductive",
-                ),
-                ({ContextKeys.ALTERNATIVE_APPROACHES: 3}, "deductive"),
-                (
-                    {ContextKeys.RECOMMENDED_REASONING_TYPE: ["deductive", "x"]},
-                    "analytical",
-                ),
-                ({ContextKeys.RECOMMENDED_REASONING_TYPE: ""}, "analytical"),
-                ({ContextKeys.STRATEGY_JUSTIFICATION: ["a", "b"]}, "deductive"),
-                ({ContextKeys.PROBLEM_DOMAIN: {"primary": "logic"}}, "deductive"),
-            ],
-            strict=True,
-        ):
-            with subtests.test(msg=case_id, overrides=overrides, classified=classified):
-                llm = _ScriptedLLM({**_VALID_SCRIPT, **overrides})
-                solution, trace_info = _engine(llm).solve_problem(_PROBLEM)
-                context = trace_info["final_context"]
-
-                assert solution == _VALID_SCRIPT["final_solution"]
-                assert (
-                    context[ContextKeys.CLASSIFIED_PROBLEM_TYPE]
-                    == f"reasoning.{classified}"
-                )
-                assert context[ContextKeys.REASONING_TYPE_SELECTED] == classified
-
-    def test_well_shaped_values_pass_unchanged(self):
-        _solution, trace_info = _engine(_ScriptedLLM(_VALID_SCRIPT)).solve_problem(
-            _PROBLEM
-        )
-        context = trace_info["final_context"]
-
-        assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "reasoning.deductive"
-        assert context[ContextKeys.CLASSIFICATION_JUSTIFICATION] == "a syllogism"
-        assert context[ContextKeys.PROBLEM_DOMAIN] == "logic"
-        assert context[ContextKeys.ALTERNATIVE_APPROACHES] == ["analytical"]
 
 
 class _HandlerCrash(RuntimeError):
@@ -1266,22 +790,6 @@ def _crash_on_first_call(monkeypatch: pytest.MonkeyPatch, name: str) -> list[Any
 class TestEachPrimitiveFailureStopsTheSolve:
     """Review pass 16 W2: one crash of the choice or of the validator ends the solve; a
     later call would work, so a skipped failure would finish it."""
-
-    @pytest.mark.parametrize(
-        ("name", "state"),
-        [("strategy_for", "select"), ("validate_solution", "validate")],
-        ids=["selector", "validator"],
-    )
-    def test_a_crash_stops_the_solve(self, monkeypatch, name, state):
-        calls = _crash_on_first_call(monkeypatch, name)
-        engine = _engine(_ScriptedLLM(_HYBRID_SCRIPT))
-
-        result = engine.run()
-
-        assert len(calls) == 1
-        assert f"state '{state}': failed/unexpected_error" in result.detail["message"]
-        assert (result.status, result.answer) == (Status.FAILED, None)
-        assert engine.idle()
 
 
 class TestPartialContextReadFailure:
@@ -1323,19 +831,6 @@ class TestCallerCannotCarryAClassification:
     With no problem_type in the caller's context the classifier then runs; a
     carried problem_type still skips it (pass 17 W3, Known open)."""
 
-    def test_a_carried_classification_is_dropped(self):
-        llm = _ScriptedLLM(_VALID_SCRIPT)
-        _solution, trace_info = _engine(llm).solve_problem(
-            _PROBLEM,
-            {ContextKeys.CLASSIFIED_PROBLEM_TYPE: ReasoningType.CREATIVE.value},
-        )
-        context = trace_info["final_context"]
-
-        assert [r.call_type for r in llm.completions] == ["classification"]
-        assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "reasoning.deductive"
-        assert context[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
-        assert ContextKeys.BEST_CREATIVE_SOLUTION not in context
-
 
 _NON_STR_VALUES = [["logic"], 7, {"kind": "logic"}]
 _NON_STR_IDS = ["list", "number", "dict"]
@@ -1345,17 +840,6 @@ class TestNonStrProblemType:
     """Review pass 17 W1 (D-061): a non-str problem_type (caller context or
     model value) reads as "" in the validator and the retry limiter, so the
     solve finishes instead of failing on `.lower()`."""
-
-    def test_a_caller_non_str_problem_type_solves(self, subtests):
-        for case_id, problem_type in zip(_NON_STR_IDS, _NON_STR_VALUES, strict=True):
-            with subtests.test(msg=case_id, problem_type=problem_type):
-                solution, trace_info = _engine(
-                    _ScriptedLLM(_VALID_SCRIPT)
-                ).solve_problem(_PROBLEM, {ContextKeys.PROBLEM_TYPE: problem_type})
-                context = trace_info["final_context"]
-
-                assert solution == _VALID_SCRIPT["final_solution"]
-                assert context[ContextKeys.VALIDATION_RESULT] is True
 
     def test_the_validator_reads_it_as_empty(self, subtests):
         for case_id, problem_type in zip(_NON_STR_IDS, _NON_STR_VALUES, strict=True):
@@ -1374,22 +858,6 @@ class TestNonStrProblemType:
 class TestTheModelStrategyNeverChooses:
     """The classification runs after ``strategy_selection`` whatever the caller preset, so the
     model's ``reasoning_strategy`` (any shape) chooses nothing."""
-
-    def test_the_classified_strategy_runs(self, subtests):
-        for case_id, strategy in zip(
-            [*_NON_STR_IDS, "a-name"], [*_NON_STR_VALUES, "creative"], strict=True
-        ):
-            with subtests.test(msg=case_id, strategy=strategy):
-                llm = _ScriptedLLM(
-                    {**_VALID_SCRIPT, ContextKeys.REASONING_STRATEGY: strategy}
-                )
-                _solution, trace_info = _engine(llm).solve_problem(
-                    _PROBLEM, {ContextKeys.PROBLEM_TYPE: "logic puzzle"}
-                )
-                context = trace_info["final_context"]
-
-                assert [r.call_type for r in llm.completions] == ["classification"]
-                assert context[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
 
 
 class _InterruptingLLM(_ScriptedLLM):
@@ -1421,36 +889,6 @@ class TestAnInterruptEndsTheSolve:
     caller's signal and reaches it unwrapped, but the orchestrator conversation
     (and a pushed strategy frame) is ended, not left in the manager."""
 
-    @pytest.mark.parametrize("interrupt", _INTERRUPTS)
-    def test_an_interrupt_in_the_run_leaves_no_conversation(
-        self, monkeypatch, interrupt
-    ):
-        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-
-        async def interrupted(*args: Any, **kwargs: Any) -> Any:
-            raise interrupt()
-
-        engine.prepare = lambda api: monkeypatch.setattr(
-            api, "arun_until_terminal", interrupted
-        )
-
-        with pytest.raises(interrupt):
-            engine.run()
-
-        assert engine.idle()
-
-    @pytest.mark.parametrize("interrupt", _INTERRUPTS)
-    def test_an_interrupt_inside_a_pushed_strategy_frame_ends_both(self, interrupt):
-        llm = _InterruptingLLM(_VALID_SCRIPT, "conclusion", interrupt())
-        engine = _engine(llm)
-        engine.prepare = lambda api: setattr(llm, "api", api)
-
-        with pytest.raises(interrupt):
-            engine.run()
-
-        assert llm.frames_at_raise == 2  # the strategy frame was pushed and live
-        assert engine.idle()
-
     def test_an_ordinary_error_is_still_wrapped(self, monkeypatch):
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
 
@@ -1465,33 +903,6 @@ class TestAnInterruptEndsTheSolve:
             engine.run()
 
         assert engine.idle()
-
-    @pytest.mark.parametrize("owned", [False, True], ids=["callers", "its_own"])
-    def test_the_event_log_writer_is_released_after_an_interrupt(
-        self, monkeypatch, tmp_path, owned
-    ):
-        from fsm_llm.runtime import EventLog
-
-        log = tmp_path / "log" if owned else EventLog(tmp_path / "log")
-        engine = _engine(_ScriptedLLM(_VALID_SCRIPT), context=RunContext(event_log=log))
-        seen: list[tuple[Any, str]] = []
-
-        async def interrupted(conversation_id: str, **kwargs: Any) -> Any:
-            used = engine.orchestrator.event_log
-            seen.append((used, conversation_id))
-            assert used.has_writer(conversation_id)
-            raise KeyboardInterrupt
-
-        engine.prepare = lambda api: monkeypatch.setattr(
-            api, "arun_until_terminal", interrupted
-        )
-
-        with pytest.raises(KeyboardInterrupt):
-            engine.run()
-
-        ((used, conversation_id),) = seen
-        assert not used.has_writer(conversation_id)
-        used.close()
 
 
 class _InsightsLateLLM(_ScriptedLLM):

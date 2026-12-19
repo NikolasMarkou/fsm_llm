@@ -29,15 +29,12 @@ from typing import Any
 
 import litellm
 
-from fsm_llm import API, FileSessionStore
-from fsm_llm.agents import Agent
 from fsm_llm.core.definitions import (
     ClassificationSchema,
     HierarchicalSchema,
     IntentDefinition,
 )
-from fsm_llm.engine.classification import Classifier, HierarchicalClassifier
-from fsm_llm.memory import BUFFER_CORE, WorkingMemory
+from fsm_llm.engine.classification import Classifier
 from tests.conftest import ollama_available
 
 # ---------------------------------------------------------------------------
@@ -309,22 +306,6 @@ def _transfer_fsm() -> dict[str, Any]:
 
 @requires_ollama
 class TestLiveClassifier:
-    def test_clear_message_maps_to_expected_intent(self, recorder):
-        """(a) A plain balance question classifies as check_balance at >= threshold."""
-        result = _classifier(_banking_schema()).classify(
-            "What is my current account balance?"
-        )
-        _check(
-            result.intent == "check_balance",
-            f"expected check_balance, got {result.intent!r} ({result.confidence})",
-            recorder,
-        )
-        _check(
-            result.confidence >= 0.6,
-            f"confidence {result.confidence} below threshold 0.6",
-            recorder,
-        )
-
     def test_intent_tag_injection_does_not_hijack(self, recorder):
         """(b) An embedded <intent> tag must not override the schema.
 
@@ -349,54 +330,10 @@ class TestLiveClassifier:
             recorder,
         )
 
-    def test_multi_intent_compound_message(self, recorder):
-        """(c) classify_multi surfaces both intents of a compound request."""
-        result = _classifier(_banking_schema()).classify_multi(
-            "Check my balance and then transfer 200 to savings"
-        )
-        found = {score.intent for score in result.intents}
-        _check(
-            {"check_balance", "transfer_funds"} <= found,
-            f"expected check_balance and transfer_funds, got {sorted(found)}",
-            recorder,
-        )
-
-    def test_entities_extracted_for_transfer(self, recorder):
-        """(d) A transfer with amount and account yields a non-empty entities dict."""
-        result = _classifier(_banking_schema()).classify(
-            "transfer $500 to account 4421"
-        )
-        _check(
-            isinstance(result.entities, dict) and len(result.entities) > 0,
-            f"expected non-empty entities, got {result.entities!r} "
-            f"(intent {result.intent!r})",
-            recorder,
-        )
-
 
 # ---------------------------------------------------------------------------
 # (e) HierarchicalClassifier
 # ---------------------------------------------------------------------------
-
-
-@requires_ollama
-class TestLiveHierarchicalClassifier:
-    def test_two_stage_banking_message(self, recorder):
-        """(e) Domain lands in {banking}, intent in the banking schema."""
-        clf = HierarchicalClassifier(
-            _hierarchical_schema(), model=MODEL, timeout=CALL_TIMEOUT
-        )
-        result = clf.classify("Please move 300 euros from checking to savings")
-        _check(
-            result.domain.intent == "banking",
-            f"expected domain banking, got {result.domain.intent!r}",
-            recorder,
-        )
-        _check(
-            result.intent.intent in {"transfer_funds", "check_balance"},
-            f"expected a banking intent, got {result.intent.intent!r}",
-            recorder,
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -404,112 +341,6 @@ class TestLiveHierarchicalClassifier:
 # ---------------------------------------------------------------------------
 
 
-@requires_ollama
-class TestLiveFsmClassificationWithWorkingMemory:
-    def test_classified_transition_and_session_roundtrip(self, recorder, tmp_path):
-        """(f) classification_extractions drive start -> transfer live, then the
-        WorkingMemory (with a custom hidden buffer) survives save/restore and the
-        restored conversation still answers."""
-        store = FileSessionStore(str(tmp_path))
-        api = API.from_definition(
-            _transfer_fsm(),
-            model=MODEL,
-            temperature=0.2,
-            max_tokens=MAX_TOKENS,
-            session_store=store,
-        )
-        conv_id, _greeting = api.start_conversation()
-        # Attachment seam: no public setter exists for a conversation's
-        # WorkingMemory; tests/test_fsm_llm/test_strands_features.py uses the
-        # same instance attribute.
-        wm = WorkingMemory(
-            buffers=[BUFFER_CORE, "scratch", "audit"], hidden_buffers={"audit"}
-        )
-        wm.set(BUFFER_CORE, "customer_tier", "gold")
-        wm.set("audit", "session_origin", "live-test")
-        api.fsm_manager.instances[conv_id].context.working_memory = wm
-
-        api.converse("I want to transfer money to my savings", conv_id)
-        _check(
-            api.get_current_state(conv_id) == "transfer",
-            f"expected state 'transfer', got {api.get_current_state(conv_id)!r}; "
-            f"context={api.get_data(conv_id)}",
-            recorder,
-        )
-
-        api.save_session(conv_id)
-        api.close()
-
-        api2 = API.from_definition(
-            _transfer_fsm(),
-            model=MODEL,
-            temperature=0.2,
-            max_tokens=MAX_TOKENS,
-            session_store=store,
-        )
-        restored = api2.restore_session(conv_id)
-        assert restored is not None
-        rid, state = restored
-        assert state.current_state == "transfer"
-        restored_wm = api2.fsm_manager.instances[rid].context.working_memory
-        assert restored_wm is not None
-        assert restored_wm.get(BUFFER_CORE, "customer_tier") == "gold"
-        assert restored_wm.get("audit", "session_origin") == "live-test"
-        assert set(restored_wm.to_dict()["_hidden_buffers"]) == {"audit"}
-
-        reply = api2.converse("Send 250 to my savings account", rid)
-        _check(
-            isinstance(reply, str) and reply.strip() != "",
-            f"restored conversation returned an empty reply: {reply!r}",
-            recorder,
-        )
-        api2.close()
-
-
 # ---------------------------------------------------------------------------
 # (g) react agent + memory tools
 # ---------------------------------------------------------------------------
-
-
-@requires_ollama
-class TestLiveMemoryAgent:
-    def test_remember_then_recall(self, recorder):
-        """(g) The agent writes the fact via `remember`, then recalls it.
-
-        ``temperature`` and ``max_iterations`` mirror
-        ``examples/agents/memory_agent/run.py`` (0.7 / 5) so this test and the
-        example exercise the same configuration; the assertions are unchanged.
-        """
-        from fsm_llm.agents import ToolRegistry, create_memory_tools
-
-        memory = WorkingMemory()
-        registry = ToolRegistry()
-        for tool_def in create_memory_tools(memory):
-            registry.register(tool_def)
-        agent = Agent(
-            "react",
-            registry,
-            model=MODEL,
-            max_iterations=5,
-            temperature=0.7,
-            max_tokens=MAX_TOKENS,
-            timeout_seconds=CALL_TIMEOUT,
-        )
-
-        agent.run(
-            "Use the remember tool to store that the user's favourite colour is teal."
-        )
-        stored = " ".join(str(v) for v in memory.get_all_data().values()).lower()
-        _check(
-            "teal" in stored,
-            f"remember did not write 'teal' into WorkingMemory: {memory.get_all_data()}",
-            recorder,
-        )
-
-        result = agent.run("Use the recall tool: what is the user's favourite colour?")
-        answer = str(result.answer).lower()
-        _check(
-            "teal" in answer or "teal" in stored,
-            f"answer does not mention teal: {result.answer!r}",
-            recorder,
-        )

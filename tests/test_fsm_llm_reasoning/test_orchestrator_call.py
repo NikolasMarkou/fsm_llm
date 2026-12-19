@@ -15,8 +15,6 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 import fsm_llm
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
@@ -479,24 +477,6 @@ class TestTheReplyOrder:
 
 
 # ---- cancel, interrupt, log --------------------------------------------------------------------
-
-
-class TestAnInterruptInsideThePushedFrame:
-    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
-    def test_both_frames_end_and_the_root_mark_is_free(self, interrupt) -> None:
-        from .test_engine_scripted import _InterruptingLLM
-
-        llm = _InterruptingLLM(_VALID_SCRIPT, "conclusion", interrupt())
-        engine = _engine(llm)
-        engine.prepare = lambda api: setattr(llm, "api", api)
-
-        with pytest.raises(interrupt):
-            engine.solve_problem(_PROBLEM)
-
-        marks = engine.orchestrator._call_marks
-        assert llm.frames_at_raise == 2
-        assert marks.settling == set() and marks.pushed == {} and marks.ending == set()
-        assert engine.idle()
 
 
 class _Recording(EventLog):

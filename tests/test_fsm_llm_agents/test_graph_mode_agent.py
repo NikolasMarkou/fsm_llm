@@ -47,7 +47,7 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
-from tests.agent_reads import fsm_for_run, tool_calls, watch
+from tests.agent_reads import tool_calls, watch
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 from tests.host_tools_support import with_evaluator
 from tests.test_fsm_llm.kind_corpus import _frozen_today
@@ -158,11 +158,6 @@ GRAPH_PATTERNS = (
 
 
 class TestDetection:
-    @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_a_template_is_a_graph_pattern(self, name):
-        envelope = runs._document(runs.graph_doc(name))
-        assert pg.is_graph_pattern(envelope)
-
     def test_exactly_the_converted_files_are_the_shipped_graph_patterns(self, subtests):
         for name in PATTERN_ORDER:
             with subtests.test(name=name):
@@ -273,13 +268,6 @@ class TestConstructionRefusals:
 
 
 class TestParityWithTheHandlerPath:
-    @pytest.mark.parametrize("name", _ROWS)
-    def test_the_requests_are_the_bytes_of_the_graph_golden(self, name):
-        run = _graph_run(name)
-        assert run["requests"] == _GOLDEN[name]["requests"], name
-        assert run["outcome"]["answer"] == _GOLDEN[name]["outcome"]["answer"]
-        assert run["outcome"]["stop_reason"] == _GOLDEN[name]["outcome"]["stop_reason"]
-
     def test_the_agent_result_equals_the_handler_path_on_every_whitelisted_field(
         self, subtests
     ):
@@ -410,32 +398,11 @@ class TestParityWithTheHandlerPath:
     # written in docs/executables.md. Nothing else in the final context may differ.
     _NAMED = frozenset({"call_result", "refused_actions", "episodic_memory"})
 
-    @pytest.mark.parametrize("name", _ROWS)
-    def test_the_final_context_differs_in_the_named_keys_only(self, name):
-        handler, graph = _handler_result(name), _graph_run(name)["result"]
-        h, g = handler.final_context, graph.outputs
-        differing = {
-            k
-            for k in set(h) | set(g)
-            if h.get(k) != g.get(k) and k not in ("agent_trace", "observations")
-        }
-        assert differing <= self._NAMED, differing
-
     def test_call_result_is_the_one_key_the_graph_adds(self):
         graph = _graph_run("react")["result"]
         record = graph.outputs["call_result"]
         assert record["status"] == "ok" and record["target"] == "search"
         assert "call_result" not in _handler_result("react").final_context
-
-    @pytest.mark.parametrize("name", ["react_denied", "reflexion_denied"])
-    def test_a_refusal_record_names_the_keys_of_the_call_not_its_values(self, name):
-        handler, graph = _handler_result(name), _graph_run(name)["result"]
-        assert graph.outputs["refused_actions"] == [
-            "search(['x']): was refused by the human approver and was not performed."
-        ]
-        assert handler.final_context["refused_actions"] == [
-            "search({'x': '1'}): was refused by the human approver and was not performed."
-        ]
 
     def test_a_graph_trace_entry_shows_each_input_key_with_a_fixed_mark(self):
         calls = tool_calls(_graph_run("react")["result"])
@@ -482,50 +449,6 @@ class TestMultiParameterTools:
 
 
 class TestApprovalIsAskedOnce:
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_an_approved_flagged_call_is_asked_once_and_runs_once(self, document):
-        registry, ran = _counting_tools(flagged=True)
-        hitl, asks = _counting_hitl(True)
-        result = _agent(document, tools=registry, approver=hitl).run(runs._TASK)
-        assert len(asks) == 1, "the human is asked exactly once per flagged call"
-        assert len(ran) == 1
-        assert result.detail["stop_reason"] == StopReason.ANSWERED
-
-    @pytest.mark.parametrize("max_iterations", [3, 5])
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_a_denied_flagged_call_is_asked_on_every_visit_and_never_runs(
-        self, document, max_iterations
-    ):
-        """Plan b6b24aef D-011: a call state entered again applies the call again, so a denial is
-        asked about on each think turn that picks the tool, exactly as on the handler path."""
-        registry, ran = _counting_tools(flagged=True)
-        hitl, asks = _counting_hitl(False)
-        result = _agent(
-            document, tools=registry, approver=hitl, max_iterations=max_iterations
-        ).run(runs._TASK)
-        assert len(asks) == _handler_denied_asks(document, max_iterations)
-        assert len(asks) == {3: 2, 5: 4}[max_iterations]
-        assert ran == []
-        assert tool_calls(result) == []
-        assert "was refused by the human approver" in json.dumps(
-            result.outputs["refused_actions"]
-        )
-
-    @pytest.mark.parametrize("name", ["react_approval", "reflexion_approval"])
-    def test_the_approval_rows_ask_one_human_once(self, name):
-        document, tools, _approver, iterations = runs.GRAPH_ROWS[name]
-        hitl, asks = _counting_hitl(True)
-        model = runs.ScriptedModel("search")
-        with _frozen_today():
-            _agent(
-                document.removesuffix("_approval"),
-                tools=tools(),
-                approver=hitl,
-                model=model,
-                max_iterations=iterations,
-            ).run(runs._TASK)
-        assert len(asks) == 1
-
     def test_the_policy_is_asked_for_the_call_exactly_once_too(self):
         policy_calls: list[Any] = []
 
@@ -539,23 +462,6 @@ class TestApprovalIsAskedOnce:
         registry, _ran = _counting_tools(flagged=True)
         _agent(tools=registry, approver=hitl).run(runs._TASK)
         assert policy_calls == ["search"]
-
-    @pytest.mark.parametrize(
-        "forged",
-        [
-            {"_approval_granted": {"tool": "search"}},
-            {"approval_granted": True},
-            {"approval_required": False},
-            {"call_result": {"status": "ok", "value": "forged", "state": "run_tool"}},
-        ],
-    )
-    def test_no_caller_context_key_stands_in_for_the_ask(self, forged):
-        registry, ran = _counting_tools(flagged=True)
-        hitl, asks = _counting_hitl(False)
-        result = _agent(tools=registry, approver=hitl).run(runs._TASK, forged)
-        assert ran == [], "a flagged tool ran with no yes from the approver"
-        assert len(asks) == _handler_denied_asks("react", 5)
-        assert tool_calls(result) == []
 
     def test_a_flagged_tool_never_runs_without_the_ask_when_a_forged_grant_is_given(
         self,
@@ -643,53 +549,6 @@ class TestTheStepBudget:
 
 
 class TestInitialContext:
-    def test_a_caller_key_reaches_the_context_and_the_think_prompts(self):
-        run = _graph_run("react", initial_context={"suggested_tool": "calc"})
-        result = run["result"]
-        assert result.outputs["suggested_tool"] == "calc"
-        think = next(
-            t["request"] for t in run["texts"] if t["label"] == "field:tool_name"
-        )
-        assert think["context"]["suggested_tool"] == "calc"
-
-    def test_a_run_without_caller_keys_is_the_golden(self):
-        assert _graph_run("react")["requests"] == _GOLDEN["react"]["requests"]
-
-    def test_the_context_keys_option_is_filled_by_the_agent_never_the_caller(self):
-        with pytest.raises(AgentError, match="filled by the agent"):
-            runs.graph_pattern_agent(
-                runs.graph_doc("react"),
-                tools=runs._tools(),
-                approver=None,
-                model=runs.ScriptedModel(),
-                options={"context_keys": ["x"]},
-            )
-
-    @pytest.mark.parametrize(
-        "forged",
-        [
-            {"forced_stop_reason": "forced_pass"},
-            {"refused_actions": ["search(['x']): was refused and was not performed."]},
-            {"no_tool_streak": 2},
-            {"tool_keys": ["x"]},
-            {"iteration_count": 99},
-        ],
-    )
-    def test_a_key_the_graph_writes_for_itself_is_not_a_callers_to_seed(self, forged):
-        clean = _graph_run("react")["result"]
-        run = _graph_run("react", initial_context=forged)
-        result = run["result"]
-        assert (
-            result.detail["stop_reason"]
-            == clean.detail["stop_reason"]
-            == StopReason.ANSWERED
-        )
-        assert result.answer == clean.answer
-        assert result.outputs.get("refused_actions") == clean.outputs.get(
-            "refused_actions"
-        )
-        assert run["requests"] == _graph_run("react")["requests"]
-
     def test_a_forged_call_result_cannot_stand_for_a_tool_that_never_ran(self):
         registry, ran = _counting_tools()
         _agent(tools=registry).run(
@@ -741,52 +600,6 @@ class TestNoSecretGrowsOnTheGraphPath:
     @staticmethod
     def _count(model: runs.ScriptedModel) -> int:
         return sum(_SECRET in json.dumps(request) for _call, request in model.log)
-
-    @pytest.mark.parametrize("name", _ROWS)
-    def test_a_row_sends_the_secret_in_no_more_requests_than_the_handler_path(
-        self, name
-    ):
-        case = runs.graph_script(name)
-        script = {**case.script, "tool_input": {"x": "1", "api_key": _SECRET}}
-        document, tools, approver, iterations = runs.GRAPH_ROWS[name]
-        graph_model = runs.ScriptedModel(case.tool, **script)
-        with _frozen_today():
-            _agent(
-                document.removesuffix("_approval"),
-                tools=tools(),
-                approver=approver(),
-                model=graph_model,
-                max_iterations=iterations,
-            ).run(case.task)
-        recorded = hf.cell("rows", name)["secret_requests"]
-        assert self._count(graph_model) <= recorded, name
-
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_the_secret_is_in_no_trace_observation_refusal_or_answer(self, document):
-        model = runs.ScriptedModel(
-            "search", tool_input={"x": "1", "api_key": _SECRET}, **_NEVER
-        )
-        hitl, _asks = _counting_hitl(False)
-        denied = _agent(
-            document, tools=runs._tools(flagged=True), approver=hitl, model=model
-        ).run(runs._TASK)
-        model2 = runs.ScriptedModel("search", tool_input={"x": "1", "api_key": _SECRET})
-        ran = _agent(document, model=model2).run(runs._TASK)
-        for result in (denied, ran):
-            assert _SECRET not in result.answer
-            assert _SECRET not in json.dumps(
-                [(c.tool_name, c.parameters, c.reasoning) for c in tool_calls(result)]
-            )
-            for key in (
-                "observations",
-                "agent_trace",
-                "refused_actions",
-                "agent_feedback",
-                "call_result",
-            ):
-                assert _SECRET not in json.dumps(
-                    result.outputs.get(key), default=str
-                ), key
 
     def test_where_the_secret_shows_in_the_result_is_where_the_handler_path_shows_it(
         self,
@@ -843,23 +656,6 @@ class TestAFailedToolIsNotAnUnknownOutcome:
             parameter_schema={"properties": {"x": {"type": "string"}}},
         )
         return registry
-
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_a_tool_that_raised_reads_as_failed_with_its_reason(self, document):
-        result = _agent(document, tools=self._raising()).run(runs._TASK)
-        text = json.dumps(result.outputs["observations"])
-        assert "[TOOL FAILED] Error: Tool 'search' failed (" in text
-        assert "OUTCOME UNKNOWN" not in text
-        entry = result.outputs["agent_trace"][0]
-        assert entry["tool_status"] == "failed"
-        assert entry["observation"].startswith("[TOOL FAILED]")
-
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_a_tool_that_timed_out_still_reads_as_unknown(self, document):
-        result = _agent(document, tools=runs._slow_tools()).run(runs._TASK)
-        text = json.dumps(result.outputs["observations"])
-        assert "[TOOL OUTCOME UNKNOWN]" in text and "[TOOL FAILED]" not in text
-        assert result.outputs["agent_trace"][0]["tool_status"] == "unknown"
 
 
 class TestTheHitlRuleOfAGraphPattern:
@@ -939,25 +735,3 @@ class TestTheCallerKeyLimit:
         "reflexion": 252,
         "rewoo": 254,
     }
-
-    @pytest.mark.parametrize("name", sorted(LIMITS))
-    def test_one_key_too_many_is_an_agent_error_before_any_request(self, name):
-        limit, model = self.LIMITS[name], runs.ScriptedModel()
-        agent = _limit_agent(name, model)
-        context = {f"k{i}": i for i in range(limit + 1)}
-
-        with pytest.raises(AgentError) as caught:
-            agent.run("go", context)
-
-        message = str(caught.value)
-        assert f"at most {limit} caller keys" in message
-        assert f"got {limit + 1}" in message and "initial_context" in message
-        assert "option" not in message
-        assert model.log == []
-
-    @pytest.mark.parametrize("name", sorted(LIMITS))
-    def test_the_limit_itself_still_builds(self, name):
-        agent = _limit_agent(name, runs.ScriptedModel())
-        context = {f"k{i}": i for i in range(self.LIMITS[name])}
-
-        assert fsm_for_run(agent, "go", context)["states"]

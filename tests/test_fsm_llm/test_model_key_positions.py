@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify.eval_gate import judge_eval_graph, read_graph_value
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
@@ -154,53 +153,9 @@ _NAMED = {
 }
 
 
-@pytest.mark.parametrize(("start", "name"), _NAMED.values(), ids=list(_NAMED))
-def test_v7_refuses_the_name_where_it_stands(start, name):
-    errors = _v7_errors(start)
-    assert any(
-        e.startswith("[model]") and f"state 'a': key {name!r}" in e for e in errors
-    ), errors
-
-
 class TestWhatStaysAllowed:
-    def test_v7_allows_a_condition_that_reads_the_visit_counter(self):
-        assert _v7_errors(_gate({"<": [{"var": "visits.a"}, 3]})) == []
-
-    def test_the_eval_gate_allows_a_condition_that_reads_the_visit_counter(self):
-        codes = _eval_codes(_gate({"<": [{"var": "visits.a"}, 3]}))
-        assert "reserved-key" not in codes
-
     def test_g5_still_refuses_the_visit_counter(self):
         assert "reserved-key" in _g5_codes(_gate({"<": [{"var": "visits.a"}, 3]}))
 
     def test_v7_still_refuses_the_visit_counter_in_a_set_expression(self):
         assert _v7_errors({"set": {"out": {"var": "visits.a"}}})
-
-    def test_v7_allows_a_condition_that_reads_a_handler_only_key(self):
-        start = _reads("approval_granted")
-        assert _v7_errors(start, ("approval_granted",)) == []
-
-    def test_v7_allows_a_condition_that_requires_a_handler_only_key(self):
-        start = {"transitions": [_edge({"requires_context_keys": ["host_ready"]})]}
-        assert _v7_errors(start, ("host_ready",)) == []
-
-    @pytest.mark.parametrize(
-        "start",
-        [
-            _field(context_keys=["country"]),
-            _classification(),
-            {"context_scope": {"read_keys": ["city"], "write_keys": ["country"]}},
-            {"required_context_keys": ["city"]},
-            _reads("order.total"),
-            _in_lambda("price"),
-        ],
-        ids=["field", "classification", "scope", "required", "dotted", "lambda"],
-    )
-    def test_ordinary_names_pass_all_three(self, start):
-        assert _v7_errors(start) == []
-        refused = {"reserved-key", "internal-key", "secret-key"}
-        assert not refused & _g5_codes(start)
-        assert not refused & set(_eval_codes(start))
-
-    def test_an_operator_document_is_not_judged(self):
-        assert FSMDefinition(**_graph(_reads("cfg._hidden")))

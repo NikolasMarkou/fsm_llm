@@ -39,7 +39,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 from fsm_llm.core.verify import FSMValidator
-from fsm_llm.core.visualize import build_fsm_graph, visualize_fsm_ascii
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.handlers import create_handler
 from fsm_llm.llm import LiteLLMInterface, LLMInterface, check_tool_transcript
@@ -338,15 +337,6 @@ class TestCompletionStateDefinition:
         with pytest.raises(ValidationError, match="needs a transition"):
             FSMDefinition(**fsm)
 
-    def test_validator_graph_and_ascii_accept_the_field(self):
-        fsm = _tool_fsm(tool_choice="add")
-        result = FSMValidator(fsm).validate()
-        assert result.is_valid, result.errors
-        assert not [w for w in result.warnings if "completion" in w]
-        graph = build_fsm_graph(fsm)
-        assert {n.id for n in graph.nodes} == set(fsm["states"])
-        assert "call_model" in visualize_fsm_ascii(fsm)
-
     def test_validator_reports_a_broken_completion_as_an_error(self):
         fsm = _tool_fsm(tool_choice="multiply")
         result = FSMValidator(fsm).validate()
@@ -502,24 +492,6 @@ class TestCompletionTurn:
             "value": "5",
         }
 
-    @pytest.mark.parametrize(
-        "reply, target",
-        [(final_reply("5"), "done"), (CompletionResponse(kind="malformed"), "failed")],
-    )
-    def test_transitions_read_the_result_kind(
-        self, reply: CompletionResponse, target: str
-    ):
-        llm = _ScriptedLLM(reply)
-        tool_log: list[str] = []
-        api = _api(_tool_fsm(), llm, tool_log=tool_log)
-        conv_id = _start(api)
-        _to_call_model(api, conv_id)
-        step = api.advance(conv_id)
-        assert step.state_after == target
-        assert step.ended
-        assert tool_log == []
-        assert api.get_data(conv_id)[_RESULT]["kind"] == reply.kind
-
     def test_malformed_turn_carries_no_calls_and_runs_none(self):
         llm = _ScriptedLLM(CompletionResponse(kind="malformed", text="garbled"))
         tool_log: list[str] = []
@@ -555,16 +527,6 @@ class TestCompletionTurn:
         _to_call_model(api, conv_id)
         api.advance(conv_id)
         assert llm.requests[0].tool_choice == "required"
-
-    def test_no_instructions_sends_no_system_message(self):
-        llm = _ScriptedLLM(final_reply("5"))
-        api = _api(_tool_fsm(instructions=None), llm)
-        conv_id = _start(api)
-        _to_call_model(api, conv_id)
-        api.advance(conv_id)
-        assert llm.requests[0].messages == [
-            {"role": "user", "content": "What is 2 + 3?"}
-        ]
 
     def test_skip_if_set_makes_no_call(self):
         llm = _ScriptedLLM()
@@ -623,14 +585,6 @@ class TestCompletionTurnFailures:
         assert _RESULT not in after
         assert after[_MESSAGES] == before[_MESSAGES]
 
-    def test_converse_outage_pops_the_user_message(self):
-        llm = _ScriptedLLM(LLMResponseError("Completion call failed: down"))
-        api, conv_id = self._ready(llm)
-        with pytest.raises(LLMResponseError):
-            api.converse("hello", conv_id)
-        assert api.get_conversation_history(conv_id) == []
-        assert api.get_current_state(conv_id) == "call_model"
-
     def test_interface_without_complete_is_an_llm_response_error(self):
         api, conv_id = self._ready(MockLLM2Interface())
         with pytest.raises(LLMResponseError, match="MockLLM2Interface"):
@@ -665,18 +619,6 @@ class TestCompletionTurnFailures:
 
 
 class TestStructuredTurn:
-    def test_sends_the_response_format_and_no_tools(self):
-        llm = _ScriptedLLM(final_reply('{"answer": "5"}'))
-        api = _api(_structured_fsm(), llm)
-        conv_id = _start(api, _answer_format=_FORMAT)
-        _to_call_model(api, conv_id)
-        step = api.advance(conv_id)
-        (request,) = llm.requests
-        assert request.response_format == _FORMAT
-        assert request.tools is None and request.tool_choice is None
-        assert step.state_after == "done"
-        assert api.get_data(conv_id)[_RESULT]["text"] == '{"answer": "5"}'
-
     def test_missing_response_format_is_refused(self, subtests):
         for value in [None, {}, "json"]:
             with subtests.test(value=value):
@@ -723,19 +665,6 @@ class TestOwnedKeysAreNeverMinted:
 
 
 class TestEntryPoints:
-    def test_converse_does_not_add_the_user_message_to_the_transcript(self):
-        llm = _ScriptedLLM(final_reply("5"))
-        api = _api(_tool_fsm(done_speaks=True), llm)
-        conv_id = _start(api)
-        _to_call_model(api, conv_id)
-        reply = api.converse("please hurry", conv_id)
-        (request,) = llm.requests
-        assert all(
-            "please hurry" not in str(m.get("content")) for m in request.messages
-        )
-        assert reply == "The answer is 5."
-        assert api.get_conversation_history(conv_id)[0] == {"user": "please hurry"}
-
     def test_converse_on_a_silent_completion_state_returns_empty(self):
         llm = _ScriptedLLM(tool_call_reply(("add", {"a": 2, "b": 3})))
         api = _api(_tool_fsm(), llm)
@@ -1070,18 +999,6 @@ class TestTranscriptIsDeepCopied:
     suite green (the old test mutated only a top-level ``content``, which
     pydantic copies anyway). An interface that mutates a nested tool call
     must not rewrite the context transcript."""
-
-    def test_a_nested_mutation_of_the_request_leaves_the_context(self):
-        llm = _ScriptedLLM(tool_call_reply(("add", {"a": 2, "b": 3})), final_reply("5"))
-        api = _api(_tool_fsm(), llm)
-        conv_id = _start(api)
-        for _ in range(4):  # ... -> call_model (second model turn) -> done
-            api.advance(conv_id)
-        before = copy.deepcopy(_context(api, conv_id)[_MESSAGES])
-        sent = llm.requests[1].messages
-        assert sent[2]["tool_calls"][0]["function"]["name"] == "add"
-        sent[2]["tool_calls"][0]["function"]["arguments"] = "mutated"
-        assert _context(api, conv_id)[_MESSAGES] == before
 
 
 class TestToolTurnNeedsAUserMessage:

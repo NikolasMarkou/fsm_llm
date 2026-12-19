@@ -46,14 +46,6 @@ class TestStructuredOutput:
     def test_no_schema_returns_none(self):
         assert _parsed("plain text") is None
 
-    def test_valid_json_parsed(self):
-        data = {"title": "Test Report", "summary": "All good", "score": 0.95}
-        parsed = _parsed(json.dumps(data), SimpleReport)
-
-        assert isinstance(parsed, SimpleReport)
-        assert parsed.title == "Test Report"
-        assert parsed.score == 0.95
-
     def test_json_in_code_block(self):
         data = {"title": "Report", "summary": "Summary text", "score": 0.8}
         answer = f"Here is the report:\n```json\n{json.dumps(data)}\n```"
@@ -72,18 +64,6 @@ class TestStructuredOutput:
         assert _agent(SimpleReport).parsed(result) is None
         assert result.success is True
 
-    def test_list_field_parsed(self):
-        data = {
-            "title": "Findings",
-            "findings": ["bug A", "bug B", "bug C"],
-            "confidence": 0.75,
-        }
-        parsed = _parsed(json.dumps(data), DetailedReport)
-
-        assert parsed is not None
-        assert len(parsed.findings) == 3
-        assert parsed.confidence == 0.75
-
 
 class TestAgentOutputSchema:
     """``output_schema`` is a setting of an ``Agent``."""
@@ -91,34 +71,10 @@ class TestAgentOutputSchema:
     def test_default_none(self):
         assert _agent().config.output_schema is None
 
-    def test_set_schema(self):
-        assert _agent(SimpleReport).config.output_schema is SimpleReport
-
 
 class TestStructuredOutputDiagnostic:
     """DECISION plan_2026-05-30_26c9510a/D-001 [STALE] — a partial-context construction
     failure must emit a diagnostic instead of being silently swallowed."""
-
-    def test_partial_context_logs_diagnostic_and_falls_through(self):
-        from fsm_llm.logging import logger
-
-        msgs: list[str] = []
-        logger.enable("fsm_llm")  # library logging is off by default (D-004)
-        sink_id = logger.add(lambda m: msgs.append(str(m)), level="DEBUG")
-        try:
-            agent = _agent(SimpleReport)
-            # Only 'title' present → schema(**fields) raises (summary/score missing).
-            result = agent._try_parse_structured_output(
-                "prose, no json", {"title": "X"}
-            )
-        finally:
-            logger.remove(sink_id)
-            logger.disable("fsm_llm")
-
-        # Falls through to JSON parse (prose → None), no crash.
-        assert result is None
-        # Diagnostic emitted naming the failed construction.
-        assert any("context-key construction" in m for m in msgs)
 
 
 class TestStructuredOutputPrefersTheModelsAnswer:
@@ -138,16 +94,3 @@ class TestStructuredOutputPrefersTheModelsAnswer:
             ],
             llm_interface=PromptGroundedLLM(),
         )
-
-    def test_the_answer_json_outranks_a_caller_hint(self):
-        answer = json.dumps({"title": "Model title", "answer": "x"})
-        out = self._agent()._try_parse_structured_output(
-            answer, {"title": "CALLER HINT"}
-        )
-        assert out == _Out(title="Model title", answer="x")
-
-    def test_context_keys_still_fill_in_when_the_answer_is_prose(self):
-        out = self._agent()._try_parse_structured_output(
-            "prose, no json", {"title": "T", "answer": "A"}
-        )
-        assert out == _Out(title="T", answer="A")

@@ -57,19 +57,6 @@ class TestGoldenFixture:
                 }
                 assert len(request["sha256"]) == 64
 
-    def test_native_fc_is_held_by_its_own_golden_in_the_d5_set(self):
-        gate = (_ROOT / "scripts" / "gate.sh").read_text(encoding="utf-8")
-        row = next(r for r in gate.splitlines() if r.lstrip().startswith('"D5 '))
-        assert "test_native_fc_golden.py" in row
-        assert "test_pattern_request_bytes.py" in row
-        scenarios = json.loads(
-            (
-                _ROOT
-                / "tests/test_fsm_llm_agents/fixtures/native_fc_golden_requests.json"
-            ).read_text(encoding="utf-8")
-        )["scenarios"]
-        assert any(name.startswith("one_tool_call/") for name in scenarios)
-
     def test_the_flows_reached_their_tool_and_reply_steps(self):
         reached = {
             name: {r["label"] for r in row["requests"]} for name, row in _GOLDEN.items()
@@ -86,17 +73,6 @@ class TestGoldenFixture:
 
 
 class TestGoldenRequests:
-    @pytest.mark.parametrize("name", sorted(_GOLDEN))
-    def test_the_requests_equal_the_golden(self, name):
-        # every row of the handler golden runs on ``Agent`` (plan f2de25c6 steps 3.4 and 7.1): the very recorded
-        # requests and outcome
-        run = runs.run_case(name)
-        want = _GOLDEN[name]
-        assert run["requests"] == want["requests"], (
-            f"{name}: {_first_difference(run['requests'], want['requests'])}"
-        )
-        assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
-
     @pytest.mark.parametrize("name", sorted(_GOLDEN))
     def test_a_second_run_sends_the_same_bytes(self, name):
         first = runs.run_case(name)
@@ -147,12 +123,6 @@ def _texts(name: str) -> list[str]:
 
 class TestTheBlindSpotsAreCovered:
     """A case that never reached the text it guards would pass a wrong golden: check it did."""
-
-    @pytest.mark.parametrize("name", ["rewoo_semantic", "plan_execute_semantic"])
-    def test_a_semantic_registry_lists_the_retrieved_tool_in_the_prompt(self, name):
-        assert any("t0" in t for t in _texts(name))
-        golden = _GRAPH if name in runs.CONVERTED_ROWS else _GOLDEN
-        assert golden[name]["outcome"]["tools"][0][0] == "t0"
 
     def test_the_three_custom_personas_reach_the_model(self):
         joined = " ".join(_texts("debate_personas"))

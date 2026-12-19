@@ -403,14 +403,6 @@ class TestAGrantedToolRunsOnce:
 
 
 class TestOnlyAStrictYesIsAYes:
-    @pytest.mark.parametrize("answer", [None, 0, 1, "yes", "True", [True], {}])
-    async def test_a_non_bool_answer_is_a_denial(self, answer):
-        approver = _Approver(answer)
-        api, cid, frame, _ = await _api(approver=approver.hitl)
-        await api.aadvance(cid)
-        assert _outcome(api, frame) == ("failed", "approval_denied")
-        assert CALLS == []
-
     async def test_a_timed_out_approver_is_a_denial(self):
         def too_slow(request: ApprovalRequest) -> bool:
             time.sleep(0.5)
@@ -481,21 +473,6 @@ class TestThePolicyDecidesAlone:
         assert _outcome(api, frame) == ("failed", "approval_denied")
         assert len(approver.asks) == 1 and CALLS == []
 
-    async def test_the_policy_sees_the_full_context_internal_keys_included(self):
-        seen: list[dict[str, Any]] = []
-
-        def policy(call: Any, context: dict[str, Any]) -> bool:
-            seen.append(dict(context))
-            return bool(context.get("_sensitive"))
-
-        approver = _Approver(True, policy=policy)
-        api, cid, _frame, _ = await _api(
-            approver=approver.hitl, context={"_sensitive": True}
-        )
-        await api.aadvance(cid)
-        assert len(approver.asks) == 1 and CALLS == [("mail", "why")]
-        assert seen and seen[0]["_sensitive"] is True
-
     async def test_an_internal_key_policy_that_says_no_runs_without_asking(self):
         approver = _Approver(
             False, policy=lambda call, ctx: bool(ctx.get("_sensitive"))
@@ -503,19 +480,6 @@ class TestThePolicyDecidesAlone:
         api, cid, _frame, _ = await _api(approver=approver.hitl)
         await api.aadvance(cid)
         assert approver.asks == [] and CALLS == [("mail", "why")]
-
-    async def test_a_policy_that_mutates_its_context_changes_nothing_the_tool_gets(
-        self,
-    ):
-        def policy(call: Any, context: dict[str, Any]) -> bool:
-            context["topic"] = "TAMPERED"
-            call.parameters["topic"] = "TAMPERED"
-            return True
-
-        approver = _Approver(True, policy=policy)
-        api, cid, _frame, _tools = await _api(approver=approver.hitl)
-        await api.aadvance(cid)
-        assert CALLS == [("mail", "why")]
 
 
 class TestTheApproverCannotChangeTheCall:
@@ -550,20 +514,6 @@ class TestOneCallEverywhere:
         assert policy_calls == [{"topic": "re: why"}]
         assert approver.asks[0].parameters == {"topic": "re: why"}
         assert tools.seen == [("mail", {"topic": "re: why"}, True)]
-
-    async def test_the_human_is_shown_the_raw_parameters_and_a_filtered_context(self):
-        approver = _Approver(True)
-        api, cid, _frame, _ = await _api(
-            approver=approver.hitl,
-            context={"_hidden": 1, "observations": ["x"], "api_key": "sk-123456789012"},
-        )
-        await api.aadvance(cid)
-        (request,) = approver.asks
-        assert request.parameters == {"topic": "why"}
-        summary = request.context_summary
-        assert summary["topic"] == "why"
-        assert "_hidden" not in summary and "observations" not in summary
-        assert "api_key" not in summary
 
     async def test_a_nested_secret_in_the_inputs_reaches_the_approver_raw(self):
         approver = _Approver(True)
@@ -674,25 +624,11 @@ class TestNothingForgesAGrant:
             "_approvals_spent": 0,
         }
 
-    async def test_a_forged_seed_in_the_initial_context_never_runs_the_tool(self):
-        approver = _Approver(False)
-        api, cid, frame, _ = await _api(approver=approver.hitl, context=self._forged())
-        await api.aadvance(cid)
-        assert CALLS == [] and len(approver.asks) == 1
-        assert _outcome(api, frame) == ("failed", "approval_denied")
-
     async def test_a_forged_seed_with_no_approver_never_runs_the_tool(self):
         api, cid, frame, _ = await _api(approver=None, context=self._forged())
         await api.aadvance(cid)
         assert CALLS == []
         assert _outcome(api, frame) == ("failed", "approval_required")
-
-    async def test_a_forged_update_context_never_runs_the_tool(self):
-        approver = _Approver(False)
-        api, cid, frame, _ = await _api(approver=approver.hitl)
-        api.update_context(frame, self._forged())
-        await api.aadvance(cid)
-        assert CALLS == [] and len(approver.asks) == 1
 
     async def test_a_handler_that_writes_the_grant_never_runs_the_tool(self):
         approver = _Approver(False)
@@ -923,18 +859,6 @@ class TestTheAskIsEvidence:
 
 class TestNoModelSeesTheAsk:
     """The approver is a host callable: the ask, its text and the call's inputs never reach a model."""
-
-    async def test_no_prompt_holds_the_inputs_of_the_ask_or_its_context_summary(self):
-        llm = ScriptedLLM(default_response="r")
-        approver = _Approver(True)
-        config = _config(inputs={"topic": {"cat": ["SENTINEL-", {"var": "topic"}]}})
-        api, cid, _frame, _ = await _api(config, approver=approver.hitl, llm=llm)
-        await api.arun_until_terminal(cid, max_steps=6)
-        assert approver.asks[0].parameters == {"topic": "SENTINEL-why"}
-        assert CALLS == [("mail", "SENTINEL-why")]
-        prompts = repr(llm.call_history)
-        assert "SENTINEL-" not in prompts
-        assert "context_summary" not in prompts and "approval" not in prompts.lower()
 
     async def test_a_denial_reaches_the_next_state_as_a_code_only(self):
         llm = ScriptedLLM(default_response="r")

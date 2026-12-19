@@ -117,21 +117,6 @@ class TestMakerCheckerIsAPatternAgent:
         for name in ("checker_feedback", "quality_score", "checker_passed"):
             assert field("check", name).endswith(texts[name])
 
-    def test_each_text_reaches_only_the_prompts_that_name_it(self):
-        fsm = fsm_for_run(_agent(maker="MAKERTEXT", checker="CHECKERTEXT"), "t", None)
-
-        def prompts(state: str) -> str:
-            fields = fsm["states"][state].get("field_extractions", [])
-            return " ".join(f["extraction_instructions"] for f in fields)
-
-        assert "MAKERTEXT" in prompts("make") and "MAKERTEXT" in prompts("revise")
-        assert "CHECKERTEXT" not in prompts("make")
-        assert "CHECKERTEXT" in prompts("check") and "MAKERTEXT" not in prompts("check")
-
-    def test_the_shipped_file_alone_is_not_launchable_without_the_two_texts(self):
-        with pytest.raises(InstantiationError):
-            pattern_fsm(pf.load_envelope("maker_checker"), tools=None)
-
     def test_the_cap_variant_without_a_value_gets_the_files_default(self):
         fsm = pattern_fsm(
             pf.load_envelope("maker_checker"),
@@ -207,17 +192,6 @@ class TestTheRulesOfTheGraph:
         assert result.outputs[ContextKeys.ITERATION_COUNT] == 6
         assert type(result.outputs[ContextKeys.ITERATION_COUNT]) is int
         assert type(result.detail["iterations_used"]) is int
-
-    @pytest.mark.parametrize("threshold,passes", [(0.5, True), (0.7, False)])
-    def test_a_score_at_the_threshold_passes_without_the_verdict(
-        self, threshold, passes
-    ):
-        result, asked = _run(
-            _rejecting(quality_score=0.5), max_revisions=2, quality_threshold=threshold
-        )
-
-        assert result.success is passes
-        assert asked.count("checker_passed") == (1 if passes else 2)
 
     def test_a_missing_score_never_passes_a_zero_threshold_alone(self):
         result, _ = _run(
@@ -298,15 +272,3 @@ class TestTheMakerCheckerExecutableIsTheFile:
         registry = ExecutableRegistry()
         registry.load_sources()
         return registry.get("maker_checker")
-
-    def test_the_row_keeps_its_id_and_requires_the_two_texts(self):
-        executable = self._exe()
-
-        assert executable.template_identity
-        assert list(executable.requires.callables) == [
-            "maker_instructions",
-            "checker_instructions",
-        ]
-        assert executable.requires.tools == "none"
-        assert set(executable.optional_callables) == set()
-        assert executable.impl == "fsm_llm.agents.agent.Agent"

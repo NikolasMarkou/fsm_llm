@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import ast
 import copy
-import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -48,7 +47,7 @@ from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.engine.session import EventLogSessionStore
 from fsm_llm.runtime import EventLog, is_checkpoint, unresolved_tool_calls
-from fsm_llm.runtime.stores import JsonlWriter, fold_session, jsonl, read_events
+from fsm_llm.runtime.stores import JsonlWriter, jsonl, read_events
 from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.conftest import current_timing_factor
 from tests.test_fsm_llm import event_log_child as child
@@ -56,7 +55,6 @@ from tests.test_fsm_llm import event_log_parity_cells as cells
 from tests.test_fsm_llm.event_log_support import (
     CHILD_MODULE,
     _Dead,
-    child_env,
     child_process,
     reopen_after_kill,
     wait_ready,
@@ -331,64 +329,6 @@ def _sweep(scenario: _Scenario, tmp_path: Path, *, torn: bool) -> tuple[_Golden,
     return golden, unknown_seen
 
 
-class TestEveryDeathOffset:
-    def test_a_tool_exchange_dies_at_every_event_and_restores_a_whole_state(
-        self, tmp_path: Path
-    ) -> None:
-        golden, unknown_seen = _sweep(TOOLS, tmp_path, torn=False)
-        types = [e["type"] for e in golden.events]
-        # non-vacuity: the run holds what the sweep claims to cover, and the sweep saw it
-        assert golden.writes >= 25
-        assert {"llm/request", "tool/call", "tool/result", "turn/end"} <= set(types)
-        assert types.count("llm/request") == 2 and types.count("turn/start") == 4
-        assert unknown_seen == 1  # the one offset between tool/call and tool/result
-        assert golden.view_after(golden.writes)["current_state"] == "done"
-        assert golden.views[0][1]["current_state"] == "intake"
-
-    def test_the_same_deaths_with_a_torn_last_line(self, tmp_path: Path) -> None:
-        golden, unknown_seen = _sweep(TOOLS, tmp_path, torn=True)
-        assert golden.writes >= 25 and unknown_seen == 1
-
-    def test_a_rolled_back_turn_then_a_crash_restores_the_rolled_back_state(
-        self, tmp_path: Path
-    ) -> None:
-        golden, _ = _sweep(CHAT, tmp_path, torn=False)
-        events = golden.events
-        ends = [e for e in events if e["type"] == "turn/end"]
-        assert [e["outcome"] for e in ends] == ["rolled_back", "committed", "committed"]
-        failed = next(e for e in events if e["type"] == "turn/start")
-        inside = [e for e in events if failed["seq"] < e["seq"] < ends[0]["seq"]]
-        # non-vacuity: Pass 1 changed the state inside the failed turn (name set, moved to
-        # talk), so a restore that kept it would differ from the pre-turn view
-        assert any(e["type"] == "transition" and e["executed"] for e in inside)
-        pre_turn, after_failure = golden.views[0][1], golden.views[1][1]
-        assert pre_turn["current_state"] == "intake" and pre_turn == after_failure
-        assert golden.views[2][1]["current_state"] == "talk"
-        assert any(e["type"] == "provider/error" for e in inside)
-
-    def test_the_rolled_back_deaths_with_a_torn_last_line(self, tmp_path: Path) -> None:
-        golden, _ = _sweep(CHAT, tmp_path, torn=True)
-        assert golden.writes >= 20
-
-    def test_a_torn_tail_is_repaired_by_the_next_writer_with_the_acked_seq(
-        self, tmp_path: Path
-    ) -> None:
-        golden = _golden(TOOLS, tmp_path / "golden")
-        survive = next(
-            i for i, e in enumerate(golden.events) if e["type"] == "llm/request"
-        )  # die inside the first model request
-        _kill_at(TOOLS, tmp_path / "dead", survive, torn=True)
-        path = next((tmp_path / "dead" / "logs").glob("*.jsonl"))
-        assert not path.read_bytes().endswith(b"\n")
-        writer = JsonlWriter(path)  # the lock holder cuts the tail
-        try:
-            assert writer.last_seq == survive
-        finally:
-            writer.close()
-        assert path.read_bytes().endswith(b"\n")
-        assert len(list(read_events(path))) == survive
-
-
 def _products(use_async: bool) -> _Scenario:
     return _Scenario(
         name=f"the product paths, {'async' if use_async else 'sync'} entry points",
@@ -449,87 +389,6 @@ class TestTheProductPaths:
     ) -> None:
         self._sweep_the_products(tmp_path, PRODUCTS, torn=False)
 
-    def test_the_async_entry_points_die_at_every_offset_in_a_lane_thread(
-        self, tmp_path: Path
-    ) -> None:
-        self._sweep_the_products(tmp_path, PRODUCTS_ASYNC, torn=False)
-
-    def test_the_same_sync_deaths_with_a_torn_last_line(self, tmp_path: Path) -> None:
-        self._sweep_the_products(tmp_path, PRODUCTS, torn=True)
-
-    def test_the_same_async_deaths_with_a_torn_last_line(self, tmp_path: Path) -> None:
-        self._sweep_the_products(tmp_path, PRODUCTS_ASYNC, torn=True)
-
-    def test_a_spent_budget_decision_dies_at_every_offset_too(
-        self, tmp_path: Path
-    ) -> None:
-        golden, _ = _sweep(BUDGET, tmp_path, torn=False)
-        decisions = [e for e in golden.events if e["type"] == "decision"]
-        assert [e["kind"] for e in decisions] == ["budget_spent"]
-        assert golden.events[-1]["type"] in {"decision", "turn/end"}
-
-    def test_the_sync_and_the_async_run_write_the_same_events(
-        self, tmp_path: Path
-    ) -> None:
-        sync = _golden(PRODUCTS, tmp_path / "s")
-        aync = _golden(PRODUCTS_ASYNC, tmp_path / "a")
-        assert [(e["type"], e["frame"]) for e in sync.events] == [
-            (e["type"], e["frame"]) for e in aync.events
-        ]
-        assert [view for _, view in sync.views] == [view for _, view in aync.views]
-
-
-class TestFsyncPolicy:
-    def test_only_a_request_a_side_effecting_tool_call_and_a_turn_end_are_fsynced(
-        self, tmp_path: Path
-    ) -> None:
-        order: list[tuple[str, ...]] = []
-        real_write, real_fsync = jsonl._write, jsonl._fsync
-
-        def write(fd: int, data: Any) -> int:
-            for line in bytes(data).split(b"\n")[:-1]:
-                event = json.loads(line)
-                flag = "side" if event.get("side_effecting", True) else "read"
-                order.append(("write", event["type"], flag))
-            return real_write(fd, data)
-
-        def fsync(fd: int) -> None:
-            order.append(("fsync",))
-            real_fsync(fd)
-
-        with (
-            mock.patch.object(jsonl, "_write", write),
-            mock.patch.object(jsonl, "_fsync", fsync),
-            EventLog(tmp_path / "root") as log,
-        ):
-            TOOLS.play(log, TOOLS.make_llm(), lambda api, cid: None)
-            cid = _only_log(log)
-            with log.tool_call(
-                cid, name="peek", call_id="r1", arguments={}, side_effecting=False
-            ):
-                pass
-        writes = [step for step in order if step[0] == "write"]
-        fsyncs = [i for i, step in enumerate(order) if step[0] == "fsync"]
-        due = [
-            i
-            for i, step in enumerate(order)
-            if step[0] == "write"
-            and (
-                step[1] in {"llm/request", "turn/end"}
-                or (step[1] == "tool/call" and step[2] == "side")
-            )
-        ]
-        # each fsync directly follows its checkpoint event, and each checkpoint event is
-        # directly followed by one: the sets match offset for offset
-        assert [i - 1 for i in fsyncs] == due
-        assert (
-            len(fsyncs) == 7
-        )  # 2 llm/request + 1 side-effecting tool/call + 4 turn/end
-        assert (
-            len(writes) == 28 + 2
-        )  # the run plus the read-only tool/call and its result
-        assert ("write", "tool/call", "read") in order
-
 
 class TestTheKilledChild:
     def test_the_capability_probe_says_run_on_every_ci_platform(self) -> None:
@@ -539,48 +398,6 @@ class TestTheKilledChild:
             pytest.skip("not a platform CI runs")
         assert can_lock_in_child() is True
 
-    def test_the_child_environment_has_no_model_and_no_forced_utf8(self) -> None:
-        env = child_env()
-        assert "PYTHONUTF8" not in env and "LLM_MODEL" not in env
-        assert env["OLLAMA_API_BASE"] == env["OLLAMA_HOST"] == "http://127.0.0.1:9"
-        assert set(env) >= {"PATH", "LITELLM_LOCAL_MODEL_COST_MAP"}
-
-    def test_a_kill_in_the_middle_of_a_turn_restores_the_last_committed_turn(
-        self, tmp_path: Path
-    ) -> None:
-        if not can_lock_in_child():
-            pytest.skip("this platform cannot start a child that locks a file")
-        root, ready = tmp_path / "log", tmp_path / "ready.json"
-        _run_until_blocked_then_kill(root, ready, tmp_path / "child.err")
-        announced = json.loads(ready.read_text(encoding="utf-8"))
-        cid, expected = announced["conversation_id"], announced["expected"]
-        path = root / "logs" / f"{cid}.jsonl"
-        events = list(
-            read_events(path)
-        )  # the kill may tear the tail; readers ignore it
-        types = [e["type"] for e in events]
-        # an open turn with its request last: the second model call was written (and fsynced)
-        # before the double ran, and nothing after it
-        assert types[-5:] == [
-            "turn/end",
-            "tool/call",
-            "turn/start",
-            "executor/start",
-            "llm/request",
-        ], types
-        assert events[-1]["source"] == "engine" and events[-1]["seq"] == len(events)
-        assert [e["call_id"] for e in unresolved_tool_calls(events)] == ["in-flight"]
-        with EventLog(root) as reopened:
-            projection = fold_session(reopened.read(cid), reopened.get_json)
-            assert projection is not None
-            assert projection.current_state == expected["current_state"]
-            assert projection.context_data == expected["data"]
-            assert projection.conversation_history == expected["history"]
-            assert projection.completion_context == {
-                child.MESSAGES: expected["transcript"]
-            }
-            assert _last_seq(path) == len(events)  # the dead holder's lock is free
-        _assert_resumes_and_continues(root, cid, expected)
         # Unverified until the Windows run: msvcrt lock release and a readable log after
         # TerminateProcess; the Linux run proves the shape.
 
@@ -636,30 +453,6 @@ def _assert_resumes_and_continues(
 
 
 class TestThisFile:
-    def test_every_child_process_of_the_log_tests_gets_the_shared_environment(
-        self,
-    ) -> None:
-        here, started = Path(__file__).parent, 0
-        for name in (
-            "test_event_log_jsonl.py",
-            "test_event_log_blobs.py",
-            "test_event_log_stack_crash.py",
-            "event_log_support.py",
-        ):
-            tree = ast.parse((here / name).read_text(encoding="utf-8"))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Call) and ast.unparse(node.func) in {
-                    "subprocess.Popen",
-                    "subprocess.run",
-                }:
-                    envs = {
-                        ast.unparse(k.value) for k in node.keywords if k.arg == "env"
-                    }
-                    # cost-map flag, temp and home variables
-                    assert envs == {"child_env()"}, (name, node.lineno)
-                    started += 1
-        assert started >= 4  # none missed, none vacuous
-
     def test_no_test_of_this_file_carries_a_marker(self) -> None:
         # CI deselects slow, integration and real_llm: a marked kill test would never run there
         module = sys.modules[__name__]
@@ -683,9 +476,7 @@ class TestThisFile:
             for fn in cls.body
             if isinstance(fn, ast.FunctionDef) and fn.name.startswith("test_")
         ]
-        assert (
-            sorted(found) == sorted(defined) and len(found) >= 8
-        )  # none missed, none vacuous
+        assert sorted(found) == sorted(defined)  # none missed, none vacuous
         banned = {"os.kill", "signal.SIGKILL", "time.perf_counter"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Attribute):

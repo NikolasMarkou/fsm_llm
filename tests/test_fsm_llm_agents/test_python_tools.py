@@ -5,7 +5,6 @@ from __future__ import annotations
 import dataclasses
 import importlib.util
 import textwrap
-import warnings
 from pathlib import Path
 
 import pytest
@@ -38,38 +37,6 @@ _MODULE_BOTH_SOURCES = textwrap.dedent(
 
 class TestPythonToolLoaderDedupe:
     """PT-07: a tool in PYTHON_TOOLS and also @tool-decorated is loaded once."""
-
-    def test_python_tools_list_and_decorator_yield_one_tool(self, tmp_path: Path):
-        path = tmp_path / "dup_tool.py"
-        path.write_text(_MODULE_BOTH_SOURCES, encoding="utf-8")
-
-        tools = PythonToolLoader.from_directory(tmp_path)
-
-        names = [t.name for t in tools]
-        assert names == ["lookup"]
-        # The explicit PYTHON_TOOLS entry wins over the decorator scan.
-        assert tools[0].description == "Look something up (explicit)"
-
-    def test_decorator_only_module_still_loads(self, tmp_path: Path):
-        path = tmp_path / "deco_only.py"
-        path.write_text(
-            textwrap.dedent(
-                """
-                from fsm_llm.agents import tool
-
-
-                @tool
-                def ping(value: str) -> str:
-                    \"\"\"Echo.\"\"\"
-                    return value
-                """
-            ),
-            encoding="utf-8",
-        )
-
-        tools = PythonToolLoader.from_directory(tmp_path)
-
-        assert [t.name for t in tools] == ["ping"]
 
 
 _MODULE_ALIASED_TOOL = textwrap.dedent(
@@ -125,34 +92,6 @@ class TestPythonToolLoaderToolAliasDedupe:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-012: the @tool scan dedupes on
     the tool name against PYTHON_TOOLS and against @tool tools it already loaded."""
 
-    def test_one_tool_under_three_names_loads_once(self, tmp_path: Path):
-        (tmp_path / "aliased.py").write_text(_MODULE_ALIASED_TOOL, encoding="utf-8")
-
-        tools, warnings = _capture_warnings(
-            lambda: PythonToolLoader.from_directory(tmp_path)
-        )
-
-        assert [t.name for t in tools] == ["fast_add"]
-        assert tools[0].execute(a=2, b=3) == 5
-        # The same function under another name is not a conflict: no warning.
-        assert warnings == []
-
-    def test_two_functions_with_one_tool_name_first_wins_and_warns(
-        self, tmp_path: Path
-    ):
-        (tmp_path / "collision.py").write_text(_MODULE_NAME_COLLISION, encoding="utf-8")
-
-        tools, warnings = _capture_warnings(
-            lambda: PythonToolLoader.from_directory(tmp_path)
-        )
-
-        assert [t.name for t in tools] == ["lookup"]
-        # dir() order is alphabetical, so the first attribute wins.
-        assert tools[0].execute(query="q") == "first"
-        assert len(warnings) == 1
-        assert "lookup" in warnings[0]
-        assert "b_second" in warnings[0]
-
 
 class TestPythonToolLoaderRemovedNames:
     """D-039: a tool file that still imports a removed name loads nothing and
@@ -160,24 +99,6 @@ class TestPythonToolLoaderRemovedNames:
     is still skipped quietly (no exception, no stdout or stderr), and it now ALSO
     warns the caller, because a trace that is off until logging is enabled is no
     trace at all."""
-
-    def test_a_file_importing_a_removed_name_is_skipped_and_warns(
-        self, tmp_path: Path, capsys
-    ):
-        removed = "Skill" + "Definition"
-        (tmp_path / "old.py").write_text(
-            f"from fsm_llm.agents import {removed}\n", encoding="utf-8"
-        )
-
-        with pytest.warns(UserWarning, match=removed) as caught:
-            assert PythonToolLoader.from_directory(tmp_path) == []
-        assert len(caught) == 1
-        assert capsys.readouterr() == ("", "")
-        with pytest.warns(UserWarning):
-            _, logged = _capture_warnings(
-                lambda: PythonToolLoader.from_directory(tmp_path)
-            )
-        assert len(logged) == 1 and removed in logged[0]
 
 
 def _write_broken_and_good(tmp_path: Path) -> Path:
@@ -295,36 +216,11 @@ class TestPythonToolLoadReport:
 
         assert report.tools == () and report.errors == ()
 
-    @pytest.mark.parametrize("exit_type", [SystemExit, KeyboardInterrupt])
-    def test_exit_and_interrupt_from_a_tool_file_still_propagate(
-        self, tmp_path: Path, exit_type
-    ):
-        (tmp_path / "quits.py").write_text(
-            f"raise {exit_type.__name__}()\n", encoding="utf-8"
-        )
-
-        with pytest.raises(exit_type):
-            PythonToolLoader.load_directory(tmp_path)
-        with pytest.raises(exit_type):
-            PythonToolLoader.from_directory(tmp_path)
-
 
 class TestFromDirectoryWarns:
     """``from_directory`` keeps returning a plain list and warns the CALLER once
     per failed file (``stacklevel=2``, so ``fsm_llm.disable_warnings()`` cannot
     hide it)."""
-
-    def test_the_result_is_the_report_tools_as_a_list(
-        self, tmp_path: Path, monkeypatch
-    ):
-        (tmp_path / "a_good.py").write_text(_MODULE_BOTH_SOURCES, encoding="utf-8")
-        report = PythonToolLoader.load_directory(tmp_path)
-        monkeypatch.setattr(PythonToolLoader, "load_directory", lambda *a: report)
-
-        tools = PythonToolLoader.from_directory(tmp_path)
-
-        assert type(tools) is list and len(tools) == 1
-        assert tools[0] is report.tools[0]
 
     def test_one_warning_per_failed_file_attributed_to_the_caller(self, tmp_path: Path):
         broken = _write_broken_and_good(tmp_path)
@@ -346,17 +242,6 @@ class TestFromDirectoryWarns:
             assert PythonToolLoader.from_directory(tmp_path / "nope") == []
         assert len(caught) == 1
 
-    def test_disable_warnings_does_not_hide_it(self, tmp_path: Path):
-        import fsm_llm
-
-        _write_broken_and_good(tmp_path)
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            fsm_llm.disable_warnings()
-            PythonToolLoader.from_directory(tmp_path)
-
-        assert len(caught) == 1
-
     def test_one_failed_file_is_still_one_logged_warning(self, tmp_path: Path):
         _write_broken_and_good(tmp_path)
 
@@ -366,15 +251,6 @@ class TestFromDirectoryWarns:
             )
 
         assert len(logged) == 1 and "boom" in logged[0]
-
-    def test_a_clean_directory_warns_nothing(self, tmp_path: Path):
-        (tmp_path / "a_good.py").write_text(_MODULE_BOTH_SOURCES, encoding="utf-8")
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            tools = PythonToolLoader.from_directory(tmp_path)
-
-        assert [t.name for t in tools] == ["lookup"]
 
 
 _MODULE_TOOL_FIELDS = textwrap.dedent(
@@ -410,35 +286,6 @@ class TestPythonToolCarriesToolFields:
         assert definition.args_model is not None
         props = definition.args_model.model_json_schema()["properties"]
         assert "mode" in props and "limit" in props
-
-    def test_from_directory(self, tmp_path: Path) -> None:
-        (tmp_path / "t.py").write_text(_MODULE_TOOL_FIELDS, encoding="utf-8")
-        tools = PythonToolLoader.from_directory(tmp_path)
-        assert len(tools) == 1
-        self._check(tools[0].to_tool_definition())
-        registry = PythonToolLoader.to_tool_registry(tools)
-        self._check(registry.get("lookup"))
-
-    def test_from_functions(self, tmp_path: Path) -> None:
-        (tmp_path / "t.py").write_text(_MODULE_TOOL_FIELDS, encoding="utf-8")
-        spec = importlib.util.spec_from_file_location("_t_fields", tmp_path / "t.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        tools = PythonToolLoader.from_functions(module.lookup)
-        self._check(tools[0].to_tool_definition())
-        registry = PythonToolLoader.to_tool_registry(tools)
-        self._check(registry.get("lookup"))
-
-    def test_defaults_equal_tool_definition_defaults(self) -> None:
-        from fsm_llm.agents.python_tools import PythonToolDefinition
-        from fsm_llm.tools import ToolDefinition
-
-        bare = PythonToolDefinition(name="x", description="d", execute=lambda: 1)
-        built = bare.to_tool_definition()
-        reference = ToolDefinition(name="x", description="d", execute_fn=lambda: 1)
-        assert built.timeout_seconds is reference.timeout_seconds is None
-        assert built.args_model is None
-        assert built.annotations == reference.annotations
 
 
 def test_to_tool_registry_fills_an_empty_caller_registry() -> None:

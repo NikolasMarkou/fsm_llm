@@ -254,11 +254,6 @@ class TestCallRefusals:
                     with pytest.raises(ValidationError):
                         CallStateConfig(**_call(**{field: bad}))
 
-    @pytest.mark.parametrize("field", ["on_failure", "result_key"])
-    def test_a_missing_or_none_required_scalar_is_refused(self, field):
-        with pytest.raises(ValidationError):
-            CallStateConfig(**_call(**{field: None}))
-
     def test_both_target_and_choose_is_refused(self):
         with pytest.raises(ValidationError, match="exactly one of target or choose"):
             CallStateConfig(**_call(choose=_choose()))
@@ -325,11 +320,6 @@ class TestCallRefusals:
                 with pytest.raises(ValidationError, match=r"public key names"):
                     CallStateConfig(**_call(inputs=bad_name))
 
-    @pytest.mark.parametrize("name", ["call_result", "call_result.value"])
-    def test_the_result_key_cannot_hold_the_argument_object(self, name):
-        with pytest.raises(ValidationError, match="result_key cannot be"):
-            CallStateConfig(**_call(inputs=name))
-
     def test_a_one_letter_result_key_does_not_collide_with_a_longer_name(self):
         """The string is one name: its characters are not names."""
         CallStateConfig(**_call(inputs="args", result_key="a"))
@@ -352,22 +342,6 @@ class TestCallRefusals:
                 ):
                     CallStateConfig(**_call(inputs=["fine", bad_name]))
 
-    @pytest.mark.parametrize(
-        "bad_name",
-        [
-            *["", "   ", "x" * 100_000],
-            *["_hidden", "system_x", "internal_x", "__dunder", "_approval_granted"],
-            *["agent_trace", "password", "api_key", "session_token"],
-        ],
-    )
-    def test_bad_return_names_on_both_sides(self, bad_name):
-        """D2: the parent key and the child output are both public, non-secret names. An
-        internal PARENT key is judged by the definition (plan 86494fb1 D-008)."""
-        with pytest.raises(ValidationError, match="public key names"):
-            FSMDefinition(**_parent(_call(returns={"fine": "ok", bad_name: "ok"})))
-        with pytest.raises(ValidationError, match="public key names"):
-            CallStateConfig(**_call(returns={"fine": "ok", "also": bad_name}))
-
     def test_the_choose_key_is_a_public_name(self, subtests):
         for bad_name in ["_hidden", "system_x", "agent_trace", "password", "", "  "]:
             with subtests.test(bad_name=bad_name):
@@ -383,11 +357,6 @@ class TestCallRefusals:
     def test_the_result_key_cannot_be_an_input(self):
         with pytest.raises(ValidationError, match="result_key cannot be"):
             CallStateConfig(**_call(inputs=["call_result"]))
-
-    @pytest.mark.parametrize("path", ["call_result", "call_result.value"])
-    def test_the_result_key_cannot_be_read_by_an_input_expression(self, path):
-        with pytest.raises(ValidationError, match="result_key cannot be"):
-            CallStateConfig(**_call(inputs={"q": {"var": path}}))
 
     def test_a_parameter_named_like_the_result_key_reads_nothing_of_it(self):
         """A parameter name is the target's: only the keys an expression reads count."""

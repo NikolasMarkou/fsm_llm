@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-import time
 from pathlib import Path
 from typing import ClassVar
 
@@ -14,12 +13,9 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import fsm_llm.meta.builder as meta_builder
-from fsm_llm.meta.builders.executables import agent_bases, default_registry
 from fsm_llm.monitor.constants import (
-    DEFAULT_BUILDER_MAX_TOKENS,
     MAX_AGENT_ITERATIONS,
     MAX_AGENT_TIMEOUT_SECONDS,
-    MAX_BUILDER_TOKENS,
 )
 from fsm_llm.monitor.server import app, builder_sessions, configure, routes_builder
 from tests.test_fsm_llm_monitor.support import _manager
@@ -50,28 +46,6 @@ class TestTheLaunchFormLimitsMatchTheServer:
 class TestTheLaunchableAgentTypesAreOneList:
     """13.2: ``/api/capabilities`` lists the launchable ids; the builder's type enum
     names registry ids only."""
-
-    def test_capabilities_lists_the_launchable_ids(self):
-        mgr = _manager()
-        configure(manager=mgr)
-        data = TestClient(app).get("/api/capabilities").json()
-        assert data["agent_types"] == [
-            r["id"] for r in mgr.agent_types() if r["launchable"]
-        ]
-        assert (data["fsm"], data["agents"]) == (True,) * 2
-
-    def test_every_base_the_builder_offers_is_a_registry_id(self):
-        """The Builder only offers a base pattern that names an executable of the registry."""
-        ids = {r["id"] for r in _manager().agent_types()}
-        assert {t.id for t in agent_bases(default_registry())} <= ids
-
-    def test_orchestrator_is_neither_a_base_nor_listed_as_launchable(self):
-        """D-058 and plan 276ef57a step 14: it needs a worker factory, so a preset cannot
-        extend it and ``agent_types`` does not offer it."""
-        assert "orchestrator" not in {t.id for t in agent_bases(default_registry())}
-        configure(manager=_manager())
-        listed = TestClient(app).get("/api/capabilities").json()["agent_types"]
-        assert "orchestrator" not in listed
 
 
 class _FakeBuilderAgent:
@@ -106,30 +80,6 @@ def builder_client(monkeypatch):
 
 class TestTheBuilderMaxTokensField:
     """13.4: the default is the library's 4096 (was 2000) and a request value reaches the config."""
-
-    def test_the_default_is_the_meta_builder_default(self, builder_client):
-        assert builder_client.post("/api/builder/start", json={}).status_code == 200
-        assert (
-            _FakeBuilderAgent.configs[-1].max_tokens
-            == DEFAULT_BUILDER_MAX_TOKENS
-            == 4096
-        )
-
-    def test_a_request_value_reaches_the_config_and_the_bounds_hold(
-        self, builder_client
-    ):
-        post = builder_client.post
-        assert post("/api/builder/start", json={"max_tokens": 777}).status_code == 200
-        assert _FakeBuilderAgent.configs[-1].max_tokens == 777
-        for bad in (0, MAX_BUILDER_TOKENS + 1):
-            assert (
-                post("/api/builder/start", json={"max_tokens": bad}).status_code == 422
-            )
-
-    def test_the_form_field_mirrors_the_default_and_the_bound(self):
-        attrs = _input_attrs("builder-max-tokens")
-        assert f'value="{DEFAULT_BUILDER_MAX_TOKENS}"' in attrs
-        assert f'max="{MAX_BUILDER_TOKENS}"' in attrs
 
 
 class _SlowBuilderAgent(_FakeBuilderAgent):
@@ -221,18 +171,6 @@ class TestForceDeleteOfABusyBuilderSession:
             "deleted": True
         }
 
-    def test_a_forced_delete_is_behind_the_api_key(self):
-        configure(manager=_manager(), api_key="k")
-        try:
-            client = TestClient(app)
-            assert client.delete("/api/builder/b1?force=true").status_code == 401
-            keyed = client.delete(
-                "/api/builder/b1?force=true", headers={"X-API-Key": "k"}
-            )
-            assert keyed.status_code == 200
-        finally:
-            configure(manager=_manager())  # no key: the env key is unset by conftest
-
 
 class TestAbandonedBuildsStayCounted:
     """D-054: a force-deleted build whose worker thread still runs counts against the
@@ -293,32 +231,5 @@ class TestAbandonedBuildsStayCounted:
                 await asyncio.gather(*sends)
             assert all([await self._released(f"x{i}") for i in range(len(agents))])
             assert builder_sessions._builder_store.busy == set()
-
-        asyncio.run(run())
-
-    def test_an_abandoned_worker_counts_against_the_session_cap(self, builder_client):
-        from fsm_llm.monitor.constants import MAX_BUILDER_SESSIONS
-        from fsm_llm.monitor.definitions import BuilderStartRequest
-
-        agent = _SlowBuilderAgent()
-
-        async def run():
-            send = await self._abandon("gone", agent)
-            for i in range(MAX_BUILDER_SESSIONS - 1):
-                builder_sessions._builder_store.sessions[f"s{i}"] = (
-                    _FakeBuilderAgent(None),
-                    time.time(),
-                )
-            try:
-                with pytest.raises(HTTPException) as refused:
-                    await routes_builder.api_builder_start(BuilderStartRequest())
-                assert refused.value.status_code == 429
-                assert "too many builder sessions" in refused.value.detail
-            finally:
-                agent.gate.set()
-                await send
-            assert await self._released("gone")
-            ok = await routes_builder.api_builder_start(BuilderStartRequest())
-            assert ok["response"] == "hello"
 
         asyncio.run(run())

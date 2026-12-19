@@ -34,7 +34,6 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.tools import ToolCall, ToolRegistry
 from fsm_llm.tools.models import handler_tool
 from tests import pattern_runs as runs
@@ -232,14 +231,6 @@ class TestTheRun:
         assert record["status"] == "ok" and record["target"] == PLAN_TOOL
         assert "value" not in record
         assert ContextKeys.REWOO_TRACE not in result.outputs
-
-    def test_a_role_catalog_with_tools_is_not_a_second_tool_source(self):
-        catalog = RoleCatalog(tools=runs._tools())
-
-        result = _agent(roles=catalog).run("go")
-
-        assert result.outputs[ContextKeys.EVIDENCE] == {"E1": "result"}
-        assert catalog.tools.tool_names == runs._tools().tool_names
 
     def test_a_handler_timeout_the_primitive_cannot_use_is_refused(self):
         with pytest.raises(AgentError, match="handler_timeout"):

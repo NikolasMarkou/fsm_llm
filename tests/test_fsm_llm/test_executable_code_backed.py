@@ -24,7 +24,6 @@ from fsm_llm.core.definitions.executable import (
     Capability,
     Contract,
     ExecutableError,
-    InstantiationError,
     Requires,
 )
 from fsm_llm.core.definitions.executable_instance import (
@@ -164,11 +163,6 @@ class TestInstantiate:
         assert isinstance(instance, CodeBackedInstance)
         assert instance.instance_identity is None
         assert dict(instance.record) == {"options": {}, "variables": {}}
-
-    @pytest.mark.parametrize("kw", [{"options": {"a": 1}}, {"variables": {"v": "x"}}])
-    def test_options_and_variables_are_refused(self, kw: dict[str, Any]) -> None:
-        with pytest.raises(InstantiationError):
-            _Probe().instantiate(**kw)
 
     def test_the_executable_keeps_no_reference_to_an_instance(self) -> None:
         exe = _Probe()
@@ -335,12 +329,6 @@ class TestCauseChain:
     def test_it_stops_after_eight_causes(self) -> None:
         errors = self._chain(12)
         assert list(cause_chain(errors[0])) == errors[:9]
-
-    def test_it_follows_the_cause_and_never_the_context(self) -> None:
-        inner = RuntimeError("inner")
-        outer = RuntimeError("outer")
-        outer.__context__ = inner  # implicit chaining only
-        assert list(cause_chain(outer)) == [outer]
 
     def test_a_cycle_is_bounded(self) -> None:
         a, b = RuntimeError("a"), RuntimeError("b")

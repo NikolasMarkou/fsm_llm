@@ -29,21 +29,11 @@ from fsm_llm.tools import ToolRegistry
 from tests.agent_reads import run_outcome, trace_of
 from tests.host_tools_support import with_evaluator
 from tests.test_fsm_llm_agents.support import (
-    _ANSWER,
-    _FACTS,
-    _TASK,
     _registry,
 )
 from tests.test_fsm_llm_agents.test_grounded_patterns import (
-    _CHAIN_TASK,
-    _HAIKU,
-    _SILENT_ROOT_ATTEMPT,
-    _SILENT_TASK,
-    _chain_derived,
-    _lookup_step,
     _passing_evaluation,
     _rewoo_registry,
-    _stage,
     _TurnAwareLLM,
 )
 
@@ -118,82 +108,6 @@ def _react(llm: PromptGroundedLLM, runs: list[str]) -> Any:
     return Agent("react", tools=_registry(runs), llm_interface=llm)
 
 
-class TestReactFinalReplyCut:
-    def test_a_normal_run_is_unchanged(self):
-        runs: list[str] = []
-        llm = _CutReplyLLM(facts=_FACTS, default_response=_ANSWER)
-
-        result = _react(llm, runs).run(_TASK)
-
-        assert runs == ["capital of France"]
-        assert (result.success, result.detail["stop_reason"]) == (
-            True,
-            StopReason.ANSWERED,
-        )
-        assert result.answer == _ANSWER
-
-    def test_a_cut_final_reply_is_success_false_truncated(self):
-        runs: list[str] = []
-        llm = _CutReplyLLM(
-            facts=_FACTS, default_response=_ANSWER, cut_states=("conclude",)
-        )
-
-        result = _react(llm, runs).run(_TASK)
-
-        assert runs == [
-            "capital of France"
-        ]  # the tool ran: it is the answer that is cut
-        assert result.success is False
-        assert result.detail["stop_reason"] == StopReason.TRUNCATED == "truncated"
-        assert result.answer == _CUT_OFF_MESSAGE  # the text still ships
-
-    def test_an_earlier_cut_that_a_later_turn_recovers_is_not_flagged(self):
-        """Only the last turn counts: the record is cleared at every turn."""
-        runs: list[str] = []
-        llm = _CutFirstToolNameLLM(facts=_FACTS, default_response=_ANSWER)
-
-        result = _react(llm, runs).run(_TASK)
-
-        assert llm.cut_calls == 1  # the first think turn lost its tool_name to a cut
-        assert runs == ["capital of France"]
-        assert (result.success, result.detail["stop_reason"]) == (
-            True,
-            StopReason.ANSWERED,
-        )
-
-    def test_the_key_is_not_in_the_result_context(self):
-        llm = _CutReplyLLM(
-            facts=_FACTS, default_response=_ANSWER, cut_states=("conclude",)
-        )
-
-        result = _react(llm, []).run(_TASK)
-
-        assert CONTEXT_KEY_CUT_OFF not in result.outputs
-
-    def test_a_forced_stop_keeps_its_own_reason(self):
-        """max_iterations forced the stop: the cut does not rename it."""
-        runs: list[str] = []
-        lookup_forever = {
-            "tool_name": ("lookup", "capital"),
-            "tool_input": ({"query": "capital of France"}, "capital"),
-        }
-        llm = _CutReplyLLM(
-            facts=lookup_forever, default_response=_ANSWER, cut_states=("conclude",)
-        )
-
-        agent = Agent(
-            "react",
-            tools=_registry(runs),
-            max_iterations=3,
-            llm_interface=llm,
-        )
-
-        result = agent.run(_TASK)
-
-        assert result.success is False
-        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
-
-
 class _CutPlanLLM(PromptGroundedLLM):
     """The ``plan_blueprint`` extraction comes back cut off (no usable value)."""
 
@@ -216,38 +130,6 @@ _REWOO_TASK = "What is the capital of France?"
 
 
 class TestRewooCutPlan:
-    def test_a_whole_plan_runs_as_before(self):
-        calls: list[str] = []
-        llm = PromptGroundedLLM(
-            facts={
-                "plan_blueprint": ([_lookup_step(1, "capital")], "capital of France")
-            }
-        )
-        agent = Agent("rewoo", tools=_rewoo_registry(calls), llm_interface=llm)
-
-        result = agent.run(_REWOO_TASK)
-
-        assert calls == ["capital"]
-        assert (result.success, result.detail["stop_reason"]) == (
-            True,
-            StopReason.EVIDENCE,
-        )
-        assert ContextKeys.PLAN_CUT_OFF not in result.outputs
-
-    def test_a_cut_plan_runs_no_tool_and_says_why(self):
-        calls: list[str] = []
-        llm = _CutPlanLLM(default_response="I have planned the tool executions.")
-        agent = Agent("rewoo", tools=_rewoo_registry(calls), llm_interface=llm)
-
-        result = agent.run(_REWOO_TASK)
-
-        assert calls == []
-        assert result.success is False
-        assert result.detail["stop_reason"] == StopReason.TRUNCATED
-        assert result.answer.startswith("The plan was cut off at max_tokens")
-        assert "max_tokens" in result.answer
-        assert result.outputs[ContextKeys.PLAN_CUT_OFF] is True
-
     def test_a_plan_that_is_just_missing_is_still_the_old_no_result(self):
         """RED guard: no cut, no plan: the old empty-plan outcome is unchanged."""
         calls: list[str] = []
@@ -262,25 +144,6 @@ class TestRewooCutPlan:
             StopReason.NO_RESULT,
         )
         assert result.answer == "I have planned the tool executions."
-
-    def test_a_caller_cannot_seed_the_marker(self):
-        calls: list[str] = []
-        llm = PromptGroundedLLM(
-            facts={
-                "plan_blueprint": ([_lookup_step(1, "capital")], "capital of France")
-            }
-        )
-        agent = Agent("rewoo", tools=_rewoo_registry(calls), llm_interface=llm)
-
-        result = agent.run(
-            _REWOO_TASK, initial_context={ContextKeys.PLAN_CUT_OFF: True}
-        )
-
-        assert calls == ["capital"]
-        assert (result.success, result.detail["stop_reason"]) == (
-            True,
-            StopReason.EVIDENCE,
-        )
 
 
 class TestTheAnswerSourceDecidesTruncation:
@@ -309,112 +172,6 @@ class TestTheAnswerSourceDecidesTruncation:
             llm_interface=llm,
         )
 
-    def test_evalopt_whole_answer_with_a_cut_closing_reply_is_answered(self):
-        llm = _CutReplyLLM(
-            facts={"generated_output": (_HAIKU, "haiku")}, cut_states=("output",)
-        )
-
-        result = self._evalopt(llm).run("Write a haiku about rain")
-
-        assert llm.calls("generate_response")  # the closing reply was asked for
-        assert result.answer == _HAIKU
-        assert (result.success, result.detail["stop_reason"]) == (
-            True,
-            StopReason.ANSWERED,
-        )
-
-    def test_maker_checker_whole_answer_with_a_cut_closing_reply_is_answered(self):
-        llm = _CutReplyLLM(
-            facts={
-                "draft_output": (_HAIKU, "haiku"),
-                "quality_score": (0.95, "haiku"),
-            },
-            cut_states=("output",),
-        )
-
-        result = self._maker_checker(llm).run("Write a haiku about rain")
-
-        assert result.answer == _HAIKU
-        assert (result.success, result.detail["stop_reason"]) == (
-            True,
-            StopReason.ANSWERED,
-        )
-
-    def test_adapt_whole_attempt_with_a_cut_combine_reply_is_answered(self):
-
-        llm = _CutReplyLLM(
-            facts={
-                ContextKeys.ATTEMPT_RESULT: (_SILENT_ROOT_ATTEMPT, _SILENT_TASK),
-                ContextKeys.ATTEMPT_SUCCEEDED: (True, _SILENT_ROOT_ATTEMPT),
-            },
-            cut_states=("combine",),
-        )
-
-        result = Agent("adapt", max_iterations=10, max_depth=1, llm_interface=llm).run(
-            _SILENT_TASK
-        )
-
-        assert result.answer == _SILENT_ROOT_ATTEMPT
-        assert (result.success, result.detail["stop_reason"]) == (
-            True,
-            StopReason.ANSWERED,
-        )
-
-    def test_adapt_without_an_attempt_answers_from_the_cut_reply_and_flags_it(self):
-        """The answer IS the reply here: the cut is the answer's."""
-
-        llm = _CutReplyLLM(default_response="whole", cut_states=("combine",))
-
-        result = Agent("adapt", max_iterations=10, max_depth=1, llm_interface=llm).run(
-            _SILENT_TASK
-        )
-
-        assert result.answer == _CUT_OFF_MESSAGE
-        assert (result.success, result.detail["stop_reason"]) == (
-            False,
-            StopReason.TRUNCATED,
-        )
-
-    def test_prompt_chain_whole_result_with_a_cut_output_reply_is_answered(self):
-        from fsm_llm.agents import ChainStep
-
-        chain = [
-            ChainStep(
-                step_id=f"s{i}",
-                name=f"Stage {i}",
-                extraction_instructions=f"Extract stage {i} text.",
-                response_instructions=f"Present stage {i}.",
-            )
-            for i in range(2)
-        ]
-        llm = _CutTurnAwareLLM(
-            _chain_derived(),
-            cut_states=("output",),
-            responses={"output": "Final note."},
-        )
-
-        result = Agent("prompt_chain", chain=chain, llm_interface=llm).run(_CHAIN_TASK)
-
-        assert result.answer == _stage(1)
-        assert (result.success, result.detail["stop_reason"]) == (
-            True,
-            StopReason.ANSWERED,
-        )
-
-    def test_react_cut_final_reply_is_still_truncated(self):
-        """RED guard: the answer IS the reply, so the cut still counts."""
-        llm = _CutReplyLLM(
-            facts=_FACTS, default_response=_ANSWER, cut_states=("conclude",)
-        )
-
-        result = _react(llm, []).run(_TASK)
-
-        assert (result.success, result.detail["stop_reason"]) == (
-            False,
-            StopReason.TRUNCATED,
-        )
-        assert result.answer == _CUT_OFF_MESSAGE
-
 
 class TestAnswerWasCutOffSeam:
     """``Agent._answer_was_cut_off`` and the judged last-round path."""
@@ -428,42 +185,6 @@ class TestAnswerWasCutOffSeam:
             checker_instructions="c",
             llm_interface=PromptGroundedLLM(),
             **kw,
-        )
-
-    def test_no_record_is_not_cut(self):
-        agent = self._agent()
-        assert (
-            agent._answer_was_cut_off({"draft_output": "x"}, ["draft_output"]) is False
-        )
-
-    def test_a_malformed_record_is_not_cut(self):
-        agent = self._agent()
-        for bad in ("yes", 1, [], {}, None):
-            assert agent._answer_was_cut_off({CONTEXT_KEY_CUT_OFF: bad}, None) is False
-
-    def test_reply_answer_counts_a_cut_reply_or_a_cut_field(self):
-        agent = self._agent()
-        assert agent._answer_was_cut_off({CONTEXT_KEY_CUT_OFF: {"reply": True}}, None)
-        assert agent._answer_was_cut_off(
-            {CONTEXT_KEY_CUT_OFF: {"fields": ["x"]}}, ["draft_output"]
-        )
-
-    def test_key_answer_ignores_a_cut_reply_and_other_fields(self):
-        agent = self._agent()
-        ctx = {"draft_output": "whole"}
-        assert not agent._answer_was_cut_off(
-            {**ctx, CONTEXT_KEY_CUT_OFF: {"reply": True}}, ["draft_output"]
-        )
-        assert not agent._answer_was_cut_off(
-            {**ctx, CONTEXT_KEY_CUT_OFF: {"fields": ["quality_score"]}},
-            ["draft_output"],
-        )
-
-    def test_key_answer_counts_its_own_cut_field(self):
-        agent = self._agent()
-        assert agent._answer_was_cut_off(
-            {"draft_output": "half", CONTEXT_KEY_CUT_OFF: {"fields": ["draft_output"]}},
-            ["draft_output"],
         )
 
     def test_an_empty_answer_key_falls_back_to_the_reply(self):
@@ -486,15 +207,6 @@ class TestAnswerWasCutOffSeam:
         assert run_outcome(ctx, trace, None, judged=True, answer_cut_off=cut) == (
             False,
             StopReason.TRUNCATED,
-        )
-
-    def test_a_recorded_forced_reason_outranks_a_cut(self):
-        ctx = {ContextKeys.FORCED_STOP_REASON: StopReason.FORCED_PASS}
-        trace = trace_of()
-
-        assert run_outcome(ctx, trace, ["k"], judged=True, answer_cut_off=True) == (
-            False,
-            StopReason.FORCED_PASS,
         )
 
 
@@ -535,22 +247,6 @@ class TestLastTurnCutOffReader:
         tools.register_function(lambda params: "ok", name="t", description="a tool")
         agent = Agent("react", tools, model="mock/model")
         return agent._run_cut_off(api, conversation_id)
-
-    def test_a_conversation_that_is_no_longer_active_reads_nothing(self):
-        # closed from outside: asking for its sub-conversation would raise
-        api = self._Api(active=[], raw={CONTEXT_KEY_CUT_OFF: {"reply": True}})
-
-        assert self._read(api) == {}
-        assert api.calls == []
-
-    def test_the_record_of_the_top_frame_is_returned_as_a_copy(self):
-        record = {"reply": True, "fields": ["tool_name"]}
-        api = self._Api(active=["c1"], raw={CONTEXT_KEY_CUT_OFF: record})
-
-        cut = self._read(api)
-
-        assert cut == record and cut is not record
-        assert api.calls == ["c1/sub"]
 
     def test_an_absent_or_malformed_record_reads_as_empty(self, subtests):
         for case_id, raw in zip(

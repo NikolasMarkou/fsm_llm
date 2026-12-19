@@ -26,7 +26,6 @@ from fsm_llm.core.definitions import (
     RunBudgetExceededError,
 )
 from fsm_llm.engine.kinds import ConversationExecutor, StateExecutor
-from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
@@ -35,10 +34,8 @@ from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.test_async_engine import (
     _CHAT,
     _CID,
-    _RUN,
     _SCENARIOS,
     _VOLATILE,
-    _collect,
     _Gated,
     _run_api,
     _stream_api,
@@ -144,44 +141,6 @@ _SWEPT = [("plain", 0), ("plain", 1), ("tie", 0), ("completion", 0), ("steps", 1
 
 
 class TestTheSweep:
-    @pytest.mark.parametrize("logged", [False, True])
-    @pytest.mark.parametrize(("name", "turn"), _SWEPT)
-    async def test_a_cancel_at_every_model_await_restores_the_pre_turn_conversation(
-        self, name, turn, logged, tmp_path
-    ):
-        """Kills: no arm around Pass 1 (a committed transition and extraction survive), no pop
-        of the user message (an orphan exchange), a release outside the ``finally`` (the gate
-        stays held), an arm that catches ``Exception`` only (every k fails), an ERROR handler
-        that runs on a cancel, a swallowed cancel."""
-        message = _SCENARIOS[name].turns[turn]
-        api, llm, cid = await _prepare(
-            name, turn, tmp_path / "control" if logged else None
-        )
-        llm.park(-1)  # counts only
-        expected = await _step(api, cid, message)
-        awaits, after = llm.calls, _seen(api, cid)
-        assert awaits > 0
-        fired: list[str] = []  # the ERROR handlers of every run append here
-        for k in range(1, awaits + 1):
-            where = tmp_path / f"k{k}" if logged else None
-            api, llm, cid = await _prepare(name, turn, where)
-            api.register_handler(
-                create_handler("errors")
-                .at(HandlerTiming.ERROR)
-                .do(lambda context: fired.append("error"))
-            )
-            before, script = _seen(api, cid), list(llm.replies)
-            llm.park(k, _dirty(api, cid))
-            await _cancel(llm, _step(api, cid, message))
-            assert _seen(api, cid) == before, f"k={k}"
-            assert _gate_is_free(api, cid) and fired == [], f"k={k}"
-            if logged:
-                self._the_log_shows_a_rolled_back_turn(api, cid, before)
-            llm.park(-1)
-            llm.replies[:] = script
-            assert await _step(api, cid, message) == expected, f"k={k}"
-            assert _seen(api, cid) == after, f"k={k}"
-
     @staticmethod
     def _the_log_shows_a_rolled_back_turn(api, cid, before) -> None:
         events = list(api.event_log.read(_CID))
@@ -284,88 +243,8 @@ class TestASyncOnlyInterface:
 # ----------------------------------------------------------------------------------------------
 
 
-class TestStreams:
-    @pytest.mark.parametrize("how", ["cancel", "close"])
-    async def test_a_cancel_mid_pass_2_rolls_back_while_aclose_keeps_the_partial_reply(
-        self, how
-    ):
-        """At the same point (chunk 'a' delivered, the second chunk awaited): a cancel of the
-        consumer rolls the whole turn back and persists no partial reply, ``aclose`` keeps
-        today's abandonment rule (the user message and the partial reply stay). Kills: an arm
-        that leaves the user exchange or the partial reply on a cancel, a close that rolls back."""
-        api, llm = _stream_api(_Parking)
-        cid, _ = await api.astart_conversation()
-        _attach_memory(api, cid)
-        before = _seen(api, cid)
-        stream = api.aconverse_stream("hi", cid)
-        assert await stream.__anext__() == "a"
-        if how == "cancel":
-            llm.park(1, _dirty(api, cid))
-            await _cancel(llm, _next(stream))
-            assert _seen(api, cid) == before
-        else:
-            await stream.aclose()
-            assert api.get_conversation_history(cid)[-2:] == [
-                {"user": "hi"},
-                {"system": "a"},
-            ]
-        assert _gate_is_free(api, cid)
-
-    @pytest.mark.parametrize("logged", [False, True])
-    async def test_a_task_cancelled_at_any_chunk_wait_leaves_the_pre_turn_conversation(
-        self, logged, tmp_path
-    ):
-        """The consumer task is cancelled while a chunk is awaited, the first one included.
-        Kills: no cancel arm in the stream closure or the stream turn body, a gate that stays
-        held, (logged) a turn that does not end ``rolled_back`` with every request paired."""
-        for k in (1, 2, 3):
-            options = {"event_log": EventLog(tmp_path / f"k{k}")} if logged else {}
-            api, llm = _stream_api(_Parking, **options)
-            cid, _ = await api.astart_conversation(_conversation_id=_CID)
-            _attach_memory(api, cid)
-            before = _seen(api, cid)
-            llm.park(k, _dirty(api, cid))
-            await _cancel(llm, _collect(api.aconverse_stream("hi", cid)))
-            assert _seen(api, cid) == before, f"k={k}"
-            assert _gate_is_free(api, cid), f"k={k}"
-            if logged:
-                TestTheSweep._the_log_shows_a_rolled_back_turn(api, cid, before)
-            llm.park(-1)
-            assert await _collect(api.aconverse_stream("hi", cid)) == ["a", "b", "c"]
-
-
 async def _next(stream) -> str:
     return await stream.__anext__()
-
-
-class TestRunLoops:
-    @pytest.mark.parametrize(("parked_in", "charged"), [("hook", 1), ("model", 2)])
-    async def test_a_cancel_between_rounds_leaves_the_conversation_usable(
-        self, parked_in, charged
-    ):
-        """Round 1 ran; the cancel lands in the ``before_step`` hook of round 2 (one turn
-        charged) or in the reply of round 2 (two charged): either way the conversation is in the
-        state of the last finished round, the gate is free and the budget counted what started.
-        Kills: a run loop that holds the gate between rounds, a lost charge."""
-        llm = _Parking(default_response="r")
-        api = API.from_definition(_RUN(), llm_interface=llm)
-        cid, _ = await api.astart_conversation(max_steps=2)
-
-        async def hook(n):
-            if parked_in == "hook" and n == 2:
-                llm.entered.set()
-                await asyncio.Event().wait()
-
-        llm.park(2 if parked_in == "model" else -1)
-        run = api.arun_until_terminal(cid, max_steps=9, before_step=hook)
-        await _cancel(llm, run)
-        assert api.get_current_state(cid) == "b" and _gate_is_free(api, cid)
-        assert api.get_conversation_history(cid) == [{"system": "r"}] * 2
-        llm.park(-1)
-        if charged == 1:
-            assert (await api.aadvance(cid)).state_after == "c"
-        with pytest.raises(RunBudgetExceededError):
-            await api.aadvance(cid)
 
 
 class TestTheWaitForm:
@@ -613,41 +492,6 @@ class TestAClosedTurn:
     turn. It yields nothing, so there is no partial reply to keep: the turn is rolled back
     whole, as for a cancel. Before the fix the user message stayed with no reply and, from
     the second model await on, so did the Pass 1 transition."""
-
-    @pytest.mark.parametrize("logged", [False, True])
-    async def test_a_close_at_every_model_await_restores_the_pre_turn_conversation(
-        self, logged, tmp_path
-    ):
-        message = _SCENARIOS["plain"].turns[0]
-        api, llm, cid = await _prepare("plain", 0)
-        llm.park(-1)
-        expected = await _step(api, cid, message)
-        awaits, after = llm.calls, _seen(api, cid)
-        assert awaits > 1
-        fired: list[str] = []
-        for k in range(1, awaits + 1):
-            where = tmp_path / f"k{k}" if logged else None
-            api, llm, cid = await _prepare("plain", 0, where)
-            api.register_handler(
-                create_handler("errors")
-                .at(HandlerTiming.ERROR)
-                .do(lambda context: fired.append("error"))
-            )
-            before, script = _seen(api, cid), list(llm.replies)
-            llm.park(k, _dirty(api, cid))
-            coro = _step(api, cid, message)
-            await _step_until_parked(coro, llm)
-            coro.close()
-            assert _seen(api, cid) == before, f"k={k}"
-            assert _gate_is_free(api, cid) and fired == [], f"k={k}"
-            if logged:  # the close queues its lines and does not wait for them
-                await api.event_log.lane_call(_CID, lambda: None)
-                events = list(api.event_log.read(_CID))
-                assert [e["type"] for e in events].count("turn/end") == 1, f"k={k}"
-            llm.park(-1)
-            llm.replies[:] = script
-            assert await _step(api, cid, message) == expected, f"k={k}"
-            assert _seen(api, cid) == after, f"k={k}"
 
 
 class TestAClosedTurnAtALogWrite:

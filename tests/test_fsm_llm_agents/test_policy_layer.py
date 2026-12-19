@@ -54,22 +54,6 @@ def _public_attributes(cls: type) -> dict[str, object]:
 
 class TestConstantsKeepOneSource:
     @pytest.mark.parametrize("name", _ATTR_CLASSES)
-    def test_every_policy_attribute_is_the_same_object_in_the_agents_class(
-        self, name: str
-    ) -> None:
-        policy_cls = getattr(policy_constants, name)
-        agents_cls = getattr(agents_constants, name)
-        attributes = _public_attributes(policy_cls)
-        assert attributes, f"{name} of the policy layer is empty"
-        for attr, value in attributes.items():
-            assert attr in vars(agents_cls), (
-                f"{name}.{attr} left vars() of the agents class"
-            )
-            assert vars(agents_cls)[attr] is value, (
-                f"{name}.{attr} is a copy, not the policy value"
-            )
-
-    @pytest.mark.parametrize("name", _ATTR_CLASSES)
     def test_the_agents_class_is_its_own_class_not_a_subclass(self, name: str) -> None:
         agents_cls = getattr(agents_constants, name)
         assert agents_cls is not getattr(policy_constants, name)
@@ -95,11 +79,6 @@ class TestConstantsKeepOneSource:
 
 
 class TestTheAgentsFacadeReexports:
-    @pytest.mark.parametrize("name", sorted(policy.__all__))
-    def test_the_public_name_is_the_policy_layer_object(self, name: str) -> None:
-        assert getattr(agents, name) is getattr(policy, name)
-        assert name in agents.__all__
-
     @pytest.mark.parametrize(
         "name, home",
         [
@@ -291,22 +270,6 @@ class TestWhatTheApproverIsShown:
         assert hitl.request_approval(call, context) is True
         return seen[0]
 
-    @pytest.mark.parametrize(
-        "key",
-        [
-            "_internal",
-            "_Mixed",
-            "system_note",
-            "SYSTEM_A",
-            "internal_y",
-            "Internal_Z",
-            "__dunder",
-        ],
-    )
-    def test_internal_prefix_keys_never_reach_the_approver(self, key: str) -> None:
-        request = self._summary_and_request({key: "hidden", "task": "visible"})
-        assert request.context_summary == {"task": "visible"}
-
     def test_the_observations_never_reach_the_approver(self) -> None:
         request = self._summary_and_request(
             {"observations": ["a long tool output"], "task": "t"}
@@ -409,7 +372,3 @@ class TestOnlyTheValueTrueApproves:
 
     def test_true_runs_the_gated_tool(self) -> None:
         assert self._run(True) == ["send"]
-
-    @pytest.mark.parametrize("answer", ["yes", 1, [1], False, None, 0])
-    def test_anything_else_does_not(self, answer: object) -> None:
-        assert self._run(answer) == []

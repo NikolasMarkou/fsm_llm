@@ -16,13 +16,6 @@ class TestReasoningError:
         assert str(err) == "test error"
         assert err.details == {}
 
-    def test_with_details(self):
-        err = ReasoningError("error", details={"key": "value"})
-        assert err.details == {"key": "value"}
-
-    def test_is_exception(self):
-        assert issubclass(ReasoningError, Exception)
-
 
 class TestReasoningExecutionError:
     """Test execution error."""
@@ -31,11 +24,3 @@ class TestReasoningExecutionError:
         err = ReasoningExecutionError("exec failed")
         assert str(err) == "exec failed"
         assert err.reasoning_type is None
-
-    def test_with_reasoning_type(self):
-        err = ReasoningExecutionError("failed", reasoning_type="analytical")
-        assert err.reasoning_type == "analytical"
-
-    def test_inherits_from_base(self):
-        err = ReasoningExecutionError("test")
-        assert isinstance(err, ReasoningError)

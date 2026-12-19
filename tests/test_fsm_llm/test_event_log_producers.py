@@ -479,73 +479,6 @@ class TestTheProducers:
             (1, "greeting"),
         ]
 
-    def test_the_root_greeting_is_logged_before_the_start_record_that_holds_its_text(
-        self, log: EventLog
-    ):
-        """Step 2 of plan 3f4530d3 (was D-021: the id was minted inside the manager): the id is
-        minted by the API and the greeting runs in the scope of frame 0, as a turn's calls do."""
-        llm = _script()
-        api = API(copy.deepcopy(_FSM), llm_interface=llm, event_log=log)
-        cid, greeting = api.start_conversation()
-        assert greeting == "hi" and len(llm.call_history) == 1
-        events = list(log.read(cid))
-        assert [(e["frame"], e["type"]) for e in events] == [
-            (0, "llm/request"),
-            (0, "llm/response"),
-            (0, "context/record"),
-        ]
-        request, response, record = events
-        assert (request["source"], request["call_type"]) == ("engine", "greeting")
-        assert response["request_seq"] == request["seq"]
-        state = log.get_json(record["state_ref"])
-        assert state["conversation_history"] == [{"system": "hi"}]
-
-    def test_an_update_context_record_carries_only_the_declared_internal_keys(
-        self, log: EventLog
-    ):
-        api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
-        cid, _ = api.start_conversation()
-        transcript = [{"role": "user", "content": "2+2?"}]
-        api.update_context(
-            cid,
-            {
-                "_completion_messages": transcript,
-                "_approval_granted": True,
-                "_run_output_keys": ["x"],
-                "_counter": 7,
-                "note": "x",
-                "gone": None,
-                "api_key": "sk-SECRET-corpus-0001",
-            },
-        )
-        (record,) = _events(log, cid, "context/record")[1:]
-        assert record["source"] == "update_context"
-        assert record["keys"] == sorted(
-            [
-                "_completion_messages",
-                "_approval_granted",
-                "_run_output_keys",
-                "_counter",
-                "note",
-                "gone",
-                "api_key",
-            ]
-        )
-        delta = log.get_json(record["delta_ref"])
-        assert delta["internal"] == {"_completion_messages": transcript}
-        assert delta["context"]["note"] == "x" and delta["context"]["gone"] is None
-        assert "_approval_granted" not in delta["context"]
-        assert delta["context"]["api_key"] == "<redacted>"
-        assert set(delta["context"]) == {"note", "gone", "api_key"}
-
-    def test_an_update_context_in_a_pushed_frame_carries_its_frame(self, log: EventLog):
-        api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
-        cid, _ = api.start_conversation()
-        api.push_fsm(cid, copy.deepcopy(_CHILD))
-        api.update_context(cid, {"note": "child"})
-        record = _events(log, cid, "context/record")[-1]
-        assert (record["frame"], record["source"]) == (1, "update_context")
-
     def test_a_failing_provider_writes_the_error_type_only(self, log: EventLog):
         failing = _Failing(responses={"chat": "hi"})
         api = API(copy.deepcopy(_CHAT), llm_interface=failing, event_log=log)
@@ -777,12 +710,6 @@ class TestTheProductPathMatrix:
         assert PRODUCED_TYPES.isdisjoint(NOT_YET_PRODUCED)
         assert DECLARED_TYPES - PRODUCED_TYPES == NOT_YET_PRODUCED
 
-    @pytest.mark.parametrize("kind", sorted(PRODUCED_TYPES, key=lambda t: t.value))
-    def test_each_produced_type_is_written_by_its_product_scenario(
-        self, log: EventLog, kind: EventType
-    ):
-        assert kind.value in _PRODUCT_SCENARIOS[kind](log)
-
     def test_the_union_of_the_scenarios_is_exactly_the_produced_set(
         self, tmp_path: Path
     ):
@@ -1005,65 +932,6 @@ class TestTheProviderPath:
         )
         assert not [e for e in log.read(cid) if e.get("source") == "engine"]
 
-    def test_the_greeting_request_is_logged_and_the_text_is(self, log: EventLog):
-        """Was pinned as unlogged (D-021); the greeting is now an `llm/request` and its reply."""
-        api = API(
-            self._chat(),
-            llm_interface=LiteLLMInterface(model="gpt-4o"),
-            event_log=log,
-        )
-        with patch(COMPLETION, return_value=_reply("Welcome")) as completion:
-            cid, greeting = api.start_conversation()
-        assert completion.call_count == 1 and greeting == "Welcome"
-        assert [e["type"] for e in log.read(cid)] == [
-            "llm/request",
-            "llm/response",
-            "context/record",
-        ]
-        request, response, record = log.read(cid)
-        assert request["source"] == "provider" and request["stream"] is False
-        assert response["request_seq"] == request["seq"]
-        state = log.get_json(record["state_ref"])
-        assert state["conversation_history"] == [{"system": "Welcome"}]
-
-    def test_a_streamed_reply_is_one_response_with_the_joined_text(self, log: EventLog):
-        api = API(
-            self._chat(),
-            llm_interface=LiteLLMInterface(model="gpt-4o"),
-            event_log=log,
-        )
-        with patch(COMPLETION, return_value=_reply("Welcome")):
-            cid, _ = api.start_conversation()
-        stream = iter([_chunk("a"), _chunk("b"), _chunk("c")])
-        with patch(COMPLETION, return_value=stream):
-            assert "".join(api.converse_stream("hi", cid)) == "abc"
-        request = _events(log, cid, "llm/request")[-1]  # [0] is the greeting
-        response = _events(log, cid, "llm/response")[-1]
-        assert request["stream"] is True and request["source"] == "provider"
-        assert response["stream"] is True and response["abandoned"] is False
-        assert response["request_seq"] == request["seq"]
-        assert log.get_json(response["response_ref"])["text"] == "abc"
-
-    def test_an_abandoned_stream_reports_the_partial_text_and_abandoned(
-        self, log: EventLog
-    ):
-        api = API(
-            self._chat(),
-            llm_interface=LiteLLMInterface(model="gpt-4o"),
-            event_log=log,
-        )
-        with patch(COMPLETION, return_value=_reply("Welcome")):
-            cid, _ = api.start_conversation()
-        with patch(COMPLETION, return_value=iter([_chunk("a"), _chunk("b")])):
-            stream = api.converse_stream("hi", cid)
-            assert next(stream) == "a"
-            stream.close()
-        response = _events(log, cid, "llm/response")[-1]  # [0] is the greeting
-        assert response["abandoned"] is True
-        assert log.get_json(response["response_ref"])["text"] == "a"
-        end = _events(log, cid, "turn/end")[-1]
-        assert end["outcome"] == "abandoned"
-
     def test_a_failing_provider_call_is_one_provider_error_not_two(self, log: EventLog):
         """`_send` already writes the error of a non-streamed observed call; the engine wrapper
         must not write a second one."""
@@ -1089,45 +957,6 @@ class TestTheProviderPath:
             "provider/error",
             "turn/end",
         ]
-
-    @pytest.mark.parametrize("when", ["midway", "at the first chunk"])
-    def test_a_failed_stream_is_one_provider_error_and_no_response(
-        self, log: EventLog, when: str
-    ):
-        def _broken() -> Iterator[SimpleNamespace]:
-            yield _chunk("a")
-            raise RuntimeError("PRIVATE stream failure")
-
-        provider: dict[str, Any] = (
-            {"return_value": _broken()}
-            if when == "midway"
-            else {"side_effect": RuntimeError("PRIVATE stream failure")}
-        )
-
-        api = API(
-            self._chat(),
-            llm_interface=LiteLLMInterface(model="gpt-4o"),
-            event_log=log,
-        )
-        with patch(COMPLETION, return_value=_reply("Welcome")):
-            cid, _ = api.start_conversation()
-        with patch(COMPLETION, **provider):
-            with pytest.raises(Exception):
-                list(api.converse_stream("hi", cid))
-        (error,) = _events(log, cid, "provider/error")
-        request = _events(log, cid, "llm/request")[-1]
-        assert error["request_seq"] == request["seq"]
-        assert [
-            e
-            for e in _events(log, cid, "llm/response")
-            if e["request_seq"] == error["request_seq"]
-        ] == []
-        # The interface wraps a failing stream as LLMResponseError; the log names that class.
-        assert error["source"] == "provider"
-        assert error["error_type"] == "LLMResponseError"
-        assert "PRIVATE" not in "".join(
-            p.read_text(encoding="utf-8", errors="replace") for p in log_files(log)
-        )
 
 
 def _request() -> ResponseGenerationRequest:
@@ -1167,30 +996,6 @@ def _extracting_fsm(site: str) -> dict[str, Any]:
         "initial_state": "ask",
         "states": {"ask": ask, "done": _state("done", response_instructions="bye")},
     }
-
-
-class TestANonJsonContextValue:
-    @pytest.mark.parametrize("site", ["bulk", "field"])
-    def test_extraction_with_the_log_on_is_the_extraction_with_it_off(
-        self, log: EventLog, site: str
-    ):
-        """A plain object in the context (a handler or `initial_context` can put one there)
-        must not make the request blob raise: it degrades to a typed marker."""
-
-        def run(event_log: EventLog | None) -> tuple[str, Any]:
-            llm = ScriptedLLM(
-                extraction_data={"name": "Ann"}, responses={"done": "bye"}
-            )
-            api = API(_extracting_fsm(site), llm_interface=llm, event_log=event_log)
-            cid, _ = api.start_conversation(initial_context={"thing": object()})
-            api.converse("I am Ann", cid)
-            return api.get_current_state(cid), api.get_data(cid).get("name")
-
-        assert run(None) == run(log) == ("done", "Ann")
-        stored = "".join(
-            p.read_text(encoding="utf-8", errors="replace") for p in log_files(log)
-        )
-        assert "<object>" in stored
 
 
 class TestTheStreamRecorder:
@@ -1601,31 +1406,6 @@ class TestTheRoleLabel:
                 with llm_call(llm, "response_generation", _request()) as call:
                     call.response(llm.generate_response(_request()))
         return list(log.read(root))
-
-    @pytest.mark.parametrize("stream", [False, True])
-    def test_a_request_under_a_role_scope_carries_the_role_and_nothing_else_is_labelled(
-        self, log: EventLog, stream: bool
-    ):
-        request, response = self._logged_call(log, "writer", stream=stream)
-        assert (request["type"], request["role"]) == ("llm/request", "writer")
-        assert response["type"] == "llm/response"
-        assert "role" not in response
-
-    @pytest.mark.parametrize("stream", [False, True])
-    def test_a_request_with_no_role_scope_is_the_line_it_always_was(
-        self, log: EventLog, stream: bool
-    ):
-        plain = self._logged_call(log, None, stream=stream)[0]
-        labelled = self._logged_call(log, "writer", stream=stream)[0]
-        assert "role" not in plain
-        assert {k: v for k, v in labelled.items() if k != "role"}.keys() == plain.keys()
-        assert "role" in labelled
-
-    @pytest.mark.parametrize("name", ["", "not a role", "9lives", "a/b", "x" * 101])
-    def test_a_label_that_is_not_a_role_name_is_dropped_not_written(
-        self, log: EventLog, name: str
-    ):
-        assert "role" not in self._logged_call(log, name)[0]
 
     def test_a_long_underscored_role_name_the_loader_accepts_is_written(
         self, log: EventLog

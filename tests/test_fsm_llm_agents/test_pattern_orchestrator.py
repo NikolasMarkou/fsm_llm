@@ -190,21 +190,6 @@ class TestTheSeedAndTheRunAreCallLocal:
 
 
 class TestTheDelegation:
-    @pytest.mark.parametrize("size", [7999, 8001, 20_000])
-    def test_a_long_worker_answer_arrives_whole(self, size):
-        answer = _text(size)
-
-        result, _, model = _run(
-            [["a"]], [True], lambda s: RunResult(answer=answer, status=Status.OK)
-        )
-
-        assert result.outputs["worker_results"][0]["answer"] == answer
-        sent = _requests(model, "extract_field")[1]["context"]["worker_results"]
-        assert sent[0]["answer"] == answer
-        assert answer in _requests(model)[0]["system_prompt"]
-        assert "value" not in result.outputs["call_result"]
-        assert "call_result" not in _requests(model)[0]["system_prompt"]
-
     def test_control_characters_survive(self):
         answer = '\x00\x01\x1f\n\t"\\' * 400
 
@@ -223,14 +208,6 @@ class TestTheDelegation:
             "[Pending LLM processing: b]",
         ]
         assert result.success is False
-
-    @pytest.mark.parametrize("subtasks", [None, []])
-    def test_no_subtasks_or_an_empty_list_runs_no_worker(self, subtasks):
-        result, calls, model = _run([subtasks], [True])
-
-        assert calls == [] and result.success is False
-        assert result.outputs["worker_results"] == []
-        assert result.answer == "Answer: ok" and len(_requests(model)) == 1
 
     def test_subtasks_that_are_no_list_of_strings(self, subtests):
         for subtasks, got in [

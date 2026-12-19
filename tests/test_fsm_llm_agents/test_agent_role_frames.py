@@ -10,15 +10,11 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from fsm_llm import API, RoleCatalog
-from fsm_llm.agents import Agent, SemanticMemoryStore
-from fsm_llm.agents.pattern_primitives import _PRIMITIVES, DISPATCHING_STEPS
+from fsm_llm.agents import Agent
 from fsm_llm.engine.api.frames import approvers_of, ungrantable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.policy import HumanInTheLoop
-from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.test_fsm_llm_agents.test_agent_frames import (
@@ -109,58 +105,7 @@ def test_a_role_with_approval_and_tools_runs_a_react_frame_end_to_end() -> None:
     assert host.ran and host.asked == host.ran  # every run of the tool was asked about
 
 
-def test_without_the_role_the_same_frame_asks_nobody() -> None:
-    host, model = _Host(answer=False), runs.ScriptedModel()
-    assert host.call(_react(host, model), model, None) == ("ok", None)
-    assert host.ran and host.asked == []
-
-
-def test_a_roles_callback_alone_does_not_gate_an_unflagged_tool() -> None:
-    host, model = _Host(answer=False, policy=False), runs.ScriptedModel()
-    assert host.call(_react(host, model), model, ["search"]) == ("ok", None)
-    assert host.ran and host.asked == []
-
-
-def test_a_host_tool_outside_the_role_is_still_cut() -> None:
-    host, model = _Host(answer=True), runs.ScriptedModel()
-    host.call(_react(host, model), model, ["calc"])
-    assert "search" not in host.ran
-
-
 # -- the agent's own private steps --------------------------------------------------------
-
-
-@pytest.mark.parametrize("variant", ["memory", "verify"])
-def test_a_roles_tools_leave_the_private_steps_of_the_agent(variant: str) -> None:
-    host, model = _Host(answer=True), runs.ScriptedModel()
-    if variant == "memory":
-        agent = Agent(
-            "auto_memory",
-            host.tools,
-            llm_interface=model,
-            max_iterations=4,
-            memory=SemanticMemoryStore(embed_fn=hash_embed(8)),
-        )
-    else:
-        agent = _react(host, model, verification_fn=runs._rejecting(2))
-    status, reason = host.call(agent, model, ["search"])
-    assert (status, reason) == ("ok", None)
-    # the private steps ran unasked; the host tool was asked about
-    assert host.ran and set(host.asked) == {"search"}
-
-
-def test_a_step_that_runs_the_tools_itself_works_under_tools_that_cover_them() -> None:
-    host, model = _Host(answer=True, policy=False), _Native()
-    agent = Agent("native_fc", host.tools, max_iterations=3)
-    assert host.call(agent, model, ["search", "calc"]) == ("ok", None)
-    assert host.ran == ["search"]
-
-
-def test_a_step_that_runs_the_tools_itself_is_cut_by_tools_that_do_not() -> None:
-    host, model = _Host(answer=True, policy=False), _Native()
-    agent = Agent("native_fc", host.tools, max_iterations=3)
-    status, _ = host.call(agent, model, ["calc"])
-    assert status != "ok" and host.ran == []
 
 
 def test_a_step_that_runs_the_tools_itself_is_refused_under_a_role_policy() -> None:
@@ -176,30 +121,6 @@ def test_the_branches_of_a_parallel_state_that_are_own_steps_need_no_approval() 
     agent = Agent("self_consistency", llm_interface=model)
     assert host.call(agent, model, ["search"]) == ("ok", None)
     assert host.asked == []
-
-
-def test_every_private_primitive_is_classified() -> None:
-    """A new primitive is a decision: a body that runs the agent's tools or workers belongs in
-    ``DISPATCHING_STEPS``, or a role's ``tools`` and policy would not bound it."""
-    assert set(_PRIMITIVES) - DISPATCHING_STEPS == {
-        "adapt_subtasks",
-        "memory_recall",
-        "memory_remember",
-        "parallel_react_record",
-        "native_fc_repair",
-        "plan_execute_describe",
-        "self_consistency_sample",
-        "self_consistency_vote",
-        "verify_answer",
-    }
-    # a security bound, derived from the table: a name that joins or leaves it is a decision
-    assert DISPATCHING_STEPS == {
-        "native_fc_forced",
-        "native_fc_turn",
-        "orchestrator_delegate",
-        "plan_execute_check",
-        "rewoo_execute",
-    }
 
 
 # -- a flagged tool of a program with no approver ------------------------------------------

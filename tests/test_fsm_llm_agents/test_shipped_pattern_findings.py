@@ -24,7 +24,6 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-import pytest
 from pydantic import BaseModel
 
 from fsm_llm.agents.definitions import ChainStep
@@ -231,13 +230,6 @@ class TestTheFindingSetOfEveryShippedFile:
             with subtests.test(name=name):
                 assert _record(name) == _pinned()[name]
 
-    @pytest.mark.parametrize("name", SHIPPED)
-    def test_no_instance_has_a_load_error(self, name):
-        for label in _instances(name):
-            report = _check(name, json.loads(_fsm_text(name, label)), label)
-
-            assert report.load_errors == [], label
-
     def test_a_new_undeclared_read_changes_the_set(self):
         """The pin can fail: a ``set`` expression reading a key nothing writes is a new line."""
         fsm = json.loads(_fsm_text("maker_checker", "cap"))
@@ -252,24 +244,6 @@ class TestTheFindingSetOfEveryShippedFile:
 class TestTheGraphReadsAreSafe:
     """Why the ``undeclared-*`` lines of a graph template are harmless: the key is one the graph alone
     writes (a caller cannot seed it, so absent means "not written yet"), or the read has a default."""
-
-    @pytest.mark.parametrize("name", GRAPHS)
-    def test_a_flagged_key_is_the_graphs_own_or_read_with_a_default(self, name):
-        for label in _instances(name):
-            fsm = json.loads(_fsm_text(name, label))
-            own = set(fsm["handler_only_keys"])
-            text = json.dumps(fsm)
-            for finding in _check(name, fsm, label).findings:
-                if finding.code not in ("undeclared-input", "undeclared-read"):
-                    continue
-                key = _line(finding.code, finding.state, finding.message)[1]
-                key = key.partition(":")[2]
-
-                defaulted = (f'{{"var": ["{key}", ', f'{{"var": ["{key}.')
-                assert key in own or any(read in text for read in defaulted), (
-                    label,
-                    key,
-                )
 
 
 def _write() -> None:

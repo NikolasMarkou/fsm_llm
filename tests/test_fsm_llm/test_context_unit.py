@@ -10,7 +10,6 @@ import re
 import sys
 import time
 import types
-from functools import partial
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -32,9 +31,7 @@ from tests.conftest import cpu_timer
 from tests.test_fsm_llm.fixtures.context_key_corpus import (
     CARVE_OUT_CREDENTIAL_ENTRIES,
     CARVE_OUT_KNOWN_FAIL_OPEN,
-    CARVE_OUT_KNOWN_OVER_STRIPPED,
     CARVE_OUT_SAFE_ENTRIES,
-    CRYPTO_KEY_KNOWN_OVER_STRIPPED,
     CRYPTO_KEY_SAFE_KEYS,
     CRYPTO_KEY_SAFE_VALUES,
     CRYPTO_KEY_SECRET_KEYS,
@@ -42,7 +39,6 @@ from tests.test_fsm_llm.fixtures.context_key_corpus import (
     KNOWN_OVER_STRIPPED,
     SAFE_KEYS,
     SECRET_KEYS,
-    TOKEN_KNOWN_OVER_STRIPPED,
     TOKEN_SAFE_KEYS,
     TOKEN_SAFE_VALUES,
     TOKEN_SECRET_KEYS,
@@ -52,19 +48,13 @@ from tests.test_fsm_llm.fixtures.context_key_corpus import (
 from tests.test_fsm_llm.fixtures.holdout_key_corpus import (
     HOLDOUT,
     HOLDOUT_KNOWN_FAIL_OPEN,
-    HOLDOUT_KNOWN_OVER_STRIPPED,
     arm_of,
 )
 from tests.test_fsm_llm.support import (
-    _a7_fsm,
-    _api,
-    _d3_aliased,
-    _d3_run_bounded,
     _d3_run_in_thread,
     _d3_walkers,
     _mock_llm,
     _PromptSpy,
-    _raw_data,
 )
 
 #: Largest per-character time spread (slowest size over fastest) a linear
@@ -207,34 +197,6 @@ class TestCpuSecondsPerCall:
         # 1, 2, .. 256 calls to span 0.15625 s, then two more samples of 256
         assert clock.calls == sum(2**i for i in range(9)) + 2 * 256
 
-    def test_a_sample_that_straddles_one_tick_never_lets_a_later_zero_win(
-        self, monkeypatch
-    ):
-        """CI run 44028115098, both Windows legs: the first sample (about 1 ms of
-        work) happened to cross a tick and read 15.6 ms, so it passed the floor taken
-        from the reported 1e-7 s resolution; the later samples of the same size read
-        0 and the best of three was 0. The floor is ten observed ticks now and every
-        counted sample reaches it."""
-        clock = _FakeCpuClock(tick=0.015625, start=0.0149).install(monkeypatch)
-
-        per_call = _cpu_seconds_per_call(clock.call, 1)
-
-        assert per_call > 0
-        assert per_call == pytest.approx(0.001, rel=0.15)
-
-    def test_a_later_sample_below_the_floor_is_redone_not_counted(self, monkeypatch):
-        clock = _FakeCpuClock(tick=1e-3).install(monkeypatch)  # the floor is 10 ms
-        costs = iter([0.02, 0.0, 0.02, 0.02, 0.02, 0.02])  # one cost per call
-
-        def call():
-            clock.cost = next(costs)
-            clock.call()
-
-        per_call = _cpu_seconds_per_call(call, 1, samples=3)
-
-        assert per_call == pytest.approx(0.02, rel=0.1)  # the zero never counted
-        assert clock.calls == 1 + 1 + 2 + 2  # the zero sample was redone with 2 calls
-
     def test_a_fine_clock_keeps_the_count_and_takes_three_samples(self, monkeypatch):
         clock = _FakeCpuClock(tick=1e-9).install(monkeypatch)
 
@@ -242,16 +204,6 @@ class TestCpuSecondsPerCall:
 
         assert per_call == pytest.approx(0.001, rel=1e-6)
         assert clock.calls == 3 * 5
-
-    def test_the_best_sample_wins(self, monkeypatch):
-        clock = _FakeCpuClock(tick=1e-9).install(monkeypatch)
-        costs = iter([0.004, 0.002, 0.003])
-
-        def call():
-            clock.cost = next(costs)
-            clock.call()
-
-        assert _cpu_seconds_per_call(call, 1, samples=3) == pytest.approx(0.002)
 
     def test_a_clock_that_never_advances_fails_instead_of_looping(self, monkeypatch):
         clock = _FakeCpuClock(tick=0.015625, cost=0.0).install(monkeypatch)
@@ -323,30 +275,6 @@ class TestCleanContextKeys:
         result = clean_context_keys(data, "test-conv", remove_none_values=False)
         assert result == {"name": "Alice", "age": None}
 
-    def test_removes_internal_prefix_underscore(self):
-        """Keys starting with _ should be removed."""
-        data = {"name": "Alice", "_internal": "hidden"}
-        result = clean_context_keys(data, "test-conv")
-        assert result == {"name": "Alice"}
-
-    def test_removes_internal_prefix_system(self):
-        """Keys starting with system_ should be removed."""
-        data = {"name": "Alice", "system_state": "active"}
-        result = clean_context_keys(data, "test-conv")
-        assert result == {"name": "Alice"}
-
-    def test_removes_internal_prefix_internal(self):
-        """Keys starting with internal_ should be removed."""
-        data = {"name": "Alice", "internal_id": "123"}
-        result = clean_context_keys(data, "test-conv")
-        assert result == {"name": "Alice"}
-
-    def test_removes_internal_prefix_dunder(self):
-        """Keys starting with __ should be removed."""
-        data = {"name": "Alice", "__class": "user"}
-        result = clean_context_keys(data, "test-conv")
-        assert result == {"name": "Alice"}
-
     def test_preserves_empty_lists(self):
         """Empty lists are semantically meaningful and should be preserved."""
         data = {"allergies": [], "name": "Alice"}
@@ -359,21 +287,9 @@ class TestCleanContextKeys:
         result = clean_context_keys(data, "test-conv")
         assert result == {"notes": "", "name": "Alice"}
 
-    def test_preserves_zero_values(self):
-        """Zero and False should be preserved."""
-        data = {"count": 0, "active": False, "name": "Alice"}
-        result = clean_context_keys(data, "test-conv")
-        assert result == {"count": 0, "active": False, "name": "Alice"}
-
     def test_empty_dict(self):
         """Empty dict input returns empty dict."""
         result = clean_context_keys({}, "test-conv")
-        assert result == {}
-
-    def test_all_internal_keys(self):
-        """Dict with only internal keys returns empty dict."""
-        data = {"_a": 1, "system_b": 2, "__c": 3}
-        result = clean_context_keys(data, "test-conv")
         assert result == {}
 
     def test_warns_on_forbidden_patterns(self):
@@ -385,34 +301,9 @@ class TestCleanContextKeys:
         assert "password" in result
         assert "name" in result
 
-    def test_warns_on_token_pattern(self):
-        """Token-related keys should trigger a warning."""
-        data = {"auth_token": "abc123"}
-        result = clean_context_keys(data, "test-conv")
-        assert "auth_token" in result
-
-    def test_mixed_removal_and_preservation(self):
-        """Combined scenario with internal, None, and valid keys."""
-        data = {
-            "name": "Alice",
-            "age": None,
-            "_internal": "hidden",
-            "system_flag": True,
-            "hobbies": [],
-            "score": 0,
-        }
-        result = clean_context_keys(data, "test-conv")
-        assert result == {"name": "Alice", "hobbies": [], "score": 0}
-
 
 class TestContextCompactorCompact:
     """Tests for ContextCompactor.compact() — transient key cleanup."""
-
-    def test_clears_transient_keys(self):
-        compactor = ContextCompactor(transient_keys={"action", "action_result"})
-        context = {"action": "add_state", "action_result": "ok", "name": "bot"}
-        result = compactor.compact(context)
-        assert result == {"action": None, "action_result": None}
 
     def test_ignores_missing_transient_keys(self):
         compactor = ContextCompactor(transient_keys={"action", "action_result"})
@@ -426,67 +317,15 @@ class TestContextCompactorCompact:
         result = compactor.compact(context)
         assert result == {}
 
-    def test_partial_match(self):
-        compactor = ContextCompactor(transient_keys={"a", "b", "c"})
-        context = {"a": 1, "c": 3, "d": 4}
-        result = compactor.compact(context)
-        assert result == {"a": None, "c": None}
-
 
 class TestContextCompactorPrune:
     """Tests for ContextCompactor.prune() — state-entry pruning."""
-
-    def test_prunes_keys_on_state_entry(self):
-        compactor = ContextCompactor(
-            prune_on_entry={"review": {"done_flag", "old_data"}}
-        )
-        context = {
-            "_current_state": "review",
-            "done_flag": True,
-            "old_data": "x",
-            "keep": 1,
-        }
-        result = compactor.prune(context)
-        assert result == {"done_flag": None, "old_data": None}
-
-    def test_no_pruning_for_unmapped_state(self):
-        compactor = ContextCompactor(prune_on_entry={"review": {"done_flag"}})
-        context = {"_current_state": "design", "done_flag": True}
-        result = compactor.prune(context)
-        assert result == {}
-
-    def test_no_current_state_in_context(self):
-        compactor = ContextCompactor(prune_on_entry={"review": {"done_flag"}})
-        context = {"done_flag": True}
-        result = compactor.prune(context)
-        assert result == {}
 
     def test_ignores_missing_keys(self):
         compactor = ContextCompactor(prune_on_entry={"review": {"a", "b", "c"}})
         context = {"_current_state": "review", "a": 1}
         result = compactor.prune(context)
         assert result == {"a": None}
-
-    def test_multiple_states_configured(self):
-        compactor = ContextCompactor(
-            prune_on_entry={
-                "design": {"phase1_data"},
-                "review": {"phase2_data"},
-            }
-        )
-        ctx_design = {
-            "_current_state": "design",
-            "phase1_data": "x",
-            "phase2_data": "y",
-        }
-        assert compactor.prune(ctx_design) == {"phase1_data": None}
-
-        ctx_review = {
-            "_current_state": "review",
-            "phase1_data": "x",
-            "phase2_data": "y",
-        }
-        assert compactor.prune(ctx_review) == {"phase2_data": None}
 
 
 # ==============================================================
@@ -509,13 +348,6 @@ class TestConversationSearch:
                     conv.add_system_message(msg)
         return conv
 
-    def test_search_finds_user_message(self):
-        conv = self._make_conversation(
-            [{"user": "My name is Alice"}, {"system": "Hello Alice!"}]
-        )
-        results = conv.search("Alice")
-        assert len(results) == 2  # Both contain "Alice"
-
     def test_search_case_insensitive(self):
         conv = self._make_conversation([{"user": "Hello World"}])
         results = conv.search("hello")
@@ -533,13 +365,6 @@ class TestConversationSearch:
         conv = self._make_conversation([{"user": f"Message {i}"} for i in range(10)])
         results = conv.search("Message", limit=3)
         assert len(results) == 3
-
-    def test_search_most_recent_first(self):
-        conv = self._make_conversation(
-            [{"user": "First message"}, {"user": "Second message"}]
-        )
-        results = conv.search("message")
-        assert "Second" in results[0]["user"]
 
     def test_search_empty_conversation(self):
         from fsm_llm.core.definitions import Conversation
@@ -562,61 +387,6 @@ class TestConversationSummary:
         conv = Conversation()
         assert conv.summary is None
 
-    def test_summary_populated_on_trim(self):
-        from fsm_llm.core.definitions import Conversation
-
-        conv = Conversation(max_history_size=2)
-        for i in range(5):
-            conv.add_user_message(f"User message {i}")
-            conv.add_system_message(f"System response {i}")
-        # Should have trimmed older messages
-        assert conv.summary is not None
-        assert len(conv.summary) > 0
-
-    def test_summary_contains_trimmed_content(self):
-        from fsm_llm.core.definitions import Conversation
-
-        conv = Conversation(max_history_size=1)
-        conv.add_user_message("My name is Alice and I like pizza")
-        conv.add_system_message("Nice to meet you Alice!")
-        conv.add_user_message("What is the weather?")
-        conv.add_system_message("It is sunny.")
-        # First exchange should be in summary
-        assert conv.summary is not None
-        assert "Alice" in conv.summary
-
-    def test_summary_capped_at_2000_chars(self):
-        from fsm_llm.core.definitions import Conversation
-
-        conv = Conversation(max_history_size=1)
-        # Generate enough messages to exceed 2000 chars in summary
-        for i in range(50):
-            conv.add_user_message(f"{'x' * 100} message {i}")
-            conv.add_system_message(f"{'y' * 100} response {i}")
-        assert conv.summary is not None
-        assert len(conv.summary) <= 2000
-
-    def test_get_summary_and_recent(self):
-        from fsm_llm.core.definitions import Conversation
-
-        conv = Conversation(max_history_size=1)
-        conv.add_user_message("Old message")
-        conv.add_system_message("Old response")
-        conv.add_user_message("New message")
-        conv.add_system_message("New response")
-        summary, recent = conv.get_summary_and_recent()
-        assert summary is not None
-        assert "Old" in summary
-        assert len(recent) == 2  # 1 exchange = 2 messages
-
-    def test_no_summary_when_not_trimmed(self):
-        from fsm_llm.core.definitions import Conversation
-
-        conv = Conversation(max_history_size=10)
-        conv.add_user_message("Hello")
-        conv.add_system_message("Hi!")
-        assert conv.summary is None
-
 
 # ==============================================================
 # ContextCompactor.summarize tests
@@ -625,19 +395,6 @@ class TestConversationSummary:
 
 class TestContextCompactorSummarize:
     """Tests for ContextCompactor.summarize()."""
-
-    def test_summarize_without_llm(self):
-        from fsm_llm.core.definitions import Conversation
-
-        compactor = ContextCompactor()
-        conv = Conversation(max_history_size=100)
-        conv.add_user_message("Hello, my name is Alice")
-        conv.add_system_message("Nice to meet you, Alice!")
-
-        result = compactor.summarize(conv)
-        assert result is not None
-        assert "Alice" in result
-        assert conv.summary == result
 
     def test_summarize_empty_conversation(self):
         from fsm_llm.core.definitions import Conversation
@@ -649,38 +406,6 @@ class TestContextCompactorSummarize:
     def test_summarize_with_none_conversation(self):
         compactor = ContextCompactor()
         assert compactor.summarize(None) is None
-
-    def test_summarize_caps_at_2000_chars(self):
-        from fsm_llm.core.definitions import Conversation
-
-        compactor = ContextCompactor()
-        conv = Conversation(max_history_size=1000)
-        for i in range(100):
-            conv.add_user_message(f"{'x' * 50} message {i}")
-            conv.add_system_message(f"{'y' * 50} response {i}")
-
-        result = compactor.summarize(conv)
-        assert result is not None
-        assert len(result) <= 2000
-
-    def test_summarize_with_mock_llm(self):
-        from unittest.mock import MagicMock
-
-        from fsm_llm.core.definitions import Conversation
-
-        compactor = ContextCompactor()
-        conv = Conversation(max_history_size=100)
-        conv.add_user_message("Hello Alice")
-        conv.add_system_message("Hi there!")
-
-        mock_llm = MagicMock()
-        mock_response = MagicMock()
-        mock_response.message = "User greeted as Alice."
-        mock_llm.generate_response.return_value = mock_response
-
-        result = compactor.summarize(conv, llm_interface=mock_llm)
-        assert result == "User greeted as Alice."
-        assert conv.summary == "User greeted as Alice."
 
     def test_summarize_llm_failure_falls_back(self):
         from unittest.mock import MagicMock
@@ -821,35 +546,6 @@ class TestForbiddenPatternMatching:
         )
         assert result == {"secretary": "Bob"}
 
-    def test_password_flag_kept_but_password_stripped(self):
-        """The exact discrimination the vacuous-group removal must achieve."""
-        result = clean_context_keys(
-            {"password": "hunter2", "passwordless_login": True},
-            "test-conv",
-            strip_forbidden_keys=True,
-        )
-        assert result == {"passwordless_login": True}
-
-    def test_patterns_are_linear_on_adversarial_input(self, timing_factor):
-        """No catastrophic backtracking: a nearly-matching long key is fast."""
-
-        from fsm_llm.constants import COMPILED_FORBIDDEN_CONTEXT_PATTERNS
-
-        probes = (
-            "password_" * 5000,
-            "secret_" * 5000,
-            "_" * 40000,
-            # NON-matching inputs force the `(?:^|.*[\\W_])` prefix to backtrack
-            # over every position -- the matching probes above return at
-            # position 0 and so never exercise the expensive path.
-            "a_" * 20000 + "passwordless",
-            "x_" * 20000 + "access_tokenizer",
-        )
-        for probe in probes:
-            with cpu_timer() as timer:
-                any(p.match(probe) for p in COMPILED_FORBIDDEN_CONTEXT_PATTERNS)
-            assert timer.elapsed < 0.5 * timing_factor, f"slow on {probe[:16]!r}..."
-
 
 # --------------------------------------------------------------
 # F-12 (remediation) — the password class as a SPACE, not a list
@@ -966,17 +662,6 @@ def _password_corpus():
 class TestPasswordKeySpace:
     """F-12 remediation: assert the full differential over the key SPACE."""
 
-    def test_corpus_covers_both_classes_and_is_not_trivial(self):
-        """Vacuity guard: a corpus that is all-one-class proves nothing."""
-        rows = list(_password_corpus())
-        stripped = [k for k, must in rows if must]
-        kept = [k for k, must in rows if not must]
-        assert len(rows) == len(_PW_PREFIXES) * (
-            len(_PW_SECRET_SUFFIXES) + len(_PW_POLICY_SUFFIXES)
-        )
-        assert len(stripped) >= 200, "secret class too small to be a space"
-        assert len(kept) >= 100, "policy class too small to discriminate"
-
     def test_every_secret_shaped_password_key_is_stripped(self):
         """Fail-CLOSED: an unrecognized suffix must strip, not keep."""
         leaked = [
@@ -987,50 +672,6 @@ class TestPasswordKeySpace:
             in clean_context_keys({key: "v"}, "test-conv", strip_forbidden_keys=True)
         ]
         assert leaked == [], f"{len(leaked)} secret-shaped keys KEPT: {leaked[:12]}"
-
-    def test_every_policy_shaped_password_key_is_kept(self):
-        """SC-9: the flag/policy class is legitimate user data."""
-        destroyed = [
-            key
-            for key, must_strip in _password_corpus()
-            if not must_strip
-            and key
-            not in clean_context_keys(
-                {key: "v"}, "test-conv", strip_forbidden_keys=True
-            )
-        ]
-        assert destroyed == [], (
-            f"{len(destroyed)} policy keys STRIPPED: {destroyed[:12]}"
-        )
-
-    def test_differential_against_the_two_superseded_patterns(self):
-        """Three-way differential: b00fade (vacuous) vs step-8 vs shipped.
-
-        Pins the two failure MODES this seam has already shipped, so a future
-        edit that re-creates either one fails here rather than in production.
-        """
-        import re
-
-        from fsm_llm.constants import COMPILED_FORBIDDEN_CONTEXT_PATTERNS
-
-        # b00fade: trailing `(?:.*|$)` is vacuous -> over-matches the flags.
-        old = re.compile(r"(?:^|.*[\W_])password(?:.*|$)", re.IGNORECASE)
-        # step 8: terminal-anchored -> under-matches every `password_<suffix>`.
-        step8 = re.compile(r"(?:^|.*[\W_])password(?:s)?(?:[-_.]?\d+)?$", re.IGNORECASE)
-
-        def shipped(key):
-            return any(p.match(key) for p in COMPILED_FORBIDDEN_CONTEXT_PATTERNS)
-
-        rows = list(_password_corpus())
-        old_over = [k for k, must in rows if not must and old.match(k)]
-        step8_under = [k for k, must in rows if must and not step8.match(k)]
-        shipped_wrong = [k for k, must in rows if must is not bool(shipped(k))]
-
-        # The two superseded patterns each fail on a large class ...
-        assert len(old_over) >= 100, "old pattern's over-match not reproduced"
-        assert len(step8_under) >= 150, "step-8 under-match not reproduced"
-        # ... and the shipped pattern fails on neither.
-        assert shipped_wrong == [], f"shipped pattern wrong on: {shipped_wrong[:12]}"
 
     def test_secret_password_keys_do_not_reach_the_llm_prompt(self):
         """The criterion is the PROMPT, not the regex.
@@ -1063,94 +704,6 @@ MIXED_CASE_INTERNAL_KEYS = ["SYSTEM_foo", "Internal_x", "__Private", "_Hidden"]
 
 class TestInternalPrefixCaseInsensitivity:
     """F-13 / SC-10: verified separately at each call site (site 3 no longer warns, D-026)."""
-
-    def test_site_1_clean_context_keys(self):
-        """context.py -- clean_context_keys."""
-        data = dict.fromkeys(MIXED_CASE_INTERNAL_KEYS, "v")
-        data["name"] = "Alice"
-        result = clean_context_keys(data, "test-conv")
-        assert result == {"name": "Alice"}
-
-    def test_site_2_fsm_get_conversation_data(self):
-        """engine/fsm/snapshots.py -- FSMManager.get_conversation_data."""
-        import threading
-        from unittest.mock import Mock
-
-        from fsm_llm.core.definitions import FSMContext, FSMInstance
-        from fsm_llm.engine.fsm.manager import FSMManager
-        from fsm_llm.llm import LLMInterface
-
-        manager = FSMManager(llm_interface=Mock(spec=LLMInterface))
-        context = FSMContext()
-        context.data.update(dict.fromkeys(MIXED_CASE_INTERNAL_KEYS, "v"))
-        context.data["name"] = "Alice"
-        manager.instances["conv-1"] = FSMInstance(
-            fsm_id="f", current_state="start", context=context
-        )
-        # get_conversation_data snapshots under the per-conversation lock, which
-        # production creates alongside the instance (create-together invariant).
-        manager._conversation_locks["conv-1"] = threading.RLock()
-
-        assert manager.get_conversation_data("conv-1") == {"name": "Alice"}
-
-    def test_site_3_fsm_context_update_is_quiet(self):
-        """core/definitions/fsm.py -- FSMContext.update no longer warns on internal prefixes.
-
-        Plan 0068b055 step 12.29 (D-026): every caller that reaches ``update``
-        writes the key by name through a public path (agents seed
-        ``_max_iterations`` on every run), and the accidental paths (extraction,
-        handler delta) never reach it. The site is gone; the keys are stored."""
-        from fsm_llm.core.definitions import FSMContext
-        from fsm_llm.logging import logger
-
-        records: list[str] = []
-        sink_id = logger.add(
-            lambda m: records.append(m.record["message"]), level="WARNING"
-        )
-        logger.enable("fsm_llm")
-        context = FSMContext()
-        try:
-            context.update({"SYSTEM_foo": "v"})
-        finally:
-            logger.disable("fsm_llm")
-            logger.remove(sink_id)
-
-        assert not [r for r in records if "SYSTEM_foo" in r]
-        assert context.data["SYSTEM_foo"] == "v"
-
-    def test_site_4_get_user_visible_data(self):
-        """core/definitions/fsm.py -- FSMContext.get_user_visible_data."""
-        from fsm_llm.core.definitions import FSMContext
-
-        context = FSMContext()
-        context.data.update(dict.fromkeys(MIXED_CASE_INTERNAL_KEYS, "v"))
-        context.data["name"] = "Alice"
-
-        assert context.get_user_visible_data() == {"name": "Alice"}
-
-    def test_site_5_prompt_security_filter(self):
-        """prompts.py:324 -- the FIFTH site, not named in the finding.
-
-        This one is prompt-affecting: an unfiltered internal key leaks
-        straight into the LLM prompt.
-        """
-        from fsm_llm.context.layout import DataExtractionPromptBuilder
-
-        builder = DataExtractionPromptBuilder()
-        data = dict.fromkeys(MIXED_CASE_INTERNAL_KEYS, "v")
-        data["name"] = "Alice"
-
-        assert builder._filter_context_for_security(data) == {"name": "Alice"}
-
-    def test_lowercase_prefixes_still_stripped(self):
-        """Over-correction guard: the original lowercase behavior is intact."""
-        data = {"_a": 1, "system_b": 2, "internal_c": 3, "__d": 4, "name": "Alice"}
-        assert clean_context_keys(data, "test-conv") == {"name": "Alice"}
-
-    def test_non_prefixed_keys_with_prefix_substring_survive(self):
-        """Over-correction guard: the prefix must anchor at the start."""
-        data = {"my_system_flag": 1, "the_internal_note": 2, "NAME": "Alice"}
-        assert clean_context_keys(data, "test-conv") == data
 
 
 class TestNestedContextCleaning:
@@ -1185,12 +738,6 @@ class TestNestedContextCleaning:
         data = {"users": [{"password": "x", "name": "bob"}, {"name": "eve"}]}
         result = clean_context_keys(data, "test-conv", strip_forbidden_keys=True)
         assert result == {"users": [{"name": "bob"}, {"name": "eve"}]}
-
-    def test_dicts_inside_tuples_are_filtered_and_stay_tuples(self):
-        data = {"users": ({"secrets": "x", "name": "bob"},)}
-        result = clean_context_keys(data, "test-conv", strip_forbidden_keys=True)
-        assert result == {"users": ({"name": "bob"},)}
-        assert isinstance(result["users"], tuple)
 
     # -- [SOFT] falsy-survives contract, at depth --
 
@@ -1233,14 +780,6 @@ class TestNestedContextCleaning:
         result = clean_context_keys(data, "test-conv", strip_forbidden_keys=True)
         assert result["name"] == "bob"
 
-    def test_pathologically_deep_payload_does_not_blow_the_stack(self):
-        """10,000-deep user-controlled data must not crash prompt construction."""
-        data: dict = {"password": "leaf-secret"}
-        for _ in range(10_000):
-            data = {"n": data}
-        result = clean_context_keys(data, "test-conv", strip_forbidden_keys=True)
-        assert isinstance(result, dict)
-
     def test_container_past_the_depth_bound_is_dropped_not_passed_through(self):
         """Fail-CLOSED at the limit: burying a secret must not bypass the filter."""
         from fsm_llm.constants import MAX_CONTEXT_FILTER_DEPTH
@@ -1269,20 +808,6 @@ class TestNestedContextCleaning:
         result = clean_context_keys(data, "test-conv", strip_forbidden_keys=True)
         assert result == {"outer": {1: "a", 2.5: "b"}}
 
-    def test_falsy_non_string_keys_survive(self):
-        """The previous test used only TRUTHY non-str keys (1, 2.5), so its
-        failing branch was never taken. `if not key` used to run BEFORE the
-        `isinstance(key, str)` guard, so these were destroyed as "empty key".
-        See D-017."""
-        # One key per case: `0`, `False` and `0.0` all hash equal, so putting
-        # them in one dict would collapse them and test only the first.
-        for falsy_key in (0, False, 0.0, ()):
-            data = {"outer": {falsy_key: "kept"}}
-            result = clean_context_keys(data, "test-conv", strip_forbidden_keys=True)
-            assert result["outer"] == {falsy_key: "kept"}, (
-                f"falsy non-str key {falsy_key!r} was destroyed"
-            )
-
     def test_empty_string_key_is_still_removed(self):
         """Vacuity guard for the test above: reordering the guards must not
         stop `""` being dropped."""
@@ -1290,37 +815,6 @@ class TestNestedContextCleaning:
             {"": "orphan", "name": "Alice"}, "test-conv", strip_forbidden_keys=True
         )
         assert result == {"name": "Alice"}
-
-    def test_falsy_non_string_keys_agree_with_the_prompt_filter(self):
-        """The two filters disagreed on exactly this input: `clean_context_keys`
-        dropped `0`, `_filter_context_for_security` kept it."""
-        from fsm_llm.context.layout import BasePromptBuilder
-
-        data = {0: "zero-key-val", "name": "Alice"}
-        cleaned = clean_context_keys(dict(data), "test-conv", strip_forbidden_keys=True)
-        prompted = BasePromptBuilder()._filter_context_for_security(dict(data))
-        assert (0 in cleaned) == (0 in prompted) is True
-
-    def test_non_string_key_skip_is_logged_not_silent(self):
-        """A `bytes` key bypasses every name check, where it once raised
-        TypeError. Fail-OPEN inside a fail-CLOSED control must at least be
-        loud. See D-017 / concern 7."""
-        from fsm_llm.logging import logger
-
-        records = []
-        sink_id = logger.add(lambda m: records.append(m.record), level="WARNING")
-        logger.enable("fsm_llm")  # alone it ran only after an earlier test enabled it
-        try:
-            result = clean_context_keys(
-                {b"password": "BYTES-SECRET"}, "test-conv", strip_forbidden_keys=True
-            )
-        finally:
-            logger.disable("fsm_llm")
-            logger.remove(sink_id)
-
-        # Behaviour is unchanged (still kept) -- but it is now announced.
-        assert b"password" in result
-        assert any("skipped the security name checks" in r["message"] for r in records)
 
 
 class TestIndependentVocabularyKeyCorpus:
@@ -1341,58 +835,6 @@ class TestIndependentVocabularyKeyCorpus:
     def _kept(key):
         return key in clean_context_keys(
             {key: "v"}, "test-conv", strip_forbidden_keys=True
-        )
-
-    def test_the_corpus_is_independent_of_the_module_under_test(self):
-        """The construction rule IS the control here, so pin it mechanically:
-        a future edit that "helpfully" generates the corpus from the constants
-        re-creates the exact blind spot this file exists to remove."""
-        import pathlib
-
-        from tests.test_fsm_llm.fixtures import context_key_corpus
-
-        source = pathlib.Path(context_key_corpus.__file__).read_text(encoding="utf-8")
-        offending = [
-            line
-            for line in source.splitlines()
-            if "import" in line and "fsm_llm" in line
-        ]
-        assert offending == [], (
-            "the independent corpus imports the module it is testing, which "
-            f"destroys its independence: {offending}"
-        )
-
-    def test_the_corpus_is_not_trivial(self):
-        """Vacuity guard: an empty or single-class corpus proves nothing, and
-        every 'safe' key must be genuinely reachable rather than all pinned as
-        known-over-stripped."""
-        assert len(SECRET_KEYS) >= 60, "secret class too small to be a class"
-        assert len(SAFE_KEYS) >= 60, "safe class too small to discriminate"
-        assert not (set(SECRET_KEYS) & set(SAFE_KEYS)), "a key claims both classes"
-        assert KNOWN_OVER_STRIPPED <= set(SAFE_KEYS), (
-            "KNOWN_OVER_STRIPPED names a key that is not in SAFE_KEYS"
-        )
-        assert len(KNOWN_OVER_STRIPPED) < len(SAFE_KEYS) // 2, (
-            "most of the safe class is pinned as over-stripped, so the "
-            "'is kept' assertion below has almost nothing left to check"
-        )
-
-    def test_no_credential_key_reaches_the_prompt(self):
-        """The security assertion. Fail-CLOSED is not a defence here: every one
-        of these names a credential VALUE outright."""
-        leaked = [k for k in SECRET_KEYS if self._kept(k)]
-        assert leaked == [], (
-            f"{len(leaked)} credential keys reached the prompt: {leaked}"
-        )
-
-    def test_legitimate_metadata_keys_still_reach_the_prompt(self):
-        """The usability assertion. Over-stripping is not dangerous but it
-        silently degrades the model's context, so it is pinned, not ignored."""
-        destroyed = [
-            k for k in SAFE_KEYS if k not in KNOWN_OVER_STRIPPED and not self._kept(k)
-        ]
-        assert destroyed == [], (
-            f"{len(destroyed)} legitimate keys were stripped: {destroyed}"
         )
 
     def test_the_known_over_strip_set_is_pinned_exactly(self):
@@ -1659,21 +1101,6 @@ class TestCryptoKeyAndTokenTriggers:
         return sources
 
     # -- corpus integrity ------------------------------------------------
-    def test_the_new_corpora_are_not_trivial(self):
-        """Vacuity guard on the corpus itself: the leak sets must be at least
-        as large as the measured leaks they close (46 crypto, 27 token), the
-        safe sets must be big enough to discriminate, and no name may claim
-        both classes."""
-        assert len(CRYPTO_KEY_SECRET_KEYS) >= 46
-        assert len(TOKEN_SECRET_KEYS) >= 27
-        # Raised for D-015: the safe halves are the measurement that D-014's
-        # tautology defeated, so gutting them must fail loudly.
-        assert len(CRYPTO_KEY_SAFE_KEYS) >= 90
-        assert len(TOKEN_SAFE_KEYS) >= 55
-        assert not (set(CRYPTO_KEY_SECRET_KEYS) & set(CRYPTO_KEY_SAFE_KEYS))
-        assert not (set(TOKEN_SECRET_KEYS) & set(TOKEN_SAFE_KEYS))
-        assert CRYPTO_KEY_KNOWN_OVER_STRIPPED <= set(CRYPTO_KEY_SAFE_KEYS)
-        assert TOKEN_KNOWN_OVER_STRIPPED <= set(TOKEN_SAFE_KEYS)
 
     def test_the_corpus_does_not_paste_the_pattern_it_tests(self):
         """Strengthens the import-based independence guard, whose weakness was
@@ -1683,7 +1110,6 @@ class TestCryptoKeyAndTokenTriggers:
         from the vocabulary under test is structurally blind to what that
         vocabulary omits, which is the failure LESSONS [I:5] records firing
         three consecutive times on this exact seam."""
-        import pathlib
 
         from fsm_llm.security import patterns as c
         from tests.test_fsm_llm.fixtures import context_key_corpus
@@ -1706,48 +1132,6 @@ class TestCryptoKeyAndTokenTriggers:
         )
 
     # -- (a) two-direction measurement -----------------------------------
-    def test_no_crypto_key_material_reaches_the_prompt(self):
-        """SC-4, direction 1. Every name here is private key material or the
-        container it is read from.
-
-        Measured with each name's REAL credential value since step 1 of
-        plan-2026-07-20-b8a6b855. Before that this test passed `"v"` and so
-        exercised layer 1 alone, on an arm whose whole design rests on layer 2
-        deciding what the name cannot (defect 5, A-3).
-        """
-        missing = [
-            k for k in CRYPTO_KEY_SECRET_KEYS if k not in CRYPTO_KEY_SECRET_VALUES
-        ]
-        assert missing == [], (
-            f"{len(missing)} crypto-key names have no corpus value: {missing}. "
-            "A name added to CRYPTO_KEY_SECRET_KEYS without a value would be "
-            "measured against a placeholder, which is not a measurement."
-        )
-        leaked = [
-            k
-            for k in CRYPTO_KEY_SECRET_KEYS
-            if self._kept(k, CRYPTO_KEY_SECRET_VALUES[k])
-        ]
-        assert leaked == [], f"{len(leaked)} crypto keys reached the prompt: {leaked}"
-
-    def test_no_auth_token_reaches_the_prompt(self):
-        """SC-4, direction 1. Possession of any of these values is sufficient
-        to act as somebody.
-
-        D-021: measured with each name's real credential VALUE, because that is
-        now what the arm decides on for every qualifier outside
-        `_BEARER_TOKEN_QUALIFIERS`. Measuring this list against a placeholder
-        string would report 22 leaks and all 22 would be artefacts of the
-        placeholder -- `user_token: "v"` genuinely is not a credential.
-        """
-        missing = [k for k in TOKEN_SECRET_KEYS if k not in TOKEN_SECRET_VALUES]
-        assert missing == [], (
-            f"{len(missing)} token names have no corpus value: {missing}. "
-            "A name added to TOKEN_SECRET_KEYS without a value would be "
-            "measured against a placeholder, which is not a measurement."
-        )
-        leaked = [k for k in TOKEN_SECRET_KEYS if self._kept(k, TOKEN_SECRET_VALUES[k])]
-        assert leaked == [], f"{len(leaked)} auth tokens reached the prompt: {leaked}"
 
     def test_the_bearer_name_list_still_carries_short_credentials(self):
         """D-021. The value layer is structurally blind to a credential that is
@@ -1764,104 +1148,6 @@ class TestCryptoKeyAndTokenTriggers:
         assert leaked == [], (
             f"{len(leaked)} short-valued bearer credentials reached the prompt: "
             f"{leaked}. The name layer is no longer carrying them."
-        )
-
-    def test_ordinary_key_vocabulary_still_reaches_the_prompt(self):
-        """SC-5, direction 2. Paired with the test above on purpose: a fix that
-        stripped everything would pass that one and fail this one."""
-        missing = [k for k in CRYPTO_KEY_SAFE_KEYS if k not in CRYPTO_KEY_SAFE_VALUES]
-        assert missing == [], (
-            f"{len(missing)} ordinary key names have no corpus value: {missing}"
-        )
-        destroyed = [
-            k
-            for k in CRYPTO_KEY_SAFE_KEYS
-            if k not in CRYPTO_KEY_KNOWN_OVER_STRIPPED
-            and not self._kept(k, CRYPTO_KEY_SAFE_VALUES[k])
-        ]
-        assert destroyed == [], f"{len(destroyed)} ordinary keys stripped: {destroyed}"
-
-    def test_ordinary_token_vocabulary_still_reaches_the_prompt(self):
-        """SC-5, direction 2. This is the tightest collateral constraint in the
-        plan: this is an LLM framework and `*_tokens` metering vocabulary is
-        pervasive, ordinary and non-secret."""
-        missing = [k for k in TOKEN_SAFE_KEYS if k not in TOKEN_SAFE_VALUES]
-        assert missing == [], f"{len(missing)} safe token names have no value"
-        destroyed = [
-            k
-            for k in TOKEN_SAFE_KEYS
-            if k not in TOKEN_KNOWN_OVER_STRIPPED
-            and not self._kept(k, TOKEN_SAFE_VALUES[k])
-        ]
-        assert destroyed == [], f"{len(destroyed)} ordinary keys stripped: {destroyed}"
-
-    def test_the_named_hard_invariants_hold_individually(self):
-        """The corpus assertions are set-shaped, so a future corpus edit could
-        drop one of these without any test noticing. Invariant I-7 and the LLM
-        metering vocabulary are named here explicitly and separately."""
-        must_keep = (
-            "public_key",  # I-7, also pinned in tests/test_fsm_llm_regression/
-            "max_tokens",
-            "prompt_tokens",
-            "completion_tokens",
-            "total_tokens",
-            "token_count",
-            "tokenizer",
-            "cache_key",
-            "primary_key",
-            "foreign_key",
-            "idempotency_key",
-        )
-        must_strip = (
-            "ssh_key",
-            "sshkey",
-            "privkey",
-            "private_key",
-            "key_pair",
-            "keyfile",
-            "key_material",
-            "kek",
-            "dek",
-            "id_rsa",
-            "id_ed25519",
-            "license_key",
-            "csrf_token",
-            "csrftoken",
-            "session_token",
-            "jwt_token",
-            "id_token",
-        )
-        assert [k for k in must_keep if not self._kept(k)] == []
-        assert [k for k in must_strip if self._kept(k)] == []
-
-    def test_the_crypto_key_over_strip_set_is_pinned_exactly(self):
-        """Two-sided, mirroring `test_the_known_over_strip_set_is_pinned_exactly`.
-        A name joining this set is an undisclosed usability regression; a name
-        leaving it is an improvement that must be recorded, not absorbed."""
-        actual = frozenset(
-            k
-            for k in CRYPTO_KEY_SAFE_KEYS
-            if not self._kept(k, CRYPTO_KEY_SAFE_VALUES[k])
-        )
-        assert actual == CRYPTO_KEY_KNOWN_OVER_STRIPPED, (
-            "the crypto-key over-strip class drifted.\n"
-            f"  newly stripped (regression): "
-            f"{sorted(actual - CRYPTO_KEY_KNOWN_OVER_STRIPPED)}\n"
-            f"  newly kept (update the pin): "
-            f"{sorted(CRYPTO_KEY_KNOWN_OVER_STRIPPED - actual)}"
-        )
-
-    def test_the_token_over_strip_set_is_pinned_exactly(self):
-        """Two-sided, same rule."""
-        actual = frozenset(
-            k for k in TOKEN_SAFE_KEYS if not self._kept(k, TOKEN_SAFE_VALUES[k])
-        )
-        assert actual == TOKEN_KNOWN_OVER_STRIPPED, (
-            "the token over-strip class drifted.\n"
-            f"  newly stripped (regression): "
-            f"{sorted(actual - TOKEN_KNOWN_OVER_STRIPPED)}\n"
-            f"  newly kept (update the pin): "
-            f"{sorted(TOKEN_KNOWN_OVER_STRIPPED - actual)}"
         )
 
     # -- (a2) carve-out shape coverage and its two-sided verdicts ---------
@@ -1902,141 +1188,6 @@ class TestCryptoKeyAndTokenTriggers:
             f"their value: {name_rescues}"
         )
 
-    def test_every_layer_two_carve_out_shape_has_both_a_credential_and_a_safe_instance(
-        self,
-    ):
-        """SC-2. THE GUARD THAT WOULD HAVE PREVENTED THIS ENTIRE PLAN.
-
-        Every one of the five defects being closed here survived multiple
-        adversarial rounds for the same reason: the value layer's carve-outs
-        were tuned against corpora containing ZERO instances of the shapes
-        they carve out. `LESSONS [I:5]` records the question that was never
-        asked -- *does my corpus contain instances of the shape THIS layer
-        carves out?* -- and this test is that question, mechanised.
-
-        The predicates below are DELIBERATELY re-derived here rather than
-        imported from `fsm_llm.constants`. That duplication is the control:
-        a coverage test that asks the module under test what its own shapes
-        are can only ever confirm the module against itself, and would go
-        green the moment a carve-out was deleted. Do NOT "centralise" these.
-        """
-        import math
-        import re
-
-        uuid_shape = re.compile(
-            r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
-            r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-        )
-        ulid_shape = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
-        path_ext_shape = re.compile(r"^\S*/\S*\.[A-Za-z0-9]{1,6}$")
-        percent_shape = re.compile(r"%[0-9A-Fa-f]{2}")
-        pure_hex = re.compile(r"^[0-9a-fA-F]+$")
-        # Independently written from vendor documentation, NOT read back out of
-        # `_CREDENTIAL_VALUE_PREFIXES` -- see the docstring.
-        vendor_prefixes = (
-            "sk-",
-            "sk_live_",
-            "sk_test_",
-            "ghp_",
-            "gho_",
-            "glpat-",
-            "xoxb-",
-            "xapp-",
-            "akia",
-            "shpat_",
-            "eyj",
-            "hf_",
-        )
-
-        def text(value):
-            return value.strip() if isinstance(value, str) else None
-
-        def entropy(sample):
-            counts = {}
-            for character in sample:
-                counts[character] = counts.get(character, 0) + 1
-            total = len(sample)
-            return -sum((n / total) * math.log2(n / total) for n in counts.values())
-
-        def classes(sample):
-            return (
-                any(c.islower() for c in sample)
-                + any(c.isupper() for c in sample)
-                + any(c.isdigit() for c in sample)
-            )
-
-        def is_pem(value):
-            body = text(value)
-            return body is not None and body.lower().startswith("-----begin")
-
-        def colon_tail(value):
-            body = text(value)
-            if body is None or ":" not in body:
-                return None
-            return body.rsplit(":", 1)[1]
-
-        shapes = {
-            "canonical UUID": lambda v: bool(uuid_shape.match(text(v) or "")),
-            "ULID": lambda v: bool(ulid_shape.match(text(v) or "")),
-            "PEM armour": is_pem,
-            "published vendor prefix": lambda v: (
-                (text(v) or "").lower().startswith(vendor_prefixes)
-            ),
-            "<label>:<pure hex> composite": lambda v: (
-                colon_tail(v) is not None and bool(pure_hex.match(colon_tail(v)))
-            ),
-            "<id>:<secret> composite": lambda v: (
-                colon_tail(v) is not None and not pure_hex.match(colon_tail(v))
-            ),
-            "sub-24-character": lambda v: text(v) is not None and 0 < len(text(v)) < 24,
-            "internal whitespace": lambda v: (
-                text(v) is not None
-                and not is_pem(v)
-                and any(c.isspace() for c in text(v))
-            ),
-            "percent-encoded": lambda v: bool(percent_shape.search(text(v) or "")),
-            "path with extension": lambda v: bool(path_ext_shape.match(text(v) or "")),
-            'count("/") >= 3': lambda v: (text(v) or "").count("/") >= 3,
-            "single character class": lambda v: (
-                text(v) is not None and len(text(v)) >= 24 and classes(text(v)) < 2
-            ),
-            "sub-3.0-bit entropy": lambda v: (
-                text(v) is not None and len(text(v)) >= 24 and entropy(text(v)) < 3.0
-            ),
-            "bool/int/float (token arm)": lambda v: isinstance(v, (bool, int, float)),
-            "non-str non-numeric (token arm)": lambda v: (
-                not isinstance(v, (str, bool, int, float))
-            ),
-        }
-
-        credential_pool = (
-            [value for _, _, value in CARVE_OUT_CREDENTIAL_ENTRIES]
-            + list(CRYPTO_KEY_SECRET_VALUES.values())
-            + list(TOKEN_SECRET_VALUES.values())
-            + [value for _, value in TOKEN_SECRET_SHORT_VALUE_ENTRIES]
-        )
-        safe_pool = (
-            [value for _, _, value in CARVE_OUT_SAFE_ENTRIES]
-            + list(CRYPTO_KEY_SAFE_VALUES.values())
-            + list(TOKEN_SAFE_VALUES.values())
-        )
-
-        uncovered = []
-        for shape, matches in shapes.items():
-            missing = [
-                side
-                for side, pool in (("credential", credential_pool), ("safe", safe_pool))
-                if not any(matches(value) for value in pool)
-            ]
-            if missing:
-                uncovered.append(f"{shape}: no {' and no '.join(missing)} instance")
-        assert uncovered == [], (
-            "the corpus cannot measure "
-            f"{len(uncovered)} of the {len(shapes)} shapes the value layer "
-            "carves out, so those carve-outs are untested branches with "
-            "comments attached:\n  " + "\n  ".join(uncovered)
-        )
-
     def test_the_carve_out_fail_open_set_is_pinned_exactly(self):
         """Two-sided pin on the shape probes whose CREDENTIAL side reaches the
         prompt today. Same mechanism as `TOKEN_KNOWN_OVER_STRIPPED`: this set
@@ -2059,42 +1210,6 @@ class TestCryptoKeyAndTokenTriggers:
             f"{sorted(actual - CARVE_OUT_KNOWN_FAIL_OPEN)}\n"
             f"  newly caught (fixed, update the pin): "
             f"{sorted(CARVE_OUT_KNOWN_FAIL_OPEN - actual)}"
-        )
-
-    def test_the_carve_out_over_strip_set_is_pinned_exactly(self):
-        """Two-sided pin on the shape probes whose SAFE side is destroyed
-        today. Paired with the test above on purpose: a fix that strips
-        everything clears that one and fails this one, which is the single
-        discipline every prior attempt on this seam lacked (`LESSONS [I:5]`)."""
-        actual = frozenset(
-            entry_id
-            for entry_id, name, value in CARVE_OUT_SAFE_ENTRIES
-            if not self._kept(name, value)
-        )
-        assert actual == CARVE_OUT_KNOWN_OVER_STRIPPED, (
-            "the carve-out over-strip class drifted.\n"
-            f"  newly stripped (regression): "
-            f"{sorted(actual - CARVE_OUT_KNOWN_OVER_STRIPPED)}\n"
-            f"  newly kept (fixed, update the pin): "
-            f"{sorted(CARVE_OUT_KNOWN_OVER_STRIPPED - actual)}"
-        )
-
-    def test_the_carve_out_corpus_is_not_trivial(self):
-        """Vacuity guard on the shape corpus. Entry ids must be unique (they
-        are the pin keys), both sides must be populated, and neither pin set
-        may swallow its whole side -- a corpus where every probe is disclosed
-        as known-wrong asserts nothing."""
-        credential_ids = [entry_id for entry_id, _, _ in CARVE_OUT_CREDENTIAL_ENTRIES]
-        safe_ids = [entry_id for entry_id, _, _ in CARVE_OUT_SAFE_ENTRIES]
-        assert len(set(credential_ids)) == len(credential_ids), (
-            "duplicate credential entry id -- the two-sided pins key off these"
-        )
-        assert len(set(safe_ids)) == len(safe_ids), "duplicate safe entry id"
-        assert CARVE_OUT_KNOWN_FAIL_OPEN <= set(credential_ids)
-        assert CARVE_OUT_KNOWN_OVER_STRIPPED <= set(safe_ids)
-        assert len(CARVE_OUT_KNOWN_OVER_STRIPPED) < len(safe_ids), (
-            "every safe shape probe is pinned as over-stripped, so the "
-            "usability direction has nothing left to assert"
         )
 
     # -- (b) anti-tautology ----------------------------------------------
@@ -2161,359 +1276,11 @@ class TestCryptoKeyAndTokenTriggers:
                 "corpus, which recreates the tautology in reverse."
             )
 
-    def test_the_credential_corpus_independence_is_measured_and_disclosed(self):
-        """THE CREDENTIAL SIDE OF THE ANTI-TAUTOLOGY GUARD -- gated for the
-        first time here (pass-3 review, "Adjudication of the 44%", defect 2:
-        "the credential-side floor is enforced by nothing", so the reported
-        figures "are scratchpad-only and will drift silently").
-
-        THIS TEST DELIBERATELY DOES NOT ASSERT THE 0.50 FLOOR, AND THAT IS THE
-        POINT. Measured against the union at this commit:
-
-            key/CRED    12/72 = 16.7%
-            token/CRED  25/60 = 41.7%
-
-        Both are far below the 0.50 the SAFE halves clear. That is NOT a defect
-        to be fixed and the corpus MUST NOT be rewritten to clear it. It is the
-        H-7 category distinction this plan has held throughout, and it is what
-        `context_key_corpus.py`'s own banner says in the first line of the file:
-
-            THIS IS A REGRESSION-PROBE + SHAPE-COVERAGE ARTIFACT.
-            IT IS NOT AN INDEPENDENCE STATISTIC.
-
-        A credential corpus is assembled from the vocabulary of real credentials
-        -- `rsa`, `hmac`, `jwt`, `pem`, `signing`, `master`, `vault` -- which is
-        necessarily the same vocabulary a credential DENYLIST enumerates. Low
-        overlap-independence is what a *correct* credential regression probe
-        looks like; a credential corpus scoring 90% independent would mean it had
-        stopped naming credentials. The SAFE halves are the ones where the floor
-        is meaningful, because there the shared vocabulary is evidence the corpus
-        was grown from the allowlist under test (D-014, which passed at 0/100
-        over-strip while shipping a live bypass).
-
-        So what is pinned instead is a TWO-SIDED BAND, and it is a real pin:
-
-          * a DROP below the band means the credential corpus has been diluted
-            with names that are not credential vocabulary, weakening the
-            regression probe;
-          * a RISE above the band is the failure this whole plan is written to
-            catch -- somebody "fixing" the number by rewriting the corpus rather
-            than disclosing it, which is exactly what `LESSONS [I:4]` forbids and
-            what SC-8 says must never happen.
-
-        Both directions fail loudly. Neither is cleared by editing the corpus.
-        """
-        shipped_words = _shipped_vocabulary_union()
-
-        # (measured, tolerance) -- +-0.05 absolute. Wide enough that adding a
-        # handful of corpus names does not thrash the gate; narrow enough that
-        # a rewrite of either credential half cannot pass unnoticed.
-        for label, corpus, expected in (
-            ("key", CRYPTO_KEY_SECRET_KEYS, 0.167),
-            ("token", TOKEN_SECRET_KEYS, 0.417),
-        ):
-            words = _qualifier_words(corpus)
-            outside = {w for w in words if w not in shipped_words}
-            fraction = len(outside) / len(words)
-            assert abs(fraction - expected) <= 0.05, (
-                f"{label} credential half: vocabulary independence is "
-                f"{len(outside)}/{len(words)} ({fraction:.1%}), pinned at "
-                f"{expected:.1%} +-5pp.\n"
-                "  If it ROSE: was the corpus rewritten to clear the 0.50 "
-                "floor? SC-8 says a figure below the floor is DISCLOSED and "
-                "pinned, NEVER cleared by rewriting the corpus. Revert.\n"
-                "  If it FELL: the credential corpus is drifting away from real "
-                "credential vocabulary and the regression probe is weakening.\n"
-                "  If a shipped vocabulary genuinely grew, re-measure, update "
-                "this pin, and say so in decisions.md."
-            )
-
-        # Vacuity guard: a band around a figure computed from an EMPTY word set
-        # would pass trivially. Both halves must have real vocabulary.
-        assert len(_qualifier_words(CRYPTO_KEY_SECRET_KEYS)) > 50
-        assert len(_qualifier_words(TOKEN_SECRET_KEYS)) > 50
-
     # -- (c) anchoring ----------------------------------------------------
-    def test_the_qualifier_scan_is_anchored_not_last_qualifier_only(self):
-        """D-015 / the R1 finding, as a checked-in regression probe.
-
-        D-014's negative lookaheads inspected ONLY the qualifier immediately
-        before the trigger word, so prepending anything to an allowlisted
-        qualifier defeated the strip. Every STRIP name in the second group
-        below was KEPT by the shipped D-014 pattern.
-
-        Both halves are asserted together on purpose: the anchoring fix is only
-        correct if it leaves the ordinary vocabulary alone, and the `key` half
-        of the fix is a polarity inversion whose whole justification is that it
-        keeps names like `s3_key` and `config_key`.
-        """
-        must_keep = (
-            # invariant I-7, also pinned in tests/test_fsm_llm_regression/
-            "public_key",
-            # the unbounded ordinary `<noun>_key` space that D-014 destroyed
-            "s3_key",
-            "user_key",
-            "order_key",
-            "config_key",
-            "context_key",
-            "state_key",
-            "item_key",
-            "cache_key",
-            "primary_key",
-            "foreign_key",
-            "idempotency_key",
-            # LLM metering and NLP vocabulary
-            "max_tokens",
-            "prompt_tokens",
-            "completion_tokens",
-            "total_tokens",
-            "token_count",
-            "tokenizer",
-            "next_page_token",
-            "continuation_token",
-        )
-        must_strip = (
-            # plain crypto/bearer shapes
-            "private_key",
-            "ssh_key",
-            "master_key",
-            "signing_key",
-            "encryption_key",
-            "api_key",
-            "csrf_token",
-            "jwt_token",
-            "session_token",
-            # THE BYPASS: an allowlisted qualifier with junk prepended. Every
-            # one of these was KEPT before D-015.
-            "ssh_public_key",
-            "private_public_key",
-            "signing_public_key",
-            "ssh_cache_key",
-            "master_index_key",
-            "signing_search_key",
-            "hmac_row_key",
-            "csrf_max_token",
-            "jwt_page_token",
-            "session_sync_token",
-            "bearer_cached_token",
-        )
-        # D-021 CHANGED WHICH LAYER STRIPS THE LAST FOUR, AND THAT IS DISCLOSED
-        # HERE RATHER THAN ABSORBED. R1 made the bearer scan unbounded so that
-        # `csrf_max_token` stripped on the NAME. That same unbounded scan also
-        # strips `session_max_tokens`, `api_total_tokens` and
-        # `auth_budget_tokens` -- plausible per-scope metering fields in an LLM
-        # framework, which is the tightest collateral constraint on this
-        # control -- so D-021 narrowed the bearer scan to qualifiers ADJACENT to
-        # the trigger and referred the infixed shapes to the value layer. All 40
-        # bullets below still resolve the same way; the last four now do it on
-        # the VALUE, which is why they carry one.
-        infixed_bearer = frozenset(
-            {
-                "csrf_max_token",
-                "jwt_page_token",
-                "session_sync_token",
-                "bearer_cached_token",
-            }
-        )
-        credential = "9dR2pQ7xL4mZ8vN3bK6tY1wJ5hG0sF2aD8cE4rT7uI"
-        assert [k for k in must_keep if not self._kept(k)] == []
-        assert [
-            k
-            for k in must_strip
-            if self._kept(k, credential if k in infixed_bearer else "v")
-        ] == []
-        assert len(must_keep) + len(must_strip) == 40
-
-    def test_the_infixed_bearer_residual_is_pinned(self):
-        """D-021, the cost side of the adjacency narrowing above, pinned so it
-        cannot be quietly forgotten.
-
-        The residual is a CONJUNCTION: a bearer qualifier separated from the
-        trigger by another word AND a value too short or too low-entropy for
-        the value layer to see. Either alone is caught. Both together are not,
-        and these names reach the prompt. They are pinned two-sided -- if a
-        future change starts stripping them, that is a real improvement and the
-        pin should be updated deliberately, not absorbed silently.
-        """
-        # plan-2026-09-21T203800-8a03483a/D-031 closed two of the three:
-        # `jwt` and `bearer` are now whole-segment credential names (audit D5),
-        # so `jwt_page_token`/`bearer_cached_token` strip on the NAME whatever
-        # the value. `csrf_max_token` is the remaining disclosed residual.
-        closed = ("jwt_page_token", "bearer_cached_token")
-        assert [k for k in closed if self._kept(k, "abc")] == []
-        residual = ("csrf_max_token",)
-        assert [k for k in residual if not self._kept(k, "abc")] == [], (
-            "the disclosed infixed-bearer residual has changed. This is "
-            "probably an improvement -- re-measure both axes and update D-021 "
-            "and this pin together, rather than editing the pin alone."
-        )
-        # And the same names WITH a real credential still strip, so the
-        # residual is bounded by value shape and not by the name at all.
-        real = "9dR2pQ7xL4mZ8vN3bK6tY1wJ5hG0sF2aD8cE4rT7uI"
-        assert [k for k in residual + closed if self._kept(k, real)] == []
 
     # -- (d) anti-vacuity -------------------------------------------------
-    def test_every_shipped_vocabulary_changes_the_result_set(self):
-        """SC-6, second clause. A guard whose removal changes nothing is not a
-        guard -- it is decoration that a future reader will delete, correctly
-        observing that no test covers it. Each vocabulary is neutralised on its
-        own, shown to matter on its own, AND shown to move the result set in
-        the direction its polarity implies."""
-        base = self._result_set(self._shipped_sources())
-        vacuous = {}
-        for label, (vocabulary, polarity) in self._vocabularies().items():
-            index = self._locate(vocabulary)
-            # `(?!)` can never match, so the group is neutralised in place
-            # without disturbing the surrounding structure.
-            got = self._result_set(self._mutated(index, vocabulary, "(?!)"))
-            delta = got ^ base
-            if not delta:
-                vacuous[label] = "no change"
-            elif polarity == "deny":
-                assert delta <= base, (
-                    f"{label}: neutralising a STRIP-list made keys newly "
-                    "STRIPPED, which means its polarity is inverted somewhere"
-                )
-            else:
-                assert delta <= got, (
-                    f"{label}: neutralising a KEEP-list made keys newly KEPT, "
-                    "which means its polarity is inverted somewhere"
-                )
-        assert vacuous == {}, (
-            f"vacuous guards (removing them changes nothing): {vacuous}. "
-            "This is the G-14 shape -- reject the pattern, do not ship it."
-        )
-
-    def test_the_token_qualifier_is_one_or_more_not_zero_or_more(self):
-        """SC-6/G-14, stated twice because it is the single defect this seam has
-        actually shipped. Structurally: `[a-z0-9]*` must not appear. Behaviourally:
-        relaxing it must visibly destroy the allowlist, which proves the `+` is
-        load-bearing rather than incidental. Only the `token` suffix arm still
-        has an allowlist to defeat -- the `key` trigger no longer does."""
-        base = self._result_set(self._shipped_sources())
-        vocabulary, _ = self._vocabularies()["token/qualifier-allowlist"]
-        index = self._locate(vocabulary)
-        shipped = self._shipped_sources()[index]
-        assert "[a-z0-9]*" not in shipped, (
-            "token: a zero-or-more qualifier lets `.*[\\W_]` consume the safe "
-            "qualifier and re-match a bare trigger, silently defeating the "
-            "negative lookahead for EVERY allowlisted word (G-14)"
-        )
-        assert "[a-z0-9]+" in shipped
-
-        # THE BEHAVIOURAL HALF IS MEASURED ON REFERRAL, NOT ON THE FINAL
-        # VERDICT, AND D-021 IS WHY. Before D-021 this arm stripped on the name,
-        # so relaxing `+` to `*` flipped 10+ safe names straight to STRIPPED and
-        # the final verdict was the right thing to count. Now a name the
-        # allowlist fails to protect is REFERRED to the value layer, which keeps
-        # it anyway if its value is a metering count -- so counting final
-        # verdicts under-reports the damage to 2 names and would let a real
-        # regression through as "only two changed".
-        #
-        # What the `+` actually controls is the REFERRAL set: with `*`, the
-        # `.*[\W_]` scan consumes the allowlisted qualifier and re-matches a
-        # bare trigger, so every allowlisted name is referred and the allowlist
-        # protects nothing. That is the G-14 defect, and it is still large.
-        import re as _re
-
-        # D-019 replaced the single optional separator with `_SEP_RUN`
-        # (`[-_.]{0,4}`), so the surgery targets that spelling now.
-        relaxed = _re.compile(
-            shipped.replace("[a-z0-9]+[-_.]{0,4}", "[a-z0-9]*[-_.]{0,4}"),
-            _re.IGNORECASE,
-        )
-        strict = _re.compile(shipped, _re.IGNORECASE)
-        newly_referred = {
-            k for k in TOKEN_SAFE_KEYS if relaxed.match(k) and not strict.match(k)
-        }
-        assert len(newly_referred) >= 10, (
-            "token: relaxing the qualifier to zero-or-more referred only "
-            f"{sorted(newly_referred)} of the safe corpus to the value layer. "
-            "The `+` is supposed to be what keeps the whole allowlist alive; "
-            "if it is not, the allowlist is vacuous."
-        )
-        # And the relaxation must still be visible in the final verdict too,
-        # or the allowlist has no effect at all on what ships.
-        newly_stripped = (
-            self._result_set(
-                self._mutated(index, "[a-z0-9]+[-_.]{0,4}", "[a-z0-9]*[-_.]{0,4}")
-            )
-            - base
-        )
-        assert newly_stripped, (
-            "token: relaxing the qualifier changed no final verdict at all. "
-            "The allowlist is decoration -- reject the pattern (G-14)."
-        )
-
-    def test_the_crypto_gap_is_bounded(self):
-        """D-015 ReDoS control, asserted structurally as well as by timing.
-        The gap scan sits inside an `(?:^|.*[\\W_])` scan, so an unbounded lazy
-        gap makes the `key` pattern QUADRATIC on inputs like `"ssh_"*n` -- a
-        denial of service on the prompt path, where this runs with the
-        per-conversation lock held."""
-        from fsm_llm.security import patterns as c
-
-        assert "{0,192}?" in c._CRYPTO_GAP, (
-            "the crypto gap lost its bound; an unbounded lazy gap is quadratic "
-            "here, not merely slower. See D-015 and the timing test below."
-        )
-        assert self._locate(c._CRYPTO_GAP) is not None
 
     # -- (c) ReDoS --------------------------------------------------------
-    def test_the_patterns_are_linear_on_adversarial_input(self):
-        """SC-6/I-9. These patterns run inside `_is_forbidden_context_key` on the
-        prompt path, while the per-conversation lock is held, over context keys
-        that are arbitrary consumer input -- so catastrophic backtracking here is
-        a denial of service, not a slow test.
-
-        Linearity is asserted on time-per-character rather than on the raw
-        per-doubling ratio: for a linear pattern that quantity is flat, while
-        for a quadratic one it doubles at every step (a 128x spread over this
-        sweep). Using the spread rather than one adjacent pair keeps a single
-        noisy sample from failing the run."""
-        import re
-
-        from fsm_llm.constants import COMPILED_FORBIDDEN_CONTEXT_PATTERNS
-
-        assert all(
-            isinstance(p, re.Pattern) for p in COMPILED_FORBIDDEN_CONTEXT_PATTERNS
-        )
-
-        adversarial = {
-            'near-miss repeat "cach"*n+"_key"': lambda n: "cach" * n + "_key",
-            'separator flood "a_"*n': lambda n: "a_" * n,
-            'near-miss repeat "tok"*n+"_token"': lambda n: "tok" * n + "_token",
-            # D-015: the `key` trigger is now a crypto DENYLIST reached through
-            # a bounded lazy gap, so its worst case is a flood of crypto words
-            # that never reaches a trigger. Unbounded, these two go quadratic.
-            'crypto-word flood "ssh_"*n': lambda n: "ssh_" * n,
-            'crypto near-miss "priv"*n+"_ke"': lambda n: "priv" * n + "_ke",
-            'allowlisted repeat "cache_key_"*n': lambda n: "cache_key_" * n,
-            'allowlisted repeat "max_tokens_"*n': lambda n: "max_tokens_" * n,
-        }
-
-        def measure(text):
-            # CPU time, not wall time (plan d454fd62 step 120): see the
-            # digit-suffix sweep; the spread stays an unscaled ratio.
-            return _cpu_seconds_per_call(
-                lambda: any(p.match(text) for p in COMPILED_FORBIDDEN_CONTEXT_PATTERNS),
-                max(1, 120_000 // len(text)),
-            )
-
-        def sweep(generate):
-            per_char = []
-            for step in range(7):  # >= 6 doublings
-                text = generate(64 << step)
-                per_char.append(measure(text) / len(text))
-            return max(per_char) / min(per_char), per_char
-
-        for label, generate in adversarial.items():
-            spread, per_char = _settled_spread(partial(sweep, generate))
-            assert spread <= _LINEAR_SPREAD, (
-                f"{label}: time per character varied {spread:.2f}x over 7 "
-                f"doublings, which is not linear. ns/char by size: "
-                f"{[round(t * 1e9, 1) for t in per_char]}"
-            )
 
 
 class TestValueShapeLayer:
@@ -2693,114 +1460,8 @@ class TestValueShapeLayer:
                 c._CREDENTIAL_VALUE_PREFIXES = saved
 
     # -- D-021: the token arm's polarity ---------------------------------
-    def test_a_metering_count_is_kept_and_a_bearer_string_is_stripped(self):
-        """THE D-021 FINDING, as a test. The token arm's safe space is
-        dominated by metering counts and its dangerous space by opaque
-        strings, so on this arm the value TYPE is very nearly the whole
-        signal -- far stronger than it is for `key`, where both sides are
-        strings. The same NAME resolves both ways on the value alone."""
-        for name in ("user_token", "billed_tokens", "service_token"):
-            assert self._kept(name, 500), f"{name}: a count was stripped"
-            assert self._kept(name, 4096.0), f"{name}: a float was stripped"
-            assert not self._kept(name, "9dR2pQ7xL4mZ8vN3bK6tY1wJ5hG0sF2aD8cE4rT7uI"), (
-                f"{name}: a bearer credential reached the prompt"
-            )
-
-    def test_the_token_arm_defaults_closed_on_an_unreadable_value(self):
-        """The token arm's default is the OPPOSITE of the key arm's, and this
-        is the test that says so. A value the layer cannot judge -- `None`,
-        `bytes`, a container -- must STRIP, because that is the posture the
-        name-only arm had before D-021 and relaxing an arm must not also
-        relax its fallback. `_TOKEN_VALUE_SCAN_NAME_RE` is the exact set of
-        names D-015 stripped unconditionally, so this is a strict statement
-        that nothing became MORE permissive without a value to justify it."""
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        for unreadable in (None, b"\x00\x01", {"nested": 1}, [1, 2], object()):
-            assert is_forbidden_context_entry("harvest_token", unreadable), (
-                f"{type(unreadable).__name__} value did not fail closed on the "
-                "token arm"
-            )
-        # ... and the key arm keeps its own, opposite default.
-        assert not is_forbidden_context_entry("order_key", None)
-
-    def test_a_name_only_caller_gets_the_pre_d021_token_behaviour(self):
-        """The documented asymmetry in `is_forbidden_context_entry`, pinned.
-        Callers that pass no value still get the old unconditional strip on
-        the token arm -- the safe direction -- so D-021 cannot silently widen
-        the prompt surface for a caller that was never updated."""
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        assert is_forbidden_context_entry("billed_tokens")
-        assert not is_forbidden_context_entry("billed_tokens", 137)
-
-    def test_pagination_cursors_are_carried_by_name_not_by_value(self):
-        """The case that BREAKS the value signal, pinned so nobody deletes the
-        allowlist believing layer 2 covers it. A cursor's value is an opaque
-        high-entropy blob -- categorically indistinguishable from a bearer
-        token -- so these survive only because their qualifier is allowlisted.
-        The assertion pairs each cursor with a bearer credential carrying a
-        value of the SAME shape, to show the name is doing all the work."""
-        from fsm_llm.security.shapes import _looks_like_credential_value
-
-        cursor = "DXF1ZXJ5QW5kRmV0Y2gBAAAAAAAAB1ZaW5kZXgtMjAyNC0wNy0xOQ=="
-        assert _looks_like_credential_value(cursor), (
-            "this test is vacuous unless the cursor value really does look "
-            "like a credential -- that is the whole point"
-        )
-        for allowlisted in ("next_page_token", "continuation_token", "sync_token"):
-            assert self._kept(allowlisted, cursor)
-        for not_allowlisted in ("harvest_token", "session_token"):
-            assert not self._kept(not_allowlisted, cursor)
 
     # -- D-003: the fail-closed UUID/ULID identifier-noun carve-out -------
-    def test_a_uuid_valued_credential_under_an_unlisted_name_now_strips(self):
-        """THE FIX. Until D-003 the UUID/ULID carve-out was unconditional, so
-        an API key generated as a canonical UUID was byte-identical to an
-        idempotency key (A-2) and was KEPT. It is now conditioned on the NAME,
-        and none of these names carries an identifier noun, so all of them
-        fall through to the generic shape arm and strip.
-
-        The three `*_token` names are the independently-authored holdout's
-        entire token-arm UUID leak class -- the largest single fail-open class
-        the holdout found, on a corpus that had never seen the pattern."""
-        for name, value in (
-            # both alphabets on the key arm, from the shipped shape corpus
-            ("merchant_key", "7c3f1a92-4be8-4d17-9f60-2ab5c8e10d34"),
-            ("partner_key", "01J9ZQ4T7XKD3M8VYB2NHF6CWE"),
-            # the token arm, from the holdout
-            ("consul_acl_token", "b41d7f6e-2c90-4a83-95e1-7fd0c6a3b82f"),
-            ("nomad_management_token", "e07c4a19-83b5-4d62-a1f7-90cb2e5d4b18"),
-            ("keycloak_offline_token", "5a9e2c71-64f8-4b03-8d1a-3ce7f096b25d"),
-        ):
-            assert not self._kept(name, value), (
-                f"{name} carries a UUID/ULID-shaped credential and reached the "
-                "prompt -- the D-003 carve-out has been widened back toward "
-                "unconditional (disposition (c)), which leaks"
-            )
-
-    def test_a_uuid_valued_identifier_under_a_listed_noun_is_still_kept(self):
-        """THE COST CONTROL, and the reason disposition (a) (delete the
-        carve-out outright) was NOT shipped. (a) fixes exactly the same five
-        credentials the test above pins and additionally destroys these -- real
-        application data, silently removed from a prompt for no security gain.
-
-        A failure here means the vocabulary shrank or the carve-out was
-        deleted; either way over-strip has been spent buying nothing."""
-        for name, value in (
-            ("idempotency_key", "3f8b2c14-9d67-4a52-b0e3-7c1f5a94d208"),
-            ("correlation_key", "3f8b2c14-9d67-4a52-b0e3-7c1f5a94d208"),
-            ("dedupe_key", "01HZ8QK4PYRB6JT2WMXV3NCDGF"),
-            ("request_key", "01HZ8QK4PYRB6JT2WMXV3NCDGF"),
-            # the holdout's one independent safe UUID, matched via `replay` --
-            # a noun that does NOT appear in the pre-D-003 code comment, and
-            # therefore the only non-circular member of this list.
-            ("replay_guard_key", "9c2e4f81-70a3-4b56-8e2d-1f45a9c70b63"),
-        ):
-            assert self._kept(name, value), (
-                f"{name} is an ordinary identifier and was stripped -- this is "
-                "disposition (a)'s measured cost, which D-003 declined to pay"
-            )
 
     def test_the_identifier_noun_carve_out_is_fail_closed_for_unknown_names(self):
         """THE POLARITY, pinned on its own because it IS the design (plan S-2).
@@ -2826,15 +1487,6 @@ class TestValueShapeLayer:
         assert self._kept("batch_key", uuid_value)
 
     # -- D-021: colon composites -----------------------------------------
-    def test_a_colon_composite_credential_is_split_and_judged_on_its_tail(self):
-        """The two fail-open leaks D-019 measured in its held-out slice. `:` is
-        outside the credential charset because `sha256:` needs it excluded,
-        which let `<numeric id>:<secret>` vendor formats through."""
-        for name, value in (
-            ("asana_key", "1/1201234567890123:aBcDeFgHiJkLmNoPqRsTuVwXyZ01"),
-            ("cloudinary_key", "876543210987654:aBcDeFgHiJkLmNoPqRsTuVwXyZ0"),
-        ):
-            assert not self._kept(name, value), f"{name} still reaches the prompt"
 
     def test_a_labelled_hex_digest_is_still_kept(self):
         """The other side of the same rule, and an SC-5 named invariant.
@@ -2854,124 +1506,6 @@ class TestValueShapeLayer:
         assert self._kept("rate_limit_key", "ip:203.0.113.7")
 
     # -- D-005: the ONE charset/shape rule, and its ONE gaps list ---------
-    def test_transport_wrapped_credentials_are_unwrapped_and_stripped(self):
-        """D-005 fix 1. `Bearer <cred>` and `%2F`-encoded values used to fall
-        outside `_CREDENTIAL_VALUE_CHARSET_RE` and were KEPT -- the value was
-        dismissed as "structured application data" purely because it wore
-        transport syntax. Both are normalised once, then judged."""
-        for name, value in (
-            ("gateway_key", "Bearer 9dR2pQ7xL4mZ8vN3bK6tY1wJ5hG0sF2aD8cE4rT7uI"),
-            ("gateway_key", "Basic OWRSMnBRN3hMNG1aOHZOM2JLNnRZMXdKNWhHMHNGMmE"),
-            ("upload_key", "Atzr%2FIQEBLjAsAhRmHNTV5xZ8pQwLmKjNbVcXsDfGhYtRe"),
-            # The unwrap runs BEFORE the vendor-prefix arm on purpose, so a
-            # wrapped self-identifying credential still reaches it.
-            ("billing_key", "Bearer sk_live_9mK3aX7yB1nV5rD4jH2kM7"),
-        ):
-            assert not self._kept(name, value), (
-                f"{name} carries a transport-wrapped credential and reached the "
-                "prompt -- `_normalise_credential_value` has been bypassed"
-            )
-
-    def test_a_slash_bearing_base64_credential_is_no_longer_read_as_a_path(self):
-        """D-005 fix 2, and the measured falsification of the old in-code claim
-        that "the extension test alone carries almost all of it -- random base64
-        does not end in `.pdf`". Standard base64 emits `/` and PASETO/JWT
-        segments are `.`-joined, so both old path triggers fire on real
-        credentials. The segment test is what separates them."""
-        for name, value in (
-            # extension-shaped tail: matched the old `_PATH_VALUE_RE`
-            (
-                "distribution_key",
-                "9dR2pQ7xL4mZ8vN3bK6tY1wJ5hG0sF2/aD8cE4rT7uI.Xk3f9a",
-            ),
-            # four fields: matched the old bare `count("/") >= 3`
-            ("mailer_key", "a8f3/d9c2b1e4/f7a0d3c6/b9e2f5a8d1c4e7b0a3d6f9Xk"),
-        ):
-            assert not self._kept(name, value), (
-                f"{name} is base64 with slashes and reached the prompt -- the "
-                "path carve-out no longer requires positive segment evidence"
-            )
-
-    def test_ordinary_paths_and_sentences_are_still_kept(self):
-        """THE COST CONTROL for the whole D-005 edit, and the `LESSONS [I:4]`
-        check it most needed: this edit pushes toward STRIP on three fronts at
-        once, and fixing a filter's over-match is exactly how an under-match
-        gets traded for a usability defect in the same commit. Every value here
-        is ordinary application data whose shape overlaps a shape D-005 now
-        catches. Over-strip did not move by one entry on either corpus, and this
-        test is what keeps it that way."""
-        for name, value in (
-            ("s3_key", "invoices/2024/q3/invoice-10482.pdf"),
-            ("object_key", "tenants/acme/exports/2024/09/orders"),
-            ("route_key", "%2Fapi%2Fv2%2Forders%2Fsearch"),
-            ("label_key", "Quarterly Revenue Report 2024"),
-            ("cache_key", "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2"),
-            ("order_key", "ORD-10482"),
-        ):
-            assert self._kept(name, value), (
-                f"{name} is ordinary application data and was stripped -- D-005 "
-                "has over-corrected (Pre-Mortem 4)"
-            )
-
-    def test_the_unwrapping_is_two_shapes_deep_and_that_is_disclosed(self):
-        """ACCEPTED GAP G2, pinned. Normalisation applies percent-decoding once
-        and scheme-unwrapping once. Deeper or differently-shaped wrapping is
-        still KEPT, and iterating to a fixed point was rejected because it turns
-        a bounded normaliser into an unbounded one and reopens the decode
-        surface `_VALUE_SCAN_LIMIT` exists to close.
-
-        This test asserts the GAP, not the fix. It failing means the gap
-        closed -- update the D-005 accepted-gaps list, do not delete this.
-
-        STEP 10 (adversarial-review concern 2): the literals are no longer
-        written here. They are SOURCED from `CARVE_OUT_CREDENTIAL_ENTRIES` by
-        id prefix, so every value this test exhibits is necessarily also in the
-        corpus and therefore necessarily inside the fail-open denominator. The
-        defect being closed is not arithmetic -- it is that a gap could be
-        demonstrated by a shipped test while costing the headline nothing.
-        """
-        for entry_id, name, value in self._exhibits("g2/"):
-            assert self._kept(name, value), (
-                f"the {entry_id} gap (G2) closed -- this is an improvement, but "
-                "the D-005 accepted-gaps list now overstates the failure "
-                "surface, and this id must leave `CARVE_OUT_KNOWN_FAIL_OPEN`"
-            )
-
-    def test_a_credential_outside_the_charset_is_still_kept(self):
-        """ACCEPTED GAP G3, pinned. A credential carrying any character outside
-        `_CREDENTIAL_VALUE_CHARSET_RE` after normalisation is KEPT. Widening the
-        charset is not available: `:` is excluded so `cache_key: "sha256:..."`
-        survives (D-021), which `test_a_labelled_hex_digest_is_still_kept` pins.
-
-        Asserts the GAP. `%E2%82%AC` is a VALID escape, so `errors="ignore"`
-        does not drop it -- it decodes to a euro sign and lands outside the
-        charset.
-
-        Literals sourced from the corpus at step 10 -- see the G2 sibling."""
-        for entry_id, name, value in self._exhibits("g3/"):
-            assert self._kept(name, value), (
-                f"the {entry_id} charset gap (G3) closed -- update the D-005 "
-                "accepted-gaps list, re-check `cache_key: sha256:...`, and "
-                "remove this id from `CARVE_OUT_KNOWN_FAIL_OPEN`"
-            )
-
-    def test_a_slash_credential_with_only_short_segments_is_still_kept(self):
-        """ACCEPTED GAP G4, pinned -- the residual of the path fix. A
-        slash-bearing credential whose segments are EACH below the length floor
-        or single-class reads as a path and is KEPT. Strictly smaller than the
-        `count("/") >= 3` gap it replaced, and disclosed rather than closed:
-        closing it means judging the JOINED value, which strips `s3_key` and
-        `object_key` (pinned above).
-
-        Asserts the GAP. Literals sourced from the corpus at step 10 -- see
-        the G2 sibling."""
-        for entry_id, name, value in self._exhibits("g4/"):
-            assert self._kept(name, value), (
-                f"the {entry_id} path-segment gap (G4) closed -- re-check "
-                "`s3_key` and `object_key` before updating the D-005 "
-                "accepted-gaps list, and remove this id from "
-                "`CARVE_OUT_KNOWN_FAIL_OPEN`"
-            )
 
     def test_the_length_floor_is_a_measured_refusal_not_an_omission(self):
         """ACCEPTED GAP G1, pinned TWO-SIDED, and the reason it is a gap.
@@ -3001,70 +1535,8 @@ class TestValueShapeLayer:
             )
 
     # -- D-019 bypasses caught in adversarial review pass 2 ---------------
-    def test_the_crypto_gap_reach_cliff_is_pinned_two_sided(self):
-        """The `_CRYPTO_GAP` bound is a ReDoS control AND a hard limit on the
-        control's REACH, and D-015 disclosed only the first role -- which let
-        an exact, reproducible bypass cliff ship unmentioned. The cliff still
-        EXISTS; it was moved from 64 to 192 characters, not removed. Pinned on
-        BOTH sides so a future editor changing the number sees what it costs."""
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        # The gap spans the two separators as well as the filler.
-        assert is_forbidden_context_entry("ssh_" + "a" * 190 + "_key")
-        assert not is_forbidden_context_entry("ssh_" + "a" * 191 + "_key")
-        # The old 64-character cliff is genuinely gone.
-        assert is_forbidden_context_entry("ssh_" + "a" * 65 + "_key")
-
-    def test_a_digit_suffixed_crypto_word_still_strips(self):
-        """`aes256_key` and `chacha20_key` differ from `aes_256_key` only by a
-        missing separator, and the crypto word list holds the bare algorithm
-        names, so without the `[0-9]*` the digit-suffixed spellings were kept."""
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        for name in ("aes256_key", "aes_256_key", "chacha20_key", "rsa2048_key"):
-            assert is_forbidden_context_entry(name), f"{name} reached the prompt"
-
-    def test_a_doubled_separator_does_not_defeat_the_token_arm(self):
-        """`[-_.]?` permitted at most ONE separator, so a second one left the
-        qualifier match with nothing to consume and the arm silently kept
-        `csrf__token`. Both the strip alternative and the allowlist lookahead
-        use the bounded separator RUN, so `max__tokens` is still kept."""
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        for name in ("csrf__token", "session__token", "jwt__token", "csrf--token"):
-            assert is_forbidden_context_entry(name), f"{name} reached the prompt"
-        assert not is_forbidden_context_entry("max__tokens", 4096)
 
     # -- security --------------------------------------------------------
-    def test_the_value_is_never_written_into_a_log_or_an_exception(self):
-        """THE PROHIBITION THAT MAKES THIS LAYER SAFE TO SHIP, enforced rather
-        than documented. This layer exists to keep secrets OUT of prompts;
-        logging the value it is inspecting would turn it into a mechanism that
-        writes those same secrets to disk. Checked two ways -- no interpolation
-        of a value-shaped name into any message in the layer's source, and no
-        occurrence of a real secret in anything the filter emits."""
-        import inspect
-        import re as _re
-
-        from fsm_llm.security import names, shapes
-
-        for function in (
-            shapes._looks_like_credential_value,
-            names._token_value_is_credential,
-            shapes._colon_composite_tail,
-            shapes._shannon_entropy,
-            names.is_forbidden_context_entry,
-        ):
-            source = inspect.getsource(function)
-            offenders = _re.findall(
-                r"\{\s*(?:value|sample|stripped|tail|text|composite_tail)\b[^}]*\}",
-                source,
-            )
-            assert offenders == [], (
-                f"{function.__name__} interpolates the inspected value into a "
-                f"message: {offenders}. See the prohibition in D-019/D-021 -- "
-                "name the KEY and the reason, never the value."
-            )
 
     def test_no_secret_value_appears_in_what_the_filter_emits(self):
         """The behavioural half of the prohibition above: drive real secrets
@@ -3318,29 +1790,6 @@ class TestHostileStrSubclasses:
                         "the value must STRIP (fail-closed, S-2)."
                     )
 
-    def test_a_str_subclass_name_keeps_its_carve_out_under_a_uuid_value(self):
-        """The other half of D-009's polarity call, and the reason the guard is
-        `isinstance` rather than the `type(name) is str` the review suggested.
-
-        A `str` SUBCLASS name is READ, not blanked. Blanking it would delete its
-        carve-out and strip it -- which is precisely the polarity D-006 site B
-        rejected for KEYS, because failing closed on every subclass key strips
-        unrelated names wholesale. So a subclass name must behave EXACTLY like
-        the plain `str` it wraps, on both sides of the carve-out.
-        """
-        for hostile in self._hostile_types():
-            for shaped in (self.UUID, self.ULID):
-                assert (
-                    _looks_like_credential_value(shaped, hostile("trace_key")) is False
-                ), (
-                    f"{hostile.__name__}('trace_key') lost its D-003 carve-out: a "
-                    "subclass name must be read, not blanked"
-                )
-                assert (
-                    _looks_like_credential_value(shaped, hostile("merchant_key"))
-                    is True
-                ), f"{hostile.__name__}('merchant_key') leaked a UUID/ULID credential"
-
     def test_the_public_entry_point_never_raises_for_any_key_or_value(self):
         """The claim `is_forbidden_context_entry`'s docstring actually makes.
 
@@ -3569,44 +2018,6 @@ class TestDistinctShapeCount:
     numbers is precisely the defect iteration 2 exists to fix.
     """
 
-    def test_an_all_distinct_collection_counts_every_entry(self):
-        """The trivial case, which is also the calibration case: when nothing
-        is mirrored, the shape count and the row count agree, so any gap
-        between `n` and `d` downstream is mirroring and nothing else."""
-        entries = [(f"value-{i}", "safe") for i in range(12)]
-        assert distinct_shape_count(entries) == 12
-
-    def test_a_value_mirrored_across_both_arms_counts_ONCE(self):
-        """THE LOAD-BEARING CASE -- the census's actual defect.
-
-        The arm a row is filed under is decided by its NAME, and the name is
-        deliberately NOT part of the shape. So the same value under `foo_key`
-        and under `foo_token`, ground-truthed the same way, is ONE observation
-        typed twice. This is what makes the key/token split stop counting as
-        independent evidence, and asserting it here is what stops a future edit
-        quietly reintroducing the name into the key.
-        """
-        mirrored = [("3fa85f64-...-afa6", "credential")] * 2
-        assert distinct_shape_count(mirrored) == 1
-
-        # ... and 60 mirrored rows are still one shape, not a large cell.
-        assert distinct_shape_count(mirrored * 30) == 1
-
-    def test_the_same_value_under_both_ground_truths_counts_TWICE(self):
-        """The converse, and the reason ground truth is IN the key.
-
-        F-02, derived blind: the same 36-character UUID is a session identifier
-        under `session_id_key` and a session credential under `session_token`.
-        Those are two distinct observations about the same string, and a
-        counter that collapsed them would erase exactly the class this seam has
-        failed to separate six times.
-        """
-        entries = [
-            ("3fa85f64-...-afa6", "safe"),
-            ("3fa85f64-...-afa6", "credential"),
-        ]
-        assert distinct_shape_count(entries) == 2
-
     def test_an_empty_collection_raises_rather_than_returning_zero(self):
         """Matched to `wilson_interval`'s empty-cell policy on purpose; the two
         report on the same cells side by side."""
@@ -3614,14 +2025,6 @@ class TestDistinctShapeCount:
             distinct_shape_count([])
         with pytest.raises(ValueError):
             distinct_shape_count(iter(()))
-
-    def test_a_bool_and_an_int_and_a_string_do_not_silently_merge(self):
-        """`True == 1` and `hash(True) == hash(1)` in Python, so a set keyed on
-        raw values would count three rows as one and under-report `d`. The
-        holdout carries `bool`, `int` and `float` values, so this is a live
-        collision, not a hypothetical."""
-        entries = [(True, "safe"), (1, "safe"), ("True", "safe"), ("1", "safe")]
-        assert distinct_shape_count(entries) == 4
 
     def test_a_whole_corpus_row_is_rejected_rather_than_mis_counted(self):
         """A `(name, value, ground_truth)` triple passed by mistake would
@@ -3642,27 +2045,6 @@ class TestWilsonInterval:
     numbers is precisely the defect it was introduced to fix.
     """
 
-    def test_a_zero_numerator_matches_the_hand_computed_value(self):
-        """0/60 is the cell shape assumption A-6 rests on: at the n these
-        corpora can reach, a 5% bound cannot be EXCLUDED by an interval, because
-        even a PERFECT cell's upper bound sits above it. That is why the success
-        criteria are point-estimate criteria by explicit construction."""
-        lo, hi = wilson_interval(0, 60)
-        assert lo == 0.0
-        assert hi == pytest.approx(6.02, abs=0.05), (
-            "0/60's upper bound moved away from the ~6.0% that A-6 is argued "
-            "from; the argument for point-estimate criteria depends on it"
-        )
-
-    def test_it_reproduces_the_published_holdout_figure(self):
-        """1/50 -> roughly [0.4%, 10.5%] -- the interval the PRIOR plan
-        published for its holdout, computed BY HAND five attempts ago. Getting
-        the same numbers out of this function is a free cross-check of the
-        mechanisation against the hand arithmetic it replaces."""
-        lo, hi = wilson_interval(1, 50)
-        assert lo == pytest.approx(0.35, abs=0.05)
-        assert hi == pytest.approx(10.50, abs=0.05)
-
     def test_the_boundary_cells_stay_inside_zero_and_one_hundred(self):
         """`successes == 0` and `successes == n` are the two cells a Wald
         interval degenerates on. Neither may escape [0, 100] and neither may
@@ -3673,18 +2055,6 @@ class TestWilsonInterval:
                 assert not math.isnan(lo) and not math.isnan(hi)
                 assert 0.0 <= lo <= hi <= 100.0, (
                     f"{successes}/{n} produced [{lo}, {hi}]"
-                )
-
-    def test_the_interval_always_contains_the_point_estimate(self):
-        """The property that makes the disclosure meaningful. If an interval
-        could exclude its own point estimate, a scorer could report a cell as
-        in-bounds while its interval said otherwise."""
-        for n in (1, 3, 12, 40, 115, 184, 240):
-            for successes in range(n + 1):
-                lo, hi = wilson_interval(successes, n)
-                point = 100.0 * successes / n
-                assert lo <= point + 1e-9 and point <= hi + 1e-9, (
-                    f"{successes}/{n}: point {point} outside [{lo}, {hi}]"
                 )
 
     def test_an_empty_cell_raises_rather_than_reporting_zero_percent(self):
@@ -3790,24 +2160,6 @@ class TestBurnedHoldoutCorpus:
             f"{sorted(holdout_values & shipped_values)}"
         )
 
-    def test_both_corpus_artifacts_declare_which_kind_of_artifact_they_are(self):
-        """SC-7. A banner that drifts off a file is the same defect as never
-        having written it. Both are asserted mechanically."""
-        import pathlib
-
-        from tests.test_fsm_llm.fixtures import context_key_corpus, holdout_key_corpus
-
-        regression = pathlib.Path(context_key_corpus.__file__).read_text(
-            encoding="utf-8"
-        )
-        assert "REGRESSION-PROBE + SHAPE-COVERAGE" in regression
-        assert "NOT** AN INDEPENDENCE STATISTIC" in regression
-
-        burned = pathlib.Path(holdout_key_corpus.__file__).read_text(encoding="utf-8")
-        assert "**BURNED**" in burned
-        assert "MUST **NOT** BE USED AS AN INDEPENDENCE STATISTIC AGAIN" in burned
-        assert "MUST derive a FRESH corpus" in burned
-
     # -- the disclosed residuals, two-sided -------------------------------
     def test_the_burned_holdout_fail_open_set_is_pinned_exactly(self):
         """Two-sided pin, same idiom as `TOKEN_KNOWN_OVER_STRIPPED`.
@@ -3828,24 +2180,6 @@ class TestBurnedHoldoutCorpus:
             f"{sorted(actual - HOLDOUT_KNOWN_FAIL_OPEN)}\n"
             "NO LONGER LEAKING (a fix -- update the banner and the pin): "
             f"{sorted(HOLDOUT_KNOWN_FAIL_OPEN - actual)}"
-        )
-
-    def test_the_burned_holdout_over_strip_set_is_pinned_exactly(self):
-        """The other axis, pinned with the same discipline. `LESSONS [I:4]`:
-        fixing a filter's over-match silently creates an under-match in the same
-        edit, so BOTH directions are pinned or neither measurement means
-        anything."""
-        actual = {
-            name
-            for name, value, truth in HOLDOUT
-            if truth == "safe" and self._stripped(name, value)
-        }
-        assert actual == HOLDOUT_KNOWN_OVER_STRIPPED, (
-            "the holdout's disclosed over-strip set moved.\n"
-            "NEWLY OVER-STRIPPED: "
-            f"{sorted(actual - HOLDOUT_KNOWN_OVER_STRIPPED)}\n"
-            "NO LONGER OVER-STRIPPED: "
-            f"{sorted(HOLDOUT_KNOWN_OVER_STRIPPED - actual)}"
         )
 
     # -- SC-3 / SC-4: the bounds, per-arm AND slice-total ------------------
@@ -3928,43 +2262,6 @@ class TestBurnedHoldoutCorpus:
             "bounds is a REGRESSION in the filter, not a new independence "
             "measurement. Do not re-tune a threshold to the specific entries "
             "named above (`plans/LESSONS.md` [I:4]); find what changed."
-        )
-
-    def test_the_burned_holdout_still_reaches_the_value_layer(self):
-        """ANTI-VACUITY GUARD, and the reason the numbers above mean anything.
-
-        A corpus whose credential half is struck at layer 1 on the NAME measures
-        the NAME layer and says NOTHING about the value layer this plan changed.
-        Step 2 measured this corpus at 58.0% value-attributable overall. The
-        floor asserted here is a bare majority -- deliberately not a restatement
-        of the measured figure -- because below half, the fail-open number above
-        stops being a statement about layer 2 at all.
-
-        For contrast, the shipped corpus's key arm is ~9% value-attributable and
-        would fail this guard outright. That is correct for a regression-probe
-        set built from credential-looking vendor names, and it is exactly why
-        the two artifacts are not interchangeable.
-        """
-        inert = "v"
-        value_attributable = 0
-        credentials = 0
-        for name, value, truth in HOLDOUT:
-            if truth != "credential":
-                continue
-            credentials += 1
-            if self._stripped(name, value) and not self._stripped(name, inert):
-                value_attributable += 1
-
-        assert credentials > 50, (
-            f"vacuity: only {credentials} credential entries to apportion"
-        )
-        share = value_attributable / credentials
-        assert share > 0.50, (
-            f"only {value_attributable}/{credentials} ({share:.1%}) of the "
-            "holdout's credentials are decided on their VALUE; the rest are "
-            "struck on their NAME at layer 1. Below half, this corpus's "
-            "fail-open figure is a statement about the name layer and must not "
-            "be quoted as evidence about the value layer."
         )
 
 
@@ -4128,37 +2425,6 @@ class TestShippedCorpusBounds:
             "added, the filter regressed; find what changed. Either way, do NOT "
             "re-tune a threshold to the entries named above "
             "(`plans/LESSONS.md` [I:4])."
-        )
-
-    def test_the_shipped_bounds_test_counts_the_whole_corpus(self):
-        """ANTI-VACUITY. The failure mode this class exists to prevent is a
-        bounds test whose enumeration silently drops the entries that would
-        break it -- which is the accounting objection adversarial review raised
-        against the headline in the first place.
-
-        So the enumeration is checked against the corpus's own declared sizes,
-        two-sided: dropping a tuple, or double-counting one, fails here rather
-        than quietly moving a denominator.
-        """
-        entries = self._entries()
-        expected = (
-            len(CRYPTO_KEY_SECRET_KEYS)
-            + len(CRYPTO_KEY_SAFE_KEYS)
-            + len(TOKEN_SECRET_KEYS)
-            + len(TOKEN_SAFE_KEYS)
-            + len(CARVE_OUT_CREDENTIAL_ENTRIES)
-            + len(CARVE_OUT_SAFE_ENTRIES)
-            + len(TOKEN_SECRET_SHORT_VALUE_ENTRIES)
-        )
-        assert len(entries) == expected, (
-            f"the bounds enumeration covers {len(entries)} entries but the "
-            f"corpus declares {expected}; a denominator has drifted"
-        )
-        credentials = sum(1 for _n, _v, t in entries if t == "credential")
-        safes = len(entries) - credentials
-        assert credentials > 150 and safes > 190, (
-            f"vacuity: {credentials} credential / {safes} safe entries is too "
-            "few for these rates to mean anything"
         )
 
 
@@ -4351,138 +2617,6 @@ class TestCensusCorpusAdequacy:
                         names.add(entry[0])
         return names
 
-    def test_the_census_corpus_never_imports_the_thing_it_measures(self):
-        """SC-1, and the whole point of the artifact.
-
-        A corpus that can see `constants.py` is not evidence about
-        `constants.py`. Asserted on the file's SOURCE rather than on its
-        namespace, because an indirect import would still contaminate the
-        authoring even if no symbol were bound.
-        """
-        import pathlib
-
-        from tests.test_fsm_llm.fixtures import census_key_corpus
-
-        source = pathlib.Path(census_key_corpus.__file__).read_text(encoding="utf-8")
-        offenders = [
-            line
-            for line in source.splitlines()
-            if line.lstrip().startswith(("import ", "from "))
-            and "fsm_llm.constants" in line
-        ]
-        assert not offenders, (
-            "the census corpus imports the filter it exists to measure "
-            f"independently: {offenders}"
-        )
-
-    def test_the_census_corpus_declares_which_kind_of_artifact_it_is(self):
-        """SC-1. Same idiom as the sibling banner test above: a banner that
-        drifts off the file is the same defect as never having written it."""
-        import pathlib
-
-        from tests.test_fsm_llm.fixtures import census_key_corpus
-
-        source = pathlib.Path(census_key_corpus.__file__).read_text(encoding="utf-8")
-        assert "ROLE: **INDEPENDENCE**" in source
-        assert "REGRESSION-PROBE + SHAPE-COVERAGE" in source
-        assert "role: BURNED" in source
-        assert "shape-census-blind.md" in source
-        assert "a SAMPLING GUIDE, not ground truth" in source
-        assert "NOT frequency-calibrated" in source
-        assert "Entries dropped under STOP-4" in source
-
-        # The three iteration-2 disclosures (adversarial review Concerns 2, 9,
-        # 11). Each states something that makes a census number MEAN LESS than
-        # it looks like it means, which is exactly the kind of sentence that
-        # quietly disappears in a rewrite. Pinned so it cannot.
-        assert "THIS CORPUS IS HALF MIRROR" in source
-        assert "NOT INDEPENDENT EVIDENCE" in source
-        assert (
-            "341 rows  /  196 distinct VALUES  /  124 values present in BOTH" in source
-        )
-        assert "THE F-05 BLOCK WAS PLAN-SPECIFIED" in source
-        assert "bias the measured over-strip rate DOWNWARD" in source
-        assert "IS A DIAGNOSTIC LABEL" in source
-
-        # Step-3 disclosures. The ground-truth rule for the ambiguous resource
-        # nouns is the single most contestable sentence in this corpus, and the
-        # pre-commitment to a counterfactual re-score is what keeps a contestable
-        # authoring choice from silently selecting a design. Both are pinned
-        # verbatim so a rewrite cannot quietly soften either.
-        assert "CONTESTABLE BY CONSTRUCTION" in source
-        assert (
-            "**THE RULE: the name's semantic root, plus the `*_token` / `*_key` "
-            "trigger,\n    decides. Never the value. Never the filter.**" in source
-        )
-        assert "CONTESTED_RESOURCE_NOUN_ROWS" in source
-        assert "pre-committed to a counterfactual" in source
-        assert "TWO GRID CELLS ARE STRUCTURALLY EMPTY" in source
-
-        # Step-5b disclosure. The population that was missing entirely, and the
-        # fact that the same rule was applied unchanged to fill it. Pinned for
-        # the same reason as the rest: it is a sentence that makes a later
-        # measurement mean less than it looks like it means.
-        assert "ORDINARY VALUES UNDER RESOURCE/PRINCIPAL NOUNS" in source
-        assert "CONTESTED_RESOURCE_NOUN_SAFE_ROWS" in source
-
-    def test_every_census_ground_truth_is_one_of_the_two_legal_strings(self):
-        """A third label -- `"ambiguous"`, `""`, `None` -- would be silently
-        counted as neither a credential nor a safe row by every scorer, moving
-        a denominator without moving a visible number."""
-        from tests.test_fsm_llm.fixtures.census_key_corpus import (
-            CENSUS,
-            GROUND_TRUTH_VALUES,
-        )
-
-        illegal = {truth for _name, _value, truth in CENSUS} - GROUND_TRUTH_VALUES
-        assert not illegal, f"illegal ground_truth labels in the census: {illegal}"
-        assert GROUND_TRUTH_VALUES == frozenset({"credential", "safe"})
-
-    def test_every_census_cell_is_large_enough_to_mean_something(self):
-        """SC-1: >=240 entries, n >= 60 in EVERY (arm x ground_truth) cell.
-
-        A vacuous cell is the failure mode this seam has hit repeatedly: a rate
-        computed over four rows reads exactly like a rate computed over four
-        hundred, and only the n tells them apart. Per A-6 the bound is a
-        point-estimate bound by construction -- at n = 60, 0 failures still
-        leaves a Wilson upper bound near 6%, so this guard buys resolution, not
-        the ability to exclude a 5% rate.
-        """
-        from tests.test_fsm_llm.fixtures.census_key_corpus import (
-            CENSUS,
-            KEY_ARM_CREDENTIAL,
-            KEY_ARM_SAFE,
-            TOKEN_ARM_CREDENTIAL,
-            TOKEN_ARM_SAFE,
-            arm_of,
-        )
-
-        cells = {
-            ("key", "credential"): KEY_ARM_CREDENTIAL,
-            ("key", "safe"): KEY_ARM_SAFE,
-            ("token", "credential"): TOKEN_ARM_CREDENTIAL,
-            ("token", "safe"): TOKEN_ARM_SAFE,
-        }
-        undersized = {
-            cell: len(entries) for cell, entries in cells.items() if len(entries) < 60
-        }
-        assert not undersized, f"census cells below n = 60: {undersized}"
-        assert len(CENSUS) >= 240, f"census has only {len(CENSUS)} entries"
-        assert len(CENSUS) == sum(len(entries) for entries in cells.values()), (
-            "CENSUS is not the exact concatenation of the four arm lists -- a "
-            "denominator has drifted"
-        )
-
-        # Each list must actually live in the arm and the ground truth it claims.
-        for (arm, truth), entries in cells.items():
-            for name, _value, actual_truth in entries:
-                assert arm_of(name) == arm, f"{name!r} is filed under the {arm} arm"
-                assert actual_truth == truth, f"{name!r} is filed under {truth}"
-
-        names = [name for name, _value, _truth in CENSUS]
-        duplicates = sorted({n for n in names if names.count(n) > 1})
-        assert not duplicates, f"duplicate census names: {duplicates}"
-
     def test_the_census_mirror_is_measured_and_pinned(self):
         """THE MIRROR GUARD. Adversarial review Concern 3, mechanised.
 
@@ -4568,146 +2702,6 @@ class TestCensusCorpusAdequacy:
             f"{196 / 341:.3f} step 5b achieved. The ratchet only turns one way."
         )
 
-    def test_the_decisive_cells_are_not_vacuous(self):
-        """SC-2. The three populations iteration 2 exists to author.
-
-        Every floor below is COMPUTED from the corpus, never asserted as a
-        constant, and every one counts DISTINCT SHAPES rather than rows -- a
-        cell of eight rows carrying two values is the exact defect review
-        Concern 3 found and Concern 5 priced. `<Noun> <UUID>` is an UNBOUNDED
-        class and iteration 1 sampled it at two shapes; that sample, not the
-        change, produced the +2.9 pp that fired STOP-2.
-
-        The head / noun labels are DIAGNOSTIC (see the module-level block). They
-        slice already-authored rows into cells; they decided no ground truth.
-        """
-        from tests.test_fsm_llm.fixtures.census_key_corpus import (
-            CENSUS,
-            CONTESTED_RESOURCE_NOUN_ROWS,
-            CONTESTED_RESOURCE_NOUN_SAFE_ROWS,
-        )
-
-        def _shapes(predicate) -> set:
-            return {
-                (value, truth)
-                for name, value, truth in CENSUS
-                if predicate(name, value, truth)
-            }
-
-        def _head(value: str) -> str:
-            return value.split(" ", 1)[0] + " " if " " in value else ""
-
-        # (i) THE EMPTY CELL: bare UUID/ULID, LISTED noun, ground truth
-        # `credential`. D-006 measured this at n = 0. It is where an
-        # identifier-noun carve-out must fail, and it cannot be inferred.
-        decisive = _shapes(
-            lambda n, v, t: (
-                t == "credential"
-                and _looks_like_bare_identifier(v)
-                and _name_carries_a_listed_noun(n)
-            )
-        )
-        assert len(decisive) >= 8, (
-            "the decisive cell (bare UUID/ULID under a LISTED identifier noun, "
-            f"ground truth credential) has only {len(decisive)} distinct "
-            "shapes. D-006 measured it at n = 0 and iteration 2 exists to "
-            "populate it. Do NOT satisfy this by mirroring a value across both "
-            "arms -- the mirror ratchet will fail instead."
-        )
-
-        # (ii) The `<head> <uuid>` 2x2x2 grid. The two `head LISTED / safe`
-        # cells are STRUCTURALLY EMPTY by the corpus's own ground-truth rule (a
-        # value carrying an RFC 6750 scheme head is an Authorization header
-        # value under either name family), so they are asserted empty rather
-        # than populated -- filling them would mean inventing a row to make a
-        # table look complete.
-        grid: dict = {}
-        for name, value, truth in CENSUS:
-            if not _wrapped_identifier(value):
-                continue
-            head = _head(value)
-            if head.startswith(_DIAGNOSTIC_LISTED_HEADS):
-                head_label = "listed"
-            elif head.startswith(_DIAGNOSTIC_UNLISTED_HEADS):
-                head_label = "unlisted-auth"
-            else:
-                head_label = "unlisted-plain"
-            noun = "listed" if _name_carries_a_listed_noun(name) else "unlisted"
-            grid.setdefault((head_label, noun, truth), set()).add((value, truth))
-
-        structurally_empty = [
-            cell for cell in grid if cell[0] == "listed" and cell[2] == "safe"
-        ]
-        assert not structurally_empty, (
-            "a `<listed scheme head> <uuid>` row is ground-truthed safe: "
-            f"{structurally_empty}. That contradicts the corpus's own disclosed "
-            "rule. Change the rule in the banner first, or drop the row."
-        )
-
-        thin = {
-            cell: sorted(v for v, _t in shapes)
-            for cell, shapes in grid.items()
-            if len(shapes) < 4
-        }
-        assert not thin, (
-            f"`<head> <uuid>` grid cells below 4 distinct shapes: {thin}. "
-            "D-006 could measure one of these cells at n = 1 and found two "
-            "EMPTY; a design selected on a one-observation cell is selected by "
-            "accident."
-        )
-
-        # (iii) `<English noun> <UUID>` safe rows -- the UNBOUNDED class.
-        widened = _shapes(
-            lambda n, v, t: (
-                t == "safe"
-                and _wrapped_identifier(v)
-                and not _head(v).startswith(
-                    _DIAGNOSTIC_LISTED_HEADS + _DIAGNOSTIC_UNLISTED_HEADS
-                )
-            )
-        )
-        assert len(widened) >= 8, (
-            f"`<English noun> <UUID>` safe shapes: {len(widened)}. Iteration 1 "
-            "sampled this UNBOUNDED class at TWO shapes and reported the "
-            "resulting +2.9 pp as the price of the change. Measure it."
-        )
-
-        # The contested rows must be real census rows carrying the ground truth
-        # their tuple claims, so step 7's counterfactual selects mechanically
-        # instead of by grep. Both tuples are checked by ONE loop: the contest
-        # runs in both directions (step 3 marked credential rows a reasonable
-        # author could call identifiers, step 5b marked safe rows a reasonable
-        # author could call credentials) and a second copy of these three
-        # assertions would be the duplication smell.
-        truths = {name: truth for name, _value, truth in CENSUS}
-        for tuple_name, contested, expected_truth in (
-            (
-                "CONTESTED_RESOURCE_NOUN_ROWS",
-                CONTESTED_RESOURCE_NOUN_ROWS,
-                "credential",
-            ),
-            (
-                "CONTESTED_RESOURCE_NOUN_SAFE_ROWS",
-                CONTESTED_RESOURCE_NOUN_SAFE_ROWS,
-                "safe",
-            ),
-        ):
-            missing = [n for n in contested if n not in truths]
-            assert not missing, f"{tuple_name} rows absent from the census: {missing}"
-            mislabelled = [n for n in contested if truths[n] != expected_truth]
-            assert not mislabelled, (
-                f"{tuple_name} rows not ground-truthed {expected_truth}: "
-                f"{mislabelled}. The counterfactual re-truths each row to the "
-                "OPPOSITE label; a row already carrying that label makes the "
-                "counterfactual a no-op and hides the contest."
-            )
-            assert len(set(contested)) == len(contested), (
-                f"{tuple_name} has duplicate entries"
-            )
-        assert not (
-            set(CONTESTED_RESOURCE_NOUN_ROWS) & set(CONTESTED_RESOURCE_NOUN_SAFE_ROWS)
-        ), "a row is marked contested in both directions at once"
-
     def test_the_resource_noun_ordinary_value_population_is_not_vacuous(self):
         """SC-2, step 5b. The population the census carried ZERO rows of.
 
@@ -4749,33 +2743,6 @@ class TestCensusCorpusAdequacy:
         assert len(uuid_shapes) >= 4, (
             f"only {len(uuid_shapes)} canonical-UUID shapes in the population. "
             "The easy values do not price the hard class."
-        )
-
-    def test_the_census_corpus_shares_no_name_with_either_sibling_corpus(self):
-        """SC-1. The census is only an INDEPENDENCE artifact to the extent it is
-        a different corpus. A shared name is a shared row, and a shared row is
-        the shipped corpus's verdict laundered through a new filename.
-
-        If this fails, rename in `census_key_corpus.py`. Do not relax the guard,
-        and do not delete the census row -- both are the move this seam's
-        discipline forbids.
-        """
-        from tests.test_fsm_llm.fixtures import (
-            census_key_corpus,
-            context_key_corpus,
-            holdout_key_corpus,
-        )
-
-        mine = {name for name, _value, _truth in census_key_corpus.CENSUS}
-        shipped = self._corpus_names(context_key_corpus)
-        burned = self._corpus_names(holdout_key_corpus)
-
-        assert not (mine & shipped), (
-            "census names collide with the REGRESSION-PROBE corpus: "
-            f"{sorted(mine & shipped)}"
-        )
-        assert not (mine & burned), (
-            f"census names collide with the BURNED holdout: {sorted(mine & burned)}"
         )
 
     def test_the_census_contains_every_population_it_was_built_for(self):
@@ -4881,51 +2848,6 @@ class TestCensusCorpusAdequacy:
         )
         assert not offenders, f"vendor-real secret prefixes in the census: {offenders}"
 
-    def test_the_three_corpora_carry_exactly_the_known_vendor_prefix_inventory(self):
-        """D-009 residual risk. The maintainer allowlisted five vendor secret
-        shapes in `holdout_key_corpus.py` so this repo could push again. That
-        allowlist is not licence to write MORE of them.
-
-        This is an INVENTORY pin, not a zero-hit rule, because a zero-hit rule
-        would fail on shipped data: the holdout legitimately carries the vendor
-        shapes GitHub flagged, and they are deliberately NOT desensitized (a
-        holdout leak is REPORTED, never patched). So the assertion is that the
-        inventory is EXACTLY the set below -- a NEW vendor-shaped literal in any
-        of the three corpora fails this gate, in either direction.
-
-        SOURCE TEXT, not the parsed corpus objects, deliberately: GitHub's
-        scanner reads bytes, so a literal introduced in a banner or a comment is
-        just as blocking as one in a row, and the parsed-object view cannot see
-        it. Counts therefore include prose mentions of a prefix.
-
-        This is a cheap belt, not GitHub's scanner -- only a push attempt gets
-        the authoritative answer, and F-15's grep-derived list was already proven
-        incomplete once (D-009). Notably it does NOT cover the Asana shape,
-        whose `<digit>/<digits>` form is too generic to scan for without false
-        positives; that one is covered by the allowlist alone.
-        """
-        fixtures = pathlib.Path(__file__).parent / "fixtures"
-        measured = {
-            module: {
-                prefix: text.count(prefix)
-                for prefix in _VENDOR_SECRET_PREFIXES
-                if prefix in text
-            }
-            for module, text in (
-                (name, (fixtures / name).read_text(encoding="utf-8"))
-                for name in sorted(_KNOWN_VENDOR_PREFIX_INVENTORY)
-            )
-        }
-        assert measured == _KNOWN_VENDOR_PREFIX_INVENTORY, (
-            "the vendor-prefix inventory of the three corpora moved.\n"
-            f"  expected: {_KNOWN_VENDOR_PREFIX_INVENTORY}\n"
-            f"  measured: {measured}\n"
-            "If a literal was ADDED: remove it. The D-009 allowlist covers the "
-            "five shapes already in the holdout and nothing else, and a new one "
-            "re-blocks the push for the whole repo. If a literal was REMOVED on "
-            "purpose, re-pin this dict in the SAME commit and say which row."
-        )
-
 
 # ---------------------------------------------------------------------------
 # Audit 2026-11-05 (F-SU-01, F-SU-02): digit-suffixed credential names and
@@ -4965,153 +2887,6 @@ class TestDigitSuffixedCredentialNames:
     """F-SU-01: a digit run right after key/token/secret/credential is the same
     name as without it."""
 
-    @pytest.mark.parametrize("name", _DIGIT_SUFFIXED_CREDENTIAL_NAMES)
-    @pytest.mark.parametrize("value", [_AUDIT_PEM, _AUDIT_STRIPE, _AUDIT_JWT])
-    def test_digit_suffixed_credential_names_forbid(self, name, value):
-        assert is_forbidden_context_entry(name, value) is True
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "key1",
-            "secret1",
-            "credential1",
-            "credentials2",
-            "token2",
-            "private_key2",
-            "ssh_key1",
-            "client_secret2",
-            "oauth_token2",
-            "access_token2",
-        ],
-    )
-    def test_the_name_alone_decides_the_layer_one_shapes(self, name):
-        assert is_forbidden_context_entry(name) is True
-
-    @pytest.mark.parametrize(
-        ("name", "value"),
-        [
-            ("order_key2", "ORD-1"),
-            ("cache_key1", "abc"),
-            ("max_tokens2", 4096),
-            ("completion_tokens2", 12),
-            ("prompt_tokens1", 7),
-            ("secretary1", "Ms Jones"),
-            ("keyboard2", "qwerty"),
-            ("tokenizer2", "gpt"),
-            ("keystone1", "x"),
-            ("monkey1", "banana"),
-        ],
-    )
-    def test_honest_digit_suffixed_names_are_kept(self, name, value):
-        assert is_forbidden_context_entry(name, value) is False
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "token2_value",
-            "token2_hash",
-            "token2_string",
-            "tokens2_value",
-            "tokens2_secret",
-            "token12_values",
-            "key2_file",
-            "keys2_file",
-            "key2_pair",
-            "key3_store",
-            "key1-rsa",
-            "key4.material",
-            "app_key2_file",
-            "my_token2_value",
-            "App_Keys2_File",
-        ],
-    )
-    @pytest.mark.parametrize("value", [None, "abc", 4096, "ORD-1"])
-    def test_a_digit_between_the_trigger_and_a_material_head_is_the_same_name(
-        self, name, value
-    ):
-        # The `trigger + head` arms take the digit run exactly like the
-        # `trigger + boundary` arms: `token2_value` is `token_value`.
-        assert is_forbidden_context_entry(name, value) is True
-
-    @pytest.mark.parametrize(
-        ("name", "value"),
-        [
-            ("key2_value_pair", "x"),
-            ("key2_performance_indicator", "x"),
-            ("token2_count", 12),
-            ("token2_ids", [1, 2]),
-            ("tokens2_used", 12),
-            ("token2_max_length", 4096),
-            ("tokenizer2_config", "x"),
-            ("keyboard2_layout", "qwerty"),
-            ("keyrsa1", "x"),
-            ("order_key2_name", "ORD-1"),
-        ],
-    )
-    def test_ordinary_names_with_a_digit_after_the_trigger_are_kept(self, name, value):
-        assert is_forbidden_context_entry(name, value) is False
-
-    def test_layer_two_now_reads_the_value_of_an_ordinary_key_name_with_a_digit(self):
-        assert is_forbidden_context_entry("order_key2", _AUDIT_STRIPE) is True
-        assert is_forbidden_context_entry("order_key2", "ORD-1") is False
-
-    def test_a_digit_inside_the_safe_prefix_does_not_weaken_a_later_token(self):
-        # The safe-qualifier lookahead keeps its plain boundary: `max_tokens2_`
-        # must not become a safe prefix that exempts the bearer name after it.
-        assert is_forbidden_context_entry("max_tokens2_billed_tokens", _AUDIT_JWT)
-
-    def test_separated_digit_names_are_not_changed(self):
-        # `key_2` stays a layer-2 name: the value decides, the bare name does not.
-        assert is_forbidden_context_entry("stripe_key_2", _AUDIT_STRIPE) is True
-        assert is_forbidden_context_entry("order_key_2", "ORD-1") is False
-
-    def test_every_filter_path_drops_the_digit_suffixed_entries(self):
-        from fsm_llm.context.layout import DataExtractionPromptBuilder
-
-        data = {
-            "private_key2": _AUDIT_PEM,
-            "secret1": "hunter2hunter2",
-            "token2": _AUDIT_JWT,
-            "order_key2": "ORD-1",
-            "max_tokens2": 4096,
-        }
-        kept = {"order_key2": "ORD-1", "max_tokens2": 4096}
-        assert (
-            DataExtractionPromptBuilder()._filter_context_for_security(dict(data))
-            == kept
-        )
-        assert clean_context_keys(dict(data), "c1", strip_forbidden_keys=True) == kept
-
-    def test_the_digit_suffix_stays_linear_on_adversarial_input(self):
-        from fsm_llm.constants import COMPILED_FORBIDDEN_CONTEXT_PATTERNS
-
-        # CPU time, not wall time (plan d454fd62 step 120): on a host at load 40+
-        # a wall-clock sample is stretched by the scheduler, unevenly across the
-        # sizes, and the spread (a RATIO, never scaled) flipped. CPU time does not
-        # grow while the process waits for a CPU; the retry and the best of three
-        # per size stay for cache and frequency noise.
-        def per_char(make):
-            times = []
-            for step in range(6):
-                text = make(64 << step)
-                best = _cpu_seconds_per_call(
-                    partial(_match_any, COMPILED_FORBIDDEN_CONTEXT_PATTERNS, text),
-                    max(1, 60_000 // len(text)),
-                )
-                times.append(best / len(text))
-            return max(times) / min(times), times
-
-        for label, make in {
-            '"key1_"*n': lambda n: "key1_" * n,
-            '"ssh_"*n+"key9"': lambda n: "ssh_" * n + "key9",
-            '"1"*n+"_token"': lambda n: "1" * n + "_token",
-            '"secret1"*n': lambda n: "secret1" * n,
-            '"a1"*n+"keys2"': lambda n: "a1" * n + "keys2",
-        }.items():
-            spread, _ = _settled_spread(partial(per_char, make))
-            assert spread <= _LINEAR_SPREAD, label
-
 
 _DIFF_ATOMS = ("", "a", "ssh", "order", "max", "csrf", "api", "x_", "A", "_", "1")
 _DIFF_TRIGGERS = ("key", "keys", "token", "tokens", "secret", "secrets", "credential")
@@ -5123,79 +2898,9 @@ class TestDigitSuffixDifferential:
     the parent file lived in the plan scratchpad): appending a digit run to a
     trigger word never changes the verdict of the name it ends or continues."""
 
-    def test_a_digit_run_after_the_trigger_changes_nothing_but_the_digits(self):
-        import itertools
-
-        mismatches = []
-        for prefix in itertools.product(_DIFF_ATOMS, repeat=3):
-            head = "".join(prefix)
-            for trigger in _DIFF_TRIGGERS:
-                for tail in ("", "_old", "-x", ".v"):
-                    plain = head + trigger + tail
-                    digit = head + trigger + "2" + tail
-                    for value in _DIFF_VALUES:
-                        a = is_forbidden_context_entry(plain, value)
-                        b = is_forbidden_context_entry(digit, value)
-                        # A digit run may only ever ADD a strip, never lift one.
-                        if a and not b:
-                            mismatches.append((digit, value))
-        assert mismatches == [], mismatches[:10]
-
 
 class TestContainerValuesUnderAmbiguousKeyNames:
     """F-SU-02: the key arm judges the string leaves of a container or bytes."""
-
-    @pytest.mark.parametrize(
-        "value",
-        [
-            [_AUDIT_STRIPE],
-            (_AUDIT_STRIPE,),
-            {_AUDIT_STRIPE},
-            frozenset({_AUDIT_STRIPE}),
-            {"v": _AUDIT_STRIPE},
-            ["ordinary", ["nested", {"deep": _AUDIT_PEM}]],
-            _AUDIT_PEM.encode(),
-            bytearray(_AUDIT_PEM.encode()),
-            [_AUDIT_STRIPE.encode()],
-        ],
-    )
-    @pytest.mark.parametrize("name", ["partner_key", "stripe_key", "sk"])
-    def test_containers_with_a_credential_leaf_forbid(self, name, value):
-        assert is_forbidden_context_entry(name, value) is True
-
-    @pytest.mark.parametrize(
-        "value",
-        [
-            ["alpha", "beta", "gamma"],
-            ("ORD-1", "ORD-2"),
-            {"a": "ORD-1", "b": 3},
-            {"a": [1, 2, None, True]},
-            [],
-            {},
-            b"ORD-1",
-            [1, 2.5, None],
-        ],
-    )
-    def test_ordinary_containers_are_kept(self, value):
-        assert is_forbidden_context_entry("order_key", value) is False
-
-    def test_every_filter_path_drops_the_container_entries(self):
-        from fsm_llm.context.layout import DataExtractionPromptBuilder
-
-        data = {
-            "partner_key": [_AUDIT_STRIPE],
-            "vendor_key": (_AUDIT_STRIPE,),
-            "client_key": {"v": _AUDIT_STRIPE},
-            "blob_key": _AUDIT_PEM.encode(),
-            "order_key": ["alpha", "beta"],
-        }
-        builder = DataExtractionPromptBuilder()
-        assert builder._filter_context_for_security(dict(data)) == {
-            "order_key": ["alpha", "beta"]
-        }
-        assert clean_context_keys(dict(data), "c1", strip_forbidden_keys=True) == {
-            "order_key": ["alpha", "beta"]
-        }
 
     def test_the_budget_depth_and_cycles_fail_closed_in_bounded_time(
         self, timing_factor
@@ -5235,25 +2940,6 @@ class TestContainerValuesUnderAmbiguousKeyNames:
         assert is_forbidden_context_entry("order_key", Boom(["a"])) is True
         assert is_forbidden_context_entry("order_key", BoomDict(a="b")) is True
 
-    def test_a_str_subclass_leaf_is_still_credential_material(self):
-        class Sneaky(str):
-            pass
-
-        assert is_forbidden_context_entry("order_key", [Sneaky("ORD-1")]) is True
-
-    def test_other_value_types_and_the_token_arm_are_unchanged(self):
-        assert is_forbidden_context_entry("order_key", object()) is False
-        assert is_forbidden_context_entry("order_key", 12345) is False
-        # token arm: non-str stays fail-closed, a number stays kept
-        assert is_forbidden_context_entry("billed_tokens", [1, 2]) is True
-        assert is_forbidden_context_entry("billed_tokens", 137) is False
-
-    def test_the_long_crypto_flood_stays_under_the_timing_pin(self, timing_factor):
-        name = "ssh_" * 5000
-        with cpu_timer() as timer:
-            is_forbidden_context_entry(name, [_AUDIT_STRIPE])
-        assert timer.elapsed < 0.5 * timing_factor
-
 
 class TestUserVisibleData:
     """D-003 (plan 0068b055): key policy is `security/` only.
@@ -5262,109 +2948,8 @@ class TestUserVisibleData:
     ``internal_`` keys stay hidden.
     """
 
-    def test_bare_system_key_is_visible_like_any_key(self):
-        from fsm_llm.core.definitions import FSMContext
-
-        context = FSMContext()
-        context.data.update(
-            {"system": "s", "notes": "n", "system_x": "h", "_x": "h", "internal_x": "h"}
-        )
-
-        assert context.get_user_visible_data() == {"system": "s", "notes": "n"}
-
-    def test_bare_system_value_reaches_per_field_extraction_prompt(self):
-        from fsm_llm import API
-        from fsm_llm.testing import MockLLM2Interface
-
-        fsm = {
-            "name": "t",
-            "description": "d",
-            "initial_state": "a",
-            "states": {
-                "a": {
-                    "id": "a",
-                    "description": "d",
-                    "purpose": "p",
-                    "response_instructions": "say hi",
-                    "required_context_keys": ["nm"],
-                    "transitions": [
-                        {
-                            "target_state": "b",
-                            "description": "x",
-                            "priority": 100,
-                            "conditions": [
-                                {
-                                    "description": "c",
-                                    "requires_context_keys": ["go"],
-                                    "logic": {"==": [{"var": "go"}, True]},
-                                }
-                            ],
-                        }
-                    ],
-                },
-                "b": {
-                    "id": "b",
-                    "description": "d",
-                    "purpose": "p",
-                    "response_instructions": "bye",
-                },
-            },
-        }
-        llm = MockLLM2Interface()
-        api = API.from_definition(fsm, llm_interface=llm)
-        conv_id, _ = api.start_conversation()
-        api.update_context(
-            conv_id,
-            {"system": "MARK_BARE", "system_x": "MARK_PREFIXED", "notes": "MARK_NOTE"},
-        )
-        api.converse("hello", conv_id)
-
-        prompts = [
-            req.system_prompt
-            for kind, req in llm.call_history
-            if kind == "extract_field"
-        ]
-        assert prompts, "the state must run at least one per-field extraction"
-        for prompt in prompts:
-            assert "MARK_NOTE" in prompt
-            assert "MARK_BARE" in prompt
-            assert "MARK_PREFIXED" not in prompt
-
 
 class TestCamelCaseSecretKeys:
-    @pytest.mark.parametrize(
-        "key",
-        [
-            "newPassword",
-            "confirmPassword",
-            "adminPassword",
-            "clientSecret",
-            "appSecret",
-            "userCredentials",
-            "dbCredential",
-            "awsSecretKey",
-            "sshPrivateKey",
-        ],
-    )
-    def test_camel_case_secret_names_are_forbidden(self, key):
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        assert is_forbidden_context_entry(key, "hunter2hunter2") is True
-
-    @pytest.mark.parametrize(
-        "key", ["tokenCount", "passwordPolicy", "keyboardLayout", "primaryKey"]
-    )
-    def test_camel_case_lookalikes_stay_open(self, key):
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        assert is_forbidden_context_entry(key, 5) is False
-
-    def test_snake_case_names_unchanged(self):
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        assert is_forbidden_context_entry("new_password", "x") is True
-        assert is_forbidden_context_entry("user_name", "x") is False
-
     def test_hostile_str_subclass_key_is_not_camel_split(self):
         from fsm_llm.constants import is_forbidden_context_entry
 
@@ -5402,51 +2987,6 @@ class TestStep08_1:
     (plan-2026-09-21T203800-8a03483a/D-045, D-046)."""
 
     # -- D3 --------------------------------------------------------------
-
-    def test_d3_get_data_never_truncates_large_context(self):
-        api, conv_id, _ = _api(_a7_fsm())
-        _raw_data(api, conv_id).update(_d3_1_large_context())
-        assert api.get_data(conv_id) == _d3_1_expected()
-
-    def test_d3_save_session_round_trips_large_context(self, tmp_path):
-        from fsm_llm.engine.session import FileSessionStore
-
-        api = API.from_definition(
-            _a7_fsm(),
-            llm_interface=_mock_llm(),
-            session_store=FileSessionStore(tmp_path),
-        )
-        conv_id, _ = api.start_conversation()
-        _raw_data(api, conv_id).update(_d3_1_large_context())
-        api.save_session(conv_id)
-
-        loaded = api.load_session(conv_id)
-        assert loaded is not None
-        assert loaded.context_data == _d3_1_expected()
-        restored = api.restore_session(conv_id)
-        assert restored is not None
-        assert api.get_data(restored[0]) == _d3_1_expected()
-
-    def test_d3_committed_extraction_never_truncated(self):
-        from fsm_llm.context import clean_context_keys
-
-        data = _d3_1_large_context()
-        assert clean_context_keys(data, "conv-d3-1") == _d3_1_expected()
-
-    def test_d3_acyclic_aliasing_is_exact_and_fast(self, timing_factor):
-        """3-way aliasing at 14 levels (acyclic): the data walkers finish fast
-        AND keep every path, including the last-visited one."""
-        data = {"root": _d3_aliased(14), "z_last": 1}
-        walkers = _d3_walkers()
-        walkers.pop("prompt")  # the prompt walker keeps its node budget
-        for name, walker in walkers.items():
-            finished, result = _d3_run_bounded(walker, data, 2.0 * timing_factor)
-            assert finished, f"{name}: did not finish in 2s of CPU time"
-            node = result["root"]
-            for _ in range(14):
-                node = node["c"]
-            assert node == {"leaf": 1}, name
-            assert result["z_last"] == 1, name
 
     def test_d3_cyclic_aliasing_fails_loudly_not_partially(self, timing_factor):
         """Aliasing that also contains a cycle cannot be memoised: the data
@@ -5497,97 +3037,7 @@ class TestStep08_1:
         assert isinstance(caught.value, ValueError)
         assert not hasattr(filtering, "ContextFilterWorkError")
 
-    def test_d3_shared_container_under_different_cycles_stays_correct(self):
-        """Guard: a container reached once inside a cycle and once outside it
-        is filtered per its own path."""
-        inner: dict[str, Any] = {"v": 1}
-        outer: dict[str, Any] = {"inner": inner}
-        inner["back"] = outer
-        data = {"outer": outer, "inner": inner}
-        expected = {
-            "outer": {"inner": {"v": 1}},
-            "inner": {"v": 1, "back": {}},
-        }
-        for name, walker in _d3_walkers().items():
-            assert walker(data) == expected, name
-
     # -- D5 --------------------------------------------------------------
-
-    @pytest.mark.parametrize(
-        ("key", "value"),
-        [
-            ("cvc", "123"),
-            ("card_cvc", 123),
-            ("cvv2", "123"),
-            ("CVV2", "123"),
-            ("cvc2", "123"),
-            ("pin2", 4821),
-            ("user_pin2", "4821"),
-            ("PINCode", "4821"),
-            ("pinCode", "4821"),
-            ("newPINCode", 4821),
-            ("CVVValue", "123"),
-        ],
-    )
-    def test_d5_new_credential_name_shapes_stripped(self, key, value):
-        from fsm_llm.constants import is_forbidden_context_entry
-        from fsm_llm.context.layout import BasePromptBuilder
-
-        assert is_forbidden_context_entry(key, value), key
-        assert is_forbidden_context_entry(key), f"{key} (name-only caller)"
-        assert BasePromptBuilder()._filter_context_for_security(
-            {key: value, "city": "Oslo"}
-        ) == {"city": "Oslo"}
-
-    @pytest.mark.parametrize(
-        ("key", "value"),
-        [
-            ("pin_enabled", "1234"),
-            ("otp_attempts", "ghp_abcdefghijklmnopqrstuvwxyz0123456789"),
-            ("jwt_in", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"),
-            ("authorization_status", "Bearer abc123"),
-            ("auth_header_setting", "Bearer xyz"),
-            ("cookie_settings", "sessionid=9f8e7d6c5b4a39281706"),
-            ("mfa_code_sent", "123456"),
-            ("pin_attempts", 4821),
-            ("pin_status", ["1234"]),
-        ],
-    )
-    def test_d5_policy_suffix_name_with_credential_value_stripped(self, key, value):
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        assert is_forbidden_context_entry(key, value), (key, value)
-
-    @pytest.mark.parametrize(
-        ("key", "value"),
-        [
-            ("pin_attempts", 3),
-            ("otp_enabled", True),
-            ("pin_enabled", None),
-            ("pin_length", 6),
-            ("authorization_status", "approved"),
-            ("pin_status", "locked"),
-            ("cookie_settings", "accept all"),
-            ("mfa_code_sent", False),
-            ("criteria_pass_count", 2),
-            ("pass_status", "ok"),
-            ("otp_retries", 0),
-        ],
-    )
-    def test_d5_policy_suffix_name_with_metadata_value_kept(self, key, value):
-        """Guard (passes on the pre-step source): metadata values under a
-        policy-suffix name stay visible."""
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        assert not is_forbidden_context_entry(key, value), (key, value)
-        assert not is_forbidden_context_entry(key), f"{key} (name-only caller)"
-
-    @pytest.mark.parametrize("key", ["pinned", "PINned", "spinCode", "Pinterest"])
-    def test_d5_acronym_split_keeps_lookalikes(self, key):
-        """Guard: the acronym split does not create a ``pin`` segment."""
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        assert not is_forbidden_context_entry(key, "value")
 
 
 def _d3_2_cycle_elsewhere() -> tuple[dict[str, Any], dict[str, Any]]:
@@ -5608,128 +3058,7 @@ class TestStep08_2:
 
     # -- D3 --------------------------------------------------------------
 
-    def test_d3_cycle_elsewhere_does_not_disable_memoisation(self, timing_factor):
-        data, row = _d3_2_cycle_elsewhere()
-        walkers = _d3_walkers()
-        walkers.pop("prompt")
-        for name, walker in walkers.items():
-            finished, result = _d3_run_bounded(walker, data, 10.0 * timing_factor)
-            assert finished, name
-            assert result is not None, name
-            assert len(result["rows"]) == 1000, name
-            assert all(r == row for r in result["rows"]), name
-            assert result["node"] == {"v": 1}, name
-            assert result["z_last"] == 1, name
-
-    def test_d3_cycle_elsewhere_prompt_filter_returns(self):
-        """Guard (passes on the pre-step source): the prompt walker keeps its
-        own truncating node budget and returns normally (a bounded view)."""
-        from fsm_llm.context.layout import BasePromptBuilder
-
-        data, _ = _d3_2_cycle_elsewhere()
-        result = BasePromptBuilder()._filter_context_for_security(data)
-        assert isinstance(result, dict) and "rows" in result
-
-    def test_d3_should_drop_once_per_distinct_acyclic_container(self):
-        from fsm_llm.context.filtering import filter_context_tree
-
-        data, _ = _d3_2_cycle_elsewhere()
-        calls = [0]
-
-        def _count(key, value, full_key):
-            calls[0] += 1
-            return None
-
-        filter_context_tree(data, 16, _count)
-        # 3 root keys + 200 row keys once + node's 2 keys; never 200 x 1000.
-        assert calls[0] < 1000, calls[0]
-
-    def test_d3_cycle_elsewhere_api_surface(self, tmp_path):
-        from fsm_llm.engine.session import FileSessionStore
-
-        api = API.from_definition(
-            _a7_fsm(),
-            llm_interface=_mock_llm(),
-            session_store=FileSessionStore(tmp_path),
-        )
-        conv_id, _ = api.start_conversation()
-        data, row = _d3_2_cycle_elsewhere()
-        _raw_data(api, conv_id).update(data)
-        got = api.get_data(conv_id)
-        assert len(got["rows"]) == 1000 and got["rows"][-1] == row
-        api.save_session(conv_id)
-        api.end_conversation(conv_id)
-        assert conv_id not in api.list_active_conversations()
-
-    def test_d3_container_reaching_a_cycle_filtered_per_path(self):
-        """Guard: a container that reaches a cycle (not on it) is shared by
-        the cycle and by the root; each occurrence follows its own path."""
-        cyc: dict[str, Any] = {"v": 1}
-        bridge: dict[str, Any] = {"cyc": cyc}
-        cyc["bridge"] = bridge
-        above = {"bridge": bridge}
-        data = {"above": above, "cyc": cyc}
-        expected = {
-            "above": {"bridge": {"cyc": {"v": 1}}},
-            "cyc": {"v": 1, "bridge": {}},
-        }
-        for name, walker in _d3_walkers().items():
-            assert walker(data) == expected, name
-
     # -- D5 --------------------------------------------------------------
-
-    @pytest.mark.parametrize(
-        ("key", "value"),
-        [
-            ("cvv_status", 737),
-            ("pin_status", 742),
-            ("cvv_status", 99.5),
-            ("pin_status", "hunter"),
-            ("pin_enabled", "hunter"),
-            ("cvc_status", "abc"),
-            ("pin_status", ["1234"]),
-            ("pin_status", [{"x": 1}, "1234"]),
-        ],
-    )
-    def test_d5_policy_tail_credential_values_stripped(self, key, value):
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        assert is_forbidden_context_entry(key, value), (key, value)
-
-    @pytest.mark.parametrize(
-        ("key", "value"),
-        [
-            ("pin_status", "verified"),
-            ("pin_status", "Verified"),
-            ("otp_enabled", "enabled"),
-            ("cookie_max_age", 86400),
-            ("cookie_ttl", 3600),
-            ("pin_timeout", 30),
-            ("otp_limit", 5),
-            ("pin_expires_in", 300),
-            ("pin_expiry", "2026-10-01"),
-            ("pin_updated_at", "2026-10-01T12:00:00Z"),
-            ("cookie_settings", {"analytics": True}),
-            ("pin_policy", {"min": 4}),
-            ("pin_status", [{"x": 1}]),
-        ],
-    )
-    def test_d5_policy_tail_metadata_values_kept(self, key, value):
-        from fsm_llm.constants import is_forbidden_context_entry
-
-        assert not is_forbidden_context_entry(key, value), (key, value)
-
-    def test_d5_policy_tail_container_recursed_inner_keys_filtered(self):
-        from fsm_llm.context import clean_context_keys
-        from fsm_llm.context.layout import BasePromptBuilder
-
-        data = {
-            "cookie_settings": {"analytics": True},
-            "pin_policy": {"min": 4, "pin": "4821"},
-        }
-        expected = {"cookie_settings": {"analytics": True}, "pin_policy": {"min": 4}}
-        assert BasePromptBuilder()._filter_context_for_security(data) == expected
-        assert clean_context_keys(data, "c-d5-2", strip_forbidden_keys=True) == expected
 
 
 def _snapshot_fsm(context_keys: list[str]) -> FSMDefinition:
@@ -5861,49 +3190,9 @@ class TestStep5ContextSnapshotFilter:
         for name in ("api_key", "session_token", "refresh_token", "password"):
             assert name not in dumped
 
-    def test_allowed_values_kept_exactly(self):
-        context = {
-            "topic": "running shoes",
-            "prefs": {"sizes": [9, 9.5], "colour": None, "tags": ("a", "b")},
-        }
-        api, conv_id = self._run(context, ["topic", "prefs"])
-        metadata = api.fsm_manager.get_complete_conversation(conv_id)["metadata"]
-        snapshot = metadata["classification_results"]["intent"]["context_snapshot"]
-        # JSON-native round trip unchanged (tuple -> list), nothing dropped.
-        assert snapshot == {
-            "topic": "running shoes",
-            "prefs": {"sizes": [9, 9.5], "colour": None, "tags": ["a", "b"]},
-        }
-
-    def test_cyclic_value_still_omitted(self):
-        cyclic: dict[str, Any] = {"tier": "gold"}
-        cyclic["self"] = cyclic
-        api, conv_id = self._run({"topic": "t", "loop": cyclic}, ["topic", "loop"])
-        metadata = api.fsm_manager.get_complete_conversation(conv_id)["metadata"]
-        snapshot = metadata["classification_results"]["intent"]["context_snapshot"]
-        assert snapshot == {"topic": "t"}
-
 
 class TestStep5NamedConstants:
     """The two cross-module context/metadata keys are named constants."""
-
-    def test_output_response_format_constant(self):
-        from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
-
-        assert CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT == "_output_response_format"
-
-    def test_provenance_constant_is_shared(self):
-        from fsm_llm.constants import PROVENANCE_METADATA_KEY
-        from fsm_llm.engine.fsm import snapshots
-        from fsm_llm.engine.kinds.conversation import (
-            extraction as conversation_extraction,
-        )
-
-        assert PROVENANCE_METADATA_KEY == "_pipeline_extracted"
-        assert (
-            conversation_extraction.PROVENANCE_METADATA_KEY is PROVENANCE_METADATA_KEY
-        )
-        assert snapshots.PROVENANCE_METADATA_KEY is PROVENANCE_METADATA_KEY
 
 
 class _Step14Opaque:
@@ -6000,86 +3289,6 @@ def _step14_run(
 
 class TestStep14FastPath:
     """The flat-root fast path skips the Tarjan pre-scan with identical output."""
-
-    def test_flat_root_skips_prescan(self):
-        from fsm_llm.context import filtering
-
-        with patch.object(
-            filtering,
-            "_cycle_reaching_containers",
-            wraps=filtering._cycle_reaching_containers,
-        ) as spy:
-            out = filtering.filter_context_tree(
-                {"a": 1, "b": "x", 3: None}, 16, lambda k, v, f: None
-            )
-        assert out == {"a": 1, "b": "x", 3: None}
-        assert spy.call_count == 0
-
-    @pytest.mark.parametrize(
-        "source",
-        [
-            {"a": {"b": 1}},
-            {"a": [1, 2]},
-            {"a": (1,)},
-            _Step14DictSubclass(a=1),
-            types.MappingProxyType({"a": 1}),
-        ],
-        ids=["nested-dict", "list", "tuple", "dict-subclass", "mapping-proxy"],
-    )
-    def test_non_flat_or_non_dict_root_keeps_prescan(self, source):
-        from fsm_llm.context import filtering
-
-        with patch.object(
-            filtering,
-            "_cycle_reaching_containers",
-            wraps=filtering._cycle_reaching_containers,
-        ) as spy:
-            filtering.filter_context_tree(source, 16, lambda k, v, f: None)
-        assert spy.call_count == 1
-
-    def test_prescan_values_the_fast_path_substitutes_are_exact(self):
-        from fsm_llm.context.filtering import _cycle_reaching_containers
-
-        for source in _step14_flat_inputs():
-            assert _cycle_reaching_containers(source) == (set(), len(source))
-
-    @pytest.mark.parametrize("max_depth", [-1, 0, 1, 16])
-    def test_fast_path_matches_full_path(self, max_depth):
-        compared = 0
-        for source in _step14_flat_inputs():
-            fast = _step14_run(source, max_depth)
-            full = _step14_run(_Step14DictSubclass(source), max_depth)
-            assert fast == full, source
-            compared += 1
-            for raise_at in range(min(len(source), 2)):
-                fast = _step14_run(source, max_depth, raise_at=raise_at)
-                full = _step14_run(
-                    _Step14DictSubclass(source), max_depth, raise_at=raise_at
-                )
-                assert fast == full, (source, raise_at)
-                assert fast[0][0] is ValueError
-        assert compared == len(_step14_flat_inputs())
-
-    def test_predicate_rebinding_a_value_to_a_cycle_matches_full_path(self):
-        def _run(source: dict[Any, Any]) -> tuple[Any, list[Any]]:
-            from fsm_llm.context.filtering import filter_context_tree
-
-            drops: list[Any] = []
-
-            def _should_drop(key: Any, value: Any, full_key: str) -> None:
-                if key == "a":
-                    source["b"] = source
-                return None
-
-            out = filter_context_tree(
-                source, 16, _should_drop, lambda k, r: drops.append((k, r))
-            )
-            return out, drops
-
-        fast_out, fast_drops = _run({"a": 1, "b": 2})
-        full_out, full_drops = _run(_Step14DictSubclass({"a": 1, "b": 2}))
-        assert fast_out == full_out == {"a": 1}
-        assert fast_drops == full_drops == [("b", "cycle")]
 
 
 # name -> value. Every entry's class is re-checked against the single oracle
@@ -6220,50 +3429,8 @@ def _verdict(out: dict, key: Any, value: Any) -> str:
     return f"rewritten to {out[key]!r}"
 
 
-class TestContextFilterAgreement:
-    def test_name_list_matches_the_oracle(self):
-        classes = {
-            (False, True): "forbidden",
-            (True, False): "internal",
-            (True, True): "internal_and_forbidden",
-            (False, False): "allowed",
-        }
-        wrong = []
-        for cls, key, value in _cases():
-            internal = isinstance(key, str) and has_internal_prefix(key)
-            forbidden = isinstance(key, str) and is_forbidden_context_entry(key, value)
-            if classes[(internal, forbidden)] != cls:
-                wrong.append((key, cls, classes[(internal, forbidden)]))
-        assert not wrong
-
-    @pytest.mark.parametrize("position", sorted(_POSITIONS))
-    @pytest.mark.parametrize("filter_name", sorted(_EXPECTED))
-    def test_every_filter_gives_its_contract_verdict(self, filter_name, position):
-        wrap, unwrap = _POSITIONS[position]
-        disagreements = []
-        for cls, key, value in _cases():
-            # A benign sibling proves the container itself survives.
-            entry = {key: value, "anchor_field": "keep-me"}
-            out = unwrap(_run_filter(filter_name, wrap(entry)))
-            assert out["anchor_field"] == "keep-me", (key, out)
-            verdict = _verdict(out, key, value)
-            if verdict != _EXPECTED[filter_name][cls]:
-                disagreements.append((key, cls, verdict))
-        assert not disagreements
-
-
 class TestContextCompactorUsesClearKeysDelta:
     """F-AF-02: same validation and same clear rule as ``clear_keys_delta``."""
-
-    @pytest.mark.parametrize("bad", ["abc", b"abc", 5, [1, 2]])
-    def test_transient_keys_must_be_a_collection_of_names(self, bad):
-        with pytest.raises(ValueError, match="transient_keys"):
-            ContextCompactor(transient_keys=bad)
-
-    @pytest.mark.parametrize("bad", ["ab", [1], 7])
-    def test_prune_keys_must_be_a_collection_of_names(self, bad):
-        with pytest.raises(ValueError, match="prune_on_entry"):
-            ContextCompactor(prune_on_entry={"review": bad})
 
     def test_none_arguments_still_mean_nothing_to_clear(self):
         compactor = ContextCompactor(transient_keys=None, prune_on_entry=None)

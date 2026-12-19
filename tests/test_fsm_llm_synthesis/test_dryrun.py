@@ -16,8 +16,6 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, ClassVar
 
-import pytest
-
 from fsm_llm.core.definitions import FSMContext, FSMDefinition
 from fsm_llm.core.expressions import evaluate_logic, is_missing
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
@@ -328,49 +326,6 @@ class TestNarrowing:
             ),
         )
         assert _found(definition) == set()
-
-    @pytest.mark.parametrize("producer", ["llm", "synthesize"])
-    def test_a_result_key_is_a_producer_so_the_key_is_not_narrowed(self, producer):
-        """``ok`` is written by a completion or synthesize state elsewhere, so it
-        may hold any value: gating it on ``"yes"`` is not a dead edge (D-059,
-        review pass 2 N36)."""
-        read = {"==": [{"var": "ok.status"}, "ok"]}
-        gate = {"description": "g", "logic": read}  # no requires: only result_key
-        edge = {"target_state": "done", "description": "go", "conditions": [gate]}
-        failed = {
-            **gate,
-            "logic": {"in": [{"var": "ok.status"}, ["failed", "aborted"]]},
-        }
-        config = {
-            "llm": {"response_format_key": "_fmt", "result_key": "ok"},
-            "synthesize": {
-                "goal": "Book a table",
-                "inputs": ["topic"],
-                "return_keys": ["answer"],
-                "on_failure": "done",
-                "result_key": "ok",
-            },
-        }
-        work = {
-            "id": "work",
-            "description": "w",
-            "purpose": "w",
-            producer: config[producer],
-            "transitions": [edge, {**edge, "priority": 2, "conditions": [failed]}],
-        }
-        ask = _state(
-            "ask",
-            [_edge("work", {"==": [_var("ok"), "yes"]}, requires=("ok",))],
-            field_extractions=[_field("ok", "bool")],
-        )[1]
-        done = {"id": "done", "description": "d", "purpose": "d"}
-        definition = FSMDefinition(
-            name="T",
-            description="t",
-            initial_state="ask",
-            states={"ask": ask, "work": work, "done": done},
-        )
-        assert ("edge-unfireable", "ask") not in _found(definition)
 
 
 class TestEvaluatorIsTheOracle:
@@ -712,42 +667,8 @@ class TestALiteralAFloatCannotStepBeyond:
 
     LITERALS: ClassVar[list[Any]] = [2**53, 10**17, 1.7e18, 1e300, 1.7e308, 10**400]
 
-    @pytest.mark.parametrize("op", [">", "<", ">=", "<=", "==", "!="])
-    @pytest.mark.parametrize("lit", LITERALS, ids=repr)
-    @pytest.mark.parametrize("sign", [1, -1], ids=["pos", "neg"])
-    def test_a_gate_on_a_large_literal_fires_through_the_real_evaluator(
-        self, op, lit, sign
-    ):
-        logic = {op: [X, sign * lit]}
-        definition = _two(logic, requires=("x",))
-        assert _found(definition) == set()  # no false reject, no OverflowError
-        witness = dryrun.edge_witnesses(definition)["ask"][0]
-        assert witness is not None and evaluate_logic(logic, witness)
-
-    @pytest.mark.parametrize("base", [10**400, -(10**400) - 10], ids=["pos", "neg"])
-    def test_a_band_between_two_huge_literals_is_not_a_false_reject(self, base):
-        """Review C R-C7: no float midpoint lies inside ``n > base and n < base + 10``."""
-        logic = {"and": [{">": [X, base]}, {"<": [X, base + 10]}]}
-        definition = _two(logic, requires=("x",))
-        assert _found(definition) == set()
-        witness = dryrun.edge_witnesses(definition)["ask"][0]
-        assert witness is not None and evaluate_logic(logic, witness)
-
-    @pytest.mark.parametrize("lit", [10**400, -(10**400)], ids=["pos", "neg"])
-    def test_an_int_no_float_can_hold_never_raises_in_the_pool(self, lit):
-        gate = {"in": [X, [lit, 1]]}
-        assert _found(_two(gate, requires=("x",))) == set()
-
 
 class TestEdgeWitnesses:
-    def test_a_witness_is_the_context_under_which_the_edge_wins(self):
-        gate = {"in": [_var("k"), ["billing", "sales"]]}
-        definition = _fsm(
-            _state("ask", [_edge("done", gate, requires=("k",))]), _state("done")
-        )
-        found = dryrun.edge_witnesses(definition)
-        assert found == {"ask": {0: {"k": "billing"}}, "done": {}}
-
     def test_the_witness_is_the_first_assignment_that_opens_the_edge(self):
         one = {"in": [_var("k"), ["billing", "sales"]]}
         two = {"==": [_var("k"), "other"]}

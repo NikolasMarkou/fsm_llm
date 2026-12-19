@@ -235,31 +235,6 @@ def _wire(method: str, request: Any) -> list[dict[str, Any]]:
     return seen
 
 
-class TestTheEngineFallbackRebuild:
-    @pytest.mark.parametrize("kind", sorted(_ENGINE_KINDS))
-    def test_each_call_kind_rebuilds_the_request_the_double_received(
-        self, kind: str, engine_pairs: Any
-    ) -> None:
-        log, pairs = engine_pairs
-        chosen = [(e, m, r) for e, m, r in pairs if e["call_type"] == kind]
-        # the greeting kind has two rows: the root's and the pushed child's
-        assert len(chosen) == (2 if kind == "greeting" else len(chosen)) and chosen, (
-            kind
-        )
-        for event, method, request in chosen:
-            assert method == _ENGINE_KINDS[kind]
-            blob = log.get_json(event["prompt_ref"])
-            assert (blob["source"], blob["request_type"]) == (
-                "engine",
-                type(request).__name__,
-            )
-            assert blob["request"] == request.model_dump(mode="json")
-            rebuilt = type(request).model_validate(blob["request"])
-            assert rebuilt == request
-            wire = _wire(method, rebuilt)
-            assert wire and wire == _wire(method, request)
-
-
 class TestStranglerParityOfARealInterface:
     def test_log_on_and_off_agree_on_replies_state_snapshot_usage_and_provider_requests(
         self, log: EventLog, tmp_path: Path

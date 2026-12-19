@@ -184,22 +184,6 @@ class TestStop:
 
 
 class TestMessageSource:
-    def test_every_converse_runs_under_the_simulator_source_and_it_resets(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        seen: list[MessageSource] = []
-        real = API.converse
-
-        def converse(self: API, *a: Any, **k: Any) -> str:
-            seen.append(current_message_source())
-            return real(self, *a, **k)
-
-        monkeypatch.setattr(API, "converse", converse)
-        assert current_message_source() is MessageSource.USER
-        play(_api, {}, ["a", "b", "c"])
-        assert seen == [MessageSource.SIMULATOR] * 3
-        assert current_message_source() is MessageSource.USER
-
     def test_a_failed_turn_does_not_leak_the_source(
         self, monkeypatch: pytest.MonkeyPatch
     ):

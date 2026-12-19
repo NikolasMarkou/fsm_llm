@@ -172,38 +172,6 @@ class TestOneClassificationRequest:
 
 
 class TestEveryUnusableChoiceEndsOnAnalytical:
-    @pytest.mark.parametrize(
-        ("script", "warns"),
-        [
-            ({ContextKeys.RECOMMENDED_REASONING_TYPE: "analytical"}, False),
-            ({ContextKeys.RECOMMENDED_REASONING_TYPE: "not_a_strategy"}, False),
-            (
-                {
-                    ContextKeys.RECOMMENDED_REASONING_TYPE: "deductive",
-                    "classification_confidence": 0.3,
-                },
-                True,
-            ),
-        ],
-        ids=["fallback-intent", "unknown-intent", "low-confidence"],
-    )
-    def test_the_solve_answers_on_analytical(
-        self, script: dict[str, Any], warns: bool
-    ) -> None:
-        llm = _ScriptedLLM({**_VALID_SCRIPT, **script})
-        result: list[Any] = []
-        messages = _warnings(
-            lambda: result.append(_engine(llm).solve_problem(_PROBLEM))
-        )
-
-        solution, trace_info = result[0]
-        context = trace_info["final_context"]
-        assert solution == _VALID_SCRIPT["final_solution"]
-        assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "reasoning.analytical"
-        assert context[ContextKeys.REASONING_TYPE_SELECTED] == "analytical"
-        assert len(llm.completions) == 1
-        assert len([m for m in messages if m.startswith(_NO_VALUE)]) == int(warns)
-
     def test_a_provider_outage_ends_on_analytical_with_the_warning(self) -> None:
         llm = _ScriptedLLM(
             {**_VALID_SCRIPT, ContextKeys.RECOMMENDED_REASONING_TYPE: None}

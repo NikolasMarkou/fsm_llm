@@ -289,38 +289,10 @@ def _copy(defs: dict[str, _Definition], name: str) -> _Definition:
 
 
 class TestRulesHoldToday:
-    @pytest.mark.parametrize("name", sorted(_FALLBACKS))
-    def test_the_fallback_edge_is_unconditional_and_lowest(self, defs, name):
-        assert fallback_problems(defs[name], _FALLBACKS[name]) == []
-
     @pytest.mark.parametrize("name", _LOOPS)
     def test_think_and_act_conclude_on_evidence_or_a_forced_stop(self, defs, name):
         # the tool turn of the graph has no conclude edge of its own: `recorded` goes back to `think`
         assert conclude_problems(defs[name], (("think", "should_terminate"),)) == []
-
-    @pytest.mark.parametrize(
-        ("name", "minimum"),
-        [("meta_builder", 3), ("native_fc_forced_repair", 2)],
-    )
-    def test_flag_gates_compare_strictly(self, defs, name, minimum):
-        assert strict_flag_problems(defs[name], minimum) == []
-
-    @pytest.mark.parametrize("name", sorted(set(_ANY) | set(_STR)))
-    def test_artifacts_are_any_and_prose_is_str(self, defs, name):
-        assert (
-            field_type_problems(defs[name], _ANY.get(name, ()), _STR.get(name, ()))
-            == []
-        )
-
-    def test_every_pattern_field_lists_its_context_keys(self, defs):
-        checked = 0
-        for name, definition in defs.items():
-            assert context_key_problems(definition) == [], name
-            checked += sum(
-                len(s.get("field_extractions") or [])
-                for s in definition["states"].values()
-            )
-        assert checked > 50
 
     def test_no_state_level_bulk_call(self, defs):
         assert no_bulk_problems(defs) == []

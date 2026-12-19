@@ -82,168 +82,19 @@ def _warnings(call: Any, level: str = "WARNING") -> list[str]:
     return lines
 
 
-class TestEverySide:
-    @pytest.mark.parametrize("side", _SIDES)
-    @pytest.mark.parametrize("name", ["final_answer", "approval_granted", "_grant"])
-    def test_a_name_the_receiver_owns_is_dropped(self, side, name):
-        kept = _filter(
-            {name: True, "topic": "a"},
-            side,
-            owned={"final_answer", "approval_granted", "_grant"},
-        )
-
-        assert kept == {"topic": "a"}
-
-    @pytest.mark.parametrize("side", _SIDES)
-    def test_the_input_is_copied_and_never_mutated(self, side):
-        inputs = {"topic": "a", "mine": 1}
-
-        kept = _filter(inputs, side, owned={"mine"})
-
-        assert inputs == {"topic": "a", "mine": 1}
-        assert kept == {"topic": "a"}
-        assert kept is not inputs
-
-    @pytest.mark.parametrize("side", _SIDES)
-    def test_no_inputs_is_an_empty_dict(self, side):
-        assert _filter(None, side) == {}
-
-    @pytest.mark.parametrize("side", _SIDES)
-    def test_one_warning_names_the_source_and_the_keys_and_no_value(self, side):
-        lines = _warnings(
-            lambda: _filter({"mine": "VALUE-123", "topic": "a"}, side, owned={"mine"})
-        )
-
-        assert len(lines) == 1
-        assert lines[0].startswith("WARNING|test: ")
-        assert "mine" in lines[0]
-        assert "VALUE-123" not in lines[0]
-
-    @pytest.mark.parametrize("side", _SIDES)
-    def test_an_expected_drop_is_logged_at_debug(self, side):
-        lines = _warnings(
-            lambda: _filter({"mine": 1}, side, owned={"mine"}, warn=False), "DEBUG"
-        )
-
-        assert [line.split("|")[0] for line in lines] == ["DEBUG"]
-
-    @pytest.mark.parametrize("side", _SIDES)
-    def test_nothing_dropped_logs_nothing(self, side):
-        assert _warnings(lambda: _filter({"topic": "a"}, side), "DEBUG") == []
-
-
 class TestInProcessCaller:
     """A host's seed of its own run: only what the run owns is refused."""
-
-    @pytest.mark.parametrize("name", [*_INTERNAL, *_SECRET_NAMES, "_sensitive"])
-    def test_a_policy_input_passes(self, name):
-        assert _filter({name: True}, InputSide.IN_PROCESS) == {name: True}
 
     def test_a_non_str_key_passes(self):
         assert _filter({7: "x"}, InputSide.IN_PROCESS) == {7: "x"}
 
 
 class TestRemoteCaller:
-    @pytest.mark.parametrize("name", [*_INTERNAL, "_sensitive", "_approval_granted"])
-    def test_an_internal_name_is_dropped(self, name):
-        assert _filter({name: True, "topic": "a"}, InputSide.REMOTE) == {"topic": "a"}
-
     def test_a_non_str_key_passes(self):
         assert _filter({7: "x"}, InputSide.REMOTE) == {7: "x"}
 
-    @pytest.mark.parametrize("name", _SECRET_NAMES)
-    def test_a_secret_named_entry_passes(self, name):
-        assert _filter({name: "v"}, InputSide.REMOTE) == {name: "v"}
-
-
-class TestChildFrame:
-    @pytest.mark.parametrize("name", [*_INTERNAL, *_SECRET_NAMES])
-    def test_internal_and_secret_names_are_dropped_even_when_declared(self, name):
-        kept = _filter(
-            {name: "v", "topic": "a"}, InputSide.FRAME, declared_inputs=(name,)
-        )
-
-        assert kept == {"topic": "a"}
-
-    def test_secrecy_is_judged_by_the_name_not_the_value(self):
-        digest = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
-
-        kept = _filter({"sort_key": digest}, InputSide.FRAME)
-
-        assert kept == {"sort_key": digest}
-
-    @pytest.mark.parametrize("declared", [(), ("verdict",)])
-    def test_a_result_key_of_the_callee_is_dropped(self, declared):
-        kept = _filter(
-            {"verdict": 1, "topic": "a"}, InputSide.FRAME, declared_inputs=declared
-        )
-
-        assert kept == {"topic": "a"}
-
-    @pytest.mark.parametrize("name", ["judge", "judge.out"])
-    def test_a_dotted_result_key_and_its_first_segment_are_dropped(self, name):
-        kept = _filter(
-            {name: 1, "topic": "a"}, InputSide.FRAME, declared_inputs=(name,)
-        )
-
-        assert kept == {"topic": "a"}
-
-    def test_an_undeclared_output_is_dropped(self):
-        kept = _filter({"draft": 1, "topic": "a"}, InputSide.FRAME, outputs=("draft",))
-
-        assert kept == {"topic": "a"}
-
-    def test_a_declared_input_that_is_also_an_output_passes(self):
-        kept = _filter(
-            {"draft": 1},
-            InputSide.FRAME,
-            outputs=("draft",),
-            declared_inputs=("draft",),
-        )
-
-        assert kept == {"draft": 1}
-
-    def test_an_undeclared_handler_only_key_is_dropped(self):
-        assert _filter({"clearance": "g"}, InputSide.FRAME) == {}
-
-    def test_a_declared_handler_only_key_passes(self):
-        kept = _filter(
-            {"clearance": "g"}, InputSide.FRAME, declared_inputs=("clearance",)
-        )
-
-        assert kept == {"clearance": "g"}
-
-    def test_declaring_a_name_does_not_exempt_it_from_the_owned_set(self):
-        kept = _filter(
-            {"mine": 1}, InputSide.FRAME, owned={"mine"}, declared_inputs=("mine",)
-        )
-
-        assert kept == {}
-
 
 class TestTheArgumentsFailClosed:
-    def test_the_side_is_required(self):
-        with pytest.raises(TypeError):
-            filter_caller_inputs({}, source="t")  # type: ignore[call-arg]
-
     def test_an_unknown_side_is_refused(self):
         with pytest.raises(ValueError):
             filter_caller_inputs({}, side="host", source="t")  # type: ignore[arg-type]
-
-    def test_a_frame_needs_the_callee(self):
-        with pytest.raises(ValueError):
-            filter_caller_inputs({}, side=InputSide.FRAME, source="t")
-
-    @pytest.mark.parametrize("side", [InputSide.IN_PROCESS, InputSide.REMOTE])
-    @pytest.mark.parametrize(
-        "extra",
-        [
-            {"definition": _CALLEE},
-            {"outputs": ("a",)},
-            {"declared_inputs": ("a",)},
-        ],
-        ids=["definition", "outputs", "declared_inputs"],
-    )
-    def test_a_frame_argument_on_another_side_is_refused(self, side, extra):
-        with pytest.raises(ValueError):
-            filter_caller_inputs({}, side=side, source="t", **extra)

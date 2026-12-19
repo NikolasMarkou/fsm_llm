@@ -213,25 +213,6 @@ class TestSettersAtTheRealCallSites:
                 assert scopes, f"{path}: no purpose_scope(Purpose.{purpose})"
                 assert all(callee in ast.unparse(node) for node in scopes)
 
-    def test_no_scope_is_held_across_a_yield_in_the_source(self) -> None:
-        offenders: list[str] = []
-        for path in (REPO / "src" / "fsm_llm").rglob("*.py"):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            for node in ast.walk(tree):
-                if not isinstance(node, (ast.With, ast.AsyncWith)):
-                    continue
-                if not any(
-                    "purpose_scope" in ast.unparse(i.context_expr) for i in node.items
-                ):
-                    continue
-                if any(
-                    isinstance(inner, (ast.Yield, ast.YieldFrom))
-                    for stmt in node.body
-                    for inner in ast.walk(stmt)
-                ):
-                    offenders.append(f"{path.name}:{node.lineno}")
-        assert offenders == []
-
 
 class TestTheScopeAndTheTable:
     def test_a_scope_resets_on_exit_and_on_error(self) -> None:

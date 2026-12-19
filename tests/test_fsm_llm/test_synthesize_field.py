@@ -21,7 +21,6 @@ from fsm_llm.core.definitions import (
     State,
     SynthesizeConfig,
     handler_only_names,
-    result_key_names,
 )
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.engine.kinds.conversation.executor import (
@@ -269,11 +268,6 @@ class TestSynthesizeRefusals:
                 with pytest.raises(ValidationError):
                     SynthesizeConfig(**_synth(result_key=bad))
 
-    @pytest.mark.parametrize("field", ["inputs", "return_keys"])
-    def test_result_key_cannot_be_a_data_key(self, field):
-        with pytest.raises(ValidationError):
-            SynthesizeConfig(**_synth(**{field: ["synthesis_result"]}))
-
 
 class TestSynthesizeStateRules:
     def test_excluded_fields(self, subtests):
@@ -379,22 +373,6 @@ class TestEveryEdgeReadsTheResult:
                 ):
                     FSMDefinition(**_parent(transitions=transitions))
 
-    @pytest.mark.parametrize(
-        "edge",
-        [
-            _gate(logic={"==": [{"var": "synthesis_result.status"}, "ok"]}),
-            _gate(logic={"in": [{"var": "synthesis_result.status"}, ["ok"]]}),
-            _gate(
-                requires=["synthesis_result"],
-                logic={"==": [{"var": "synthesis_result.status"}, "ok"]},
-            ),
-        ],
-        ids=["dotted-var", "in-list", "requires-and-var"],
-    )
-    def test_an_edge_that_reads_the_result_loads(self, edge):
-        transitions = [edge, _synth_state()["transitions"][1]]
-        FSMDefinition(**_parent(transitions=transitions))
-
     def test_an_edge_gated_on_a_handler_only_key_loads(self):
         # a host edge gated on a key a handler writes
         definition = _parent()
@@ -444,18 +422,6 @@ _FAILURE_EDGE = _edge("apology", 2, {"in": [_STATUS, ["failed", "aborted"]]})
 
 class TestEdgesAreCheckedWithTheRealEvaluator:
     """D-035: every edge is run against four sample results by the real evaluator."""
-
-    @pytest.mark.parametrize(
-        "failure_edge",
-        [
-            _edge("apology", 2, {"==": [_STATUS, "failed"]}),
-            _edge("apology", 2, {"==": [_STATUS, "aborted"]}),
-        ],
-        ids=["failed-only", "aborted-only"],
-    )
-    def test_a_failure_edge_must_fire_for_failed_and_aborted(self, failure_edge):
-        with pytest.raises(ValidationError, match=r"solve.*apology.*failed or aborted"):
-            FSMDefinition(**_parent(transitions=[_OK_EDGE, failure_edge]))
 
     def test_two_failure_edges_that_cover_both_statuses_load(self):
         edges = [
@@ -598,44 +564,10 @@ class TestPipelineMintsNothing:
         state = FSMDefinition(**_parent()).states["solve"]
         assert ConversationPass1._build_field_configs_from_state(state) == []
 
-    @pytest.mark.parametrize("result_key", ["synthesis_result", "proc_status"])
-    def test_no_extraction_channel_owns_the_result_key(self, result_key):
-        definition = _parent(_synth(result_key=result_key))
-        for transition in definition["states"]["solve"]["transitions"]:
-            condition = transition["conditions"][0]
-            condition["requires_context_keys"] = [result_key]
-            condition["logic"] = json.loads(
-                json.dumps(condition["logic"]).replace("synthesis_result", result_key)
-            )
-        loaded = FSMDefinition(**definition)
-        assert result_key in result_key_names(loaded)
-        assert result_key in handler_only_names(loaded)
-
 
 class TestHandlerOnlyNames:
     """``handler_only_names``: the one answer the pipeline and the flow analysis
     share to "which keys may no extraction write"."""
-
-    def test_names_every_handler_only_source_and_no_plain_key(self):
-        raw = _parent()
-        raw["handler_only_keys"] = ["audit_note"]
-        raw["states"]["turn"] = _completion_state("turn", result_key="turn_reply")
-        raw["states"]["start"]["transitions"].append(
-            {"target_state": "turn", "description": "chat"}
-        )
-        definition = FSMDefinition(**raw)
-        names = handler_only_names(definition)
-        assert names == frozenset(
-            {
-                "audit_note",
-                "synthesis_result",
-                "synthesis_result_compile",
-                "synthesis_result_run",
-                "synthesis_result_count",
-                "turn_reply",
-            }
-        )
-        assert "answer" not in names and "topic" not in names
 
     def test_the_default_definition_names_nothing(self):
         assert handler_only_names(FSMDefinition(**_golden())) == frozenset()

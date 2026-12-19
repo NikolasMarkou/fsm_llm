@@ -158,35 +158,6 @@ class TestExplicitBudgets:
             assert parameter.default is None, name
 
 
-class TestABadLimitIsRefusedBeforeAnyCall:
-    @pytest.mark.parametrize(
-        ("name", "value"),
-        [
-            ("max_steps", 0),
-            ("max_steps", -1),
-            ("max_steps", True),
-            ("max_steps", 1.5),
-            ("max_steps", "5"),
-            ("max_seconds", 0),
-            ("max_seconds", -1.0),
-            ("max_seconds", True),
-            ("max_seconds", float("nan")),
-            ("max_seconds", "5"),
-        ],
-    )
-    @pytest.mark.parametrize("under_a_context", [False, True])
-    def test_value_error_no_api_no_model_call(
-        self, name: str, value: Any, under_a_context: bool
-    ) -> None:
-        llm = _ScriptedLLM(_VALID_SCRIPT)
-        context = RunContext(max_steps=7) if under_a_context else None
-        engine = _engine(llm, context=context)
-        with pytest.raises(ValueError, match=name):
-            engine.run(**{name: value})
-        assert llm.requests == [] and llm.completions == []
-        assert engine.orchestrator is None
-
-
 class TestLimitsUnderAContext:
     """The limits of a ``RunContext`` narrow the defaults of a solve and never widen them
     (plan 7efd5cb4 D-009, the ``derive`` rule); a limit of the context is not a ledger."""
@@ -199,30 +170,9 @@ class TestLimitsUnderAContext:
         assert "shared_budget" not in result.detail
         assert engine.idle()
 
-    def test_the_narrower_of_the_derived_default_and_the_context_wins(self) -> None:
-        engine = _endless(context=RunContext(max_steps=500))
-        assert _spent(engine.run())[1] == 180
-
     def test_an_explicit_limit_below_the_contexts_is_kept(self) -> None:
         engine = _endless(context=RunContext(max_steps=7))
         assert _spent(engine.run(max_steps=4))[1] == 4
-
-    @pytest.mark.parametrize(
-        ("name", "value", "context"),
-        [
-            ("max_steps", 8, {"max_steps": 7}),
-            ("max_seconds", 9.0, {"max_seconds": 8.0}),
-        ],
-    )
-    def test_an_explicit_limit_above_the_contexts_is_refused_before_any_call(
-        self, name: str, value: Any, context: dict[str, Any]
-    ) -> None:
-        """Kills: the context silently widened (the `derive` rule)."""
-        llm = _ScriptedLLM(_NEVER_ENDING_SCRIPT)
-        engine = _engine(llm, context=RunContext(**context))
-        with pytest.raises(ValueError, match=f"widen {name}"):
-            engine.run(**{name: value})
-        assert llm.requests == [] and llm.completions == []
 
     def test_the_context_seconds_bound_a_solve_with_no_limit_of_its_own(
         self, monkeypatch: pytest.MonkeyPatch

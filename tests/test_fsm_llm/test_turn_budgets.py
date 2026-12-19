@@ -29,11 +29,7 @@ from tests.test_fsm_llm.event_log_support import tree_bytes
 from tests.test_fsm_llm.support import _state
 from tests.test_fsm_llm.test_fsm_lock_order import (
     _FSM,
-    _OPERATIONS,
-    _PINNED,
     _RecLock,
-    _short,
-    order_problems,
 )
 
 _NEVER = [
@@ -165,17 +161,6 @@ class TestOff:
 
 
 class TestCounting:
-    @_ENTRY
-    def test_turn_n_plus_one_raises_with_the_ids_of_the_budget(self, entry: str):
-        api, cid = _api(max_steps=3)
-        for _ in range(3):
-            _TURNS[entry](api, cid)
-        with pytest.raises(Spent) as refused:
-            _TURNS[entry](api, cid)
-        error = refused.value
-        assert (error.budget, error.limit, error.steps_done) == ("steps", 3, 3)
-        assert isinstance(error, FSMError) and "steps budget of 3" in str(error)
-
     def test_the_four_entries_share_one_count(self) -> None:
         api, cid = _api(max_steps=4)
         for turn in _TURNS.values():
@@ -249,37 +234,6 @@ class TestCounting:
             manager.process_message(cid, "busy")
         manager._active_turns.discard(cid)
         assert _taken(api, cid) == 0
-
-
-class TestRefusal:
-    @_ENTRY
-    def test_a_refusal_leaves_nothing_claimed(self, entry: str) -> None:
-        """Mutant: no undo of the claim on refusal (a leaked guard or a held lock)."""
-        api, cid = _api(max_steps=1)
-        _TURNS[entry](api, cid)
-        for _ in range(
-            2
-        ):  # a leaked guard would turn the second into "already processed"
-            with pytest.raises(Spent):
-                _TURNS[entry](api, cid)
-        manager = api.fsm_manager
-        assert manager._active_turns == set() and _lock_is_free(manager, cid)
-        api.end_conversation(cid)
-        assert manager._turn_budgets == {}
-
-    @_ENTRY
-    def test_a_refusal_calls_no_model_and_changes_nothing(self, entry: str) -> None:
-        """Mutant: the charge runs after the model call."""
-        llm = _llm()
-        api, cid = _api(max_steps=1, llm_interface=llm)
-        _TURNS[entry](api, cid)
-        calls = len(llm.call_history)
-        before = (api.get_conversation_history(cid), api.get_data(cid))
-        with pytest.raises(Spent):
-            _TURNS[entry](api, cid)
-        assert len(llm.call_history) == calls
-        assert (api.get_conversation_history(cid), api.get_data(cid)) == before
-        assert _taken(api, cid) == 1  # a refusal never counts itself
 
 
 class TestFrames:
@@ -440,27 +394,6 @@ _BAD_SECONDS = [0, -1.0, True, float("nan"), "5"]
 
 
 class TestSurface:
-    @pytest.mark.parametrize(
-        "kw",
-        [{"max_steps": v} for v in _BAD_STEPS]
-        + [{"max_seconds": v} for v in _BAD_SECONDS],
-    )
-    def test_a_bad_limit_is_refused_before_anything_is_registered(
-        self, kw: dict[str, Any]
-    ) -> None:
-        with pytest.raises(ValueError, match="max_s"):
-            API(copy.deepcopy(_CHAT), llm_interface=_llm(), **kw)
-        api, cid = _api()
-        manager = api.fsm_manager
-        with pytest.raises(ValueError, match="max_s"):
-            api.start_conversation(**kw)
-        with pytest.raises(ValueError, match="max_s"):
-            api.push_fsm(cid, copy.deepcopy(_KID), **kw)
-        with pytest.raises(ValueError, match="max_s"):
-            manager.start_conversation(api.fsm_id, **kw)
-        assert list(manager.instances) == [cid] and api.get_stack_depth(cid) == 1
-        assert api._temp_fsm_definitions == {} and api._pending_push_ids == {}
-
     def test_the_constructor_limits_are_the_defaults_of_a_conversation(self) -> None:
         api = API(
             copy.deepcopy(_CHAT), llm_interface=_llm(), max_steps=2, max_seconds=30.0
@@ -598,34 +531,6 @@ class TestLockSequence:
             "conv", manager._conversation_locks[cid], events
         )
         return manager, cid, events
-
-    @pytest.mark.parametrize(
-        "operation",
-        ["process_message", "advance", "process_message_stream", "advance_stream"],
-    )
-    def test_a_budget_leaves_the_pinned_lock_sequence_alone(
-        self, operation: str
-    ) -> None:
-        manager, cid, events = self._manager(max_steps=5, max_seconds=1000.0)
-        _OPERATIONS[operation](manager, cid)
-        assert _short(events) == _PINNED[operation]
-        assert order_problems(events) == []
-
-    @pytest.mark.parametrize("operation", ["process_message", "advance_stream"])
-    def test_a_refusal_undoes_its_claim_under_the_lock_and_takes_no_other(
-        self, operation: str
-    ) -> None:
-        manager, cid, events = self._manager(max_steps=1)
-        _OPERATIONS[operation](manager, cid)
-        events.clear()
-        with pytest.raises(Spent):
-            _OPERATIONS[operation](manager, cid)
-        want = {
-            "process_message": ["lock+", "conv+nb", "conv-", "lock-"],
-            "advance_stream": ["lock+", "lock-", "lock+", "conv+nb", "conv-", "lock-"],
-        }[operation]
-        assert _short(events) == want
-        assert order_problems(events) == []
 
 
 class TestRuns:

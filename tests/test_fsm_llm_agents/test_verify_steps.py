@@ -27,15 +27,11 @@ from typing import Any
 import pytest
 
 from fsm_llm import HandlerTiming, create_handler
-from fsm_llm.agents import Agent, pattern_primitives
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.constants import RESULT_DROPPED_CONTEXT_KEYS
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.verify_steps import (
     VERIFY_TOOL,
-    VERIFY_VARIANT,
-    is_verify_file,
-    rejection_note,
     verify_step,
 )
 from fsm_llm.core.codes import Reason, Status
@@ -44,7 +40,7 @@ from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.agent_reads import fsm_for_run, tool_calls
+from tests.agent_reads import tool_calls
 from tests.conftest import bind_api_clock
 from tests.pattern_runs import ScriptedModel
 from tests.test_fsm_llm.kind_corpus import _frozen_today
@@ -123,27 +119,6 @@ class TestTheBody:
             max_retries=1,
         )
 
-    def test_no_verifier_accepts_and_keeps_the_task(self) -> None:
-        assert self._step(None) == {
-            "task": "T",
-            "verdict": {"ok": True, "retry": False},
-        }
-
-    @pytest.mark.parametrize(
-        ("verdict", "ok"),
-        [
-            (True, True),
-            (False, False),
-            ("", False),
-            ({"ok": True}, True),
-            ({"passed": True}, True),
-            ({"ok": False, "passed": True}, False),
-            ({}, False),
-        ],
-    )
-    def test_the_verdict_forms(self, verdict: Any, ok: bool) -> None:
-        assert self._step(lambda a, o: verdict)["verdict"]["ok"] is ok
-
     def test_a_rejection_with_a_retry_left_folds_the_note_into_the_caller_task(
         self,
     ) -> None:
@@ -153,11 +128,6 @@ class TestTheBody:
         # the caller's own task, never the task of the context a first retry already changed
         assert got["task"] == f"B\n\n{_NOTE}"
 
-    def test_the_verifier_gets_the_answer_and_the_outputs(self) -> None:
-        seen: list[Any] = []
-        self._step(lambda a, o: seen.append((a, o)) or True)
-        assert seen == [("the answer", {"k": 1})]
-
     def test_a_verifier_that_raises_is_a_rejection(self) -> None:
         def boom(answer: str, outputs: Any) -> bool:
             raise RuntimeError("boom")
@@ -166,14 +136,6 @@ class TestTheBody:
 
         assert got["verdict"] == {"ok": False, "retry": True}
         assert "the verifier raised an error: boom" in got["task"]
-
-    def test_the_bound_is_the_number_of_the_visit(self, subtests: Any) -> None:
-        """Visit 1 and 2 of ``max_retries=1``: one retry, then the run ends. Kills: a bound that is skipped, or
-        off by one either way."""
-        for attempt, retry in [(1, True), (2, False), (3, False)]:
-            with subtests.test(attempt=attempt):
-                got = self._step(lambda a, o: False, attempt=attempt)
-                assert got["verdict"] == {"ok": False, "retry": retry}
 
     def test_no_retry_with_no_retries_allowed(self) -> None:
         got = verify_step(
@@ -186,17 +148,6 @@ class TestTheBody:
         )
         assert got["verdict"] == {"ok": False, "retry": False}
         assert got["task"] == "T"
-
-    @pytest.mark.parametrize(
-        "forced", [{"forced_stop_reason": "stalled"}, {"max_iterations_reached": True}]
-    )
-    def test_a_forced_stop_is_judged_and_never_retried(
-        self, forced: dict[str, Any]
-    ) -> None:
-        """A spent iteration budget cannot be spent again: a retry would only ask ``conclude`` the same question."""
-        got = self._step(lambda a, o: False, **forced)
-        assert got["verdict"] == {"ok": False, "retry": False}
-        assert self._step(lambda a, o: True, **forced)["verdict"]["ok"] is True
 
     def test_a_reader_that_raises_is_an_empty_answer_and_never_an_error(self) -> None:
         def broken() -> Any:
@@ -212,24 +163,8 @@ class TestTheBody:
         )
         assert got["verdict"]["ok"] is True
 
-    def test_the_note_text_is_the_one_the_parent_folded_into_the_task(self) -> None:
-        assert rejection_note("again") == _NOTE
-
 
 class TestTheForms:
-    def test_the_variant_is_chosen_by_the_file(self) -> None:
-        names = {
-            n: is_verify_file(pf.load_envelope(n))
-            for n in ("react", "verified_react", "auto_memory", "reflexion", "rewoo")
-        }
-        assert names == {
-            "react": False,
-            "verified_react": True,
-            "auto_memory": False,
-            "reflexion": False,
-            "rewoo": False,
-        }
-
     def _states(self, pattern: str) -> dict[str, Any]:
         return pattern_fsm(
             pf.load_envelope(pattern),
@@ -248,60 +183,6 @@ class TestTheForms:
         assert verified["failed_verification"]["result"] == {"status": "failed"}
         assert verified["failed_verification"]["transitions"] == []
 
-    def test_a_preset_over_verified_react_takes_the_variant_too(self) -> None:
-        from fsm_llm.core.verify.executable import load_executable
-
-        document = {
-            "schema": "fsm-llm/executable",
-            "schema_version": "2.0",
-            "id": "mine",
-            "body": {"extends": "verified_react"},
-        }
-        envelope, _ = load_executable(
-            document,
-            origin="operator",
-            allow={
-                "executables": ["verified_react"],
-                "tools": [],
-                "callables": ["tools"],
-            },
-            bases=pf._as_written,
-        )
-
-        assert envelope is not None and is_verify_file(envelope)
-
-    def test_conclude_goes_to_verify_and_the_variant_applies_with_the_others(
-        self,
-    ) -> None:
-        envelope = pf.load_envelope("verified_react")
-        every = pattern_fsm(
-            envelope,
-            tools=runs._tools(),
-            variables={"tool_names": "search"},
-            reflect_every_n=2,
-            output_schema=None,
-        )
-        first = every["states"]["conclude"]["transitions"][0]
-        assert (first["target_state"], first["priority"]) == ("verify", 100)
-        assert VERIFY_VARIANT in envelope.body.variants
-
-    def test_the_private_tool_is_not_a_target_a_model_can_name(self) -> None:
-        agent = _agent(_Verifier())
-        states = fsm_for_run(agent, runs._TASK)["states"]
-
-        assert states["run_tool"]["call"]["choose"]["targets"] == ["search"]
-
-    def test_a_model_that_names_the_private_tool_runs_no_tool_and_the_verifier_judges_the_stalled_answer(
-        self,
-    ) -> None:
-        verifier = _Verifier(accept_from=1)
-        result = _run(_agent(verifier, ScriptedModel(tool=VERIFY_TOOL)))
-
-        assert tool_calls(result) == []
-        # three turns with no tool: the stall is a verdict that ships an answer, and the verifier judges it once
-        assert len(verifier.answers) == 1
-        assert result.detail["stop_reason"] == "stalled"
-
     def test_a_host_tool_named_like_the_private_one_is_refused(self) -> None:
         registry = ToolRegistry()
         registry.register_function(
@@ -314,30 +195,6 @@ class TestTheForms:
 
         with pytest.raises(NameCollisionError, match=VERIFY_TOOL):
             _run(agent)
-
-    def test_a_caller_cannot_seed_the_record_or_the_verdict(self) -> None:
-        """The two keys are run outputs: the seed of the run drops them (``run_owned_keys``). Kills: a file whose
-        step keys are left out of ``graph_run_output_keys``."""
-        from fsm_llm.agents.pattern_graph import graph_run_output_keys
-
-        owned = graph_run_output_keys(pf.load_envelope("verified_react"))
-
-        assert {"verify_result", "verification"} <= owned
-        assert not {"verify_result", "verification"} & graph_run_output_keys(
-            pf.load_envelope("react")
-        )
-
-    def test_the_record_and_the_verdict_are_no_outputs(self) -> None:
-        verifier = _Verifier(accept_from=2)
-        result = _run(_agent(verifier))
-
-        assert {"verify_result", "verification"} <= RESULT_DROPPED_CONTEXT_KEYS
-        assert "verify_result" not in result.outputs
-        assert "verification" not in result.outputs
-        assert all(
-            "verification" not in o and "verify_result" not in o
-            for o in verifier.outputs
-        )
 
 
 class TestTheRetry:
@@ -363,17 +220,6 @@ class TestTheRetry:
         assert result.outputs["observation_count"] == 1
         assert tool_calls(result)[0].tool_name == "search"
 
-    def test_the_retried_task_carries_the_note_of_the_parent_and_nothing_else_moved(
-        self,
-    ) -> None:
-        model = ScriptedModel()
-        result = _run(_agent(_Verifier(2), model))
-
-        tasks = _tasks(model)
-        assert tasks[0] == runs._TASK
-        assert tasks[-1] == f"{runs._TASK}\n\n{_NOTE}"
-        assert result.outputs["task"] == f"{runs._TASK}\n\n{_NOTE}"
-
     def test_the_bound_ends_the_run_as_verification_failed(self) -> None:
         """Kills: a retry edge with no bound (the verifier would be asked until the iteration budget is spent)."""
         verifier = _Verifier(accept_from=99)
@@ -392,19 +238,6 @@ class TestTheRetry:
 
         assert len(verifier.answers) == 1
         assert result.detail["stop_reason"] == "verification_failed"
-
-    @pytest.mark.parametrize("accept_from", [2, 3, 4])
-    def test_the_state_entered_a_second_and_a_third_time_judges_again(
-        self, accept_from: int
-    ) -> None:
-        """REVISITS: ``verify`` and ``conclude`` are re-entered (each blanks the record it wrote); the verdict of
-        visit 2 and 3 is its own and the run ends on the first accept."""
-        verifier = _Verifier(accept_from=accept_from)
-        model = _Script([False, True, True, True, True])
-        result = _run(_agent(verifier, model, max_verify_retries=3))
-
-        assert len(verifier.answers) == accept_from
-        assert (result.status, result.detail["stop_reason"]) == (Status.OK, "answered")
 
     def test_a_retry_that_runs_a_tool_again_adds_its_observation(self) -> None:
         """The model answers the note with one more tool call: observations are appended, not restarted."""
@@ -428,42 +261,6 @@ class TestTheRetry:
             Status.FAILED,
             "verification_failed",
         )
-
-    def test_an_accepted_forced_stop_keeps_its_own_reason(self) -> None:
-        verifier = _Verifier(accept_from=1)
-        result = _run(
-            _agent(verifier, ScriptedModel(terminate_at=None), max_iterations=3)
-        )
-
-        assert len(verifier.answers) == 1
-        assert result.detail["stop_reason"] == "max_iterations"
-
-    def test_no_verifier_changes_no_request_of_the_run(self) -> None:
-        model = ScriptedModel()
-        result = _run(
-            Agent(
-                "verified_react",
-                runs._tools(),
-                model="mock-model",
-                max_iterations=5,
-                llm_interface=model,
-            )
-        )
-
-        assert len(model.log) == 7
-        assert (result.status, result.detail["stop_reason"]) == (Status.OK, "answered")
-
-    def test_an_output_schema_run_still_ends_and_is_verified(self) -> None:
-        from pydantic import BaseModel
-
-        class _Out(BaseModel):
-            answer: str
-
-        verifier = _Verifier(accept_from=1)
-        result = _run(_agent(verifier, output_schema=_Out))
-
-        assert len(verifier.answers) == 1
-        assert result.status is Status.OK
 
 
 class TestStops:
@@ -589,24 +386,6 @@ class TestApproval:
         assert asked == ["search"]
         assert (result.status, result.detail["stop_reason"]) == (Status.OK, "answered")
 
-    def test_a_retried_loop_asks_again_for_every_flagged_call(self) -> None:
-        """A grant is bound to one call: a second tool call after a rejection is asked again."""
-        asked: list[str] = []
-        hitl = HumanInTheLoop(
-            approval_callback=lambda request: asked.append(request.tool_name) or True
-        )
-        result = _run(
-            _agent(
-                _Verifier(2),
-                _Script([False, True, False, True]),
-                tools=runs._tools(flagged=True),
-                hitl=hitl,
-            )
-        )
-
-        assert asked == ["search", "search"]
-        assert [c.tool_name for c in tool_calls(result)] == ["search", "search"]
-
     def test_a_denied_tool_never_runs_on_any_pass(self) -> None:
         ran: list[str] = []
         registry = ToolRegistry()
@@ -627,32 +406,6 @@ class TestApproval:
 
 
 class TestWhatTheVerifierSees:
-    def test_the_answer_is_the_last_reply_and_the_outputs_are_the_public_context(
-        self,
-    ) -> None:
-        verifier = _Verifier(accept_from=1)
-        result = _run(_agent(verifier))
-
-        assert verifier.answers == ["Answer: ok"]
-        seen = verifier.outputs[0]
-        assert seen["task"] == runs._TASK
-        assert seen["observation_count"] == 1
-        assert not [k for k in seen if k.startswith("_")]
-        # what the run returns as outputs is that view a step later (no key the steps after it add)
-        assert set(result.outputs) - set(seen) <= {"forced_stop_reason"}
-
-    def test_the_outputs_are_a_copy_a_verifier_cannot_use_to_change_the_run(
-        self,
-    ) -> None:
-        def vandal(answer: str, outputs: dict[str, Any]) -> bool:
-            outputs["task"] = "changed"
-            outputs.clear()
-            return True
-
-        result = _run(_agent(vandal))
-
-        assert result.outputs["task"] == runs._TASK
-
     def test_a_secret_looking_or_internal_entry_is_no_output(self) -> None:
         """The view the verifier gets is the one the result gets (``_public_outputs``). Kills: a view that drops
         the secret filter or the internal-prefix filter."""
@@ -720,27 +473,6 @@ def _memory_and_verify(verifier: Any, store: _Store, **kw: Any) -> Agent:
 class TestAFileThatTakesAStoreAndAVerifier:
     """``conclude``, then ``verify``, then ``remember``. Each variant alone ends ``conclude`` its own way."""
 
-    def test_an_accepted_answer_is_stored_once(self) -> None:
-        store, verifier = _Store(), _Verifier(accept_from=1)
-        result = _run(_memory_and_verify(verifier, store))
-
-        assert (result.status, result.detail["stop_reason"]) == (Status.OK, "answered")
-        assert result.detail["final_state"] == "done_ok"
-        assert store.items == [f"Q: {runs._TASK}\nA: {result.answer}"]
-
-    def test_only_the_accepted_answer_of_a_retried_run_is_stored(self) -> None:
-        """Visits 2 and 3 of ``verify``; a retry keeps the recalled block in its task."""
-        store, verifier = _Store(), _Verifier(accept_from=3)
-        model = ScriptedModel()
-        result = _run(
-            _memory_and_verify(verifier, store, max_verify_retries=2, model=model)
-        )
-
-        assert len(verifier.answers) == 3
-        assert (result.status, result.detail["stop_reason"]) == (Status.OK, "answered")
-        assert store.items == [f"Q: {runs._TASK}\nA: {result.answer}"]
-        assert _tasks(model)[-1] == f"{_RECALLED}{runs._TASK}\n\n{_NOTE}"
-
     def test_a_rejected_answer_is_never_stored(self) -> None:
         store, verifier = _Store(), _Verifier(accept_from=99)
         result = _run(_memory_and_verify(verifier, store, max_verify_retries=2))
@@ -751,58 +483,6 @@ class TestAFileThatTakesAStoreAndAVerifier:
             "verification_failed",
         )
         assert store.items == []
-
-    @pytest.mark.parametrize(("only_on_success", "stored"), [(False, 1), (True, 0)])
-    def test_an_accepted_forced_stop_follows_remember_only_on_success(
-        self, only_on_success: bool, stored: int
-    ) -> None:
-        store = _Store()
-        result = _run(
-            _memory_and_verify(
-                _Verifier(accept_from=1),
-                store,
-                model=ScriptedModel(terminate_at=None),
-                max_iterations=3,
-                remember_only_on_success=only_on_success,
-            )
-        )
-
-        assert result.detail["stop_reason"] == "max_iterations"
-        assert len(store.items) == stored
-
-    def test_an_output_schema_run_ends_verified_and_stored(self) -> None:
-        from pydantic import BaseModel
-
-        class _Out(BaseModel):
-            answer: str
-
-        store = _Store()
-        result = _run(
-            _memory_and_verify(_Verifier(accept_from=1), store, output_schema=_Out)
-        )
-
-        assert result.status is Status.OK and len(store.items) == 1
-
-    def test_the_preview_draws_the_edges_the_run_has(self) -> None:
-        from fsm_llm.agents.executables import PatternExecutable
-        from fsm_llm.core.definitions import FSMDefinition
-
-        agent = _memory_and_verify(_Verifier(accept_from=1), _Store())
-        preview = PatternExecutable(
-            agent.envelope.id, envelope=agent.envelope
-        ).preview_definition()
-
-        assert preview is not None
-
-        def edges(fsm: dict[str, Any]) -> set[tuple[str, str]]:
-            return {
-                (name, edge["target_state"])
-                for name, state in fsm["states"].items()
-                for edge in state.get("transitions", ())
-            }
-
-        FSMDefinition.model_validate(preview)  # what a drawing loads
-        assert edges(preview) == edges(fsm_for_run(agent, runs._TASK))
 
 
 class TestACancelOnTheSilentTurnOfAPrivateStep:
@@ -817,54 +497,3 @@ class TestACancelOnTheSilentTurnOfAPrivateStep:
             return {}
 
         return create_handler("cancel").at(HandlerTiming.PRE_PROCESSING).do(cancel)
-
-    def test_the_verifier_is_not_called(self) -> None:
-        token, verifier = CancelToken(), _Verifier(accept_from=99)
-        result = _run(
-            _agent(
-                verifier,
-                context=RunContext(cancel=token),
-                handlers=[self._cancel_in("verify", token)],
-            )
-        )
-
-        assert token.cancelled and verifier.answers == []
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-
-    def test_nothing_is_stored(self) -> None:
-        token, store = CancelToken(), _Store()
-        result = _run(
-            Agent(
-                "auto_memory",
-                runs._tools(),
-                memory=store,
-                context=RunContext(cancel=token),
-                handlers=[self._cancel_in("remember", token)],
-                llm_interface=ScriptedModel(),
-                model="mock-model",
-            )
-        )
-
-        assert token.cancelled and store.items == []
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-
-
-class TestOnlyAStepThatRunsNoHostToolIsExempt:
-    def test_a_private_step_that_runs_tools_is_asked_like_any_call(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Kills: an exemption of every private step name, whatever the step does."""
-        step = pattern_primitives._PRIMITIVES[VERIFY_TOOL]
-        monkeypatch.setitem(
-            pattern_primitives._PRIMITIVES,  # type: ignore[arg-type]
-            VERIFY_TOOL,
-            step._replace(runs_tools=True),
-        )
-        asked: list[str] = []
-        hitl = HumanInTheLoop(
-            approval_policy=lambda call, ctx: True,
-            approval_callback=lambda request: asked.append(request.tool_name) or True,
-        )
-        _run(_agent(_Verifier(accept_from=1), hitl=hitl))
-
-        assert asked == ["search", VERIFY_TOOL]

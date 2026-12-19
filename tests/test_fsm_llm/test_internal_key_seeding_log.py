@@ -26,7 +26,6 @@ from loguru import logger
 
 from fsm_llm import API
 from fsm_llm.constants import RESERVED_CONTEXT_KEYS
-from fsm_llm.core.definitions import FSMContext
 from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.testing import MockLLM2Interface
 
@@ -86,33 +85,6 @@ def _api(**kw: Any) -> API:
 
 
 class TestSeedingIsQuiet:
-    def test_start_conversation_with_internal_initial_context(self):
-        api = _api()
-        holder: dict[str, str] = {}
-
-        def run() -> None:
-            holder["id"], _ = api.start_conversation(
-                initial_context={"_max_iterations": 7, "system_note": "x", "ok": 1}
-            )
-
-        assert _internal_warnings(_warnings(run)) == []
-        raw = api.fsm_manager.copy_raw_context_data(
-            api.get_sub_conversation_id(holder["id"])
-        )
-        assert raw is not None
-        assert raw["_max_iterations"] == 7  # seeded, not dropped
-        assert raw["system_note"] == "x"
-
-    def test_update_context_with_an_internal_key(self):
-        api = _api()
-        cid, _ = api.start_conversation()
-
-        warnings = _warnings(lambda: api.update_context(cid, {"_flag": True}))
-
-        assert _internal_warnings(warnings) == []
-        raw = api.fsm_manager.copy_raw_context_data(api.get_sub_conversation_id(cid))
-        assert raw is not None and raw["_flag"] is True
-
     def test_push_fsm_seeding_inherited_internal_keys(self):
         api = _api()
         cid, _ = api.start_conversation(initial_context={"_max_iterations": 3})
@@ -121,11 +93,6 @@ class TestSeedingIsQuiet:
             api.push_fsm(cid, _fsm(), inherit_context=True)
 
         assert _internal_warnings(_warnings(run)) == []
-
-    def test_the_context_method_itself_is_quiet(self):
-        ctx = FSMContext()
-        assert _internal_warnings(_warnings(lambda: ctx.update({"_k": 1}))) == []
-        assert ctx.data["_k"] == 1
 
 
 class TestTheSignalStaysWhereItIs:

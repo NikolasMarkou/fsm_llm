@@ -67,16 +67,6 @@ def _differences(expected: Any, actual: Any, where: str) -> list[str]:
 
 
 class TestBaselineFile:
-    def test_is_canonical_text(self):
-        """UTF-8, ``\\n`` line ends, the layout the generator writes, no absolute path."""
-        raw = kc.BASELINE_PATH.read_bytes()
-        text = raw.decode("utf-8")
-        assert b"\r" not in raw
-        assert text.endswith("}\n")
-        assert kc.dumps(json.loads(text)) == text
-        assert str(kc.ROOT) not in text
-        assert "/home/" not in text and "/media/" not in text
-
     def test_is_valid_json_with_the_three_sections(self):
         assert sorted(_BASELINE) == ["cases", "scenarios", "schema"]
 
@@ -129,14 +119,6 @@ class TestCorpusCoverage:
 
 
 class TestEqualityWithTheParentCode:
-    @pytest.mark.parametrize("group", _GROUPS)
-    def test_cases_match(self, current: dict[str, Any], group: str):
-        problems: list[str] = []
-        for name, expected in _BASELINE["cases"].items():
-            if name.split("/", 1)[0] == group and name in current["cases"]:
-                problems += _differences(expected, current["cases"][name], name)
-        assert not problems, "\n".join(problems)
-
     @pytest.mark.parametrize("scenario", _SCENARIOS)
     def test_scenario_matches(self, current: dict[str, Any], scenario: str):
         problems = _differences(

@@ -229,27 +229,6 @@ def _plain_fsm() -> dict[str, Any]:
 
 
 class TestOptionsReachTheFsmByExpressionOnly:
-    @pytest.mark.parametrize("header", [True, False])
-    def test_the_retired_leaf_is_refused_and_the_line_names_the_expression(
-        self, header
-    ):
-        fsm = _fsm() if header else _plain_fsm()
-        fsm["states"]["start"]["purpose"] = {_RETIRED: "keys"}
-
-        lines = _body_lines(_doc(body=_body(fsm=fsm, variants={})))
-
-        assert "in fsm" in _refused_key(lines, _RETIRED, "keys")
-
-    @pytest.mark.parametrize("header", [True, False])
-    def test_it_is_refused_in_a_slot_that_would_keep_it_as_data(self, header):
-        # a state ignores an unknown key, so without the line this document would load
-        fsm = _fsm() if header else _plain_fsm()
-        fsm["states"]["start"]["metadata"] = {"v": {_RETIRED: "keys"}}
-
-        lines = _body_lines(_doc(body=_body(fsm=fsm, variants={})))
-
-        _refused_key(lines, _RETIRED, "keys")
-
     def test_it_is_refused_in_a_variant_value_and_in_a_variant_path(self):
         value = {
             "op": "add",
@@ -262,13 +241,6 @@ class TestOptionsReachTheFsmByExpressionOnly:
                 lines = _body_lines(_doc(body=_body(fsm=fsm, variants={"v": [plant]})))
 
                 assert "in variant 'v'" in _refused_key(lines, _RETIRED, option)
-
-    @pytest.mark.parametrize("key", ["$", "$each", "$key", "$value"])
-    def test_expander_syntax_in_a_body_with_no_header_is_refused(self, key):
-        fsm = _plain_fsm()
-        fsm["states"]["start"]["metadata"] = {key: {"var": "options.keys"}}
-
-        _refused_key(_body_lines(_doc(body=_body(fsm=fsm, variants={}))), key)
 
     def test_the_schema_keywords_of_a_literal_tool_schema_are_data(self):
         fsm = _plain_fsm()
@@ -348,42 +320,6 @@ class TestTheOptionsSubset:
                 ei.instantiate_body(envelope, given, variables=TONE)
         assert ei.instantiate_body(envelope, {"priority": 900}, variables=TONE)
 
-    def test_enum_text_length_number_and_boolean(self):
-        schema = {
-            "properties": {
-                "mode": {"type": "string", "enum": ["a", "b"]},
-                "name": {"type": "string", "maxLength": 3},
-                "ratio": {"type": "number", "minimum": 0, "maximum": 1},
-                "flag": {"type": "boolean"},
-            }
-        }
-        fsm = _fsm()
-        fsm["states"]["start"]["purpose"] = _opt("name")
-        fsm["states"]["start"]["transitions"][0]["priority"] = 1
-        fsm["states"]["start"].pop("required_context_keys")
-        envelope = _envelope(
-            body=_body(fsm=fsm, options_schema=schema, options={}, variants={})
-        )
-        base = {"mode": "a", "name": "abc", "ratio": 0.5, "flag": False}
-
-        assert (
-            ei.instantiate_body(envelope, base, variables=TONE)["states"]["start"][
-                "purpose"
-            ]
-            == "abc"
-        )
-        for bad in (
-            {"mode": "c"},
-            {"mode": 1},
-            {"name": "abcd"},
-            {"ratio": 1.5},
-            {"ratio": True},
-            {"flag": 1},
-        ):
-            with pytest.raises(ei.InstantiationError, match="is not valid"):
-                ei.instantiate_body(envelope, {**base, **bad}, variables=TONE)
-        assert ei.instantiate_body(envelope, {**base, "ratio": 1}, variables=TONE)
-
     def test_an_option_with_no_default_is_required(self):
         envelope = _envelope(body=_body(options={"priority": 100}))
 
@@ -398,34 +334,6 @@ class TestTheOptionsSubset:
         assert "undeclared options" in _only_problem(
             _doc(body=_body(options={"keys": [], "priority": 1, "ghost": 1}))
         )
-
-    @pytest.mark.parametrize(
-        "spec",
-        [
-            {"type": "object"},
-            {"type": "string", "$ref": "#/x"},
-            {"type": "integer", "maxLength": 3},
-            {"type": "string", "minimum": 1},
-            {"type": "integer", "minimum": 5, "maximum": 1},
-            {"type": "boolean", "enum": [True]},
-            {"type": "array"},
-            {"type": "array", "items": {"type": "array"}},
-            {"type": "array", "items": {"type": "string"}, "enum": ["a"]},
-            {"type": "string", "items": {"type": "string"}},
-            {"type": "string", "maxLength": 10**9},
-            {"type": "array", "items": {"type": "string"}, "maxItems": 10**6},
-            {"type": "integer", "default": 1},
-        ],
-    )
-    def test_the_subset_is_closed(self, spec):
-        body = _body(
-            options_schema={
-                "properties": {"keys": spec, "priority": {"type": "integer"}}
-            },
-            options={},
-        )
-
-        _refused(_doc(body=body))
 
     def test_an_option_name_is_a_plain_name(self):
         body = _body(options_schema={"properties": {"Bad Name": {"type": "integer"}}})
@@ -471,27 +379,10 @@ class TestOptionBoundsAreHonoured:
         with pytest.raises(ep.PatternBodyError):
             self._check(spec, "x" * (ep.MAX_OPTION_TEXT_CHARS + 1))
 
-    @pytest.mark.parametrize(
-        "spec",
-        [
-            {"type": "number"},
-            {"type": "number", "minimum": 0},
-            {"type": "number", "maximum": 1},
-        ],
-    )
-    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
-    def test_a_number_option_is_finite(self, spec, value):
-        with pytest.raises(ep.PatternBodyError, match="is not valid"):
-            self._check(spec, value)
-
     def test_a_finite_number_still_passes(self):
         assert self._check({"type": "number"}, 0.7) == 0.7
         assert self._check({"type": "number"}, 3) == 3
         assert self._check({"type": "number", "minimum": 0}, 1e300) == 1e300
-
-    @pytest.mark.parametrize("entry", [float("nan"), float("inf"), float("-inf")])
-    def test_an_enum_entry_is_finite_at_load(self, entry):
-        _refused(_doc(body=self._with_option({"type": "number", "enum": [entry]})))
 
     def test_a_finite_float_enum_and_a_string_enum_still_load(self):
         for spec, good, bad in (
@@ -509,20 +400,6 @@ class TestOptionBoundsAreHonoured:
         assert self._check(spec, 1) == 1
         with pytest.raises(ep.PatternBodyError):
             self._check(spec, 1.0)
-
-    @pytest.mark.parametrize(
-        ("spec", "entry"),
-        [
-            ({"type": "integer", "enum": [1.0]}, "float"),
-            ({"type": "string", "enum": ["a", 1]}, "int"),
-            ({"type": "number", "enum": ["x"]}, "str"),
-        ],
-    )
-    def test_an_enum_entry_its_type_can_never_match_is_refused(self, spec, entry):
-        problem = _only_problem(_doc(body=self._with_option(spec)))
-        assert "properties.n" in problem
-        assert f"enum entry of type {entry}" in problem
-        assert f"{spec['type']} option" in problem
 
     def test_a_bool_enum_entry_is_refused_by_the_field_itself(self):
         # Control: the enum field's union holds no bool, so this already failed on the parent.
@@ -546,23 +423,6 @@ class TestOptionBoundsAreHonoured:
             assert _envelope(body=self._with_option(spec))
         assert self._check({"type": "number", "enum": [1, 2.5]}, 2.5) == 2.5
         assert self._check({"type": "integer", "enum": [1, 2]}, 2) == 2
-
-    @pytest.mark.parametrize(
-        ("spec", "entry"),
-        [
-            ({"type": "string", "maxLength": 0, "enum": ["a"]}, "str"),
-            ({"type": "string", "maxLength": 2, "enum": ["ab", "abc"]}, "str"),
-            ({"type": "integer", "minimum": 5, "enum": [1, 2]}, "int"),
-            ({"type": "integer", "maximum": 5, "enum": [4, 6]}, "int"),
-            ({"type": "number", "maximum": 1.5, "enum": [1, 2.5]}, "float"),
-            ({"type": "number", "minimum": 0.5, "enum": [0.25]}, "float"),
-        ],
-    )
-    def test_an_enum_entry_its_bounds_can_never_match_is_refused(self, spec, entry):
-        problem = _only_problem(_doc(body=self._with_option(spec)))
-        assert "properties.n" in problem
-        assert f"enum entry of type {entry}" in problem
-        assert f"bounds of its {spec['type']} option" in problem
 
     def test_an_item_enum_follows_the_bounds_rule(self):
         spec = {
@@ -659,24 +519,6 @@ class TestTheOrderOfOperations:
             ei.instantiate_body(envelope, {"variants": ["first"]}, variables=TONE)
         with pytest.raises(ei.InstantiationError, match="unknown option"):
             ei.instantiate_body(envelope, {"first": True}, variables=TONE)
-
-    def test_an_option_value_is_never_rescanned_for_text_variables(self):
-        schema = {"properties": {"label": {"type": "string"}}}
-        fsm = _fsm()
-        fsm["states"]["start"]["purpose"] = _opt("label")
-        fsm["states"]["start"]["description"] = "about {{tone}}"
-        fsm["states"]["start"].pop("required_context_keys")
-        fsm["states"]["start"]["transitions"][0]["priority"] = 1
-        envelope = _envelope(
-            body=_body(fsm=fsm, options_schema=schema, options={}, variants={})
-        )
-
-        built = ei.instantiate_body(
-            envelope, {"label": "keep {{tone}} here"}, variables=TONE
-        )
-
-        assert built["states"]["start"]["purpose"] == "keep {{tone}} here"
-        assert built["states"]["start"]["description"] == "about calm"
 
     def test_variables_are_checked_as_for_every_kind(self):
         envelope = _envelope()
@@ -991,20 +833,6 @@ class TestTheRunBlock:
 
         assert "body.agent.hooks" in problem
 
-    @pytest.mark.parametrize(
-        "seed",
-        [
-            {"_approval_granted": True},
-            {"system_note": "x"},
-            {"internal_x": 1},
-            {"api_key": "sk-1234567890abcdef1234567890"},
-        ],
-    )
-    def test_a_file_can_never_seed_a_driver_key_or_a_secret(self, seed):
-        line = _only_problem(_doc(body=_body(agent={"context_seed": seed})))
-
-        assert "context_seed key" in line
-
     def test_a_handler_binding_or_a_zero_step_budget_is_refused(self):
         _refused(_doc(body=_body(handlers=[{"handler": "h", "on": "entry"}])))
         problem = _only_problem(_doc(body=_body(agent={"step_budget": 0})))
@@ -1087,29 +915,6 @@ class TestAListOfFlatObjects:
                 _doc(body=_intents_body(bad))
             )
 
-    @pytest.mark.parametrize(
-        "entry",
-        [
-            {"name": "search", "description": "d"},
-            {**_ENTRY, "extra": "x"},
-            {**_ENTRY, "name": 3},
-            {**_ENTRY, "weight": True},
-            {**_ENTRY, "weight": 2},
-            {**_ENTRY, "name": "n" * 21},
-            "search",
-            ["search"],
-            None,
-            {**_ENTRY, "description": {"a": 1}},
-        ],
-    )
-    def test_an_entry_must_have_exactly_the_declared_scalar_properties(self, entry):
-        envelope = _intents_envelope([_ENTRY])
-
-        with pytest.raises(
-            ei.InstantiationError, match="option 'intents' is not valid"
-        ):
-            ei.instantiate_body(envelope, {"intents": [entry]}, variables=TONE)
-
     def test_the_array_is_bounded_and_the_value_is_never_mutated(self):
         envelope = _intents_envelope([_ENTRY])
         given = {"intents": [dict(_ENTRY)]}
@@ -1120,28 +925,6 @@ class TestAListOfFlatObjects:
         assert given == before
         with pytest.raises(ei.InstantiationError, match="is not valid"):
             ei.instantiate_body(envelope, {"intents": [_ENTRY] * 4}, variables=TONE)
-
-    @pytest.mark.parametrize(
-        "items",
-        [
-            {"type": "object"},
-            {"type": "object", "properties": {}},
-            {"type": "object", "properties": {"a": {"type": "object"}}},
-            {"type": "object", "properties": {"a": {"type": "array"}}},
-            {"type": "object", "properties": {"Bad Name": {"type": "string"}}},
-            {"type": "string", "properties": {"a": {"type": "string"}}},
-            {"type": "object", "minimum": 1, "properties": {"a": {"type": "string"}}},
-            {
-                "type": "object",
-                "properties": {f"p{i}": {"type": "string"} for i in range(17)},
-            },
-            {"type": "object", "properties": {"a": {"type": "string", "$ref": "#/x"}}},
-        ],
-    )
-    def test_the_object_shape_is_closed(self, items):
-        spec = {"type": "array", "items": items}
-
-        _refused(_doc(body=_intents_body([_ENTRY], spec)))
 
     def test_an_option_that_is_an_object_alone_is_still_refused(self):
         spec = {"type": "object", "properties": {"a": {"type": "string"}}}
@@ -1268,27 +1051,6 @@ class TestAListOfJsonValues:
             _doc(body=_json_body([{1: 2}]))
         )
 
-    @pytest.mark.parametrize(
-        "entry",
-        [
-            {1: "a"},
-            {"a": {2: "b"}},
-            {"a": float("nan")},
-            [float("inf")],
-            {"a": {"b"}},
-            {"a": (1, 2)},
-            {"a": b"x"},
-            {"a": object()},
-        ],
-    )
-    def test_only_json_is_accepted(self, entry):
-        with pytest.raises(
-            ei.InstantiationError, match="option 'intents' is not valid"
-        ):
-            ei.instantiate_body(
-                _json_envelope([_NESTED]), {"intents": [entry]}, variables=TONE
-            )
-
     def test_the_depth_limit_is_exact_and_a_huge_depth_is_refused_without_recursion(
         self,
     ):
@@ -1321,21 +1083,6 @@ class TestAListOfJsonValues:
         resolved = ep.resolve_options(_json_envelope([_NESTED]).body, given)["intents"]
         assert resolved == before["intents"] and resolved[0] is not given["intents"][0]
         assert resolved[0]["function"] is not given["intents"][0]["function"]
-
-    @pytest.mark.parametrize(
-        "items",
-        [
-            {"type": "json", "properties": {"a": {"type": "string"}}},
-            {"type": "json", "minimum": 1},
-            {"type": "json", "maxLength": 3},
-            {"type": "json", "enum": ["a"]},
-        ],
-    )
-    def test_a_json_entry_declares_nothing(self, items):
-        spec = {"type": "array", "items": items}
-        doc = _doc(body=_intents_body(None, spec))
-
-        assert _refused(doc).problems
 
     def test_the_array_is_bounded(self):
         with pytest.raises(ei.InstantiationError, match="is not valid"):

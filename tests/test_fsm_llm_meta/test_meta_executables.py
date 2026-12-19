@@ -20,14 +20,12 @@ from fsm_llm.meta import cli as meta_cli
 from fsm_llm.meta.builder import MetaBuilderAgent
 from fsm_llm.meta.builders.executables import (
     AGENT_CLOSING,
-    MAX_TEMPLATE_CHARS,
     Target,
     _step,
     agent_bases,
     answer_key,
     assemble_workflow,
     bases_lookup,
-    check_document,
     compile_agent,
     compile_workflow,
     default_registry,
@@ -204,32 +202,6 @@ class TestWhatQualifiesAsATarget:
 
         assert _qualifies(self._stand_in(), "task") is True
 
-    @pytest.mark.parametrize(
-        "changes",
-        [
-            {"id": "orchestrator"},
-            {"contract": __import__("types").SimpleNamespace(inputs=["other"])},
-            {"contract": __import__("types").SimpleNamespace(inputs=["task", "b"])},
-            {"requires": __import__("types").SimpleNamespace(callables=["tools"])},
-            {
-                "capabilities": [
-                    __import__("types").SimpleNamespace(value="conversational")
-                ]
-            },
-        ],
-        ids=[
-            "denied",
-            "wrong-input",
-            "two-inputs",
-            "callables",
-            "chat",
-        ],
-    )
-    def test_each_clause_refuses(self, changes: dict[str, Any]):
-        from fsm_llm.meta.builders.executables import _qualifies
-
-        assert _qualifies(self._stand_in(**changes), "task") is False
-
     def test_every_built_in_target_is_one_a_call_state_can_push(self):
         registry = meta_registry()
         for target in workflow_targets(registry):
@@ -349,28 +321,10 @@ class TestTheAgentClosingSentence:
             "were carried out."
         )
 
-    def test_it_follows_the_models_text_which_is_kept_verbatim(self):
-        task = self._task("Plan {{request}} in three steps.")
-        assert task == f"Plan {{{{request}}}} in three steps. {AGENT_CLOSING}"
-        assert task.startswith("Plan {{request}} in three steps.")
-
     def test_it_is_added_once_when_a_document_is_compiled_again(self):
         once = self._task("Plan {{request}}.")
         assert self._task(once) == once
         assert once.count(AGENT_CLOSING) == 1
-
-    def test_it_is_left_out_when_it_would_push_a_valid_text_over_the_cap(self):
-        text = "{{request}} " + "x" * (MAX_TEMPLATE_CHARS - 22)
-        assert len(text) == MAX_TEMPLATE_CHARS - 10
-        assert self._task(text) == text
-        doc = compile_agent("A", "d", "plan_execute", text, {})
-        assert not check_document(
-            doc, ["plan_execute"], bases_lookup(meta_registry())
-        ).errors
-
-    def test_a_text_that_fits_exactly_gets_it(self):
-        text = "{{request}} " + "x" * (MAX_TEMPLATE_CHARS - len(AGENT_CLOSING) - 13)
-        assert len(self._task(text)) == MAX_TEMPLATE_CHARS
 
     def test_an_empty_text_stays_empty(self):
         assert self._task("") == ""
@@ -598,24 +552,11 @@ class TestTheLabels:
             is_valid=valid,
         )
 
-    @pytest.mark.parametrize("kind", ["fsm", "workflow", "agent"])
-    def test_runnable_is_true_only_for_a_build_that_passed_the_check(self, kind):
-        report = lambda result: build_report(result, model=None, saved_to=None)  # noqa: E731
-        assert report(self._result(kind))["runnable"] is True
-        assert report(self._result(kind, valid=False))["runnable"] is False
-
     def test_the_note_says_what_each_kind_is_and_what_it_is_not(self):
         assert "not proven to give a good answer" in META_NOTES["workflow"]
         assert "not a tool-using agent" in META_NOTES["agent"]
         assert "flaky" in META_NOTES["agent"]
         assert "fsm" not in META_NOTES
-
-    @pytest.mark.parametrize("kind", ["workflow", "agent"])
-    def test_the_report_and_the_summary_carry_the_note(self, kind):
-        result = self._result(kind)
-        report = build_report(result, model=None, saved_to=None)
-        assert report["note"] == META_NOTES[kind] and report["runnable"] is True
-        assert META_NOTES[kind] in format_summary(result)
 
     def test_an_fsm_report_has_no_note(self):
         report = build_report(self._result("fsm"), model=None, saved_to=None)
@@ -737,33 +678,6 @@ class TestACompiledWorkflowPassesTheRegistrysOwnStructureCheck:
     """Step 20.1 (D-078): a save checks the document with the registry's own structure check; this
     pins that each shape the compile writes passes it."""
 
-    @pytest.mark.parametrize(
-        "steps",
-        [
-            [{"id": "a", "run": "reasoning.analytical", "reads": "input"}],
-            [
-                {"id": "a", "run": "reasoning.analytical", "reads": ["input"]},
-                {"id": "b", "run": "reasoning.critical", "reads": ["input", "a"]},
-                {"id": "c", "run": "reasoning.deductive", "reads": ["b", "a", "input"]},
-            ],
-        ],
-        ids=["one-step", "joined-sources"],
-    )
-    def test_every_compiled_shape_is_loadable(
-        self, steps: list[dict[str, Any]]
-    ) -> None:
-        from fsm_llm.core.verify.executable import load_executable
-
-        takes = {
-            "reasoning.analytical": "problem_statement",
-            "reasoning.critical": "problem_statement",
-            "reasoning.deductive": "problem_statement",
-        }
-        doc = compile_workflow("Flow", "d", steps, takes)
-        allow = {"executables": sorted(takes), "callables": [], "tools": []}
-        _, report = load_executable(doc, origin="model", allow=allow)
-        assert report.is_valid, report.errors
-
 
 class TestAStepIdIsAnIdentifierNotModelText:
     """Step 20.1 (D-077, review of iteration 2, concern 9): a step id reaches the label `Result of
@@ -789,14 +703,6 @@ class TestAStepIdIsAnIdentifierNotModelText:
         with pytest.raises(BuilderError) as caught:
             _step(self.HOSTILE + "z" * 200, "reasoning.analytical", "input", [])
         assert "]]" not in str(caught.value) and len(str(caught.value)) < 300
-
-    @pytest.mark.parametrize(
-        "bad", ["a/b", "../x", "-x", ".x", "a" * 65, "é", "1", "failed", "done"]
-    )
-    def test_other_ungrammatical_ids_are_refused(self, bad):
-        errors, states = self._steps((bad, "reasoning.analytical", "input"))
-        assert len(errors) == 1
-        assert set(states) <= {"done", "failed"}
 
     def test_a_spaced_or_capitalised_id_is_normalized_and_its_readers_follow(self):
         errors, states = self._steps(

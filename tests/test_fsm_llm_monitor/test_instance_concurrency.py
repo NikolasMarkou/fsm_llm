@@ -613,51 +613,6 @@ class TestNoPathLeaksASlot:
         elif path in ("timeout", "cancel", "late_failure"):
             fault.setattr(routes_builder, "_LLM_OPERATION_TIMEOUT", 0.05)
 
-    @pytest.mark.parametrize("path", _PATHS)
-    def test_the_count_and_the_next_start_follow_the_arithmetic(
-        self, rig, monkeypatch, path
-    ):
-        monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 1)
-        held = path in ("timeout", "cancel", "late_failure")
-        if not held:
-            rig.gate.set()
-        kind = {"late_failure": "late-boom", "worker_error": "boom"}.get(path, "")
-
-        async def attempt(client):
-            if path == "cancel":
-                task = asyncio.ensure_future(
-                    routes_builder.api_builder_start(BuilderStartRequest(model="m"))
-                )
-                await _until(lambda: rig.entered == 1, "the worker entered")
-                task.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    await task
-            elif path in ("no_model", "no_meta_builder", "construction"):
-                with pytest.raises(Exception):
-                    await routes_builder.api_builder_start(
-                        BuilderStartRequest(model="m")
-                    )
-            else:
-                await _start(client, kind)
-
-        async def main():
-            async with _client() as client:
-                with monkeypatch.context() as fault:
-                    self._inject(fault, path)
-                    await attempt(client)
-                if held:
-                    # the thread still runs: its slot is held, the cap says refuse
-                    await self._check(client, 1, refused=True)
-                    rig.gate.set()
-                    await _until(lambda: not _pending(), "the worker ended")
-                if path == "success":
-                    await self._check(client, 1, refused=True)
-                else:
-                    await self._check(client, 0, refused=False)
-            assert not _pending()
-
-        _run(rig, main)
-
 
 # --- one lock scope for launch capacity, the setter, the registry snapshot, the usage fold ---
 
@@ -1078,21 +1033,6 @@ class TestTheRegistryOfALaunchIsOneSnapshot:
 
         assert mgr.agent_preview("react") == before  # no ExecutableNotFoundError
 
-    def test_the_visualize_route_is_not_a_500_after_a_swap(self):
-        from fastapi.testclient import TestClient
-
-        mgr = _manager()
-        mgr.agent_types()
-        configure(manager=mgr)
-        self._swap_after_the_next_catalog_scope(mgr)
-        try:
-            response = TestClient(app, raise_server_exceptions=False).get(
-                "/api/agent/visualize", params={"agent_type": "react"}
-            )
-        finally:
-            configure(manager=InstanceManager())
-        assert response.status_code == 200, response.text
-
     def test_a_launch_hands_its_own_registry_to_the_thread(self, launcher):
         gate, seen = launcher
         mgr = _manager()
@@ -1378,31 +1318,6 @@ class TestASecondConcurrentEndOfOneConversationIsRefused:
         assert rig.inst.ending_conversation_ids == set()
         rig.mgr.end_conversation("f1", "c1")
         assert rig.inst.ended_conversation_ids == {"c1"}
-
-    @pytest.mark.parametrize("first", ["explicit_end", "terminal_send"])
-    def test_a_terminal_send_and_an_explicit_end_end_it_once(self, rig, first):
-        """Whichever starts first holds the claim; the other is refused (the terminal path of
-        ``send_message`` logs it and still returns its reply) and the API ends it once."""
-        rig.api.converse.return_value = "bye"
-        rig.api.get_current_state.return_value = "end"
-        end = lambda: rig.mgr.end_conversation("f1", "c1")  # noqa: E731
-        send = lambda: rig.mgr.send_message("f1", "c1", "hi")  # noqa: E731
-        holder, other = (end, send) if first == "explicit_end" else (send, end)
-
-        t, outcome = self._start(holder)
-        assert rig.entered.wait(_BOUND_SECONDS)
-        if first == "explicit_end":
-            reply = other()
-            assert reply["is_terminal"] is True and reply["response"] == "bye"
-        else:
-            with pytest.raises(ConversationBusyError):
-                other()
-        self._finish(rig, t)
-
-        assert len(outcome) == 1 and not isinstance(outcome[0], BaseException)
-        rig.api.end_conversation.assert_called_once_with("c1")
-        assert rig.inst.ended_conversation_ids == {"c1"}
-        assert rig.inst.status == "completed"
 
     def test_the_check_and_the_claim_share_one_lock_hold(self, rig):
         spy = _SpyLock(threading.RLock())

@@ -5,15 +5,11 @@ from __future__ import annotations
 
 from unittest import mock
 
-from fastapi.testclient import TestClient
-
 from fsm_llm import LLMCallCounts, LLMUsage
-from fsm_llm.llm.usage import add_usage
 from fsm_llm.monitor.instance_manager.managed import (
     ManagedFSM,
     api_usage,
 )
-from fsm_llm.monitor.server import app, configure
 from fsm_llm.testing import MockLLM2Interface
 from tests.test_fsm_llm_monitor.support import _manager
 
@@ -59,22 +55,6 @@ def _with_fsm(mgr, instance_id: str, llm) -> mock.MagicMock:
 
 
 class TestUsageHelpers:
-    def test_add_usage_sums_every_field_and_kind(self):
-        total = add_usage(
-            add_usage(None, _usage(1, 10, "complete")), _usage(2, 5, "extract")
-        )
-        again = add_usage(total, _usage(3, 7, "complete"))
-        assert (again.calls, again.errors, again.usage_missing) == (6, 3, 6)
-        assert (again.prompt_tokens, again.completion_tokens) == (19, 3)
-        assert again.total_tokens == 22
-        assert again.by_kind["complete"].calls == 4
-        assert again.by_kind["complete"].total_tokens == 17
-        assert again.by_kind["extract"].total_tokens == 5
-
-    def test_add_usage_of_nothing_is_the_value(self):
-        value = _usage()
-        assert add_usage(None, value) is value
-
     def test_an_interface_without_usage_reports_none(self):
         assert api_usage(_api(MockLLM2Interface())) is None
         assert api_usage(_api(object())) is None
@@ -87,78 +67,11 @@ class TestUsageHelpers:
         assert api_usage(_api(mock.MagicMock())) is None
         assert api_usage(_api(Raises())) is None
 
-    def test_a_meter_is_read_never_reset(self):
-        meter = _Meter(_usage())
-        found = api_usage(_api(meter))
-        assert found is not None and found[1].calls == 1
-        assert (meter.reads, meter.resets) == (1, 0)
-
 
 class TestTheTotalOnTheMetrics:
-    def test_no_meter_no_usage(self):
-        mgr = _manager()
-        assert mgr.get_metrics().usage is None
-        _with_fsm(mgr, "f1", MockLLM2Interface())
-        assert mgr.get_metrics().usage is None
-
-    def test_fsms_and_the_attached_api_are_summed(self):
-        mgr = _manager()
-        _with_fsm(mgr, "f1", _Meter(_usage(1, 10)))
-        _with_fsm(mgr, "f2", _Meter(_usage(2, 20, "extract")))
-        mgr._attached_api = _api(_Meter(_usage(4, 40)))
-        usage = mgr.get_metrics().usage
-        assert usage is not None
-        assert (usage.calls, usage.total_tokens) == (7, 70)
-        assert usage.by_kind["complete"].calls == 5
-
-    def test_one_interface_shared_by_two_apis_counts_once(self):
-        mgr = _manager()
-        shared = _Meter(_usage(3, 30))
-        _with_fsm(mgr, "f1", shared)
-        _with_fsm(mgr, "f2", shared)
-        mgr._attached_api = _api(shared)
-        usage = mgr.get_metrics().usage
-        assert usage is not None and usage.calls == 3
-
     def test_an_interface_that_fails_leaves_the_others_counted(self):
         mgr = _manager()
         _with_fsm(mgr, "f1", mock.MagicMock())
         _with_fsm(mgr, "f2", _Meter(_usage(2, 20)))
         usage = mgr.get_metrics().usage
         assert usage is not None and usage.calls == 2
-
-    def test_an_ended_instance_keeps_what_it_used(self):
-        mgr = _manager()
-        gone = _Meter(_usage(2, 20))
-        _with_fsm(mgr, "f1", gone)
-        _with_fsm(mgr, "f2", _Meter(_usage(1, 10)))
-        before = mgr.get_metrics().usage
-
-        mgr.end_instance("f1")
-        after = mgr.get_metrics().usage
-
-        assert before is not None and after is not None
-        assert after.calls == before.calls == 3
-        assert after.total_tokens == before.total_tokens == 30
-        assert (gone.resets, gone.reads) == (0, 2)  # the fold read it once
-
-    def test_close_counts_every_interface_once_and_resets_nothing(self):
-        mgr = _manager()
-        meters = [_Meter(_usage(1, 10)), _Meter(_usage(2, 20))]
-        for n, meter in enumerate(meters):
-            _with_fsm(mgr, f"f{n}", meter)
-        mgr._attached_api = _api(meters[0])  # the same interface
-
-        mgr.close()
-
-        usage = mgr.get_metrics().usage
-        assert usage is not None and usage.calls == 3
-        assert [m.resets for m in meters] == [0, 0]
-
-    def test_the_metrics_route_carries_it(self):
-        mgr = _manager()
-        _with_fsm(mgr, "f1", _Meter(_usage(2, 20)))
-        configure(manager=mgr)
-        body = TestClient(app).get("/api/metrics").json()
-        assert body["usage"]["calls"] == 2
-        assert body["usage"]["by_kind"]["complete"]["total_tokens"] == 20

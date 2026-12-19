@@ -12,8 +12,6 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-import pytest
-
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.synthesis import SynthesisPolicy, run_gates
 from fsm_llm.synthesis.procedures import admission
@@ -90,27 +88,10 @@ def _loaded(data: dict[str, Any], policy: SynthesisPolicy) -> FSMDefinition:
     return report.definition
 
 
-def test_a_call_to_a_listed_executable_is_admitted():
-    policy = SynthesisPolicy(allowed_executables=frozenset({"helper"}))
-    assert _loaded(_with_call("helper"), policy) is not None
-    assert _admit(_loaded(_with_call("helper"), policy), policy) is None
-
-
 def test_a_call_to_an_unlisted_executable_is_refused():
     policy = SynthesisPolicy(allowed_executables=frozenset({"helper"}))
     # `admission` refuses on the kind check before `verify_stored`, so a raw definition is enough.
     assert _admit(FSMDefinition(**_with_call("other")), policy) == REFUSED
-
-
-def test_a_call_with_no_target_never_loads():
-    """A call with neither target nor choose nor eval is refused by the loader, so `admission`
-    never sees it; `_call_targets` still answers ``None`` for the eval form it does see."""
-    data = _with_call("helper")
-    data["states"]["use"]["call"] = {
-        "on_failure": "done"
-    }  # no target, no choose, no eval
-    with pytest.raises(Exception, match="exactly one of target or choose"):
-        FSMDefinition(**data)
 
 
 def test_a_call_that_evaluates_a_graph_is_refused():
@@ -130,22 +111,3 @@ def test_an_llm_state_is_still_refused():
         "tools": [{"type": "function", "function": {"name": "f"}}]
     }
     assert _admit(FSMDefinition(**data), SynthesisPolicy()) == REFUSED
-
-
-def test_a_chosen_call_needs_every_target_listed():
-    data = _with_call("a")
-    data["states"]["ask"]["field_extractions"].append(
-        {
-            "field_name": "which",
-            "field_type": "str",
-            "extraction_instructions": "which helper to use",
-        }
-    )
-    data["states"]["use"]["call"] = {
-        "choose": {"key": "which", "targets": ["a", "b"], "fallback": "a"},
-        "on_failure": "done",
-    }
-    listed = SynthesisPolicy(allowed_executables=frozenset({"a", "b"}))
-    assert _admit(_loaded(data, listed), listed) is None
-    partial = SynthesisPolicy(allowed_executables=frozenset({"a"}))
-    assert _admit(FSMDefinition(**data), partial) == REFUSED

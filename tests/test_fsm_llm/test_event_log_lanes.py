@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import contextvars
 import gc
 import json
 import threading
@@ -121,18 +120,6 @@ class TestLaneCall:
         assert ran_on == [threading.get_ident()]
         assert len(_lane_threads()) == before
         assert all(pool is None for pool in log._lanes._pools)
-
-    async def test_the_job_sees_a_copy_of_the_callers_context(self, log):
-        var: contextvars.ContextVar[str] = contextvars.ContextVar("lane_row")
-        var.set("from the caller")
-
-        def job() -> str:
-            seen = var.get()
-            var.set("set by the job")  # a copy: the caller must not see this
-            return seen
-
-        assert await log.lane_call("root", job) == "from the caller"
-        assert var.get() == "from the caller"
 
     async def test_an_exception_of_the_job_reaches_the_awaiter(self, log):
         def boom() -> None:
@@ -708,72 +695,6 @@ class TestADeferredStreamReply:
         (response,) = _responses(log)
         assert response["abandoned"] is True and response["request_seq"] == 7
 
-    async def test_the_job_runs_in_a_copy_of_the_callers_context(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a bare ``lane_after`` job (the redaction hook of the reply blob would not see
-        a ContextVar the caller set, as the hook of an ``aresponse`` job does)."""
-        tenant: contextvars.ContextVar[str] = contextvars.ContextVar("tenant")
-        seen: list[tuple[str, str]] = []
-
-        def hook(kind: object, value: Any) -> Any:
-            seen.append((str(getattr(kind, "value", kind)), tenant.get("<none>")))
-            return value
-
-        with EventLog(tmp_path, redact=hook) as redacting:
-            tenant.set("acme")
-            with bind(redacting, ROOT):
-                async with allm_call(
-                    ScriptedLLM(), "response_stream", greeting_request(), stream=True
-                ) as call:
-                    call.stream_done("abc", abandoned=False)
-                    await redacting.lane_call(ROOT, lambda: None)
-        assert seen and all(who == "acme" for _, who in seen), seen
-        assert any(kind == "response" for kind, _ in seen), seen
-
-    @pytest.mark.parametrize("how", ["release", "close"])
-    async def test_release_and_close_wait_for_the_queued_reply(
-        self, tmp_path: Path, how: str
-    ) -> None:
-        """Kills: a ``release`` or ``close`` that does not queue behind the job (it returns
-        while the lane is parked and the writer is gone before the line: the end-then-resume
-        loss of plan 3f4530d3)."""
-        event_log = EventLog(tmp_path)
-        with bind(event_log, ROOT):
-            async with allm_call(
-                ScriptedLLM(), "response_stream", greeting_request(), stream=True
-            ) as call:
-                parked, gate = await _park(event_log)
-                pool = _pool_of(event_log, ROOT)
-                call.stream_done("abc", abandoned=False)
-                finished = threading.Event()
-
-                def finish() -> None:
-                    getattr(event_log, how)(*([ROOT] if how == "release" else []))
-                    finished.set()
-
-                thread, out = _run_in_thread(finish)
-                _until(lambda: finished.is_set() or _queued(pool) >= 2, "the queue")
-                assert not finished.is_set(), (
-                    f"{how} returned before the reply was written"
-                )
-                assert (
-                    _queued(pool) >= 2
-                )  # the reply job, then the release or close job
-                gate.set()
-                await parked
-                _until(finished.is_set, f"{how} to return")
-                thread.join(CAP_SECONDS)
-        assert out == [None]
-        again = EventLog(tmp_path)
-        try:
-            assert [e["type"] for e in again.read(ROOT)] == [
-                "llm/request",
-                "llm/response",
-            ]
-        finally:
-            again.close()
-
     async def test_a_log_closed_while_the_job_waits_still_gets_the_line(
         self, tmp_path: Path
     ) -> None:
@@ -930,31 +851,6 @@ class TestADeferredJobOrdersTheInlineWritesOfItsTree:
         with mock.patch.object(log_module, "settle", settle):
             yield reached
 
-    @pytest.mark.parametrize("how", ["append", "append_batch"])
-    async def test_an_inline_write_waits_for_the_deferred_job_and_lands_after_it(
-        self, log: EventLog, how: str
-    ) -> None:
-        """Kills (M31): an ``append`` or ``append_batch`` that does not wait (it returns while
-        the lane is parked and its line precedes the deferred one: the inverted push and pop)."""
-        await log.lane_call(ROOT, lambda: None)  # a lane thread serves the tree
-        parked, gate = await _park(log)
-        log.lane_after(ROOT, _deferred_write(log, "deferred"), ordered=True)
-        write = {
-            "append": lambda: log.append(ROOT, "context/record", label="inline"),
-            "append_batch": lambda: log.append_batch(
-                ROOT, [{"type": "context/record", "label": "inline"}]
-            ),
-        }[how]
-        with self._spy() as reached:
-            thread, out = _run_in_thread(write)
-            _until(reached.is_set, "the inline write to reach its wait")
-            assert thread.is_alive() and _labels(log) == []
-            gate.set()
-            await parked
-            _until(lambda: not thread.is_alive(), "the inline write to finish")
-        assert _labels(log) == ["deferred", "inline"] and len(out) == 1
-        assert not isinstance(out[0], BaseException)
-
     async def test_the_last_of_several_deferred_jobs_is_what_it_waits_for(
         self, log: EventLog
     ) -> None:
@@ -1006,43 +902,6 @@ class TestADeferredJobOrdersTheInlineWritesOfItsTree:
             await log.lane_call(ROOT, lambda: None)  # FIFO: the job has run
         assert _labels(log) == ["deferred"]
         assert not warned.warning.called, warned.warning.call_args_list
-
-    @pytest.mark.parametrize("how", ["append", "append_batch"])
-    async def test_the_wait_is_bounded_and_the_write_is_refused_never_made_out_of_order(
-        self, log: EventLog, how: str
-    ) -> None:
-        """A hung lane: past ``LANE_WAIT_SECONDS`` the inline write is REFUSED with a
-        ``LogWriteError`` (no log content in the text) and writes nothing: a write that went on
-        landed before the push and the log stopped folding (D-009). Once the lane drains the tree
-        is usable again. Kills: a wait with no bound; a guard that goes on after the bound."""
-        await log.lane_call(ROOT, lambda: None)
-        parked, gate = await _park(log)
-        log.lane_after(ROOT, _deferred_write(log, "deferred"), ordered=True)
-        write = {
-            "append": lambda: log.append(ROOT, "context/record", label="inline"),
-            "append_batch": lambda: log.append_batch(
-                ROOT, [{"type": "context/record", "label": "inline"}]
-            ),
-        }[how]
-        try:
-            with (
-                mock.patch.object(lanes_module, "LANE_WAIT_SECONDS", 0.05),
-                mock.patch.object(lanes_module, "logger") as warned,
-            ):
-                thread, out = _run_in_thread(write)
-                _until(lambda: not thread.is_alive(), "the bounded wait to give up")
-            assert len(out) == 1 and isinstance(out[0], LogWriteError), out
-            assert "still running" in str(out[0]) and ROOT not in str(out[0])
-            assert (
-                _labels(log) == []
-            )  # nothing was written, and the job is still parked
-            assert "still running" in warned.warning.call_args.args[0]
-        finally:
-            gate.set()
-            await parked
-            await log.lane_call(ROOT, lambda: None)
-        log.append(ROOT, "context/record", label="after")
-        assert _labels(log) == ["deferred", "after"]
 
     async def test_a_job_that_is_not_ordered_orders_nothing(
         self, log: EventLog

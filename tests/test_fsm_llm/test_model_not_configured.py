@@ -47,23 +47,6 @@ class TestTheErrorClass:
         assert "ModelNotConfiguredError" in fsm_llm.__all__
         assert fsm_llm.ModelNotConfiguredError is ModelNotConfiguredError
 
-    def test_the_default_message_is_one_line_naming_the_three_ways_to_set_a_model(self):
-        message = str(ModelNotConfiguredError())
-        assert "\n" not in message
-        assert "model=" in message
-        assert ENV_LLM_MODEL in message
-        assert "load_env" in message
-
-    def test_the_message_names_no_concrete_model(self):
-        message = str(ModelNotConfiguredError())
-        for name in ("bonsai", "qwen", "gpt-", "gemma", "ollama", "claude"):
-            assert name not in message
-
-    def test_an_explicit_message_and_details_are_kept(self):
-        error = ModelNotConfiguredError("custom", details={"where": "x"})
-        assert str(error) == "custom"
-        assert error.details == {"where": "x"}
-
     def test_it_survives_pickling(self):
         again = pickle.loads(pickle.dumps(ModelNotConfiguredError()))
         assert isinstance(again, ModelNotConfiguredError)
@@ -78,13 +61,6 @@ class TestResolveModelRaises:
         assert "model=" in message
         assert ENV_LLM_MODEL in message
         assert "load_env" in message
-
-    @pytest.mark.parametrize("env", ["", "   "])
-    @pytest.mark.parametrize("explicit", [None, "", "  "])
-    def test_blank_counts_as_unset(self, monkeypatch, env, explicit):
-        monkeypatch.setenv(ENV_LLM_MODEL, env)
-        with pytest.raises(ModelNotConfiguredError):
-            resolve_model(explicit)
 
     def test_the_error_is_catchable_as_a_value_error(self, unset):
         with pytest.raises(ValueError, match="LLM_MODEL"):

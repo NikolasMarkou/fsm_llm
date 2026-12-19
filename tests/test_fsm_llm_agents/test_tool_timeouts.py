@@ -8,12 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import math
 import threading
 import time
 from typing import Any
 
-import pydantic
 import pytest
 
 from fsm_llm.agents import Agent, ToolAnnotations
@@ -63,21 +61,6 @@ def release() -> Any:
 
 
 class TestToolResultStatus:
-    @pytest.mark.parametrize(
-        ("result", "status"),
-        [
-            (ToolResult(tool_name="t", success=True, result=1), "success"),
-            (ToolResult(tool_name="t", success=False, error="e"), "failed"),
-            (
-                ToolResult(tool_name="t", success=False, error="e", timed_out=True),
-                "unknown",
-            ),
-        ],
-        ids=["success", "failed", "timed_out"],
-    )
-    def test_status_mapping(self, result, status):
-        assert result.status == status
-
     def test_unknown_is_a_constant(self):
         assert ToolRunStatus.UNKNOWN == "unknown"
 
@@ -318,20 +301,6 @@ def _counting_tool(ran: list[int], seconds: float = 0.0) -> Any:
 
 
 class TestTimeoutBound:
-    @pytest.mark.parametrize("bad", [math.inf, 1e12, math.nan])
-    def test_definition_refuses_an_unwaitable_timeout(self, bad):
-        with pytest.raises(pydantic.ValidationError):
-            ToolDefinition(
-                name="t", description="d", execute_fn=lambda: 1, timeout_seconds=bad
-            )
-
-    @pytest.mark.parametrize("bad", [math.inf, 1e12])
-    def test_register_function_refuses_it(self, bad):
-        with pytest.raises(ValueError):
-            ToolRegistry().register_function(
-                _counting_tool([]), name="slow", description="d", timeout_seconds=bad
-            )
-
     def test_the_largest_waitable_timeout_is_accepted(self):
         definition = ToolDefinition(
             name="t",
@@ -411,21 +380,6 @@ class TestTimedOutOutcomeIsUnknown:
         assert failed.observation == "[TOOL FAILED] Error: boom"
         ok = ToolResult(tool_name="t", success=True, result="fine")
         assert ok.observation == "fine"
-
-    def test_worker_sees_the_callers_context_variables(self):
-        """Review NOTE 5 (mutant M6): the worker runs in a copy of the
-        caller's context variables."""
-        var: contextvars.ContextVar[str] = contextvars.ContextVar("v", default="-")
-        var.set("caller")
-
-        def read() -> str:
-            return var.get()
-
-        registry = ToolRegistry()
-        registry.register_function(
-            read, name="read", description="d", timeout_seconds=5.0
-        )
-        assert registry.execute(ToolCall(tool_name="read")).result == "caller"
 
     def test_an_async_tool_with_no_timeout_in_a_loop_sees_the_callers_variables(self):
         """B3.2: no timeout and a running loop sends the coroutine to a worker

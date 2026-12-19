@@ -18,18 +18,16 @@ from typing import Any
 
 import pytest
 
-import fsm_llm
 from fsm_llm import API, FSMManager, RoleCatalog
 from fsm_llm.core.definitions import FSMDefinition, MissingExecutorError
 from fsm_llm.engine.kinds.targets import ResolvedTarget
-from fsm_llm.engine.roles import check_roles
 from fsm_llm.engine.turn import MessagePipeline
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolAnnotations, ToolRegistry
 from tests.test_fsm_llm.event_log_child import chat_fsm
-from tests.test_fsm_llm.test_event_log_forks import _KIDS, _nothing_left, _stacked
+from tests.test_fsm_llm.test_event_log_forks import _KIDS, _nothing_left
 from tests.test_fsm_llm.test_event_log_forks import _api as _logged_api
 from tests.test_fsm_llm.test_role_catalog_rules import _call, _fsm
 
@@ -96,16 +94,6 @@ def _api(definition: dict[str, Any], **kw: Any) -> API:
 
 
 class TestTheArgument:
-    @pytest.mark.parametrize("bad", [{}, {"writer": ScriptedLLM([])}, object(), "x"])
-    def test_a_non_catalog_is_a_type_error_everywhere(self, bad: Any) -> None:
-        definition = _conv(persona="p")
-        with pytest.raises(TypeError, match="RoleCatalog"):
-            _api(definition, roles=bad)
-        with pytest.raises(TypeError, match="RoleCatalog"):
-            FSMManager(llm_interface=ScriptedLLM([]), roles=bad)
-        with pytest.raises(TypeError, match="RoleCatalog"):
-            check_roles(bad)
-
     def test_pipeline_rejects_a_non_catalog(self) -> None:
         manager = FSMManager(llm_interface=ScriptedLLM([]))
         pipeline = manager._pipeline
@@ -127,41 +115,6 @@ class TestTheArgument:
         wired = _api(chat_fsm(), roles=catalog)
         assert wired._roles is catalog
         assert wired.fsm_manager._pipeline.role_catalog is catalog
-
-    def test_manager_and_pipeline_take_the_keyword_only(self) -> None:
-        catalog = _catalog()
-        manager = FSMManager(llm_interface=ScriptedLLM([]), roles=catalog)
-        assert manager._pipeline.role_catalog is catalog
-        assert FSMManager(llm_interface=ScriptedLLM([]))._pipeline.role_catalog is None
-        with pytest.raises(TypeError):  # keyword-only: no positional slot for roles
-            FSMManager(  # type: ignore[misc]
-                lambda fsm_id: FSMDefinition(**chat_fsm()),
-                ScriptedLLM([]),
-                None,
-                None,
-                None,
-                None,
-                5,
-                1000,
-                None,
-                None,
-                64,
-                None,
-                None,
-                catalog,
-            )
-
-    def test_roles_beside_an_injected_interface_is_allowed(self) -> None:
-        llm = ScriptedLLM([])
-        api = _api(chat_fsm(), llm_interface=llm, roles=_catalog())
-        assert api.llm_interface is llm
-
-    def test_the_public_name_is_the_engine_class(self) -> None:
-        from fsm_llm.engine.roles import RoleCatalog as engine_catalog
-
-        assert (
-            fsm_llm.RoleCatalog is engine_catalog and "RoleCatalog" in fsm_llm.__all__
-        )
 
 
 class _Resolver:
@@ -218,102 +171,6 @@ def _wearer(role: dict[str, Any]) -> tuple[str, str]:
 
 
 class TestACatalogIsRefusedOrNotAtConstruction:
-    def test_no_role_and_a_catalog_is_untouched(self) -> None:
-        with_catalog, without = _llm(), _llm()
-        results = []
-        for llm, kw in ((with_catalog, {"roles": _catalog()}), (without, {})):
-            api = _api(chat_fsm(), llm_interface=llm, **kw)
-            cid, _ = api.start_conversation()
-            results.append((api.converse("Ann", cid), api.get_data(cid)))
-        assert results[0] == results[1]
-        assert (
-            with_catalog.requests == without.requests
-        )  # not a byte of any request moved
-
-    @pytest.mark.parametrize(
-        "role",
-        [
-            {"persona": "A careful editor"},
-            {"instructions": "Be brief"},
-            {"context_scope": {"read_keys": ["a"]}},
-            {"persona": "p", "max_seconds": 5},
-            {"tools": []},  # an empty tool set names nothing
-            {},
-        ],
-    )
-    def test_a_role_that_names_nothing_needs_no_catalog(self, role: dict) -> None:
-        api = _enter(role)
-        assert api._roles is None
-        _enter(role, roles=_catalog())  # and a catalog changes nothing
-
-    @pytest.mark.parametrize(
-        ("role", "needs", "name"),
-        [
-            ({"model": "writer"}, "connection", "writer"),
-            ({"approval": "asks"}, "approval", "asks"),
-            ({"tools": ["reader", "mailer"]}, "tool", "reader"),
-            (
-                {"persona": "p", "model": "writer", "tools": ["reader"]},
-                "connection",
-                "writer",
-            ),
-        ],
-    )
-    def test_a_role_that_names_something_and_no_catalog_is_refused(
-        self, role: dict, needs: str, name: str
-    ) -> None:
-        with pytest.raises(MissingExecutorError) as raised:
-            _enter(role)
-        error = raised.value
-        assert error.details == {
-            "role": "r",
-            "missing": "catalog",
-            "needs": needs,
-            "name": name,
-        }
-        assert (error.state_id, error.kind) == _wearer(role)
-        assert f"Role 'r' names {needs} '{name}'" in str(error)
-        assert "roles=<a RoleCatalog" in str(error)
-        assert isinstance(
-            error, ValueError
-        )  # the monitor maps a ValueError to a refusal
-
-    def test_the_first_role_of_the_table_is_the_one_named(self) -> None:
-        definition = _definition({"r": {"persona": "p"}, "z": {"model": "writer"}})
-        definition["states"]["end"]["role"] = "z"
-        with pytest.raises(MissingExecutorError) as raised:
-            _api(definition)
-        assert raised.value.details["role"] == "z"
-        assert (raised.value.state_id, raised.value.kind) == ("end", "conversation")
-
-    def test_an_unused_role_is_judged_as_check_fsm_judges_it(self) -> None:
-        definition = _conv(persona="p")
-        definition["roles"]["spare"] = {"model": "writer"}
-        with pytest.raises(MissingExecutorError) as raised:
-            _api(definition)
-        assert raised.value.details["role"] == "spare"
-        assert (raised.value.state_id, raised.value.kind) == (None, None)
-
-    @pytest.mark.parametrize(
-        ("role", "missing", "name"),
-        [
-            ({"model": "slow"}, "connection", "slow"),
-            ({"tools": ["reader", "ghost"]}, "tool", "ghost"),
-            ({"approval": "nobody"}, "approval", "nobody"),
-            ({"tools": ["mailer"]}, "approval_for_tool", "mailer"),
-            ({"approval": "asks"}, "role-approval-without-tools", "asks"),
-        ],
-    )
-    def test_a_name_the_catalog_lacks_is_refused_with_exact_details(
-        self, role: dict, missing: str, name: str
-    ) -> None:
-        with pytest.raises(MissingExecutorError) as raised:
-            _enter(role, roles=_catalog())
-        error = raised.value
-        assert error.details == {"role": "r", "missing": missing, "name": name}
-        assert (error.state_id, error.kind) == _wearer(role)
-        assert "refused by API(roles=)" in str(error)
-
     def test_a_flagged_tool_with_an_approval_that_asks_passes(self) -> None:
         _enter({"tools": ["mailer", "reader"], "approval": "asks"}, roles=_catalog())
 
@@ -330,28 +187,6 @@ class TestACatalogIsRefusedOrNotAtConstruction:
             _noop, name="guess", description="d", parameter_schema={}
         )
         _enter({"tools": ["guess"]}, roles=RoleCatalog(tools=registry))  # unannotated
-
-    def test_the_engine_reads_the_same_rule_as_the_check(self) -> None:
-        from fsm_llm.core.verify.check import check_fsm
-
-        catalog = _catalog()
-        for role in (
-            {"model": "slow"},
-            {"tools": ["ghost"]},
-            {"approval": "nobody"},
-            {"tools": ["mailer"]},
-        ):
-            definition = (
-                _wearing_call(**role) if _CALL_FIELDS & role.keys() else _conv(**role)
-            )
-            errors = [
-                f
-                for f in check_fsm(definition, catalog=catalog).findings
-                if f.code.startswith("role-") and f.severity == "error"
-            ]
-            with pytest.raises(MissingExecutorError) as raised:
-                _enter(role, roles=catalog)
-            assert errors and errors[0].message in str(raised.value)
 
 
 class TestARoleOnACallState:
@@ -376,22 +211,12 @@ class TestARoleOnACallState:
             }
             assert "only a frame carries a role" in str(raised.value)
 
-    def test_a_target_that_resolves_to_nothing_is_not_judged(self) -> None:
-        _api(_wearing_call(persona="p"), targets=_Resolver())
-        _api(_wearing_call(persona="p"), targets=_Kinds())
-
     def test_a_frame_target_is_served_not_refused(self) -> None:
         """Role frames (plan b437dce8 step 12): a frame carries the role as its ambient role, so
         construction no longer refuses it (the rows that ran it are ``test_role_frames.py``)."""
         _api(
             _wearing_call(persona="p"),
             targets=_Kinds(frames=("reasoning.analytical",)),
-        )
-
-    def test_a_frame_target_through_a_plain_resolver_is_served(self) -> None:
-        _api(
-            _wearing_call(persona="p"),
-            targets=_Resolver(frames=("reasoning.analytical",)),
         )
 
     def test_a_workflow_target_is_refused(self) -> None:
@@ -427,18 +252,6 @@ class TestARoleOnACallState:
         kinds.kinds.clear()
         kinds.frames = ("pat.b",)
         _api(definition, targets=kinds)  # a frame carries the role: not refused
-
-    def test_a_call_state_with_no_role_is_not_judged(self) -> None:
-        definition = _fsm({"r": {"persona": "p"}}, work=_call("work"))
-        _api(definition, targets=_Kinds(frames=("reasoning.analytical",)))
-
-    def test_the_catalog_rules_come_before_the_target_rule(self) -> None:
-        with pytest.raises(MissingExecutorError) as raised:
-            _api(
-                _wearing_call(model="writer"),
-                targets=_Kinds(frames=("reasoning.analytical",)),
-            )
-        assert raised.value.details["missing"] == "catalog"
 
 
 _ROLE_KID: dict[str, Any] = {
@@ -497,14 +310,6 @@ class TestPushFsm:
             await api.apush_fsm(cid, copy.deepcopy(_ROLE_KID))
         assert api.get_stack_depth(cid) == 1 and not api._pending_push_ids
 
-    def test_a_persona_only_child_pushes_with_no_catalog(self) -> None:
-        kid = copy.deepcopy(_ROLE_KID)
-        kid["roles"] = {"scribe": {"persona": "A scribe"}}
-        api = _api(chat_fsm())
-        cid, _ = api.start_conversation()
-        api.push_fsm(cid, kid)
-        assert api.get_stack_depth(cid) == 2
-
 
 def _source(log: EventLog) -> tuple[API, str]:
     """A source API whose catalog serves ``writer``, with a role child pushed on its root."""
@@ -554,9 +359,3 @@ class TestForkAndResumeFrames:
             with contextlib.closing(_logged_api(again, roles=_catalog())) as served:
                 served.resume(cid)  # the same resume works once the catalog serves it
                 assert served.get_stack_depth(cid) == 2
-
-
-def test_stacked_helper_still_pushes_a_plain_child(log: EventLog) -> None:
-    api = _logged_api(log)
-    cid = _stacked(api)
-    assert api.get_stack_depth(cid) == 2

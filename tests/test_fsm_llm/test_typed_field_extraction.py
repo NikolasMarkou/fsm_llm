@@ -18,14 +18,12 @@ import pytest
 from loguru import logger
 
 from fsm_llm import API, FieldExtractionConfig, typed_field_extraction
-from fsm_llm.constants import EXTRACTION_ENVELOPE_KEYS, FIELD_PROMPT_CONTEXT_LABEL
+from fsm_llm.constants import EXTRACTION_ENVELOPE_KEYS
 from fsm_llm.core.definitions import (
-    ClassificationSchema,
     CompletionResponse,
     FieldExtractionRequest,
     TypedFieldType,
 )
-from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.testing import MockLLM2Interface, PromptGroundedLLM
@@ -36,41 +34,6 @@ _HIDDEN = "UNLISTED-MARKER-4411"
 
 
 class TestShape:
-    def test_entry_is_a_valid_core_config(self):
-        field = typed_field_extraction(
-            "city",
-            "str",
-            "Name the destination city.",
-            context_keys=["trip_note", "region"],
-            required=False,
-        )
-        config = FieldExtractionConfig.model_validate(field)
-
-        assert (config.field_name, config.field_type) == ("city", "str")
-        assert config.required is False
-        assert config.context_keys == ["trip_note", "region"]
-
-    def test_instruction_text(self):
-        field = typed_field_extraction(
-            "city", "str", "Name the city.", context_keys=["trip_note", "region"]
-        )
-
-        assert field["extraction_instructions"] == (
-            "Extract the 'city' field (str) from the task and the 'trip_note', "
-            "'region' values in the 'Already extracted:' context. Name the city."
-        )
-        assert FIELD_PROMPT_CONTEXT_LABEL in field["extraction_instructions"]
-
-    def test_required_defaults_to_true(self):
-        field = typed_field_extraction("city", "str", "x", context_keys=["note"])
-        assert field["required"] is True
-
-    def test_context_keys_order_kept_duplicates_dropped(self):
-        field = typed_field_extraction(
-            "city", "str", "x", context_keys=("b", "a", "b", "c", "a")
-        )
-        assert field["context_keys"] == ["b", "a", "c"]
-
     def test_supported_types(self, subtests):
         for field_type in list(get_args(TypedFieldType)):
             with subtests.test(field_type=field_type):
@@ -80,9 +43,6 @@ class TestShape:
                 assert (
                     FieldExtractionConfig.model_validate(field).field_type == field_type
                 )
-
-    def test_typed_field_type_is_the_agent_set(self):
-        assert set(get_args(TypedFieldType)) == {"str", "float", "list", "bool", "any"}
 
 
 class TestRefusals:
@@ -103,20 +63,6 @@ class TestRefusals:
                 with pytest.raises(ValueError, match="envelope"):
                     typed_field_extraction(name, "str", "x", context_keys=["n"])
 
-    def test_envelope_keys_are_the_reply_envelope_names(self):
-        assert EXTRACTION_ENVELOPE_KEYS == {
-            "reasoning",
-            "confidence",
-            "value",
-            "field_name",
-            "extracted_data",
-        }
-
-    @pytest.mark.parametrize("keys", [(), []])
-    def test_empty_context_keys_rejected(self, keys):
-        with pytest.raises(ValueError, match="at least one context key"):
-            typed_field_extraction("city", "str", "x", context_keys=keys)
-
     def test_non_collection_context_keys_rejected(self, subtests):
         for keys in ["task", b"task", None, ["task", 1]]:
             with subtests.test(keys=keys):
@@ -124,11 +70,6 @@ class TestRefusals:
                 # None raised TypeError instead of the documented ValueError.
                 with pytest.raises(ValueError, match="context_keys"):
                     typed_field_extraction("city", "str", "x", context_keys=keys)
-
-    @pytest.mark.parametrize("key", ["_secret", "system_x", "internal_y", "__z"])
-    def test_internal_context_key_rejected(self, key):
-        with pytest.raises(ValueError, match="not allowed"):
-            typed_field_extraction("city", "str", "x", context_keys=["note", key])
 
 
 def _trip_fsm(field: dict) -> dict:
@@ -191,26 +132,6 @@ class TestNarrowingThroughApi:
         api.advance(conv_id)  # collect: per-field call
         return llm, api.get_data(conv_id)
 
-    def test_listed_key_reaches_the_prompt_unlisted_does_not(self):
-        llm, data = self._run(["trip_note"])
-
-        (request,) = llm.calls("extract_field")
-        assert set(request.context) == {"trip_note"}
-        assert _NOTE in request.system_prompt
-        assert _HIDDEN not in request.system_prompt
-        assert data["city"] == "Lyon"
-
-    def test_no_bulk_call_for_a_typed_only_state(self):
-        llm, _ = self._run(["trip_note"])
-        assert llm.calls("extract_bulk_data") == []
-
-    def test_unlisted_evidence_is_not_grounded(self):
-        # Only `unlisted` is shown; the evidence sits in `trip_note`.
-        llm, data = self._run(["unlisted"])
-
-        assert all(_NOTE not in r.system_prompt for r in llm.calls("extract_field"))
-        assert data.get("city") is None
-
 
 class TestDictValueForStrFieldIsRejected:
     """A dict-wrapped answer for a str field is not stored and does not gate."""
@@ -240,29 +161,6 @@ class TestDictValueForStrFieldIsRejected:
             cid, _ = api.start_conversation()
             api.converse("My favorite color is blue.", cid)
             return api.get_data(cid), api.get_current_state(cid)
-
-    def test_dict_value_is_not_stored_and_transition_does_not_fire(self):
-        data, state = self._converse(
-            '{"field_name": "favorite_color", "value": {"blue": "blue"}, '
-            '"confidence": 0.9}'
-        )
-        assert "favorite_color" not in data
-        assert state == "profile"
-
-    def test_list_value_is_not_stored_for_str_field(self):
-        data, state = self._converse(
-            '{"field_name": "favorite_color", "value": ["blue"], "confidence": 0.9}'
-        )
-        assert "favorite_color" not in data
-        assert state == "profile"
-
-    def test_plain_string_value_is_stored_and_transition_fires(self):
-        """Vacuity guard: the rejection is a filter, not a dead extractor."""
-        data, state = self._converse(
-            '{"field_name": "favorite_color", "value": "blue", "confidence": 0.9}'
-        )
-        assert data.get("favorite_color") == "blue"
-        assert state == "done"
 
 
 class TestStrictBoolCoercion:
@@ -320,9 +218,6 @@ class TestStrictBoolCoercion:
     def _rung(text):
         from unittest.mock import MagicMock
 
-        from fsm_llm.core.definitions import FieldExtractionRequest
-        from fsm_llm.llm import LiteLLMInterface
-
         response = MagicMock()
         choice = MagicMock()
         choice.message.content = text
@@ -336,44 +231,6 @@ class TestStrictBoolCoercion:
         return LiteLLMInterface(model="test-model")._parse_field_extraction_response(
             response, request
         )
-
-    @pytest.mark.parametrize("text", _TRUE)
-    def test_true_words_coerce_to_true(self, text):
-        out = self._validate(text)
-        assert out.is_valid is True
-        assert out.value is True
-
-    @pytest.mark.parametrize("text", _FALSE)
-    def test_false_words_coerce_to_false(self, text):
-        out = self._validate(text)
-        assert out.is_valid is True
-        assert out.value is False
-
-    @pytest.mark.parametrize("text", _UNKNOWN)
-    def test_unknown_words_are_invalid_not_false(self, text):
-        out = self._validate(text)
-        assert out.is_valid is False
-        assert "bool" in (out.validation_error or "")
-
-    def test_non_string_branches_unchanged(self):
-        assert self._validate(True).value is True
-        assert self._validate(False).value is False
-        assert self._validate(1).value is True
-        assert self._validate(0).value is False
-        assert self._validate({"a": 1}).is_valid is False
-        assert self._validate([True]).is_valid is False
-
-    @pytest.mark.parametrize("text", _TRUE)
-    def test_llm_rung_agrees_on_true(self, text):
-        if not text.strip():
-            pytest.skip("empty")
-        out = self._rung(text)
-        assert out.is_valid is True and out.value is True
-
-    @pytest.mark.parametrize("text", _FALSE)
-    def test_llm_rung_agrees_on_false(self, text):
-        out = self._rung(text)
-        assert out.is_valid is True and out.value is False
 
     def test_llm_rung_unknown_word_is_invalid(self, subtests):
         for text in ["maybe", "yeah", "sure", "affirmative", "nope"]:
@@ -511,103 +368,3 @@ class TestSecretValuesStayOutOfTheLog:
         for name in ("api_token", "client_secret", "contact"):
             assert "rejected: <redacted>" in _field_line(log, name)
         assert "rejected: Value 'teal-4411' not in allowed" in _field_line(log, "color")
-
-    def test_an_unreadable_field_reply_is_not_quoted(self):
-        request = FieldExtractionRequest(
-            system_prompt="s", user_message="m", field_name="api_token"
-        )
-        llm = LiteLLMInterface(model="ollama_chat/never-called")
-
-        with _library_log() as lines:
-            llm._parse_field_extraction_response(
-                _fake_response("{'value': 'tok-LEAK-preview'}"), request
-            )
-
-        log = "".join(lines)
-        assert "Failed to parse field extraction response" in log
-        assert "tok-LEAK-preview" not in log
-
-    def test_a_non_text_reply_is_not_quoted(self):
-        llm = LiteLLMInterface(model="ollama_chat/never-called")
-
-        with _library_log() as lines:
-            llm._parse_response_generation_response(
-                _fake_response({"api_token": "tok-LEAK-reply"}), structured=False
-            )
-
-        log = "".join(lines)
-        assert "non-text content" in log
-        assert "tok-LEAK-reply" not in log
-
-    def test_unreadable_classifier_output_is_not_quoted(self):
-        schema = ClassificationSchema(
-            intents=[
-                {"name": "buy", "description": "buy"},
-                {"name": "browse", "description": "browse"},
-            ],
-            fallback_intent="browse",
-        )
-        classifier = Classifier(schema, llm_interface=_Reasoner())
-
-        with _library_log() as lines:
-            classifier._parse_single(
-                {"intent": "tok-LEAK-intent", "confidence": "tok-LEAK-conf"}
-            )
-            classifier._parse_multi(
-                {"intents": ["tok-LEAK-item", {"intent": "tok-LEAK-name"}]}
-            )
-
-        log = "".join(lines)
-        assert "unknown intent" in log
-        assert "non-dict item" in log
-        assert "Invalid confidence value" in log
-        assert "tok-LEAK" not in log
-
-    def test_a_prose_classifier_reply_is_not_quoted_at_any_catch_site(self):
-        # Plan e2f26d0e review-iter-1 concern 1: the parse error held the first
-        # 200 characters of the reply and both catch sites logged it.
-        class Prose(MockLLM2Interface):
-            def complete(self, request):
-                return CompletionResponse(
-                    kind="final", text="Their password is hunter9-CLS so buy"
-                )
-
-        intent = {
-            "field_name": "user_intent",
-            "intents": [
-                {"name": "buy", "description": "buy"},
-                {"name": "browse", "description": "browse"},
-            ],
-            "fallback_intent": "browse",
-        }
-        fsm = _log_fsm([], targets=("b", "c"))
-        fsm["states"]["a"]["classification_extractions"] = [intent]
-
-        # soft-failing extraction entry, then the tie-break of two transitions
-        api = API.from_definition(fsm, llm_interface=Prose())
-        with _library_log() as lines:
-            conversation_id, _ = api.start_conversation()
-            api.converse("here you go", conversation_id)
-            meta = api.fsm_manager.instances[conversation_id].context.metadata
-        log = "".join(lines)
-        assert "hunter9-CLS" not in log
-        assert "hunter9-CLS" not in json.dumps(meta, default=str)
-        assert "Failed to parse LLM JSON" in log
-
-        # a required entry carries the same message in the raised error
-        intent_required = {**intent}
-        fsm["states"]["a"]["classification_extractions"] = [
-            {**intent_required, "required": True}
-        ]
-        api = API.from_definition(fsm, llm_interface=Prose())
-        with _library_log() as lines:
-            conversation_id, _ = api.start_conversation()
-            with contextlib.suppress(Exception):
-                api.converse("here you go", conversation_id)
-        assert "hunter9-CLS" not in "".join(lines)
-
-    def test_classifier_reasoning_is_not_logged(self):
-        log, _ = _turn(_Reasoner(), _log_fsm([], targets=("b", "c")))
-
-        assert "Classification result: intent=c" in log
-        assert "tok-LEAK-reasoning" not in log

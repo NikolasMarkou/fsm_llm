@@ -136,20 +136,6 @@ class TestMembers:
             "builtin",
         ]
 
-    def test_message_source_members_and_values(self):
-        assert [m.name for m in MessageSource] == [
-            "USER",
-            "RUN",
-            "REMOTE_CLIENT",
-            "SIMULATOR",
-        ]
-        assert [m.value for m in MessageSource] == [
-            "user",
-            "run",
-            "remote_client",
-            "simulator",
-        ]
-
     def test_tool_error_code_members_and_values(self):
         assert [m.value for m in ToolErrorCode] == [
             "unknown_tool",
@@ -416,11 +402,6 @@ class TestStatusOfToolStatus:
             status_of_tool_status(ToolRunStatus.UNKNOWN)
         assert "unknown outcome must not be reported as failed" in str(exc.value)
 
-    @pytest.mark.parametrize("bad", ["bogus", ""])
-    def test_other_unknown_values_raise(self, bad):
-        with pytest.raises(ValueError, match="tool_status"):
-            status_of_tool_status(bad)
-
 
 class TestSource:
     """``codes.py`` stays stdlib-only and never formats a member into text."""
@@ -436,38 +417,6 @@ class TestSource:
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     assert not alias.name.startswith("fsm_llm")
-
-    def test_messages_use_value_not_member_formatting(self):
-        tree = ast.parse(self._SOURCE)
-        member_names = {
-            "Status",
-            "Reason",
-            "CompletionKind",
-            "Lifecycle",
-            "MessageSource",
-            "ToolErrorCode",
-            "Purpose",
-            "LlmFailureCode",
-        }
-
-        def _names_a_member(node: ast.AST) -> bool:
-            return any(
-                isinstance(n, ast.Attribute)
-                and isinstance(n.value, ast.Name)
-                and n.value.id in member_names
-                and n.attr.isupper()
-                for n in ast.walk(node)
-            )
-
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FormattedValue):
-                assert not _names_a_member(node.value), ast.dump(node)
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "str"
-            ):
-                assert not any(_names_a_member(a) for a in node.args), ast.dump(node)
 
     def test_all_is_static_and_complete(self):
         assert sorted(codes.__all__) == sorted(

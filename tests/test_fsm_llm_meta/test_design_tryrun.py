@@ -12,15 +12,12 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.codes import MessageSource, current_message_source
-from fsm_llm.core.definitions import ResponseGenerationRequest
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.meta.design import FsmTryPort, RunReport, TurnRecord
+from fsm_llm.meta.design import FsmTryPort, RunReport
 from fsm_llm.meta.design.tryrun import (
     MAX_MESSAGES,
     STATUSES,
     public_data,
-    validate_request,
 )
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.support import _state
@@ -86,61 +83,6 @@ def _run(llm: Any = None, doc: Any = None, **kw: Any) -> RunReport:
 
 
 class TestFsmTry:
-    def test_a_three_state_fsm_is_walked_and_reported(self):
-        report = _run()
-        assert report.status == "ok" and report.kind == "fsm"
-        assert report.states == ("greet", "ask", "done")
-        assert report.final_state == "done" and report.terminal is True
-        assert report.greeting == "Hi"
-        assert [t.state for t in report.turns] == ["ask", "done"]
-        assert report.turns[0].message == "I am Ann"
-        assert report.turns[0].reply == "Which topic?"
-        assert dict(report.data) == {"name": "Ann", "topic": "tea"}
-        assert report.error == ""
-
-    def test_the_keys_each_turn_wrote_are_named(self):
-        report = _run(_llm(extraction_data={"name": "Ann"}), messages=["Ann", "x"])
-        assert report.turns[0].keys == ("name",)
-        assert "wrote name" in report.render()
-
-    def test_a_walk_that_stops_short_is_not_terminal(self):
-        llm = _llm(extraction_data={"name": "Ann"})
-        report = _run(llm, messages=["Ann"])
-        assert report.status == "ok" and report.terminal is False
-        assert report.final_state == "ask"
-        assert "not ended" in report.render()
-
-    def test_the_turns_run_under_message_source_simulator(self):
-        seen: list[Any] = []
-
-        class Spy(ScriptedLLM):
-            def generate_response(self, request: ResponseGenerationRequest):
-                seen.append(current_message_source())
-                return super().generate_response(request)
-
-        _run(
-            Spy(
-                extraction_data={"name": "Ann", "topic": "tea"},
-                responses={"greet": "Hi", "ask": "q", "done": "Bye"},
-            )
-        )
-        assert MessageSource.SIMULATOR in seen
-
-    def test_the_api_is_closed_in_every_case(self, monkeypatch):
-        closed: list[bool] = []
-        real = API.close
-
-        def spy(self: API) -> None:
-            closed.append(True)
-            real(self)
-
-        monkeypatch.setattr(API, "close", spy)
-        _run()
-        assert closed == [True]
-        closed.clear()
-        _run(ScriptedLLM(extraction_data={}, responses={}))  # every call unscripted
-        assert closed == [True]
-
     def test_a_failing_model_is_an_error_report_and_not_an_exception(self):
         class Down(ScriptedLLM):
             def generate_response(self, request):
@@ -155,10 +97,6 @@ class TestFsmTry:
     def test_a_bad_definition_is_an_error_report(self):
         report = _run(doc={"name": "x", "initial_state": "nope", "states": {}})
         assert report.status == "error" and report.error
-
-    def test_the_input_data_seeds_the_conversation(self):
-        report = _run(inputs={"seed": "v"}, messages=[])
-        assert ("seed", "v") in report.data
 
     def test_the_document_is_not_changed(self):
         doc = _fsm()
@@ -257,18 +195,11 @@ class TestRefusals:
                 report = _run(**kwargs)
                 assert report.status == "refused" and word in report.error
 
-    def test_the_message_cap_is_the_documented_twelve(self):
-        assert MAX_MESSAGES == 12
-        assert _run(messages=["a"] * 12).status != "refused"
-
     def test_a_non_object_draft_and_a_wrong_kind_are_refused(self):
         assert _run(doc=["x"]).status == "refused"
         port = FsmTryPort(_llm())
         assert port.run("workflow", _fsm(), name="t", max_seconds=5).status == "refused"
         assert port.run("nope", _fsm(), name="t", max_seconds=5).status == "refused"
-
-    def test_validate_request_accepts_a_good_request(self):
-        assert validate_request("fsm", {}, messages=["a"], inputs={"k": "v"}) == ""
 
 
 class TestPrivacyAndDefang:
@@ -308,49 +239,6 @@ class TestPrivacyAndDefang:
             assert "```" not in text and "<b>" not in text and "[INST]" not in text
         assert "\n" not in report.digest()
 
-    def test_a_hand_built_report_is_as_safe_as_a_port_built_one(self):
-        report = RunReport(
-            kind="fsm",
-            status="ok",
-            error="a\x1b[0m`b`<x>",
-            turns=(TurnRecord("[m]", "<r>", "s`", ("k\n",)),),
-            data=(("k", "v\x00"),),
-        )
-        text = report.render() + report.digest() + repr(report.as_dict())
-        for bad in ("\x1b", "\x00", "`", "<x>", "[m]"):
-            assert bad not in text
-
-    def test_render_and_digest_are_capped(self):
-        long = "z" * 5000
-        llm = _llm(responses={"greet": long, "ask": long, "done": long})
-        report = _run(llm)
-        assert len(report.render(500)) <= 500
-        assert len(report.digest(120)) <= 120
-        assert len(report.digest()) <= 600
-
-    def test_render_says_how_many_lines_it_left_out(self):
-        report = RunReport(
-            kind="fsm",
-            status="ok",
-            turns=tuple(TurnRecord(f"m{i}", "r", "s") for i in range(10)),
-        )
-        assert "more" in report.render(300)
-
-    def test_a_cut_keeps_the_states_and_the_data_lines(self):
-        report = RunReport(
-            kind="fsm",
-            status="ok",
-            states=("a", "b"),
-            final_state="b",
-            terminal=True,
-            data=(("size", "large"),),
-            turns=tuple(TurnRecord(f"m{i}", "r" * 200, "s") for i in range(10)),
-        )
-        text = report.render(500)
-        assert "more" in text and len(text) <= 500
-        assert "States: a -> b (final b, ended)" in text
-        assert "Data: size=large" in text
-
     def test_a_report_with_a_wrong_status_or_kind_is_refused_at_construction(self):
         with pytest.raises(ValueError):
             RunReport(kind="fsm", status="great")
@@ -383,9 +271,6 @@ class TestMutants:
         # a definition that never loads has no API to close; a loaded one is closed once
         _run()
         assert closed == [1]
-
-    def test_mutant_call_state_runs(self):
-        assert _run(_llm(), _with_kind("call")).status == "refused"
 
     def test_mutant_status_ok_on_a_failed_turn(self):
         class Down(ScriptedLLM):

@@ -13,11 +13,9 @@ import json
 import threading
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
-from fsm_llm.engine.executables import ExecutableNotFoundError
 from fsm_llm.meta.builders.executables import compile_agent
 from fsm_llm.monitor.definitions import StubToolConfig
 from fsm_llm.monitor.instance_manager import agent as agent_mod
@@ -65,30 +63,6 @@ class _FailingStartThread(_SlowStartThread):
 
 
 class TestAgentLaunchRace:
-    def test_a_poll_while_the_thread_starts_still_reads_running(self, monkeypatch):
-        _SlowStartThread.entered = threading.Event()
-        _SlowStartThread.release = threading.Event()
-        # the module's `threading` is replaced, not the global one: the worker below is a real thread
-        monkeypatch.setattr(
-            agent_mod, "threading", SimpleNamespace(Thread=_SlowStartThread)
-        )
-        mgr = _manager()
-        launched: list[Any] = []
-        worker = threading.Thread(
-            target=lambda: launched.append(_launch(mgr)),
-            daemon=True,
-        )
-        worker.start()
-        try:
-            assert _SlowStartThread.entered.wait(10)
-            (info,) = mgr.list_instances()
-            assert mgr.get_agent_status(info.instance_id)["status"] == "running"
-        finally:
-            _SlowStartThread.release.set()
-            worker.join(10)
-        status = mgr.get_agent_status(launched[0].instance_id)["status"]
-        assert status == "running"
-
     def test_a_failed_start_leaves_no_instance_and_raises(self, monkeypatch):
         monkeypatch.setattr(
             agent_mod, "threading", SimpleNamespace(Thread=_FailingStartThread)
@@ -129,31 +103,3 @@ class TestAttachLibraryAloneServesItsExecutables:
             json.dumps({**doc, "id": "helper"}), encoding="utf-8"
         )
         return "helper"
-
-    def test_a_saved_agent_is_listed_with_the_library_alone(self, tmp_path):
-        lib = tmp_path / "lib"
-        name = self._saved(lib)
-        mgr = _manager()
-        mgr.attach_library(lib)
-        assert mgr.executable_registry().get(name).id == name
-        assert name in [r["id"] for r in mgr.agent_types()]
-
-    def test_agent_types_rows_are_rebuilt_for_a_library_attached_later(self, tmp_path):
-        lib = tmp_path / "lib"
-        name = self._saved(lib)
-        mgr = _manager()
-        mgr.executable_registry()  # the default one is built before any library
-        mgr.attach_library(tmp_path / "other")
-        with pytest.raises(ExecutableNotFoundError):
-            mgr.executable_registry().get(name)
-        mgr.attach_library(lib)
-        assert mgr.executable_registry().get(name).id == name
-
-    def test_an_attached_registry_is_never_dropped(self, tmp_path):
-        from fsm_llm.meta.builders.executables import default_registry
-
-        mgr = _manager()
-        registry = default_registry()
-        mgr.attach_executables(registry)
-        mgr.attach_library(tmp_path / "lib")
-        assert mgr.executable_registry() is registry

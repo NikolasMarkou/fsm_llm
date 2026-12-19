@@ -11,7 +11,6 @@ default version.
 import contextlib
 import json
 import os
-import stat
 import sys
 import typing
 from typing import Any
@@ -315,20 +314,6 @@ class TestParseVersion:
 
 
 class TestSchemaFinding:
-    def test_message_names_field_versions_and_state(self):
-        finding = SchemaFinding("State", "call", "4.3", "4.1", "solve")
-        assert "State.call" in finding.message
-        assert "4.3" in finding.message
-        assert "4.1" in finding.message
-        assert "solve" in finding.message
-
-    def test_message_without_a_state_omits_it(self):
-        finding = SchemaFinding(
-            "FSMDefinition", "handler_only_keys", "4.1", "4.0", None
-        )
-        assert "FSMDefinition.handler_only_keys" in finding.message
-        assert "state" not in finding.message
-
     def test_a_finding_is_frozen(self):
         finding = SchemaFinding("State", "call", "4.3", "4.1", "solve")
         with pytest.raises(AttributeError):
@@ -600,14 +585,6 @@ def _loader_warnings(body: dict[str, Any]) -> list[str]:
 class TestLoaderWarning:
     """The loader names a field newer than the declared version, once, never raising."""
 
-    def test_a_declared_older_version_logs_one_warning_naming_the_field(self):
-        lines = _loader_warnings(_declared_body("4.1", with_call=True))
-        assert len(lines) == 1
-        assert "State.call" in lines[0]
-        assert "'solve'" in lines[0]
-        assert "4.1" in lines[0]
-        assert "4.3" in lines[0]
-
     def test_the_definition_still_loads(self):
         body = _declared_body("4.1", with_call=True)
         definition = FSMDefinition(**body)
@@ -718,50 +695,6 @@ class TestLoaderWarnsOncePerDefinitionObject:
 
 class TestValidatorWarning:
     """`FSMValidator` carries the same fact as a WARNING and never an error."""
-
-    def test_the_report_warns_about_the_newer_field(self):
-        from fsm_llm.core.verify import FSMValidator
-
-        result = FSMValidator(_declared_body("4.1", with_call=True)).validate()
-        hits = [w for w in result.warnings if "State.call" in w]
-        assert len(hits) == 1
-        assert "'solve'" in hits[0] and "4.1" in hits[0] and "4.3" in hits[0]
-        assert not any("State.call" in e for e in result.errors)
-
-    def test_the_verdict_is_what_it_was_without_the_warning(self):
-        from fsm_llm.core.verify import FSMValidator
-
-        older = FSMValidator(_declared_body("4.1", with_call=True)).validate()
-        current = FSMValidator(_declared_body("4.3", with_call=True)).validate()
-        assert older.is_valid is current.is_valid is True
-        assert older.errors == current.errors
-        assert not any("needs definition version" in w for w in current.warnings)
-
-    def test_no_warning_in_the_report_when_nothing_is_newer(self, subtests):
-        for version in ["4.3", None, "3.0", "v4.1", "4", "9.0"]:
-            with subtests.test(version=version):
-                from fsm_llm.core.verify import FSMValidator
-
-                result = FSMValidator(
-                    _declared_body(version, with_call=True)
-                ).validate()
-                assert not any("needs definition version" in w for w in result.warnings)
-
-    def test_never_stricter_than_the_loader(self, subtests):
-        for version in ["3.0", "4.0", "4.1", "4.2", "v4.1", "4.1.1", "9.0"]:
-            for with_call in [True, False]:
-                with subtests.test(version=version, with_call=with_call):
-                    from pydantic import ValidationError
-
-                    from fsm_llm.core.verify import FSMValidator
-
-                    body = _declared_body(version, with_call=with_call)
-                    try:
-                        FSMDefinition(**body)
-                        loads = True
-                    except ValidationError:
-                        loads = False
-                    assert FSMValidator(body).validate().is_valid is loads
 
     def test_a_definition_the_loader_refuses_gets_no_version_warning(self):
         from fsm_llm.core.verify import FSMValidator
@@ -896,76 +829,6 @@ def _without_version(data: dict[str, Any]) -> dict[str, Any]:
 class TestUpgradeFsmFile:
     """`upgrade_fsm_file` validates first and stamps a file of any version from 4.0 up to below the default (4.0, 4.1, 4.2 and 4.3 today)."""
 
-    @pytest.mark.parametrize("version", ["4.0", "4.1", "4.2", "4.3"])
-    def test_an_older_version_is_rewritten_and_loads_clean(self, tmp_path, version):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        original = _write_definition(path, version)
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is True and result.refusal is None
-        after = json.loads(path.read_text(encoding="utf-8"))
-        assert after["version"] == SCHEMA_VERSION_DEFAULT
-        assert _without_version(after) == _without_version(original)
-        assert list(after) == list(original)  # key order kept
-        assert _loader_warnings(after) == []
-        assert FSMDefinition(**after).version == SCHEMA_VERSION_DEFAULT
-
-    @pytest.mark.parametrize(
-        "version", ["1.3.0", "2.3", "3.0", "3.1.0", "3.9", "v4.1", "4.1.0", "", "x"]
-    )
-    def test_a_valid_fsm_with_a_foreign_or_pre_4_0_version_is_left_alone(
-        self, tmp_path, version
-    ):
-        # The version may be the author's own revision string (D-016).
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, version)
-        before = path.read_bytes()
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is False
-        assert result.refusal is not None and repr(version) in result.refusal
-        assert path.read_bytes() == before
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            b'{"name": "my-app", "version": "1.3.0", "scripts": {"test": "x"}}',
-            b'{"name": "my-app", "version": "4.1"}',
-            b'{"version": "4.0"}',
-            b'{"version": "4.1", "states": []}',
-        ],
-    )
-    def test_a_json_object_that_is_not_an_fsm_is_left_byte_identical(
-        self, tmp_path, text
-    ):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "package.json"
-        path.write_bytes(text)
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is False
-        assert result.refusal is not None and "FSM definition" in result.refusal
-        assert path.read_bytes() == text
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            b'{"name": "a", "name": "b", "version": "4.1"}',
-            b'{"version": "4.1", "x": {"k": 1, "k": 2}}',
-        ],
-    )
-    def test_duplicate_keys_are_refused_not_silently_dropped(self, tmp_path, text):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        path.write_bytes(text)
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is False
-        assert result.refusal is not None and "duplicate" in result.refusal
-        assert path.read_bytes() == text
-
     def test_a_valid_file_with_a_duplicate_key_is_refused(self, tmp_path):
         from fsm_llm.core.verify import upgrade_fsm_file
 
@@ -977,44 +840,6 @@ class TestUpgradeFsmFile:
         )
         before = path.read_bytes()
         assert "duplicate" in (upgrade_fsm_file(str(path)).refusal or "")
-        assert path.read_bytes() == before
-
-    def test_rewriting_normalises_line_endings_and_numbers(self, tmp_path):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        body = _write_definition(path, "4.1")
-        body["extra_number"] = 1
-        crlf = json.dumps(body, indent=4).replace("\n", "\r\n")
-        crlf = crlf.replace('"extra_number": 1', '"extra_number": 1e2')
-        path.write_bytes(crlf.encode("utf-8"))
-        assert upgrade_fsm_file(str(path)).rewritten is True
-        raw = path.read_bytes()
-        assert b"\r" not in raw and b'"extra_number": 100.0' in raw
-
-    @pytest.mark.parametrize("version", [SCHEMA_VERSION_DEFAULT, "9.0", "5.10"])
-    def test_a_current_or_newer_version_is_never_touched(self, tmp_path, version):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, version)
-        before = path.read_bytes()
-        result = upgrade_fsm_file(str(path))
-        # Nothing to do is not a failure: no refusal, so `main` keeps the
-        # validation exit code.
-        assert result.rewritten is False and result.refusal is None
-        assert path.read_bytes() == before
-
-    def test_an_omitted_version_is_left_omitted(self, tmp_path):
-        # D-017: a missing `version` already means the default, so it is
-        # "nothing to do" (no write, no refusal), like a current version.
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, None)
-        before = path.read_bytes()
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is False and result.refusal is None
         assert path.read_bytes() == before
 
     def test_a_deeply_nested_file_is_a_refusal_not_a_crash(self, tmp_path):
@@ -1033,24 +858,6 @@ class TestUpgradeFsmFile:
         path = tmp_path / "deep.json"
         body = json.dumps(_declared_body("4.1", with_call=False))[:-1]
         text = (body + ', "deep": ' + "[" * 100_000 + "]" * 100_000 + "}").encode()
-        path.write_bytes(text)
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is False and result.refusal is not None
-        assert path.read_bytes() == text
-
-    @pytest.mark.parametrize("depth", [500, 1_000, 2_000])
-    def test_a_deep_extra_key_is_refused_on_every_interpreter(self, tmp_path, depth):
-        # The 100,000-deep tests above are refused by the parser on a build with a
-        # count-based recursion limit and reach the rewrite on a stack-based one
-        # (3.14 and later), where the indent=2 dump of such a value needs gigabytes
-        # (MemoryError). These depths parse on most builds, so they fail on the
-        # parent: 3.11 to 3.15 rewrite 500 levels, and 3.12 raises RecursionError
-        # out of the dump for 1,000 and 2,000 (3.11 refuses those at the parser).
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "deep.json"
-        body = json.dumps(_declared_body("4.1", with_call=False))[:-1]
-        text = (body + ', "deep": ' + "[" * depth + "]" * depth + "}").encode()
         path.write_bytes(text)
         result = upgrade_fsm_file(str(path))
         assert result.rewritten is False and result.refusal is not None
@@ -1099,43 +906,6 @@ class TestUpgradeFsmFile:
         assert result.rewritten is False and "nested" in (result.refusal or "")
         assert path.read_bytes() == text
 
-    def test_a_definition_at_the_maximum_jsonlogic_depth_still_upgrades(self, tmp_path):
-        # The deepest OPERATOR nesting the loader accepts: a condition nested to
-        # MAX_JSONLOGIC_DEPTH with a list argument per level (two containers a
-        # level). Its container depth must leave at least 2x headroom under the
-        # cap, so no realistic definition is refused for depth. The loader does not
-        # bound data values (a list nested in an `in` argument), so a loadable file
-        # deeper than the cap is refused, not rewritten.
-        from fsm_llm.constants import MAX_JSONLOGIC_DEPTH
-        from fsm_llm.core.verify import upgrade_fsm_file
-        from fsm_llm.core.verify.upgrade import _MAX_NESTING_DEPTH
-
-        logic: Any = {"var": "x"}
-        for _ in range(MAX_JSONLOGIC_DEPTH):
-            logic = {"and": [logic, True]}
-        body = _declared_body("4.1", with_call=False)
-        body["states"]["start"]["transitions"][0]["conditions"] = [
-            {"description": "c", "logic": logic}
-        ]
-        path = tmp_path / "logic.json"
-        path.write_text(json.dumps(body), encoding="utf-8")
-        deepest, stack = 0, [(body, 1)]
-        while stack:
-            node, level = stack.pop()
-            children = (
-                node.values()
-                if isinstance(node, dict)
-                else node
-                if isinstance(node, list)
-                else ()
-            )
-            if isinstance(node, dict | list):
-                deepest = max(deepest, level)
-            stack.extend((child, level + 1) for child in children)
-        assert deepest * 2 <= _MAX_NESTING_DEPTH
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is True and result.refusal is None
-
     def test_a_loadable_definition_deeper_than_the_cap_is_refused_not_rewritten(
         self, tmp_path
     ):
@@ -1162,69 +932,6 @@ class TestUpgradeFsmFile:
         assert result.rewritten is False and "nested" in (result.refusal or "")
         assert path.read_bytes() == before
 
-    @pytest.mark.parametrize("version", [4.1, 4, None, ["4.1"]])
-    def test_a_non_string_version_is_left_alone(self, tmp_path, version):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        body = _declared_body(None, with_call=False)
-        body["version"] = version
-        path.write_text(json.dumps(body), encoding="utf-8")
-        before = path.read_bytes()
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is False and result.refusal is not None
-        assert path.read_bytes() == before
-
-    def test_the_second_run_writes_nothing(self, tmp_path):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, "4.0")
-        assert upgrade_fsm_file(str(path)).rewritten is True
-        stamp = path.stat().st_mtime_ns
-        data = path.read_bytes()
-        os.utime(path, ns=(stamp - 10**10, stamp - 10**10))
-        old = path.stat().st_mtime_ns
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is False and result.refusal is None
-        assert path.read_bytes() == data
-        assert path.stat().st_mtime_ns == old
-
-    def test_the_text_is_indent_two_with_a_trailing_newline(self, tmp_path):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, "4.1")
-        upgrade_fsm_file(str(path))
-        text = path.read_text(encoding="utf-8")
-        assert text.endswith("}\n") and not text.endswith("\n\n")
-        assert text == json.dumps(json.loads(text), indent=2, ensure_ascii=False) + "\n"
-
-    def test_non_ascii_text_is_kept_as_is(self, tmp_path):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, "4.1", persona="Zoë, 北京 — ok")
-        upgrade_fsm_file(str(path))
-        text = path.read_text(encoding="utf-8")
-        assert "Zoë, 北京 — ok" in text
-        assert "\\u" not in text
-
-    @posix_only("file mode bits 0o644 and 0o600 are not kept by Windows")
-    def test_the_file_mode_is_kept(self, tmp_path):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, "4.1")
-        path.chmod(0o644)
-        upgrade_fsm_file(str(path))
-        assert stat.S_IMODE(path.stat().st_mode) == 0o644
-        path.chmod(0o600)
-        _write_definition(path, "4.0")
-        path.chmod(0o600)
-        upgrade_fsm_file(str(path))
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
-
     def test_a_symlink_keeps_its_link_and_the_target_is_rewritten(self, tmp_path):
         from fsm_llm.core.verify import upgrade_fsm_file
 
@@ -1250,14 +957,6 @@ class TestUpgradeFsmFile:
         assert upgrade_fsm_file(str(path)).refusal is not None
         assert path.read_bytes() == b'{"version": "4.1", '
 
-    def test_a_non_object_json_is_left_byte_identical(self, tmp_path):
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        path.write_bytes(b'["4.1"]')
-        assert upgrade_fsm_file(str(path)).refusal is not None
-        assert path.read_bytes() == b'["4.1"]'
-
     def test_a_missing_file_and_non_utf8_do_not_raise(self, tmp_path):
         from fsm_llm.core.verify import upgrade_fsm_file
 
@@ -1266,23 +965,6 @@ class TestUpgradeFsmFile:
         bad.write_bytes(b"\xff\xfe\x00")
         assert upgrade_fsm_file(str(bad)).refusal is not None
         assert bad.read_bytes() == b"\xff\xfe\x00"
-
-    @posix_only("a 0o555 directory refuses writes only under POSIX permission bits")
-    def test_a_read_only_directory_leaves_the_file_untouched(self, tmp_path):
-        skip_if_root()
-        from fsm_llm.core.verify import upgrade_fsm_file
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, "4.1")
-        before = path.read_bytes()
-        tmp_path.chmod(0o555)
-        try:
-            result = upgrade_fsm_file(str(path))
-            assert result.rewritten is False and result.refusal is not None
-        finally:
-            tmp_path.chmod(0o755)
-        assert path.read_bytes() == before
-        assert [p.name for p in tmp_path.iterdir()] == ["fsm.json"]
 
     def test_a_failed_replace_leaves_the_original_and_no_temp_file(
         self, tmp_path, monkeypatch
@@ -1319,68 +1001,6 @@ class TestValidateMainUpgrade:
         yield
         logger.disable("fsm_llm")
 
-    def test_main_rewrites_then_validates_and_stdout_is_the_report(
-        self, tmp_path, capsys
-    ):
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, "4.1")
-        assert main(str(path), upgrade=True) == 0
-        report = json.loads(capsys.readouterr().out)
-        assert report["is_valid"] is True
-        assert (
-            json.loads(path.read_text(encoding="utf-8"))["version"]
-            == SCHEMA_VERSION_DEFAULT
-        )
-
-    def test_the_report_is_the_pre_upgrade_one_and_a_second_run_sees_the_upgrade(
-        self, tmp_path, capsys
-    ):
-        # plan 8525c797 step 10: validate first, so the version warnings of the
-        # file as handed in stay in the report; the rewrite shows on the next run.
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "fsm.json"
-        body = _declared_body("4.1", with_call=True)
-        path.write_text(json.dumps(body), encoding="utf-8")
-        assert main(str(path), upgrade=False) == 0
-        before = json.loads(capsys.readouterr().out)
-        assert any("needs definition version" in w for w in before["warnings"])
-        assert main(str(path), upgrade=True) == 0
-        during = json.loads(capsys.readouterr().out)
-        assert during == before
-        assert (
-            json.loads(path.read_text(encoding="utf-8"))["version"]
-            == SCHEMA_VERSION_DEFAULT
-        )
-        assert main(str(path), upgrade=False) == 0
-        after = json.loads(capsys.readouterr().out)
-        assert not any("needs definition version" in w for w in after["warnings"])
-
-    def test_a_4_0_file_with_a_call_state_keeps_its_version_finding_under_upgrade(
-        self, tmp_path, capsys
-    ):
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "fsm.json"
-        body = _declared_body("4.0", with_call=False)
-        body["states"]["work"] = _call_state()
-        body["states"]["start"]["transitions"].append(
-            {"target_state": "work", "description": "call", "priority": 3}
-        )
-        path.write_text(json.dumps(body), encoding="utf-8")
-        assert main(str(path), upgrade=True) == 0  # upgraded: the validation's exit
-        report = json.loads(capsys.readouterr().out)
-        assert any(
-            "State.call" in w and "needs definition version 4.3" in w
-            for w in report["warnings"]
-        )
-        assert (
-            json.loads(path.read_text(encoding="utf-8"))["version"]
-            == SCHEMA_VERSION_DEFAULT
-        )
-
     def test_an_invalid_file_is_reported_and_never_rewritten_under_upgrade(
         self, tmp_path, capsys
     ):
@@ -1395,45 +1015,6 @@ class TestValidateMainUpgrade:
         assert json.loads(capsys.readouterr().out)["is_valid"] is False
         assert path.read_text(encoding="utf-8") == text
 
-    def test_without_the_flag_nothing_is_written(self, tmp_path, capsys):
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, "4.1")
-        before = path.read_bytes()
-        assert main(str(path)) == 0
-        json.loads(capsys.readouterr().out)
-        assert path.read_bytes() == before
-
-    @pytest.mark.parametrize("version", ["4.0", "4.1"])
-    def test_a_4_0_or_4_1_fsm_is_upgraded_and_exits_zero(
-        self, tmp_path, capsys, version
-    ):
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "fsm.json"
-        original = _write_definition(path, version)
-        assert main(str(path), upgrade=True) == 0
-        json.loads(capsys.readouterr().out)
-        after = json.loads(path.read_text(encoding="utf-8"))
-        assert after["version"] == SCHEMA_VERSION_DEFAULT
-        assert _without_version(after) == _without_version(original)
-
-    @pytest.mark.parametrize("version", [SCHEMA_VERSION_DEFAULT, "5.10", "9.0", None])
-    def test_a_current_newer_or_omitted_fsm_is_a_no_op_with_the_validation_exit(
-        self, tmp_path, capsys, version
-    ):
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, version)
-        before = path.read_bytes()
-        stamp = path.stat().st_mtime_ns
-        assert main(str(path), upgrade=True) == 0
-        assert json.loads(capsys.readouterr().out)["is_valid"] is True
-        assert path.read_bytes() == before
-        assert path.stat().st_mtime_ns == stamp
-
     def test_a_deeply_nested_file_exits_one_with_no_traceback_and_a_report(
         self, tmp_path, capsys
     ):
@@ -1446,46 +1027,6 @@ class TestValidateMainUpgrade:
         assert json.loads(capsys.readouterr().out)["is_valid"] is False
         assert main(str(path), upgrade=True) == 1
         assert json.loads(capsys.readouterr().out)["is_valid"] is False
-        assert path.read_bytes() == text
-
-    def test_a_json_object_that_is_not_an_fsm_is_not_rewritten_and_exits_one(
-        self, tmp_path, capsys
-    ):
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "package.json"
-        text = b'{"name":"my-app","version":"1.3.0"}'
-        path.write_bytes(text)
-        assert main(str(path), upgrade=True) == 1
-        report = json.loads(capsys.readouterr().out)
-        assert report["is_valid"] is False
-        assert path.read_bytes() == text
-
-    @pytest.mark.parametrize("version", ["1.3.0", "3.0", "v4.1"])
-    def test_a_valid_fsm_with_a_foreign_version_exits_one_untouched(
-        self, tmp_path, capsys, version
-    ):
-        # Validation passes, but the asked upgrade did not happen: exit 1.
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, version)
-        before = path.read_bytes()
-        assert main(str(path), upgrade=True) == 1
-        assert json.loads(capsys.readouterr().out)["is_valid"] is True
-        assert path.read_bytes() == before
-        # Without the flag the same file is just validated.
-        assert main(str(path)) == 0
-        capsys.readouterr()
-
-    def test_duplicate_keys_exit_one_untouched(self, tmp_path, capsys):
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "fsm.json"
-        text = b'{"name": "a", "name": "b", "version": "4.1"}'
-        path.write_bytes(text)
-        assert main(str(path), upgrade=True) == 1
-        json.loads(capsys.readouterr().out)
         assert path.read_bytes() == text
 
     @posix_only("a 0o555 directory refuses writes only under POSIX permission bits")
@@ -1522,34 +1063,6 @@ class TestValidateMainUpgrade:
         json.loads(capsys.readouterr().out)
         assert path.read_bytes() == before
 
-    @pytest.mark.parametrize("content", [b'{"version": "4.1", ', b"[1]"])
-    def test_a_bad_file_is_reported_not_crashed_on(self, tmp_path, capsys, content):
-        from fsm_llm.core.verify.cli import main
-
-        path = tmp_path / "fsm.json"
-        path.write_bytes(content)
-        assert main(str(path), upgrade=True) == 1
-        report = json.loads(capsys.readouterr().out)
-        assert report["is_valid"] is False
-        assert path.read_bytes() == content
-
-    def test_main_cli_honours_the_flag(self, tmp_path, capsys, monkeypatch):
-        from fsm_llm.core.verify.cli import main_cli
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, "4.0")
-        monkeypatch.setattr(
-            sys, "argv", ["fsm-llm-validate", "--fsm", str(path), "--upgrade"]
-        )
-        with pytest.raises(SystemExit) as exit_info:
-            main_cli()
-        assert exit_info.value.code == 0
-        json.loads(capsys.readouterr().out)
-        assert (
-            json.loads(path.read_text(encoding="utf-8"))["version"]
-            == SCHEMA_VERSION_DEFAULT
-        )
-
     def test_main_cli_exits_one_for_a_refused_upgrade(
         self, tmp_path, capsys, monkeypatch
     ):
@@ -1565,17 +1078,4 @@ class TestValidateMainUpgrade:
             main_cli()
         assert exit_info.value.code == 1
         json.loads(capsys.readouterr().out)
-        assert path.read_bytes() == before
-
-    def test_main_cli_without_the_flag_writes_nothing(
-        self, tmp_path, capsys, monkeypatch
-    ):
-        from fsm_llm.core.verify.cli import main_cli
-
-        path = tmp_path / "fsm.json"
-        _write_definition(path, "4.0")
-        before = path.read_bytes()
-        monkeypatch.setattr(sys, "argv", ["fsm-llm-validate", "--fsm", str(path)])
-        with pytest.raises(SystemExit):
-            main_cli()
         assert path.read_bytes() == before

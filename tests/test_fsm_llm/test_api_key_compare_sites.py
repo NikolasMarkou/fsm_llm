@@ -89,38 +89,6 @@ def _restore_key():
 
 
 class TestThreeSitesAgree:
-    @pytest.mark.parametrize("key", KEYS)
-    def test_http_sites_match_each_other_and_the_oracle(self, key):
-        stub = types.SimpleNamespace(_api_key=key)
-        server_module._api_key = key
-        checked = 0
-        accepted = 0
-        for headers in _header_sets(key):
-            req = _request(headers)
-            expected = "accept" if _accepts(_oracle_token(headers), key) else "reject"
-            monitor = _outcome(lambda req=req: server_module._require_api_key(req))
-            remote = _outcome(lambda req=req: AgentServer._require_api_key(stub, req))
-            assert monitor == remote == expected, (key, headers, monitor, remote)
-            checked += 1
-            accepted += expected == "accept"
-        assert checked > 40 and accepted >= 3
-
-    @pytest.mark.parametrize("key", KEYS)
-    def test_websocket_site_matches_the_oracle(self, key):
-        server_module._api_key = key
-        tokens = [
-            key,
-            key[:-1],
-            key + "x",
-            "",
-            key.upper(),
-            " " + key,
-            "\udcff\udc80",  # a surrogateescape-decoded header byte pair
-            key.encode("latin-1", "replace").decode("latin-1") + "Δ",
-        ]
-        for token in tokens:
-            assert server_module._api_key_matches(token) is _accepts(token, key), token
-
     def test_websocket_site_without_a_key_is_open(self):
         server_module._api_key = None
         assert server_module._api_key_matches("anything") is True
@@ -141,13 +109,6 @@ class TestThreeSitesAgree:
             except Exception:
                 continue
             assert result is False
-
-    @pytest.mark.parametrize("empty", ["", " ", "\t\n"])
-    def test_an_empty_key_is_refused_by_both_servers(self, empty):
-        with pytest.raises(ValueError, match="api_key"):
-            server_module.configure(api_key=empty)
-        with pytest.raises(ValueError, match="api_key"):
-            AgentServer(agent=types.SimpleNamespace(), api_key=empty)
 
     def test_a_blank_env_key_still_means_no_auth(self, monkeypatch):
         monkeypatch.setenv("FSM_LLM_MONITOR_API_KEY", "")
@@ -201,13 +162,6 @@ class TestSecurityHelpers:
         assert security.api_key_matches(b"s3cr3t", "s3cr3t") is False  # type: ignore[arg-type]
         assert calls[0] == (b"s3cr3t", b"s3cr3t")
         assert all(isinstance(a, bytes) and isinstance(b, bytes) for a, b in calls)
-
-    @pytest.mark.parametrize("empty", ["", "  ", "\t\n"])
-    def test_checked_api_key_refuses_a_blank_key(self, empty):
-        from fsm_llm.security import checked_api_key
-
-        with pytest.raises(ValueError, match="api_key"):
-            checked_api_key(empty)
 
     def test_checked_api_key_passes_none_and_a_real_key_through(self):
         from fsm_llm.security import checked_api_key

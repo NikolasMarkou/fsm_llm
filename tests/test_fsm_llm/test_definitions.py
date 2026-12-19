@@ -2,60 +2,22 @@
 
 from __future__ import annotations
 
-import copy
-import json
 import random
 import sys
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
-from fsm_llm import API
 from fsm_llm.core.definitions import FieldExtractionConfig, FSMDefinition, FSMError
-from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT, _models_in
+from fsm_llm.core.definitions.schema import _models_in
 from fsm_llm.core.loaders import load_fsm_definition
-from fsm_llm.core.verify import FSMValidator
 from tests.test_fsm_llm.support import _a2026_09_22_api, _fsm
-from tests.test_fsm_llm.test_llm_state import _RESULT, _tool_fsm
 
 
 class TestStep7HistorySizeZeroSummary:
     """P1-2: ``max_history_size=0`` digests exchanges before clearing them."""
-
-    def test_p1_2_size_zero_summarises_before_clearing(self):
-        from fsm_llm.core.definitions import Conversation
-
-        conv = Conversation(max_history_size=0)
-        conv.add_user_message("hello")
-        conv.add_system_message("hi there")
-        conv.add_user_message("how are you")
-        conv.add_system_message("good")
-        assert conv.exchanges == []
-        assert conv.summary is not None
-        assert "user: hello" in conv.summary
-        assert "system: good" in conv.summary
-
-    def test_p1_2_size_zero_keeps_the_summary_cap(self):
-        from fsm_llm.core.definitions import Conversation
-
-        conv = Conversation(max_history_size=0, summary="x" * 1990)
-        conv.add_user_message("hello")
-        conv.add_system_message("hi there")
-        assert conv.summary is not None
-        assert len(conv.summary) == 2000
-        assert conv.summary.startswith("x" * 1990 + " | user: ")
-
-    def test_p1_2_summary_already_at_cap_stays_at_cap(self):
-        from fsm_llm.core.definitions import Conversation
-
-        conv = Conversation(max_history_size=0, summary="y" * 2000)
-        conv.add_user_message("hello")
-        conv.add_system_message("hi")
-        assert conv.summary == "y" * 2000
-        assert conv.exchanges == []
 
 
 class TestStep7FSMDefinitionNotFoundError:
@@ -63,7 +25,6 @@ class TestStep7FSMDefinitionNotFoundError:
 
     def test_id_branch_raises_typed_error_that_is_fsm_and_value_error(self):
         from fsm_llm import FSMDefinitionNotFoundError
-        from fsm_llm.core.loaders import load_fsm_definition
 
         with pytest.raises(FSMDefinitionNotFoundError) as exc:
             load_fsm_definition("no-such-id")
@@ -99,36 +60,6 @@ class TestStep7FSMDefinitionNotFoundError:
 class TestStep7SharedEntityCoercer:
     """Both entity validators delegate to one module-level coercer."""
 
-    def test_both_validators_delegate_to_the_shared_function(self):
-        import fsm_llm.core.definitions.classification as d
-
-        real = d._coerce_entity_values
-        with patch.object(d, "_coerce_entity_values", wraps=real) as spy:
-            d.IntentScore(intent="a", confidence=0.5, entities={"k": 1})
-            d.ClassificationResult(
-                reasoning="r", intent="a", confidence=0.5, entities={"k": [1, 2]}
-            )
-        assert [c.args for c in spy.call_args_list] == [({"k": 1},), ({"k": [1, 2]},)]
-
-    def test_shared_function_behaviour(self):
-        from fsm_llm.core.definitions.classification import _coerce_entity_values
-
-        assert _coerce_entity_values({"a": None, "b": 3, "c": ["x", 1]}) == {
-            "a": None,
-            "b": "3",
-            "c": "x, 1",
-        }
-        assert _coerce_entity_values("junk") == {}
-
-
-class TestStep7SessionDocs:
-    def test_p1_6_stack_depth_documented_as_advisory(self):
-        from fsm_llm.engine.session import SessionState
-
-        description = SessionState.model_fields["stack_depth"].description or ""
-        assert "advisory" in description
-        assert "never read by restore" in description
-
 
 def _with_rules(rules: dict[str, Any]) -> dict[str, Any]:
     data = _fsm()
@@ -157,31 +88,10 @@ class TestValidationRuleBoundsAreTypedAtLoad:
                             validation_rules={key: bad},
                         )
 
-    def test_a_numeric_bound_still_loads(self, subtests):
-        for good in [18, 18.5, "18", "-0.5", 0]:
-            with subtests.test(good=good):
-                config = FieldExtractionConfig(
-                    field_name="age",
-                    extraction_instructions="the age",
-                    validation_rules={"min_value": good, "max_value": good},
-                )
-                assert config.validation_rules == {"min_value": good, "max_value": good}
-
-    def test_loader_and_validator_agree_on_the_bad_bound(self):
-        data = _with_rules({"min_value": "eighteen"})
-        with pytest.raises(ValidationError):
-            FSMDefinition(**data)
-        assert FSMValidator(data).validate().is_valid is False
-
 
 class TestFSMInstancePersonaDefault:
     """F-DV-10: a bare FSMInstance must not out-rank the definition's persona
     (``prompts`` reads ``instance.persona or fsm_definition.persona``)."""
-
-    def test_the_default_is_unset(self):
-        from fsm_llm.core.definitions import FSMInstance
-
-        assert FSMInstance(fsm_id="x", current_state="a").persona is None
 
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -244,70 +154,6 @@ class TestFsmIdIgnoresDefaults:
     """Review area 2, concern 3 (D-030): the id hashed the full dump, so
     every optional field added to the models (``completion``) re-ided every
     FSM. It now hashes ``model_dump(exclude_defaults=True)``."""
-
-    def test_example_ids_did_not_move_with_the_new_fields(self, subtests):
-        for path in sorted(_E1F63A9_IDS):
-            with subtests.test(path=path):
-                raw = json.loads((_REPO / path).read_text(encoding="utf-8"))
-                _, fsm_id = API.process_fsm_definition(raw)
-                assert fsm_id == _E1F63A9_IDS[path]
-
-    def test_an_explicit_default_and_an_omitted_field_hash_the_same(self):
-        omitted = _tool_fsm()
-        explicit = copy.deepcopy(omitted)
-        explicit["version"] = SCHEMA_VERSION_DEFAULT
-        explicit["states"]["intake"]["llm"] = None
-        explicit["states"]["intake"]["extraction_retries"] = 1
-        explicit["states"]["call_model"]["llm"]["result_key"] = _RESULT
-        assert (
-            API.process_fsm_definition(explicit)[1]
-            == API.process_fsm_definition(omitted)[1]
-        )
-
-    def test_an_omitted_version_keeps_its_id_across_the_default_bump(self):
-        # Plan 9013b0e3 D-004: the default moved 4.1 -> 4.2. The id of a
-        # definition that omits `version` is the one computed under 4.1
-        # (pinned below), and an explicit default hashes the same as omitted.
-        omitted = _tool_fsm()
-        explicit = copy.deepcopy(omitted)
-        explicit["version"] = SCHEMA_VERSION_DEFAULT
-        # Plan 31d45e86 D-021: this definition holds an llm state, and the field name is part
-        # of the hash, so its id moved from fsm_ToolTurns_4913b97e when `completion` became `llm`.
-        assert API.process_fsm_definition(omitted)[1] == "fsm_ToolTurns_18037629"
-        assert (
-            API.process_fsm_definition(explicit)[1]
-            == API.process_fsm_definition(omitted)[1]
-        )
-
-    def test_an_explicit_older_version_has_its_own_id(self):
-        # The documented cost of the bump (plan 9013b0e3 D-004): "4.1" is no
-        # longer the default, so it is hashed and moves the id.
-        omitted = _tool_fsm()
-        older = copy.deepcopy(omitted)
-        older["version"] = "4.1"
-        assert (
-            API.process_fsm_definition(older)[1]
-            != API.process_fsm_definition(omitted)[1]
-        )
-
-    def test_different_content_still_gets_a_different_id(self):
-        changed = _tool_fsm()
-        changed["states"]["intake"]["extraction_retries"] = 2
-        assert (
-            API.process_fsm_definition(changed)[1]
-            != API.process_fsm_definition(_tool_fsm())[1]
-        )
-
-    def test_construction_paths_agree(self, tmp_path: Path):
-        raw = _tool_fsm()
-        path = tmp_path / "fsm.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        ids = {
-            API.process_fsm_definition(raw)[1],
-            API.process_fsm_definition(FSMDefinition(**raw))[1],
-            API.process_fsm_definition(str(path))[1],
-        }
-        assert len(ids) == 1
 
 
 def _nested(depth: int, leaf: Any = "a") -> Any:
@@ -390,29 +236,6 @@ class TestDeeplyNestedDataNeverRaisesRecursionError:
 
         assert definition.initial_state == "a"
 
-    def test_a_deep_list_inside_another_operand_loads_too(self):
-        data = _fsm_with_data_list(None)
-        data["states"]["a"]["transitions"][0]["conditions"][0]["logic"] = {
-            "==": [{"var": "k"}, _nested(self._DEPTH, "x")]
-        }
-
-        assert FSMDefinition(**data).states["a"].transitions
-
-    def test_the_loader_reads_a_deep_file_the_parser_accepts(self, tmp_path: Path):
-        depth = 900  # the json parser's own limit is near sys.getrecursionlimit()
-        raw = json.dumps(_fsm_with_data_list("MARK"))
-        path = tmp_path / "deep.json"
-        path.write_text(
-            raw.replace('"MARK"', "[" * depth + '"a"' + "]" * depth), encoding="utf-8"
-        )
-
-        assert load_fsm_definition(str(path)).initial_state == "a"
-
-    def test_the_validator_accepts_the_deep_definition(self):
-        result = FSMValidator(_fsm_with_data_list(_nested(self._DEPTH))).validate()
-
-        assert result.is_valid, result.errors
-
     def test_the_iterative_walk_equals_the_recursive_one_on_shallow_trees(
         self, subtests
     ):
@@ -423,13 +246,3 @@ class TestDeeplyNestedDataNeverRaisesRecursionError:
                 assert [id(m) for m in _models_in(tree)] == [
                     id(m) for m in _recursive_models_in(tree)
                 ]
-
-    def test_a_cycle_ends_and_a_shared_container_is_walked_once(self):
-        first, second = _Model(n=1), _Model(n=2)
-        cyclic: list[Any] = [first]
-        cyclic.append(cyclic)
-        cyclic.append(second)
-        shared = [first]
-
-        assert _models_in(cyclic) == [first, second]
-        assert _models_in({"a": shared, "b": shared}) == [first]

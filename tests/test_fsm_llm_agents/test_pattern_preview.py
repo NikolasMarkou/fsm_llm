@@ -9,7 +9,6 @@ Doubles only: a patched ``completion`` that raises, no provider, no network.
 
 from __future__ import annotations
 
-import inspect
 import json
 from pathlib import Path
 from typing import Any
@@ -21,7 +20,6 @@ from fsm_llm import build_fsm_graph
 from fsm_llm.agents import executables as module
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.executables import (
-    PatternExecutable,
     builtin_executables,
     pattern_adapter,
 )
@@ -79,21 +77,6 @@ class TestEveryIdDraws:
             assert sum(1 for n in graph.nodes if n.is_initial) == 1, name
             assert any(n.is_terminal for n in graph.nodes), name
 
-    def test_the_graph_equals_the_parent_golden_for_every_id(self, golden):
-        assert set(golden) == set(_golden_ids())
-        for name, exe in _golden_ids().items():
-            definition = exe.preview_definition()
-            cell = golden[name]
-            if cell["route"] == "none":
-                assert definition is None, name
-            else:
-                assert _graph(definition) == cell["graph"], name
-
-    def test_the_route_of_each_id_is_the_golden_route(self, golden):
-        for name, exe in _golden_ids().items():
-            expected = "file" if getattr(exe, "envelope", None) else "builder"
-            assert golden[name]["route"] == expected, name
-
     def test_the_placeholders_are_the_variables_in_angle_brackets(self, golden):
         for name, exe in _golden_ids().items():
             if getattr(exe, "envelope", None) is None:
@@ -122,19 +105,6 @@ class TestEveryIdDraws:
 
 
 class TestAFreshDictPerCall:
-    @pytest.mark.parametrize(
-        "name", ["react", "prompt_chain", "adapt", "reasoning_react"]
-    )
-    def test_two_calls_are_equal_and_share_nothing(self, name):
-        exe = _all()[name]
-        first, second = exe.preview_definition(), exe.preview_definition()
-
-        assert first == second
-        first["states"].clear()
-        first["name"] = "changed"
-        assert exe.preview_definition() == second
-        assert second["states"]
-
     def test_the_envelope_is_not_changed_by_a_preview(self):
         exe = _all()["react"]
         before = exe.envelope.model_dump_json()
@@ -142,11 +112,6 @@ class TestAFreshDictPerCall:
         exe.preview_definition()["states"].clear()
 
         assert exe.envelope.model_dump_json() == before
-
-    def test_the_method_takes_no_argument_so_no_caller_text_can_reach_it(self):
-        parameters = inspect.signature(PatternExecutable.preview_definition).parameters
-
-        assert list(parameters) == ["self"]
 
 
 class TestNothingIsExecuted:

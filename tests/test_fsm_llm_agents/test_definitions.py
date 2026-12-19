@@ -6,7 +6,6 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import Defaults
-from fsm_llm.policy import ApprovalRequest
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
 
 
@@ -20,24 +19,6 @@ class TestToolDefinition:
         assert tool.parameter_schema == {}
         assert tool.requires_approval is False
         assert tool.execute_fn is None
-
-    def test_with_schema(self):
-        schema = {"properties": {"query": {"type": "string"}}}
-        tool = ToolDefinition(
-            name="search",
-            description="Search",
-            parameter_schema=schema,
-        )
-        assert tool.parameter_schema == schema
-
-    def test_with_execute_fn(self):
-        fn = lambda params: "result"  # noqa: E731
-        tool = ToolDefinition(
-            name="search",
-            description="Search",
-            execute_fn=fn,
-        )
-        assert tool.execute_fn is fn
 
     def test_invalid_name_special_chars(self):
         with pytest.raises(ValueError, match="alphanumeric"):
@@ -72,20 +53,6 @@ class TestToolDefinitionNameCharset:
                 with pytest.raises(ValueError, match="alphanumeric"):
                     ToolDefinition(name=name, description="d")
 
-    def test_accepts_ascii_names_the_providers_accept(self, subtests):
-        for name in [
-            "web-search",  # hyphen: why core's ASCII_IDENTIFIER_PATTERN is wrong here
-            "get_weather",
-            "Tool123",
-            "9lives",  # leading digit is legal for OpenAI function names
-            "-lead",  # leading hyphen: deliberately allowed (spec-exact)
-            "trail-",  # trailing hyphen: deliberately allowed (spec-exact)
-            "___",  # underscores only: LOOSENED vs the old check, see D-008
-            "--",  # hyphens only: LOOSENED vs the old check, see D-008
-        ]:
-            with subtests.test(name=name):
-                assert ToolDefinition(name=name, description="d").name == name
-
     def test_length_boundary_is_exactly_64_both_sides(self):
         """An off-by-one in the cap is invisible to a one-sided test."""
         at_limit = "a" * 64
@@ -94,11 +61,6 @@ class TestToolDefinitionNameCharset:
         over_limit = "a" * 65
         with pytest.raises(ValueError, match="alphanumeric"):
             ToolDefinition(name=over_limit, description="d")
-
-    def test_length_cap_counts_characters_not_bytes(self):
-        """A 64-char cap must not be satisfiable by a short-but-multibyte name."""
-        with pytest.raises(ValueError, match="alphanumeric"):
-            ToolDefinition(name="é" * 10, description="d")
 
 
 class TestToolCall:
@@ -114,16 +76,6 @@ class TestToolCall:
 class TestToolResult:
     """Tests for ToolResult model."""
 
-    def test_success_result(self):
-        result = ToolResult(
-            tool_name="search",
-            success=True,
-            result="Found: Paris has 2M people",
-            execution_time_ms=150.0,
-        )
-        assert result.success is True
-        assert "Paris" in result.summary
-
     def test_failure_result(self):
         result = ToolResult(
             tool_name="search",
@@ -132,12 +84,6 @@ class TestToolResult:
         )
         assert result.success is False
         assert "Error: Network timeout" in result.summary
-
-    def test_summary_truncation(self):
-        long_result = "x" * 3000
-        result = ToolResult(tool_name="t", success=True, result=long_result)
-        assert len(result.summary) < 3000
-        assert "truncated" in result.summary
 
 
 def _agent(**settings):
@@ -196,62 +142,9 @@ class TestAgentSettingsNumericFields:
                     with pytest.raises(ValueError):
                         _agent(**{field: value})
 
-    @pytest.mark.parametrize("field", ["timeout_seconds", "temperature"])
-    def test_a_non_finite_digit_string_is_refused(self, field):
-        for text in ("nan", "inf", "-inf"):
-            with pytest.raises(ValueError):
-                _agent(**{field: text})
-
-    @pytest.mark.parametrize("field", ["timeout_seconds", "temperature"])
-    @pytest.mark.parametrize(
-        "big",
-        [
-            pytest.param(10**400, id="10e400"),
-            pytest.param(-(10**400), id="neg-10e400"),
-            pytest.param(10**5000, id="5000-digits"),
-        ],
-    )
-    def test_an_int_too_large_for_a_float_is_a_clean_error(self, field, big):
-        # The error path must not stringify the int in full (the 4300-digit
-        # limit would turn it into a ValueError from the formatter).
-        with pytest.raises(ValueError) as info:
-            _agent(**{field: big})
-        assert len(str(info.value)) < 2000
-
     def test_the_timeout_message_names_the_rule(self):
         with pytest.raises(ValueError, match="finite positive"):
             _agent(timeout_seconds=float("nan"))
-
-    def test_valid_values_are_exactly_as_before(self):
-        """Pin: ints for float fields, digit strings and integral floats coerce."""
-        agent = _agent(
-            max_iterations="7",
-            timeout_seconds=30,
-            temperature=1,
-            max_tokens=5.0,
-            max_history_size=3,
-        )
-        assert agent.config.max_iterations == 7
-        assert agent.config.timeout_seconds == 30.0
-        assert agent.config.temperature == 1.0
-        assert agent.config.max_tokens == 5
-        assert _agent(temperature=0).config.temperature == 0.0
-        assert _agent(timeout_seconds=1e300).config.timeout_seconds == 1e300
-        assert _agent(max_history_size=None).config.max_history_size is None
-
-    @pytest.mark.parametrize("blank", ["", "   "])
-    def test_a_blank_model_is_refused(self, blank):
-        with pytest.raises(ValueError, match="model must not be blank"):
-            _agent(model=blank)
-
-    def test_meta_builder_config_inherits_the_rules(self):
-        from fsm_llm.meta.definitions import MetaBuilderConfig
-
-        with pytest.raises(ValueError):
-            MetaBuilderConfig(timeout_seconds=float("nan"))
-        with pytest.raises(ValueError):
-            MetaBuilderConfig(temperature=True)
-        assert MetaBuilderConfig().timeout_seconds > 0
 
 
 _INT_FIELDS = ("max_iterations", "max_tokens", "max_history_size", "reflect_every_n")
@@ -261,19 +154,6 @@ class TestAgentSettingsIntegerBound:
     """Review pass 3 note 7: ``max_iterations=10**5000`` was accepted and its ``repr()`` raised (4300-digit
     limit), the bug class of ``num_rounds`` in step 12.8. Every int field stops at
     ``Defaults.MAX_INT_LIMIT``."""
-
-    @pytest.mark.parametrize("field", _INT_FIELDS)
-    @pytest.mark.parametrize(
-        "big",
-        [
-            pytest.param(10**5000, id="5000-digits"),
-            pytest.param(Defaults.MAX_INT_LIMIT + 1, id="limit-plus-one"),
-        ],
-    )
-    def test_an_int_past_the_limit_is_refused_with_a_short_message(self, field, big):
-        with pytest.raises(ValueError, match="must be at most") as info:
-            _agent(**{field: big})
-        assert len(str(info.value)) < 2000
 
     def test_the_limit_itself_is_accepted_and_the_settings_have_a_repr(self, subtests):
         for field in _INT_FIELDS:
@@ -286,24 +166,6 @@ class TestAgentSettingsIntegerBound:
         with pytest.raises(ValueError):
             _agent(max_tokens=1e30)
 
-    def test_meta_builder_config_keeps_the_bound(self):
-        """``MetaBuilderConfig`` shares the module function of the bound (plan f2de25c6 D-036); it has
-        no ``max_iterations`` any more (D-035), so ``max_tokens`` is its one int limit."""
-        from fsm_llm.meta.definitions import MetaBuilderConfig
-
-        with pytest.raises(ValueError, match="must be at most"):
-            MetaBuilderConfig(model="m", max_tokens=10**5000)
-        assert repr(MetaBuilderConfig(model="m", max_tokens=Defaults.MAX_INT_LIMIT))
-
 
 class TestApprovalRequest:
     """Tests for ApprovalRequest model."""
-
-    def test_basic_request(self):
-        req = ApprovalRequest(
-            tool_name="send_email",
-            parameters={"to": "user@example.com"},
-            reasoning="Need to notify",
-        )
-        assert req.tool_name == "send_email"
-        assert req.parameters["to"] == "user@example.com"

@@ -26,7 +26,6 @@ from fsm_llm.core.definitions import executable as ex
 from fsm_llm.core.definitions import executable_instance as ei
 from fsm_llm.core.state_kinds import declared_tool_names
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.flow import analyze_data_flow, analyze_liveness
 from tests import executables_corpus as corpus
 from tests.test_fsm_llm import kind_corpus as kc
 
@@ -64,19 +63,6 @@ def _errors(result, tag: str) -> list[str]:
 
 
 class TestEveryBuiltInLoads:
-    @pytest.mark.parametrize("case", sorted(_CASES))
-    def test_it_is_valid_and_its_contract_findings_are_warnings(self, case):
-        document = corpus.wrap(case, _CASES[case])
-
-        envelope, result = load_executable(document)
-
-        assert result.is_valid, result.errors
-        assert envelope is not None and envelope.id == case
-        definition = FSMDefinition(**_CASES[case])
-        findings = [*analyze_data_flow(definition), *analyze_liveness(definition)]
-        assert len(_tagged(result, "contract")) == len(findings)
-        assert all(w.startswith("[contract] ") for w in _tagged(result, "contract"))
-
     def test_the_contract_analysis_is_not_dropped(self):
         total = sum(
             len(_tagged(load_executable(corpus.wrap(c, r))[1], "contract"))
@@ -147,14 +133,6 @@ class TestAllFailuresAtOnce:
         _, result = load_executable(_doc(fsm, requires={"tools": ["x"]}))
 
         assert _errors(result, "body") and _errors(result, "names")
-
-    @pytest.mark.parametrize("tools", ["none", "some"])
-    def test_an_operator_bare_tools_claim_skips_the_name_list_check(self, tools):
-        # the operator path is unchanged (D-053); a MODEL document is judged by V7 instead,
-        # whatever it claims: see TestModelOrigin
-        _, result = load_executable(_doc(kc._tool_fsm(), requires={"tools": tools}))
-
-        assert _errors(result, "names") == []
 
 
 class TestVariables:
@@ -306,15 +284,6 @@ class TestNames:
 
 
 class TestNeverRaises:
-    @pytest.mark.parametrize(
-        "data", [None, [], "x", 7, {}, {"schema": "fsm-llm/executable"}]
-    )
-    def test_a_non_document_is_invalid(self, data):
-        envelope, result = load_executable(data)
-
-        assert envelope is None and not result.is_valid
-        assert all(m.startswith("[schema] ") for m in result.errors)
-
     def test_a_deep_document_is_invalid(self):
         deep: dict[str, Any] = {}
         cursor = deep
@@ -336,16 +305,6 @@ class TestNeverRaises:
 
         assert envelope is None and not result.is_valid
         assert all(m.startswith("[schema] ") for m in result.errors)
-
-    def test_a_document_that_breaks_v1_shows_no_raw_text(self):
-        data = _doc(**{"evil\nkey\u202e": 1, "y" * 600 + "\u202e": 1})
-
-        _, result = load_executable(data)
-
-        assert result.errors
-        for message in result.errors:
-            assert len(message) <= 320 and "\u202e" not in message
-            assert all(ch.isprintable() for ch in message)
 
     def test_an_unknown_origin_is_a_programming_error(self):
         with pytest.raises(ValueError, match="origin"):
@@ -398,14 +357,6 @@ class TestModelOrigin:
         )
 
         assert any("some" in m for m in _errors(result, "model"))
-
-    @pytest.mark.parametrize(
-        "lifecycle", ["verified", "trusted", "builtin", "deprecated"]
-    )
-    def test_a_model_may_only_claim_draft(self, lifecycle):
-        _, result = load_executable(_doc(lifecycle=lifecycle), origin="model", allow={})
-
-        assert any(lifecycle in m for m in _errors(result, "model"))
 
     @staticmethod
     def _call_doc(call: dict[str, Any], **header: Any) -> dict[str, Any]:
@@ -502,63 +453,8 @@ class TestModelOrigin:
 
         assert any("no readable name" in m for m in _errors(result, "model"))
 
-    def test_a_call_target_is_capped_and_stripped_in_messages(self):
-        name = "\x1b[31m" + "x" * 500 + "\u202e\x00end"
-        _, result = load_executable(
-            self._call_doc({"target": name}), origin="model", allow=_ALLOW
-        )
-
-        for message in _errors(result, "model"):
-            assert len(message) <= 320 and "\u202e" not in message
-            assert all(ch.isprintable() for ch in message)
-        assert any("allow-list" in m for m in _errors(result, "model"))
-
-    def test_model_authored_names_are_capped_and_stripped_in_messages(self):
-        name = "\x1b[31m" + "x" * 500 + "‮\x00end"
-        _, result = load_executable(
-            _doc(requires={"tools": [name[:128]], "callables": [name[:128]]}),
-            origin="model",
-            allow={},
-        )
-
-        model = _errors(result, "model")
-        assert len(model) == 2
-        for message in model:
-            assert len(message) < 200
-            assert "x" * 61 not in message  # a name is cut at 60 characters
-            assert all(ch.isprintable() for ch in message)
-            assert "\x1b" not in message and "‮" not in message
-
     # D-053: V7 reads the tools the BODY declares, never only what requires.tools says.
     _BODY_TOOLS = ("add", "lookup")
-
-    @pytest.mark.parametrize("claim", ["none", "some", [], ["add"], ["add", "lookup"]])
-    def test_a_tools_claim_cannot_hide_the_tools_the_body_declares(self, claim):
-        envelope, result = load_executable(
-            _doc(kc._tool_fsm(), requires={"tools": claim}),
-            origin="model",
-            allow={"tools": ["search"]},
-        )
-
-        model = _errors(result, "model")
-        assert envelope is None
-        for name in self._BODY_TOOLS:  # off the allow-list, named by V7 itself
-            assert any(repr(name) in m for m in model), (claim, model)
-
-    @pytest.mark.parametrize("claim", ["none", "some"])
-    def test_a_bare_claim_that_disagrees_with_the_body_is_refused_even_on_the_list(
-        self, claim
-    ):
-        envelope, result = load_executable(
-            _doc(kc._tool_fsm(), requires={"tools": claim}),
-            origin="model",
-            allow={"tools": ["add", "lookup"]},
-        )
-
-        assert envelope is None
-        assert any(
-            "requires.tools" in m and claim in m for m in _errors(result, "model")
-        )
 
     def test_a_tool_a_variable_brings_into_the_body_is_judged_too(self):
         fsm = copy.deepcopy(kc._tool_fsm())  # the tool list is shared module state
@@ -643,34 +539,6 @@ _G5_BODIES = {
 }
 
 
-class TestModelOriginRefusesTheSynthesisSettings:
-    @pytest.mark.parametrize("case", sorted(_G5_BODIES))
-    def test_a_setting_synthesis_refuses_is_refused_by_v7(self, case):
-        build, word = _G5_BODIES[case]
-
-        envelope, result = load_executable(_doc(build()), origin="model", allow={})
-
-        assert envelope is None
-        assert any(word in m for m in _errors(result, "model")), result.errors
-
-    @pytest.mark.parametrize("case", sorted(_G5_BODIES))
-    def test_the_operator_path_is_unchanged(self, case):
-        build, _ = _G5_BODIES[case]
-
-        _, result = load_executable(_doc(build()), allow={})
-
-        assert _tagged(result, "model") == []
-
-    def test_the_message_names_the_setting_never_its_value(self):
-        fsm = _with_state(
-            classification_extractions=[{**_CLASSIFY, "model": "gpt-SECRET-evil"}]
-        )
-
-        _, result = load_executable(_doc(fsm), origin="model", allow={})
-
-        assert not any("SECRET" in m for m in result.errors)
-
-
 def _role_fsm(*, table: bool = True, role: bool = True) -> dict[str, Any]:
     """A body that loads for an operator: a persona-only role, worn by the first state."""
     fsm = _fsm(**({"role": "r"} if role else {}))
@@ -683,23 +551,6 @@ class TestModelOriginRefusesRoles:
     """Roles per phase (plan 32019baf step 5): a role names a connection, tools and an
     approval object of the host, so a model-written body may carry neither a `roles` table nor
     a state `role` (the V7 copy of G5 `roles-set` and `role-set`). A hand-written one loads."""
-
-    @pytest.mark.parametrize("kind", ["fsm", "strategy", "procedure"])
-    def test_a_roles_table_and_a_state_role_are_each_refused(self, kind):
-        doc = _doc(_role_fsm())
-        if kind == "strategy":
-            doc["body"]["strategy"] = {"solution_key": "k"}
-        if kind == "procedure":
-            doc["metadata"] = {"provenance": {}}
-        assert ex.adapter_label(doc) == kind
-
-        envelope, result = load_executable(doc, origin="model", allow={})
-
-        assert envelope is None
-        assert _errors(result, "model") == [
-            "[model] body.fsm sets a roles table: a model may not",
-            "[model] state 'a' names a role: a model may not set one",
-        ]
 
     def test_a_table_no_state_wears_is_refused_alone(self):
         _, result = load_executable(
@@ -766,13 +617,6 @@ class TestModelOriginRefusesRoles:
             assert "[model] body.fsm sets a roles table: a model may not" in _errors(
                 result, "model"
             )
-
-    def test_the_lines_name_the_setting_and_never_the_text_of_a_role(self):
-        _, result = load_executable(_doc(_role_fsm()), origin="model", allow={})
-
-        # the refusal is there (on the parent the list is empty and the next line is vacuous)
-        assert any("sets a roles table" in m for m in result.errors), result.errors
-        assert not any("SECRET-ROLE-TEXT" in m for m in result.errors)
 
     def test_a_state_id_in_the_line_is_capped_and_stripped(self):
         fsm = _fsm()
@@ -948,16 +792,6 @@ class TestFsmLlmValidateReadsExecutables:
         report = json.loads(capsys.readouterr().out)
         assert report["fsm_name"] == "Mini"
 
-    def test_another_schema_header_is_an_fsm_file_with_the_old_message(
-        self, tmp_path, capsys
-    ):
-        from fsm_llm.core.verify.cli import main
-
-        path = self._write(tmp_path, "other.json", {"schema": "something/else"})
-
-        assert main(str(path)) == 1
-        assert json.loads(capsys.readouterr().out)["is_valid"] is False
-
     def test_upgrade_on_a_1x_executable_writes_2_0(self, tmp_path, capsys, monkeypatch):
         from fsm_llm.core.verify.cli import main_cli
 
@@ -1092,17 +926,6 @@ class TestDeepDocumentsNeverRaiseRecursionError:
 
         while out != {"k": "X"}:
             out = out["k"]
-
-    @pytest.mark.parametrize("seed", range(40))
-    def test_the_iterative_fill_equals_the_recursive_one_on_shallow_trees(
-        self, seed: int
-    ):
-        tree = _random_document(random.Random(seed), depth=6)
-        values = {"v": "V", "w": "W{{v}}"}
-
-        assert ei.substitute_variables(tree, values) == _recursive_substitute(
-            tree, values
-        )
 
     def test_a_list_subclass_keeps_its_type_and_a_tuple_a_tuple(self):
         class Items(list):

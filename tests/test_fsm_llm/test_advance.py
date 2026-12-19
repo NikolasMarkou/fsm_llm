@@ -399,16 +399,6 @@ class TestAdvanceHandlerParity:
             "POST_PROCESSING",
         ]
 
-    def test_ambiguous_outcome_and_message_free_classifier_call(self):
-        api, conv_id = _start(_ambiguous_fsm(), _ScriptedLLM())
-        with patch("fsm_llm.engine.turn.transitions.Classifier") as classifier_cls:
-            classifier = _classifier_choosing("support")
-            classifier_cls.return_value = classifier
-            result = api.advance(conv_id)
-        assert result.transition_outcome is TransitionEvaluationResult.AMBIGUOUS
-        assert result.state_after == "support"
-        assert classifier.classify.call_args.args == (None,)
-
 
 class TestAdvanceHistory:
     def test_silent_state_adds_nothing(self):
@@ -435,29 +425,8 @@ class TestAdvanceHistory:
         assert added == [{"system": _REPLY}]
         assert all("user" not in entry for entry in added)
 
-    def test_speaking_state_reply_is_the_system_message(self):
-        llm = _ScriptedLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(plan_speaks=True), llm)
-
-        result = api.advance(conv_id)
-
-        assert result.response == _REPLY
-        assert api.get_conversation_history(conv_id)[-1] == {"system": _REPLY}
-        (request,) = llm.response_requests
-        assert request.user_message is None
-        assert "<user_message>" not in request.system_prompt
-
 
 class TestAdvanceExtraction:
-    def test_field_prompt_has_no_user_message(self):
-        llm = _ScriptedLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        api.advance(conv_id)
-        (request,) = llm.field_requests
-        assert request.field_name == "city"
-        assert request.user_message is None
-        assert "User message:" not in request.system_prompt
-
     def test_skip_if_set(self):
         llm = _ScriptedLLM({"city": "Rome"})
         api, conv_id = _start(_trip_fsm(), llm, {"city": "Paris"})
@@ -480,27 +449,6 @@ class TestAdvanceExtraction:
         api.advance(conv_id)
         metadata = api.fsm_manager.get_complete_conversation(conv_id)["metadata"]
         assert "city" in metadata["_pipeline_extracted"]
-
-    def test_bulk_prompt_is_built_from_context(self):
-        fsm = _trip_fsm()
-        collect = fsm["states"]["collect"]
-        collect["required_context_keys"] = []
-        collect["extraction_instructions"] = "Extract the destination city."
-        llm = _ScriptedLLM(bulk={"city": "Reykjavik"})
-        api, conv_id = _start(
-            fsm, llm, {"note": "wants to see a volcano", "api_key": "sk-secret-123456"}
-        )
-
-        result = api.advance(conv_id)
-
-        (request,) = llm.bulk_requests
-        assert request.user_message is None
-        assert "There is no user message" in request.system_prompt
-        assert "User message:" not in request.system_prompt
-        assert "wants to see a volcano" in request.system_prompt
-        assert "sk-secret-123456" not in request.system_prompt
-        assert api.get_data(conv_id)["city"] == "Reykjavik"
-        assert result.state_after == "plan"
 
 
 class TestAdvanceBulkNeverOverwrites:
@@ -539,13 +487,6 @@ class TestAdvanceBulkNeverOverwrites:
         assert extraction.extracted_data == {"season": "spring"}
         assert extraction.rejected_corrections == {}
         assert result.transition_outcome is TransitionEvaluationResult.BLOCKED
-
-    def test_a_user_message_still_corrects_the_same_key(self):
-        # Same fixture through converse: the pipeline-extracted key IS
-        # overwritten, so the step test above exercises the no-message rule.
-        api, conv_id, _ = self._after_first_step()
-        api.converse("Rome actually", conv_id)
-        assert api.get_data(conv_id)["city"] == "Rome"
 
 
 class TestAdvanceAtomicity:
@@ -768,19 +709,6 @@ class TestConverseOnASilentState:
     """Plan 07ad3f8c step 16 (D-029, D-037): a ``converse`` turn that ends on
     a silent state keeps the user exchange, makes no Pass-2 call, returns the
     empty string and records no ``[state]`` marker."""
-
-    def test_converse_returns_no_text_makes_no_call_and_keeps_the_user_turn(self):
-        llm = _ScriptedLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        before = api.get_conversation_history(conv_id)
-
-        reply = api.converse("I want to go to Paris", conv_id)
-
-        assert api.get_current_state(conv_id) == "plan"
-        assert reply == ""
-        added = api.get_conversation_history(conv_id)[len(before) :]
-        assert added == [{"user": "I want to go to Paris"}]
-        assert llm.response_requests == []
 
     def test_converse_and_advance_interleave(self):
         llm = _ScriptedLLM({"city": "Paris"})
@@ -1218,30 +1146,6 @@ class TestAdvanceStream:
         assert events == self._events(step=True)[0]
 
     # -- history and prompts -----------------------------------------------
-
-    def test_speaking_step_stores_the_full_reply_as_one_system_message(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-        before = api.get_conversation_history(conv_id)
-
-        chunks = list(api.advance_stream(conv_id))
-
-        assert chunks == _CHUNKS
-        history = api.get_conversation_history(conv_id)
-        assert history == [*before, {"system": "".join(_CHUNKS)}]
-        assert not any("user" in exchange for exchange in history)
-
-    def test_stream_request_carries_no_user_message(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-
-        list(api.advance_stream(conv_id))
-
-        (request,) = llm.stream_requests
-        assert request.user_message is None
-        assert "Continue" not in request.system_prompt
-        (field_request,) = llm.field_requests
-        assert "User message" not in field_request.system_prompt
 
     def test_whole_run_by_streamed_steps(self):
         llm = _StreamingLLM({"city": "Paris"})

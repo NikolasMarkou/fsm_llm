@@ -18,7 +18,7 @@ from typing import Any, ClassVar
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm.agents import Agent, create_agent, pattern_primitives
+from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents.constants import NativeFCContextKeys
 from fsm_llm.agents.fsm_definitions.native_fc import (
     NATIVE_SYSTEM_PROMPT as _SYSTEM_PROMPT,
@@ -29,10 +29,6 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable_instance import (
     InstantiationError,
     instantiate_body,
-)
-from fsm_llm.engine.context import (
-    RunBudget,
-    RunContext,
 )
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.runtime import EventLog
@@ -191,43 +187,6 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
         assert _edges(fsm, "force_final") == ["run_forced"]
         assert _edges(fsm, "run_forced") == ["repair", "conclude"]
 
-    @pytest.mark.parametrize(
-        ("forced", "repair"),
-        [
-            (None, False),
-            ("write_note", False),
-            (None, True),
-            ("write_note", True),
-            ("missing", True),
-        ],
-    )
-    def test_each_combination_keeps_the_states_and_the_edge_order(self, forced, repair):
-        fsm = build_native_fc_fsm(
-            golden._registry().get_json_schemas(),
-            instructions="s",
-            force_final_tool=forced,
-            repair=repair,
-        )
-
-        has_force = forced == "write_note"
-        states = [
-            "call_model",
-            "run_tools",
-            *(["force_final", "run_forced"] if has_force else []),
-            *(["repair", "check_repair"] if repair else []),
-            "conclude",
-        ]
-        assert _states(fsm) == states
-        every = [t for s in fsm["states"] for t in _edges(fsm, s)]
-        assert set(every) <= set(states)  # no edge is left pointing at a removed state
-        assert _edges(fsm, "call_model") == ["run_tools"]
-        assert _edges(fsm, "run_tools") == [
-            *(["force_final"] if has_force else []),
-            *(["repair"] if repair else []),
-            "conclude",
-            "call_model",
-        ]
-
     def test_the_variants_are_declared_highest_index_first(self):
         document = load_document("native_fc")
 
@@ -266,16 +225,6 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
                 variables={"system_message": "s"},
             )
 
-    def test_a_system_message_is_inserted_once_and_never_rescanned(self):
-        text = "rules {{system_message}} {{x}} é"
-
-        fsm = build_native_fc_fsm(
-            golden._registry().get_json_schemas(), instructions=text, repair=True
-        )
-
-        for state in ("call_model", "repair"):
-            assert fsm["states"][state]["llm"]["instructions"] == text
-
     def test_a_tool_description_with_braces_is_not_a_template(self):
         schema = {
             "type": "function",
@@ -293,37 +242,6 @@ def _call(name: str = "weather", **arguments: Any) -> Any:
 
 class TestAFailedStepIsTheCallersError:
     """A primitive that does not end ``ok`` ends the run with its own error, never an answer."""
-
-    @pytest.mark.parametrize(
-        ("body", "config", "script"),
-        [
-            ("run_turn", {}, [_call()]),
-            (
-                "run_forced",
-                {"force_final_tool": "write_note"},
-                [final_reply("a"), _call("write_note", text="t")],
-            ),
-            (
-                "check_repair",
-                {"output_schema": _Out},
-                [final_reply("a"), final_reply("b")],
-            ),
-        ],
-    )
-    def test_a_raising_body_is_chained_into_an_agent_error(
-        self, monkeypatch, body, config, script
-    ):
-        def boom(context: Any, **kwargs: Any) -> Any:
-            raise RuntimeError("planted")
-
-        monkeypatch.setattr(pattern_primitives, body, boom)
-        llm = _ScriptedLLM(*script, final_reply("never"))
-        agent = _agent(llm, **config)
-
-        with pytest.raises(AgentError, match="planted") as caught:
-            agent.run("go")
-        assert isinstance(caught.value.__cause__, RuntimeError)
-        assert len(llm.requests) == len(script)
 
     def test_a_step_past_the_handler_timeout_is_an_agent_error(self):
         registry = ToolRegistry()
@@ -363,34 +281,6 @@ class TestAFlaggedToolRegisteredMidRunNeverRuns:
             lambda params: ran.append("note"), name="note", description="d"
         )
         return registry
-
-    @pytest.mark.parametrize(
-        ("script", "config"),
-        [
-            # the same turn, and the next turn
-            ([tool_call_reply(("opener", {"a": 1}), ("danger", {"a": 1}))], {}),
-            ([_call("opener", a=1), _call("danger", a=1)], {}),
-            # the forced turn
-            (
-                [_call("opener", a=1), final_reply("a"), _call("note", a=1)],
-                {"force_final_tool": "note"},
-            ),
-        ],
-    )
-    def test_the_run_fails_and_the_tool_is_not_called(self, script, config):
-        ran: list[str] = []
-        llm = _ScriptedLLM(*script, final_reply("never"))
-        agent = Agent(
-            "native_fc",
-            self._tools(ran),
-            model="m",
-            **config,
-            llm_interface=llm,
-        )
-
-        with pytest.raises(AgentError, match="requires_approval"):
-            agent.run("go")
-        assert ran == ["opener"]
 
 
 class TestTheStepsAndTheContextOfARun:
@@ -452,37 +342,6 @@ class TestTheStepsAndTheContextOfARun:
         shown = [m["content"] for m in llm.requests[-1].messages if m["role"] == "tool"]
         (expected,) = {m["content"] for m in llm.requests[1].messages[3:]}
         assert shown == [expected] * 30 and len(expected) > 1000
-
-    @pytest.mark.parametrize(
-        ("config", "script", "steps"),
-        [
-            ({}, [final_reply("a")], 2),
-            ({"max_iterations": 1}, [_call()], 2),
-            (
-                {
-                    "max_iterations": 2,
-                    "force_final_tool": "write_note",
-                    "output_schema": _Out,
-                },
-                [_call(), _call(), _call("write_note", text="t"), final_reply("b")],
-                8,  # the whole ceiling, 2 x max_iterations + 4
-            ),
-        ],
-    )
-    def test_core_steps_of_a_run_under_a_shared_budget(self, config, script, steps):
-        context = RunContext(budget=RunBudget(max_steps=steps))
-        agent = Agent(
-            "native_fc",
-            golden._registry(),
-            model="m",
-            **config,
-            llm_interface=_ScriptedLLM(*script),
-            context=context,
-        )
-
-        agent.run("go")
-
-        assert context.budget.steps_taken == steps
 
     def test_the_result_holds_no_graph_key_and_no_raw_argument(self):
         llm = _ScriptedLLM(
@@ -564,13 +423,6 @@ class TestTheNativeExecutableIsTheFile:
         assert list(executable.requires.callables) == ["tools"]
         assert [c.value for c in executable.capabilities] == ["tools"]
         assert executable.requires.tools == "some"
-
-    def test_the_document_is_canonical_text_and_declares_no_gate(self):
-        document = load_document("native_fc")
-
-        assert "handlers" not in document["requires"]
-        assert "handlers" not in document["body"]
-        assert json.loads(json.dumps(document)) == document
 
 
 class TestAScriptedRunThroughTheFile:

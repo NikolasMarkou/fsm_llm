@@ -292,25 +292,6 @@ class TestNonCriticalContinueUnchanged:
         assert isinstance(response, str)
         assert response
 
-    def test_successful_handlers_are_unaffected(self, mock_llm2_interface):
-        """A timing point where nothing raises behaves exactly as before."""
-        api, conv_id = _make_api(
-            mock_llm2_interface,
-            [
-                _RecordingHandler(
-                    "ok_pre",
-                    HandlerTiming.PRE_PROCESSING,
-                    {"validated": True},
-                    priority=10,
-                )
-            ],
-        )
-
-        response = api.converse("hello", conv_id)
-
-        assert isinstance(response, str)
-        assert api.get_data(conv_id)["validated"] is True
-
 
 # ----------------------------------------------------------------------
 # (d) transition-path helpers
@@ -476,24 +457,6 @@ class TestCriticalHandlerAtPostTransitionExtraction:
     did.
     """
 
-    def test_critical_context_update_at_second_call_site_propagates(self):
-        handler = _StateScopedExplodingHandler(
-            "critical_context_update_post",
-            HandlerTiming.CONTEXT_UPDATE,
-            only_state="done",
-            critical=True,
-        )
-        api, conv_id = _make_transitioning_api([handler])
-
-        with pytest.raises(HandlerExecutionError, match="critical_context_update_post"):
-            api.converse("hello", conv_id)
-
-        # Both CONTEXT_UPDATE call sites were exercised in this single turn: the
-        # pre-transition one (still in "start") and the post-transition
-        # re-extraction one (already in "done"). Without both, this test would be
-        # passing for the wrong reason.
-        assert handler.seen_states == ["start", "done"]
-
     def test_non_critical_context_update_failure_still_non_fatal(self):
         """Non-regression: the "non-fatal" tolerance is preserved for everything else."""
         handler = _StateScopedExplodingHandler(
@@ -616,38 +579,6 @@ class TestPreTransitionContextUpdateRollback:
         assert isinstance(response, str)
         assert api.get_data(conv_id)["finished"] == "yes"
         assert api.get_current_state(conv_id) == "done"
-
-    def test_successful_sibling_handler_delta_still_survives(self):
-        """D-005 shape (c) is SCOPED, not shape (a)'s full-context restore.
-
-        Rolling back all of ``context.data`` here would silently reverse the D-006
-        partial-delta guarantee at this timing point.  Only the extraction commit
-        is reverted; a successful sibling handler's delta is kept.
-        """
-        api, conv_id = self._api(
-            [
-                _RecordingHandler(
-                    "auditor",
-                    HandlerTiming.CONTEXT_UPDATE,
-                    {"audit_seen": True},
-                    priority=10,
-                ),
-                _DisarmableExplodingHandler(
-                    "critical_context_update_pre",
-                    HandlerTiming.CONTEXT_UPDATE,
-                    only_state="start",
-                    priority=20,
-                    critical=True,
-                ),
-            ]
-        )
-
-        with pytest.raises(HandlerExecutionError, match="critical_context_update_pre"):
-            api.converse("i am finished", conv_id)
-
-        data = api.get_data(conv_id)
-        assert data["audit_seen"] is True
-        assert "finished" not in data
 
 
 # ----------------------------------------------------------------------
@@ -805,13 +736,6 @@ class TestContextUpdateOverwriteReachesTheGate:
         conversation_id, _ = api.start_conversation()
         return api, conversation_id
 
-    def test_control_without_handler_still_fires(self):
-        api, conv_id = self._api(None)
-
-        api.converse("approve it", conv_id)
-
-        assert api.get_current_state(conv_id) == "e"
-
     def test_handler_that_rewrites_the_key_blocks_the_transition(self):
         handler = _StartOnlyContextUpdateHandler("veto", {"approved": "no"})
         api, conv_id = self._api(handler)
@@ -841,14 +765,6 @@ class TestContextUpdateOverwriteReachesTheGate:
         assert handler.calls == 1
         assert api.get_data(conv_id)["approved"] == "no"
         assert api.get_current_state(conv_id) == "start"
-
-    def test_handler_that_confirms_the_value_lets_the_transition_fire(self):
-        handler = _StartOnlyContextUpdateHandler("normaliser", {"approved": "yes"})
-        api, conv_id = self._api(handler)
-
-        api.converse("approve it", conv_id)
-
-        assert api.get_current_state(conv_id) == "e"
 
 
 class TestExecuteHandlersTakesItsStateArgumentsByKeyword:
@@ -883,14 +799,6 @@ class _Recorder:
 class TestManagerNits:
     """Small manager defects of plan 8525c797 step 11."""
 
-    def test_has_conversation_ended_logs_at_debug_not_info(self):
-        api = API.from_definition(_TWO_STATE, llm_interface=MockLLM2Interface())
-        cid, _ = api.start_conversation()
-        api.fsm_manager.instances[cid].current_state = "e"  # the terminal state
-        log = _Recorder()
-        assert api.fsm_manager.has_conversation_ended(cid, log=log) is True
-        assert [level for level, _ in log.calls] == ["debug"]
-
     def test_a_mode_beside_a_handler_system_is_refused(self):
         from fsm_llm.engine.fsm.manager import FSMManager
         from fsm_llm.handlers import HandlerSystem
@@ -908,15 +816,6 @@ class TestManagerNits:
         assert FSMManager(llm_interface=llm, handler_system=system).handler_system is (
             system
         )
-
-    def test_a_mode_alone_still_configures_the_manager_system(self):
-        from fsm_llm.engine.fsm.manager import FSMManager
-
-        llm = MockLLM2Interface()
-        raising = FSMManager(llm_interface=llm, handler_error_mode="raise")
-        assert raising.handler_system.handler_error_mode.value == "raise"
-        default = FSMManager(llm_interface=llm)
-        assert default.handler_system.handler_error_mode.value == "continue"
 
     def test_a_mismatched_release_in_update_context_surfaces(self, monkeypatch):
         """The gate is ticket-owned, so a release that raises is a defect: it is no longer

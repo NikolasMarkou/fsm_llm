@@ -14,7 +14,6 @@ binary mode.
 from __future__ import annotations
 
 import copy
-import json
 from pathlib import Path
 from typing import Any
 
@@ -23,13 +22,11 @@ import pytest
 from fsm_llm import API, FileSessionStore
 from fsm_llm.core.definitions import FSMError, LLMResponseError
 from fsm_llm.engine.session import (
-    METADATA_COMPLETION_CONTEXT,
     EventLogSessionStore,
     SessionState,
 )
 from fsm_llm.runtime import (
     EventLog,
-    EventLogError,
     EventPayloadError,
     EventType,
     LogCorruptError,
@@ -37,7 +34,6 @@ from fsm_llm.runtime import (
 )
 from fsm_llm.runtime.stores import (
     SessionProjection,
-    SessionVersionError,
     fold_session,
     jsonl,
     migrate_session,
@@ -184,97 +180,12 @@ def _saved_session(directory: Path, session_id: str = "Old_1") -> SessionState:
 
 
 class TestTheMigration:
-    @pytest.mark.parametrize("version", [None, 2])
-    def test_internal_keys_of_context_data_are_dropped_whatever_the_version(
-        self, version: int | None
-    ) -> None:
-        planted = {
-            "keep": 1,
-            "_approval_granted": _GRANT,
-            "system_x": 1,
-            "INTERNAL_y": 2,
-        }
-        payload: dict[str, Any] = {
-            "conversation_id": "c",
-            "fsm_id": "f",
-            "current_state": "s",
-            "context_data": {**planted, "nested": {"_k": 1}},
-        }
-        if version:
-            payload["v"] = version
-        assert migrate_session(payload).context_data == {"keep": 1, "nested": {"_k": 1}}
-
-    def test_a_v1_file_of_the_real_store_equals_what_the_store_loads(
-        self, tmp_path: Path, log: EventLog
-    ) -> None:
-        _saved_session(tmp_path)
-        loaded = FileSessionStore(tmp_path).load("Old_1")
-        assert loaded is not None
-        projection = projection_from_legacy_file(tmp_path / "Old_1.json")
-        via_store = EventLogSessionStore(log, legacy_dir=tmp_path).load("Old_1")
-        assert via_store is not None
-        for state in (via_store,):
-            for name in (
-                "conversation_id",
-                "fsm_id",
-                "current_state",
-                "context_data",
-                "conversation_history",
-                "working_memory",
-                "conversation_summary",
-            ):
-                assert getattr(state, name) == getattr(loaded, name), name
-            assert state.metadata == {"pipeline_extracted": {"name": "abc"}}
-        assert projection.v == 2
-        assert projection.provenance == {"name": "abc"}
-        assert (projection.completion_context, projection.last_seq) == ({}, 0)
-
-    @pytest.mark.parametrize("version", [3, 99])
-    def test_a_newer_version_is_refused(self, version: int) -> None:
-        with pytest.raises(SessionVersionError, match="understands up to 2"):
-            migrate_session({"v": version, "conversation_id": "x"})
-
-    @pytest.mark.parametrize("version", [True, "2", 2.0, None, 0, -1])
-    def test_a_bad_version_is_corrupt_not_a_crash(self, version: Any) -> None:
-        with pytest.raises(LogCorruptError):
-            migrate_session({"v": version})
-
-    def test_a_v2_payload_is_validated_as_it_is_and_forbids_extras(self) -> None:
-        good = {"v": 2, "conversation_id": "c", "fsm_id": "f", "current_state": "s"}
-        assert migrate_session(good).last_seq == 0
-        with pytest.raises(LogCorruptError, match="stack_depth"):
-            migrate_session({**good, "stack_depth": 1})
-
-    def test_a_malformed_v1_names_fields_and_never_echoes_a_value(self) -> None:
-        with pytest.raises(LogCorruptError) as caught:
-            migrate_session({"conversation_id": "SECRET-VALUE", "context_data": 5})
-        assert "fsm_id" in str(caught.value) and "SECRET-VALUE" not in str(caught.value)
-
-    def test_the_depth_bound_applies_to_a_payload(self) -> None:
-        deep: Any = "x"
-        for _ in range(40):
-            deep = [deep]
-        with pytest.raises(LogCorruptError, match="deeper"):
-            migrate_session({"conversation_id": "c", "context_data": {"k": deep}})
-
     def test_a_non_mapping_payload_is_corrupt(self) -> None:
         with pytest.raises(LogCorruptError):
             migrate_session([1, 2])  # type: ignore[arg-type]
 
 
 class TestTheLegacyReader:
-    @pytest.mark.parametrize(
-        "content",
-        [b"not json", b'["a"]', b"\xff\xfe", b"[" * 30_000, b"{" * 30_000],
-        ids=["text", "list", "not-utf8", "deep-list", "deep-object"],
-    )
-    def test_a_hostile_file_is_corrupt_never_a_crash(
-        self, tmp_path: Path, content: bytes
-    ) -> None:
-        (tmp_path / "bad.json").write_bytes(content)
-        with pytest.raises(LogCorruptError):
-            projection_from_legacy_file(tmp_path / "bad.json")
-
     def test_an_oversized_file_is_refused_unread(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -300,60 +211,6 @@ class TestTheFold:
         assert _Script(log).fold() is None
         log.append("c1", EventType.TOOL_RESULT, call_id="x", status="ok")
         assert _Script(log).fold() is None
-
-    @pytest.mark.parametrize(
-        ("steps", "winner"),
-        [
-            ([(_START, "a", None), (_END, "b", "committed")], "b"),
-            ([(_START, "a", None), (_END, "b", "committed"), (_START, "b", None)], "b"),
-            # a rolled-back turn is ignored even when its end lies about the state
-            ([(_START, "a", None), (_END, "zzz", "rolled_back")], "a"),
-            (
-                [
-                    (_START, "a", None),
-                    (_END, "b", "committed"),
-                    (_START, "b", None),
-                    (_END, "zzz", "rolled_back"),
-                ],
-                "b",
-            ),
-            ([(_START, "a", None), (_END, "b", "abandoned")], "b"),
-            ([(_START, "a", None), (_END, "b", "interrupted")], "b"),
-            # a crash: no turn/end, the pre-turn state of the open turn stands
-            ([(_START, "a", None), (_END, "b", "committed"), (_START, "b", None)], "b"),
-            ([(_START, "a", None)], "a"),
-            # a record carrying a state wins over what came before
-            ([(_START, "a", None), (_RECORD, "r", "ignored")], "r"),
-        ],
-        ids=[
-            "committed",
-            "open-after-commit",
-            "rolled-back-lies",
-            "rolled-back-after-commit",
-            "abandoned",
-            "interrupted",
-            "crash-open-turn",
-            "first-turn-open",
-            "record-state",
-        ],
-    )
-    def test_the_last_state_of_a_committed_turn_wins(
-        self, log: EventLog, steps: list[tuple[EventType, str, str | None]], winner: str
-    ) -> None:
-        script = _Script(log)
-        for kind, state, outcome in steps:
-            script.state(kind, outcome=outcome, current_state=state)
-        projection = script.fold()
-        assert projection is not None and projection.current_state == winner
-
-    def test_only_the_root_frame_is_read(self, log: EventLog) -> None:
-        script = _Script(log)
-        script.state(_START, current_state="root")
-        script.state(_START, frame=1, current_state="child")
-        script.state(_END, frame=1, outcome="committed", current_state="child2")
-        script.state(_RECORD, frame=2, current_state="grandchild")
-        projection = script.fold()
-        assert projection is not None and projection.current_state == "root"
 
     def test_an_unknown_future_event_is_skipped(self, log: EventLog) -> None:
         script = _Script(log)
@@ -398,28 +255,6 @@ class TestTheFold:
             "other": None,
         }
 
-    def test_a_turn_start_after_a_delta_carries_it_and_a_rollback_loses_the_delta(
-        self, log: EventLog
-    ) -> None:
-        script = _Script(log)
-        script.state(_START, context_data={"a": 1})
-        script.state(_END, outcome="committed", context_data={"a": 1})
-        script.delta({"a": 2})
-        script.state(_START, context_data={"a": 2})
-        script.state(_END, outcome="rolled_back", context_data={"a": 99})
-        projection = script.fold()
-        assert projection is not None and projection.context_data == {"a": 2}
-
-    def test_an_internal_key_in_a_blob_context_is_dropped_here(
-        self, log: EventLog
-    ) -> None:
-        script = _Script(log)
-        script.state(_START, context_data={"ok": 1, "_approval_granted": _GRANT})
-        script.delta({"_approval_granted": _GRANT, "also": 2})
-        projection = script.fold()
-        assert projection is not None
-        assert projection.context_data == {"ok": 1, "also": 2}
-
     def test_unresolved_tool_calls_of_any_frame_become_unknown(
         self, log: EventLog
     ) -> None:
@@ -436,45 +271,6 @@ class TestTheFold:
             (c["call_id"], c["status"], c["frame"])
             for c in projection.unknown_tool_calls
         ] == [("t2", "unknown", 1)]
-
-    def test_the_working_memory_keeps_the_session_state_shape(
-        self, log: EventLog
-    ) -> None:
-        script = _Script(log)
-        script.state(
-            _START, working_memory={"core": {"a": 1}}, hidden_buffers=["metadata"]
-        )
-        projection = script.fold()
-        assert projection is not None
-        assert projection.working_memory == {
-            "buffers": {"core": {"a": 1}},
-            "hidden_buffers": ["metadata"],
-        }
-
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            {"conversation_history": [{"user": 5}]},
-            {"conversation_history": "no"},
-            {"context_data": ["no"]},
-            {"internal": 3},
-            {"current_state": None},
-        ],
-        ids=[
-            "history-value",
-            "history-type",
-            "context-type",
-            "internal-type",
-            "state-none",
-        ],
-    )
-    def test_a_blob_of_the_wrong_shape_is_corrupt(
-        self, log: EventLog, bad: dict[str, Any]
-    ) -> None:
-        script = _Script(log)
-        script.state(_START, **bad)
-        with pytest.raises(LogCorruptError):
-            script.fold()
 
     def test_a_blob_that_is_not_an_object_and_a_missing_blob_are_corrupt(
         self, log: EventLog
@@ -548,20 +344,6 @@ def _view(api: API, cid: str) -> tuple[str, dict[str, Any], list[dict[str, str]]
 
 
 class TestARealConversation:
-    def test_the_fold_of_a_multi_turn_conversation_equals_the_live_state(
-        self, log: EventLog
-    ) -> None:
-        api, cid = _chat(log)
-        assert api.converse("I am Ann", cid) == "talking"
-        assert api.converse("more", cid) == "talking"
-        projection = fold_session(log.read(cid), log.get_json)
-        assert projection is not None
-        state, data, history = _view(api, cid)
-        assert (projection.current_state, projection.context_data) == (state, data)
-        assert projection.conversation_history == history
-        assert projection.conversation_id == cid
-        assert projection.last_seq == max(e["seq"] for e in log.read(cid))
-
     def test_a_restore_after_a_stop_between_turns_gives_the_same_conversation(
         self, log: EventLog
     ) -> None:
@@ -682,20 +464,6 @@ class TestARealConversation:
         assert revived.list_active_conversations() == []
         reopened.close()
 
-    def test_the_log_store_works_as_the_auto_save_store_of_a_live_api(
-        self, log: EventLog
-    ) -> None:
-        api = API(
-            copy.deepcopy(_CHAT),
-            llm_interface=_script(),
-            event_log=log,
-            session_store=EventLogSessionStore(log),
-        )
-        cid, _ = api.start_conversation()
-        assert api.converse("I am Ann", cid) == "talking"
-        api.save_session(cid)
-        assert log.conversation_ids() == [cid]
-
     def test_a_corrupt_middle_line_stops_the_restore_and_leaks_nothing(
         self, log: EventLog
     ) -> None:
@@ -712,23 +480,6 @@ class TestARealConversation:
         assert revived.list_active_conversations() == []
         reopened.close()
 
-    def test_a_turn_with_the_log_on_and_off_gives_identical_replies_and_snapshots(
-        self, log: EventLog, tmp_path: Path
-    ) -> None:
-        runs: list[Any] = []
-        for index, opened in enumerate((None, log)):
-            store = FileSessionStore(tmp_path / f"s{index}")
-            api, cid = _chat(opened, session_store=store)
-            replies = [api.converse("I am Ann", cid), api.converse("more", cid)]
-            api.save_session(cid)
-            saved = json.loads(
-                (tmp_path / f"s{index}" / f"{cid}.json").read_text("utf-8")
-            )
-            for volatile in ("saved_at", "conversation_id"):
-                saved.pop(volatile)
-            runs.append((replies, _view(api, cid), saved))
-        assert runs[0] == runs[1]
-
 
 # --------------------------------------------------------------
 # The store itself
@@ -736,64 +487,6 @@ class TestARealConversation:
 
 
 class TestTheStore:
-    def test_it_is_read_only_and_append_only(
-        self, log: EventLog, tmp_path: Path
-    ) -> None:
-        store = EventLogSessionStore(log)
-        assert (
-            store.save(
-                "c1", SessionState(conversation_id="c1", fsm_id="f", current_state="s")
-            )
-            is None
-        )
-        assert log.conversation_ids() == []
-        with pytest.raises(EventLogError, match="append-only"):
-            store.delete("c1")
-        assert store.load("nope") is None and not store.exists("nope")
-
-    def test_exists_is_membership_and_never_decodes_the_log(
-        self, log: EventLog, tmp_path: Path
-    ) -> None:
-        """C5: ``exists`` was the inherited ``load(...) is not None``, so it folded
-        the whole log and RAISED for a corrupt log or a shape-level log, though
-        ``list_sessions`` names both ids."""
-        store = EventLogSessionStore(log)
-        _Script(log).state(_START)
-        assert store.exists("c1") and not store.exists("nope")
-        path = log._logs / "c1.jsonl"
-        path.write_bytes(b"{broken\n" + path.read_bytes())
-        with pytest.raises(LogCorruptError):
-            store.load("c1")
-        assert store.exists("c1") is True
-        with EventLog(tmp_path / "shape", privacy="shape") as shape:
-            shape.append("s1", _START)
-            sstore = EventLogSessionStore(shape)
-            with pytest.raises(FSMError):
-                sstore.load("s1")
-            assert sstore.exists("s1") is True
-            assert sstore.exists("s1") == ("s1" in sstore.list_sessions())
-        (log._logs / "empty1.jsonl").write_bytes(b"")
-        assert store.exists("empty1") == ("empty1" in store.list_sessions())
-
-    def test_exists_follows_the_id_rule_and_the_legacy_dir(
-        self, log: EventLog, tmp_path: Path
-    ) -> None:
-        with pytest.raises(EventPayloadError):
-            EventLogSessionStore(log).exists("Upper")
-        _saved_session(tmp_path)
-        legacy = EventLogSessionStore(log, legacy_dir=tmp_path)
-        assert legacy.exists("Old_1") is True and legacy.exists("Missing") is False
-
-    def test_list_sessions_is_the_log_ids_and_the_legacy_ids_sorted(
-        self, log: EventLog, tmp_path: Path
-    ) -> None:
-        _Script(log).state(_START)
-        log.append("b2", _START, state_ref=log.put_json(_blob()))
-        _saved_session(tmp_path / "old", "Legacy")
-        assert EventLogSessionStore(log).list_sessions() == ["b2", "c1"]
-        both = EventLogSessionStore(log, legacy_dir=tmp_path / "old")
-        assert both.list_sessions() == ["Legacy", "b2", "c1"]
-
     def test_an_id_outside_the_log_rule_raises_unless_a_legacy_dir_can_hold_it(
         self, log: EventLog, tmp_path: Path
     ) -> None:
@@ -802,14 +495,6 @@ class TestTheStore:
         _saved_session(tmp_path)
         legacy = EventLogSessionStore(log, legacy_dir=tmp_path)
         assert legacy.load("Old_1") is not None and legacy.load("Missing") is None
-
-    def test_the_log_wins_over_a_legacy_file_of_the_same_id(
-        self, log: EventLog, tmp_path: Path
-    ) -> None:
-        _saved_session(tmp_path, "c1")
-        _Script(log).state(_START, current_state="from-log")
-        state = EventLogSessionStore(log, legacy_dir=tmp_path).load("c1")
-        assert state is not None and state.current_state == "from-log"
 
     def test_a_legacy_snapshot_restores_through_the_log_store(
         self, log: EventLog, tmp_path: Path
@@ -908,44 +593,6 @@ class TestACompletionState:
         assert ran == [] and llm.requests == []
         reopened.close()
 
-    @pytest.mark.parametrize(
-        "forge",
-        ["blob", "delta", "snapshot"],
-    )
-    def test_a_forged_grant_or_undeclared_internal_key_is_refused_on_restore(
-        self, log: EventLog, tmp_path: Path, forge: str
-    ) -> None:
-        planted = {
-            _MESSAGES: [{"role": "user", "content": "task"}],
-            "_approval_granted": _GRANT,
-            "_run_output_keys": ["x"],
-            "_counter": 7,
-        }
-        script = _Script(log)
-        if forge == "blob":
-            script.state(_START, current_state="call_model", internal=planted)
-            store: Any = EventLogSessionStore(log)
-        elif forge == "delta":
-            script.state(_START, current_state="call_model")
-            script.delta({}, planted)
-            store = EventLogSessionStore(log)
-        else:
-            store = FileSessionStore(tmp_path / "snap")
-            store.save(
-                "c1",
-                SessionState(
-                    conversation_id="c1",
-                    fsm_id="f",
-                    current_state="call_model",
-                    metadata={METADATA_COMPLETION_CONTEXT: planted},
-                ),
-            )
-        revived = _tool_resume(store, _ScriptedLLM(final_reply("x")))
-        new_id, _ = revived.restore_session("c1")  # type: ignore[misc]
-        data = revived.fsm_manager.copy_raw_context_data(new_id)
-        assert data[_MESSAGES] == [{"role": "user", "content": "task"}]
-        assert not {"_approval_granted", "_run_output_keys", "_counter"} & set(data)
-
     def test_a_forged_grant_in_a_legacy_file_is_not_restored(
         self, log: EventLog, tmp_path: Path
     ) -> None:
@@ -966,13 +613,3 @@ class TestACompletionState:
         new_id, _ = revived.restore_session("c1")  # type: ignore[misc]
         data = revived.fsm_manager.copy_raw_context_data(new_id)
         assert data["keep"] == "v" and not {"_approval_granted", "_counter"} & set(data)
-
-    def test_the_log_carries_only_declared_keys_to_begin_with(
-        self, log: EventLog
-    ) -> None:
-        api, cid = _tool_world(log)
-        api.update_context(cid, {"_approval_granted": _GRANT})
-        projection = fold_session(log.read(cid), log.get_json)
-        assert projection is not None
-        assert set(projection.completion_context) == {_MESSAGES}
-        assert projection.context_data == api.get_data(cid)

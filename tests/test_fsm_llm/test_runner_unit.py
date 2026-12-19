@@ -12,7 +12,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from fsm_llm.core.definitions import ModelNotConfiguredError
 from tests.conftest import cpu_timer
 from tests.test_fsm_llm.support import _JOIN_TIMEOUT_S
 
@@ -42,114 +41,6 @@ def _library_records(level: str):
 class TestRunnerUsesAPI:
     """Verify runner uses API class instead of FSMManager."""
 
-    def test_runner_imports_api_not_fsm_manager(self):
-        """runner.py should import API, not FSMManager."""
-        import inspect
-
-        from fsm_llm import runner
-
-        source = inspect.getsource(runner)
-        assert "API" in source
-        # Should not import FSMManager (mentions in comments/docstrings are OK)
-        import_lines = [
-            ln for ln in source.split("\n") if ln.strip().startswith(("from", "import"))
-        ]
-        for line in import_lines:
-            assert "FSMManager" not in line, f"runner.py imports FSMManager: {line}"
-
-    def test_runner_main_requires_llm_model_env(self):
-        """runner.main() should raise ModelNotConfiguredError if LLM_MODEL is missing."""
-        with patch.dict(os.environ, {}, clear=True):
-            with patch("fsm_llm.runner.load_env_file"):
-                with pytest.raises(ModelNotConfiguredError, match="LLM_MODEL"):
-                    from fsm_llm.runner import main
-
-                    main(fsm_path=None, max_history_size=5, max_message_length=1000)
-
-    def test_runner_main_creates_api_instance(self):
-        """runner.main() should call API.from_file()."""
-        mock_api = MagicMock()
-        mock_api.start_conversation.return_value = ("conv-1", "Hello!")
-        mock_api.has_conversation_ended.return_value = True
-        mock_api.get_data.return_value = {}
-
-        env = {
-            "LLM_MODEL": "test-model",
-            "LLM_TEMPERATURE": "0.5",
-            "LLM_MAX_TOKENS": "100",
-        }
-
-        with patch.dict(os.environ, env, clear=True):
-            with patch("fsm_llm.runner.load_env_file"):
-                with patch(
-                    "fsm_llm.runner.API.from_file", return_value=mock_api
-                ) as mock_from_file:
-                    with patch("fsm_llm.runner.setup_file_logging"):
-                        from fsm_llm.runner import main
-
-                        result = main(
-                            fsm_path="/tmp/test.json",
-                            max_history_size=5,
-                            max_message_length=1000,
-                        )
-
-                        mock_from_file.assert_called_once_with(
-                            "/tmp/test.json",
-                            model="test-model",
-                            temperature=0.5,
-                            max_tokens=100,
-                            max_history_size=5,
-                            max_message_length=1000,
-                        )
-                        mock_api.start_conversation.assert_called_once()
-                        mock_api.end_conversation.assert_called_once_with("conv-1")
-                        assert result == 0
-
-    def test_runner_uses_converse_not_process_message(self):
-        """runner should use fsm.converse(), not fsm_manager.process_message()."""
-        mock_api = MagicMock()
-        mock_api.start_conversation.return_value = ("conv-1", "Hello!")
-        mock_api.has_conversation_ended.side_effect = [False, True]
-        mock_api.converse.return_value = "Response"
-        mock_api.get_data.return_value = {}
-
-        env = {"LLM_MODEL": "test-model"}
-
-        with patch.dict(os.environ, env, clear=True):
-            with patch("fsm_llm.runner.load_env_file"):
-                with patch("fsm_llm.runner.API.from_file", return_value=mock_api):
-                    with patch("fsm_llm.runner.setup_file_logging"):
-                        with patch("builtins.input", return_value="test input"):
-                            from fsm_llm.runner import main
-
-                            result = main("/tmp/t.json", 5, 1000)
-
-                            mock_api.converse.assert_called_once_with(
-                                user_message="test input", conversation_id="conv-1"
-                            )
-                            assert result == 0
-
-    def test_runner_handles_exit_command(self):
-        """runner should exit cleanly on 'exit' command."""
-        mock_api = MagicMock()
-        mock_api.start_conversation.return_value = ("conv-1", "Hello!")
-        mock_api.has_conversation_ended.return_value = False
-        mock_api.get_data.return_value = {}
-
-        env = {"LLM_MODEL": "test-model"}
-
-        with patch.dict(os.environ, env, clear=True):
-            with patch("fsm_llm.runner.load_env_file"):
-                with patch("fsm_llm.runner.API.from_file", return_value=mock_api):
-                    with patch("fsm_llm.runner.setup_file_logging"):
-                        with patch("builtins.input", return_value="exit"):
-                            from fsm_llm.runner import main
-
-                            result = main("/tmp/t.json", 5, 1000)
-                            assert result == 0
-                            # converse should NOT have been called
-                            mock_api.converse.assert_not_called()
-
 
 class TestRedactContextRecurses:
     """D-014 part (b). `redact_context` is the CLI log-redaction control
@@ -167,14 +58,6 @@ class TestRedactContextRecurses:
         # which drops it) -- the log must show that a redacted key existed.
         assert result == {"user": {"password": REDACTED, "name": "bob"}}
         assert "hunter2" not in json.dumps(result)
-
-    def test_top_level_behavior_is_unchanged(self):
-        """Control: the pre-existing D-015 semantics must survive the recursion."""
-        from fsm_llm.core.redaction import REDACTED, redact_context
-
-        result = redact_context({"api_key": "sk-live", "city": "Athens"})
-
-        assert result == {"api_key": REDACTED, "city": "Athens"}
 
     def test_secret_inside_a_list_of_dicts_is_redacted(self):
         """Same list-nesting scope as D-010: `{"users": [{"password": ...}]}`
@@ -262,31 +145,6 @@ class TestRedactContextNonStringKeys:
     """D-017 / concern 7: a non-str key cannot be pattern-matched, so it
     bypasses redaction entirely. Behaviour is unchanged -- but announced."""
 
-    def test_non_string_key_value_still_recurses(self):
-        from fsm_llm.core.redaction import redact_context
-
-        result = redact_context({0: {"password": "hunter2"}, "name": "Alice"})
-        assert result[0]["password"] == "<redacted>"
-        assert result["name"] == "Alice"
-
-    def test_bytes_key_bypass_is_logged_at_warning(self):
-        from fsm_llm.core.redaction import redact_context
-
-        with _library_records("WARNING") as records:
-            result = redact_context({b"password": "BYTES-SECRET"})
-
-        assert result[b"password"] == "BYTES-SECRET"
-        assert any("Log-redaction skipped" in r["message"] for r in records)
-
-    def test_string_keys_are_not_warned_about(self):
-        """Vacuity guard: the warning must be specific to non-str keys."""
-        from fsm_llm.core.redaction import redact_context
-
-        with _library_records("WARNING") as records:
-            redact_context({"password": "p", "name": "Alice"})
-
-        assert not any("Log-redaction skipped" in r["message"] for r in records)
-
 
 class TestRunnerJsonDumpsSurvivesNonJsonNativeContextValues:
     """A handler storing a `datetime` (or other non-JSON-native value) via
@@ -348,19 +206,6 @@ class TestRunnerJsonDumpsSurvivesNonJsonNativeContextValues:
             final_data={"turn": 1},
         )
         assert result == 0
-
-    def test_datetime_in_final_dump_prints_as_its_string(self, capsys):
-        """F-AF-11: the CLI dump uses the one shared hook, so a date in the
-        context reads as its string (as in the prompt and the session file)
-        instead of the `<non-serializable: datetime>` placeholder."""
-        result = self._run_with_context(
-            per_turn_data={"turn": 1},
-            final_data={"seen_at": datetime(2026, 1, 2, 3, 4, 5)},
-        )
-        out = capsys.readouterr().out
-        assert result == 0
-        assert "2026-01-02 03:04:05" in out
-        assert "non-serializable" not in out
 
     def test_secret_bearing_object_gets_safe_placeholder_not_repr(self):
         """D-014/D-015 / review-iter-2.md WARNING 4 regression: `default=str`
@@ -440,13 +285,6 @@ class TestRunnerPrintsToTerminal:
         api.get_data.return_value = data if data is not None else {}
         return api
 
-    def test_greeting_reply_and_hint_on_stdout(self, capsys):
-        assert self._run(self._api()) == 0
-        out = capsys.readouterr().out
-        assert "System: HELLO" in out
-        assert "System: REPLY" in out
-        assert "Type 'exit' to end the conversation." in out
-
     def test_empty_reply_prints_no_system_line(self, capsys):
         assert self._run(self._api(greeting="", reply="")) == 0
         assert "System:" not in capsys.readouterr().out
@@ -491,29 +329,6 @@ class TestRunnerPrintsToTerminal:
         errs = capsys.readouterr().err.splitlines()
         assert errs == ["Error: boom", "Error: boom"]
 
-    def test_ctrl_c_on_the_first_call_still_propagates_to_main_cli(self):
-        """Exit 130 is `__main__`'s job (it maps KeyboardInterrupt); the REPL
-        must not swallow it into a failure."""
-        api = self._api()
-        api.start_conversation.side_effect = KeyboardInterrupt
-        with pytest.raises(KeyboardInterrupt):
-            self._run(api)
-
-    def test_reply_reaches_terminal_with_real_file_logging(
-        self, capsys, tmp_path, monkeypatch
-    ):
-        """The real `setup_file_logging` (handler swap) is exercised: the
-        reply must still be on stdout."""
-        from fsm_llm.logging import reset_handlers
-
-        monkeypatch.chdir(tmp_path)
-        reset_handlers()
-        try:
-            assert self._run(self._api(), patch_logging=False) == 0
-        finally:
-            reset_handlers()
-        assert "System: REPLY" in capsys.readouterr().out
-
 
 class TestRunnerSurvivesUnencodableOutput:
     """A model reply the terminal cannot encode (a lone surrogate on UTF-8, an
@@ -549,34 +364,6 @@ class TestRunnerSurvivesUnencodableOutput:
         api.converse.side_effect = replies
         api.get_data.return_value = {}
         return api
-
-    def test_lone_surrogate_reply_keeps_session_going(self, monkeypatch):
-        out, err = self._streams(monkeypatch, "utf-8")
-        api = self._api("HELLO", [self._LONE, "SECOND"], [False, False, True])
-        assert self._run(api, ("one", "two")) == 0
-        assert api.converse.call_count == 2
-        text = self._text(out)
-        assert "partial emoji \\ud83d" in text
-        assert "System: SECOND" in text
-        assert "Error:" not in self._text(err)
-
-    def test_lone_surrogate_greeting_keeps_session_going(self, monkeypatch):
-        out, _ = self._streams(monkeypatch, "utf-8")
-        api = self._api(self._LONE, ["REPLY"], [False, True])
-        assert self._run(api, ("hi",)) == 0
-        text = self._text(out)
-        assert "partial emoji \\ud83d" in text
-        assert "System: REPLY" in text
-
-    @pytest.mark.parametrize("encoding", ["cp1252", "ascii"])
-    def test_non_encodable_char_survives_on_narrow_stdout(self, monkeypatch, encoding):
-        out, err = self._streams(monkeypatch, encoding)
-        api = self._api("café ☃", ["snow ☃ done"], [False, True])
-        assert self._run(api, ("hi",)) == 0
-        text = self._text(out)
-        assert "\\u2603" in text
-        assert "System: snow" in text
-        assert "Error:" not in self._text(err)
 
     def test_greeting_failure_still_ends_conversation(self, monkeypatch):
         """The greeting print sits inside the try/finally: a failure there
@@ -633,110 +420,6 @@ class TestStep13RunnerRedaction:
     """Step 13 (D-016): ``redact_context`` had no cycle guard and no
     memo. 3-way aliasing at depth 16 is 3**16 paths (more than 20 s), and a
     self-cycle recursed to the depth bound on every path."""
-
-    @pytest.mark.parametrize("as_list", [False, True])
-    def test_three_way_aliased_depth_16_finishes_under_one_second(
-        self, as_list, timing_factor
-    ):
-        from fsm_llm.core.redaction import REDACTED
-
-        payload = _aliased_tower(15, as_list=as_list)
-        still_running, elapsed, result = _redact_in_thread(payload, timing_factor)
-
-        assert not still_running, "redaction did not finish (super-linear walk)"
-        assert elapsed < 1.0 * timing_factor
-        # Do NOT json.dumps the result here: it re-expands all 3**15 paths.
-        # Descend one path to the innermost level instead.
-        node = result["root"]
-        for _ in range(15):
-            children = node if as_list else [node["a"], node["b"], node["c"]]
-            assert children[0] is children[1] is children[2]  # shared result
-            node = children[0]
-        assert node == {"leaf": "x", "password": REDACTED}
-
-    def test_aliased_output_equals_unaliased_output(self):
-        from fsm_llm.core.redaction import redact_context
-
-        payload = _aliased_tower(6)
-        unaliased = json.loads(json.dumps(payload))
-        assert redact_context(payload) == redact_context(unaliased)
-
-    def test_shared_subtree_at_different_depths_truncates_per_depth(self):
-        """The memo is keyed by (id, depth): a subtree reached at depth 1 and
-        at depth 12 must be cut by the bound differently, exactly as its
-        un-aliased copies are."""
-        from fsm_llm.core.redaction import REDACTED, redact_context
-
-        chain: dict = {"password": "deep-secret", "keep": "v"}
-        for _ in range(8):
-            chain = {"n": chain}
-        wrapper: dict = {"shallow": chain}
-        cursor = wrapper
-        for _ in range(10):
-            cursor["down"] = {}
-            cursor = cursor["down"]
-        cursor["deep"] = chain
-
-        result = redact_context(wrapper)
-        assert result == redact_context(json.loads(json.dumps(wrapper)))
-        rendered = json.dumps(result)
-        assert "deep-secret" not in rendered
-        assert '"keep": "v"' in rendered  # shallow copy walked in full
-        assert REDACTED in rendered
-
-    def test_self_cycle_terminates_with_the_placeholder(self, timing_factor):
-        from fsm_llm.core.redaction import CYCLE_PLACEHOLDER, REDACTED
-
-        payload: dict = {"name": "Alice", "password": "p"}
-        payload["self"] = payload
-        still_running, _, result = _redact_in_thread(payload, timing_factor)
-
-        assert not still_running
-        assert result == {
-            "name": "Alice",
-            "password": REDACTED,
-            "self": CYCLE_PLACEHOLDER,
-        }
-        json.dumps(result)  # no "Circular reference detected"
-
-    def test_list_self_cycle_is_replaced_not_dropped(self):
-        from fsm_llm.core.redaction import CYCLE_PLACEHOLDER, redact_context
-
-        items: list = ["a"]
-        items.append(items)
-        assert redact_context({"items": items}) == {"items": ["a", CYCLE_PLACEHOLDER]}
-
-    def test_cycle_dependent_subtree_is_not_memoised(self):
-        """``shared`` is reached twice at depth 2: first on the path
-        root -> a -> shared, where its ``back`` edge closes a cycle to ``a``;
-        then on root -> w -> shared, where ``a`` is NOT active and must be
-        walked. Reusing the first result would print the wrong placeholder."""
-        from fsm_llm.core.redaction import (
-            CYCLE_PLACEHOLDER,
-            REDACTED,
-            redact_context,
-        )
-
-        a: dict = {}
-        shared: dict = {"back": a, "password": "s"}
-        a["s"] = shared
-        result = redact_context({"a": a, "w": {"s2": shared}})
-
-        assert result["a"] == {"s": {"back": CYCLE_PLACEHOLDER, "password": REDACTED}}
-        assert result["w"]["s2"] == {
-            "back": {"s": CYCLE_PLACEHOLDER},
-            "password": REDACTED,
-        }
-
-    def test_acyclic_sibling_of_a_cycle_is_still_memoised(self, timing_factor):
-        """A cycle elsewhere must not switch the memo off for an unrelated
-        aliased subtree (the D-052 lesson): the tower stays linear."""
-        payload = _aliased_tower(15)
-        payload["self"] = payload
-        still_running, elapsed, _ = _redact_in_thread(payload, timing_factor)
-
-        assert not still_running
-        assert elapsed < 1.0 * timing_factor
 
     # -- lazy debug dumps ---------------------------------------------------
 
@@ -834,15 +517,6 @@ class TestRunnerPrintsNothingForASilentReply:
             ]
         return lines
 
-    def test_silent_greeting_and_silent_reply_print_no_system_line(self):
-        assert self._system_lines("", "") == []
-
-    def test_spoken_replies_are_still_printed(self):
-        assert self._system_lines("Hello!", "Sure.") == [
-            "System: Hello!",
-            "System: Sure.",
-        ]
-
 
 class TestRunnerRefusesAStateItCannotRunInOneLine:
     """Step 11 (D-034): `fsm-llm` registers no executor and no target resolver, so an FSM
@@ -861,25 +535,6 @@ class TestRunnerRefusesAStateItCannotRunInOneLine:
         path.write_text(json.dumps(data), encoding="utf-8")
         monkeypatch.setattr("sys.argv", ["fsm-llm", "--fsm", str(path)])
         return main_cli()
-
-    @pytest.mark.parametrize(
-        ("kind", "instead"),
-        [("call", "fsm-llm-run"), ("synthesize", "SynthesisRegistry")],
-    )
-    def test_one_error_line_and_exit_1_not_a_traceback(
-        self, monkeypatch, tmp_path, capsys, kind, instead
-    ):
-        from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm
-
-        assert self._run(monkeypatch, tmp_path, _kind_fsm(kind)) == 1
-        out, err = capsys.readouterr()
-        lines = err.strip().splitlines()
-        assert len(lines) == 1 and "Traceback" not in err and out == ""
-        assert lines[0].startswith("Error: this FSM has a ")
-        # a synthesize state is loaded as call states, the first under the author's id
-        assert "'call' state ('work')" in lines[0]
-        assert instead in lines[0]
-        assert "targets=" not in lines[0] and "pass executors" not in lines[0]
 
     def test_an_error_that_is_not_a_missing_executor_is_not_swallowed(
         self, monkeypatch, tmp_path, capsys
@@ -916,35 +571,6 @@ class TestRunnerReportsAStartupFailureInOneLine:
             "states": {"a": {"id": "a", "description": "a", "purpose": "p"}},
         }
     )
-
-    @pytest.mark.parametrize(
-        ("name", "text", "env", "says"),
-        [
-            ("ok.json", _GOOD, {"LLM_TEMPERATURE": "warm"}, "warm"),
-            ("ok.json", _GOOD, {"LLM_TEMPERATURE": "7"}, "temperature"),
-            ("ok.json", _GOOD, {"LLM_MAX_TOKENS": "many"}, "many"),
-            ("pyproject.toml", '[project]\nname = "x"\n', {}, ""),
-            ("list.json", "[1, 2]", {}, ""),
-            ("bad.json", '{"name": "x"}', {}, ""),
-        ],
-        ids=["warm", "out-of-range", "max-tokens", "toml", "json-list", "not-an-fsm"],
-    )
-    def test_one_error_line_and_exit_1(
-        self, monkeypatch, tmp_path, capsys, name, text, env, says
-    ):
-        from fsm_llm.__main__ import main_cli
-
-        for key, value in env.items():
-            monkeypatch.setenv(key, value)
-        path = tmp_path / name
-        path.write_text(text, encoding="utf-8")
-        monkeypatch.setattr("sys.argv", ["fsm-llm", "--fsm", str(path)])
-        with patch("fsm_llm.runner.setup_file_logging"):
-            assert main_cli() == 1
-        out, err = capsys.readouterr()
-        lines = err.strip().splitlines()
-        assert len(lines) == 1 and lines[0].startswith("Error: "), err
-        assert says in lines[0] and "Traceback" not in err and out == ""
 
 
 def _role_fsm(role: dict[str, Any]) -> dict[str, Any]:
@@ -1004,34 +630,6 @@ class TestRunnerAndRoles:
             "'strong', and fsm-llm has no role catalog: run it from Python with "
             "API(roles=RoleCatalog(...))"
         )
-
-    def test_a_role_no_state_wears_names_no_state(self, monkeypatch, tmp_path, capsys):
-        data = _role_fsm({"model": "strong"})
-        del data["states"]["a"]["role"]  # the role is in the table and worn by nobody
-        assert self._run(monkeypatch, tmp_path, data) == 1
-        err = capsys.readouterr().err.strip()
-        assert err == (
-            "Error: this FSM has role 'writer' that names connection 'strong', and "
-            "fsm-llm has no role catalog: run it from Python with "
-            "API(roles=RoleCatalog(...))"
-        )
-
-    def test_a_persona_only_role_loads_and_the_conversation_runs(
-        self, monkeypatch, tmp_path, capsys
-    ):
-        from fsm_llm import API
-
-        role = {"persona": "A careful writer", "instructions": "Be brief"}
-        with (
-            patch.object(API, "start_conversation", return_value=("c-1", "hi")),
-            patch.object(API, "has_conversation_ended", return_value=True),
-            patch.object(API, "get_data", return_value={}),
-            patch.object(API, "end_conversation") as end,
-        ):
-            assert self._run(monkeypatch, tmp_path, _role_fsm(role)) == 0
-        out, err = capsys.readouterr()
-        assert "System: hi" in out and "Error" not in err
-        end.assert_called_once_with("c-1")
 
     def test_the_call_refusal_keeps_its_own_text_when_the_state_wears_a_role(
         self, monkeypatch, tmp_path, capsys

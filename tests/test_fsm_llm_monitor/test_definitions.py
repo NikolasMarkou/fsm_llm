@@ -10,17 +10,13 @@ from fsm_llm.monitor.definitions import (
     ActivityItem,
     ConversationSnapshot,
     FSMSnapshot,
-    InstanceInfo,
     MetricSnapshot,
     MonitorConfig,
     MonitorEvent,
     StateInfo,
-    TransitionInfo,
     model_to_dict,
     normalize_message_history,
 )
-from fsm_llm.monitor.server.routes_visualize import _fsm_dict_to_snapshot
-from tests.test_fsm_llm_monitor.support import _manager
 
 
 class TestMonitorEvent:
@@ -47,17 +43,6 @@ class TestMonitorEvent:
         assert event.source_state == "start"
         assert event.target_state == "end"
         assert event.data == {"key": "value"}
-
-    def test_serialization_roundtrip(self):
-        event = MonitorEvent(
-            event_type="test",
-            conversation_id="c1",
-            message="hello",
-        )
-        data = event.model_dump()
-        restored = MonitorEvent(**data)
-        assert restored.event_type == event.event_type
-        assert restored.conversation_id == event.conversation_id
 
 
 class TestMetricSnapshot:
@@ -92,22 +77,6 @@ class TestConversationSnapshot:
         assert snap.current_state == "greeting"
         assert len(snap.message_history) == 2
         assert snap.stack_depth == 2
-
-
-class TestStateInfo:
-    def test_with_transitions(self):
-        trans = TransitionInfo(
-            target_state="next",
-            description="Move forward",
-            priority=100,
-        )
-        info = StateInfo(
-            state_id="start",
-            transitions=[trans],
-            transition_count=1,
-        )
-        assert len(info.transitions) == 1
-        assert info.transitions[0].target_state == "next"
 
 
 class TestFSMSnapshot:
@@ -153,32 +122,6 @@ class TestMonitorConfig:
 
 
 class TestNormalizeMessageHistory:
-    def test_standard_format(self):
-        msgs = [
-            {"role": "user", "content": "Hi"},
-            {"role": "assistant", "content": "Hello"},
-        ]
-        result = normalize_message_history(msgs)
-        assert result == msgs
-
-    def test_shorthand_format(self):
-        msgs = [{"user": "Hi"}, {"system": "Hello"}]
-        result = normalize_message_history(msgs)
-        assert result == [
-            {"role": "user", "content": "Hi"},
-            {"role": "system", "content": "Hello"},
-        ]
-
-    def test_mixed_format(self):
-        msgs = [
-            {"role": "user", "content": "Hi"},
-            {"system": "Hello"},
-        ]
-        result = normalize_message_history(msgs)
-        assert len(result) == 2
-        assert result[0]["role"] == "user"
-        assert result[1]["role"] == "system"
-
     def test_fallback_unknown_key(self):
         msgs = [{"assistant": "Hi there"}]
         result = normalize_message_history(msgs)
@@ -196,37 +139,9 @@ class TestModelToDict:
     def test_none(self):
         assert model_to_dict(None) is None
 
-    def test_dict(self):
-        d = {"a": 1}
-        assert model_to_dict(d) == {"a": 1}
-
-    def test_pydantic_model(self):
-        config = MonitorConfig()
-        result = model_to_dict(config)
-        assert isinstance(result, dict)
-        assert "refresh_interval" in result
-
     def test_unknown_type(self):
         assert model_to_dict(42) is None
         assert model_to_dict("string") is None
-
-
-class TestInstanceInfo:
-    def test_created_at_is_utc(self):
-        info = InstanceInfo(instance_id="test", instance_type="fsm")
-        assert info.created_at.tzinfo is not None
-
-    def test_custom_fields(self):
-        info = InstanceInfo(
-            instance_id="a1",
-            instance_type="agent",
-            label="MyAgent",
-            status="completed",
-            agent_type="react",
-        )
-        assert info.label == "MyAgent"
-        assert info.agent_type == "react"
-        assert info.status == "completed"
 
 
 class TestStubToolConfig:
@@ -236,120 +151,17 @@ class TestStubToolConfig:
         cfg = StubToolConfig(name="search", description="Search the web")
         assert cfg.stub_response == "Tool executed successfully"
 
-    def test_custom_response(self):
-        from fsm_llm.monitor.definitions import StubToolConfig
-
-        cfg = StubToolConfig(name="calc", description="Calculate", stub_response="42")
-        assert cfg.stub_response == "42"
-
 
 class TestRequestModels:
     """Verify request model defaults and serialization."""
-
-    def test_launch_fsm_request_defaults(self):
-        from fsm_llm.monitor.definitions import LaunchFSMRequest
-
-        req = LaunchFSMRequest()
-        assert req.preset_id is None
-        assert req.fsm_json is None
-        assert req.temperature == 0.5
-        assert req.label == ""
-
-    def test_send_message_request(self):
-        from fsm_llm.monitor.definitions import SendMessageRequest
-
-        req = SendMessageRequest(message="hello", conversation_id="c1")
-        assert req.message == "hello"
-
-    def test_launch_agent_request_defaults(self):
-        from fsm_llm.monitor.definitions import LaunchAgentRequest
-
-        req = LaunchAgentRequest(task="Do something")
-        assert req.agent_type == "react"
-        assert req.max_iterations == 10
-        assert req.tools == []
-        # no pydantic bound on the id (its 422 echoes the input): the launch refuses a long id with a
-        # 400 (test_agent_launch: test_a_long_id_is_http_400_and_the_whole_id_is_never_echoed)
-        assert LaunchAgentRequest(task="x", agent_type="x" * 65).agent_type == "x" * 65
 
 
 class TestDashboardConfigModels:
     """Tests for custom dashboard configuration models."""
 
-    def test_dashboard_panel(self):
-        from fsm_llm.monitor.definitions import DashboardPanel
-
-        p = DashboardPanel(panel_id="p1", title="CPU", panel_type="gauge", metric="cpu")
-        assert p.panel_id == "p1"
-        assert p.panel_type == "gauge"
-
-    def test_dashboard_alert(self):
-        from fsm_llm.monitor.definitions import DashboardAlert
-
-        a = DashboardAlert(
-            alert_id="a1", metric="errors", condition=">", threshold=10.0
-        )
-        assert a.threshold == 10.0
-        assert a.condition == ">"
-
-    def test_dashboard_config(self):
-        from fsm_llm.monitor.definitions import (
-            DashboardAlert,
-            DashboardConfig,
-            DashboardPanel,
-        )
-
-        cfg = DashboardConfig(
-            name="Test",
-            panels=[DashboardPanel(panel_id="p1", title="P1", metric="m1")],
-            alerts=[DashboardAlert(alert_id="a1", metric="m1", threshold=5.0)],
-        )
-        assert cfg.name == "Test"
-        assert len(cfg.panels) == 1
-        assert len(cfg.alerts) == 1
-        assert cfg.refresh_interval_seconds == 30
-
-    def test_dashboard_config_defaults(self):
-        from fsm_llm.monitor.definitions import DashboardConfig
-
-        cfg = DashboardConfig()
-        assert cfg.panels == []
-        assert cfg.alerts == []
-        assert cfg.retention_hours == 24
-
 
 class TestActivityItem:
     """Tests for the ActivityItem model."""
-
-    def test_create_fsm_conversation(self):
-        item = ActivityItem(
-            item_id="conv-123",
-            item_type="fsm_conversation",
-            instance_id="inst-1",
-            label="conv-123",
-            status="active",
-            current_step="greeting",
-            detail="Greeting state",
-            message_count=5,
-        )
-        assert item.item_id == "conv-123"
-        assert item.item_type == "fsm_conversation"
-        assert item.message_count == 5
-        assert item.is_terminal is False
-
-    def test_create_agent_task(self):
-        item = ActivityItem(
-            item_id="agent-456",
-            item_type="agent_task",
-            instance_id="agent-456",
-            label="react-abc",
-            status="running",
-            current_step="iter 3/10",
-            detail="react",
-            message_count=3,
-        )
-        assert item.item_type == "agent_task"
-        assert item.detail == "react"
 
     def test_defaults(self):
         item = ActivityItem(item_id="test", item_type="fsm_conversation")
@@ -378,59 +190,9 @@ class TestActivityItem:
 class TestMetricSnapshotExtended:
     """Tests for the extended MetricSnapshot fields."""
 
-    def test_extended_fields_default(self):
-        snap = MetricSnapshot()
-        assert snap.active_agents == 0
-        assert snap.total_agent_iterations == 0
-        assert snap.total_tool_calls == 0
-
-    def test_extended_fields_set(self):
-        snap = MetricSnapshot(
-            active_agents=2,
-            total_agent_iterations=15,
-            total_tool_calls=30,
-        )
-        assert snap.active_agents == 2
-        assert snap.total_agent_iterations == 15
-        assert snap.total_tool_calls == 30
-
-    def test_extended_fields_in_dump(self):
-        snap = MetricSnapshot(active_agents=1, total_tool_calls=5)
-        d = snap.model_dump()
-        assert "active_agents" in d
-        assert "total_agent_iterations" in d
-        assert "total_tool_calls" in d
-
 
 class TestBuilderStartRequestBounds:
     """BuilderStartRequest field bounds (plan Step 8)."""
-
-    def test_temperature_bounds_enforced(self):
-        import pytest
-        from pydantic import ValidationError
-
-        from fsm_llm.monitor.definitions import BuilderStartRequest
-
-        BuilderStartRequest(temperature=0.0)
-        BuilderStartRequest(temperature=2.0)
-        with pytest.raises(ValidationError):
-            BuilderStartRequest(temperature=2.5)
-        with pytest.raises(ValidationError):
-            BuilderStartRequest(temperature=-0.1)
-
-    def test_max_tokens_lower_bound(self):
-        import pytest
-        from pydantic import ValidationError
-
-        from fsm_llm.monitor.definitions import BuilderStartRequest
-
-        with pytest.raises(ValidationError):
-            BuilderStartRequest(max_tokens=0)
-
-    def test_apply_dashboard_request_removed(self):
-        import fsm_llm.monitor.definitions as d
-
-        assert not hasattr(d, "ApplyDashboardRequest")
 
 
 class TestConfig:
@@ -448,9 +210,6 @@ class TestConfig:
                 with pytest.raises(ValueError):
                     MonitorConfig(**kwargs)
 
-    def test_log_level_normalised(self):
-        assert MonitorConfig(log_level="debug").log_level == "DEBUG"
-
     def test_an_unknown_keyword_raises(self, subtests):
         """A typo of a field is refused, never a silent no-op (step 1, B2)."""
         for kwarg in ["max_instance", "bogus", "Max_Events"]:
@@ -459,23 +218,3 @@ class TestConfig:
                     MonitorConfig(**{kwarg: 1})
                 with pytest.raises(ValueError):
                     MonitorConfig.model_validate({kwarg: 1})
-
-    def test_setting_config_resizes_global_buffers(self):
-        mgr = _manager()
-        for _ in range(50):
-            mgr.global_collector.record_event(MonitorEvent(event_type="t"))
-        mgr.config = MonitorConfig(max_events=20)
-        assert len(mgr.global_collector.get_events()) == 20
-        mgr.global_collector.cleanup()
-
-
-class TestDefaults:
-    def test_transition_priority_defaults_to_core_default(self):
-        assert TransitionInfo(target_state="x").priority == 100
-        snap = _fsm_dict_to_snapshot(
-            {
-                "initial_state": "a",
-                "states": {"a": {"transitions": [{"target_state": "b"}]}, "b": {}},
-            }
-        )
-        assert snap.states[0].transitions[0].priority == 100

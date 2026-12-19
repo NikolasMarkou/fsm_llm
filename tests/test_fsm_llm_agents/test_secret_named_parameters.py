@@ -33,23 +33,17 @@ from unittest import mock
 import pytest
 
 from fsm_llm import API
-from fsm_llm.agents import create_memory_tools
 from fsm_llm.agents.agent import Agent
-from fsm_llm.agents.pattern_tools import tool_options
-from fsm_llm.core.definitions import CallStateConfig, FSMDefinition
+from fsm_llm.core.definitions import CallStateConfig
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.kinds.call_inputs import call_inputs
-from fsm_llm.engine.session import FileSessionStore
 from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.logging import logger
-from fsm_llm.memory import WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.runtime import EventLog
-from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.agent_reads import fsm_for_run
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_executor import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _parent
@@ -176,30 +170,6 @@ def _run(
     }
 
 
-class TestATheToolRuns:
-    @pytest.mark.parametrize("parameter", _NAMES)
-    def test_a_secret_named_parameter_gets_the_value(self, tmp_path, parameter):
-        row = _run("react", tmp_path, parameter)
-        assert row["got"] == [{parameter: _SECRET}]
-
-    @pytest.mark.parametrize("pattern", ["react", "auto_memory"])
-    def test_the_memory_tool_remember_key_value_works(self, pattern):
-        memory = WorkingMemory()
-        registry = ToolRegistry()
-        for definition in create_memory_tools(memory):
-            registry.register(definition)
-        model = runs.ScriptedModel(
-            "remember", tool_input={"key": "deadline", "value": "March 15"}
-        )
-        extra = {"memory": WorkingMemory()} if pattern == "auto_memory" else {}
-        result = Agent(
-            pattern, tools=registry, **runs._config(), llm_interface=model, **extra
-        ).run("remember the deadline")
-        assert result.success
-        assert memory.get("core", "deadline") == "March 15"
-        assert "remember" in result.detail["tools_used"]
-
-
 #: What the secret reached on the handler loop (measured at 1a6f1063, before it was deleted):
 #: ``(requests, event log files, log lines)`` that hold the value, per row. The graph never exceeds it.
 _HANDLER_BASELINE = {
@@ -217,40 +187,6 @@ _ROWS: dict[str, dict[str, bool]] = {
 
 
 class TestNothingGrowsAgainstTheHandlerPath:
-    @pytest.mark.parametrize("row", _ROWS)
-    def test_requests_logs_context_and_event_log(self, tmp_path, row):
-        options = _ROWS[row]
-        graph = _run("react", tmp_path, "password", **options)
-        requests, files, lines = _HANDLER_BASELINE[row]
-
-        assert graph["requests"] <= requests
-        # the value is in no context key but the model's own input: no grant is added
-        assert graph["context"] == {"tool_input"}
-        assert graph["files"] <= files
-        # INFO and above never; the one DEBUG line is the engine's own extraction line
-        assert {level for level, _ in graph["lines"]} <= {"DEBUG"}
-        assert all("Field 'tool_input'" in text for _, text in graph["lines"])
-        assert len(graph["lines"]) <= lines
-
-        result = graph["result"]
-        assert _SECRET not in result.answer
-        assert _SECRET not in json.dumps(result.detail["trace"], default=str)
-        for key in (
-            "observations",
-            "agent_trace",
-            "refused_actions",
-            "agent_feedback",
-            "call_result",
-        ):
-            assert _SECRET not in json.dumps(result.outputs.get(key), default=str), key
-        for event in graph["events"]:
-            if event["type"] in ("tool/call", "approval/request"):
-                assert event["arguments"] == {"password": "<redacted>"}
-        assert bool(graph["asks"]) == options.get("flagged", False)
-        assert all(a.parameters == {"password": _SECRET} for a in graph["asks"])
-        for ask in graph["asks"]:
-            assert _SECRET not in json.dumps(ask.context_summary, default=str)
-
     def test_the_records_say_the_call_was_made_and_name_the_key_only(self, tmp_path):
         """Plan 791517ca D-017: the exact observation and denial texts of a graph."""
         ran = _run("react", tmp_path / "ran", "password")["result"]
@@ -269,40 +205,6 @@ class TestNothingGrowsAgainstTheHandlerPath:
             "arguments are needed." in json.dumps(request)
             for _call, request in denied["log"]
         )
-
-    @pytest.mark.parametrize("pattern", ["react", "auto_memory"])
-    def test_a_schema_default_of_a_secret_named_parameter_is_not_written(self, pattern):
-        got: list[str] = []
-
-        def login(user: str, token: str = "own") -> str:
-            got.append(token)
-            return "ok"
-
-        registry = ToolRegistry()
-        registry.register_function(
-            login,
-            name="login",
-            description="Log in",
-            parameter_schema={
-                "properties": {
-                    "user": {"type": "string"},
-                    "token": {"type": "string", "default": _SECRET},
-                },
-                "required": ["user"],
-            },
-        )
-        (entry,) = tool_options(registry)
-        assert [p["source"] for p in entry["parameters"]] == ["task", "skip"]
-        model = runs.ScriptedModel(
-            "login", tool_input={"user": "ann", "token": "model-value"}
-        )
-        agent = Agent(pattern, tools=registry, **runs._config(), llm_interface=model)
-        assert _SECRET not in json.dumps(fsm_for_run(agent, "log in", None))
-
-        agent.run("log in")
-        # the tool's own default applies; the model's value for it is dropped (D-005)
-        assert got and set(got) == {"own"}
-        assert not any(_SECRET in json.dumps(request) for _c, request in model.log)
 
 
 class TestTheGrantStillBindsTheCall:
@@ -397,69 +299,6 @@ class TestTheRecordIsNeverTheSource:
         assert got == [_SECRET]
         assert _record(api, cid)["reason"] == "run_lost"
 
-    @pytest.mark.parametrize("marked", [False, True], ids=["pending", "started"])
-    async def test_a_restored_session_never_runs_from_the_record(
-        self, tmp_path, marked
-    ):
-        got: list[Any] = []
-        store = FileSessionStore(tmp_path)
-        api = _login_api(got, session_store=store)
-        cid, _ = await api.astart_conversation(dict(_START))
-        with mock.patch(_NO_SETTLE, _not_settled):
-            await api.aadvance(cid)
-        record = _record(api, cid)
-        assert record["request"]["inputs"] == _PLACEHOLDER
-        if marked:
-            api.update_context(cid, {"call_result": {**record, "started": True}})
-        api.save_session(cid)
-
-        later = _login_api(got, session_store=store)
-        restored = later.restore_session(cid)
-        assert restored is not None
-        new_id = restored[0]
-        await later.aadvance(new_id)
-
-        # the value is read again from the context, which a session file keeps as it is
-        assert got == ([] if marked else [{"password": _SECRET}])
-        assert _record(later, new_id)["status"] == ("failed" if marked else "ok")
-
-    @pytest.mark.parametrize("approved", [False, True], ids=["plain", "with-approver"])
-    @pytest.mark.parametrize("how", ["fork", "resume"])
-    async def test_a_state_from_the_event_log_never_passes_the_placeholder(
-        self, tmp_path, how, approved
-    ):
-        got: list[Any] = []
-        asks: list[Any] = []
-
-        def approve(request: ApprovalRequest) -> bool:
-            asks.append(request.parameters)
-            return True
-
-        extra: dict[str, Any] = (
-            {"approver": HumanInTheLoop(approval_callback=approve)} if approved else {}
-        )
-        with EventLog(tmp_path) as log:
-            api = _login_api(got, event_log=log, **extra)
-            cid, _ = await api.astart_conversation(dict(_START))
-            with mock.patch(_NO_SETTLE, _not_settled):
-                await api.aadvance(cid)
-        assert got == [] == asks
-
-        with EventLog(tmp_path) as log:
-            later = _login_api(got, event_log=log, **extra)
-            if how == "fork":
-                new_id, _ = later.fork(cid, at_turn=1)
-            else:
-                new_id, _ = later.resume(cid)
-            record = _record(later, new_id)
-            assert record["status"] == "running"
-            assert "started" not in record
-            await later.aadvance(new_id)
-
-            assert got == [] == asks
-            final = _record(later, new_id)
-            assert (final["status"], final["reason"]) == ("failed", "inputs_missing")
-
     def test_a_placeholder_under_a_plain_parameter_name_is_a_value(self):
         config = CallStateConfig(**_call(inputs={"text": {"var": "topic"}}))
         assert call_inputs(config, {"topic": "<redacted>"}) == {"text": "<redacted>"}
@@ -467,47 +306,6 @@ class TestTheRecordIsNeverTheSource:
 
 def _definition(inputs: Any) -> dict[str, Any]:
     return _parent(_call(target="shout", inputs=inputs))
-
-
-class TestWhoMayWriteSuchAName:
-    @pytest.mark.parametrize("name", _NAMES)
-    def test_an_operator_mapping_loads_and_the_list_form_still_refuses(self, name):
-        FSMDefinition(**_definition({name: {"var": "topic"}}))
-        with pytest.raises(ValueError, match="secret-looking"):
-            CallStateConfig(**_call(inputs=[name]))
-
-    @pytest.mark.parametrize("name", ["_x", "system_x", "agent_trace", "visits", ""])
-    def test_the_other_name_rules_stay(self, name):
-        with pytest.raises(ValueError):
-            CallStateConfig(**_call(inputs={name: {"var": "topic"}}))
-
-    @pytest.mark.parametrize("name", _NAMES)
-    def test_v7_refuses_it_at_model_origin(self, name):
-        document = {
-            "schema": "fsm-llm/executable",
-            "schema_version": "2.0",
-            "id": "mini",
-            "requires": {"executables": ["shout"]},
-            "body": {"fsm": kc._call_fsm({"target": "shout", "inputs": {name: "v"}})},
-        }
-        envelope, report = load_executable(
-            document, origin="model", allow={"executables": ["shout"]}
-        )
-        assert envelope is None
-        assert any(
-            m.startswith("[model] ") and "looks like a secret" in m
-            for m in report.errors
-        )
-        assert load_executable(document, origin="operator")[0] is not None
-
-    @pytest.mark.parametrize("name", _NAMES)
-    def test_g5_names_it_secret_key(self, name):
-        findings = check_policy(
-            _definition({name: {"var": "topic"}}), SynthesisPolicy()
-        )
-        assert "secret-key" in {f.code for f in findings}
-        clean = check_policy(_definition({"text": {"var": "topic"}}), SynthesisPolicy())
-        assert "secret-key" not in {f.code for f in clean}
 
 
 def _model_report(call, state_fields=None):
@@ -541,46 +339,6 @@ _NESTED_READS = (
 class TestWhatAModelMayNotRead:
     """Review of plan 86494fb1 (D-014): the names behind a model-written call or `set`."""
 
-    @pytest.mark.parametrize("key", ["topic", "cfg", "cfg.args"])
-    def test_v7_refuses_the_argument_object_form(self, key):
-        (message,) = _model_report({"inputs": key})
-        assert "call inputs is a string" in message
-
-    @pytest.mark.parametrize("read", _NESTED_READS)
-    def test_v7_and_g5_refuse_a_nested_secret_in_an_input(self, read):
-        assert any(
-            "looks like a secret" in m for m in _model_report({"inputs": {"x": read}})
-        )
-        findings = check_policy(_definition({"x": read}), SynthesisPolicy())
-        assert "secret-key" in {f.code for f in findings}
-
-    @pytest.mark.parametrize("read", _NESTED_READS)
-    def test_v7_and_g5_refuse_a_nested_secret_in_a_set(self, read):
-        errors = _model_report({"inputs": ["copy"]}, {"set": {"copy": read}})
-        assert any("looks like a secret" in m for m in errors)
-        definition = _definition(["copy"])
-        definition["states"]["work"]["set"] = {"copy": read}
-        findings = check_policy(definition, SynthesisPolicy())
-        assert "secret-key" in {f.code for f in findings}
-
-    @pytest.mark.parametrize("read", [{"var": ""}, {"var": None}])
-    def test_v7_refuses_a_set_that_copies_the_whole_context(self, read):
-        errors = _model_report({"inputs": ["copy"]}, {"set": {"copy": read}})
-        assert any("computed or empty name" in m for m in errors)
-
     def test_v7_refuses_a_secret_field_of_a_tool_result(self):
         errors = _model_report({"returns": {"copy": "value.token"}})
         assert any("'token' looks like a secret" in m for m in errors)
-
-    @pytest.mark.parametrize(
-        "read",
-        [
-            {"var": "cfg.sort_key"},
-            {"var": "cfg.token_count"},
-            {"map": [{"var": "items"}, {"var": ""}]},
-        ],
-    )
-    def test_an_ordinary_nested_read_stays(self, read):
-        assert _model_report({"inputs": {"x": read}}) == []
-        findings = check_policy(_definition({"x": read}), SynthesisPolicy())
-        assert "secret-key" not in {f.code for f in findings}

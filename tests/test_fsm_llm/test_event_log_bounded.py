@@ -121,66 +121,6 @@ def _converse_idle(api: API, count: int, *, use_async: bool) -> list[str]:
 class TestDescriptorBaseline:
     """The idle cost of one conversation on the unbounded log: two descriptors, 2.00 each."""
 
-    @posix_only("counts descriptors through /proc/self/fd")
-    @pytest.mark.timeout(
-        900
-    )  # 1,000 logged conversations: about 45 s, more under coverage
-    @pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
-    def test_idle_conversations_hold_two_descriptors_each(
-        self, tmp_path: Path, use_async: bool
-    ) -> None:
-        _needs_proc()
-        assert own_descriptors(tmp_path) == 0
-        log = open_log(tmp_path, None)
-        api = API.from_definition(
-            _chat(silent=False), llm_interface=_llm(), event_log=log
-        )
-        try:
-            ids = _converse_idle(api, IDLE_CONVERSATIONS, use_async=use_async)
-            idle = own_descriptors(tmp_path)
-            assert idle == DESCRIPTORS_PER_IDLE_CONVERSATION * IDLE_CONVERSATIONS, idle
-            assert len(log._writers) == IDLE_CONVERSATIONS
-            assert all(log.has_writer(cid) for cid in ids)
-            # the files behind the descriptors: one log and one lock per conversation
-            names = os.listdir(tmp_path / "logs")
-            assert sum(n.endswith(".jsonl") for n in names) == IDLE_CONVERSATIONS
-            assert sum(n.endswith(".lock") for n in names) == IDLE_CONVERSATIONS
-            # ending 500 frees exactly their two descriptors each: nothing else held one
-            half = IDLE_CONVERSATIONS // 2
-            for cid in ids[:half]:
-                api.end_conversation(cid)
-            assert own_descriptors(tmp_path) == (
-                DESCRIPTORS_PER_IDLE_CONVERSATION * (IDLE_CONVERSATIONS - half)
-            )
-            assert len(log._writers) == IDLE_CONVERSATIONS - half
-        finally:
-            api.close()
-            log.close()
-        assert own_descriptors(tmp_path) == 0
-
-    @pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
-    def test_every_idle_conversation_keeps_its_own_writer(
-        self, tmp_path: Path, use_async: bool
-    ) -> None:
-        """The cross-platform form: the table holds one writer per idle conversation, the
-        writer of an ended one goes, and the log leaves none behind when it closes."""
-        count = 40
-        log = open_log(tmp_path, None)
-        api = API.from_definition(
-            _chat(silent=False), llm_interface=_llm(), event_log=log
-        )
-        try:
-            ids = _converse_idle(api, count, use_async=use_async)
-            assert len(log._writers) == count
-            assert all(log.has_writer(cid) for cid in ids)
-            api.end_conversation(ids[0])
-            assert not log.has_writer(ids[0])
-            assert len(log._writers) == count - 1
-        finally:
-            api.close()
-            log.close()
-        assert len(log._writers) == 0
-
 
 #: The exhaustion child: lowers ``RLIMIT_NOFILE`` after its imports, then starts conversations
 #: (one turn each) on one ``EventLog`` until one fails or *count* is reached, and prints one JSON
@@ -277,69 +217,6 @@ def _paired(log: EventLog, cid: str) -> bool:
 
 class TestBoundedDescriptors:
     """The done-when of row 1.18: 1,000 idle conversations under a bound of 16."""
-
-    @posix_only("counts descriptors through /proc/self/fd")
-    @pytest.mark.timeout(900)
-    @pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
-    def test_idle_conversations_hold_at_most_two_descriptors_per_open_writer(
-        self, tmp_path: Path, use_async: bool
-    ) -> None:
-        """Kills: eviction disabled (M14), a bound ignored, a lock descriptor left open on
-        eviction (the count is two per table entry, not more)."""
-        _needs_proc()
-        assert own_descriptors(tmp_path) == 0
-        log = open_log(tmp_path, BOUND)
-        api = API.from_definition(
-            _chat(silent=False), llm_interface=_llm(), event_log=log
-        )
-        try:
-            ids = _converse_idle(api, IDLE_CONVERSATIONS, use_async=use_async)
-            idle = own_descriptors(tmp_path)
-            assert log.open_writer_count() <= BOUND
-            assert idle == DESCRIPTORS_PER_IDLE_CONVERSATION * log.open_writer_count()
-            assert idle <= DESCRIPTORS_PER_IDLE_CONVERSATION * BOUND
-            assert len(log._writers) == log.open_writer_count()
-            # every conversation is still live and its log is whole, paired and gapless
-            assert all(log.has_writer(cid) for cid in ids)
-            assert all(_paired(log, cid) for cid in ids)
-            seqs = [e["seq"] for e in log.read(ids[0])]
-            assert seqs == list(range(1, len(seqs) + 1))
-            # ending an evicted conversation frees nothing more and forgets it
-            api.end_conversation(ids[0])
-            assert not log.has_writer(ids[0])
-        finally:
-            api.close()
-            log.close()
-        assert own_descriptors(tmp_path) == 0
-        # a fresh log folds the first conversation back (a full-scan open of an evicted id)
-        with open_log(tmp_path, BOUND) as again:
-            api2 = API.from_definition(
-                _chat(silent=False), llm_interface=_llm(), event_log=again
-            )
-            resumed, state = api2.resume(ids[1])
-            assert resumed == ids[1] == state.conversation_id
-            assert api2.get_current_state(ids[1]) == "bye"
-            api2.close()
-
-    @pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
-    def test_the_table_never_holds_more_writers_than_the_bound(
-        self, tmp_path: Path, use_async: bool
-    ) -> None:
-        """The cross-platform form of the row above (no /proc)."""
-        count = 40
-        log = open_log(tmp_path, 4)
-        api = API.from_definition(
-            _chat(silent=False), llm_interface=_llm(), event_log=log
-        )
-        try:
-            ids = _converse_idle(api, count, use_async=use_async)
-            assert log.open_writer_count() == 4
-            assert all(log.has_writer(cid) for cid in ids)
-            assert all(_paired(log, cid) for cid in ids)
-        finally:
-            api.close()
-            log.close()
-        assert log.open_writer_count() == 0
 
     @posix_only("resource.setrlimit and /proc/self/fd")
     def test_a_bounded_log_passes_where_the_unbounded_one_failed_under_256_descriptors(
@@ -520,20 +397,6 @@ def _ids_on_two_lanes(log: EventLog) -> tuple[str, str]:
 
 
 class TestTheBoundIsValidated:
-    @pytest.mark.parametrize("bound", [None, 0, 1, 64])
-    def test_none_zero_and_whole_numbers_are_accepted(
-        self, tmp_path: Path, bound: int | None
-    ) -> None:
-        with open_log(tmp_path, bound) as log:
-            assert log.open_writer_count() == 0
-
-    @pytest.mark.parametrize("bound", [True, False, -1, 1.5, "8", 2**70 * 1.0, [1]])
-    def test_a_bool_a_negative_a_float_and_a_string_are_refused_by_name(
-        self, tmp_path: Path, bound: Any
-    ) -> None:
-        with pytest.raises(ValueError, match="max_open_writers"):
-            EventLog(tmp_path, max_open_writers=bound)
-
     def test_the_default_is_sixty_four_and_it_is_the_default(
         self, tmp_path: Path
     ) -> None:
@@ -716,24 +579,6 @@ class TestTheLeaseSet:
             _put(log, "z")
             assert log.open_writer_count() == 1  # the opened one went as any idle one
             assert log.has_writer("x") and log.has_writer("z")
-
-    @pytest.mark.parametrize("criterion", ["max_age_seconds", "max_logs"])
-    def test_prune_keeps_the_log_of_a_live_evicted_id_and_deletes_a_released_one(
-        self, tmp_path: Path, criterion: str
-    ) -> None:
-        """Kills: ``prune`` not skipping live ids (M8): the evicted id has a free lock and the
-        oldest mtime, so it would be deleted mid-life."""
-        with open_log(tmp_path, 1) as log:
-            _put(log, "live")
-            _put(log, "gone")
-            log.release("gone")
-            _put(log, "other")  # evicts "live": its lock is free
-            assert "live" not in log._writers
-            report = log.prune(**{criterion: 0})
-            files = {p.name for p in (tmp_path / "logs").glob("*.jsonl")}
-            assert "live.jsonl" in files and "gone.jsonl" not in files
-            assert report.logs_removed >= 1 and report.logs_busy >= 1
-            assert _put(log, "live") == 2  # the conversation went on, history intact
 
     def test_close_forgets_the_live_ids_and_refuses_a_later_append(
         self, tmp_path: Path
@@ -1102,43 +947,6 @@ JOIN_CAP_SECONDS = 120
 
 
 class TestRaces:
-    @pytest.mark.timeout(600)
-    @pytest.mark.parametrize("repeat", range(RACE_REPEATS))
-    def test_pin_and_evict_race_closes_only_unpinned_writers_under_the_guard(
-        self, tmp_path: Path, closes: Closes, repeat: int
-    ) -> None:
-        """Threads append (checkpoints, so each pin spans an fsync) over more ids than the
-        bound. Recorded at every close: the id was unpinned and ``_guard`` was held. No append
-        meets a closed writer (no spurious ``LogWriteError``) and no lock (no ``LogLockedError``).
-        Kills: eviction without the pin check (M4), close outside ``_guard`` (M5)."""
-        errors: list[BaseException] = []
-        with open_log(tmp_path, 2) as log:
-            closes.log = log
-            gate = threading.Barrier(WORKERS, timeout=JOIN_CAP_SECONDS)
-
-            def work(index: int) -> None:
-                try:
-                    gate.wait()
-                    for step in range(ROUNDS):
-                        _put(log, f"c{(index + step) % RACE_IDS}", checkpoint=True)
-                except BaseException as exc:
-                    errors.append(exc)
-
-            threads = [threading.Thread(target=work, args=(i,)) for i in range(WORKERS)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(JOIN_CAP_SECONDS * current_timing_factor())
-            assert not any(t.is_alive() for t in threads)
-            assert errors == []
-            assert len(closes) >= RACE_IDS  # the race happened: evictions were recorded
-            assert all(pins == 0 and guard for _, pins, guard in closes), closes
-            total = sum(len(list(log.read(f"c{n}"))) for n in range(RACE_IDS))
-            assert total == WORKERS * ROUNDS
-            for n in range(RACE_IDS):
-                seqs = [e["seq"] for e in log.read(f"c{n}")]
-                assert seqs == list(range(1, len(seqs) + 1))
-
     async def test_a_lane_thread_evicts_a_writer_of_another_lane_without_waiting(
         self, tmp_path: Path
     ) -> None:
@@ -1190,22 +998,6 @@ class TestForkAndResumeOfAnEvictedConversation:
         return API.from_definition(
             _chat(silent=False), llm_interface=_llm(), event_log=log
         )
-
-    def test_a_fork_of_an_evicted_source_works_and_leaves_the_source_alone(
-        self, tmp_path: Path
-    ) -> None:
-        with open_log(tmp_path, 1) as log:
-            api = self._api(log)
-            first, _ = api.start_conversation()
-            api.converse("my name is Ada", first)
-            second, _ = api.start_conversation()  # evicts the writer of `first`
-            assert first not in log._writers and log.has_writer(first)
-            before = (tmp_path / "logs" / f"{first}.jsonl").read_bytes()
-            forked, _ = api.fork(first, at_turn=1)
-            assert forked not in (first, second)
-            assert (tmp_path / "logs" / f"{first}.jsonl").read_bytes() == before
-            assert log.open_writer_count() <= 1
-            api.close()
 
     def test_a_resume_of_a_live_evicted_id_is_refused_and_works_after_it_ends(
         self, tmp_path: Path

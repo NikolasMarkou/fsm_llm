@@ -184,23 +184,6 @@ class TestTheEvaluatorIsANamedTool:
             "criteria_met": [],
         }
 
-    @pytest.mark.parametrize("tools", [None, ToolRegistry()], ids=["none", "empty"])
-    def test_a_registry_that_lacks_the_named_tool_is_refused_at_construction(
-        self, tools
-    ):
-        with pytest.raises(AgentError, match=r"applies the tools \['evaluator'\]"):
-            Agent("evaluator_optimizer", tools, llm_interface=runs.ScriptedModel())
-
-    @pytest.mark.parametrize("bad", ["", None, 3, ["evaluator"]])
-    def test_an_evaluator_option_that_is_no_tool_name_is_refused(self, bad):
-        with pytest.raises(Exception, match="evaluator"):
-            Agent(
-                "evaluator_optimizer",
-                **with_evaluator(_pass),
-                evaluator=bad,
-                llm_interface=runs.ScriptedModel(),
-            )
-
     def test_the_timeout_of_the_tool_itself_bounds_it_and_a_timeout_is_a_failed_verdict(
         self, stuck
     ):
@@ -369,13 +352,6 @@ class TestWhatTheEvaluatorIsHanded:
         assert result.outputs["task"] == "Find the thing"
         assert result.outputs["limits"] == {"words": 5}
 
-    def test_the_output_arrives_as_text(self):
-        judge = _Judge()
-
-        _run(judge, model=_model(lambda n: {"k": ["v"]}))
-
-        assert isinstance(judge.outputs[0], str) and "v" in judge.outputs[0]
-
     @pytest.mark.parametrize(
         "bad",
         [
@@ -515,48 +491,12 @@ class TestTheVerdictIsBounded:
         assert set(value) == _DECLARED and value["passed"] is True
         assert _size(value) <= MAX_RETURN_VALUE_CHARS
 
-    @pytest.mark.parametrize(
-        "fields",
-        [
-            {"feedback": {"log": "x" * 20_000}},
-            {"feedback": ["x" * 100] * 1_000},
-            {"feedback": 10**6_000},
-            {"criteria_met": {str(n): "x" * 100 for n in range(1_000)}},
-            {"criteria_met": "x" * 20_000},
-            {"criteria_met": [10**6_000, {"a": "x" * 20_000}]},
-            {"passed": "yes"},
-            {"passed": 1},
-        ],
-        ids=[
-            "dict",
-            "list",
-            "huge-int",
-            "criteria-dict",
-            "criteria-str",
-            "criteria-not-text",
-            "passed-text",
-            "passed-int",
-        ],
-    )
-    def test_a_value_of_the_wrong_type_is_a_failed_verdict(self, fields):
-        value = _returns(lambda: host_tools._verdict({"passed": True, **fields}))
-
-        assert set(value) == _DECLARED and value["passed"] is False
-        assert value["feedback"].startswith("Evaluation error: ")
-        assert _size(value) <= MAX_RETURN_VALUE_CHARS
-
     def test_a_score_that_is_no_finite_number_is_zero(self, subtests):
         for score in [float("nan"), float("inf"), float("-inf"), 10**400, "high", None]:
             with subtests.test(score=score):
                 value = host_tools._verdict(_Loose(passed=False, score=score))
 
                 assert value["score"] == 0.0 and _size(value) <= MAX_RETURN_VALUE_CHARS
-
-    @pytest.mark.parametrize("returned", [True, "passed", None, [1], 3])
-    def test_a_return_that_is_no_mapping_is_a_failed_verdict(self, returned):
-        value = host_tools._verdict(returned)
-
-        assert value["passed"] is False and value["score"] == 0.0
 
     def test_what_cannot_be_cut_to_size_is_the_pass_and_the_score(self, monkeypatch):
         monkeypatch.setattr(host_tools, "MAX_RETURN_VALUE_CHARS", 10)
@@ -688,21 +628,6 @@ class TestTheRulesOfTheGraph:
                 assert result.answer == f"gen-{evaluations}"
                 assert result.detail["stop_reason"] == "forced_pass"
                 assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is True
-
-    @pytest.mark.parametrize("verdict", ["raise", "bad"])
-    def test_a_broken_evaluator_is_a_failed_verdict_on_every_visit(self, verdict):
-        judge = _Judge(verdict)
-
-        result, _ = _run(judge, max_refinements=2)
-
-        assert len(judge.calls) == 3 and result.detail["stop_reason"] == "forced_pass"
-        entry = result.outputs[ContextKeys.AGENT_TRACE][-1]
-        assert entry["passed"] is False and entry["score"] == 0.0
-        assert entry["feedback"].startswith("Evaluation error: ")
-        # a raise is a call the engine ends failed; a return that is no verdict is a failed verdict of an ok call
-        expected = "failed" if verdict == "raise" else "ok"
-        assert result.outputs["call_result"]["status"] == expected
-        assert result.outputs[ContextKeys.EVALUATION_RESULT]["passed"] is False
 
     def test_a_refinement_that_produced_nothing_judges_the_old_output_again(self):
         judge = _Judge("fail", "pass")

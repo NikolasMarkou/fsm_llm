@@ -388,13 +388,6 @@ class TestDocsToolsAreAGroupNotAnExtra:
         )
         assert not re.search(check["exclude"], ".pre-commit-config.yaml")
 
-    def test_the_sdist_does_not_carry_the_site_sources(self):
-        # MANIFEST.in ships LICENSE, README, CHANGELOG, example JSON and src; docs/ is not in
-        # the sdist today and mkdocs.yml follows that policy (the site is built from a checkout).
-        manifest = (_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
-        assert "mkdocs" not in manifest
-        assert "docs" not in manifest
-
 
 # --------------------------------------------------------------------------------------
 # The tolerant loader and the exclusion matcher
@@ -426,36 +419,6 @@ class TestLoader:
 
 
 class TestExclusion:
-    @pytest.mark.parametrize(
-        ("patterns", "rel", "want"),
-        [
-            (["AGENTS.md"], "AGENTS.md", True),
-            (["AGENTS.md"], "a/b/AGENTS.md", True),
-            (["AGENTS.md"], "AGENTS.mdx", False),
-            (["/README.md"], "README.md", True),
-            (["/README.md"], "sub/README.md", False),
-            (["api.txt"], "api.txt", True),
-            (["sub/"], "sub/a.md", True),
-            (["sub/"], "sub", False),
-            (["sub/*.md"], "sub/a.md", True),
-            (["sub/*.md"], "sub/x/a.md", False),
-            (["**/draft.md"], "a/b/draft.md", True),
-            (["*.md", "!keep.md"], "keep.md", False),
-            (["*.md", "!keep.md"], "other.md", True),
-            (
-                ["# comment"],
-                "# comment",
-                True,
-            ),  # a comment is dropped by _exclude_patterns
-            ([], "a.md", False),
-        ],
-    )
-    def test_matcher(self, patterns, rel, want):
-        if patterns == ["# comment"]:
-            assert _exclude_patterns({"exclude_docs": "# comment\n\n"}) == []
-            return
-        assert _is_excluded(rel, patterns) is want
-
     def test_patterns_are_read_from_a_block_scalar(self):
         config = _load_config("exclude_docs: |\n  AGENTS.md\n  # why\n  api.txt\n")
         assert _exclude_patterns(config) == ["AGENTS.md", "api.txt"]

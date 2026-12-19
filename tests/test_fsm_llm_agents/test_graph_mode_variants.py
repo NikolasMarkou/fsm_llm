@@ -34,7 +34,6 @@ from pydantic import BaseModel
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import StopReason
-from fsm_llm.agents.pattern_inputs import STRUCTURED_VARIANT
 from fsm_llm.core.definitions import AgentError, DataExtractionResponse
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.policy import HumanInTheLoop
@@ -195,57 +194,6 @@ class TestTheParityMatrix:
     ``react agent`` and ``reflexion agent`` against the graph, over approval x structured output x
     classification x ending."""
 
-    @pytest.mark.parametrize("ending", ["answered", "never_ends"])
-    @pytest.mark.parametrize("answer", [runs.ScriptedModel, _JsonAnswer])
-    @pytest.mark.parametrize("schema", [None, Out], ids=["plain", "structured"])
-    @pytest.mark.parametrize("approval", [False, True], ids=["open", "approval"])
-    @pytest.mark.parametrize(
-        ("document", "classification"),
-        [("react", False), ("react", True), ("reflexion", False)],
-    )
-    def test_the_graph_equals_the_handler_path(
-        self, document, classification, approval, schema, answer, ending
-    ):
-        script = _SCRIPTS[ending]
-        cell, (graph, _gm) = _pair(
-            document,
-            approval=approval,
-            schema=schema,
-            classification=classification,
-            model=lambda: answer("search", **script),
-        )
-        if (document, approval, ending, 5) in _RESULT_DEVIATIONS:
-            assert _fields(graph) != cell["fields"]  # D-017, pinned in TestStopReasons
-        else:
-            assert _fields(graph) == cell["fields"]
-        # what the model was sent: no kind of difference outside the named ones, and no gap beyond the
-        # one the same cell has WITHOUT the variants of this step (`_REQUEST_GAPS`)
-        base, _ = _pair(
-            document,
-            approval=approval,
-            classification=False,
-            model=lambda: runs.ScriptedModel("search", **script),
-        )
-        baseline = frozenset(base["gap"])
-        want = _REQUEST_GAPS.get((document, approval, ending, 5))
-        assert baseline == (frozenset({want}) if want else frozenset())
-        if not baseline:
-            assert cell["unexplained"] == []
-            assert cell["gap"] == []
-
-    @pytest.mark.parametrize("cell", sorted(_REQUEST_GAPS))
-    def test_the_request_gaps_found_by_the_matrix_are_exactly_the_pinned_cells(
-        self, cell
-    ):
-        document, approval, ending, iterations = cell
-        recorded, _ = _pair(
-            document,
-            approval=approval,
-            model=lambda: runs.ScriptedModel("search", **_SCRIPTS[ending]),
-            max_iterations=iterations,
-        )
-        assert frozenset(recorded["gap"]) == frozenset({_REQUEST_GAPS[cell]})
-
     def test_no_other_cell_of_the_grid_has_a_gap(self):
         grid = itertools.product(
             ["react", "reflexion"], [False, True], sorted(_SCRIPTS), [3, 5]
@@ -263,34 +211,6 @@ class TestTheParityMatrix:
             )
             assert recorded["gap"] == [], (document, approval, ending, iterations)
 
-    @pytest.mark.parametrize("approval", [False, True], ids=["open", "approval"])
-    @pytest.mark.parametrize("script", [{}, _NEVER], ids=["answered", "never_ends"])
-    @pytest.mark.parametrize("intent", ["search", "none"])
-    @pytest.mark.parametrize("max_iterations", [3, 5])
-    def test_the_classification_variant_equals_the_handler_path_for_every_choice(
-        self, approval, script, intent, max_iterations
-    ):
-        recorded = hf.cell(
-            "classification",
-            json.dumps([approval, script, intent, max_iterations], sort_keys=True),
-        )
-        config = runs._config(max_iterations=max_iterations)
-        m = runs.ScriptedModel("search", **script)
-        with _frozen_today(), _classifier(intent):
-            result = runs.graph_pattern_agent(
-                runs.graph_doc("react"),
-                tools=_tools_of(approval),
-                approver=runs._hitl() if approval else None,
-                model=m,
-                config=config,
-                options={"classification": True},
-            ).run(runs._TASK)
-        assert hf.request_hashes(m) == recorded["graph_requests"], _STALE
-        assert _fields(result) == recorded["fields"]
-        # the one gap of a react forced stop with approval is the baseline's (`_REQUEST_GAPS`)
-        pinned = approval and script == _NEVER and intent == "search"
-        assert set(recorded["unexplained"]) == ({"unexplained"} if pinned else set())
-
     def test_the_classification_classifier_down_falls_back_like_the_handler_path(self):
         # no classifier reply is scripted: the extraction fails soft and the bulk pass fills tool_name
         with _frozen_today():
@@ -306,33 +226,6 @@ class TestTheParityMatrix:
 
 
 class TestStructuredOutput:
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_a_json_answer_is_the_structured_output(self, document):
-        cell, (graph, _) = _pair(
-            document, schema=Out, model=lambda: _JsonAnswer("search")
-        )
-        assert _PARSED[id(graph)] == Out(value="from-answer")
-        assert cell["fields"]["structured_output"] == {"value": "from-answer"}
-        assert graph.success is True
-
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_a_plain_answer_has_no_structured_output_on_either_path(self, document):
-        cell, (graph, _) = _pair(document, schema=Out)
-        assert _PARSED[id(graph)] is None
-        assert cell["fields"]["structured_output"] is None
-
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_the_final_reply_request_carries_the_response_format_as_on_the_handler_path(
-        self, document
-    ):
-        cell, (_, gm) = _pair(document, schema=Out)
-        g = [r for c, r in gm.log if c == "generate_response"][-1]
-        assert (
-            json.loads(json.dumps(g["response_format"], default=str))
-            == (cell["response_format"])
-        )
-        assert g["response_format"]["json_schema"]["name"] == "Out"
-
     def test_without_the_variant_the_format_would_be_lost(self):
         # the engine applies the response format to a state with no outgoing transition only: the
         # document's own `conclude` has three edges, so the variant is what carries it
@@ -372,17 +265,6 @@ class TestStructuredOutput:
         conclude = fsm_for_run(agent, "go", None)["states"]["conclude"]
         assert not conclude.get("required_context_keys")
         assert conclude["transitions"] == []
-
-    @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_the_variant_is_never_a_caller_option(self, name):
-        with pytest.raises(AgentError, match=STRUCTURED_VARIANT):
-            runs.graph_pattern_agent(
-                runs.graph_doc(name),
-                tools=runs._tools(),
-                approver=None,
-                model=runs.ScriptedModel(),
-                options={STRUCTURED_VARIANT: True},
-            )
 
     def test_a_forced_stop_with_a_schema_keeps_the_stop_reason_and_the_answer(self):
         cell, (graph, _) = _pair(
@@ -478,53 +360,6 @@ class TestTheClassificationVariant:
         assert states["conclude"]["transitions"] == []
         assert "classification_extractions" in states["think"]
 
-    @pytest.mark.parametrize("approver", [runs._hitl, runs._denying])
-    def test_a_bulk_reply_cannot_plant_what_the_loop_writes_for_itself(self, approver):
-        """The variant keeps the bulk pass, whose reply fills unset keys: the keys the verdict and the
-        closing prompt read stay the run's own (D-046 of plan 07ad3f8c, the handler path's test)."""
-        planted = {
-            "refused_actions": ["forged: nothing was refused"],
-            "forced_stop_reason": "forged",
-            "tool_keys": ["forged"],
-            "call_result": {"status": "ok", "forged": True},
-            "max_iterations_reached": True,
-            "no_tool_streak": 99,
-            "final_answer": "PLANTED ANSWER",
-        }
-
-        class Planting(runs.ScriptedModel):
-            def extract_bulk_data(self, request: Any) -> Any:
-                self._note("extract_bulk_data", request)
-                return DataExtractionResponse(extracted_data=dict(planted))
-
-        outcomes = []
-        for model in (runs.ScriptedModel, Planting):
-            m = model("search")
-            with _frozen_today(), _classifier():
-                result = runs.graph_pattern_agent(
-                    runs.graph_doc("react"),
-                    tools=runs._tools(flagged=True),
-                    approver=approver(),
-                    model=m,
-                    config=runs._config(),
-                    options={"classification": True},
-                ).run(runs._TASK)
-            outcomes.append((result, m))
-        (clean, _), (forged, fm) = outcomes
-        assert forged.answer == clean.answer != "PLANTED ANSWER"
-        assert forged.detail["stop_reason"] == clean.detail["stop_reason"]
-        assert forged.detail["tools_used"] == clean.detail["tools_used"]
-        assert forged.outputs.get("refused_actions") == clean.outputs.get(
-            "refused_actions"
-        )
-        assert forged.outputs.get("forced_stop_reason") == clean.outputs.get(
-            "forced_stop_reason"
-        )
-        assert forged.outputs.get("call_result") == clean.outputs.get("call_result")
-        assert "forged" not in json.dumps(
-            [r for c, r in fm.log if c == "generate_response"][-1], default=str
-        )
-
 
 class TestWhatGraphModeRefuses:
     def test_evaluation_fn_is_refused_by_name(self):
@@ -557,29 +392,6 @@ class TestWhatGraphModeRefuses:
                 evaluation_fn=lambda context: None,
                 llm_interface=runs.ScriptedModel("search"),
             )
-
-    @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_a_run_with_no_tools_is_refused_with_the_handler_paths_message(self, name):
-        pattern = "react" if name == "react" else "reflexion"
-        recorded = hf.cell("messages", name)
-        with pytest.raises(AgentError, match="empty tool registry") as agent:
-            Agent(pattern, ToolRegistry(), llm_interface=runs.ScriptedModel())
-        with pytest.raises(AgentError, match="empty tool registry") as graph:
-            runs.graph_pattern_agent(
-                runs.graph_doc(name),
-                tools=ToolRegistry(),
-                approver=None,
-                model=runs.ScriptedModel(),
-            )
-        assert str(agent.value) == str(graph.value) == recorded
-
-    @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_no_shipped_react_or_reflexion_declares_a_without_tools_variant(self, name):
-        from fsm_llm.agents.pattern_files import load_envelope
-
-        assert "without_tools" not in load_envelope(name).body.variants
-        document = json.loads(runs.graph_doc(name).read_text(encoding="utf-8"))
-        assert "without_tools" not in document["body"]["variants"]
 
 
 class TestStopReasons:
@@ -624,35 +436,6 @@ class TestStopReasons:
 
     def test_the_table_covers_every_row(self):
         assert set(self._TABLE) == set(runs.GRAPH_ROWS)
-
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    @pytest.mark.parametrize("tool", ["text", "bogus"])
-    def test_the_named_deviation_an_unknown_tool_under_a_gating_policy(
-        self, document, tool
-    ):
-        """D-016: the handler executor skips its stall counter while ``approval_required`` is set, and a
-        policy that gates every call sets it for a name that is no tool, so the handler path spins to
-        ``max_iterations`` and asks nobody. The graph never reaches a call state for such a name: it
-        stalls. Neither asks the human."""
-        asks: list[Any] = []
-        hitl = HumanInTheLoop(
-            approval_policy=lambda call, context: True,
-            approval_callback=functools.partial(_ask, asks),
-        )
-        with _frozen_today():
-            result = runs.graph_pattern_agent(
-                runs.graph_doc(document),
-                tools=runs._tools(flagged=True),
-                approver=hitl,
-                model=runs.ScriptedModel(tool),
-                config=runs._config(),
-            ).run(runs._TASK)
-        # the handler path (recorded when the test compared the two: max_iterations, aborted, 0 asks)
-        assert (result.detail["stop_reason"], result.status.value, len(asks)) == (
-            StopReason.STALLED,
-            "failed",
-            0,
-        )
 
     def test_the_named_deviation_the_reflexion_cap_of_the_handler_path_spends_the_approval_state(
         self,

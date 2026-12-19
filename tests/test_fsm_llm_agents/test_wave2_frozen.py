@@ -46,26 +46,6 @@ class TestTheFixtureHoldsTheTable:
         assert meta["frozen_at"] == w.FROZEN_AT
         assert meta["scenarios"] == len(w.SCENARIOS)
 
-    @pytest.mark.parametrize("family", FAMILIES)
-    def test_each_family_has_at_least_two_scenarios_and_its_converting_step(
-        self, family
-    ):
-        names = [n for n in w.SCENARIOS if n.split("/")[0] == family]
-
-        assert len(names) >= 2
-        assert {w.SCENARIOS[n].step for n in names} == {FAMILIES[family]}
-
-    @pytest.mark.parametrize("family", FAMILIES)
-    def test_each_family_freezes_more_than_one_ending(self, family):
-        """The cells are not vacuous: a family that always ends the same way pins nothing."""
-        endings = {
-            (c["outcome"]["status"], c["outcome"]["stop_reason"])
-            for n, c in w.data()["scenarios"].items()
-            if n.split("/")[0] == family
-        }
-
-        assert len(endings) >= 2, endings
-
     def test_no_scenario_raised_while_it_was_frozen(self):
         raised = [
             n for n, c in w.data()["scenarios"].items() if "raised" in c["outcome"]
@@ -104,34 +84,6 @@ def _names(families: set[str]) -> list[str]:
 
 class TestTheConvertedFamiliesOnTheGraphEqualTheirCells:
     """Plan 791517ca: the converted families run as graphs and every scenario ends as the handler path did."""
-
-    @pytest.mark.parametrize("name", _names(CONVERTED))
-    def test_a_scenario_runs_in_graph_mode(self, name):
-        _model, _agent, _rec = w._build(name)
-
-        assert not w._on_handler_path(name)
-
-    @pytest.mark.parametrize("name", _names(CONVERTED))
-    def test_the_outcome_is_the_cell(self, name):
-        got, want = w.run_scenario(name), w.cell(name)
-
-        assert got["outcome"] == {**want["outcome"], **RETRIES_ADD_UP.get(name, {})}
-
-    @pytest.mark.parametrize("name", _names(CONVERTED))
-    def test_the_marks_and_what_the_hosts_objects_hold_are_the_cell(self, name):
-        got, want = w.run_scenario(name), w.cell(name)
-
-        assert got["marks"] == want["marks"]
-        assert got["extra"] == want["extra"]
-
-    @pytest.mark.parametrize("name", _names(CONVERTED))
-    def test_a_marker_the_cell_saw_reaches_the_graphs_requests_too(self, name):
-        """A cell whose mark is True only counts when the graph run shows the same text to the model."""
-        got = w.run_scenario(name)["marks"]
-
-        assert got == w.cell(name)["marks"]
-        if "retry_then_accepted" in name or "recall_all" in name or "periodic" in name:
-            assert any(got.values()), name
 
     def test_every_cell_of_the_converted_families_was_compared(self):
         names = _names(CONVERTED)

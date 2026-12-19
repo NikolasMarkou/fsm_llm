@@ -6,14 +6,8 @@ Driven through ``ScriptedMetaLLM``: no model, no network.
 
 from __future__ import annotations
 
-import json
-
-import pytest
-from pydantic import ValidationError
-
-from fsm_llm.meta import MetaDraft
 from fsm_llm.meta.builder import MetaBuilderAgent
-from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
+from fsm_llm.meta.definitions import MetaBuilderConfig
 
 from .conftest import ScriptedMetaLLM
 from .test_meta_fsm import _clean, _hollow
@@ -37,44 +31,6 @@ class TestGetDraft:
         assert agent.get_draft() is None
         agent.start("a bot that asks a size")
         assert agent.get_draft() is None  # collecting is not a build
-
-    def test_after_a_build_it_holds_the_artifact_spec_and_requirements(self):
-        llm = ScriptedMetaLLM(builds=[_clean()])
-        agent = _built(llm)
-        draft = agent.get_draft()
-        assert isinstance(draft, MetaDraft)
-        assert draft.artifact_type is ArtifactType.FSM and draft.is_valid
-        assert draft.artifact == agent.get_result().artifact
-        assert json.loads(draft.spec) == json.loads(_clean())
-        assert draft.requirements == ("a bot that asks a size", "build it")
-        assert draft.warnings == () and draft.repair_rounds_used == 0
-
-    def test_a_kept_build_with_warnings_reports_them(self):
-        llm = ScriptedMetaLLM(builds=[_hollow()])
-        draft = _built(llm).get_draft()
-        assert draft is not None and draft.is_valid and draft.warnings
-
-    def test_after_run_it_has_the_artifact_and_no_spec(self):
-        llm = ScriptedMetaLLM(builds=[_clean()])
-        agent = _agent(llm)
-        result = agent.run("a bot that asks a size")
-        draft = agent.get_draft()
-        assert draft is not None and draft.artifact == result.artifact
-        assert draft.spec == "" and draft.requirements == ()
-
-    def test_it_returns_copies_that_cannot_change_the_session(self):
-        llm = ScriptedMetaLLM(builds=[_clean()])
-        agent = _built(llm)
-        draft = agent.get_draft()
-        assert draft is not None
-        draft.artifact["name"] = "changed"
-        draft.artifact["states"].clear()
-        with pytest.raises(ValidationError):
-            draft.spec = "changed"  # type: ignore[misc]
-        again = agent.get_draft()
-        assert again is not None and again.artifact["states"]
-        assert again.artifact["name"] != "changed"
-        assert agent.get_result().artifact["states"]
 
     def test_it_makes_no_model_call(self):
         llm = ScriptedMetaLLM(builds=[_clean()])

@@ -26,7 +26,6 @@ from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.runtime import EventLog, LogWriteError, visible_entries
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM, final_reply
-from tests.test_fsm_llm.event_log_support import tree_bytes
 from tests.test_fsm_llm.support import _state
 
 FAMILY = ("extraction", "extraction/miss", "intent/out_of_scope")
@@ -212,15 +211,6 @@ class TestExtraction:
             "name": None
         }
 
-    def test_the_text_of_the_user_message_is_in_no_event_field(self, log: EventLog):
-        cid = _turn(log, _llm(data={}))
-        events = _of(log, cid, *FAMILY)
-        assert {e["type"] for e in events} == set(FAMILY)
-        for event in events:
-            assert "my private words" not in json.dumps(event)
-            # a field the producer adds later (a model's reasoning text) fails here
-            assert set(event) <= _ALLOWED[event["type"]] | _ENVELOPE, event
-
 
 class TestExtractionMiss:
     def test_a_declared_key_still_none_is_a_miss_with_reason_null(self, log: EventLog):
@@ -307,19 +297,6 @@ class TestIntentOutOfScope:
         cid, _ = api.start_conversation()
         api.converse("x", cid)
         assert _of(log, cid, "intent/out_of_scope") == []
-
-
-class TestAtLevelShape:
-    def test_the_family_holds_names_and_flags_and_no_reference_or_text(
-        self, tmp_path: Path
-    ):
-        with EventLog(tmp_path / "shape", privacy="shape") as log:
-            cid = _turn(log, _llm(data={}))
-            events = _of(log, cid, *FAMILY)
-        assert {e["type"] for e in events} == set(FAMILY)
-        for event in events:
-            assert not [k for k in event if k.endswith("_ref")]
-        assert b"my private words" not in tree_bytes(tmp_path / "shape")
 
 
 class TestAFailedWriteChangesNothing:

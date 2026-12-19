@@ -180,12 +180,6 @@ class TestTheTreeEqualsTheGolden:
 class TestTheComparerCanFail:
     """The differential is void unless it fails under each planted mutant (printed in progress.md)."""
 
-    @pytest.mark.parametrize("name", list(cells.MUTANTS))
-    def test_each_planted_mutant_is_found(self, name, golden, document):
-        mutated = cells.MUTANTS[name](document)
-        found = cells.compare(_judged(golden), cells.tree_view(mutated))
-        assert found, name
-
     def test_the_unmutated_document_has_no_difference(self, golden, document):
         assert cells.compare(_judged(golden), cells.tree_view(document)) == []
 

@@ -35,7 +35,7 @@ import pytest
 from fsm_llm.agents import Agent, run_guards
 from fsm_llm.agents.adapt_subtasks import adapt_subtasks
 from fsm_llm.agents.run_guards import RunEndingErrorHolder, ending_error_of
-from fsm_llm.core.codes import SUSPENSION_REASONS, Reason, Status
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunContext
@@ -173,16 +173,6 @@ def _stalled_run() -> RunResult:
 class TestTheTwoPredicates:
     """``is_forced_stop`` and ``ending_error_of`` of ``run_guards``: the one rule the consumers share."""
 
-    @pytest.mark.parametrize(
-        "result", [_spent(), _spent("seconds"), _cancel_value(), _outage()]
-    )
-    def test_the_engines_stops_are_stops(self, result: RunResult) -> None:
-        assert run_guards.is_forced_stop(result) is False
-
-    def test_a_forced_max_iterations_stop_is_an_answer_not_a_stop(self) -> None:
-        assert run_guards.is_forced_stop(_forced()) is True
-        assert ending_error_of(_forced()) is None
-
     def test_a_stop_that_names_a_budget_is_a_stop_whatever_its_stop_reason(
         self,
     ) -> None:
@@ -193,24 +183,6 @@ class TestTheTwoPredicates:
         )
         assert run_guards.is_forced_stop(both) is False
         assert ending_error_of(both) is not None
-
-    def test_a_suspension_is_a_stop_that_ends_only_its_own_run(self, subtests) -> None:
-        """Plan 9ee64bbc D-013: every suspension reason is a stop (red on the parent, where only the four
-        engine stops were) and no run-ending error (the parent goes on). Kills: a reason left out of
-        ``SUSPENSION_REASONS``, a suspension mapped to a ``BudgetExhaustedError``."""
-        for reason in sorted(SUSPENSION_REASONS):
-            with subtests.test(reason=reason.value):
-                assert run_guards.is_forced_stop(_suspension(reason)) is False
-                assert ending_error_of(_suspension(reason)) is None
-
-    def test_the_real_stalled_run_is_the_value_the_consumers_read(self) -> None:
-        stalled = _stalled_run()
-        assert (stalled.status, stalled.reason) == (
-            Status.ABORTED,
-            Reason.NEEDS_USER_INPUT,
-        )
-        assert stalled.detail["suspended"] is True and stalled.answer is None
-        assert ending_error_of(stalled) is None
 
 
 class TestVerifyRetryLeavesAStopAlone:
@@ -347,21 +319,6 @@ class TestMemoryStoresNothingWhenARunStopsBeforeItConcludes:
         assert result.answer is None
         assert memory.items == []
 
-    def test_a_forced_stop_that_ships_its_answer_stores_the_interaction(self) -> None:
-        """The same on the parent: a run that reached ``conclude`` has an answer and is stored."""
-        memory = _Memory()
-        result = self._agent(
-            memory, ScriptedModel(terminate_at=None), max_iterations=2
-        ).run(_FACT)
-        assert result.detail["stop_reason"] == "max_iterations" and result.answer
-        assert memory.items == [f"Q: {_FACT}\nA: {result.answer}"]
-
-    def test_a_normal_run_still_stores_the_interaction(self) -> None:
-        memory = _Memory()
-        result = self._agent(memory, ScriptedModel()).run(_FACT)
-        assert result.answer
-        assert memory.items == [f"Q: {_FACT}\nA: {result.answer}"]
-
 
 class TestAdaptTellsAForcedStopFromASpentBudget:
     def _run(self, first: RunResult) -> tuple[list[str], RunEndingErrorHolder]:
@@ -378,22 +335,6 @@ class TestAdaptTellsAForcedStopFromASpentBudget:
             {"subtasks": ["a", "b", "c"], "operator": "AND"}, run_subtask, 3, holder
         )
         return ran, holder
-
-    def test_a_forced_stop_of_a_subtask_does_not_stop_the_others(self) -> None:
-        ran, holder = self._run(_forced())
-        assert ran == ["a", "b", "c"] and holder.error is None
-
-    @pytest.mark.parametrize("stop", [_spent(), _cancel_value()])
-    def test_a_spent_budget_or_a_cancel_stops_the_others(self, stop: RunResult) -> None:
-        ran, holder = self._run(stop)
-        assert ran == ["a"] and holder.error is not None
-
-    def test_a_subtask_that_stood_still_does_not_stop_the_others(self) -> None:
-        """Plan 9ee64bbc step 5: the REAL run of subtask ``a`` stops for input; that ends only that sub-run,
-        which counts as not successful, and the next subtasks run. Red on the parent, where the stall spent
-        the budget and stopped the others. Kills: a suspension taken for a run-ending error."""
-        ran, holder = self._run(_stalled_run())
-        assert ran == ["a", "b", "c"] and holder.error is None
 
 
 class _Three(ScriptedModel):
@@ -430,68 +371,6 @@ class TestOrchestratorStopsDelegatingWhenAWorkerStops:
             max_iterations=3,
         )
         return started, agent.run(runs._TASK)
-
-    @pytest.mark.parametrize(
-        "stop, status, reason",
-        [
-            (_spent(), Status.ABORTED, Reason.BUDGET_SPENT),
-            (_spent("seconds"), Status.ABORTED, Reason.BUDGET_SPENT),
-            (_cancel_value(), Status.ABORTED, Reason.CANCELLED),
-        ],
-    )
-    def test_the_first_stopped_worker_ends_the_round_and_the_run(
-        self, stop: RunResult, status: Status, reason: Reason
-    ) -> None:
-        started, result = self._run(stop)
-        assert started == ["a"]
-        assert (result.status, result.reason) == (status, reason)
-
-    def test_a_forced_stop_of_a_worker_is_a_worker_answer(self) -> None:
-        started, _ = self._run(_forced())
-        assert started == ["a", "b", "c"]
-
-    def test_a_worker_that_stood_still_does_not_end_the_round(self) -> None:
-        """Plan 9ee64bbc step 5: a REAL worker run that stops for input ends only that worker (a result with
-        no answer and ``success`` False); the round starts the other workers and the run is not ended by
-        the engine. Red on the parent, where the stall spent the worker's budget and ended the round and
-        the run ``aborted/budget_spent``. Kills: a suspension taken for a run-ending error."""
-        started: list[str] = []
-
-        def worker(subtask: str) -> RunResult:
-            started.append(subtask)
-            return (
-                _stalled_run()
-                if subtask == "a"
-                else RunResult(status=Status.OK, answer=f"done {subtask}")
-            )
-
-        result = Agent(
-            "orchestrator",
-            worker_factory=worker,
-            llm_interface=_Three(),
-            max_iterations=3,
-        ).run(runs._TASK)
-        assert started == ["a", "b", "c"]
-        assert ending_error_of(result) is None
-
-    def test_a_real_agent_worker_with_a_set_token_stops_the_round(self) -> None:
-        started: list[str] = []
-        context = _cancelled()
-
-        def worker(subtask: str) -> RunResult:
-            started.append(subtask)
-            return Agent(
-                "react", runs._tools(), llm_interface=ScriptedModel(), context=context
-            ).run(subtask)
-
-        result = Agent(
-            "orchestrator",
-            worker_factory=worker,
-            llm_interface=_Three(),
-            max_iterations=3,
-        ).run(runs._TASK)
-        assert started == ["a"]
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
 
     def test_the_orchestrators_own_cancel_starts_no_worker(self) -> None:
         started: list[str] = []

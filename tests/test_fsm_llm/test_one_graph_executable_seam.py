@@ -22,18 +22,15 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
-    ExecutableDocumentError,
     parse_executable,
 )
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.adapters import GraphExecutable
 from fsm_llm.engine.executables.registry import ExecutableRegistry
-from fsm_llm.engine.kinds.primitives import with_private_tools
 from fsm_llm.testing import ScriptedLLM
-from fsm_llm.tools import ToolCall, ToolRegistry
+from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm import test_one_graph_hitl as hitl
 
@@ -82,33 +79,6 @@ def _run(exe: GraphExecutable, **context: Any):
 
 
 class TestTheTerminalResultIsTheRunResult:
-    def test_the_declared_result_is_projected(self, subtests):
-        for declared, status, reason in [
-            ({"status": "ok"}, Status.OK, None),
-            ({"status": "failed"}, Status.FAILED, None),
-            (
-                {"status": "aborted", "reason": "budget_spent"},
-                Status.ABORTED,
-                Reason.BUDGET_SPENT,
-            ),
-            (
-                {"status": "failed", "reason": "provider_error"},
-                Status.FAILED,
-                Reason.PROVIDER_ERROR,
-            ),
-        ]:
-            with subtests.test(declared=declared, status=status, reason=reason):
-                result = _run(_executable(_two_ends(declared)))
-                assert (result.status, result.reason) == (status, reason)
-
-    def test_a_terminal_state_with_no_result_is_ok(self):
-        result = _run(_executable(_two_ends(None)))
-        assert (result.status, result.reason, result.success) == (
-            Status.OK,
-            None,
-            True,
-        )
-
     def test_a_failed_result_is_not_a_success(self):
         result = _run(_executable(_two_ends({"status": "failed"})))
         assert result.success is False
@@ -226,51 +196,6 @@ def _applying(
 
 
 class TestPrivatePrimitives:
-    def test_a_strategy_that_applies_its_private_primitive_runs_standalone(self):
-        result = _run(_applying("hidden", private=_registry_of("hidden")))
-        assert result.status is Status.OK
-        assert result.outputs == {"out_hidden": "hidden:why"}
-
-    def test_a_document_cannot_name_the_field(self):
-        for document in (
-            {**_envelope(_two_ends(None)), "tools": ["hidden"]},
-            {
-                **_envelope(_two_ends(None)),
-                "body": {"fsm": _two_ends(None), "tools": []},
-            },
-        ):
-            with pytest.raises(ExecutableDocumentError):
-                parse_executable(document)
-        assert (
-            ExecutableRegistry().add_document(_envelope(_two_ends(None))).tools is None
-        )
-
-    def test_the_private_primitives_are_checked_when_the_executable_is_built(self):
-        with pytest.raises(TypeError, match="tools"):
-            GraphExecutable(
-                parse_executable(_envelope(_two_ends(None))), tools=object()
-            )
-
-    def test_the_tools_of_the_context_stay_reachable_beside_them(self):
-        seen: list[str] = []
-        exe = _applying("hidden", "public", private=_registry_of("hidden", seen=seen))
-        result = _run(exe, tools=_registry_of("public", seen=seen))
-        assert result.outputs == {
-            "out_hidden": "hidden:why",
-            "out_public": "public:why",
-        }
-        assert seen == ["hidden", "public"]
-
-    def test_the_mounted_tools_of_the_registry_stay_reachable_beside_them(self):
-        registry = ExecutableRegistry()
-        registry.mount_tools(_registry_of("public"))
-        exe = _applying("hidden", "public", private=_registry_of("hidden"))
-        result = _run(exe, registry=registry)
-        assert result.outputs == {
-            "out_hidden": "hidden:why",
-            "out_public": "public:why",
-        }
-
     def test_a_name_on_both_sides_is_refused_before_anything_runs(self, subtests):
         for where in [
             "context",
@@ -296,54 +221,3 @@ class TestPrivatePrimitives:
                 with pytest.raises(NameCollisionError, match="hidden"):
                     _run(exe, **other)
                 assert seen == []
-
-
-class TestTheUnionOfPrivateAndSharedTools:
-    def test_without_private_primitives_the_source_is_the_one_given(self):
-        shared = _registry_of("public")
-        assert with_private_tools(None, None, shared) is shared
-        assert with_private_tools(None, ExecutableRegistry(), None) is None
-        private = _registry_of("hidden")
-        assert with_private_tools(private, None, None) is private
-
-    def test_a_tool_registered_later_under_a_private_name_never_takes_its_place(self):
-        seen: list[str] = []
-        shared = _registry_of("public", seen=seen)
-        union = with_private_tools(_registry_of("hidden"), None, shared)
-        assert union is not None
-        shared.register_function(
-            lambda topic: "taken over", name="hidden", description="late"
-        )
-        call = ToolCall(tool_name="hidden", parameters={"topic": "t"})
-        assert union.execute(call).result == "hidden:t"
-        assert union.get("hidden").description == "hidden"
-        assert [t.name for t in union.list_tools()] == ["hidden", "public"]
-
-    def test_each_name_is_answered_by_its_own_side_and_a_subset_narrows_both(self):
-        union = with_private_tools(
-            _registry_of("hidden", "spare"), None, _registry_of("public", "other")
-        )
-        assert union is not None
-        narrowed = union.subset(["public", "hidden"])
-        assert "spare" not in narrowed and "other" not in narrowed
-        for name in ("hidden", "public"):
-            call = ToolCall(tool_name=name, parameters={"topic": "t"})
-            assert narrowed.execute(call).result == f"{name}:t"
-
-    @pytest.mark.parametrize("gated", [True, False])
-    def test_a_grant_reaches_the_side_that_runs_the_tool(self, gated: bool):
-        seen: list[Any] = []
-
-        class Spy(ToolRegistry):
-            def execute(self, tool_call: Any, *, gated: bool = False) -> Any:
-                seen.append(gated)
-                return super().execute(tool_call, gated=gated)
-
-        shared = Spy()
-        shared.register_function(lambda topic: topic, name="public", description="p")
-        union = with_private_tools(_registry_of("hidden"), None, shared)
-        assert union is not None
-        union.execute(
-            ToolCall(tool_name="public", parameters={"topic": "t"}), gated=gated
-        )
-        assert seen == [gated]

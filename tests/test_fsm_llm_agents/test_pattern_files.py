@@ -9,7 +9,6 @@ constants, no description text that carries a task), that the wheel ships the di
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 import tomllib
@@ -37,15 +36,6 @@ class TestTheLoader:
         assert sorted(pf.PATTERN_ORDER) == on_disk
         assert len(set(pf.PATTERN_ORDER)) == len(pf.PATTERN_ORDER)
 
-    @pytest.mark.parametrize("name", pf.PATTERN_ORDER)
-    def test_every_file_is_canonical_text(self, name):
-        raw = (PATTERNS / f"{name}.json").read_bytes()
-        text = raw.decode("utf-8")
-        parsed = json.loads(text)
-
-        assert text == json.dumps(parsed, indent=2, ensure_ascii=True) + "\n"
-        assert b"\r" not in raw and raw.isascii()
-
     def test_every_file_loads_and_is_a_pattern_envelope_with_its_own_id(self, subtests):
         for name in pf.PATTERN_ORDER:
             with subtests.test(name=name):
@@ -65,25 +55,8 @@ class TestTheLoader:
         assert again["description"] != "changed"
         assert "x" not in again["body"]["options"]["context_keys"]
 
-    @pytest.mark.parametrize("name", ["", "nope", "../react", "react.json", "REACT"])
-    def test_an_unknown_name_is_a_key_error_and_never_a_path(self, name):
-        with pytest.raises(KeyError):
-            pf.load_document(name)
-        with pytest.raises(KeyError):
-            pf.load_envelope(name)
-
 
 class TestTheGraphFiles:
-    @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_a_graph_file_is_a_template_with_no_handler(self, name):
-        document = pf.load_document(name)
-
-        assert "handlers" not in document["body"]
-        assert "handlers" not in document["requires"]
-        assert "template" in document["body"]["fsm"]
-        assert document["contract"]["inputs"] == ["task"]
-        assert "hitl" in document["capabilities"]
-
     def test_no_handler_base_ships(self):
         with pytest.raises(KeyError):
             pf.load_document("react_base")

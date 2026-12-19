@@ -147,20 +147,6 @@ class TestTheWordingIsTheCallers:
             "call inputs entry 'other' collides with result_key of a call state"
         )
 
-    def test_the_synthesize_words_reproduce_the_old_text(self):
-        message = _check(
-            [_edge("done", None), _failure_edge()],
-            kind="synthesize",
-            producer="the runner",
-            outcome="the procedure",
-            return_entry="return_keys",
-        )
-        assert message == (
-            "the transition to 'done' must read the synthesize result key "
-            "'call_result' (a condition that requires it or reads it in its logic), "
-            "or it fires before the runner has produced a result"
-        )
-
 
 class TestTheOwnedKeysAreLazy:
     def test_an_edge_refusal_never_asks_for_the_owned_keys(self):

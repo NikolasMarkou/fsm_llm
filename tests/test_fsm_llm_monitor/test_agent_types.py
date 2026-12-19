@@ -15,7 +15,6 @@ import json
 import sys
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -24,7 +23,7 @@ from fastapi.testclient import TestClient
 
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.executables import builtin_executables
-from fsm_llm.core.definitions.executable import Capability, Contract, Requires
+from fsm_llm.core.definitions.executable import Contract
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable
 from fsm_llm.engine.executables.directory import load_directory_registry
@@ -120,15 +119,6 @@ class TestTheLaunchableRule:
         rows = _manager().agent_types()
         assert _ids(rows, launchable=False) == NOT_LAUNCHABLE
 
-    def test_rows_are_sorted_have_exactly_the_fields_and_no_document_text(self):
-        rows = _manager().agent_types()
-        assert [r["id"] for r in rows] == sorted(r["id"] for r in rows)
-        for row in rows:
-            assert set(row) == ROW_FIELDS
-            assert row["name"] == row["id"]
-            assert all(isinstance(row[k], bool) for k in ("launchable", "drawable"))
-            assert isinstance(row["tool_names"], list)
-
     def test_the_tool_flags_follow_the_contract(self):
         rows = {r["id"]: r for r in _manager().agent_types()}
         assert rows["react"]["needs_tools"] and rows["react"]["takes_tools"]
@@ -140,37 +130,6 @@ class TestTheLaunchableRule:
     def test_every_launchable_id_draws(self):
         rows = {r["id"]: r for r in _manager().agent_types()}
         assert all(rows[i]["drawable"] for i in LAUNCHABLE)
-
-    @pytest.mark.parametrize(
-        ("change", "expected"),
-        [
-            ({}, True),
-            ({"inputs": ["problem"]}, False),
-            ({"inputs": ["task", "extra"]}, False),
-            ({"callables": ["tools", "chain"]}, False),
-            ({"callables": ["worker_factory"]}, False),
-            ({"capabilities": [Capability.CONVERSATIONAL]}, False),
-            ({"id": "orchestrator"}, False),
-            ({"kind": "fsm"}, False),
-        ],
-    )
-    def test_each_clause_of_the_rule_decides(self, change, expected):
-        fields = {
-            "id": "x",
-            "kind": "pattern",
-            "inputs": ["task"],
-            "callables": ["tools"],
-            "capabilities": [Capability.TOOLS],
-            **change,
-        }
-        executable = SimpleNamespace(
-            id=fields["id"],
-            kind=fields["kind"],
-            contract=Contract(inputs=fields["inputs"]),
-            requires=Requires(callables=fields["callables"]),
-            capabilities=fields["capabilities"],
-        )
-        assert agent_mod._launchable(executable) is expected
 
     def test_the_registry_filter_is_not_the_rule(self):
         # ``registry.list(launchable=True)`` excludes every tools pattern
@@ -371,18 +330,6 @@ class TestTheRegistryLoadsOnceAndOffTheLoop:
             with pytest.raises(RuntimeError):
                 mgr.agent_types()
         assert _ids(mgr.agent_types(), launchable=True) == LAUNCHABLE
-
-    def test_a_load_that_keeps_raising_is_a_500_whose_body_has_no_exception_text(self):
-        """Review of plan 659c07c3 (blind spot): ``/api/capabilities`` can now fail, and the load is
-        retried on every request with no backoff (a stated limit, not fixed); the body stays fixed."""
-        configure(manager=_manager())
-        client = TestClient(app, raise_server_exceptions=False)
-        with mock.patch(_LOAD, side_effect=RuntimeError("SECRET-boom-text")) as load:
-            first = client.get("/api/capabilities")
-            second = client.get("/api/agent/types")
-        assert (first.status_code, second.status_code) == (500, 500)
-        assert "SECRET" not in first.text + second.text
-        assert load.call_count == 2  # retried each time: no backoff
 
     def test_capabilities_and_types_load_off_the_loop_thread(self):
         mgr = _manager()

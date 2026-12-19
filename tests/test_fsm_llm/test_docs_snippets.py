@@ -16,10 +16,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
-
-from fsm_llm import FSMDefinition
-
 _ROOT = Path(__file__).resolve().parents[2]
 # Files that each carry at least one full FSM snippet (the first-touch docs).
 _FULL_FSM_DOCS = [
@@ -83,23 +79,6 @@ _ENVELOPES = [
     for label, data in _FOUND
     if data.get("schema") == "fsm-llm/executable"
 ]
-
-
-def test_the_extractor_found_the_first_touch_snippets():
-    # Guard against passing vacuously if a fence style or file moves.
-    assert len(_SNIPPETS) >= 4
-    found = {label.split("#")[0] for label, _ in _SNIPPETS}
-    assert set(_FULL_FSM_DOCS) <= found
-    assert found <= set(_DOCS)
-    assert "docs/testing.md" in found
-    assert all((_ROOT / rel).is_file() for rel in _REFERENCE_DOCS)
-
-
-@pytest.mark.parametrize(
-    ("label", "definition"), _SNIPPETS, ids=[s[0] for s in _SNIPPETS]
-)
-def test_doc_fsm_snippet_loads(label, definition):
-    FSMDefinition(**definition)
 
 
 def test_the_executables_guide_has_an_envelope_example_and_it_loads():

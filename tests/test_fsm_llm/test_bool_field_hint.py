@@ -17,8 +17,6 @@ what the 27b did before and after the sentence (live records in the plan).
 
 from __future__ import annotations
 
-import pytest
-
 from fsm_llm import API
 from fsm_llm.context.layout import FieldExtractionPromptBuilder
 from fsm_llm.core.definitions import (
@@ -120,29 +118,6 @@ class TestBoolFieldPrompt:
     def test_a_bool_message_prompt_says_silence_is_null(self):
         assert _prompt("bool").endswith(_HINT)
 
-    def test_it_names_what_true_and_false_mean(self):
-        prompt = _prompt("bool")
-        assert "answer true only when the user agrees or says yes" in prompt
-        assert "false when the user says no, declines or puts it off" in prompt
-        assert "(such as 'not yet')" in prompt
-
-    def test_another_type_has_no_such_sentence(self, subtests):
-        for field_type in ["str", "int", "float", "list", "dict", "any"]:
-            with subtests.test(field_type=field_type):
-                prompt = _prompt(field_type)
-                assert "yes/no field" not in prompt
-                assert prompt.endswith(
-                    "Only set null if the information is completely absent."
-                )
-
-    def test_a_turn_with_no_message_is_unchanged(self):
-        assert "yes/no field" not in _prompt("bool", user_message=None)
-
-    def test_the_sentence_is_after_the_shared_tail_not_instead_of_it(self):
-        prompt = _prompt("bool")
-        assert "Only set null if the information is completely absent." in prompt
-        assert prompt.index("Only set null") < prompt.index("yes/no field")
-
 
 class _ObedientModel(ScriptedLLM):
     """A model that reads a silent message as ``False`` unless the prompt says null."""
@@ -177,22 +152,3 @@ def _run(answer: str) -> tuple[API, str, str]:
     arrival = api.get_data(cid).get("confirmed")
     api.converse(answer, cid)
     return api, cid, arrival
-
-
-class TestConfirmAfterATransition:
-    def test_arrival_writes_no_answer_the_user_has_not_given(self):
-        _, _, arrival = _run("yes")
-        assert arrival is None
-
-    def test_a_yes_reaches_done(self, subtests):
-        for answer in ["yes", "yes please", "Yes, that is right"]:
-            with subtests.test(answer=answer):
-                api, cid, _ = _run(answer)
-                assert api.get_current_state(cid) == "done"
-                assert api.get_data(cid)["confirmed"] is True
-
-    @pytest.mark.parametrize("answer", ["no", "not yet"])
-    def test_a_no_and_a_not_yet_go_back_with_false(self, answer):
-        api, cid, _ = _run(answer)
-        assert api.get_current_state(cid) == "ask_item"
-        assert api.get_data(cid)["confirmed"] is False

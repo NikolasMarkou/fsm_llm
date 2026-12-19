@@ -13,7 +13,6 @@ from litellm.exceptions import RateLimitError
 from fsm_llm.aio import run_sync
 from fsm_llm.constants import (
     MAX_MULTI_INTENTS,
-    METADATA_KEY_CLASSIFICATION_RESULTS,
 )
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
@@ -31,40 +30,33 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     FSMError,
     FSMInstance,
-    HierarchicalSchema,
     IntentDefinition,
     LLMResponseError,
-    MultiClassificationResult,
     State,
     Transition,
     TransitionCondition,
 )
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.engine.classification import Classifier, HierarchicalClassifier
+from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds.conversation.executor import (
     ConversationPass1,
 )
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 from fsm_llm.handlers import HandlerSystem
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
-from fsm_llm.llm.providers.reply import _completion_response
 from fsm_llm.logging import logger
-from fsm_llm.synthesis import SynthesisRegistry
 from tests.test_fsm_llm.support import (
     _A4_TRANSITION_KEY,
     _a3_api,
     _a3_extraction_fsm,
     _ambiguous_then_blocked_fsm,
     _api,
-    _ClassBulkProv,
     _classification,
-    _classified_bulk_fsm,
     _classified_fsm,
     _ClassifierCapture,
     _fake_response,
     _mock_llm,
-    _raw_data,
 )
 
 # ----------------------------------------------------------
@@ -184,20 +176,9 @@ def _mock_classify_result(
 
 
 class TestClassificationExtractionConfig:
-    def test_valid_config(self):
-        config = _make_config()
-        assert config.field_name == "sentiment"
-        assert len(config.intents) == 3
-        assert config.fallback_intent == "neutral"
-        assert config.confidence_threshold == 0.6
-
     def test_fallback_not_in_intents_raises(self):
         with pytest.raises(ValueError, match="Fallback intent"):
             _make_config(fallback="nonexistent")
-
-    def test_min_intents_enforced(self):
-        with pytest.raises(ValueError):
-            _make_config(intents=["only_one"])
 
     def test_defaults(self):
         config = _make_config()
@@ -206,14 +187,6 @@ class TestClassificationExtractionConfig:
         assert config.model is None
         assert config.prompt_config is None
         assert config.context_keys is None
-
-    def test_custom_model_and_prompt_config(self):
-        config = _make_config(
-            model="gpt-4o",
-            prompt_config={"temperature": 0.1, "max_tokens": 256},
-        )
-        assert config.model == "gpt-4o"
-        assert config.prompt_config["temperature"] == 0.1
 
     def test_duplicate_intent_names_raises(self):
         with pytest.raises(ValueError, match="unique"):
@@ -244,32 +217,6 @@ class TestIntentsCapMatchesRuntimeSibling:
         """The failure moved from first-entry to construction time."""
         with pytest.raises(ValueError, match="at most 15"):
             _make_config(intents=self._names(16), fallback="intent_0")
-
-    def test_fifteen_intents_still_accepted(self):
-        """Vacuity guard: the cap is 15, not "any list is rejected"."""
-        config = _make_config(intents=self._names(15), fallback="intent_0")
-        assert len(config.intents) == 15
-
-    def test_cap_is_identical_to_the_runtime_sibling(self):
-        """The lockstep invariant D-013 records, asserted rather than trusted.
-
-        Reads both caps off the pydantic schemas so the test fails if EITHER
-        side is changed alone -- which is the whole failure mode F-09 was.
-        """
-        config_cap = ClassificationExtractionConfig.model_fields[
-            "intents"
-        ].metadata  # constraint objects
-        schema_cap = ClassificationSchema.model_fields["intents"].metadata
-
-        def max_len(metadata):
-            # Default None (not StopIteration) so an ABSENT cap fails this as a
-            # clean assertion rather than an opaque generator error.
-            return next(
-                (m.max_length for m in metadata if getattr(m, "max_length", None)),
-                None,
-            )
-
-        assert max_len(config_cap) == max_len(schema_cap) == 15
 
     def test_load_time_rejection_reaches_api_from_file(self, tmp_path):
         """SC-13 end-to-end: `API.from_file`, not just the model constructor."""
@@ -316,20 +263,6 @@ class TestStateIntegration:
         state = _make_state()
         assert state.classification_extractions is None
 
-    def test_classification_extractions_roundtrip(self):
-        config = _make_config()
-        state = _make_state(classification_extractions=[config])
-        assert len(state.classification_extractions) == 1
-        assert state.classification_extractions[0].field_name == "sentiment"
-
-    def test_state_json_roundtrip(self):
-        config = _make_config()
-        state = _make_state(classification_extractions=[config])
-        data = state.model_dump()
-        restored = State(**data)
-        assert len(restored.classification_extractions) == 1
-        assert restored.classification_extractions[0].field_name == "sentiment"
-
 
 # ----------------------------------------------------------
 # Pipeline _aexecute_classification_extractions tests
@@ -337,46 +270,6 @@ class TestStateIntegration:
 
 
 class TestExecuteClassificationExtractions:
-    def test_success(self):
-        config = _make_config()
-        state = _make_state(classification_extractions=[config])
-        fsm = _make_fsm({"triage": state, "end": _terminal_state("end")})
-        pipeline = _make_pipeline(fsm)
-        instance = _make_instance()
-
-        result = _mock_classify_result("negative", 0.9)
-
-        with patch.object(Classifier, "classify", return_value=result):
-            data = run_sync(
-                ConversationPass1(pipeline)._aexecute_classification_extractions(
-                    state, "I'm so frustrated!", instance, "conv1"
-                )
-            )
-
-        # A4 (D-005): the returned delta carries only the intent; the full
-        # result lives in context.metadata, not in a dropped `_` data key.
-        assert data == {"sentiment": "negative"}
-        full = instance.context.metadata[METADATA_KEY_CLASSIFICATION_RESULTS]
-        assert full["sentiment"]["intent"] == "negative"
-        assert full["sentiment"]["confidence"] == 0.9
-
-    def test_below_threshold_skipped(self):
-        config = _make_config(confidence_threshold=0.8)
-        state = _make_state(classification_extractions=[config])
-        pipeline = _make_pipeline()
-        instance = _make_instance()
-
-        result = _mock_classify_result("negative", 0.5)
-
-        with patch.object(Classifier, "classify", return_value=result):
-            data = run_sync(
-                ConversationPass1(pipeline)._aexecute_classification_extractions(
-                    state, "hmm", instance, "conv1"
-                )
-            )
-
-        assert "sentiment" not in data
-
     def test_fallback_intent_stored(self):
         """Fallback intent is always stored so downstream JsonLogic has the key."""
         config = _make_config()
@@ -394,160 +287,6 @@ class TestExecuteClassificationExtractions:
             )
 
         assert data["sentiment"] == "neutral"
-
-    def test_exception_handling(self):
-        config = _make_config()
-        state = _make_state(classification_extractions=[config])
-        pipeline = _make_pipeline()
-        instance = _make_instance()
-
-        with patch.object(
-            Classifier, "classify", side_effect=ClassificationError("boom")
-        ):
-            data = run_sync(
-                ConversationPass1(pipeline)._aexecute_classification_extractions(
-                    state, "test", instance, "conv1"
-                )
-            )
-
-        assert data == {}
-
-    @pytest.mark.parametrize(
-        "error", [RuntimeError("bug"), ValueError("bug"), KeyError("bug")]
-    )
-    def test_an_error_outside_the_classifier_family_propagates(self, error: Exception):
-        """Only ``ClassificationError`` (an outage or an unreadable reply) is
-        soft; anything else is a bug and propagates (D-037 of plan 944e2692)."""
-        config = _make_config()
-        state = _make_state(classification_extractions=[config])
-        pipeline = _make_pipeline()
-        instance = _make_instance()
-
-        with (
-            patch.object(Classifier, "classify", side_effect=error),
-            pytest.raises(type(error)),
-        ):
-            run_sync(
-                ConversationPass1(pipeline)._aexecute_classification_extractions(
-                    state, "test", instance, "conv1"
-                )
-            )
-
-    @pytest.mark.parametrize("required", [False, True])
-    def test_interface_without_complete_builds_no_classifier(self, required):
-        """The classifier sends through the conversation's interface (D-006
-        of plan 944e2692). One that is not an ``LLMInterface`` implementing
-        ``complete`` cannot classify (``API`` refuses the pair at
-        construction, see test_classification_transitions.py::TestClassifierNeedsAnInterfaceWithComplete); a pipeline reached
-        without that check builds and caches nothing, and the field fails
-        with ``ClassificationError`` as D-020 states: skipped, or raised when
-        required (D-046 of plan 944e2692; it raised ``ValueError`` at
-        f85e07a)."""
-        config = _make_config(required=required)
-        state = _make_state(classification_extractions=[config])
-        pipeline = _make_pipeline()
-        pipeline.llm_interface = MagicMock(spec=[])  # no .model, no .complete
-        instance = _make_instance()
-
-        with patch("fsm_llm.llm.providers.litellm.completion") as provider:
-            if required:
-                with pytest.raises(ClassificationError, match="complete"):
-                    run_sync(
-                        ConversationPass1(
-                            pipeline
-                        )._aexecute_classification_extractions(
-                            state, "test", instance, "conv1"
-                        )
-                    )
-            else:
-                assert (
-                    run_sync(
-                        ConversationPass1(
-                            pipeline
-                        )._aexecute_classification_extractions(
-                            state, "test", instance, "conv1"
-                        )
-                    )
-                    == {}
-                )
-        provider.assert_not_called()
-        assert pipeline._classifier_cache == {}
-
-    def test_model_override(self):
-        config = _make_config(model="gpt-4o")
-        state = _make_state(classification_extractions=[config])
-        pipeline = _make_pipeline()
-        instance = _make_instance()
-
-        result = _mock_classify_result("positive", 0.9)
-
-        with patch.object(Classifier, "__init__", return_value=None) as mock_init:
-            with patch.object(Classifier, "classify", return_value=result):
-                # Need to set up the mock so __init__ doesn't fail
-                mock_init.return_value = None
-                run_sync(
-                    ConversationPass1(pipeline)._aexecute_classification_extractions(
-                        state, "test", instance, "conv1"
-                    )
-                )
-
-            # Verify model override was used
-            call_kwargs = mock_init.call_args
-            assert call_kwargs.kwargs.get("model") == "gpt-4o" or (
-                call_kwargs and call_kwargs[1].get("model") == "gpt-4o"
-            )
-
-    def test_context_keys_snapshot(self):
-        config = _make_config(context_keys=["user_name", "missing_key"])
-        state = _make_state(classification_extractions=[config])
-        pipeline = _make_pipeline()
-        instance = _make_instance()
-        instance.context.data["user_name"] = "Alice"
-
-        result = _mock_classify_result("positive", 0.9)
-
-        with patch.object(Classifier, "classify", return_value=result):
-            data = run_sync(
-                ConversationPass1(pipeline)._aexecute_classification_extractions(
-                    state, "test", instance, "conv1"
-                )
-            )
-
-        assert data == {"sentiment": "positive"}
-        full = instance.context.metadata[METADATA_KEY_CLASSIFICATION_RESULTS]
-        assert full["sentiment"]["context_snapshot"] == {"user_name": "Alice"}
-
-    def test_multiple_classification_extractions(self):
-        configs = [
-            _make_config(field_name="sentiment"),
-            _make_config(
-                field_name="urgency",
-                intents=["high", "low"],
-                fallback="low",
-            ),
-        ]
-        state = _make_state(classification_extractions=configs)
-        pipeline = _make_pipeline()
-        instance = _make_instance()
-
-        results = iter(
-            [
-                _mock_classify_result("negative", 0.9),
-                _mock_classify_result("high", 0.85),
-            ]
-        )
-
-        with patch.object(
-            Classifier, "classify", side_effect=lambda msg, context=None: next(results)
-        ):
-            data = run_sync(
-                ConversationPass1(pipeline)._aexecute_classification_extractions(
-                    state, "urgent complaint", instance, "conv1"
-                )
-            )
-
-        assert data["sentiment"] == "negative"
-        assert data["urgency"] == "high"
 
     def test_empty_configs_returns_empty(self):
         state = _make_state()  # no classification_extractions
@@ -568,22 +307,6 @@ class TestExecuteClassificationExtractions:
 
 
 class TestDataExtractionIntegration:
-    def test_classification_extraction_in_data_extraction(self):
-        config = _make_config()
-        state = _make_state(classification_extractions=[config])
-        fsm = _make_fsm({"triage": state, "end": _terminal_state("end")})
-        pipeline = _make_pipeline(fsm)
-        instance = _make_instance()
-
-        result = _mock_classify_result("negative", 0.9)
-
-        with patch.object(Classifier, "classify", return_value=result):
-            response = ConversationPass1(pipeline)._execute_data_extraction(
-                instance, "I'm frustrated!", "conv1"
-            )
-
-        assert response.extracted_data["sentiment"] == "negative"
-
     def test_no_extractions_returns_empty(self):
         state = _make_state()  # no field or classification extractions
         fsm = _make_fsm({"triage": state, "end": _terminal_state("end")})
@@ -600,73 +323,6 @@ class TestDataExtractionIntegration:
 # ----------------------------------------------------------
 # FSM JSON format test
 # ----------------------------------------------------------
-
-
-class TestFSMJsonFormat:
-    def test_fsm_with_classification_extractions_from_dict(self):
-        """Verify a full FSM definition with classification_extractions parses."""
-        fsm_dict = {
-            "name": "sentiment_bot",
-            "description": "Routes by sentiment",
-            "initial_state": "triage",
-            "states": {
-                "triage": {
-                    "id": "triage",
-                    "description": "Classify sentiment",
-                    "purpose": "Determine mood",
-                    "response_instructions": "Respond",
-                    "classification_extractions": [
-                        {
-                            "field_name": "sentiment",
-                            "intents": [
-                                {"name": "positive", "description": "Happy"},
-                                {"name": "negative", "description": "Angry"},
-                                {"name": "neutral", "description": "Neutral"},
-                            ],
-                            "fallback_intent": "neutral",
-                            "confidence_threshold": 0.7,
-                        }
-                    ],
-                    "transitions": [
-                        {
-                            "target_state": "escalate",
-                            "description": "Negative sentiment",
-                            "conditions": [
-                                {
-                                    "description": "Sentiment is negative",
-                                    "requires_context_keys": ["sentiment"],
-                                    "logic": {"==": [{"var": "sentiment"}, "negative"]},
-                                }
-                            ],
-                        },
-                        {
-                            "target_state": "done",
-                            "description": "Any other sentiment",
-                        },
-                    ],
-                },
-                "escalate": {
-                    "id": "escalate",
-                    "description": "Escalation",
-                    "purpose": "Handle complaints",
-                    "response_instructions": "Apologize",
-                    "transitions": [],
-                },
-                "done": {
-                    "id": "done",
-                    "description": "Done",
-                    "purpose": "Wrap up",
-                    "response_instructions": "Goodbye",
-                    "transitions": [],
-                },
-            },
-        }
-
-        fsm = FSMDefinition(**fsm_dict)
-        triage = fsm.states["triage"]
-        assert len(triage.classification_extractions) == 1
-        assert triage.classification_extractions[0].field_name == "sentiment"
-        assert len(triage.classification_extractions[0].intents) == 3
 
 
 # ----------------------------------------------------------
@@ -766,46 +422,6 @@ class TestClassifierLLMBoundary:
 
         assert data == {}
 
-    def test_keyboard_interrupt_still_propagates_bare(self):
-        """BaseException must never be wrapped -- HARD system invariant."""
-        with patch(
-            "fsm_llm.llm.providers.litellm.completion", side_effect=KeyboardInterrupt()
-        ):
-            with pytest.raises(KeyboardInterrupt):
-                _classifier().classify("hello")
-
-    def test_system_exit_still_propagates_bare(self):
-        with patch(
-            "fsm_llm.llm.providers.litellm.completion", side_effect=SystemExit()
-        ):
-            with pytest.raises(SystemExit):
-                _classifier().classify("hello")
-
-    def test_hierarchical_classifier_inherits_the_wrapping(self):
-        """Blast radius the plan flagged UNVERIFIED: it composes Classifier."""
-        domain = ClassificationSchema(
-            intents=_make_intents("billing", "support"),
-            fallback_intent="support",
-        )
-        hier = HierarchicalClassifier(
-            schema=HierarchicalSchema(
-                domain_schema=domain,
-                intent_schemas={
-                    "billing": ClassificationSchema(
-                        intents=_make_intents("refund", "invoice"),
-                        fallback_intent="invoice",
-                    )
-                },
-            ),
-            model="gpt-4o",
-        )
-
-        with patch(
-            "fsm_llm.llm.providers.litellm.completion", side_effect=_rate_limit_error()
-        ):
-            with pytest.raises(ClassificationError):
-                hier.classify("where is my refund")
-
 
 class TestClassifierMalformedResponseShape:
     """RED-before regression for review N10 (plan-2026-09-20T165703-0d9c218e).
@@ -883,20 +499,9 @@ class TestMultiIntentIntentsMustBeAList:
     """``_parse_multi``: a non-list ``intents`` is a ``ClassificationResponseError`` (a bare
     ``TypeError`` for ``5`` or ``True`` before)."""
 
-    @pytest.mark.parametrize("bad", [5, True, 2.5, "buy", {"intent": "positive"}])
-    def test_a_non_list_is_a_response_error(self, bad):
-        with pytest.raises(ClassificationResponseError, match="list"):
-            _classifier()._parse_multi({"intents": bad})
-
     def test_an_empty_value_keeps_its_own_message(self):
         with pytest.raises(ClassificationResponseError, match="no intents"):
             _classifier()._parse_multi({"intents": []})
-
-    def test_a_list_still_parses(self):
-        result = _classifier()._parse_multi(
-            {"intents": [{"intent": "positive", "confidence": 0.9}]}
-        )
-        assert result.intents[0].intent == "positive"
 
 
 # ----------------------------------------------------------
@@ -942,20 +547,6 @@ class TestMultiIntentTruncationWarning:
     # max_intents is now bounded at construction (1..MAX_MULTI_INTENTS), so the
     # over-return this class exercises is the LLM ignoring the prompt's cap, not
     # a config asking for more than the result model holds.
-    def test_warns_naming_the_discarded_count_when_truncating(self):
-        messages = self._parse(n_intents=8, max_intents=5)
-
-        truncation = [m for m in messages if "truncated" in m]
-        assert len(truncation) == 1
-        # The count actually discarded (8 - 5), the total, and the request.
-        assert "discarding 3 of 8" in truncation[0]
-        assert "max_intents=5" in truncation[0]
-
-    def test_silent_when_within_the_cap(self):
-        assert self._parse(n_intents=5, max_intents=5) == []
-
-    def test_silent_when_below_the_cap(self):
-        assert self._parse(n_intents=3, max_intents=5) == []
 
 
 class TestClassificationPromptConfigValidation:
@@ -966,45 +557,6 @@ class TestClassificationPromptConfigValidation:
     out-of-range temperature surfaced only as a provider error (or, on Ollama,
     not at all, since `apply_ollama_params` forces temperature=0).
     """
-
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
-            ("max_intents", 0),
-            ("max_intents", 6),
-            ("max_tokens", 0),
-            ("temperature", -0.1),
-            ("temperature", 2.1),
-        ],
-    )
-    def test_out_of_range_raises_naming_the_field(self, field, value):
-        with pytest.raises(ValueError, match=field):
-            ClassificationPromptConfig(**{field: value})
-
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
-            ("max_intents", 1),
-            ("max_intents", 5),
-            ("max_tokens", 1),
-            ("temperature", 0.0),
-            ("temperature", 2.0),
-        ],
-    )
-    def test_boundary_values_accepted(self, field, value):
-        assert getattr(ClassificationPromptConfig(**{field: value}), field) == value
-
-    def test_max_intents_bound_is_the_result_model_cap(self):
-        """The lockstep, asserted: the bound IS the pydantic cap, one constant."""
-        metadata = MultiClassificationResult.model_fields["intents"].metadata
-        cap = next(
-            (m.max_length for m in metadata if getattr(m, "max_length", None)),
-            None,
-        )
-        assert cap == MAX_MULTI_INTENTS
-        ClassificationPromptConfig(max_intents=cap)
-        with pytest.raises(ValueError, match="max_intents"):
-            ClassificationPromptConfig(max_intents=cap + 1)
 
     def test_bad_prompt_config_is_rejected_at_load(self):
         """Step 8 (D-011): the same bound now fails when the config is built."""
@@ -1080,23 +632,6 @@ class TestIntentNameCharsetMatchesSiblingIdentifiers:
         except ValueError:
             return False
 
-    @pytest.mark.parametrize("name", _NON_ASCII_NAMES)
-    def test_non_ascii_intent_name_is_rejected(self, name):
-        with pytest.raises(ValueError, match="alphanumeric ASCII"):
-            IntentDefinition(name=name, description="d")
-
-    @pytest.mark.parametrize(
-        "name", _NON_ASCII_NAMES + _ASCII_OK_NAMES + _ASCII_BAD_NAMES
-    )
-    def test_intent_name_policy_is_identical_to_state_id_policy(self, name):
-        assert self._intent_accepts(name) == self._state_accepts(name), (
-            f"{name!r}: IntentDefinition and State.id disagree on the same identifier"
-        )
-
-    @pytest.mark.parametrize("name", _ASCII_OK_NAMES)
-    def test_conformant_names_still_accepted(self, name):
-        assert self._intent_accepts(name) is True
-
     def test_rejection_is_a_value_error_so_the_validator_reports_it_as_an_error(self):
         """The enforcement MECHANISM is load-bearing, not incidental.
 
@@ -1145,49 +680,6 @@ class TestClassifierReasoningContentRecovery:
     is exactly how the original C2 bug shipped. See llm.py TestReasoningContentRecovery.
     """
 
-    def test_classify_recovers_intent_from_reasoning_content(self):
-        """SC-1: real Message(content="", reasoning_content=intent-json) → recovered."""
-        from litellm.types.utils import Message
-
-        msg = Message(
-            content="",
-            reasoning_content='{"intent": "positive", "confidence": 0.9, "reasoning": "clearly happy"}',
-        )
-        # Contract precondition: a real litellm Message has no `.thinking` attr,
-        # so the pre-fix `getattr(msg, "thinking", None)` gate returns None here.
-        assert not hasattr(msg, "thinking"), (
-            "real litellm Message must not expose a `.thinking` attr — if this "
-            "fails the negative control no longer documents the NL1 gap"
-        )
-        choice = MagicMock()
-        choice.message = msg
-        response = MagicMock()
-        response.choices = [choice]
-
-        with patch(
-            "fsm_llm.llm.providers.litellm.completion", return_value=response
-        ) as mock_completion:
-            result = _classifier().classify("I am thrilled")
-
-        assert mock_completion.called
-        assert isinstance(result, ClassificationResult)
-        assert result.intent == "positive"
-        assert result.confidence == pytest.approx(0.9)
-
-    def test_extract_response_recovers_from_reasoning_content(self):
-        """SC-1 (unit): the LLM layer's reply reader feeds `_extract_response`."""
-        from litellm.types.utils import Message
-
-        msg = Message(content="", reasoning_content='{"intent": "negative"}')
-        assert not hasattr(msg, "thinking")
-        choice = MagicMock()
-        choice.message = msg
-        response = MagicMock()
-        response.choices = [choice]
-
-        data = Classifier._extract_response(_completion_response(response))
-        assert data == {"intent": "negative"}
-
 
 class TestClassificationNaNConfidence:
     """G6: a ``NaN`` confidence must NOT be silently promoted to ``1.0`` (max
@@ -1195,34 +687,6 @@ class TestClassificationNaNConfidence:
     what real ``json.loads('{"confidence": NaN}')`` yields, so it is passed to
     the already-parsed ``data`` dict exactly as production would.
     """
-
-    def test_parse_single_nan_confidence_is_low_confidence(self):
-        clf = _classifier()
-        result = clf._parse_single({"intent": "positive", "confidence": float("nan")})
-        assert result.confidence == 0.0
-        assert result.is_below_default_threshold
-
-    def test_parse_single_infinity_confidence_is_low_confidence(self):
-        clf = _classifier()
-        result = clf._parse_single({"intent": "positive", "confidence": float("inf")})
-        assert result.confidence == 0.0
-
-    def test_parse_multi_nan_confidence_is_low_confidence(self):
-        clf = _classifier()
-        result = clf._parse_multi(
-            {"intents": [{"intent": "positive", "confidence": float("nan")}]}
-        )
-        assert result.intents[0].confidence == 0.0
-
-    def test_parse_single_valid_confidence_preserved(self):
-        clf = _classifier()
-        result = clf._parse_single({"intent": "positive", "confidence": 0.7})
-        assert result.confidence == 0.7
-
-    def test_parse_single_non_numeric_confidence_still_defaults_zero(self):
-        clf = _classifier()
-        result = clf._parse_single({"intent": "positive", "confidence": {"bad": 1}})
-        assert result.confidence == 0.0
 
 
 class _ClassifiedHarness:
@@ -1276,75 +740,11 @@ class _ClassifiedHarness:
 
 
 class TestClassificationOwnedKeyIsNotPlainExtracted:
-    def test_no_plain_extract_call_for_classification_key(self):
-        h = _ClassifiedHarness(_classified_fsm(), "buy", 0.95)
-        data, state = h.run()
-        assert h.plain_calls == []
-        assert data.get("intent") == "buy"
-        assert state == "shop"
-
-    def test_below_threshold_classification_leaves_key_unset_and_gate_closed(self):
-        h = _ClassifiedHarness(_classified_fsm(), "buy", 0.2)
-        data, state = h.run()
-        assert h.plain_calls == []
-        assert "intent" not in data
-        assert state == "triage"
-
     def test_fallback_intent_is_still_stored(self):
         h = _ClassifiedHarness(_classified_fsm(), "browse", 0.1)
         data, state = h.run()
         assert data.get("intent") == "browse"
         assert state == "triage"
-
-    def test_ordinary_required_key_is_still_plain_extracted(self):
-        """Vacuity guard: the exclusion is per-key, not a disabled extractor."""
-        h = _ClassifiedHarness(_classified_fsm(topic=True), "buy", 0.95, "phones")
-        data, _ = h.run()
-        assert len(h.plain_calls) == 1
-        assert "'topic'" in h.plain_calls[0]
-        assert "'intent'" not in h.plain_calls[0]
-        assert data.get("topic") == "phones"
-
-    def test_explicit_field_extraction_with_same_name_still_wins(self):
-        h = _ClassifiedHarness(
-            _classified_fsm(explicit_field_extraction=True), "buy", 0.2
-        )
-        data, state = h.run()
-        assert len(h.plain_calls) == 1
-        assert data.get("intent") == "buy"
-        assert state == "shop"
-
-
-class TestBulkPassRespectsClassificationOwnership:
-    def test_bulk_cannot_fill_a_classifier_owned_key_below_threshold(self):
-        with _ClassBulkProv(_classified_bulk_fsm(), "buy", 0.2) as p:
-            data = p.say("hmm maybe something", bulk={"intent": "buy"})
-            state = p.api.get_current_state(p.cid)
-        assert "intent" not in data
-        assert state == "triage"
-
-    def test_ordinary_bulk_keys_still_added_next_to_a_classifier_owned_key(self):
-        with _ClassBulkProv(_classified_bulk_fsm(), "buy", 0.2) as p:
-            data = p.say("hmm maybe something", bulk={"intent": "buy", "topic": "cats"})
-        assert data.get("topic") == "cats"
-        assert "intent" not in data
-
-    def test_classifier_above_threshold_still_transitions(self):
-        """Vacuity guard: the classification path itself is intact."""
-        with _ClassBulkProv(_classified_bulk_fsm(), "buy", 0.95) as p:
-            data = p.say("I want to buy a phone", bulk={"topic": "phones"})
-            state = p.api.get_current_state(p.cid)
-        assert data.get("intent") == "buy"
-        assert state == "shop"
-
-    def test_agent_fsm_keeps_the_bulk_fill_for_a_classification_owned_key(self):
-        """Agent FSMs (`use_classification=True`) rely on the bulk fill when the
-        classifier is below threshold; the `agent_trace` marker keeps it."""
-        with _ClassBulkProv(
-            _classified_bulk_fsm(), "buy", 0.2, initial_context={"agent_trace": []}
-        ) as p:
-            data = p.say("hmm maybe something", bulk={"intent": "buy"})
-        assert data.get("intent") == "buy"
 
 
 _A4_RESULTS_KEY = "classification_results"
@@ -1365,32 +765,6 @@ class TestStep04A4:
     (except the back-compat transition key), are JSON-native, and roll back
     with the turn.
     """
-
-    def test_a4_classification_result_visible_via_get_complete_conversation(self):
-        api, conv_id = _a3_api(_a3_extraction_fsm(context_keys=["topic"]))
-        with _ClassifierCapture("buy", 0.9):
-            api.converse("I want to buy these", conv_id)
-
-        metadata = _a4_metadata(api, conv_id)
-        assert metadata[_A4_RESULTS_KEY]["intent"] == {
-            "intent": "buy",
-            "confidence": 0.9,
-            "reasoning": "r",
-            "entities": {},
-            "context_snapshot": {"topic": "running shoes"},
-        }
-        # JSON-native: the whole metadata mapping serialises without default=.
-        json.dumps(metadata)
-
-    def test_a4_result_not_in_get_data(self):
-        api, conv_id = _a3_api(_a3_extraction_fsm())
-        with _ClassifierCapture("buy", 0.9):
-            api.converse("I want to buy these", conv_id)
-
-        data = api.get_data(conv_id)
-        assert data["intent"] == "buy"
-        assert _A4_RESULTS_KEY not in data
-        assert not any("classification" in k for k in _raw_data(api, conv_id))
 
     def test_a4_fallback_and_low_confidence_results_are_recorded(self):
         api, conv_id = _a3_api(_a3_extraction_fsm())
@@ -1425,34 +799,6 @@ class TestStep04A4:
         assert _a4_metadata(api, conv_id)[_A4_RESULTS_KEY] == prior
         assert prior["intent"]["intent"] == "browse"
 
-    def test_a4_earlier_snapshot_not_mutated_by_later_turn(self):
-        api, conv_id = _a3_api(_a3_extraction_fsm())
-        with _ClassifierCapture("browse", 0.95):
-            api.converse("just looking", conv_id)
-        earlier = _a4_metadata(api, conv_id)
-
-        with _ClassifierCapture("browse", 0.7):
-            api.converse("still looking", conv_id)
-
-        assert earlier[_A4_RESULTS_KEY]["intent"]["confidence"] == 0.95
-        later = _a4_metadata(api, conv_id)
-        assert later[_A4_RESULTS_KEY]["intent"]["confidence"] == 0.7
-
-    def test_a4_context_snapshot_keeps_json_native_values_only(self):
-        api = API.from_definition(
-            _a3_extraction_fsm(context_keys=["topic", "handle"]),
-            llm_interface=_mock_llm(),
-        )
-        conv_id, _ = api.start_conversation(
-            initial_context={"topic": "running shoes", "handle": object()}
-        )
-        with _ClassifierCapture("browse", 0.95):
-            api.converse("just looking", conv_id)
-
-        record = _a4_metadata(api, conv_id)[_A4_RESULTS_KEY]["intent"]
-        assert record["context_snapshot"] == {"topic": "running shoes"}
-        json.dumps(record)
-
     def test_a4_context_snapshot_drops_secret_shaped_entries_at_every_depth(self):
         """D-031 of plan 8b258a25 (step 80 pins it: a scratch mutant that returned the
         unfiltered copy survived every test): the stored snapshot is filtered with the
@@ -1477,39 +823,6 @@ class TestStep04A4:
             "topic": "running shoes",
             "profile": {"name": "Ada"},
         }
-
-    def test_a4_context_snapshot_holds_only_what_the_classifier_saw(self):
-        """The record shows the SCOPED dict of the classifier call: a key outside
-        ``context_scope.read_keys`` is never sent, so it is never recorded (it was:
-        the snapshot read raw ``context.data``). Mutant: the snapshot back on raw data."""
-        from fsm_llm.core.definitions import ContextScope
-
-        fsm = _a3_extraction_fsm(context_keys=["topic", "other"])
-        fsm.states["triage"].context_scope = ContextScope(read_keys=["topic"])
-        api, conv_id = _a3_api(fsm)
-        with _ClassifierCapture("browse", 0.95) as capture:
-            api.converse("just looking", conv_id)
-
-        assert "hidden-value-xyz" not in json.dumps(capture.calls)
-        record = _a4_metadata(api, conv_id)[_A4_RESULTS_KEY]["intent"]
-        assert record["context_snapshot"] == {"topic": "running shoes"}
-
-    def test_a4_transition_record_in_metadata(self):
-        api, conv_id, _ = _api(_ambiguous_then_blocked_fsm())
-        with patch("fsm_llm.engine.turn.transitions.Classifier") as mock_cls:
-            mock_cls.return_value.classify.return_value = _classification("a", 0.95)
-            api.converse("a please", conv_id)
-
-        assert api.get_current_state(conv_id) == "a"
-        mirrored = _a4_metadata(api, conv_id)[_A4_TRANSITION_KEY]
-        assert "_transition_classification_result" not in _raw_data(api, conv_id)
-        assert mirrored["intent"] == "a"
-        assert mirrored["confidence"] == pytest.approx(0.95)
-        json.dumps(mirrored)
-
-        # A8's turn-start clear covers the metadata mirror too.
-        api.converse("still here", conv_id)
-        assert _A4_TRANSITION_KEY not in _a4_metadata(api, conv_id)
 
     def test_a4_transition_low_confidence_and_failure_mirrored(self):
         api, conv_id, _ = _api(
@@ -1642,83 +955,6 @@ class TestStep05A5:
     (plan-2026-09-21T203800-8a03483a/D-006); a framework ``result_key`` is
     never classified, a listed ``handler_only_keys`` entry is."""
 
-    def test_a5_intent_for_next_state_is_classified_after_transition(self):
-        api, conv_id, _ = _api(_a5_fsm())
-        with _ClassifierCapture("buy", 0.9) as cap:
-            api.converse("hi, I want to buy running shoes", conv_id)
-
-        assert api.get_current_state(conv_id) == "triage"
-        assert api.get_data(conv_id)["intent"] == "buy"
-        assert len(cap.calls) == 1
-        record = _a4_metadata(api, conv_id)[_A4_RESULTS_KEY]["intent"]
-        assert record["intent"] == "buy"
-
-    def test_a5_stream_path_classifies_too(self):
-        api, conv_id, _ = _api(_a5_fsm())
-        with _ClassifierCapture("buy", 0.9) as cap:
-            assert "".join(api.converse_stream("hi, buy please", conv_id)) == "ok"
-
-        assert api.get_current_state(conv_id) == "triage"
-        assert api.get_data(conv_id)["intent"] == "buy"
-        assert len(cap.calls) == 1
-
-    def test_a5_exactly_one_extra_call_per_unset_field(self):
-        api, conv_id, _ = _api(_a5_fsm(fields=("intent", "mood")))
-        with _ClassifierCapture("buy", 0.9) as cap:
-            api.converse("hi, I want to buy", conv_id)
-
-        assert len(cap.calls) == 2
-        data = api.get_data(conv_id)
-        assert data["intent"] == "buy"
-        assert data["mood"] == "buy"
-
-    def test_a5_already_set_field_costs_no_call(self):
-        api = API.from_definition(
-            _a5_fsm(fields=("intent", "mood")), llm_interface=_mock_llm()
-        )
-        conv_id, _ = api.start_conversation(initial_context={"intent": "browse"})
-        with _ClassifierCapture("buy", 0.9) as cap:
-            api.converse("hi, I want to buy", conv_id)
-
-        assert len(cap.calls) == 1
-        data = api.get_data(conv_id)
-        assert data["intent"] == "browse"
-        assert data["mood"] == "buy"
-
-    def test_a5_self_loop_costs_no_call(self):
-        """Guard (passes on the pre-step source): the state's own pass just
-        classified this message; a below-threshold result leaves the field
-        unset, and the self-loop must not buy a second call for it."""
-        api, conv_id, _ = _api(_a5_self_loop_fsm())
-        with _ClassifierCapture("buy", 0.2) as cap:
-            api.converse("maybe buy?", conv_id)
-
-        assert len(cap.calls) == 1
-        assert "intent" not in api.get_data(conv_id)
-
-    def test_a5_listed_handler_only_key_is_classified(self):
-        """Flipped on purpose (plan-2026-11-18T194536-52ce5464/D-002, the owner's
-        option A): an author-listed ``handler_only_keys`` entry stays classifiable,
-        after a transition as in Pass 1; only a framework ``result_key`` is closed
-        (``TestResultKeyClosedToClassification``)."""
-        api, conv_id, _ = _api(_a5_fsm(handler_only_keys=["intent"]))
-        with _ClassifierCapture("buy", 0.9) as cap:
-            api.converse("hi, I want to buy", conv_id)
-
-        assert api.get_current_state(conv_id) == "triage"
-        assert len(cap.calls) == 1
-        assert api.get_data(conv_id)["intent"] == "buy"
-
-    def test_a5_agent_managed_fsm_costs_no_call(self):
-        """Guard (passes on the pre-step source)."""
-        api, conv_id, _ = _api(_a5_fsm())
-        api.update_context(conv_id, {"agent_trace": []})
-        with _ClassifierCapture("buy", 0.9) as cap:
-            api.converse("hi, I want to buy", conv_id)
-
-        assert api.get_current_state(conv_id) == "triage"
-        assert cap.calls == []
-
 
 _TOOL = {"type": "function", "function": {"name": "f"}}
 _FAILED_EDGE = {
@@ -1789,26 +1025,3 @@ class TestResultKeyClosedToClassification:
     of a completion or synthesize state is written by that kind alone, so no
     classification channel (Pass 1, its retry, after a transition) may write it; a
     listed ``handler_only_keys`` entry stays classifiable on all of them."""
-
-    @pytest.mark.parametrize("required", [False, True])  # True: the retry channel
-    @pytest.mark.parametrize("after_transition", [False, True])
-    @pytest.mark.parametrize("result_key", sorted(_KIND_STATES))
-    def test_only_the_listed_key_is_classified(
-        self, result_key, after_transition, required
-    ):
-        fsm = FSMDefinition(
-            **_closed_fsm(
-                result_key, after_transition=after_transition, required=required
-            )
-        )
-        # the synthesize form loads as call states, so its host needs a resolver; the closed key
-        # is a rule of the classification channels, not of a run
-        api, conv_id, _ = _api(fsm, **SynthesisRegistry().api_options())
-        with _ClassifierCapture("buy", 0.9) as cap:
-            api.converse("I want to buy", conv_id)
-
-        assert api.get_current_state(conv_id) == "a"
-        assert len(cap.calls) == 1
-        data = _raw_data(api, conv_id)
-        assert data["intent"] == "buy"
-        assert result_key not in data

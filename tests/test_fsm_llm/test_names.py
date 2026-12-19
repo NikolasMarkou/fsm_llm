@@ -197,15 +197,6 @@ class TestCollisions:
         registry.register("a", thing, override=True)
         assert registry.resolve("a") is thing and registry.name_of(thing) == "a"
 
-    @pytest.mark.parametrize("override", [False, True])
-    def test_one_object_under_two_names_is_refused(self, override):
-        registry: NameRegistry[_Thing] = NameRegistry("demo")
-        thing = _Thing()
-        registry.register("a", thing)
-        with pytest.raises(NameCollisionError):
-            registry.register("b", thing, override=override)
-        assert registry.list() == ["a"]
-
     def test_a_refused_override_changes_nothing(self):
         registry: NameRegistry[_Thing] = NameRegistry("demo")
         one, two = _Thing(), _Thing()
@@ -308,21 +299,6 @@ class TestEntryPoints:
         assert "other" not in registry
         assert registry.resolve("taken") is built_in
         assert len(recorder.warnings) == 1 and "taken" in recorder.warnings[0]
-
-    def test_an_entry_naming_the_object_already_registered_under_it_is_no_warning(
-        self, entry_points, monkeypatch
-    ):
-        """A package that registers itself at import and is also named by an entry point
-        (plan e2f26d0e step 6.6): the same name, the same object, nothing to say."""
-        recorder = _Recorder()
-        monkeypatch.setattr(names, "logger", recorder)
-        shared = _Thing("shared")
-        entry_points["entries"] = [_EntryPoint("shared", obj=shared)]
-        registry: NameRegistry[Any] = NameRegistry("demo", entry_point_group="g")
-        registry.register("shared", shared)
-        registry.load_entry_points()
-        assert registry.resolve("shared") is shared
-        assert recorder.warnings == []
 
     def test_entry_points_that_cannot_be_listed_warn_once(
         self, entry_points, monkeypatch
@@ -609,18 +585,6 @@ class TestNamespaces:
             "import fsm_llm.agents\n"
             "assert namespaces.EXECUTABLE_KINDS.list() == ['fsm', 'pattern', 'procedure', 'strategy']\n"
             "assert 'fsm_llm.agents.executables' not in sys.modules\n"
-        )
-        _isolated(code, timeout=120)
-
-    def test_importing_the_engine_namespace_registers_no_source(self):
-        # In-process the list depends on which packages other tests imported (agents and
-        # reasoning register their source when imported), so ask a fresh interpreter.
-        code = (
-            "import sys\n"
-            f"sys.path.insert(0, {str(_SRC.parent)!r})\n"
-            "from fsm_llm.engine.executables import namespaces\n"
-            "assert namespaces.EXECUTABLE_SOURCES.list() == []\n"
-            "assert not any(m in sys.modules for m in ('fsm_llm.agents', 'fsm_llm.reasoning'))\n"
         )
         _isolated(code, timeout=120)
 

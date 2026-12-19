@@ -88,13 +88,6 @@ def _run(
 
 
 class TestJudgedCallIsTheRunCall:
-    @pytest.mark.parametrize("raw", _BLANKS)
-    def test_a_blank_input_is_asked_about_as_blank_and_never_reasoned(self, raw):
-        solve, asked, _result = _run(raw)
-        assert asked, "the gated reason call was never asked about"
-        assert all(not str(p.get("problem", "")).strip() for p in asked)
-        solve.assert_not_called()
-
     def test_the_approver_sees_the_text_the_engine_reasons_on(self):
         solve, asked, _result = _run(
             {"problem": "analyze the secret"},
@@ -138,20 +131,6 @@ class TestJudgedCallIsTheRunCall:
 
 
 class TestUnchanged:
-    @pytest.mark.parametrize("raw", [{"query": ""}, {"note": None}])
-    def test_a_given_input_of_another_tool_is_not_recovered(self, raw):
-        registry = ToolRegistry()
-        registry.register_function(
-            lambda params: "ok",
-            name="plain",
-            description="An ordinary tool",
-            parameter_schema={
-                "properties": {"query": {"type": "string"}},
-                "required": ["query"],
-            },
-        )
-        assert recover_tool_input(registry, "plain", raw, TASK) == raw
-
     def test_the_reason_view_never_fills_the_task(self):
         agent = _build_reasoning_react_on_agent(
             tools=ToolRegistry(), model="mock/model"

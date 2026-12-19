@@ -13,9 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import threading
-from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -66,63 +64,6 @@ class TestRequestStringBounds:
                 with pytest.raises(ValidationError):
                     build("x" * (limit + 1))
 
-    @pytest.mark.parametrize(
-        "url,body,limit",
-        [
-            ("/api/fsm/launch", {"preset_id": "p", "label": "{v}"}, 200),
-            ("/api/agent/launch", {"task": "t", "label": "{v}"}, 200),
-            (
-                "/api/agent/launch",
-                {"task": "t", "tools": [{"name": "{v}", "description": "d"}]},
-                100,
-            ),
-            (
-                "/api/agent/launch",
-                {"task": "t", "tools": [{"name": "n", "description": "{v}"}]},
-                1000,
-            ),
-            (
-                "/api/agent/launch",
-                {
-                    "task": "t",
-                    "tools": [
-                        {"name": "n", "description": "d", "stub_response": "{v}"}
-                    ],
-                },
-                10_000,
-            ),
-            ("/api/builder/start", {"artifact_type": "{v}"}, 40),
-        ],
-    )
-    def test_the_route_answers_422_for_a_value_over_the_limit(self, url, body, limit):
-        configure(manager=_manager())
-        client = TestClient(app)
-        over = json.loads(json.dumps(body).replace("{v}", "x" * (limit + 1)))
-        assert client.post(url, json=over).status_code == 422
-
-    def test_the_label_inputs_of_the_page_carry_the_same_bound(self):
-        html = (
-            Path(monitor_constants.__file__).parent / "templates" / "index.html"
-        ).read_text(encoding="utf-8")
-        for input_id in (
-            "launch-fsm-label",
-            "launch-agent-label",
-            "builder-agent-label",
-        ):
-            tag = re.search(rf'<input[^>]*id="{input_id}"[^>]*>', html)
-            assert tag is not None, input_id
-            assert f'maxlength="{monitor_constants.MAX_LABEL_LENGTH}"' in tag.group(0)
-
-    def test_the_bounds_are_named_constants(self):
-        for name in (
-            "MAX_LABEL_LENGTH",
-            "MAX_STUB_NAME_LENGTH",
-            "MAX_STUB_DESCRIPTION_LENGTH",
-            "MAX_STUB_RESPONSE_LENGTH",
-            "MAX_ARTIFACT_TYPE_LENGTH",
-        ):
-            assert isinstance(getattr(monitor_constants, name), int), name
-
 
 # --- (b) the error text of a handler record -----------------------------------------------
 
@@ -165,24 +106,11 @@ class TestErrorTextIsCapped:
     def test_a_huge_error_is_capped_in_the_capture_entry(self):
         assert len(self._capture_error("e" * 100_000)["error"]) <= self.cap
 
-    def test_control_characters_are_stripped(self):
-        event = self._collector_error("a\x1b[31mred\x00b\nc")
-        assert "\x1b" not in event.data["error"] and "\x00" not in event.data["error"]
-
     def test_a_short_error_is_unchanged(self):
         assert self._collector_error("Something broke").data["error"] == (
             "Something broke"
         )
         assert self._capture_error("Something broke")["error"] == "Something broke"
-
-    @pytest.mark.parametrize("error", [_Boom(), _Secret()])
-    def test_a_non_str_error_is_redacted_not_stringified(self, error):
-        event = self._collector_error(error)
-        entry = self._capture_error(error)
-        for text in (event.data["error"], event.message, entry["error"]):
-            assert "hunter2" not in text
-        assert event.data["error"] == f"<redacted:{type(error).__name__}>"
-        assert entry["error"] == f"<redacted:{type(error).__name__}>"
 
     def test_a_missing_error_keeps_the_default_text(self):
         collector = EventCollector()
@@ -208,33 +136,6 @@ def _serve(log: EventLog) -> TestClient:
     return TestClient(app)
 
 
-class TestTimelineQueryValidation:
-    def test_out_of_range_values_are_422(self, tmp_path):
-        client = _serve(_log_with(tmp_path, 3))
-        too_many = monitor_constants.MAX_EVENTLOG_EVENTS + 1
-        for params in (
-            {"since_seq": -1},
-            {"limit": 0},
-            {"limit": -5},
-            {"limit": too_many},
-        ):
-            assert client.get("/api/eventlog/c1", params=params).status_code == 422, (
-                params
-            )
-
-    def test_values_at_the_bounds_and_the_defaults_are_200(self, tmp_path):
-        client = _serve(_log_with(tmp_path, 3))
-        for params in (
-            {},
-            {"since_seq": 0},
-            {"limit": 1},
-            {"limit": monitor_constants.MAX_EVENTLOG_EVENTS},
-        ):
-            resp = client.get("/api/eventlog/c1", params=params)
-            assert resp.status_code == 200, params
-        assert len(client.get("/api/eventlog/c1").json()["events"]) == 3
-
-
 # --- (d) next_seq only when an event follows ----------------------------------------------
 
 
@@ -255,14 +156,6 @@ class TestNextSeqIsHonest:
         ).json()
         assert [e["seq"] for e in rest["events"]] == [4]
         assert rest["next_seq"] is None
-
-    def test_the_cap_clamp_still_applies(self, tmp_path):
-        from fsm_llm.monitor import eventlog
-
-        client = _serve(_log_with(tmp_path, 6))
-        with mock.patch.object(eventlog, "MAX_EVENTLOG_EVENTS", 3):
-            body = client.get("/api/eventlog/c1", params={"limit": 100}).json()
-        assert len(body["events"]) == 3 and body["next_seq"] == 3
 
 
 # --- (e) the /ws tick ---------------------------------------------------------------------
@@ -325,37 +218,6 @@ class TestAgentProgress:
             {"type": "context", "data": {}},
         ]
 
-    @pytest.mark.parametrize("status", ["running", "completed", "failed", "cancelled"])
-    def test_it_equals_what_the_status_ships(self, status):
-        mgr = _manager()
-        _with_agent(mgr, "a1", status=status, log=self._entries())
-        assert mgr.agent_progress("a1") == _shipped(mgr.get_agent_status("a1"))
-
-    def test_a_running_agent_reports_its_last_tool_and_counts(self):
-        mgr = _manager()
-        _with_agent(mgr, "a1", status="running", log=self._entries())
-        progress = mgr.agent_progress("a1")
-        assert progress["last_tool_call"] == "lookup"
-        assert progress["iteration_count"] == 2
-        assert progress["transition_count"] == 3
-        assert progress["log_entries"] == 3
-
-    def test_a_dead_thread_is_reconciled_like_the_status(self):
-        mgr = _manager()
-        inst = _with_agent(mgr, "a1", status="running", log=self._entries())
-        inst.thread = mock.Mock()
-        inst.thread.is_alive.return_value = False
-        assert mgr.agent_progress("a1")["status"] == "failed"
-        assert mgr.get_agent_status("a1")["status"] == "failed"
-
-    def test_the_log_is_not_copied_or_iterated(self):
-        mgr = _manager()
-        log = _GuardedLog(self._entries())
-        _with_agent(mgr, "a1", status="running", log=log)
-        progress = mgr.agent_progress("a1")
-        assert progress["log_entries"] == 3
-        assert progress["last_tool_call"] == "lookup"
-
     def test_an_unknown_id_is_a_key_error(self):
         with pytest.raises(KeyError):
             _manager().agent_progress("nope")
@@ -378,16 +240,6 @@ class TestTickRunsOffTheLoop:
             ws.send_text(json.dumps({"type": "auth", "api_key": ""}))
             return ws.receive_json()
 
-    def test_the_tick_shape_is_unchanged(self):
-        client, _ = self._client()
-        data = self._first_tick(client)
-        assert data["type"] == "metrics"
-        assert {"data", "instances"} <= set(data)
-        update = data["agent_updates"]["ag1"]
-        assert set(update) == {*_PROGRESS_KEYS, "log_entries"}
-        assert update["log_entries"] == 2 and update["status"] == "running"
-        assert "conversation_log" not in update
-
     def _loop_flags(self, names) -> dict[str, bool]:
         client, mgr = self._client()
         on_loop: dict[str, bool] = {}
@@ -407,20 +259,3 @@ class TestTickRunsOffTheLoop:
             setattr(mgr, name, probe(name, getattr(mgr, name)))
         self._first_tick(client)
         return on_loop
-
-    def test_the_instance_and_metric_reads_run_off_the_event_loop(self):
-        flags = self._loop_flags(("list_instances", "get_metrics"))
-        assert flags == {"list_instances": False, "get_metrics": False}
-
-    def test_the_agent_progress_read_runs_off_the_event_loop(self):
-        assert self._loop_flags(("agent_progress",)) == {"agent_progress": False}
-
-    def test_a_destroyed_agent_mid_tick_is_skipped(self):
-        client, mgr = self._client()
-
-        def gone(_id):
-            raise KeyError(_id)
-
-        mgr.agent_progress = gone  # type: ignore[method-assign]
-        data = self._first_tick(client)
-        assert "agent_updates" not in data

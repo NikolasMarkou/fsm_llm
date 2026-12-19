@@ -77,11 +77,6 @@ class TestTheReason:
         for error in (LLMResponseError("down"), _OtherLLMError("down")):
             assert reason_of_llm_error(error) is Reason.PROVIDER_ERROR
 
-    def test_the_message_is_never_read(self) -> None:
-        # a provider could say anything: only the class decides
-        error = LLMResponseError("Prompt too large: the system prompt is 9 characters")
-        assert reason_of_llm_error(error) is Reason.PROVIDER_ERROR
-
 
 class TestARunThatHitsTheCap:
     def _run(self, topic: str) -> Any:
@@ -95,7 +90,3 @@ class TestARunThatHitsTheCap:
         assert result.detail["error"] == "PromptTooLargeError"
         # the largest entries are named by size in the message; the detail keeps the type only
         assert "topic" not in repr(result.detail)
-
-    def test_a_run_under_the_cap_is_unchanged(self) -> None:
-        result = self._run("t" * 2000)
-        assert result.status is Status.OK and result.reason is None

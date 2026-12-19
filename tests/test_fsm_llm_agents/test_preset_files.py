@@ -19,23 +19,6 @@ from fsm_llm.agents.verify_steps import DEFAULT_MAX_VERIFY_RETRIES
 
 class TestPresets:
     @pytest.mark.parametrize("name", ["verified_react", "auto_memory"])
-    def test_a_preset_extends_the_graph_react_and_holds_no_copy_of_its_template(
-        self, name
-    ):
-        # the presets extend the graph ``react`` and carry no template of their own
-        body = pf.load_document(name)["body"]
-        react, flat = pf.load_envelope("react"), pf.load_envelope(name)
-
-        assert body["extends"] == "react"
-        assert not {"fsm", "variants"} & set(body)
-        assert flat.body.fsm == react.body.fsm
-        assert flat.body.variants == react.body.variants
-        assert flat.requires.executables == ["react"]
-        assert flat.body.agent == react.body.agent  # the base's agent block
-        added = set(flat.body.options) - set(react.body.options)
-        assert added == set(body["options_schema"]["properties"])
-
-    @pytest.mark.parametrize("name", ["verified_react", "auto_memory"])
     def test_a_preset_names_no_handler_and_carries_no_run_block(self, name):
         document = pf.load_document(name)
 

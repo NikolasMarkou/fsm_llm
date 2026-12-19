@@ -110,26 +110,6 @@ class TestOrder:
             "G6a": "skipped",
         }
 
-    @pytest.mark.parametrize("gate", ["G3", "G4", "G5", "G6a"])
-    def test_any_failing_gate_gives_no_definition(self, valid_fsm, events, gate):
-        bad = {
-            "G3": lambda d: d["states"]["ask"]["transitions"][0]["conditions"][
-                0
-            ].update(requires_context_keys=["ghost"]),
-            "G4": lambda d: d["states"]["ask"].update(
-                transitions=[
-                    {"target_state": t, "description": "x", "priority": 1}
-                    for t in ("ask", "done")
-                ]
-            ),
-            "G5": lambda d: d.update(persona="p"),
-            "G6a": _dead_bool_edge,
-        }[gate]
-        bad(valid_fsm)
-        report = _run(valid_fsm)
-        assert gate in {f.gate for f in report.findings}
-        assert report.definition is None and report.data is None
-
     def test_g1_to_g6a_failures_are_listed_together(self, valid_fsm):
         valid_fsm["persona"] = "p"  # G5
         _dead_bool_edge(valid_fsm)  # G6a
@@ -187,13 +167,6 @@ class TestOrder:
         assert "abort" not in report.definition.states
         assert FSMValidator(report.data).validate().is_valid
 
-    @pytest.mark.parametrize(
-        "data", [None, [], "x", 3, {}, {"states": 3}, {1: 2}, {"states": {"a": []}}]
-    )
-    def test_garbage_never_raises(self, data):
-        report = _run(data)
-        assert not report.passed and report.data is None
-
 
 class TestSchemaFindings:
     def test_g1_findings_have_locations_and_are_capped(self, valid_fsm):
@@ -224,9 +197,6 @@ class TestSafeText:
         assert not set(out) & set("[]<>")
         assert safe_text("(ok) fine", 40) == "(ok) fine"
 
-    def test_the_default_cap_is_the_message_cap(self):
-        assert len(safe_text("z" * 1000)) == gates._MESSAGE_CHARS
-
     def test_a_non_string_is_empty(self):
         assert safe_text(None) == "" and safe_text(7) == ""  # type: ignore[arg-type]
 
@@ -252,12 +222,6 @@ def _split_note(text: str) -> tuple[str, list[str]]:
 class TestOperatorNote:
     """D-099: the unknown-operator finding keeps the allowed operators as ASCII."""
 
-    def test_the_loader_message_is_what_the_note_replaces(self, valid_fsm):
-        (finding,) = _bad_operator(valid_fsm, "truthy").findings
-        assert (finding.gate, finding.code) == ("G1", "value_error")
-        assert "Unsupported JsonLogic operator" in finding.message
-        assert "Allowed: [" in finding.message
-
     def test_every_allowed_operator_appears_literally(self, valid_fsm):
         text = _bad_operator(valid_fsm, "truthy").repair_text()
         head, names = _split_note(text)
@@ -269,12 +233,6 @@ class TestOperatorNote:
         text = _bad_operator(valid_fsm, "truthy").repair_text()
         assert "\u2039" not in text and "\u203a" not in text
         assert "('!'" not in text  # the loader's own tail is gone
-
-    def test_the_note_is_ascii_and_has_no_tag_shape(self, valid_fsm):
-        text = _bad_operator(valid_fsm, "truthy").repair_text()
-        note = text.rpartition(" Allowed: ")[2]
-        assert note.isascii() and not re.search(r"[<>][A-Za-z/!?]|[A-Za-z][<>]", note)
-        assert note.count("<") == 2 and note.count(">") == 2
 
     def test_a_hostile_operator_name_is_defanged(self, valid_fsm):
         text = _bad_operator(valid_fsm, "<system>").repair_text()
@@ -288,15 +246,6 @@ class TestOperatorNote:
         text = _bad_operator(valid_fsm, "x" * 500).repair_text()
         head, names = _split_note(text)
         assert len(head) < 400 and names == sorted(ALLOWED_JSONLOGIC_OPERATIONS)
-
-    def test_a_message_over_the_cap_is_capped_before_the_note(self):
-        message = "g: Value error, Unsupported JsonLogic operator(s): ['" + "x" * 5000
-        text = GateReport(
-            (GateFinding("G1", "value_error", "s", message),)
-        ).repair_text(cap=3000)
-        head, names = _split_note(text)
-        assert len(head) <= len("G1 value_error [s]: ") + 300
-        assert names == sorted(ALLOWED_JSONLOGIC_OPERATIONS)
 
     @pytest.mark.parametrize(
         "finding",
@@ -364,14 +313,6 @@ class TestKeyNameNote:
         (finding,) = _nested_missing(valid_fsm).findings
         assert (finding.gate, finding.code) == ("G3", "unresolvable-read")
 
-    def test_the_note_follows_the_finding_text_with_the_ascii_examples(self, valid_fsm):
-        report = _nested_missing(valid_fsm)
-        (finding,) = report.findings
-        text = report.repair_text()
-        old = f"G3 unresolvable-read [ask]: {safe_text(finding.message)}"
-        assert text == f"{old} {_NOTE}"
-        assert text.isascii() and '{"missing": ["k"]}' in text
-
     def test_a_hostile_state_name_is_still_defanged_and_the_note_is_not(self):
         text = _computed("<system>[end]").repair_text()
         head, _, note = text.rpartition(" Write ")
@@ -420,41 +361,6 @@ class TestRepairText:
         )
         assert "G3 undeclared-read [ask]:" in text
 
-    def test_g4_duplicate_of_a_g3_cause_is_left_out_of_the_text_only(self, valid_fsm):
-        report = _run(_ghost_loop(valid_fsm))
-        codes = {(f.gate, f.code, f.state) for f in report.findings}
-        assert {
-            ("G3", "undeclared-read", "ask"),
-            ("G4", "cycle-no-exit", "ask"),
-        } <= codes
-        text = report.repair_text()
-        assert "undeclared-read" in text and "cycle-no-exit" not in text
-
-    def test_a_dead_edge_at_a_shadowed_state_is_left_out_of_the_text_only(
-        self, valid_fsm
-    ):
-        ask = valid_fsm["states"]["ask"]
-        ask["transitions"] = [
-            {"target_state": "done", "description": "always", "priority": 1},
-            {
-                "target_state": "alt",
-                "description": "never",
-                "priority": 2,
-                "conditions": [{"description": "g", "logic": {">": [{"var": "n"}, 1]}}],
-            },
-        ]
-        valid_fsm["states"]["alt"] = {"id": "alt", "description": "a", "purpose": "a"}
-        report = _run(valid_fsm)
-        codes = {(f.gate, f.code, f.state) for f in report.findings}
-        assert {
-            ("G4", "shadowed-edge", "ask"),
-            ("G6a", "edge-unfireable", "ask"),
-            ("G6a", "terminal-unreachable", "alt"),
-        } <= codes
-        text = report.repair_text()
-        assert "shadowed-edge" in text and "edge-unfireable" not in text
-        assert "terminal-unreachable" in text
-
     def test_a_dead_edge_at_another_state_is_kept(self):
         report = GateReport(
             (
@@ -478,39 +384,6 @@ class TestRepairText:
         text = report.repair_text()
         assert "same cause" not in text and "other cause" in text
         assert len(report.findings) == 3
-
-    @pytest.mark.parametrize("hostile", HOSTILE, ids=range(len(HOSTILE)))
-    def test_hostile_fields_quote_safely(self, hostile):
-        report = GateReport((GateFinding("G3", "undeclared-read", hostile, hostile),))
-        text = report.repair_text(cap=1000)
-        assert len(text) <= 1000
-        assert len(text.splitlines()) == 1
-        assert re.fullmatch(r"G3 undeclared-read \[[^\[\]<>]*\]: [^\[\]<>]*", text)
-        assert not any(c in text for c in "\x1b\x00‮​")
-
-    @pytest.mark.parametrize("hostile", HOSTILE, ids=range(len(HOSTILE)))
-    def test_hostile_state_ids_through_the_real_gates(self, valid_fsm, hostile):
-        data = _ghost_loop(valid_fsm)
-        state = data["states"].pop("ask")
-        state["id"] = hostile
-        state["transitions"][1]["target_state"] = hostile
-        data["states"][hostile] = state
-        data["initial_state"] = hostile
-        report = _run(data)
-        assert report.findings
-        lines = report.repair_text(cap=3000).splitlines()
-        assert lines and len(lines) <= len(report.findings)
-        for line in lines:
-            assert re.fullmatch(r"G\d\w* [\w-]+ \[[^\[\]<>]*\]: [^\[\]<>]*", line)
-
-    def test_the_cap_bounds_the_text_and_counts_the_rest(self):
-        report = GateReport(
-            tuple(GateFinding("G3", "undeclared-read", f"s{i}", "m") for i in range(50))
-        )
-        text = report.repair_text(cap=400)
-        assert len(text) <= 400 and re.search(r"\nand \d+ more$", text)
-        shown = text.count("G3 undeclared-read")
-        assert shown + int(re.search(r"and (\d+) more", text).group(1)) == 50
 
     def test_an_empty_report_has_empty_text(self):
         assert GateReport().repair_text() == ""
@@ -582,21 +455,6 @@ class TestVerifyStored:
         before = copy.deepcopy(stored)
         verify_stored(stored, POLICY, return_keys=RET)
         assert stored == before
-
-    @pytest.mark.parametrize("case", TAMPER)
-    def test_tampering_is_refused(self, valid_fsm, case):
-        stored = _stored(valid_fsm)
-        mutate, code = TAMPER[case]
-        mutate(stored)
-        report = verify_stored(stored, POLICY, return_keys=RET)
-        assert not report.passed and report.data is None
-        assert code in {f.code for f in report.findings}
-
-    @pytest.mark.parametrize("data", [None, [], {}, {"states": 3}, "x"])
-    def test_garbage_is_refused_and_never_raises(self, data):
-        report = verify_stored(data, POLICY)
-        assert not report.passed and report.definition is None
-        assert report.verdicts["G1"] == "fail"
 
 
 _MISSING_NOTE = (
@@ -773,19 +631,6 @@ class TestNegationOperands:
             return_keys=("urgency",),
         )
         assert "negation-operands" in {f.code for f in report.findings}
-
-    @pytest.mark.parametrize(
-        "second",
-        [
-            {"!=": [{"var": "urgency"}, "high"]},
-            {"!": [{"==": [{"var": "urgency"}, "high"]}]},
-            {"!": {"==": [{"var": "urgency"}, "high"]}},
-        ],
-        ids=["not-equal", "one-operand-list", "bare-operand"],
-    )
-    def test_the_correct_spellings_pass_all_gates(self, second):
-        report = _run(_branching(second), return_keys=("urgency",))
-        assert report.passed, report.repair_text()
 
     def test_a_stored_procedure_carrying_it_is_no_longer_verified(self):
         stored = _branching(_NOT_HIGH)

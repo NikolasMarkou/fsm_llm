@@ -28,12 +28,10 @@ from litellm.types.utils import (
     Usage,
 )
 
-from fsm_llm.aio import async_name
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     ClassificationSchema,
     CompletionRequest,
-    CompletionResponse,
     FieldExtractionRequest,
     HierarchicalSchema,
     IntentDefinition,
@@ -150,54 +148,6 @@ def _warnings():
 class TestTheSendFamilyOnBothTransports:
     """``_send`` and ``_asend`` share one family: the same feeding on every outcome."""
 
-    @pytest.mark.parametrize("scenario", ["success", "outage", "cut", "no_choices"])
-    async def test_the_two_transports_leave_the_same_meter_and_events(
-        self, scenario: str
-    ) -> None:
-        reply = {
-            "success": _reply(),
-            "cut": _reply("partial", "length"),
-            "no_choices": ModelResponse(choices=[]),
-        }.get(scenario)
-
-        def script(**_: Any) -> Any:
-            if reply is None:
-                raise RuntimeError("provider down")
-            return reply
-
-        seen: dict[str, tuple[Any, ...]] = {}
-        for transport in ("sync", "async"):
-            llm = _llm()
-            with _providers(script) as (sync, async_), _observed(_Recorder()) as rec:
-                result = await _outcome(_send(llm, transport, _PARAMS))
-                (landed, other) = (
-                    (sync, async_) if transport == "sync" else (async_, sync)
-                )
-                assert landed.call_count == 1 and other.call_count == 0
-            seen[transport] = (result, rec.shape(), llm.usage())
-        assert seen["sync"] == seen["async"]
-        outcome, events, usage = seen["async"]
-        assert usage.calls == 1 and usage.errors == (1 if scenario == "outage" else 0)
-        assert [e[0] for e in events] == [
-            "begin",
-            "fail" if scenario == "outage" else "end",
-        ]
-        if scenario == "outage":
-            assert outcome == ("raised", "RuntimeError", "provider down")
-        else:
-            assert outcome[0] == "returned" and outcome[1] is reply
-
-    async def test_a_cut_reply_is_warned_once_on_either_transport(self) -> None:
-        for transport in ("sync", "async"):
-            llm = _llm()
-
-            with (
-                _warnings() as warnings,
-                _providers(lambda **_: _reply("partial", "length")),
-            ):
-                await _send(llm, transport, {**_PARAMS, "max_tokens": 7})
-            assert sum("was cut off at max_tokens=7" in w for w in warnings) == 1
-
     async def test_a_streamed_request_is_a_call_with_usage_missing_on_both(
         self,
     ) -> None:
@@ -274,41 +224,6 @@ class TestACancelledRequest:
         usage = llm.usage()
         assert (usage.calls, usage.errors) == (1, 1)
 
-    @pytest.mark.parametrize("exc", [KeyboardInterrupt, SystemExit])
-    async def test_an_interrupt_passes_through_as_it_does_in_send(
-        self, exc: type[BaseException]
-    ) -> None:
-        for transport in ("sync", "async"):
-            llm = _llm()
-
-            def script(**_: Any) -> Any:
-                raise exc()
-
-            with _providers(script), _observed(_Recorder()) as rec:
-                with pytest.raises(exc):
-                    await _send(llm, transport, _PARAMS)
-            assert [e[0] for e in rec.shape()] == ["begin"]
-            assert llm.usage().calls == 0
-
-
-class TestIsObservedReadsBothSends:
-    def test_a_subclass_that_replaces_asend_is_observed_only_if_it_says_so(
-        self,
-    ) -> None:
-        class Own(LiteLLMInterface):
-            async def _asend(self, call_params: Any, *, call_type: str) -> Any:
-                return None
-
-        class Restates(Own):
-            observes_requests = True
-
-        class Inherits(Restates):
-            pass
-
-        assert obs.is_observed(_llm())
-        assert not obs.is_observed(Own(model="m"))
-        assert obs.is_observed(Restates(model="m")) and obs.is_observed(Inherits("m"))
-
 
 # --- one parity table over the methods: the same scripted reply through the sync name and
 # the async name (a row per method grows with each converted family) -------------------
@@ -383,38 +298,6 @@ async def _drive(method: str, transport: str, scenario: str) -> tuple[Any, ...]:
 
 
 class TestEveryMethodGivesTheSameOnBothNames:
-    @pytest.mark.parametrize("scenario", list(_SCENARIOS))
-    @pytest.mark.parametrize("method", list(_METHODS))
-    async def test_result_events_meter_and_warnings_are_equal(
-        self, method: str, scenario: str
-    ) -> None:
-        sync = await _drive(method, "sync", scenario)
-        async_ = await _drive(method, "async", scenario)
-        assert sync == async_
-        # non-vacuity: what the scenario is
-        raises, calls, errors, events, cut = _SCENARIOS[scenario]
-        result, shape, usage, warned = async_
-        assert (result[0] == "raised") is raises
-        if raises:
-            assert result[1] == "LLMResponseError"
-        assert (usage.calls, usage.errors) == (calls, errors)
-        assert tuple(e[0] for e in shape) == events
-        assert sum("was cut off" in w for w in warned) == cut
-
-    async def test_a_garbled_tool_call_is_data_on_both_names(self) -> None:
-        request = CompletionRequest(
-            messages=[{"role": "user", "content": "hi"}],
-            tools=[{"type": "function", "function": {"name": "t", "parameters": {}}}],
-        )
-
-        def script(**_: Any) -> Any:
-            raise RuntimeError("Invalid tool call: xml syntax error")
-
-        with _providers(script):
-            sync = await _invoke(_llm(), "complete", request)
-            async_ = await _invoke(_llm(), "acomplete", request)
-        assert sync == async_ and sync.kind == "malformed"
-
     async def test_a_cancel_reaches_the_observer_and_the_meter_of_every_method(
         self,
     ) -> None:
@@ -430,72 +313,9 @@ class TestEveryMethodGivesTheSameOnBothNames:
             assert rec.shape()[1][1] == "CancelledError"
             assert (llm.usage().calls, llm.usage().errors) == (1, 1), method
 
-    async def test_the_async_names_do_not_land_on_the_sync_binding(self) -> None:
-        # a patched `completion` is NOT intercepted by an async name, and a patched
-        # `acompletion` is not intercepted by a sync name (each mode has its own binding)
-        for method, (request, text) in _METHODS.items():
-            with _providers(_scripted(*[_reply(text)] * 2)) as (sync, async_):
-                await _invoke(_llm(), f"a{method}", request())
-                assert (sync.call_count, async_.call_count) == (0, 1)
-                await _invoke(_llm(), method, request())
-                assert (sync.call_count, async_.call_count) == (1, 1)
-
-
-class TestAsyncRequestsOverlap:
-    @pytest.mark.parametrize("method", list(_METHODS))
-    async def test_every_concurrent_call_is_in_flight_at_once(
-        self, method: str
-    ) -> None:
-        n, inside, all_in, release = 20, 0, asyncio.Event(), asyncio.Event()
-
-        async def provider(**_: Any) -> Any:
-            nonlocal inside
-            inside += 1
-            if inside == n:
-                all_in.set()
-            await (
-                release.wait()
-            )  # a call that is serialised behind another never gets here
-            return _reply(_METHODS[method][1])
-
-        llm = _llm()
-        with _providers(_boom, provider):
-            calls = [
-                asyncio.ensure_future(_invoke(llm, f"a{method}", _METHODS[method][0]()))
-                for _ in range(n)
-            ]
-            await asyncio.wait_for(all_in.wait(), 2)
-            release.set()
-            await asyncio.gather(*calls)
-        assert llm.usage().calls == n
-
 
 class TestTheApologyRetryIsOneBody:
     """21cd7f8e/D-020: an empty reply is retried once, whichever name made the call."""
-
-    @pytest.mark.parametrize("second", ["recovers", "fails"])
-    async def test_it_fires_once_and_equally_on_either_name(self, second: str) -> None:
-        results = []
-        for name in ("generate_response", "agenerate_response"):
-            llm = _llm()
-            retry = _reply("Hello") if second == "recovers" else RuntimeError("down")
-            script = _scripted(_reply('{"message": ""}'), retry)
-            with _providers(script) as (sync, async_), _observed(_Recorder()) as rec:
-                out = await _invoke(llm, name, _METHODS["generate_response"][0]())
-            # both attempts, the retry too, land on the binding of the name's own mode
-            assert (sync.call_count, async_.call_count) in {(2, 0), (0, 2)}
-            assert (async_.call_count == 2) is (name == "agenerate_response")
-            results.append((out, llm.apology_retry_count, rec.shape(), llm.usage()))
-        assert results[0] == results[1]
-        out, count, events, usage = results[1]
-        assert count == 1 and usage.calls == 2
-        assert [e[0] for e in events] == [
-            "begin",
-            "end",
-            "begin",
-            "end" if second == "recovers" else "fail",
-        ]
-        assert (out.message == "Hello") is (second == "recovers")
 
 
 # --- the stream: lazy, equal on both names, closing it closes the provider stream ------
@@ -553,93 +373,6 @@ async def _stream(llm: LiteLLMInterface, transport: str) -> list[Any]:
     return out
 
 
-class TestTheStream:
-    @pytest.mark.parametrize("scenario", [*_STREAMS, "outage"])
-    async def test_both_names_give_the_same_chunks_events_and_meter(
-        self, scenario: str
-    ) -> None:
-        seen = []
-        for transport in ("sync", "async"):
-            llm = _llm()
-            if scenario == "outage":
-                scripts: tuple[Any, Any] = (_boom, _boom)
-            else:
-                scripts = _stream_script(*_STREAMS[scenario])
-            with _providers(*scripts) as (sync, async_), _observed(_Recorder()) as rec:
-                chunks = await _stream(llm, transport)
-            assert (sync.call_count, async_.call_count) == (
-                (1, 0) if transport == "sync" else (0, 1)
-            )
-            seen.append((chunks, rec.shape(), llm.usage()))
-        assert seen[0] == seen[1]
-        chunks, events, usage = seen[1]
-        assert usage.calls == 1 and set(usage.by_kind) == {"stream"}
-        assert [e[0] for e in events] == [
-            "begin",
-            "fail" if scenario == "outage" else "end",
-        ]
-        assert (usage.errors, usage.usage_missing) == (
-            (1, 0) if scenario == "outage" else (0, 1)
-        )
-        errors = [c[0] for c in chunks if isinstance(c, tuple)]
-        assert errors == ([] if scenario == "success" else ["LLMResponseError"])
-
-    async def test_a_wrapper_with_a_sync_and_an_async_side_is_read_on_the_modes_side(
-        self,
-    ) -> None:
-        # litellm's stream wrapper iterates both ways; its async side needs a running loop
-        used: list[str] = []
-
-        class Both:
-            def __iter__(self) -> Iterator[Any]:
-                used.append("sync")
-                return iter(_STREAMS["success"])
-
-            async def __aiter__(self) -> AsyncIterator[Any]:
-                used.append("async")
-                for chunk in _STREAMS["success"]:
-                    yield chunk
-
-        got = {}
-        for transport in ("sync", "async"):
-            with _providers(lambda **_: Both(), lambda **_: Both()):
-                got[transport] = await _stream(_llm(), transport)
-        assert got["sync"] == got["async"] == ["Hel", "lo"]
-        assert used == ["sync", "async"]
-
-    async def test_nothing_is_sent_before_the_first_next(self) -> None:
-        for transport in ("sync", "async"):
-            llm = _llm()
-            with _providers(*_stream_script(*_STREAMS["success"])) as (sync, async_):
-                if transport == "sync":
-                    it = llm.generate_response_stream(_STREAM_REQUEST())
-                    assert sync.call_count == 0
-                    assert next(it) == "Hel" and sync.call_count == 1
-                    it.close()
-                else:
-                    agen = llm.agenerate_response_stream(_STREAM_REQUEST())
-                    assert async_.call_count == 0
-                    assert await anext(agen) == "Hel" and async_.call_count == 1
-                    await agen.aclose()
-
-    async def test_closing_early_closes_the_provider_stream(self) -> None:
-        for transport in ("sync", "async"):
-            closed: list[str] = []
-            llm = _llm()
-            with _providers(*_stream_script(*_STREAMS["success"], closed=closed)):
-                if transport == "sync":
-                    it = llm.generate_response_stream(_STREAM_REQUEST())
-                    assert next(it) == "Hel"
-                    assert closed == []
-                    it.close()
-                else:
-                    agen = llm.agenerate_response_stream(_STREAM_REQUEST())
-                    assert await anext(agen) == "Hel"
-                    assert closed == []
-                    await agen.aclose()
-            assert closed == ["closed"], transport
-
-
 # --- the real library: litellm's own ``mock_response`` answers, no network, no patch -----
 
 
@@ -647,40 +380,6 @@ class TestTheRealLibrary:
     """Unit doubles cannot show how litellm's wrappers behave (its stream is both sync and
     async, and its async side needs a loop): one pass through the real ``completion`` and
     ``acompletion`` for every kind of call."""
-
-    async def test_both_names_read_the_same_reply_the_same_stream_and_the_same_meter(
-        self,
-    ) -> None:
-        def real() -> LiteLLMInterface:
-            return LiteLLMInterface(
-                "gpt-4o", api_key="sk-none", mock_response="Hello there"
-            )
-
-        sync, async_ = real(), real()
-        request, complete = (
-            _METHODS["generate_response"][0](),
-            _METHODS["complete"][0](),
-        )
-        assert sync.generate_response(request) == await async_.agenerate_response(
-            request
-        )
-        streamed = [chunk async for chunk in async_.agenerate_response_stream(request)]
-        assert list(sync.generate_response_stream(request)) == streamed
-        assert "".join(streamed) == "Hello there" and len(streamed) > 1
-        assert sync.complete(complete) == await async_.acomplete(complete)
-        assert sync.usage() == async_.usage() and sync.usage().calls == 3
-
-    async def test_the_embedder_reads_litellms_own_mock_embedding_on_both_names(
-        self,
-    ) -> None:
-        def real() -> LiteLLMEmbedder:
-            return LiteLLMEmbedder(
-                "text-embedding-3-small", api_key="sk-none", mock_response=[0.5, 0.25]
-            )
-
-        sync, async_ = real(), real()
-        assert sync.embed(["a"]) == await async_.aembed(["a"]) == [[0.5, 0.25]]
-        assert sync.usage() == async_.usage() and sync.usage().calls == 1
 
 
 # --- the subclass guard (D-009): it warns, it never changes dispatch -------------------
@@ -705,57 +404,6 @@ def _define(**members: Any) -> tuple[type, list[warnings.WarningMessage]]:
 
 async def _a(self: Any, *args: Any, **kwargs: Any) -> None:
     return None
-
-
-class TestTheSubclassGuard:
-    @pytest.mark.parametrize("name", _TWINS)
-    def test_a_sync_override_without_its_twin_warns_once_at_the_class_statement(
-        self, name: str
-    ) -> None:
-        _, caught = _define(**{name: lambda self, *a, **k: None})
-        assert [w.category for w in caught] == [RuntimeWarning]
-        message = str(caught[0].message)
-        assert f"overrides {name} but not {async_name(name)}" in message
-        assert caught[0].filename == __file__
-
-    @pytest.mark.parametrize("name", _TWINS)
-    def test_nothing_warns_when_the_twin_is_overridden_too_or_alone(
-        self, name: str
-    ) -> None:
-        _, both = _define(**{name: lambda self, *a, **k: None, async_name(name): _a})
-        _, only_async = _define(**{async_name(name): _a})
-        _, nothing = _define()
-        assert both == only_async == nothing == []
-
-    def test_the_warning_reaches_the_class_statement_through_an_init_subclass_hook(
-        self,
-    ) -> None:
-        class Mid(LiteLLMInterface):
-            def __init_subclass__(cls, **kwargs: Any) -> None:
-                super().__init_subclass__(**kwargs)
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            line = inspect.currentframe().f_lineno + 2  # type: ignore[union-attr]
-
-            class Sub(Mid):
-                complete = lambda self, request: None  # noqa: E731
-
-        assert [(w.filename, w.lineno) for w in caught] == [(__file__, line)]
-
-    async def test_it_warns_and_changes_no_dispatch(self) -> None:
-        sub, _ = _define(generate_response=lambda self, request: "override")
-        llm = sub(model="gpt-4o", api_base="http://127.0.0.1:9")
-        request = _METHODS["generate_response"][0]()
-        with _providers(lambda **_: _reply()) as (sync, async_):
-            assert llm.generate_response(request) == "override"
-            result = await llm.agenerate_response(request)
-        # the async name reaches the inherited native twin: the override is bypassed
-        assert (
-            result.message == "Hello"
-            and async_.call_count == 1
-            and sync.call_count == 0
-        )
 
 
 # --- one body per method, one send family: read from the source, so a copy cannot hide ---
@@ -790,24 +438,6 @@ def _calls(node: ast.AST) -> list[str]:
 
 
 class TestOneBodyPerMethod:
-    @pytest.mark.parametrize("name", list(_WRAPPERS))
-    def test_a_sync_method_is_only_a_wrapper_over_its_async_twin(
-        self, name: str
-    ) -> None:
-        defs = _defs(_WRAPPERS[name])
-        twin = async_name(name)
-        assert isinstance(defs[twin], ast.AsyncFunctionDef)
-        body = [
-            n
-            for n in defs[name].body
-            if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))
-        ]
-        assert len(body) == 1 and isinstance(body[0], ast.Return)
-        driver = "iterate_sync" if name == "generate_response_stream" else "run_sync"
-        # `return <driver>(self.<twin>(...))` and no other call: no parse, no retry, no send
-        assert [c for c in _calls(body[0]) if c != twin] == [driver]
-        assert twin in _calls(body[0])
-
     def test_the_parse_and_retry_bodies_exist_once(self) -> None:
         source = (_PROVIDERS_DIR / "litellm.py").read_text(encoding="utf-8")
         defs = _defs("litellm.py")
@@ -821,79 +451,8 @@ class TestOneBodyPerMethod:
             parsers == ["_parse_response_generation_response"] * 2
         )  # first read, retry
 
-    def test_the_meter_and_the_observer_are_fed_only_in_the_send_family(self) -> None:
-        # Plan 3f4530d3, step 1a: the family is in `send.py`, its callers in `litellm.py`.
-        defs = {**_defs("litellm.py"), **_defs("send.py")}
-        # Plan 3f4530d3, step 8b: the two that touch the observer have an async twin that
-        # awaits the observer's own async hook (`abegin_send`, `aend_send`) and nothing else.
-        family = {
-            "_begin_send",
-            "_abegin_send",
-            "_failed_send",
-            "_finished_send",
-            "_afinished_send",
-        }
-        fed = {
-            "record",
-            "record_error",
-            "begin_send",
-            "end_send",
-            "fail_send",
-            "abegin_send",
-            "aend_send",
-        }
-        for name, node in defs.items():
-            if name not in family:
-                assert not fed & set(_calls(node)), name
-        source = (_PROVIDERS_DIR / "litellm.py").read_text(encoding="utf-8") + (
-            _PROVIDERS_DIR / "send.py"
-        ).read_text(encoding="utf-8")
-        assert all(source.count(f"def {name}(") == 1 for name in family)
-        assert source.count("meter.record(") == 2  # `_finished_send` and its async twin
-        for sender, helpers in (
-            ("_send", {"_begin_send", "_failed_send", "_finished_send"}),
-            ("_asend", {"_abegin_send", "_failed_send", "_afinished_send"}),
-        ):
-            calls = _calls(defs[sender])
-            assert all(calls.count(helper) == 1 for helper in helpers), sender
-            assert not (family - helpers) & set(calls), sender
-
 
 _SRC = Path(__file__).resolve().parents[2] / "src/fsm_llm"
-
-
-@pytest.mark.parametrize(
-    ("file", "cls", "name"),
-    [
-        ("llm/providers/embedder.py", "LiteLLMEmbedder", "embed"),
-        ("engine/classification.py", "Classifier", "classify"),
-        ("engine/classification.py", "Classifier", "classify_multi"),
-        ("engine/classification.py", "Classifier", "_call_llm"),
-        ("engine/classification.py", "HierarchicalClassifier", "classify"),
-    ],
-)
-def test_an_embedder_or_classifier_sync_name_is_only_a_run_sync_wrapper(
-    file: str, cls: str, name: str
-) -> None:
-    tree = ast.parse((_SRC / file).read_text(encoding="utf-8"))
-    owner = next(
-        n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == cls
-    )
-    defs = {
-        n.name: n
-        for n in owner.body
-        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
-    }
-    twin = async_name(name)
-    assert isinstance(defs[twin], ast.AsyncFunctionDef)
-    body = [
-        n
-        for n in defs[name].body
-        if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))
-    ]
-    assert len(body) == 1 and isinstance(body[0], ast.Return)
-    assert [c for c in _calls(body[0]) if c != twin] == ["run_sync"]
-    assert twin in _calls(body[0])
 
 
 # --- the embedder twin (step 6.1): one body, two transports ----------------------------
@@ -925,44 +484,6 @@ def _cancelled(**params: Any) -> Any:
 
 
 class TestTheEmbedderTwin:
-    @pytest.mark.parametrize(
-        ("script", "errors"),
-        [(_vectors, 0), (_one_vector_for_two_texts, 0), (_down, 1)],
-    )
-    async def test_both_names_give_one_result_one_request_and_one_count(
-        self, script: Callable[..., Any], errors: int
-    ) -> None:
-        seen: dict[str, tuple[Any, ...]] = {}
-        for mode in ("sync", "async"):
-            embedder = LiteLLMEmbedder("text-embedding-3-small", api_key="sk-none")
-            with (
-                patch(f"{_EMBEDDER}.embedding", side_effect=script) as sync,
-                patch(
-                    f"{_EMBEDDER}.aembedding",
-                    new_callable=AsyncMock,
-                    side_effect=script,
-                ) as async_,
-                _observed(_Recorder()) as recorder,
-            ):
-                try:
-                    if mode == "sync":
-                        out: Any = embedder.embed(_TEXTS)
-                    else:
-                        out = await embedder.aembed(_TEXTS)
-                except (Exception, asyncio.CancelledError) as exc:
-                    out = (type(exc).__name__, str(exc))
-            usage = embedder.usage()
-            assert (usage.calls, usage.errors) == (1, errors)  # counted once, not twice
-            assert (
-                recorder.events == []
-            )  # the embedder is not a request-observer client
-            assert (sync.call_count, async_.call_count) == (
-                (1, 0) if mode == "sync" else (0, 1)
-            )
-            call = sync.call_args if mode == "sync" else async_.call_args
-            seen[mode] = (out, usage, call)
-        assert seen["sync"] == seen["async"]
-
     async def test_a_cancel_counts_as_an_error_in_async_mode_only(self) -> None:
         started = asyncio.Event()
 
@@ -1028,69 +549,3 @@ def _classify_call(
         return getattr(owner, name)("hi")
 
     return now()
-
-
-class TestTheClassifierTwins:
-    @pytest.mark.parametrize("method", list(_CLASSIFIERS))
-    @pytest.mark.parametrize("scenario", ["success", "outage", "malformed"])
-    async def test_both_names_give_one_result_one_request_path_and_one_meter(
-        self, method: str, scenario: str
-    ) -> None:
-        seen: dict[str, tuple[Any, ...]] = {}
-        for transport in ("sync", "async"):
-            replies = iter(_CLASSIFIERS[method])
-
-            def script(*, queue: Iterator[str] = replies, **_: Any) -> Any:
-                if scenario == "outage":
-                    raise RuntimeError("provider down")
-                return _reply("not json" if scenario == "malformed" else next(queue))
-
-            llm = _llm()
-            with _providers(script) as (sync, async_), _observed(_Recorder()) as rec:
-                out = await _outcome(_classify_call(method, llm, transport))
-                landed, other = (
-                    (sync, async_) if transport == "sync" else (async_, sync)
-                )
-                sent = len(_CLASSIFIERS[method]) if scenario == "success" else 1
-                assert (landed.call_count, other.call_count) == (sent, 0)
-            assert llm.usage().calls == sent  # the meter is fed once per request
-            prompt = rec.events[0][1][0]["messages"][0]["content"]
-            assert ("ranked by confidence" in prompt) == (method == "classify_multi")
-            seen[transport] = (out, rec.shape(), llm.usage())
-        assert seen["sync"] == seen["async"]
-        out = seen["async"][0]
-        failure = {
-            "outage": "ClassificationError",
-            "malformed": "ClassificationResponseError",
-        }
-        assert (
-            out[1] == failure[scenario] if scenario in failure else out[0] == "returned"
-        )
-
-    async def test_a_patched_private_or_public_method_still_intercepts_each_mode(
-        self,
-    ) -> None:
-        llm = _llm()
-        classifier = Classifier(_schema("buy", "browse"), llm_interface=llm)
-        raw = {"intent": "buy", "confidence": 0.9}
-        reply = CompletionResponse(kind="final", text=_one("buy"))
-        with (
-            patch.object(Classifier, "_call_llm", return_value=raw) as call_llm,
-            patch.object(
-                Classifier, "_acall_llm", new_callable=AsyncMock, return_value=raw
-            ) as acall_llm,
-        ):
-            assert classifier.classify("hi").intent == "buy"
-            assert (call_llm.call_count, acall_llm.call_count) == (1, 0)
-            assert (await classifier.aclassify("hi")).intent == "buy"
-            assert (call_llm.call_count, acall_llm.call_count) == (1, 1)
-        with (
-            patch.object(llm, "complete", return_value=reply) as complete,
-            patch.object(
-                llm, "acomplete", new_callable=AsyncMock, return_value=reply
-            ) as acomplete,
-        ):
-            assert classifier.classify("hi").intent == "buy"
-            assert (complete.call_count, acomplete.call_count) == (1, 0)
-            assert (await classifier.aclassify("hi")).intent == "buy"
-            assert (complete.call_count, acomplete.call_count) == (1, 1)

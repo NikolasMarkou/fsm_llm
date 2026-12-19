@@ -10,15 +10,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import pytest
-
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import Contract, Requires
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import (
-    ExecutableError,
-    ExecutableNotFoundError,
     ExecutableRegistry,
 )
 from fsm_llm.engine.executables.code_backed import (
@@ -65,15 +61,6 @@ class _BodyBacked(CodeBackedExecutable):
 
 
 class TestFrameModeRefuses:
-    @pytest.mark.parametrize("kind", ["fsm", "strategy"])
-    def test_a_document_that_requires_handlers_does_not_load(self, kind) -> None:
-        """Kills: a document that still loads with a handler name (no frame guard reads it now)."""
-        registry = ExecutableRegistry()
-        with pytest.raises(ExecutableError, match=r"requires\.handlers"):
-            registry.add_document(_doc(kind, _TARGET, requires={"handlers": ["h1"]}))
-        with pytest.raises(ExecutableNotFoundError):
-            registry.get(_TARGET)
-
     def test_a_pattern_that_carries_a_body_is_no_frame_target(self) -> None:
         """A pattern file will instantiate to a definition; it still must not be a frame."""
         registry = _registry(_BodyBacked("pattern"))

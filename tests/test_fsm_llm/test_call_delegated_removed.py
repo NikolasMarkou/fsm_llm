@@ -30,8 +30,6 @@ from unittest import mock
 import pytest
 
 import fsm_llm.agents  # noqa: F401  (registers the built-in agent patterns)
-import fsm_llm.engine.executables as executables
-import fsm_llm.engine.kinds.targets as targets
 from fsm_llm import API
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMDefinition, MissingExecutorError
@@ -283,29 +281,6 @@ class TestNoGrantAndNoRunCrossTheBoundary:
 
 
 class TestTheRemovedApiIsGone:
-    @pytest.mark.parametrize("name", ["RunHost", "ExecutableTargets"])
-    def test_the_host_and_the_targets_object_are_gone(self, name: str) -> None:
-        assert not hasattr(executables, name)
-        with pytest.raises(ImportError):
-            __import__("fsm_llm.engine.executables.runs")
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "DelegatedTarget",
-            "RunLauncher",
-            "RunPoll",
-            "RoleRunLauncher",
-            "is_run_launcher",
-            "serves_roles",
-            "role_refusal",
-            "TARGET_MODE_DELEGATED",
-            "delegated_seconds",
-        ],
-    )
-    def test_the_launcher_types_are_gone(self, name: str) -> None:
-        assert not hasattr(targets, name)
-
     def test_the_registry_has_no_delegated_twin(self) -> None:
         assert not hasattr(ExecutableRegistry, "resolve_delegated")
         assert ExecutableRegistry.non_frame_kind  # the replacement names a refused kind

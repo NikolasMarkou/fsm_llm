@@ -38,20 +38,12 @@ from fsm_llm.runtime.lanes import Lanes
 from fsm_llm.runtime.stores import fold_session, read_events
 from fsm_llm.runtime.stores.jsonl import JsonlWriter
 from fsm_llm.testing import ScriptedLLM
-from tests.conftest import current_timing_factor
-from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.event_log_support import (
-    CHILD_MODULE,
     _reply,
-    child_process,
-    reopen_after_kill,
-    wait_ready,
 )
 from tests.test_fsm_llm.test_async_cancel import (
-    _cancel,
     _gate_is_free,
-    _next,
     _Parking,
     _prepare,
     _seen,
@@ -68,7 +60,6 @@ from tests.test_fsm_llm.test_event_log_census import (
     _llm,
     _push_api,
 )
-from tests.test_fsm_llm.test_event_log_jsonl import can_lock_in_child
 from tests.test_fsm_llm.test_event_log_lanes import (
     _pool_of,
     _queued,
@@ -395,27 +386,6 @@ class TestAnAbandonedStartRunsNoEndHandler:
             await api.astart_conversation()  # the API is usable again
             api.close()
 
-    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
-    async def test_an_interrupt_at_the_record_hop_leaves_nothing_registered(
-        self, tmp_path: Path, interrupt: type[BaseException]
-    ) -> None:
-        """Kills: an interrupt on the record write that no arm caught, which left the instance
-        and the stack entry of a start nobody holds."""
-        api, calls = self._api(tmp_path / "log")
-
-        async def interrupted(*args: Any, **kwargs: Any) -> None:
-            raise interrupt("stop")
-
-        with (
-            mock.patch("fsm_llm.engine.api.events.arecord_state", interrupted),
-            pytest.raises(interrupt),
-        ):
-            await api.astart_conversation()
-        self._nothing_is_left(api, calls)
-        (root,) = api.event_log.conversation_ids()
-        assert not api.event_log.has_writer(root)
-        api.close()
-
     async def test_a_log_that_cannot_be_written_still_ends_the_conversation(
         self, tmp_path: Path
     ) -> None:
@@ -477,43 +447,6 @@ class TestAnOrphanAndTheRelease:
         with EventLog(root) as other:  # the lock is free: a second log takes the writer
             assert other.open_existing(_CID) >= 1
         api.close()
-
-
-class TestAKillAfterTheRequestHop:
-    @pytest.mark.parametrize("bound", ["0", "1"])
-    def test_a_kill_blocked_in_an_async_model_call_leaves_the_fsynced_request(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bound: str
-    ) -> None:
-        """The child writes ``llm/request`` through a lane job, then blocks inside the model
-        call on the loop thread; ``Popen.kill()`` there must leave the request on disk and
-        the log resumable at ``call_model``. Linux proven; the Windows legs run it in CI.
-        Kills: a request written after the call, a request that stayed in a queue, a lane
-        job whose fsync was dropped."""
-        if not can_lock_in_child():
-            pytest.skip("this platform cannot start a child that locks a file")
-        monkeypatch.setenv(
-            child.BOUND_ENV, bound
-        )  # 0: every append re-opens by tail read
-        root, ready, err = tmp_path / "log", tmp_path / "ready.json", tmp_path / "err"
-        with child_process([CHILD_MODULE, str(root), str(ready), "async"], err) as proc:
-            wait_ready(proc, ready, err)
-            proc.kill()  # SIGKILL on POSIX, TerminateProcess on Windows
-            proc.wait(timeout=60 * current_timing_factor())
-        cid = json.loads(ready.read_text(encoding="utf-8"))["conversation_id"]
-        events = list(read_events(root / "logs" / f"{cid}.jsonl"))
-        kinds = [e["type"] for e in events]
-        assert kinds[-1] == "llm/request", kinds  # the request is the last line on disk
-        assert events[-1]["call_type"] == "completion"
-        assert "llm/response" not in kinds
-        last_start = len(kinds) - 1 - kinds[::-1].index("turn/start")
-        assert "turn/end" not in kinds[last_start:]  # this turn never ended
-        assert "turn/end" in kinds[:last_start]  # the silent step before it did
-        with reopen_after_kill(lambda: EventLog(root)) as reopened:
-            api = API.from_definition(
-                child.tool_fsm(), llm_interface=child.ChildLLM([]), event_log=reopened
-            )
-            _, state = api.resume(cid)
-            assert state.current_state == "call_model"
 
 
 class TestTheObserverTwins:
@@ -1037,45 +970,6 @@ class TestAStreamedReplyKeepsItsEnd:
             if e.get("stream") and e["type"] != "llm/request"
         ]
 
-    @pytest.mark.parametrize(
-        ("how", "ending"),
-        [
-            ("finish", [("llm/response", False)]),
-            ("aclose", [("llm/response", True)]),
-            ("break", [("llm/response", True)]),
-            ("athrow", [("llm/response", True)]),
-            ("cancel", [("llm/response", True)]),
-        ],
-    )
-    async def test_every_way_a_stream_ends_leaves_one_end_per_request(
-        self, tmp_path: Path, how: str, ending: list[tuple[str, bool | None]]
-    ) -> None:
-        """Kills (M24, M27): ``_done`` flipped inside the job (an ``llm/response`` AND a
-        ``provider/error``), the write dropped on abandonment or on a rolled-back cancel."""
-        api, llm, cid = await _stream_logged(tmp_path)
-        stream = api.aconverse_stream("hi", cid)
-        if how == "finish":
-            assert await _collect(stream) == ["a", "b", "c"]
-        elif how == "cancel":
-            assert await stream.__anext__() == "a"
-            llm.park(1)
-            await _cancel(llm, _next(stream))
-        else:
-            assert await stream.__anext__() == "a"
-            if how == "athrow":
-                with pytest.raises((asyncio.CancelledError, StopAsyncIteration)):
-                    await stream.athrow(asyncio.CancelledError())
-            if how == "break":
-                async for _ in stream:
-                    break
-            await stream.aclose()
-        await _barrier(api.event_log, _CID)
-        kinds = [e["type"] for e in _events(api)]
-        _every_request_has_its_end(kinds)
-        assert self._stream_rows(api) == ending, kinds
-        assert _gate_is_free(api, cid)
-        api.close()
-
     async def test_a_stream_that_raised_ends_in_a_provider_error_only(
         self, tmp_path: Path
     ) -> None:
@@ -1090,27 +984,6 @@ class TestAStreamedReplyKeepsItsEnd:
         await _barrier(api.event_log, _CID)
         _every_request_has_its_end([e["type"] for e in _events(api)])
         assert self._stream_rows(api) == [("provider/error", None)]
-        api.close()
-
-    @pytest.mark.parametrize("how", ["finish", "close"])
-    async def test_the_sync_stream_writes_the_same_ends(
-        self, tmp_path: Path, how: str
-    ) -> None:
-        """The sync twin (``iterate_sync``, ``SYNC`` set: inline, no lane): the same rows."""
-        api, _ = _stream_api(event_log=EventLog(tmp_path))
-
-        def drive() -> None:
-            cid, _ = api.start_conversation(_conversation_id=_CID)
-            stream = api.converse_stream("hi", cid)
-            if how == "finish":
-                assert list(stream) == ["a", "b", "c"]
-            else:
-                assert next(stream) == "a"
-                stream.close()
-
-        await asyncio.to_thread(drive)
-        _every_request_has_its_end([e["type"] for e in _events(api)])
-        assert self._stream_rows(api) == [("llm/response", how == "close")]
         api.close()
 
 

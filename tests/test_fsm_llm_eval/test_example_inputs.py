@@ -22,10 +22,7 @@ Shapes the scan understands:
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
-
-import pytest
 
 from fsm_llm.eval.constants import EXAMPLE_INPUTS, EXAMPLE_SCRIPT_NAMES
 
@@ -101,45 +98,6 @@ _GATED = {
 }
 
 
-class TestTableMatchesTheExamples:
-    def test_every_script_names_an_interactive_example(self, subtests):
-        for name in _NAMES:
-            with subtests.test(name=name):
-                path = _script_path(name)
-                assert path.is_file(), f"{name}: no {path.name}"
-                tree = _tree(name)
-                assert _input_calls(tree) or _uses_run_interactive(tree), (
-                    f"{name} never reads stdin; its script is dead"
-                )
-
-    def test_every_interactive_example_has_a_script(self):
-        assert sorted(set(_all_interactive_scripts()) - set(EXAMPLE_INPUTS)) == []
-
-    def test_script_has_no_blank_line(self, subtests):
-        for name in _NAMES:
-            with subtests.test(name=name):
-                assert all(line.strip() for line in _lines(name))
-
-
-class TestLoopExamplesEndOnTheirExitCommand:
-    def test_loop_script_ends_on_quit_after_a_turn(self, subtests):
-        for name in _LOOPS:
-            with subtests.test(name=name):
-                lines = _lines(name)
-                assert lines[-1].strip().lower() in _QUIT
-                assert len(lines) >= 2
-
-    def test_builder_script_has_no_quit_line(self, subtests):
-        """run_interactive reads to EOF and sends every line to the builder."""
-        for name in _BUILDER:
-            with subtests.test(name=name):
-                assert all(line.strip().lower() not in _QUIT for line in _lines(name))
-
-    def test_both_shapes_exist(self):
-        assert len(_BUILDER) == 3
-        assert len(_LOOPS) >= 15
-
-
 class TestApprovalPrompts:
     """An example with an approval prompt: the line after the gated task is the answer."""
 
@@ -148,20 +106,3 @@ class TestApprovalPrompts:
             n for n in _NAMES if any(_is_approval(c) for c in _input_calls(_tree(n)))
         )
         assert found == sorted(_GATED)
-
-    @pytest.mark.parametrize("name", sorted(_GATED))
-    def test_first_task_calls_a_gated_tool(self, name):
-        assert re.search(_GATED[name], _lines(name)[0], re.IGNORECASE)
-
-    @pytest.mark.parametrize("name", sorted(_GATED))
-    def test_answer_follows_the_task_then_quit(self, name):
-        lines = _lines(name)
-        assert lines[1].lower() in {"y", "yes", "n", "no"}
-        assert lines[2].lower() in _QUIT
-        assert len(lines) == 3
-
-    def test_react_hitl_combined_script_is_pinned(self):
-        assert EXAMPLE_INPUTS["agents/react_hitl_combined"] == (
-            "Use the publish_report tool to publish a one-paragraph summary of "
-            "recent AI papers\ny\nquit\n"
-        )

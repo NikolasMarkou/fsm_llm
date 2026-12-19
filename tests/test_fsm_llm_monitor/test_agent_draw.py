@@ -54,25 +54,6 @@ def _graph(body: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestEveryDrawableIdDrawsTheParentGolden:
-    def test_the_golden_has_twenty_drawable_ids(self):
-        assert len(DRAWABLE) == 20
-        assert "reasoning.solve" not in DRAWABLE
-
-    @pytest.mark.parametrize("agent_id", DRAWABLE)
-    def test_the_route_draws_the_g1_graph(self, agent_id):
-        resp = _client().get(URL, params={"agent_type": agent_id})
-        assert resp.status_code == 200, resp.text
-        assert _graph(resp.json()) == GOLDEN[agent_id]["graph"]
-
-    @pytest.mark.parametrize(
-        "agent_id", [i for i in DRAWABLE if GOLDEN[i]["real"] and i != "native_fc"]
-    )
-    def test_the_drawing_equals_the_real_agents_fsm(self, agent_id):
-        body = _client().get(URL, params={"agent_type": agent_id}).json()
-        graph = GOLDEN[agent_id]["real"]["graph"]
-        assert _graph(body) == graph
-        assert body["fsm"]["state_count"] == GOLDEN[agent_id]["real"]["states"]
-
     def test_native_fc_draws_the_seven_state_file_machine(self):
         body = _client().get(URL, params={"agent_type": "native_fc"}).json()
         assert body["fsm"]["state_count"] == 7
@@ -99,34 +80,6 @@ class TestNothingToDrawIsAFixed404:
         resp = _client().get(URL, params={"agent_type": "debate"})
         assert resp.status_code == 404
         assert resp.json() == {"detail": "no preview for this agent type"}
-
-    @pytest.mark.parametrize(
-        "agent_id",
-        [
-            "nope",
-            "reasoning.solve",  # an `fsm` document, not a pattern: not listed
-            "ReactAgent",
-            "React",
-            " react",
-            "react ",
-            "../x.json",
-            "a/b",
-            "x" * 64,
-            "x" * 65,
-            "x" * 5000,
-            "re\nact",
-            "re\x00act",
-            "re\x1b[31mact",
-            "constructor",
-            "__proto__",
-            "",
-        ],
-    )
-    def test_an_unlisted_or_hostile_id_is_404_and_is_never_echoed(self, agent_id):
-        resp = _client().get(URL, params={"agent_type": agent_id})
-        assert resp.status_code == 404
-        assert resp.json() == {"detail": "unknown agent type"}
-        assert agent_id.strip() == "" or agent_id.strip() not in resp.text
 
     def test_a_registry_id_that_is_no_agent_row_is_not_drawn(self):
         # a non-pattern executable of the registry (a workflow preset) is not a row

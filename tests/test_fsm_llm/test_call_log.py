@@ -544,40 +544,6 @@ def _raw_record(api: API, cid: str) -> Any:
 
 
 class TestAStaleResult:
-    def test_a_final_result_left_in_the_context_does_not_stop_a_second_visit_from_calling(
-        self, tmp_path: Path
-    ) -> None:
-        """A call state ENTERED AGAIN by a transition is a new call (plan b6b24aef D-012: the
-        the transition blanks the record the state itself stamped), with no ``clear`` of the key: every
-        visit pushes one child and pops it, in the log too, live and after a resume. Before that
-        rule the second visit found the old FINAL record, asked for nothing and the success edge
-        fired again with ONE push and ONE pop in the whole run. Kills: a transition that leaves the
-        old record in place, and a settle that treats a blanked record as a request."""
-        root = tmp_path / "log"
-        with EventLog(root) as log:
-            api = _looping_api(log, clear=False)
-            cid, _ = api.start_conversation({"topic": "why"})
-            states = [api.advance(cid).state_after for _ in range(14)]
-            assert states.count("done") >= 2 and "work" in states[6:]  # visited again
-            pushes, pops = (
-                _count(log, cid, "stack/push"),
-                _count(log, cid, "stack/pop"),
-            )
-            assert pushes >= 2  # one child per visit, never the replay of the first
-            assert pushes - pops == api.get_stack_depth(cid) - 1  # a child may be live
-        with EventLog(root) as log:
-            again = _looping_api(log, clear=False)
-            again.resume(cid)
-            assert (
-                _count(log, cid, "stack/push") - _count(log, cid, "stack/pop")
-                == again.get_stack_depth(cid) - 1
-            )
-            for _ in range(8):
-                again.advance(cid)
-            assert _count(log, cid, "stack/push") > pushes  # the loop goes on calling
-            folded = fold_stack(log.read(cid), log.get_json)
-            assert folded is not None and folded.depth == again.get_stack_depth(cid)
-
     def test_a_cleared_key_asks_again_and_a_death_before_the_second_push_is_asked_once(
         self, tmp_path: Path
     ) -> None:

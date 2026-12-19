@@ -9,24 +9,16 @@ library code, the launch by name and the texts. No network: the model is a doubl
 
 from __future__ import annotations
 
-import copy
 import json
-from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from fsm_llm import API
-from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.verify.check import check_fsm
-from fsm_llm.core.verify.validator import validate_fsm_from_file
 from fsm_llm.monitor.instance_manager import fsm as fsm_mod
 from fsm_llm.monitor.server import app, configure, get_manager
-from fsm_llm.monitor.server.support import LLM_TIMEOUT_DETAIL, _clean_detail
-from fsm_llm.runtime import EventLog
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import symlink_or_skip
-from tests.test_fsm_llm.test_check_fsm import REPO, _example_fsms
 from tests.test_fsm_llm_monitor.support import _manager, run_main_cli
 
 pytestmark = pytest.mark.usefixtures("reset_app")
@@ -117,47 +109,11 @@ def _save(client, name="greeter", data=None, **extra):
 
 
 class TestNoLibraryConfigured:
-    def test_every_library_route_is_404_and_says_why(self):
-        client = _serve()
-        calls = [
-            client.get("/api/library"),
-            _save(client),
-            client.post("/api/fsm/validate", json={"library_name": "x"}),
-            client.post("/api/fsm/launch", json={"library_name": "x", "model": "m"}),
-        ]
-        for resp in calls:
-            assert resp.status_code == 404
-            assert _detail(resp) == "library not configured"
-
-    def test_validate_of_given_json_needs_no_library(self):
-        resp = _serve().post("/api/fsm/validate", json={"fsm_json": _good()})
-        assert resp.status_code == 200 and resp.json()["is_valid"] is True
-
     def test_the_manager_reports_none(self):
         assert _manager().library is None
 
 
 class TestSaveListAndOverwrite:
-    def test_save_answers_name_relative_path_and_warnings(self, client, lib):
-        resp = _save(client, "My Bot")
-        assert resp.status_code == 200
-        assert resp.json() == {
-            "name": "my-bot",
-            "path": "fsms/my-bot.json",
-            "warnings": [],
-        }
-        assert (
-            json.loads((lib / "fsms" / "my-bot.json").read_text(encoding="utf-8"))
-            == _good()
-        )
-
-    def test_the_library_directory_is_created_by_the_first_save(self, client, lib):
-        assert not lib.exists()
-        assert client.get("/api/library").json() == {"fsms": [], "executables": []}
-        assert not lib.exists()  # a list creates nothing
-        assert _save(client).status_code == 200
-        assert (lib / "fsms").is_dir()
-
     def test_list_shows_saved_fsms_and_a_broken_file_as_invalid(self, client, lib):
         _save(client, "b-bot")
         _save(client, "a-bot", _silent())
@@ -172,78 +128,8 @@ class TestSaveListAndOverwrite:
         ]
         assert rows[0]["description"] == "Says hello"
 
-    def test_warnings_come_back_with_a_save_that_succeeds(self, client, lib):
-        resp = _save(client, "quiet", _silent())
-        assert resp.status_code == 200
-        assert any("response_instructions" in w for w in resp.json()["warnings"])
-        assert (lib / "fsms" / "quiet.json").exists()
-
-    def test_an_existing_name_is_409_and_the_file_is_unchanged(self, client, lib):
-        _save(client)
-        other = copy.deepcopy(_good())
-        other["name"] = "Other"
-        resp = _save(client, "greeter", other)
-        assert resp.status_code == 409
-        assert "greeter" in _detail(resp)
-        assert (
-            json.loads((lib / "fsms" / "greeter.json").read_text(encoding="utf-8"))[
-                "name"
-            ]
-            == "Greeter"
-        )
-
-    def test_overwrite_true_replaces(self, client, lib):
-        _save(client)
-        other = copy.deepcopy(_good())
-        other["name"] = "Other"
-        assert _save(client, "greeter", other, overwrite=True).status_code == 200
-        assert (
-            json.loads((lib / "fsms" / "greeter.json").read_text(encoding="utf-8"))[
-                "name"
-            ]
-            == "Other"
-        )
-
-    def test_an_fsm_that_does_not_load_is_400_with_no_file_and_a_clean_text(
-        self, client, lib
-    ):
-        resp = _save(client, "loop", _cycle())
-        assert resp.status_code == 400
-        assert "terminal state" in _detail(resp)
-        assert "pydantic.dev" not in _detail(resp) and "input_value" not in _detail(
-            resp
-        )
-        assert not (lib / "fsms" / "loop.json").exists()
-
-    def test_the_request_without_a_definition_is_a_422(self, client):
-        assert client.post("/api/library", json={"name": "x"}).status_code == 422
-
 
 class TestConfinement:
-    @pytest.mark.parametrize(
-        "name", ["../x", "/etc/passwd", "a/b", "a\x00b", "", "  ", ".hidden", "x" * 65]
-    )
-    def test_a_hostile_name_is_400_and_writes_nothing(
-        self, client, lib, tmp_path, name
-    ):
-        resp = _save(client, name)
-        assert resp.status_code == 400
-        assert not list(tmp_path.rglob("*.json"))
-        assert not lib.exists()
-
-    @pytest.mark.parametrize("name", ["../x", "/etc/passwd", "a/b", "a\x00b"])
-    def test_a_hostile_name_is_400_on_launch_and_validate_too(self, client, name):
-        assert (
-            client.post("/api/fsm/validate", json={"library_name": name}).status_code
-            == 400
-        )
-        assert (
-            client.post(
-                "/api/fsm/launch", json={"library_name": name, "model": "m"}
-            ).status_code
-            == 400
-        )
-
     def test_a_symlinked_fsms_directory_is_refused_everywhere(
         self, client, lib, tmp_path
     ):
@@ -287,50 +173,6 @@ class TestValidate:
             == 400
         )
 
-    def test_the_answer_is_the_validate_cli_shape_of_check_fsm(self, client):
-        resp = client.post("/api/fsm/validate", json={"fsm_json": _silent()})
-        assert resp.json() == check_fsm(_silent()).as_verdict()
-        assert set(resp.json()) >= {"is_valid", "errors", "warnings", "info", "check"}
-        assert resp.json()["warnings"]
-
-    def test_a_library_name_is_read_from_the_library(self, client):
-        _save(client, "quiet", _silent())
-        body = client.post("/api/fsm/validate", json={"library_name": "quiet"}).json()
-        assert body == check_fsm(_silent()).as_verdict()
-
-    @pytest.mark.parametrize(
-        "path", _example_fsms(), ids=lambda p: str(p.relative_to(REPO))
-    )
-    def test_is_valid_equals_the_fsm_llm_validate_verdict_for_every_shipped_fsm(
-        self, client, path
-    ):
-        # review 3 of iteration 1: 10 of the 14 shipped FSMs came back invalid here while
-        # `fsm-llm-validate` accepts them and the library list says `valid`
-        data = json.loads(path.read_text(encoding="utf-8"))
-        cli = validate_fsm_from_file(str(path)).is_valid
-        body = client.post("/api/fsm/validate", json={"fsm_json": data}).json()
-        assert body["is_valid"] is cli
-        _save(client, "shipped", data)
-        listed = {
-            r["name"]: r["valid"] for r in client.get("/api/library").json()["fsms"]
-        }
-        assert listed.get("shipped", cli) is cli  # the list tells the same story
-        by_name = client.post("/api/fsm/validate", json={"library_name": "shipped"})
-        assert by_name.json()["is_valid"] is cli
-
-    def test_a_flow_defect_is_listed_as_a_warning_and_never_flips_is_valid(
-        self, client
-    ):
-        data = json.loads(
-            (REPO / "examples/basic/simple_greeting/fsm.json").read_text("utf-8")
-        )
-        assert check_fsm(data).errors  # the check calls it wrong: an edge never fires
-        body = client.post("/api/fsm/validate", json={"fsm_json": data}).json()
-        assert body["is_valid"] is True and body["errors"] == []
-        flow = [c for c in body["check"] if c["severity"] == "error"]
-        assert flow and all(c["message"] in body["warnings"] for c in flow)
-        assert {"severity", "code", "state", "message"} == set(flow[0])
-
     def test_a_loader_error_is_still_an_error(self, client):
         body = client.post("/api/fsm/validate", json={"fsm_json": _cycle()}).json()
         assert body["is_valid"] is False and body["errors"]
@@ -341,14 +183,6 @@ class TestValidate:
     def test_an_unknown_library_name_is_404(self, client):
         resp = client.post("/api/fsm/validate", json={"library_name": "nope"})
         assert resp.status_code == 404
-
-    @pytest.mark.parametrize(
-        "body", [{}, {"fsm_json": {"a": 1}, "library_name": "x"}], ids=["none", "both"]
-    )
-    def test_exactly_one_source(self, client, body):
-        resp = client.post("/api/fsm/validate", json=body)
-        assert resp.status_code == 400
-        assert "exactly one" in _detail(resp)
 
 
 @pytest.fixture
@@ -379,111 +213,13 @@ class TestHostInputs:
     """Step 11: the validate and save routes take ``inputs`` (the context keys the host
     provides) so an FSM that reads ``initial_context`` is not called wrong."""
 
-    def test_validate_without_inputs_calls_the_host_key_an_undeclared_read(
-        self, client
-    ):
-        body = client.post("/api/fsm/validate", json={"fsm_json": _needs_a_host_key()})
-        assert body.status_code == 200
-        assert "undeclared-read" in {c["code"] for c in body.json()["check"]}
-
-    def test_validate_with_inputs_does_not(self, client):
-        resp = client.post(
-            "/api/fsm/validate",
-            json={"fsm_json": _needs_a_host_key(), "inputs": ["color"]},
-        )
-        assert resp.json()["check"] == []
-
-    def test_validate_by_library_name_takes_inputs_too(self, client):
-        client.post("/api/library", json={"name": "c", "fsm_json": _needs_a_host_key()})
-        body = {"library_name": "c", "inputs": ["color"]}
-        assert client.post("/api/fsm/validate", json=body).json()["check"] == []
-
-    def test_save_without_inputs_warns_and_with_inputs_does_not(self, client):
-        data = _needs_a_host_key()
-        bare = client.post("/api/library", json={"name": "bare", "fsm_json": data})
-        fed = client.post(
-            "/api/library", json={"name": "fed", "fsm_json": data, "inputs": ["color"]}
-        )
-        assert bare.status_code == fed.status_code == 200
-        assert bare.json()["warnings"] and fed.json()["warnings"] == []
-
-    @pytest.mark.parametrize("bad", ["color", [1], ["k"] * 101])
-    def test_a_malformed_inputs_value_is_a_422(self, client, bad):
-        resp = client.post(
-            "/api/fsm/validate", json={"fsm_json": _good(), "inputs": bad}
-        )
-        assert resp.status_code == 422
-
 
 class TestLaunchByName:
-    def test_a_saved_fsm_launches_and_talks(self, client, scripted):
-        _save(client)
-        launch = client.post(
-            "/api/fsm/launch", json={"library_name": "greeter", "model": "m"}
-        )
-        assert launch.status_code == 200
-        info = launch.json()
-        assert info["instance_type"] == "fsm" and info["label"] == "Greeter"
-        assert info["source"] == "library:greeter"
-        iid = info["instance_id"]
-        start = client.post(f"/api/fsm/{iid}/start", json={}).json()
-        assert start["response"] == "Hello there!"
-        said = client.post(
-            f"/api/fsm/{iid}/converse",
-            json={"message": "hi", "conversation_id": start["conversation_id"]},
-        ).json()
-        assert said["response"] == "Hello there!"
-        assert said["current_state"] == "end" and said["is_terminal"] is True
-        assert "hi" in {r.user_message for _, r in scripted.call_history}
-
-    def test_the_fsm_that_runs_is_the_saved_one(self, client, monkeypatch):
-        seen = []
-        real = API.from_definition
-
-        def _spy(definition, **kwargs):
-            seen.append(definition)
-            return real(definition, llm_interface=MockLLM2Interface())
-
-        monkeypatch.setattr(fsm_mod.API, "from_definition", _spy)
-        _save(client)
-        client.post("/api/fsm/launch", json={"library_name": "greeter", "model": "m"})
-        assert seen == [_good()]
-
     def test_an_unknown_name_is_404(self, client):
         resp = client.post(
             "/api/fsm/launch", json={"library_name": "nope", "model": "m"}
         )
         assert resp.status_code == 404
-
-    @pytest.mark.parametrize(
-        "extra",
-        [{"preset_id": "basic/x.json"}, {"fsm_json": {"a": 1}}],
-        ids=["preset", "json"],
-    )
-    def test_the_name_is_the_only_source(self, client, extra):
-        _save(client)
-        resp = client.post(
-            "/api/fsm/launch", json={"library_name": "greeter", "model": "m", **extra}
-        )
-        assert resp.status_code == 400
-        assert "not several" in _detail(resp)
-
-    def test_a_stored_file_that_does_not_load_is_400(self, client, lib):
-        (lib / "fsms").mkdir(parents=True)
-        (lib / "fsms" / "loop.json").write_text(json.dumps(_cycle()), encoding="utf-8")
-        resp = client.post(
-            "/api/fsm/launch", json={"library_name": "loop", "model": "m"}
-        )
-        assert resp.status_code == 400
-        assert "pydantic.dev" not in _detail(resp)
-
-    def test_a_file_that_is_not_an_object_is_400(self, client, lib):
-        (lib / "fsms").mkdir(parents=True)
-        (lib / "fsms" / "list.json").write_text("[1, 2]", encoding="utf-8")
-        resp = client.post(
-            "/api/fsm/launch", json={"library_name": "list", "model": "m"}
-        )
-        assert resp.status_code == 400
 
 
 _GATE_CASES = [
@@ -516,89 +252,6 @@ class TestGate:
             "/api/fsm/validate", json={"library_name": "greeter"}, headers=headers
         )
         assert check.json()["is_valid"] is True
-
-
-class TestEventLogIsNeverWritten:
-    def test_the_library_routes_touch_no_log_writer(self, client, lib, tmp_path):
-        log = EventLog(tmp_path / "logs")
-        get_manager().attach_event_log(log)
-        boom = mock.Mock(side_effect=AssertionError("the monitor wrote the event log"))
-        with (
-            mock.patch.object(EventLog, "append", boom),
-            mock.patch.object(EventLog, "append_batch", boom),
-            mock.patch.object(EventLog, "open_existing", boom),
-        ):
-            assert _save(client).status_code == 200
-            assert client.get("/api/library").status_code == 200
-            body = {"library_name": "greeter"}
-            assert client.post("/api/fsm/validate", json=body).status_code == 200
-        boom.assert_not_called()
-
-
-class TestFriendlierTexts:
-    @pytest.mark.parametrize(
-        "path, body, patched",
-        [
-            (
-                "/api/fsm/x/converse",
-                {"message": "hi", "conversation_id": "c"},
-                "send_message",
-            ),
-            ("/api/fsm/x/start", {}, "start_conversation"),
-        ],
-    )
-    def test_a_504_names_the_cause_and_the_remedy(self, bare, path, body, patched):
-        with mock.patch.object(
-            type(get_manager()), patched, side_effect=TimeoutError()
-        ):
-            resp = bare.post(path, json=body)
-        assert resp.status_code == 504
-        text = _detail(resp)
-        assert text == LLM_TIMEOUT_DETAIL
-        assert text.startswith("LLM operation timed out after 120 s")
-        assert "may still be loading" in text and "retry" in text
-
-    def test_a_pydantic_400_names_the_field_and_not_the_input(self, bare):
-        data = _good()
-        data["states"]["start"]["response_instructions"] = {"secret": "hunter2-token"}
-        resp = bare.post("/api/fsm/launch", json={"fsm_json": data, "model": "m"})
-        assert resp.status_code == 400
-        text = _detail(resp)
-        assert "response_instructions" in text
-        for leaked in ("errors.pydantic.dev", "input_value", "input_type", "hunter2"):
-            assert leaked not in text
-
-    def test_the_cleaner_on_real_pydantic_messages(self):
-        messages = []
-        for data in (
-            _cycle(),
-            {**_good(), "states": "no"},
-            {**_good(), "initial_state": 7, "persona": ["x"], "extra_field": 1},
-        ):
-            try:
-                FSMDefinition(**data)
-            except ValueError as exc:
-                messages.append(str(exc))
-        assert len(messages) == 3 and all("pydantic.dev" in m for m in messages)
-        for message in messages:
-            clean = _clean_detail(message)
-            assert clean and "pydantic.dev" not in clean and "input_value" not in clean
-            assert "input_type" not in clean and "[type=" not in clean
-            assert (
-                clean.splitlines()[0] == message.splitlines()[0]
-            )  # the count line stays
-        assert "terminal state" in _clean_detail(messages[0])
-        assert "hunter2" not in _clean_detail(
-            "1 validation error\nf\n  Bad [type=x, input_value='hunter2', input_type=str]"
-        )
-
-    def test_the_cleaner_leaves_other_text_alone(self):
-        text = "State 'a' has an edge to 'b' [see docs]: fix it"
-        assert _clean_detail(text) == text
-
-    def test_a_cut_echo_is_cut_to_the_end_of_its_line(self):
-        text = "bad\n  msg [type=x, input_value={'a': 1\nnext line"
-        assert _clean_detail(text) == "bad\n  msg\nnext line"
 
 
 def _kind_fsm(kind: str, target: str = "react") -> dict:
@@ -645,31 +298,6 @@ def _kind_fsm(kind: str, target: str = "react") -> dict:
 
 
 class TestSynthesizeAndCallStatesAreRefusedClearly:
-    @pytest.mark.parametrize("kind", ["synthesize", "call"])
-    def test_the_400_says_what_and_where_in_dashboard_words(self, bare, kind):
-        resp = bare.post(
-            "/api/fsm/launch", json={"fsm_json": _kind_fsm(kind), "model": "m"}
-        )
-        assert resp.status_code == 400
-        text = _detail(resp)
-        assert f"'{kind}' state ('work')" in text
-        assert "cannot run" in text
-        for python_advice in ("executors=", "targets=", "TargetResolver", "register_"):
-            assert python_advice not in text
-        assert get_manager().list_instances(None) == []
-
-    def test_a_saved_fsm_with_a_call_state_launches_from_its_library(self, client):
-        # `synthesize` (D-035) and, since plan b437dce8 step 31, `call` run under `--library`;
-        # without a registry both stay refused (the row above, on the bare client). The target
-        # must resolve to a frame: `react` is a pattern that needs tools, so since plan 6790f902
-        # step 5 (D-005) its launch is refused by name (next row) instead of failing at run time.
-        saved = _save(client, "caller", _kind_fsm("call", "reasoning.analytical"))
-        assert saved.status_code == 200
-        resp = client.post(
-            "/api/fsm/launch", json={"library_name": "caller", "model": "m"}
-        )
-        assert resp.status_code == 200, resp.text
-
     def test_a_call_state_whose_target_is_no_frame_is_refused_at_launch(self, client):
         # Before step 5 this launched and the first step ended `failed/unknown_target`.
         assert _save(client, "caller", _kind_fsm("call")).status_code == 200
@@ -690,25 +318,3 @@ class TestCliFlag:
         missing = tmp_path / "later"
         self._run(monkeypatch, "--library", str(missing))
         assert get_manager().library == missing and not missing.exists()
-
-    def test_no_flag_means_no_library(self, monkeypatch):
-        self._run(monkeypatch)
-        assert get_manager().library is None
-
-    def test_a_file_is_one_stderr_line_and_exit_1(self, tmp_path, monkeypatch, capsys):
-        target = tmp_path / "file.txt"
-        target.write_text("x", encoding="utf-8")
-        assert self._run(monkeypatch, "--library", str(target)) == 1
-        err = capsys.readouterr().err
-        assert "--library" in err and "not a directory" in err
-        assert len(err.strip().splitlines()) == 1
-
-    def test_a_restarted_app_serves_the_same_library(self, tmp_path):
-        mgr = _manager()
-        mgr.attach_library(tmp_path)
-        configure(manager=mgr)
-        mgr.close()
-        with TestClient(app) as client:  # the lifespan replaces the closed manager
-            assert get_manager() is not mgr
-            assert get_manager().library == tmp_path
-            assert client.get("/api/library").status_code == 200

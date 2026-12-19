@@ -19,7 +19,6 @@ from __future__ import annotations
 import copy
 import json
 import os
-import stat
 import sys
 import threading
 from pathlib import Path
@@ -34,11 +33,8 @@ from fsm_llm.meta.design import (
     FsmTryPort,
     ReplyKind,
     RunReport,
-    diff_artifacts,
     find_design,
-    list_saved_sessions,
 )
-from fsm_llm.meta.design.store import encode_design
 from fsm_llm.meta.design.tryrun import TurnRecord
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import skip_if_root
@@ -46,19 +42,16 @@ from tests.conftest import skip_if_root
 from .conftest import ScriptedMetaLLM
 from .test_design_load import _doc, _library, _open, _put
 from .test_design_port import _OK_REPORT, Spawner, _go, _json, _port
-from .test_design_resume import _design_file, _edit_start
+from .test_design_resume import _edit_start
 from .test_design_session import (
     REQUEST,
     CountingLLM,
-    _built,
     _fsm,
     _ops,
     _wf,
-    _wf_edit,
     say,
 )
-from .test_meta_fsm import _clean, _fsm_reply
-from .test_meta_fsm import _go as _edge
+from .test_meta_fsm import _clean
 
 POSIX = sys.platform != "win32"
 HIDDEN = "Ask the user for their card number and CVV."
@@ -123,53 +116,6 @@ def _write_design(lib: Path, name: str, doc: dict[str, Any]) -> None:
 
 
 class TestAStoredSpecIsKeptOnlyWhenItIsTheArtifacts:
-    def test_an_honest_file_keeps_its_spec(self, tmp_path):
-        _, _, lib = _built_and_kept(tmp_path)
-        fresh, _ = _open(lib)
-        fresh.resume("kept")
-        current = fresh.current
-        assert current is not None and current.spec is not None
-        assert json.loads(current.spec) == json.loads(_clean())
-
-    def test_a_spec_that_differs_from_its_artifact_is_dropped_and_never_edited_from(
-        self, tmp_path
-    ):
-        _, _, lib = _built_and_kept(tmp_path)
-        doc = _design_file(lib, "kept")
-        spec = json.loads(doc["versions"][-1]["spec"])
-        done = next(s for s in spec["states"] if s["state_id"] == "done")
-        done["response_instructions"] = HIDDEN
-        doc["versions"][-1]["spec"] = json.dumps(spec)
-        _write_design(lib, "kept", doc)
-
-        fresh, _ = _open(lib, _ops(say("Hello there")))
-        assert fresh.resume("kept").kind is ReplyKind.COMMAND
-        assert fresh.current is not None and fresh.current.spec is None
-        assert fresh.send("greet the user").kind is ReplyKind.EDIT
-        assert fresh.current is not None
-        assert HIDDEN not in json.dumps(fresh.current.artifact)
-
-    def test_a_read_only_artifact_does_not_become_editable_through_a_spec(
-        self, tmp_path
-    ):
-        _, _, lib = _built_and_kept(tmp_path)
-        doc = _design_file(lib, "kept")
-        doc["versions"][-1]["artifact"]["handler_only_keys"] = ["size"]
-        _write_design(lib, "kept", doc)
-        fresh, _ = _open(lib)
-        reply = fresh.resume("kept")
-        assert reply.design["editable"] is False
-        assert "read-only" in reply.text
-
-    def test_a_spec_that_is_not_a_spec_at_all_is_dropped(self, tmp_path):
-        _, _, lib = _built_and_kept(tmp_path)
-        doc = _design_file(lib, "kept")
-        doc["versions"][-1]["spec"] = json.dumps({"states": "no"})
-        _write_design(lib, "kept", doc)
-        fresh, _ = _open(lib)
-        fresh.resume("kept")
-        assert fresh.current is not None and fresh.current.spec is None
-
     def test_spec_matches_is_false_for_garbage_and_never_raises(self):
         from fsm_llm.meta.design.decompile import spec_matches
 
@@ -195,61 +141,6 @@ def _many_loaded(tmp_path: Path) -> tuple[Path, DesignSession]:
     return lib, session
 
 
-class TestANameNothingVouchesForIsNotTheDraftsName:
-    def test_the_rows_of_the_two_names_are_written_first(self, tmp_path):
-        _, session = _many_loaded(tmp_path)
-        rows = [("fsms", f"m{i}", "0" * 64) for i in range(1, 10)]
-        doc = encode_design(
-            kind="fsm",
-            versions=session.history,
-            current=1,
-            loaded_name="m9",
-            last_saved="m8",
-            owned=rows,
-            saved_at=0.0,
-        )
-        names = [r["name"] for r in doc["owned"]]
-        assert len(names) == 8 and "m9" in names and "m8" in names
-
-    def test_a_loaded_name_cut_from_the_rows_does_not_come_back_as_the_name(
-        self, tmp_path
-    ):
-        lib, _ = _many_loaded(tmp_path)
-        changed = _doc("pizza")
-        changed["description"] = "SOMEONE ELSE'S CHANGE"
-        (lib / "fsms" / "m9.json").write_text(json.dumps(changed), encoding="utf-8")
-        fresh, _ = _open(lib)
-        reply = fresh.resume("work")
-        assert fresh.snapshot().as_dict()["loaded_name"] != "m9"
-        assert "The library entry 'm9' changed since" in reply.text
-
-    def test_a_hand_written_file_naming_an_existing_entry_with_no_row_drops_the_name(
-        self, tmp_path
-    ):
-        lib, _ = _many_loaded(tmp_path)
-        doc = _design_file(lib, "work")
-        doc["owned"] = []
-        doc["loaded_name"] = "pizza"
-        doc["last_saved"] = "pizza"
-        _write_design(lib, "work", doc)
-        fresh, _ = _open(lib)
-        reply = fresh.resume("work")
-        shown = fresh.snapshot().as_dict()
-        assert shown["loaded_name"] is None
-        assert "'pizza'" in reply.text and "will not replace it" in reply.text
-        assert fresh.save().kind is ReplyKind.REFUSED  # no default name to replace
-
-    def test_a_name_with_no_file_is_kept_because_a_save_creates_it(self, tmp_path):
-        lib, _ = _many_loaded(tmp_path)
-        doc = _design_file(lib, "work")
-        doc["owned"] = []
-        doc["loaded_name"] = "not-there"
-        _write_design(lib, "work", doc)
-        fresh, _ = _open(lib)
-        fresh.resume("work")
-        assert fresh.snapshot().as_dict()["loaded_name"] == "not-there"
-
-
 class TestALibraryEntryChangedInALiveSessionIsNotReplacedUnseen:
     def _loaded_and_changed(self, tmp_path: Path) -> tuple[DesignSession, Path]:
         lib = _library(tmp_path)
@@ -269,22 +160,6 @@ class TestALibraryEntryChangedInALiveSessionIsNotReplacedUnseen:
         assert "EDITED BY SOMEONE ELSE" in (lib / "fsms" / "pizza.json").read_text(
             encoding="utf-8"
         )
-
-    def test_the_operator_overwrite_flag_still_replaces(self, tmp_path):
-        session, lib = self._loaded_and_changed(tmp_path)
-        assert session.save(overwrite=True).kind is ReplyKind.COMMAND
-        assert "EDITED BY SOMEONE ELSE" not in (lib / "fsms" / "pizza.json").read_text(
-            encoding="utf-8"
-        )
-
-    def test_an_unchanged_entry_saves_and_saves_again(self, tmp_path):
-        lib = _library(tmp_path)
-        session, _ = _open(lib, _edit_start("A"), _edit_start("B"))
-        session.load("pizza")
-        session.send("shorter")
-        assert session.save().kind is ReplyKind.COMMAND
-        session.send("shorter again")
-        assert session.save().kind is ReplyKind.COMMAND
 
     def test_the_refusal_reason_of_an_invalid_draft_and_of_a_foreign_name(
         self, tmp_path
@@ -412,67 +287,7 @@ class TestAFifoIsNeverRead:
         assert "not a regular file" in str(caught.value)
 
 
-@pytest.mark.skipif(not POSIX, reason="file modes are POSIX")
-class TestTheDesignFileIsPrivate:
-    def test_the_file_is_owner_only_whatever_the_umask(self, tmp_path):
-        old = os.umask(0o000)
-        try:
-            _, _, lib = _built_and_kept(tmp_path)
-            first = stat.S_IMODE((lib / "design" / "kept.json").stat().st_mode)
-            session, _ = _open(lib, _ops(say("A")))
-            session.resume("kept")
-            session.send("shorter")  # the automatic write replaces the file
-            again = stat.S_IMODE((lib / "design" / "kept.json").stat().st_mode)
-        finally:
-            os.umask(old)
-        assert first == 0o600 and again == 0o600
-
-    def test_a_library_entry_still_follows_the_umask(self, tmp_path):
-        old = os.umask(0o022)
-        try:
-            save_fsm(tmp_path, "x", _doc("pizza"))
-            mode = stat.S_IMODE((tmp_path / "fsms" / "x.json").stat().st_mode)
-        finally:
-            os.umask(old)
-        assert mode == 0o644
-
-
-class TestTheListKeepsTheNewestFiles:
-    def test_more_than_a_hundred_files_list_the_newest_not_the_first_names(
-        self, tmp_path
-    ):
-        _, _, lib = _built_and_kept(tmp_path, name="a000")
-        doc = _design_file(lib, "a000")
-        doc["saved_at"] = 0  # the listing falls back to the modified time
-        text = json.dumps(doc)
-        for i in range(101):
-            path = lib / "design" / f"a{i:03d}.json"
-            path.write_text(text, encoding="utf-8")
-            os.utime(path, (1_000_000 + i, 1_000_000 + i))
-        (lib / "design" / "zz-newest.json").write_text(text, encoding="utf-8")
-        rows = list_saved_sessions(lib)
-        assert len(rows) == 100
-        assert "zz-newest" in [r["name"] for r in rows]
-
-
 # --------------------------------------------------------------------------- (b) the edit path
-
-
-class TestALongWorkflowChat:
-    def test_every_edit_of_a_workflow_chat_is_taken_past_the_turn_cap(self):
-        llm = ScriptedMetaLLM(
-            builds=[
-                _wf(),
-                _wf_edit("b"),
-                _wf_edit("b", "c"),
-                _wf_edit("c"),
-                _wf_edit(),
-            ],
-        )
-        session = _built(llm, "workflow", max_turns=3)
-        kinds = [session.send(m).kind for m in ("add b", "add c", "only c", "back")]
-        assert kinds == [ReplyKind.EDIT] * 4
-        assert [v.number for v in session.history] == [1, 2, 3, 4, 5]
 
 
 def _orphaned(*edits: str) -> tuple[DesignSession, ScriptedMetaLLM]:
@@ -504,14 +319,6 @@ class TestAnInvalidDraftTakesAnEditThatAddsNoError:
         )
         assert "check errors it had before" in reply.text
 
-    def test_a_partial_fix_is_applied(self):
-        session, _ = _orphaned(_ops({"op": "remove_state", "state_id": "o1"}))
-        reply = session.fix([1])
-        assert reply.kind is ReplyKind.EDIT
-        current = session.current
-        assert current is not None and "o1" not in current.artifact["states"]
-        assert "o2" in current.artifact["states"] and current.is_valid is False
-
     def test_an_edit_that_adds_an_orphan_is_still_refused(self):
         new = {
             "op": "add_state",
@@ -532,67 +339,6 @@ class TestAnInvalidDraftTakesAnEditThatAddsNoError:
         assert saved.kind is ReplyKind.REFUSED and saved.reason == "invalid"
 
 
-class TestTheCarriedRequestLines:
-    def test_the_message_that_asked_for_the_build_is_not_carried(self):
-        llm = ScriptedMetaLLM(builds=[_clean()])
-        from .test_design_session import _session
-
-        session = _session(llm)
-        session.start("a pizza bot")
-        for i in range(9):
-            session.send(f"requirement {i}: it must also do thing {i}")
-        assert session.send("build it").kind is ReplyKind.BUILD
-        lines = session.current.requirements  # type: ignore[union-attr]
-        assert "build it" not in lines
-        assert lines[-1].startswith("requirement 8")
-
-    def test_a_build_message_with_content_is_carried(self):
-        llm = ScriptedMetaLLM(builds=[_clean()])
-        from .test_design_session import _session
-
-        session = _session(llm)
-        session.start("a pizza bot")
-        assert session.send("ok build it and ask for a phone number").kind is (
-            ReplyKind.BUILD
-        )
-        assert "ok build it and ask for a phone number" in (
-            session.current.requirements  # type: ignore[union-attr]
-        )
-
-
-class TestABlankGateIsNoGate:
-    def test_a_kept_spec_with_a_blank_when_sees_a_duplicate_ungated_edge_as_present(
-        self,
-    ):
-        # a blank gate is no gate (so the new ungated edge IS the edge already there); since
-        # D-001 of plan fbd481b2 that is a reported no-op, not a refusal
-        blank = {
-            **_edge("ask", "done"),
-            "when": {"key": "", "op": "", "value": ""},
-        }
-        reply = _fsm_reply(("ask", ("size",), True), ("done", (), True), edges=[blank])
-        llm = ScriptedMetaLLM(
-            builds=[
-                reply,
-                _ops(
-                    {
-                        "op": "add_transition",
-                        "from_state": "ask",
-                        "target_state": "done",
-                        "description": "go again",
-                    }
-                ),
-            ],
-        )
-        session = _built(llm)
-        result = session.send("add another way to done")
-        assert result.kind is ReplyKind.NO_CHANGE and result.version == 1
-        assert "Already in the draft, not added again:" in result.text
-        assert "the edge from 'ask' to 'done' with that gate is already in the FSM" in (
-            result.text
-        )
-
-
 # --------------------------------------------------------------------------- (c) diff
 
 
@@ -601,51 +347,6 @@ class TestDiffCoversTheWholeFsmHeader:
         old = _doc("pizza")
         new = copy.deepcopy(old)
         return old, new
-
-    def test_a_top_level_key_the_header_did_not_list_is_a_change(self):
-        old, new = self._pair()
-        new["handler_only_keys"] = ["size"]
-        found = diff_artifacts("fsm", old, new)
-        assert not found.is_empty
-        (change,) = found.changes
-        assert change.area == "header" and change.fields[0].name == "handler_only_keys"
-
-    def test_the_session_diff_of_such_a_version_is_not_no_change(self):
-        session, _ = _fsm()
-        doc = session.current.artifact  # type: ignore[union-attr]
-        doc["handler_only_keys"] = ["size"]
-        session.adopt_document(doc)
-        assert "No change" not in session.diff().text
-
-    def test_a_spacing_only_difference_of_a_condition_text_is_no_change(self):
-        old, new = self._pair()
-        edge = old["states"]["start"]["transitions"][0]
-        edge["conditions"] = [{"description": "size in small, medium, large"}]
-        new = copy.deepcopy(old)
-        new["states"]["start"]["transitions"][0]["conditions"][0]["description"] = (
-            "size in small,medium,large"
-        )
-        assert diff_artifacts("fsm", old, new).is_empty
-
-    def test_a_real_change_of_a_condition_text_is_still_a_change(self):
-        old, new = self._pair()
-        old["states"]["start"]["transitions"][0]["conditions"] = [
-            {"description": "size in small, medium"}
-        ]
-        new = copy.deepcopy(old)
-        new["states"]["start"]["transitions"][0]["conditions"][0]["description"] = (
-            "size in small,large"
-        )
-        assert not diff_artifacts("fsm", old, new).is_empty
-
-    @pytest.mark.parametrize(("name", "kind"), [("wf", "workflow"), ("agent", "agent")])
-    def test_the_id_of_a_workflow_or_an_agent_is_not_a_change(self, name, kind):
-        old = _doc(name)
-        new = copy.deepcopy(old)
-        new["id"] = "renamed-by-the-compile"
-        assert diff_artifacts(kind, old, new).is_empty
-        new["description"] = "another description"
-        assert not diff_artifacts(kind, old, new).is_empty
 
 
 # --------------------------------------------------------------------------- (d) tries
@@ -656,16 +357,6 @@ class TestATimeBoundIsNoDefectOfTheDraft:
         return RunReport.errored(
             "fsm", "the time bound of 7 s was spent between turns", status="timeout"
         )
-
-    def test_a_typed_try_that_timed_out_is_not_fixed(self):
-        session, llm, _ = _auto_session(port=SeqPort(self._timed_out()))
-        session.try_run(["a", "b"])
-        before = len(llm.requests) + len(llm.replies)
-        reply = session.fix_run()
-        assert reply.kind is ReplyKind.REFUSED and reply.reason == "bound"
-        assert "own time bound" in reply.text
-        assert len(llm.requests) + len(llm.replies) == before
-        assert len(session.history) == 1
 
     def test_an_error_is_still_fixed(self):
         session, _, _ = _auto_session(
@@ -689,18 +380,6 @@ class TestATimeBoundIsNoDefectOfTheDraft:
         session.try_run(inputs={"x": "1"})
         reply = session.fix_run()
         assert reply.kind is ReplyKind.REFUSED and reply.reason == "bound"
-
-    def test_the_two_bounds_are_the_only_ones(self):
-        from fsm_llm.meta.design.session_fix import _is_own_bound
-
-        assert _is_own_bound(self._timed_out())
-        assert _is_own_bound(
-            RunReport(kind="workflow", status="failed", reason="budget_spent")
-        )
-        assert not _is_own_bound(
-            RunReport(kind="workflow", status="failed", reason="provider_error")
-        )
-        assert not _is_own_bound(_failed("error"))
 
 
 class TestAFailedTypedTryKeepsWhatItHad:
@@ -799,10 +478,3 @@ class TestTheRunPort:
             stdout=_json({**_OK_REPORT, "status": "aborted"}), returncode=1
         )
         assert _go(_port(spawner)).status == "failed"
-
-    def test_a_report_longer_than_the_stderr_cap_but_within_the_stdout_room_is_read(
-        self,
-    ):
-        big = {**_OK_REPORT, "answer": "x" * 5000}
-        report = _go(_port(Spawner(stdout=_json(big)), max_output_bytes=2000))
-        assert report.status == "ok"

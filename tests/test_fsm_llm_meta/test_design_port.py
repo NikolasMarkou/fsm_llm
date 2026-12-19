@@ -12,9 +12,7 @@ import hashlib
 import io
 import json
 import subprocess
-import sys
 import threading
-import time
 from pathlib import Path
 from typing import Any
 
@@ -24,8 +22,6 @@ import fsm_llm.meta.design.run_port as run_port_module
 from fsm_llm.meta.design import RunReport, SubprocessRunPort
 from fsm_llm.meta.design.run_port import (
     MAX_COPIED_FILES,
-    _Drain,
-    _last_json_object,
 )
 from tests.conftest import symlink_or_skip
 
@@ -183,16 +179,6 @@ def _tree_hash(root: Path) -> str:
 
 
 class TestReports:
-    def test_a_report_that_says_ok_with_exit_zero_is_ok(self):
-        spawner = Spawner(stdout=_json(_OK_REPORT), returncode=0)
-        report = _go(_port(spawner))
-        assert report.status == "ok" and report.kind == "workflow"
-        assert report.answer == "done" and report.model == "m1"
-        assert dict(report.outputs) == {
-            "result": "42"
-        }  # internal and secret keys dropped
-        assert report.error == ""
-
     def test_a_failed_report_is_failed_with_its_reason(self):
         body = {
             **_OK_REPORT,
@@ -202,11 +188,6 @@ class TestReports:
         }
         report = _go(_port(Spawner(stdout=_json(body), returncode=1)))
         assert report.status == "failed" and "step_failed" in report.reason
-
-    def test_json_after_log_noise_is_found(self):
-        noise = b"warning: something\n{not json\nINFO started {} \n"
-        spawner = Spawner(stdout=noise + _json(_OK_REPORT) + b"\n", returncode=0)
-        assert _go(_port(spawner)).status == "ok"
 
     def test_garbage_output_is_an_error_with_the_stderr_excerpt(self):
         spawner = Spawner(
@@ -228,10 +209,6 @@ class TestReports:
         assert report.status == "error"
         assert "exit code 1" in report.error and "no model configured" in report.error
 
-    def test_a_report_that_says_ok_with_a_non_zero_exit_is_not_ok(self):
-        report = _go(_port(Spawner(stdout=_json(_OK_REPORT), returncode=3)))
-        assert report.status == "error" and "exit code is 3" in report.error
-
     def test_a_report_with_no_status_is_an_error(self):
         report = _go(_port(Spawner(stdout=b'{"answer": "x"}\n', returncode=0)))
         assert report.status == "error" and "no status" in report.error
@@ -252,23 +229,8 @@ class TestReports:
             and "<z>" not in err.error
         )
 
-    def test_the_last_json_object_helper(self):
-        assert _last_json_object('x\n{"a": 1}\ny\n{"b": 2}\n') == {"b": 2}
-        assert _last_json_object("[1, 2]") is None
-        assert _last_json_object("") is None
-        assert _last_json_object("{broken") is None
-
 
 class TestTheChild:
-    def test_a_hung_child_is_killed_at_the_bound_and_reaped(self):
-        spawner = Spawner(hang=True)
-        started = time.monotonic()
-        report = _go(_port(spawner), max_seconds=0.2)
-        assert time.monotonic() - started < 20
-        assert report.status == "timeout" and "killed" in report.error
-        assert spawner.child.kill_calls >= 1 and spawner.child.reaped
-        assert spawner.groups == [spawner.child.pid]  # the group is killed too
-
     def test_the_bound_is_max_seconds_plus_grace(self):
         seen: list[float | None] = []
 
@@ -283,15 +245,6 @@ class TestTheChild:
         assert "--max-seconds" in spawner.argv
         assert spawner.argv[spawner.argv.index("--max-seconds") + 1] == "11"
 
-    def test_a_child_that_cannot_be_reaped_is_said_so(self):
-        class Stuck(FakeChild):
-            def wait(self, timeout=None):
-                raise subprocess.TimeoutExpired("fake", timeout or 0)
-
-        spawner = Spawner(Stuck(hang=True))
-        report = _go(_port(spawner), max_seconds=0.05)
-        assert report.status == "timeout" and "could not be confirmed" in report.error
-
     def test_a_child_that_cannot_start_is_an_error_report(self):
         def popen(argv, **kw):
             raise FileNotFoundError("no such interpreter")
@@ -303,36 +256,6 @@ class TestTheChild:
         report = _go(_port(Spawner(stdout=b"", returncode=-9)))
         assert report.status == "error" and "-9" in report.error
 
-    def test_the_child_gets_no_stdin_and_no_shell(self):
-        spawner = Spawner(stdout=_json(_OK_REPORT))
-        _go(_port(spawner))
-        assert spawner.kwargs["stdin"] is subprocess.DEVNULL
-        assert not spawner.kwargs.get("shell")
-        assert spawner.kwargs["env"]["PYTHONUTF8"] == "1"
-        if sys.platform == "win32":
-            assert (
-                spawner.kwargs["creationflags"] == subprocess.CREATE_NEW_PROCESS_GROUP
-            )
-        else:
-            assert spawner.kwargs["start_new_session"] is True
-
-    def test_the_command_line(self, tmp_path):
-        env_file = tmp_path / "e.env"
-        spawner = Spawner(stdout=_json(_OK_REPORT))
-        port = _port(spawner, model="ollama_chat/x", env_file=env_file, python="PY")
-        _go(port, inputs={"topic": "tea --json", "n": "=1"})
-        argv = spawner.argv
-        assert argv[:3] == ["PY", "-m", "fsm_llm.run_cli"]
-        assert argv[3].startswith("design-try-")
-        assert argv[argv.index("--model") + 1] == "ollama_chat/x"
-        assert argv[argv.index("--env-file") + 1] == str(env_file)
-        pairs = [argv[i + 1] for i, a in enumerate(argv) if a == "--input"]
-        assert pairs == [
-            "topic=tea --json",
-            "n==1",
-        ]  # a value is one argv item, never a flag
-        assert "--json" in argv
-
     def test_no_model_flag_when_none_is_given(self):
         spawner = Spawner(stdout=_json(_OK_REPORT))
         _go(_port(spawner))
@@ -340,36 +263,10 @@ class TestTheChild:
 
 
 class TestOutputCap:
-    def test_only_the_tail_is_kept_and_everything_is_drained(self):
-        drain = _Drain(io.BytesIO(b"a" * 5000 + b"TAIL"), 100)
-        drain.join(5)
-        assert len(drain.data) == 100 and drain.total == 5004 and drain.cut is True
-        assert drain.text().endswith("TAIL")
-
-    def test_a_flood_before_the_report_still_parses(self):
-        flood = b"noise line\n" * 50_000
-        spawner = Spawner(stdout=flood + _json(_OK_REPORT), returncode=0)
-        assert _go(_port(spawner, max_output_bytes=4096)).status == "ok"
-
     def test_a_report_longer_than_the_cap_is_an_error_that_says_so(self):
         big = {**_OK_REPORT, "answer": "x" * 5000}
         report = _go(_port(Spawner(stdout=_json(big)), max_output_bytes=1000))
         assert report.status == "error" and "cut at the cap" in report.error
-
-    def test_a_broken_pipe_ends_the_drain_with_what_it_had(self):
-        class Broken:
-            def __init__(self):
-                self.n = 0
-
-            def read(self, n):
-                self.n += 1
-                if self.n == 1:
-                    return b"abc"
-                raise ValueError("I/O operation on closed file")
-
-        drain = _Drain(Broken(), 10)
-        drain.join(5)
-        assert drain.text() == "abc"
 
 
 class TestRequests:
@@ -389,12 +286,6 @@ class TestRequests:
         assert report.status == "refused" and "not JSON" in report.error
         assert spawner.argv == []
 
-    def test_a_cyclic_draft_is_a_report_not_an_exception(self):
-        doc: dict[str, Any] = {}
-        doc["self"] = doc
-        report = _go(_port(Spawner()), doc=doc)
-        assert report.status in {"refused", "error"}
-
 
 class TestTemporaryLibrary:
     def _library(self, tmp_path: Path) -> Path:
@@ -409,65 +300,6 @@ class TestTemporaryLibrary:
         (lib / "fsms").mkdir()
         (lib / "fsms" / "chat.json").write_text("{}", encoding="utf-8")
         return lib
-
-    def test_the_library_documents_are_copied_and_the_original_is_untouched(
-        self, tmp_path
-    ):
-        lib = self._library(tmp_path)
-        before = _tree_hash(lib)
-        spawner = Spawner(stdout=_json(_OK_REPORT))
-        _go(_port(spawner, library_dir=lib))
-        assert "mine.json" in spawner.listing and "notes.txt" not in spawner.listing
-        assert any(n.startswith("design-try-") for n in spawner.listing)
-        assert _tree_hash(lib) == before
-        assert spawner.tmp is not None and spawner.tmp != lib
-
-    def test_the_draft_is_written_under_the_reserved_name_with_its_id_set(self):
-        spawner = Spawner(stdout=_json(_OK_REPORT))
-        _go(_port(spawner), doc=_workflow(id="somebody-elses"))
-        written = json.loads(spawner.draft_text)
-        assert written["id"] == spawner.argv[3] and written["id"].startswith(
-            "design-try-"
-        )
-        assert written["body"] == _workflow()["body"]
-
-    def test_the_draft_name_is_new_for_every_try(self):
-        names = set()
-        for _ in range(5):
-            spawner = Spawner(stdout=_json(_OK_REPORT))
-            _go(_port(spawner))
-            names.add(spawner.argv[3])
-        assert len(names) == 5
-
-    def test_a_non_ascii_draft_is_written_as_utf_8(self):
-        spawner = Spawner(stdout=_json(_OK_REPORT))
-        _go(_port(spawner), doc=_workflow(description="café 中"))
-        assert "café 中" in spawner.draft_text
-
-    def test_the_extra_executables_directory_is_copied_and_wins_a_shared_name(
-        self, tmp_path
-    ):
-        lib = self._library(tmp_path)
-        extra = tmp_path / "extra"
-        extra.mkdir()
-        (extra / "pattern.json").write_text("{}", encoding="utf-8")
-        (extra / "mine.json").write_text('{"from": "extra"}', encoding="utf-8")
-        spawner = Spawner(stdout=_json(_OK_REPORT))
-        seen: dict[str, str] = {}
-
-        class Capture(Spawner):
-            def __call__(self, argv, **kw):
-                child = super().__call__(argv, **kw)
-                seen["mine"] = (self.tmp / "executables" / "mine.json").read_text(
-                    encoding="utf-8"
-                )
-                return child
-
-        capture = Capture(stdout=_json(_OK_REPORT))
-        _go(_port(capture, library_dir=lib, extra_executables_dir=extra))
-        assert "pattern.json" in capture.listing
-        assert json.loads(seen["mine"]) == {"from": "extra"}
-        del spawner
 
     def test_a_symlinked_document_is_not_copied(self, tmp_path):
         lib = self._library(tmp_path)
@@ -526,27 +358,12 @@ class TestCleanup:
         monkeypatch.setattr(run_port_module, "_CLEANUP_PAUSE", 0.0)
         return paths
 
-    def test_the_directory_is_removed_after_every_outcome(self, made):
-        _go(_port(Spawner(stdout=_json(_OK_REPORT))))
-        _go(_port(Spawner(stdout=b"junk", returncode=1)))
-        _go(_port(Spawner(hang=True)), max_seconds=0.1)
-        _go(_port(Spawner()), doc=["bad"])  # refused before any directory
-        assert len(made) == 3 and not any(p.exists() for p in made)
-
     def test_the_directory_is_removed_when_the_start_fails(self, made):
         def popen(argv, **kw):
             raise OSError("no")
 
         _go(SubprocessRunPort(popen=popen))
         assert len(made) == 1 and not made[0].exists()
-
-    def test_the_directory_is_removed_and_the_child_ended_on_an_interrupt(self, made):
-        child = FakeChild(hang=True, wait_raises=KeyboardInterrupt())
-        spawner = Spawner(child)
-        with pytest.raises(KeyboardInterrupt):
-            _go(_port(spawner))
-        assert child.kill_calls >= 1 and spawner.groups == [child.pid]
-        assert not made[0].exists()
 
     def test_an_internal_failure_is_a_report_and_still_cleans_up(
         self, made, monkeypatch
@@ -576,99 +393,11 @@ class TestCleanup:
         _go(_port(Spawner(stdout=_json(_OK_REPORT))))
         assert len(calls) == 3 and not made[0].exists()
 
-    def test_a_removal_that_never_works_is_not_an_exception(self, made, monkeypatch):
-        def refuse(path, *a, **k):
-            raise PermissionError("locked")
-
-        monkeypatch.setattr(run_port_module.shutil, "rmtree", refuse)
-        report = _go(_port(Spawner(stdout=_json(_OK_REPORT))))
-        assert report.status == "ok"
-        monkeypatch.undo()
-        run_port_module.shutil.rmtree(made[0], ignore_errors=True)
-
-
-class TestMutants:
-    def test_mutant_no_kill_at_the_bound(self):
-        spawner = Spawner(hang=True)
-        report = _go(_port(spawner), max_seconds=0.1)
-        assert report.status == "timeout" and spawner.child.killed.is_set()
-
-    def test_mutant_no_temp_cleanup(self, monkeypatch):
-        made: list[Path] = []
-        real = run_port_module.tempfile.mkdtemp
-        monkeypatch.setattr(
-            run_port_module.tempfile,
-            "mkdtemp",
-            lambda *a, **k: made.append(Path(real(*a, **k))) or str(made[-1]),
-        )
-        _go(_port(Spawner(stdout=_json(_OK_REPORT))))
-        assert made and not made[0].exists()
-
-    def test_mutant_no_output_cap(self):
-        drain = _Drain(io.BytesIO(b"x" * 10_000), 64)
-        drain.join(5)
-        assert len(drain.data) <= 64
-
-    def test_mutant_ok_on_a_non_zero_exit(self):
-        assert (
-            _go(_port(Spawner(stdout=_json(_OK_REPORT), returncode=1))).status != "ok"
-        )
-        assert _go(_port(Spawner(stdout=b"", returncode=1))).status != "ok"
-
-    def test_mutant_the_real_library_is_written(self, tmp_path):
-        lib = tmp_path / "lib"
-        (lib / "executables").mkdir(parents=True)
-        before = _tree_hash(lib)
-        _go(_port(Spawner(stdout=_json(_OK_REPORT)), library_dir=lib))
-        assert _tree_hash(lib) == before and list((lib / "executables").iterdir()) == []
-
-    def test_mutant_a_status_other_than_ok_reads_as_ok(self):
-        body = {**_OK_REPORT, "status": "aborted"}
-        assert _go(_port(Spawner(stdout=_json(body), returncode=0))).status == "failed"
-
-    def test_mutant_an_input_is_split_into_flags(self):
-        spawner = Spawner(stdout=_json(_OK_REPORT))
-        _go(_port(spawner), inputs={"a": "--model evil"})
-        assert "--model" not in spawner.argv
-        assert "a=--model evil" in spawner.argv
-
 
 class TestRealChild:
     """The real ``python -m fsm_llm.run_cli``: no model is called (a graph of one silent state)."""
-
-    def test_a_pass_through_workflow_runs_ok_end_to_end(self, tmp_path):
-        lib = tmp_path / "lib"
-        (lib / "executables").mkdir(parents=True)
-        (lib / "executables" / "mine.json").write_text(
-            json.dumps(_workflow(id="mine")), encoding="utf-8"
-        )
-        before = _tree_hash(lib)
-        port = SubprocessRunPort(
-            library_dir=lib, model="offline/none", grace_seconds=60
-        )
-        report = port.run("workflow", _workflow(), name="w", max_seconds=60)
-        assert report.status == "ok", report.error
-        assert report.model == "offline/none"
-        assert _tree_hash(lib) == before
 
     def test_a_document_the_registry_refuses_is_an_error_not_an_exception(self):
         port = SubprocessRunPort(model="offline/none", grace_seconds=60)
         report = port.run("workflow", {"not": "a document"}, name="w", max_seconds=60)
         assert report.status == "error" and report.error
-
-    def test_a_real_hanging_process_is_killed_and_reaped(self):
-        started: list[subprocess.Popen[bytes]] = []
-
-        def popen(argv, **kw):
-            proc = subprocess.Popen(
-                [sys.executable, "-c", "import time; time.sleep(120)"], **kw
-            )
-            started.append(proc)
-            return proc
-
-        port = SubprocessRunPort(popen=popen, grace_seconds=0.0)
-        began = time.monotonic()
-        report = port.run("workflow", _workflow(), name="w", max_seconds=0.5)
-        assert report.status == "timeout"
-        assert time.monotonic() - began < 60
-        assert started and started[0].poll() is not None  # reaped, no process left

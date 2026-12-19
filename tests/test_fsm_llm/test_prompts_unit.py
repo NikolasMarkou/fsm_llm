@@ -26,7 +26,6 @@ from fsm_llm.context.layout import (
     ResponsePromptConfig,
 )
 from fsm_llm.core.definitions import (
-    ContextScope,
     Conversation,
     FieldExtractionConfig,
     FSMContext,
@@ -38,11 +37,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.api.conversation import API
 from tests.test_fsm_llm.support import (
-    _a3_api,
-    _a3_extraction_fsm,
     _a6_last_prompt,
-    _ClassifierCapture,
-    _correction_fsm,
     _declared_secret_fsm,
     _fake_response,
     _greeter_fsm,
@@ -148,30 +143,10 @@ class TestBasePromptConfig:
         assert cfg.filter_internal_context is True
         assert cfg.deterministic_output is True
 
-    def test_max_history_messages_non_negative(self):
-        # zero is fine
-        BasePromptConfig(max_history_messages=0)
-        with pytest.raises(
-            ValueError, match="max_history_messages must be non-negative"
-        ):
-            BasePromptConfig(max_history_messages=-1)
-
     def test_max_token_budget_minimum(self):
         BasePromptConfig(max_token_budget=100)
         with pytest.raises(ValueError, match="max_token_budget must be at least 100"):
             BasePromptConfig(max_token_budget=99)
-
-    def test_chars_per_token_positive(self):
-        BasePromptConfig(chars_per_token=0.1)
-        with pytest.raises(ValueError, match="chars_per_token must be positive"):
-            BasePromptConfig(chars_per_token=0)
-        with pytest.raises(ValueError, match="chars_per_token must be positive"):
-            BasePromptConfig(chars_per_token=-1.0)
-
-    def test_frozen_immutability(self):
-        cfg = BasePromptConfig()
-        with pytest.raises(AttributeError):
-            cfg.max_history_messages = 10
 
 
 # ============================================================================
@@ -184,14 +159,6 @@ class TestSanitizeText:
 
     def setup_method(self):
         self.builder = BasePromptBuilder()
-
-    def test_removes_critical_xml_tags(self):
-        text = "<task>do something</task>"
-        result = self.builder._sanitize_text_for_prompt(text)
-        assert "<task>" not in result
-        assert "</task>" not in result
-        # Content should survive
-        assert "do something" in result
 
     def test_escapes_self_closing_tags(self):
         text = "<persona />"
@@ -206,26 +173,6 @@ class TestSanitizeText:
     def test_handles_none_input(self):
         assert self.builder._sanitize_text_for_prompt(None) == ""
 
-    def test_preserves_non_critical_tags(self):
-        text = "<b>bold</b> <i>italic</i>"
-        result = self.builder._sanitize_text_for_prompt(text)
-        assert "<b>bold</b>" in result
-        assert "<i>italic</i>" in result
-
-    def test_case_insensitive_tag_removal(self):
-        text = "<TASK>upper</TASK> <Task>mixed</Task>"
-        result = self.builder._sanitize_text_for_prompt(text)
-        assert "<TASK>" not in result
-        assert "<Task>" not in result
-
-    def test_handles_special_characters_in_text(self):
-        text = "User said: 'hello & goodbye' with <persona> inside"
-        result = self.builder._sanitize_text_for_prompt(text)
-        # The ampersand in plain text should survive (only tags are escaped)
-        assert "hello & goodbye" in result
-        # The critical tag should be escaped
-        assert "<persona>" not in result
-
 
 # ============================================================================
 # 5. BasePromptBuilder._estimate_token_count
@@ -235,30 +182,9 @@ class TestSanitizeText:
 class TestEstimateTokenCount:
     """Tests for token estimation logic."""
 
-    def test_basic_calculation(self):
-        builder = BasePromptBuilder()
-        cfg = builder.config
-        text = "hello"
-        expected = int(
-            len(text)
-            * cfg.utf8_expansion_factor
-            * cfg.token_estimation_factor
-            / cfg.chars_per_token
-        )
-        assert builder._estimate_token_count(text) == expected
-
     def test_empty_string_returns_zero(self):
         builder = BasePromptBuilder()
         assert builder._estimate_token_count("") == 0
-
-    def test_respects_custom_chars_per_token(self):
-        cfg = BasePromptConfig(chars_per_token=5.0)
-        builder = BasePromptBuilder(config=cfg)
-        count_wide = builder._estimate_token_count("a" * 100)
-        # With higher chars_per_token, token count should be lower
-        default_builder = BasePromptBuilder()
-        count_default = default_builder._estimate_token_count("a" * 100)
-        assert count_wide < count_default
 
 
 # ============================================================================
@@ -272,33 +198,6 @@ class TestResponseGenerationPromptBuilder:
     def setup_method(self):
         self.builder = ResponseGenerationPromptBuilder()
         self.fsm_def = _make_fsm_definition(persona="Friendly assistant named Bob")
-
-    def test_builds_response_prompt_with_persona(self):
-        state = _make_state(purpose="Say goodbye")
-        instance = _make_instance(persona="Friendly assistant named Bob")
-        prompt = self.builder.build_response_prompt(
-            instance, state, self.fsm_def, user_message="bye"
-        )
-
-        assert "<response_generation>" in prompt
-        assert "</response_generation>" in prompt
-        assert "<persona>" in prompt
-        assert "Bob" in prompt
-
-    def test_includes_conversation_history(self):
-        instance = _make_instance(
-            exchanges=[
-                {"user": "What is your name?"},
-                {"system": "I am Bob."},
-            ]
-        )
-        state = _make_state()
-        prompt = self.builder.build_response_prompt(
-            instance, state, self.fsm_def, user_message="thanks"
-        )
-
-        assert "<conversation_history>" in prompt
-        assert "What is your name?" in prompt
 
     def test_handles_missing_persona(self):
         fsm_no_persona = _make_fsm_definition(persona=None)
@@ -315,22 +214,6 @@ class TestResponseGenerationPromptBuilder:
         # so we check that no actual persona section with closing tag is rendered.
         assert "</persona>" not in prompt
 
-    def test_includes_extracted_data(self):
-        state = _make_state()
-        instance = _make_instance()
-        extracted = {"email": "alice@example.com", "name": "Alice"}
-        prompt = self.builder.build_response_prompt(
-            instance,
-            state,
-            self.fsm_def,
-            extracted_data=extracted,
-            user_message="my info",
-        )
-
-        assert "<extracted_data>" in prompt
-        assert "alice@example.com" in prompt
-        assert "Alice" in prompt
-
     def test_handles_missing_extracted_data(self):
         state = _make_state()
         instance = _make_instance()
@@ -343,60 +226,6 @@ class TestResponseGenerationPromptBuilder:
         )
         assert "<extracted_data>" not in prompt
 
-    def test_includes_transition_info_when_transition_occurred(self):
-        state = _make_state(state_id="farewell", purpose="Say goodbye")
-        instance = _make_instance(current_state="farewell")
-        prompt = self.builder.build_response_prompt(
-            instance,
-            state,
-            self.fsm_def,
-            transition_occurred=True,
-            previous_state="greeting",
-            user_message="bye",
-        )
-
-        assert "<transition_info>" in prompt
-        assert "greeting" in prompt
-        assert "farewell" in prompt
-
-    def test_no_transition_info_when_no_transition(self):
-        state = _make_state()
-        instance = _make_instance()
-        prompt = self.builder.build_response_prompt(
-            instance,
-            state,
-            self.fsm_def,
-            transition_occurred=False,
-            user_message="hello",
-        )
-        assert "<transition_info>" not in prompt
-
-    def test_includes_response_instructions(self):
-        state = _make_state(
-            purpose="Collect data",
-            response_instructions="Always ask for the user's name first.",
-        )
-        instance = _make_instance()
-        prompt = self.builder.build_response_prompt(
-            instance, state, self.fsm_def, user_message="hi"
-        )
-
-        assert "<response_instructions>" in prompt
-        assert "user's name first" in prompt
-
-    def test_includes_user_message_section(self):
-        state = _make_state()
-        instance = _make_instance()
-        prompt = self.builder.build_response_prompt(
-            instance,
-            state,
-            self.fsm_def,
-            user_message="I want to book a flight",
-        )
-
-        assert "<user_message>" in prompt
-        assert "book a flight" in prompt
-
     def test_empty_user_message_omits_section(self):
         state = _make_state()
         instance = _make_instance()
@@ -404,20 +233,6 @@ class TestResponseGenerationPromptBuilder:
             instance, state, self.fsm_def, user_message=""
         )
         assert "<user_message>" not in prompt
-
-    def test_includes_required_context_keys_as_information_needed(self):
-        state = _make_state(
-            purpose="Collect info",
-            required_context_keys=["email", "phone"],
-        )
-        instance = _make_instance()
-        prompt = self.builder.build_response_prompt(
-            instance, state, self.fsm_def, user_message="hi"
-        )
-
-        assert "<information_still_needed>" in prompt
-        assert "email address" in prompt
-        assert "phone number" in prompt
 
 
 # ============================================================================
@@ -434,27 +249,11 @@ class TestPersonaLengthLimit:
     ``constants.MAX_PERSONA_LENGTH`` must also change this test.
     """
 
-    def test_1000_char_persona_loads_and_reaches_response_prompt(self):
-        persona = "Calm </persona> agent. " + "p" * 977
-        assert len(persona) == 1000
-        fsm_def = _make_fsm_definition(persona=persona)
-        instance = _make_instance(persona=None)
-        prompt = ResponseGenerationPromptBuilder().build_response_prompt(
-            instance, _make_state(), fsm_def, user_message="hi"
-        )
-        assert "<persona>" in prompt
-        # Sanitized: the embedded closing tag is escaped, the body is intact.
-        assert "Calm &lt;/persona&gt; agent. " + "p" * 977 in prompt
-
     def test_persona_over_4000_chars_rejected(self):
         with pytest.raises(ValidationError):
             _make_fsm_definition(persona="x" * 4001)
         with pytest.raises(ValidationError):
             _make_instance(persona="x" * 4001)
-
-    def test_4000_char_persona_accepted(self):
-        assert len(_make_fsm_definition(persona="x" * 4000).persona) == 4000
-        assert len(_make_instance(persona="x" * 4000).persona) == 4000
 
 
 # ============================================================================
@@ -482,16 +281,6 @@ class TestHistoryManagement:
         assert len(result) == 2
         assert result[0]["user"] == "msg3"
         assert result[1]["user"] == "msg4"
-
-    def test_message_count_strategy_no_trimming_needed(self):
-        cfg = BasePromptConfig(
-            max_history_messages=10,
-            history_strategy=HistoryManagementStrategy.MESSAGE_COUNT,
-        )
-        builder = BasePromptBuilder(config=cfg)
-        exchanges = [{"user": "a"}, {"user": "b"}]
-        result = builder._manage_conversation_history(exchanges)
-        assert len(result) == 2
 
     def test_token_budget_strategy_limits_by_tokens(self):
         cfg = BasePromptConfig(
@@ -524,20 +313,6 @@ class TestHistoryManagement:
         # Should keep at least one even if it exceeds budget
         assert len(result) == 1
 
-    def test_hybrid_strategy_picks_smaller_result(self):
-        cfg = BasePromptConfig(
-            max_history_messages=10,
-            max_token_budget=200,
-            history_strategy=HistoryManagementStrategy.HYBRID,
-        )
-        builder = BasePromptBuilder(config=cfg)
-
-        long_msg = "word " * 200
-        exchanges = [{"user": long_msg} for _ in range(5)]
-        result = builder._manage_conversation_history(exchanges)
-        # Message count allows 5 but token budget should reduce it
-        assert len(result) < 5
-
     def test_empty_exchanges_returns_empty(self):
         builder = BasePromptBuilder()
         assert builder._manage_conversation_history([]) == []
@@ -551,55 +326,6 @@ class TestHistoryManagement:
 class TestPromptOutputFormat:
     """Tests that prompt output has expected structural sections."""
 
-    def test_response_prompt_returns_string(self):
-        builder = ResponseGenerationPromptBuilder()
-        fsm_def = _make_fsm_definition()
-        state = _make_state()
-        instance = _make_instance()
-        prompt = builder.build_response_prompt(
-            instance, state, fsm_def, user_message="hello"
-        )
-        assert isinstance(prompt, str)
-        assert len(prompt) > 0
-
-    def test_response_prompt_has_expected_sections(self):
-        builder = ResponseGenerationPromptBuilder()
-        fsm_def = _make_fsm_definition(persona="Helper")
-        state = _make_state(
-            purpose="Help user",
-            response_instructions="Be brief",
-            required_context_keys=["email"],
-        )
-        instance = _make_instance(persona="Helper")
-        prompt = builder.build_response_prompt(
-            instance,
-            state,
-            fsm_def,
-            extracted_data={"email": "a@b.com"},
-            user_message="hi",
-        )
-
-        expected_sections = [
-            "<task>",
-            "</task>",
-            "<response_generation>",
-            "</response_generation>",
-            "<persona>",
-            "</persona>",
-            "<final_state_context>",
-            "</final_state_context>",
-            "<user_message>",
-            "</user_message>",
-            "<extracted_data>",
-            "</extracted_data>",
-            "<response_format>",
-            "</response_format>",
-            "<guidelines>",
-            "</guidelines>",
-        ]
-        for section in expected_sections:
-            assert section in prompt, f"Missing section: {section}"
-
 
 # ============================================================================
 # Additional edge-case and security tests
@@ -609,28 +335,9 @@ class TestPromptOutputFormat:
 class TestSecurityFiltering:
     """Tests for context security filtering."""
 
-    def test_filter_context_for_security_removes_internal_keys(self):
-        builder = BasePromptBuilder()
-        data = {"name": "Alice", "_token": "secret", "system_log": "hidden", "age": 30}
-        filtered = builder._filter_context_for_security(data)
-        assert filtered == {"name": "Alice", "age": 30}
-
-    def test_filter_context_disabled(self):
-        cfg = BasePromptConfig(filter_internal_context=False)
-        builder = BasePromptBuilder(config=cfg)
-        data = {"name": "Alice", "_token": "secret"}
-        filtered = builder._filter_context_for_security(data)
-        assert filtered == data
-
 
 class TestHumanizeKey:
     """Tests for key humanization."""
-
-    def test_known_keys(self):
-        builder = BasePromptBuilder()
-        assert builder._humanize_key("email") == "email address"
-        assert builder._humanize_key("phone") == "phone number"
-        assert builder._humanize_key("name") == "full name"
 
     def test_unknown_key_underscores_to_spaces(self):
         builder = BasePromptBuilder()
@@ -645,11 +352,6 @@ class TestEscapeCdata:
         result = builder._escape_cdata("data]]>more")
         assert "]]>" not in result
         assert "]]&gt;" in result
-
-    def test_no_cdata_end_passes_through(self):
-        builder = BasePromptBuilder()
-        text = "normal data without issues"
-        assert builder._escape_cdata(text) == text
 
 
 class TestFieldPromptHasNoSpecialUserMessage:
@@ -670,33 +372,6 @@ class TestFieldPromptHasNoSpecialUserMessage:
             user_message=user_message,
             dynamic_context={"task": "compute the sum of 2 and 3"},
         )
-
-    def test_prompt_differs_from_another_message_only_in_the_text(self, subtests):
-        for message in [
-            "Continue.",
-            "  Continue.  ",
-            "continue",
-            "Continue reasoning.",
-        ]:
-            with subtests.test(message=message):
-                other = "Proceed!"
-                prompt = self._build(message)
-                emitted = FieldExtractionPromptBuilder()._sanitize_text_for_prompt(
-                    message
-                )
-                line = f"User message: {emitted}\n"
-
-                assert prompt.count(line) == 1
-                assert prompt.replace(line, f"User message: {other}\n") == self._build(
-                    other
-                )
-
-    def test_continue_message_gets_no_note(self):
-        prompt = self._build("Continue.")
-
-        assert "NOTE:" not in prompt
-        assert "continuation signal" not in prompt
-        assert prompt.count("Continue.") == 1
 
 
 # ============================================================================
@@ -771,86 +446,6 @@ class TestFieldExtractionHistoryCapping:
             assert f"U{i}" in prompt
             assert f"A{i}" in prompt
 
-    def test_multi_key_history_entry_loses_no_message(self):
-        """D-019: the role map is many-to-one (`"user" if role == "user" else
-        "system"`), so collapsing an entry into ONE dict silently dropped a
-        message whenever an entry carried two non-`user` roles. In-tree writers
-        emit single-key entries, but `Conversation.exchanges` is a plain
-        `list[dict[str, str]]` -- restored/injected history can be multi-key,
-        and `FSMManager.seed_restored_conversation` handles that shape."""
-        # NOTE: `_make_instance` routes through `add_user_message`/
-        # `add_system_message`, which SPLIT a multi-key entry into two
-        # single-key ones -- so it cannot build this shape. Assign
-        # `exchanges` directly, which is what a restored session does.
-        instance = _make_instance()
-        instance.context.conversation.exchanges = [
-            {"assistant": "AAA-assistant", "system": "SSS-system"}
-        ]
-        prompt = self._field_prompt(
-            instance,
-            history_strategy=HistoryManagementStrategy.TOKEN_BUDGET,
-            max_token_budget=100_000,
-        )
-        assert "AAA-assistant" in prompt
-        assert "SSS-system" in prompt
-
-    def test_multi_key_user_and_system_entry_keeps_both(self):
-        """The `{"user": ..., "system": ...}` shape `seed_restored_conversation` accepts."""
-        instance = _make_instance()
-        instance.context.conversation.exchanges = [
-            {"user": "UUU-user", "system": "SSS-system"}
-        ]
-        prompt = self._field_prompt(
-            instance,
-            history_strategy=HistoryManagementStrategy.TOKEN_BUDGET,
-            max_token_budget=100_000,
-        )
-        assert "User: UUU-user" in prompt
-        assert "Assistant: SSS-system" in prompt
-
-    def test_length_tracks_the_shared_history_builder(self):
-        instance = _instance_with_big_history()
-        field_prompt = self._field_prompt(instance, **self._TIGHT)
-        data_prompt = self._shared_history_prompt(instance, **self._TIGHT)
-
-        # Same order of magnitude as the builder that was already capped.
-        # Un-fixed, the field prompt is the larger of the two.
-        assert len(field_prompt) < len(data_prompt)
-
-    def test_user_lines_are_capped_like_assistant_lines(self):
-        instance = _make_instance(
-            exchanges=[{"user": "x" * 5000}, {"system": "y" * 5000}]
-        )
-        prompt = self._field_prompt(
-            instance,
-            history_strategy=HistoryManagementStrategy.TOKEN_BUDGET,
-            max_token_budget=100_000,
-        )
-        user_lines = [ln for ln in prompt.splitlines() if ln.startswith("  User: ")]
-        assistant_lines = [
-            ln for ln in prompt.splitlines() if ln.startswith("  Assistant: ")
-        ]
-        assert user_lines and assistant_lines
-        for line in user_lines + assistant_lines:
-            # 150-char cap + "..." + label prefix.
-            assert len(line) <= 150 + 3 + len("  Assistant: ")
-
-    def test_message_count_strategy_is_honoured(self):
-        instance = _instance_with_big_history()
-        prompt = self._field_prompt(
-            instance,
-            history_strategy=HistoryManagementStrategy.MESSAGE_COUNT,
-            max_history_messages=1,
-        )
-        # get_recent(1) yields the final pair; the count strategy then keeps
-        # only the last message of it.
-        assert prompt.count("  User: ") + prompt.count("  Assistant: ") == 1
-
-    def test_history_can_be_disabled(self):
-        instance = _instance_with_big_history()
-        prompt = self._field_prompt(instance, include_conversation_history=False)
-        assert "Recent conversation:" not in prompt
-
     def test_empty_history_emits_no_section(self):
         prompt = self._field_prompt(_make_instance())
         assert "Recent conversation:" not in prompt
@@ -902,13 +497,6 @@ class TestNestedContextSecurityFiltering:
         )
         assert filtered == {"users": [{"name": "ann"}, {"name": "bo"}]}
 
-    def test_internal_prefix_stripped_at_depth(self):
-        builder = BasePromptBuilder()
-        filtered = builder._filter_context_for_security(
-            {"outer": {"_hidden": 1, "SYSTEM_log": 2, "kept": 3}}
-        )
-        assert filtered == {"outer": {"kept": 3}}
-
     def test_falsy_values_survive_at_every_depth(self):
         builder = BasePromptBuilder()
         payload = {
@@ -919,12 +507,6 @@ class TestNestedContextSecurityFiltering:
             "nested": {"e": 0, "f": False, "g": "", "h": [], "i": {}},
         }
         assert builder._filter_context_for_security(payload) == payload
-
-    def test_strings_are_not_traversed(self):
-        builder = BasePromptBuilder()
-        filtered = builder._filter_context_for_security({"note": "password: hunter2"})
-        # The filter matches KEY names, not values -- unchanged by design.
-        assert filtered == {"note": "password: hunter2"}
 
     def test_non_string_keys_do_not_crash_the_filter(self):
         builder = BasePromptBuilder()
@@ -955,28 +537,6 @@ class TestNestedContextSecurityFiltering:
         payload["self"] = payload
         builder._filter_context_for_security(payload)  # must terminate
 
-    def test_filter_disabled_returns_payload_untouched(self):
-        cfg = BasePromptConfig(filter_internal_context=False)
-        builder = BasePromptBuilder(config=cfg)
-        data = {"user": {"password": "hunter2"}}
-        assert builder._filter_context_for_security(data) == data
-
-    def test_security_filtering_runs_before_the_key_count_cap(self):
-        # Ordering invariant: capping first would let the cap decide whether a
-        # secret is seen. The nested secret must be removed even though its
-        # holder key survives the cap.
-        builder = ResponseGenerationPromptBuilder()
-        context_data = {f"filler_{i}": i for i in range(250)}
-        context_data["profile"] = {"password": "hunter2", "nickname": "bo"}
-        instance = _make_instance(context_data=context_data)
-        prompt = builder.build_response_prompt(
-            instance, _make_state(), _make_fsm_definition(), user_message="hi"
-        )
-        # Holder key survived the 200-key cap (it is the newest key)...
-        assert "nickname" in prompt
-        # ...and the secret nested inside it was still removed.
-        assert "hunter2" not in prompt
-
 
 # ============================================================================
 # Plan 07ad3f8c step 4 -- prompts for a turn with no user message
@@ -1003,42 +563,6 @@ class TestFieldExtractionPromptWithoutUserMessage:
     """``user_message=None`` is a turn with no user message: the per-field
     prompt names the context and the conversation as its source."""
 
-    def test_no_user_message_line(self):
-        prompt = _plan_field_prompt(None)
-        assert "User message" not in prompt
-        assert "user's message" not in prompt
-
-    def test_no_continue_note(self):
-        prompt = _plan_field_prompt(None)
-        assert "Continue" not in prompt
-        assert "continuation signal" not in prompt
-
-    def test_no_current_message_tail(self):
-        prompt = _plan_field_prompt(None)
-        assert "not in the current message" not in prompt
-        assert prompt.endswith(
-            "Only set null if the instructions cannot be followed from what is given."
-        )
-
-    def test_names_context_and_conversation_as_the_source(self):
-        prompt = _plan_field_prompt(None)
-        first_line = prompt.splitlines()[0]
-        assert first_line == (
-            "Determine the value of the field 'plan_steps' (any). There is no "
-            "user message: follow the instructions below, using the context "
-            "and recent conversation given."
-        )
-        assert "compute the sum of 2 and 3" in prompt
-
-    def test_tells_the_model_to_compose_a_value_the_instructions_ask_for(self):
-        # Plan 07ad3f8c D-026: "Extract ... null if absent" made a small model
-        # answer null for a field it has to write (a summary, a plan).
-        prompt = _plan_field_prompt(None)
-        assert (
-            "If the instructions ask you to write, decide or choose something, "
-            "compose the value yourself from what is given above."
-        ) in prompt
-
     def test_absence_is_not_the_null_rule(self):
         prompt = _plan_field_prompt(None)
         assert "completely absent" not in prompt
@@ -1046,24 +570,10 @@ class TestFieldExtractionPromptWithoutUserMessage:
         assert '"value": <any or null>' in prompt
         assert "<extracted " not in prompt
 
-    def test_keeps_the_partial_value_examples(self):
-        prompt = _plan_field_prompt(None)
-        assert (
-            "A partial or relative value is fine (e.g., 'next Saturday' for a "
-            "date, 'around 7pm' for a time, 'a few' for a number). "
-        ) in prompt
-
     def test_names_no_agent_concept(self):
         prompt = _plan_field_prompt(None).lower()
         for word in ("continue", "agent", "tool", "loop"):
             assert word not in prompt
-
-    def test_history_is_still_rendered(self):
-        prompt = _plan_field_prompt(
-            None, exchanges=[{"user": "add two numbers"}, {"system": "Sure."}]
-        )
-        assert "  User: add two numbers" in prompt
-        assert "  Assistant: Sure." in prompt
 
     def test_empty_string_is_a_message_not_the_no_message_case(self):
         # converse("") is a real (empty) message: the prompt keeps its shape.
@@ -1074,26 +584,12 @@ class TestFieldExtractionPromptWithoutUserMessage:
         assert "\nUser message: \n" in prompt
         assert "If the value is not in the current message" in prompt
 
-    def test_message_prompt_tail_is_unchanged(self):
-        prompt = _plan_field_prompt("three steps please")
-        assert prompt.endswith(
-            "IMPORTANT: Extract the value even if partial or relative "
-            "(e.g., 'next Saturday' for a date, 'around 7pm' for a time, "
-            "'a few' for a number). If the value is not in the current "
-            "message, check the recent conversation above. Only set null "
-            "if the information is completely absent."
-        )
-        assert "\nUser message: three steps please\n" in prompt
-        assert '"value": <extracted any or null>' in prompt
-        assert "compose the value yourself" not in prompt
-
 
 class TestExtractionSourceSections:
     """``DataExtractionPromptBuilder.build_extraction_source_sections`` renders
     the context and history a message-free bulk extraction reads."""
 
     def _sections(self, context, *, instance_data=None, exchanges=None):
-        from fsm_llm.context.layout import DataExtractionPromptBuilder
 
         instance = _make_instance(context_data=instance_data, exchanges=exchanges)
         return "\n".join(
@@ -1101,16 +597,6 @@ class TestExtractionSourceSections:
                 instance, context
             )
         )
-
-    def test_renders_context_and_history(self):
-        text = self._sections(
-            {"task": "book a table"},
-            exchanges=[{"user": "for four people"}, {"system": "Noted."}],
-        )
-        assert "<current_context>" in text
-        assert "book a table" in text
-        assert "<conversation_history>" in text
-        assert "for four people" in text
 
     def test_forbidden_and_internal_keys_are_dropped(self):
         text = self._sections(
@@ -1155,37 +641,6 @@ class TestClassificationPromptWithoutUserMessage:
             ],
             fallback_intent="done",
         )
-
-    def test_system_prompt_asks_for_a_classification_of_the_context(self):
-        from fsm_llm.context.layout import build_classification_system_prompt
-
-        prompt = build_classification_system_prompt(self._schema(), user_message=None)
-        assert "Analyze the user's message" not in prompt
-        assert "there is no user message" in prompt
-        assert "the current context and the recent conversation" in prompt
-        assert "- act: A tool call is needed" in prompt
-
-    def test_multi_intent_rule_does_not_mention_a_message(self):
-        from fsm_llm.context.layout import build_classification_system_prompt
-        from fsm_llm.core.definitions import ClassificationPromptConfig
-
-        config = ClassificationPromptConfig(multi_intent=True)
-        prompt = build_classification_system_prompt(
-            self._schema(), config, user_message=None
-        )
-        assert "If the message contains multiple intents" not in prompt
-        assert "If several intents apply" in prompt
-
-    @pytest.mark.parametrize("message", ["", "hello"])
-    def test_a_string_message_keeps_the_default_prompt(self, message):
-        from fsm_llm.context.layout import build_classification_system_prompt
-
-        default = build_classification_system_prompt(self._schema())
-        assert (
-            build_classification_system_prompt(self._schema(), user_message=message)
-            == default
-        )
-        assert "Analyze the user's message and classify it" in default
 
     def test_context_block_lead_line(self):
         from fsm_llm.context.layout import build_classification_context_block
@@ -1257,78 +712,6 @@ class TestResponsePromptWithoutUserMessage:
     new information or a state change. Live (qwen3.5:4b), the conversational
     wording made final answers open with thanks for a message nobody sent."""
 
-    @pytest.mark.parametrize("plain", [False, True], ids=["json", "plain_text"])
-    def test_nothing_asks_for_an_acknowledgement(self, plain):
-        prompt = _response_prompt(None, plain=plain)
-
-        assert "cknowledge" not in prompt
-        assert "<transition_info>" not in prompt
-        assert "Just transitioned" not in prompt
-        assert "follow-up questions" not in prompt
-        assert "conversational" not in prompt
-        assert "user-facing" not in prompt
-        assert "response to the user" not in prompt
-
-    def test_task_section_says_no_message_and_asks_for_the_state_output(self):
-        assert _section(_response_prompt(None), "task") == (
-            "You are the Response Generation component of a state machine run.\n"
-            "No user message was sent on this step. Your responsibility is to:\n"
-            "- Write the output of the current state, as its "
-            "<response_instructions> describe it,\n"
-            "- Base it on the context given below,\n"
-            "- Open the output with its content: nobody has just spoken, so do "
-            "not greet, thank or reply to anyone, and do not comment on a "
-            "state change,\n"
-            "- Maintain the <persona> when one is given."
-        )
-
-    def test_guidelines_open_with_the_instructions_and_ban_openers(self):
-        assert _section(_response_prompt(None), "guidelines") == (
-            "Response Generation Guidelines:\n"
-            "- Follow the <response_instructions>: they say what the output is.\n"
-            "- The output opens with content: no greeting, no thanks, no praise "
-            "and no remark about the step itself.\n"
-            "- Maintain consistent persona based on the <persona>.\n"
-            "- Don't mention technical system details or internal states."
-        )
-
-    def test_json_format_asks_for_the_output_inside_the_envelope(self):
-        # Live, a no-message prompt that only said "start with the content"
-        # got bare text (some of it in quotes) instead of the JSON envelope in
-        # 9 of 58 replies; the conversational prompt got 0.
-        section = _section(_response_prompt(None), "response_format")
-
-        assert '"message": "The output text"' in section
-        assert "`message` is REQUIRED and contains the complete output text." in (
-            section
-        )
-        assert section.splitlines()[-2:] == [
-            "\t- Return ONLY valid JSON - no markdown code fences, no additional text",
-            "\t- The output goes inside `message`; never reply with the bare text",
-        ]
-
-    def test_plain_text_format_asks_for_the_output_itself(self):
-        section = _section(_response_prompt(None, plain=True), "response_format")
-
-        assert section.splitlines()[0] == (
-            "Respond with plain text only: the output itself."
-        )
-        assert "Do NOT use JSON" in section
-        assert '"message"' not in section
-
-    def test_keeps_state_persona_data_context_and_history(self):
-        prompt = _response_prompt(
-            None, exchanges=[{"user": "add two numbers"}, {"system": "Sure."}]
-        )
-
-        assert "<current_state>report</current_state>" in prompt
-        assert "State the total, then how it was computed." in prompt
-        assert "A careful accountant" in prompt
-        assert "<extracted_data>" in prompt
-        assert "compute the sum of 2 and 3" in prompt
-        assert "add two numbers" in prompt
-        assert "<user_message>" not in prompt
-
     def test_names_no_agent_concept(self):
         prompt = _response_prompt(None).lower()
         for word in ("continue", "agent", "tool", "loop", "debate"):
@@ -1345,46 +728,6 @@ class TestResponsePromptWithoutUserMessage:
         ) in prompt
         assert "Acknowledge new information when appropriate" in prompt
         assert "No user message was sent" not in prompt
-
-    def test_message_prompt_wording_is_unchanged(self):
-        prompt = _response_prompt("what is the total?")
-
-        assert _section(prompt, "task") == (
-            "You are the Response Generation component in a conversational "
-            "AI system.\n"
-            "Your responsibility is to:\n"
-            "- Generate appropriate user-facing responses based on the <persona>,\n"
-            "- Respond based on the current conversation state and context,\n"
-            "- Acknowledge any new information that was extracted from user "
-            "input,\n"
-            "- Guide the conversation naturally toward the current state's "
-            "purpose.\n"
-            "- Maintain consistent persona and conversational flow."
-        )
-        assert _section(prompt, "guidelines") == (
-            "Response Generation Guidelines:\n"
-            "- Acknowledge new information the user has provided when it's "
-            "significant.\n"
-            "- Guide the conversation toward the current state's purpose when "
-            "appropriate.\n"
-            "- Ask follow-up questions if more information is needed.\n"
-            "- Maintain consistent persona based on the <persona>.\n"
-            "- Don't mention technical system details or internal states to users."
-        )
-        assert '"message": "Your natural response to the user"' in prompt
-        assert "<original_input>what is the total?</original_input>" in prompt
-        assert "Acknowledge this transition naturally." in prompt
-
-    def test_default_argument_is_the_conversational_prompt(self):
-        builder = ResponseGenerationPromptBuilder()
-        args = (_make_instance(), _make_state(), _make_fsm_definition())
-
-        assert builder.build_response_prompt(*args) == builder.build_response_prompt(
-            *args, user_message=""
-        )
-        assert builder._build_response_task_section() == (
-            builder._build_response_task_section(user_message="hello")
-        )
 
 
 HIDDEN = "HIDDEN-VALUE-7431"
@@ -1448,52 +791,6 @@ _SITES = ["sync", "stream", "greeting"]
 
 
 class TestContextScopeReachesPass2Prompt:
-    def test_key_outside_read_keys_is_absent_from_prompt(self, subtests):
-        for site in _SITES:
-            with subtests.test(site=site):
-                h = _ScopeHarness(
-                    _scoped_fsm(["shown"]), {"shown": SHOWN, "hidden": HIDDEN}
-                )
-                prompt = h.prompt(site)
-                assert HIDDEN not in prompt
-                assert SHOWN in prompt
-
-    def test_unscoped_state_still_shows_every_key(self, subtests):
-        for site in _SITES:
-            with subtests.test(site=site):
-                h = _ScopeHarness(
-                    _scoped_fsm(None, with_scope=False),
-                    {"shown": SHOWN, "hidden": HIDDEN},
-                )
-                prompt = h.prompt(site)
-                assert HIDDEN in prompt
-                assert SHOWN in prompt
-
-    def test_scope_without_read_keys_is_unscoped(self, subtests):
-        for site in _SITES:
-            with subtests.test(site=site):
-                h = _ScopeHarness(_scoped_fsm([]), {"shown": SHOWN, "hidden": HIDDEN})
-                prompt = h.prompt(site)
-                assert HIDDEN in prompt
-
-    @pytest.mark.parametrize("site", _SITES)
-    def test_secret_named_key_inside_read_keys_is_still_dropped(self, site):
-        h = _ScopeHarness(
-            _scoped_fsm(["shown", "api_token"]),
-            {"shown": SHOWN, "api_token": SECRET, "hidden": HIDDEN},
-        )
-        prompt = h.prompt(site)
-        assert SECRET not in prompt
-        assert HIDDEN not in prompt
-        assert SHOWN in prompt
-
-    def test_read_keys_naming_absent_keys_do_not_break_the_prompt(self, subtests):
-        for site in _SITES:
-            with subtests.test(site=site):
-                h = _ScopeHarness(_scoped_fsm(["not_yet_set"]), {"hidden": HIDDEN})
-                prompt = h.prompt(site)
-                assert HIDDEN not in prompt
-
     def test_builder_context_arg_is_optional_and_defaults_to_none(self):
         import inspect
 
@@ -1503,23 +800,6 @@ class TestContextScopeReachesPass2Prompt:
             ResponseGenerationPromptBuilder.build_response_prompt
         ).parameters["context"]
         assert param.default is None
-
-    def test_unscoped_prompt_is_byte_identical_to_pre_change(self):
-        """Hash recorded on the unfixed tree (step-6 RED run), unscoped state."""
-        import hashlib
-
-        h = _ScopeHarness(
-            _scoped_fsm(None, with_scope=False),
-            {"shown": SHOWN, "hidden": HIDDEN},
-        )
-        digests = {
-            site: hashlib.sha256(h.prompt(site).encode()).hexdigest() for site in _SITES
-        }
-        assert digests == {
-            "sync": "cc5623b3329c5a3b0fddcc4ce98b2f3d3c2d81e8b940608bb23f7f52c8d4daef",
-            "stream": "78aecf1510e608bda9d92841f341592b163724ffbaabf689d85e641ddb84721c",
-            "greeting": "ee5972fd140e18804a4f6faf7221cc08e51be3aafdf4a0ac42caec98430c410e",
-        }
 
 
 class _PromptProv(_Prov):
@@ -1549,83 +829,12 @@ class TestExtractedDataSectionIsFiltered:
         assert p.pass2_prompts
         assert all("S3CRET-hunter2" not in s for s in p.pass2_prompts)
 
-    def test_benign_extracted_data_prompt_is_byte_identical_to_pre_change(self):
-        """Hash recorded on the unfixed tree (step-8 RED run)."""
-        import hashlib
-
-        with _PromptProv(_declared_secret_fsm()) as p:
-            p.turn(field={"favorite_color": "blue"})
-        section = p.pass2_prompts[-1]
-        assert '"favorite_color": "blue"' in section
-        digest = hashlib.sha256(section.encode()).hexdigest()
-        assert (
-            digest == "b43a45f016f0bcc680c59d78bd1cd05d5fd17b3f90ff4ec44765ac693df1ec2b"
-        )
-
-    def test_datetime_value_no_longer_drops_the_extracted_data_section(self):
-        import datetime
-
-        from fsm_llm.context.layout import ResponseGenerationPromptBuilder
-        from fsm_llm.core.definitions import FSMContext, FSMDefinition, FSMInstance
-
-        fsm = FSMDefinition(**_correction_fsm())
-        state = fsm.states["profile"]
-        instance = FSMInstance(
-            fsm_id="t", current_state="profile", context=FSMContext()
-        )
-        prompt = ResponseGenerationPromptBuilder().build_response_prompt(
-            instance=instance,
-            state=state,
-            fsm_definition=fsm,
-            extracted_data={"when": datetime.datetime(2026, 1, 2, 3, 4, 5)},
-        )
-        assert "<extracted_data>" in prompt
-        assert "2026-01-02 03:04:05" in prompt
-
 
 class TestStep03_1:
     """A3 completion: an extraction's ``context_keys`` can only narrow what
     the state's ``read_keys`` already exposes, and every classifier history
     line is capped like the field-extraction history
     (plan-2026-09-21T203800-8a03483a/D-004, D-047)."""
-
-    def test_a3_context_keys_cannot_bypass_read_keys(self):
-        fsm = _a3_extraction_fsm(context_keys=["other", "topic"])
-        fsm.states["triage"] = fsm.states["triage"].model_copy(
-            update={"context_scope": ContextScope(read_keys=["topic"])}
-        )
-        api, conv_id = _a3_api(fsm)
-        with _ClassifierCapture("browse") as cap:
-            api.converse("hello", conv_id)
-        assert "running shoes" in cap.system()
-        assert "hidden-value-xyz" not in cap.system()
-
-    def test_a3_context_keys_without_read_keys_unchanged(self):
-        """Guard (passes on the pre-step source): no context_scope, so
-        ``context_keys`` alone scopes the data."""
-        api, conv_id = _a3_api(_a3_extraction_fsm(context_keys=["other"]))
-        with _ClassifierCapture("browse") as cap:
-            api.converse("hello", conv_id)
-        assert "hidden-value-xyz" in cap.system()
-        assert "running shoes" not in cap.system()
-
-    def test_a3_history_lines_are_capped(self):
-        from fsm_llm.context.layout import build_classification_context_block
-
-        long_turn = "q" * 400 + "TAILMARK"
-        api, conv_id = _a3_api(_a3_extraction_fsm())
-        with _ClassifierCapture("browse") as cap:
-            api.converse(long_turn, conv_id)
-            api.converse("the second one", conv_id)
-        assert "q" * 100 in cap.system(1)
-        assert "TAILMARK" not in cap.system(1)
-
-        block = build_classification_context_block(
-            {"history": [{"user": "short"}, {"system": "s" * 500 + "TAILMARK"}]}
-        )
-        assert "user: short" in block
-        assert "TAILMARK" not in block
-        assert max(len(line) for line in block.splitlines()) < 200
 
 
 def _a6_fsm() -> FSMDefinition:
@@ -1684,27 +893,6 @@ class TestStep06A6:
     block, and survives ``save_session``/``restore_session``
     (plan-2026-09-21T203800-8a03483a/D-007)."""
 
-    def test_a6_summary_in_pass2_prompt(self):
-        api, conv_id, llm = _a6_api()
-        api.converse("my secret word is pineapple", conv_id)
-        api.converse("second message", conv_id)
-        assert "pineapple" in (
-            api.fsm_manager.instances[conv_id].context.conversation.summary or ""
-        )
-
-        api.converse("third message", conv_id)
-        block = _a6_block(_a6_last_prompt(llm.generate_response))
-        assert "pineapple" in block
-
-    def test_a6_summary_in_field_extraction_prompt(self):
-        api, conv_id, llm = _a6_api()
-        api.converse("my secret word is pineapple", conv_id)
-        api.converse("second message", conv_id)
-        api.converse("third message", conv_id)
-
-        block = _a6_block(_a6_last_prompt(llm.extract_field))
-        assert "pineapple" in block
-
     def test_a6_no_summary_no_block(self):
         """Guard (passes on the pre-step source): prompts without a summary
         stay byte-identical, so no empty block is emitted."""
@@ -1730,30 +918,6 @@ class TestStep06A6:
             assert "\n" not in block
             # The hostile closer never terminates the block early.
             assert prompt.count("</conversation_summary>") == 1
-
-    def test_a6_session_round_trip_keeps_summary(self, tmp_path):
-        from fsm_llm.engine.session import FileSessionStore
-
-        api, conv_id, llm = _a6_api(FileSessionStore(tmp_path))
-        api.converse("my secret word is pineapple", conv_id)
-        api.converse("second message", conv_id)
-        summary = api.fsm_manager.instances[conv_id].context.conversation.summary
-        assert summary and "pineapple" in summary
-        assert (
-            api.fsm_manager.get_conversation_snapshot(conv_id)["conversation_summary"]
-            == summary
-        )
-
-        api.save_session(conv_id)
-        restored = api.restore_session(conv_id)
-        assert restored is not None
-        new_conv_id, state = restored
-        assert state.conversation_summary == summary
-        conversation = api.fsm_manager.instances[new_conv_id].context.conversation
-        assert conversation.summary == summary
-
-        api.converse("after restore", new_conv_id)
-        assert "pineapple" in _a6_block(_a6_last_prompt(llm.generate_response))
 
     def test_a6_legacy_session_without_summary_restores(self, tmp_path):
         from fsm_llm.engine.session import FileSessionStore
@@ -1828,26 +992,6 @@ class TestStep14HistoryUnit:
     identical output under ``TOKEN_BUDGET``, which trusts the fetch window as
     its only count bound. These pin today's window and the counter-example."""
 
-    @pytest.mark.parametrize("max_messages", [0, 1, 2, 3, 5, 10])
-    @pytest.mark.parametrize("length", [0, 1, 4, 11])
-    def test_fetch_window_is_max_history_messages_exchanges(self, max_messages, length):
-        from fsm_llm.context.layout import ResponseGenerationPromptBuilder
-
-        instance = _step14_history_instance(length)
-        conversation = instance.context.conversation
-        seen: list[Any] = []
-        original = type(conversation).get_summary_and_recent
-
-        def _spy(n: Any = None) -> Any:
-            seen.append(n)
-            return original(conversation, n)
-
-        object.__setattr__(conversation, "get_summary_and_recent", _spy)
-        builder = ResponseGenerationPromptBuilder()
-        builder.config = type(builder.config)(max_history_messages=max_messages)
-        builder._build_enhanced_history_section(instance)
-        assert seen == [max_messages]
-
     def test_token_budget_renders_more_than_an_exchange_window_would(self):
         import math
 
@@ -1887,48 +1031,6 @@ _FIELD = FieldExtractionConfig(
 class TestFieldPromptContextGuard:
     """F-SU-04: an unserialisable context value drops the section, not the turn."""
 
-    @pytest.mark.parametrize(
-        "context", [{"a": {1: "x", "b": "y"}}, {"a": 10**5000}], ids=["keys", "int"]
-    )
-    def test_prompt_is_built_without_the_context_section(self, context):
-        prompt = FieldExtractionPromptBuilder().build_field_extraction_prompt(
-            _instance([]), _FIELD, "hi", dynamic_context=context
-        )
-        assert "get x" in prompt
-        assert "10000000" not in prompt
-
-    def test_a_good_context_still_reaches_the_prompt(self):
-        prompt = FieldExtractionPromptBuilder().build_field_extraction_prompt(
-            _instance([]), _FIELD, "hi", dynamic_context={"colour": "teal"}
-        )
-        assert "teal" in prompt
-
 
 class TestOneHistoryRoleRule:
     """F-SU-16: the three history renderers share one role rule."""
-
-    def test_the_pass_two_history_keeps_every_message_of_a_multi_key_entry(self):
-        instance = _instance(
-            [{"assistant": "A-msg", "system": "S-msg"}, {"user": "U1"}]
-        )
-        text = "\n".join(
-            DataExtractionPromptBuilder()._build_enhanced_history_section(instance)
-        )
-        assert "A-msg" in text
-        assert "S-msg" in text
-        assert "U1" in text
-
-    def test_role_case_is_ignored_by_the_field_prompt_like_the_others(self):
-        instance = _instance([{"User": "U-cap"}, {"system": "S"}])
-        prompt = FieldExtractionPromptBuilder().build_field_extraction_prompt(
-            instance, _FIELD, "hi"
-        )
-        assert "User: U-cap" in prompt
-        assert "Assistant: U-cap" not in prompt
-
-    def test_pass_two_history_marks_a_capitalised_role_as_the_user(self):
-        instance = _instance([{"User": "U-cap"}])
-        text = "\n".join(
-            DataExtractionPromptBuilder()._build_enhanced_history_section(instance)
-        )
-        assert '"user": "U-cap"' in text

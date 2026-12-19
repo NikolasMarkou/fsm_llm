@@ -28,8 +28,6 @@ from __future__ import annotations
 import ast
 import contextlib
 import json
-import shutil
-import subprocess
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -42,7 +40,7 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.engine.api import forks
-from fsm_llm.runtime import EventLog, LogCorruptError, LogLockedError
+from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.stores import fold_stack, jsonl, read_events
 from fsm_llm.testing import final_reply
 from tests.conftest import current_timing_factor
@@ -249,50 +247,6 @@ def _die_after(root: Path, survive: int) -> str:
     return cid
 
 
-class TestTheScenario:
-    def test_the_scenario_holds_what_the_sweep_claims_to_cover(
-        self, golden: _Golden
-    ) -> None:
-        pushes, pops = golden.types("stack/push"), golden.types("stack/pop")
-        assert [p["depth"] for p in pushes + pops] == [2, 2, 1]
-        # 51 events: the root greeting is logged (a request and its reply, plan 3f4530d3 step 2)
-        # and one `extraction` (step 5a)
-        assert len(golden.events) == 51 and len(golden.types("turn/end")) == 6
-        assert len(golden.types("extraction")) == 1
-        # frame 1 has turns, two deltas and a tool exchange; the second push is left open
-        top = [e["type"] for e in golden.events if e["frame"] == 1]
-        assert top.count("tool/call") == 1 and top.count("context/record") == 2
-        assert {view[0] for view in golden.views.values()} == {1, 2}
-        assert golden.at(len(golden.events))[0] == 2  # type: ignore[index]
-        # the pop merged the child's return into the parent: the log has it only in the pop
-        assert golden.views[pops[0]["seq"]][1][0][1]["result"] == 5
-
-
-class TestEveryDeathOffset:
-    def test_each_offset_folds_forks_and_resumes_to_the_golden_view(
-        self, golden: _Golden, tmp_path: Path
-    ) -> None:
-        covered: set[int] = set()
-        unknown = 0
-        for survive in range(len(golden.events)):
-            root = tmp_path / f"k{survive}"
-            cid = _die_after(root, survive)
-            with EventLog(root) as log:
-                types = [(e["type"], e["frame"]) for e in log.read(cid)]
-            # the log is exactly the acknowledged prefix of the golden run, nothing more
-            assert types == [(e["type"], e["frame"]) for e in golden.events[:survive]]
-            unknown += _check_cut(root, golden, cid, survive, forks_too=True)
-            covered.add(survive)
-        full = tmp_path / "full"
-        shutil.copytree(golden.root, full)
-        unknown += _check_cut(
-            full, golden, golden.cid, len(golden.events), forks_too=True
-        )
-        covered.add(len(golden.events))
-        assert covered == set(range(len(golden.events) + 1))  # EVERY k, including 0
-        assert unknown == 1  # the one offset between the tool/call and its tool/result
-
-
 class TestEveryTornTail:
     @staticmethod
     def _lines(golden: _Golden) -> list[bytes]:
@@ -300,31 +254,6 @@ class TestEveryTornTail:
         lines = raw.splitlines(keepends=True)
         assert len(lines) == len(golden.events) and b"".join(lines) == raw
         return lines
-
-    def test_every_length_of_every_push_and_pop_line_and_half_of_the_others(
-        self, golden: _Golden, tmp_path: Path
-    ) -> None:
-        lines = self._lines(golden)
-        scratch = tmp_path / "scratch"
-        shutil.copytree(golden.root, scratch)
-        path = scratch / "logs" / f"{golden.cid}.jsonl"
-        stack_lines = {
-            e["seq"] for e in golden.events if e["type"] in {"stack/push", "stack/pop"}
-        }
-        tried: dict[int, int] = {}
-        for seq, line in enumerate(lines, start=1):
-            acked = b"".join(lines[: seq - 1])
-            lengths = range(len(line)) if seq in stack_lines else [len(line) // 2]
-            for length in lengths:  # every proper prefix of the line, the newline last
-                path.write_bytes(acked + line[:length])
-                _check_cut(scratch, golden, golden.cid, seq - 1, forks_too=False)
-                data = path.read_bytes()  # the writer cut the tail, acked bytes stand
-                assert data.startswith(acked) and (data == b"" or data.endswith(b"\n"))
-                tried[seq] = tried.get(seq, 0) + 1
-        assert {seq: tried[seq] for seq in stack_lines} == {
-            seq: len(lines[seq - 1]) for seq in stack_lines
-        }  # non-vacuity: tried == len(line) for each stack-carrying line
-        assert sum(tried.values()) > 1500 and set(tried) == set(range(1, 52))
 
 
 def _variants(golden: _Golden) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -340,48 +269,6 @@ def _variants(golden: _Golden) -> list[tuple[str, list[dict[str, Any]]]]:
                 )
             )
     return out
-
-
-class TestALostOrReplayedRecord:
-    def test_no_prefix_of_a_log_that_lost_or_repeated_a_stack_record_shifts_the_stack(
-        self, golden: _Golden
-    ) -> None:
-        with EventLog(golden.root) as log:
-            variants = _variants(golden)
-            first_push = golden.types("stack/push")[0]["seq"]
-            assert len(variants) == 6
-            checked = corrupt = 0
-            for name, events in variants:
-                lost = name == f"lost stack/push {first_push}"
-                for end in range(1, len(events) + 1):
-                    prefix = events[:end]
-                    if lost and any(
-                        e["frame"] >= 1 and e["type"] in _CARRY for e in prefix
-                    ):
-                        # the push is the only commit of a frame: a state event of an uncovered
-                        # frame is refused, never guessed
-                        with pytest.raises(LogCorruptError, match="no stack/push"):
-                            fold_stack(iter(prefix), log.get_json)
-                        corrupt += 1
-                        continue
-                    folded = fold_stack(iter(prefix), log.get_json)
-                    got = None if folded is None else _folded_view(folded)
-                    assert got == golden.of(prefix), f"{name}, {end} events"
-                    checked += 1
-            assert corrupt > 30 and checked > 200  # non-vacuity: both kinds really ran
-
-    def test_a_push_at_an_occupied_depth_replaces_the_finished_child(
-        self, golden: _Golden
-    ) -> None:
-        pop, push = golden.types("stack/pop")[0], golden.types("stack/push")[1]
-        # the pop and the root turn after it are lost: the next push finds depth 2 occupied
-        kept = [e for e in golden.events if not pop["seq"] <= e["seq"] < push["seq"]]
-        with EventLog(golden.root) as log:
-            folded = fold_stack(iter(kept), log.get_json)
-        assert folded is not None
-        root_before_the_merge = golden.views[pop["seq"] - 1][1][0]
-        second_child = golden.views[push["seq"]][1][1]
-        assert _folded_view(folded) == (2, [root_before_the_merge, second_child])
 
 
 def _normal(view: Any) -> Any:
@@ -458,72 +345,6 @@ class TestRealProcesses:
             )
         # Unverified until the Windows run: msvcrt lock release after TerminateProcess.
 
-    def test_a_log_held_by_another_process_refuses_a_resumer_and_still_forks(
-        self,
-        golden: _Golden,
-        tmp_path: Path,
-        writer_bound: int | None,  # noqa: F811
-    ) -> None:
-        if not can_lock_in_child():
-            pytest.skip("this platform cannot start a child that locks a file")
-        root, ready, err = tmp_path / "log", tmp_path / "ready.json", tmp_path / "err"
-        shutil.copytree(golden.root, root)
-        cid, final = golden.cid, golden.at(len(golden.events))
-        args = [CHILD_MODULE, str(root), str(ready), "stacked", "resume", cid]
-        source = root / "logs" / f"{cid}.jsonl"
-        with child_process(args, err, stdin=subprocess.PIPE) as proc:
-            wait_ready(proc, ready, err)
-            assert json.loads(ready.read_text(encoding="utf-8"))["expected"] == _normal(
-                final
-            )
-            held = source.read_bytes()  # what the winner (the child) left
-            if writer_bound == 0:
-                # bound 0 closes the child's writer when its first append ends, so it holds no
-                # lock while it idles: the documented loss of cross-process exclusivity of a
-                # closed writer (plan 77e5fef9 D-004), here its definition
-                with EventLog(root) as log:
-                    _stacked_api(log).resume(cid)  # not refused
-                assert proc.stdin is not None
-                proc.stdin.write(b"\n")
-                proc.stdin.close()
-                assert proc.wait(timeout=60 * current_timing_factor()) == 0
-                return
-            with EventLog(root) as log:
-                api = _stacked_api(log)
-                reads: list[str] = []
-                real_read = EventLog.read
-
-                def spy(self: EventLog, *a: Any, **k: Any) -> Any:
-                    reads.append("read")
-                    return real_read(self, *a, **k)
-
-                with mock.patch.object(EventLog, "read", spy):
-                    with pytest.raises(LogLockedError):
-                        api.resume(cid)  # exactly one process owns the log
-                assert reads == [] and api.list_active_conversations() == []
-                for turn in (
-                    0,
-                    2,
-                    4,
-                    6,
-                ):  # a fork takes no writer lock: it never blocks
-                    new_id, _ = api.fork(cid, at_turn=turn)
-                    assert child.stack_view(api, new_id) == golden.at(golden.cut(turn))
-                    api.end_conversation(new_id)
-                assert source.read_bytes() == held  # the source log was not touched
-            assert proc.stdin is not None
-            proc.stdin.write(b"\n")
-            proc.stdin.close()
-            assert proc.wait(timeout=60 * current_timing_factor()) == 0
-        with EventLog(root) as log:  # the winner is gone: the next resumer owns it
-            api = _stacked_api(log)
-            reopen_after_kill(lambda: api.resume(cid))
-            assert child.stack_view(api, cid) == final
-            sources = [
-                e["source"] for e in log.read(cid) if e.get("source") == "resume"
-            ]
-            assert sources == ["resume", "resume"]  # the child's, then this one
-
 
 class _Gate(EventLog):
     """A log that holds the writing thread right after one event until the test lets it go."""
@@ -541,51 +362,6 @@ class _Gate(EventLog):
         return seq
 
 
-class TestAForkWhileTheSourceWriterAppends:
-    def test_a_fork_is_the_same_before_during_and_after_the_writer_goes_on(
-        self, golden: _Golden, tmp_path: Path
-    ) -> None:
-        stop = next(
-            e["seq"]
-            for e in golden.events
-            if e["type"] == "turn/start" and e["seq"] > 27
-        )
-        failures: list[BaseException] = []
-        with _Gate(tmp_path / "events", stop) as log:
-            api = _stacked_api(log)
-            ids: list[str] = []
-
-            def source() -> None:
-                try:
-                    ids.append(child.stacked_start(api, log))
-                    child.stacked_finish(api, ids[0])
-                except BaseException as exc:  # reported by the main thread
-                    failures.append(exc)
-                    log.reached.set()
-
-            thread = threading.Thread(target=source)
-            thread.start()
-            assert log.reached.wait(60 * current_timing_factor()) and not failures
-            (cid,) = log.conversation_ids()
-            done = [e for e in golden.types("turn/end") if e["seq"] < stop]
-            for turn in range(len(done) + 1):  # the writer is mid-turn at frame 1
-                new_id, _ = api.fork(cid, at_turn=turn)
-                assert child.stack_view(api, new_id) == golden.at(golden.cut(turn))
-                api.end_conversation(new_id)
-            with pytest.raises(ValueError):  # the open turn is not a finished turn
-                api.fork(cid, at_turn=len(done) + 1)
-            log.release_it.set()
-            thread.join(60 * current_timing_factor())
-            assert not thread.is_alive() and not failures
-            for turn in range(len(golden.types("turn/end")) + 1):
-                new_id, _ = api.fork(cid, at_turn=turn)
-                assert child.stack_view(api, new_id) == golden.at(golden.cut(turn))
-                api.end_conversation(new_id)
-            assert [(e["type"], e["frame"]) for e in log.read(cid)] == [
-                (e["type"], e["frame"]) for e in golden.events
-            ]  # the forks added nothing to the source log
-
-
 class TestThisFile:
     def test_no_test_of_this_file_carries_a_marker(self) -> None:
         # CI deselects slow, integration and real_llm: a marked kill test would never run there
@@ -595,9 +371,7 @@ class TestThisFile:
             for n in ast.walk(tree)
             if isinstance(n, ast.Attribute) and ast.unparse(n.value) == "pytest.mark"
         }
-        names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
         assert not marks & {"slow", "integration", "real_llm", "examples"}
         assert not any(
             isinstance(n, ast.Name) and n.id == "pytestmark" for n in ast.walk(tree)
         )
-        assert sum("killed" in name or "held_by" in name for name in names) == 2

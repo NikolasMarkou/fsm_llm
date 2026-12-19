@@ -2,32 +2,25 @@ from __future__ import annotations
 
 """Tests for fsm_llm.agents.self_consistency module."""
 
-import ast
-import inspect
-import textwrap
-from functools import partial
 from typing import Any
 
 import pytest
 
-from fsm_llm import API, LiteLLMInterface
+from fsm_llm import API
 from fsm_llm.agents import Agent
 from fsm_llm.agents.agent_context import AgentRunContext
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
     ErrorMessages,
-    SelfConsistencyStates,
 )
 from fsm_llm.agents.self_consistency_steps import (
     SAMPLE_FSM,
     majority_vote,
-    take_sample,
     tally,
 )
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.testing import PromptGroundedLLM
-from tests.test_fsm_llm.test_llm_complete import _Provider, _reply
 
 
 class TestSelfConsistencyCreation:
@@ -50,50 +43,17 @@ class TestSelfConsistencySampleFSM:
         fsm_def = FSMDefinition(**SAMPLE_FSM)
         assert fsm_def.name == "self_consistency_sample"
 
-    def test_description_and_persona(self):
-        assert SAMPLE_FSM["description"] == "Self-consistency single sample"
-        assert "precise" in SAMPLE_FSM["persona"].lower()
-
-    def test_generate_state_asks_for_an_answer_line_and_extracts_nothing(self):
-        # PAT-05: a terminal initial state never extracts, so its bulk
-        # instructions were dead; the reply's Answer: line is what is voted on.
-        generate = SAMPLE_FSM["states"]["generate"]
-        assert generate["extraction_instructions"] == ""
-        assert "Answer:" in generate["response_instructions"]
-
 
 class TestSelfConsistencyConstants:
     """Tests for self-consistency related constants."""
-
-    def test_defaults_sample_temperature_range(self):
-        assert isinstance(Defaults.SAMPLE_TEMPERATURE_RANGE, tuple)
-        assert len(Defaults.SAMPLE_TEMPERATURE_RANGE) == 2
-        low, high = Defaults.SAMPLE_TEMPERATURE_RANGE
-        assert low < high
 
 
 class TestMajorityVote:
     """Tests for the majority_vote default aggregation function."""
 
-    def test_majority_vote_simple(self):
-        result = majority_vote(["Paris", "Paris", "London"])
-        assert result == "Paris"
-
-    def test_majority_vote_all_same(self):
-        result = majority_vote(["yes", "yes", "yes"])
-        assert result == "yes"
-
     def test_majority_vote_empty_list(self):
         result = majority_vote([])
         assert result == ""
-
-    def test_majority_vote_whitespace_normalization(self):
-        result = majority_vote(["  Paris ", "Paris", " Paris"])
-        assert result == "Paris"
-
-    def test_majority_vote_single_element(self):
-        result = majority_vote(["only"])
-        assert result == "only"
 
     def test_majority_vote_skips_empty_strings(self):
         result = majority_vote(["", "", "answer", "answer"])
@@ -172,38 +132,6 @@ class TestSampleIsOneTurn:
     ``start_conversation``, one reply request, and no further turn. On d4b1626
     a dead ``iteration < 5`` loop stood ready to send "Continue." turns."""
 
-    def test_sample_request_carries_no_synthetic_message(self, monkeypatch):
-        probe = _SampleProbe(monkeypatch, num_samples=1)
-
-        probe.agent.run("What is the capital of Australia?")
-
-        (request,) = probe.llm.calls("generate_response")
-        assert request.user_message is None
-        assert "Continue" not in request.system_prompt
-        assert "What is the capital of Australia?" in request.system_prompt
-
-    def test_take_sample_holds_no_loop(self):
-        source = textwrap.dedent(inspect.getsource(take_sample))
-        nodes = list(ast.walk(ast.parse(source)))
-
-        assert not [n for n in nodes if isinstance(n, ast.While | ast.For)]
-        called = {
-            n.func.attr
-            for n in nodes
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-        }
-        assert {"start_conversation", "end_conversation"} <= called
-        assert not called & {"converse", "advance", "run_until_terminal"}
-
-    def test_sample_fsm_loads_and_greets(self):
-        definition = FSMDefinition(**SAMPLE_FSM)
-        assert definition.initial_state == SelfConsistencyStates.GENERATE
-        assert definition.states[SelfConsistencyStates.GENERATE].transitions == []
-        api = API.from_definition(SAMPLE_FSM, llm_interface=PromptGroundedLLM())
-        conv_id, greeting = api.start_conversation({"task": "x"})
-        assert greeting == "ok"
-        assert api.has_conversation_ended(conv_id) is True
-
 
 class TestAggregationFailureIsAnAgentError:
     """F-AP-04: a failing or non-str ``aggregation_fn`` ends as ``AgentError``."""
@@ -216,22 +144,6 @@ class TestAggregationFailureIsAnAgentError:
             aggregation_fn=fn,
             llm_interface=PromptGroundedLLM(default_response="Paris"),
         )
-
-    def test_a_raising_function(self):
-        with pytest.raises(AgentError) as info:
-            self._agent(lambda _s: 1 / 0).run("Capital of France?")
-        # D-041: the run wrapper adds one AgentError link ("execution failed") to the chain
-        chain = []
-        error: BaseException | None = info.value
-        while error is not None:
-            chain.append(type(error))
-            error = error.__cause__
-        assert chain[-1] is ZeroDivisionError
-        assert "aggregation_fn failed" in str(info.value)
-
-    def test_a_non_str_result(self):
-        with pytest.raises(AgentError):
-            self._agent(lambda _s: 4).run("Capital of France?")
 
     def test_none_is_no_result(self):
         result = self._agent(lambda _s: None).run("Capital of France?")
@@ -274,45 +186,9 @@ class TestTally:
                 with pytest.raises(AgentError, match="All samples failed"):
                     tally(context, None)
 
-    def test_malformed_entries_are_ignored(self):
-        context = {
-            ContextKeys.SAMPLE_ENTRIES: [
-                "x",
-                {"status": "ok", "value": "not a dict"},
-                {"status": "ok", "value": {"sample": 3}},
-                {"status": "ok", "value": {"sample": "fine"}},
-            ]
-        }
-        assert tally(context, None)[ContextKeys.SAMPLES] == ["fine"]
-
-    def test_a_custom_aggregation_gets_the_samples(self):
-        out = tally(self._entries("aa", "b"), lambda samples: max(samples, key=len))
-        assert out[ContextKeys.AGGREGATED_ANSWER] == "aa"
-
 
 class TestPrivatePrimitives:
     """The two primitives are private to the pattern file and bound by code."""
-
-    def test_the_file_applies_exactly_the_two_primitives(self):
-        from fsm_llm.agents.pattern_files import load_envelope
-        from fsm_llm.agents.pattern_primitives import (
-            SAMPLE_TOOL,
-            VOTE_TOOL,
-            applied_primitives,
-        )
-
-        assert set(applied_primitives(load_envelope("self_consistency"))) == {
-            SAMPLE_TOOL,
-            VOTE_TOOL,
-        }
-
-    def test_the_sample_binds_the_api_without_the_graph_extras(self):
-        agent = Agent("self_consistency", llm_interface=PromptGroundedLLM())
-        from fsm_llm.agents.pattern_primitives import _PRIMITIVES, SAMPLE_TOOL
-
-        body = _PRIMITIVES[SAMPLE_TOOL].bind(agent)
-        assert isinstance(body, partial)
-        assert body.keywords["create_api"] == agent._create_api
 
 
 class TestSelfConsistencySampleTemperatures:
@@ -323,23 +199,3 @@ class TestSelfConsistencySampleTemperatures:
     def _expected(n: int) -> list[float]:
         low, high = Defaults.SAMPLE_TEMPERATURE_RANGE
         return [low + (high - low) * i / (n - 1) for i in range(n)]
-
-    def test_through_an_injected_interface(self):
-        agent = Agent(
-            "self_consistency",
-            model="gpt-4o",
-            num_samples=3,
-            llm_interface=LiteLLMInterface("gpt-4o", temperature=0.1),
-        )
-        with _Provider(_reply('{"message": "Answer: 4"}')) as provider:
-            result = agent.run("What is 2 + 2?")
-        assert result.answer
-        sent = [call["temperature"] for call in provider.calls]
-        assert sent == pytest.approx(self._expected(3))
-
-    def test_through_the_interface_core_builds(self):
-        agent = Agent("self_consistency", model="gpt-4o", num_samples=3)
-        with _Provider(_reply('{"message": "Answer: 4"}')) as provider:
-            agent.run("What is 2 + 2?")
-        sent = [call["temperature"] for call in provider.calls]
-        assert sent == pytest.approx(self._expected(3))

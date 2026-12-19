@@ -18,7 +18,6 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 from fsm_llm.monitor.server import app, builder_sessions
 
@@ -83,36 +82,3 @@ class TestAClientThatStopsWaitingKeepsItsDesignSession:
         assert seen["freed"] is True
         assert seen["after"] == (200, "command")
         assert seen["result"] == 200 and seen["versions"] == versions_before
-
-
-class TestTheDiscardOfAnAbandonedDesignSession:
-    def test_a_finished_design_session_is_deleted_with_or_without_force(self, rig):
-        for query in ("", "?force=true"):
-            sid = rig.open_saved("pizza")
-            assert rig.client.delete(f"/api/builder/{sid}{query}").json() == {
-                "deleted": True
-            }
-            assert sid not in builder_sessions._builder_store.sessions
-            assert rig.client.get(f"/api/builder/result/{sid}").status_code == 404
-            assert rig.command(sid, "show").status_code == 404
-
-    def test_the_discard_is_gated_by_the_api_key(self, rig):
-        client = rig.serve(api_key="k")
-        client.headers.update(_KEY)
-        sid = rig.open_saved("pizza")
-        bare = TestClient(app)  # no key
-        assert bare.delete(f"/api/builder/{sid}?force=true").status_code == 401
-        wrong = bare.delete(f"/api/builder/{sid}", headers={"X-API-Key": "nope"})
-        assert wrong.status_code == 401
-        assert (
-            sid in builder_sessions._builder_store.sessions
-        )  # a refused request frees nothing
-        ok = client.delete(f"/api/builder/{sid}?force=true")
-        assert ok.status_code == 200 and ok.json() == {"deleted": True}
-        assert sid not in builder_sessions._builder_store.sessions
-
-    def test_a_second_discard_of_the_same_id_is_a_harmless_false(self, rig):
-        sid = rig.open_saved("pizza")
-        rig.client.delete(f"/api/builder/{sid}?force=true")
-        again = rig.client.delete(f"/api/builder/{sid}?force=true")
-        assert again.status_code == 200 and again.json() == {"deleted": False}

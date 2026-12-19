@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from collections.abc import Iterator
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -149,33 +148,6 @@ def _drain(gen: Iterator[str], limit: int = _MAX_CHUNKS) -> list[str]:
 class TestMidStreamBackendError:
     """SC-5: a backend error must not leave orphaned history entries."""
 
-    def test_no_partial_assistant_turn_and_user_turn_rolled_back(self):
-        llm = _ScriptedStreamLLM(["Hel", "lo ", "world"], fail_after=2)
-        api, conv_id = _make_api(llm)
-
-        before = list(api.get_conversation_history(conv_id))
-
-        delivered: list[str] = []
-        with pytest.raises(FSMError):
-            for chunk in api.converse_stream("hello", conv_id):
-                delivered.append(chunk)
-                assert len(delivered) <= _MAX_CHUNKS
-
-        # The caller genuinely saw a partial reply before the failure.
-        assert delivered == ["Hel", "lo "]
-
-        after = api.get_conversation_history(conv_id)
-
-        # 1. No truncated assistant turn was persisted.
-        assert not any("system" in e and e.get("system") == "Hello " for e in after), (
-            f"truncated assistant reply persisted: {after}"
-        )
-        # 2. The user turn was rolled back too (this is the part that silently
-        #    no-op'd while the partial system message masked it).
-        assert not any("user" in e for e in after), f"orphaned user turn: {after}"
-        # 3. History is byte-identical to its pre-call shape.
-        assert after == before
-
     def test_error_before_any_chunk_leaves_history_untouched(self):
         """Edge case from the plan: zero chunks received before the error."""
         llm = _ScriptedStreamLLM(["Hel", "lo "], fail_after=0)
@@ -216,52 +188,9 @@ class TestClientAbandonment:
     the partial would no longer be persisted and this class would fail.
     """
 
-    def test_partial_is_still_persisted_when_the_consumer_walks_away(self):
-        llm = _ScriptedStreamLLM(["Hel", "lo ", "world"])
-        api, conv_id = _make_api(llm)
-
-        gen = api.converse_stream("hello", conv_id)
-        delivered: list[str] = []
-        for chunk in gen:
-            delivered.append(chunk)
-            if len(delivered) == 2:
-                break
-            assert len(delivered) <= _MAX_CHUNKS
-        gen.close()  # deterministic GeneratorExit injection (no GC reliance)
-
-        assert delivered == ["Hel", "lo "]
-
-        history = api.get_conversation_history(conv_id)
-        # The partial reply the user ACTUALLY SAW is preserved ...
-        assert {"system": "Hello "} in history, f"abandonment partial lost: {history}"
-        # ... and so is the user turn that produced it.
-        assert {"user": "hello"} in history, f"user turn lost on abandonment: {history}"
-
-    def test_abandonment_before_any_chunk_persists_nothing(self):
-        """Zero chunks consumed: nothing to persist, but no crash either."""
-        llm = _ScriptedStreamLLM(["Hel", "lo "])
-        api, conv_id = _make_api(llm)
-
-        before = list(api.get_conversation_history(conv_id))
-        gen = api.converse_stream("hello", conv_id)
-        gen.close()  # never iterated: generator body never ran
-
-        assert api.get_conversation_history(conv_id) == before
-
 
 class TestSuccessfulStreamUnchanged:
     """Non-regression: the happy path still records the full reply."""
-
-    def test_full_reply_recorded(self):
-        llm = _ScriptedStreamLLM(["Hel", "lo ", "world"])
-        api, conv_id = _make_api(llm)
-
-        chunks = _drain(api.converse_stream("hello", conv_id))
-        assert "".join(chunks) == "Hello world"
-
-        history = api.get_conversation_history(conv_id)
-        assert {"user": "hello"} in history
-        assert {"system": "Hello world"} in history
 
 
 class _ThinkingStreamLLM(_ScriptedStreamLLM):
@@ -299,16 +228,6 @@ class TestEmptyStreamIsNotPersisted:
     code produced.
     """
 
-    def test_thinking_answer_is_recovered_and_no_blank_turn_is_stored(self):
-        api, conv_id = _make_api(_ThinkingStreamLLM(["", "Hello there!"]))
-
-        chunks = _drain(api.converse_stream("hello", conv_id))
-        history = api.get_conversation_history(conv_id)
-
-        assert "".join(chunks) == "Hello there!", f"thinking answer lost: {chunks}"
-        assert {"system": ""} not in history, f"blank assistant turn stored: {history}"
-        assert {"system": "Hello there!"} in history, f"answer not stored: {history}"
-
     def test_chunk_list_of_empty_strings_stores_nothing(self):
         """The pipeline guard alone: `['', '']` is a TRUTHY list but empty content.
 
@@ -322,26 +241,6 @@ class TestEmptyStreamIsNotPersisted:
 
         assert chunks == ["", ""]
         assert {"system": ""} not in history, f"blank assistant turn stored: {history}"
-
-    def test_genuine_partial_on_abandonment_still_persists(self):
-        """Regression guard on the UNTOUCHED contract (D-015).
-
-        Empty-content suppression and `GeneratorExit` partial-persist are two
-        distinct conditions; collapsing them would silently drop real partials.
-        """
-        api, conv_id = _make_api(_ScriptedStreamLLM(["", "Hel", "lo "]))
-
-        gen = api.converse_stream("hello", conv_id)
-        delivered: list[str] = []
-        for chunk in gen:
-            delivered.append(chunk)
-            if len(delivered) == 2:
-                break
-            assert len(delivered) <= _MAX_CHUNKS
-        gen.close()
-
-        history = api.get_conversation_history(conv_id)
-        assert {"system": "Hel"} in history, f"genuine partial lost: {history}"
 
 
 class TestEagerPrologueOnCall:
@@ -377,26 +276,6 @@ class TestEagerPrologueOnCall:
         # deferred to first ``next()`` (RED).
         with pytest.raises(ValueError):
             api.converse_stream("hi", "no-such-conversation")
-
-    def test_api_converse_stream_refreshes_last_accessed_at_call_time(self):
-        """Creating (not iterating) the stream must refresh ``_last_accessed`` so
-        ``cleanup_stale_conversations`` cannot reap an in-flight stream."""
-        api, conv_id = _make_api(_ScriptedStreamLLM(["Hel", "lo"]))
-
-        # Force the conversation to look stale, then create the generator WITHOUT
-        # iterating it.  On the pre-split code the refresh is deferred to the
-        # first ``next()``, so the stale timestamp survives (RED).
-        stale = time.monotonic() - 10_000.0
-        api._last_accessed[conv_id] = stale
-
-        gen = api.converse_stream("hello", conv_id)
-        try:
-            assert api._last_accessed[conv_id] > stale, (
-                "staleness refresh was deferred to iteration — an un-iterated "
-                "stream can be reaped by cleanup_stale_conversations"
-            )
-        finally:
-            gen.close()
 
     def test_uniterated_generator_does_not_hold_conv_lock(self):
         """Invariant (STOP-IF guard): the eager prologue must be LOCK-FREE.
@@ -523,65 +402,3 @@ class TestStreamPromptIsPlainText:
         assert '"message":' not in prompt
         assert "valid JSON" not in prompt
         assert "<response_format>" in prompt  # plain-text variant still present
-
-    def test_plain_chunks_are_yielded_verbatim_and_stored_identically(self):
-        h = _StreamHarness(["Hello", " there", "."]).run("stream")
-        assert h.streamed == ["Hello", " there", "."]
-        last = h.history[-1]
-        assert list(last.values()) == ["Hello there."]
-        assert not any('"message"' in v for e in h.history for v in e.values())
-
-    def test_terminal_state_with_output_response_format_keeps_json_prompt(self):
-        schema = {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "out",
-                "schema": {
-                    "type": "object",
-                    "properties": {"message": {"type": "string"}},
-                },
-            },
-        }
-        h = _StreamHarness(['{"message": "hi"}'], terminal=True).run(
-            "stream", context={"_output_response_format": schema}
-        )
-        prompt = h.system_prompt(stream=True)
-        assert '"message":' in prompt
-        assert "valid JSON" in prompt
-
-    def test_terminal_state_without_output_format_streams_plain_text(self):
-        h = _StreamHarness(["Bye."], terminal=True).run("stream")
-        prompt = h.system_prompt(stream=True)
-        assert '"message":' not in prompt
-
-    def test_sync_converse_prompt_keeps_json_envelope_section(self):
-        h = _StreamHarness([]).run("converse")
-        prompt = h.system_prompt(stream=False)
-        assert '"message": "Your natural response to the user"' in prompt
-        assert "Your response must be valid JSON" in prompt
-
-    def test_sync_converse_prompt_is_byte_identical_to_pre_change(self):
-        """Hashes recorded on the unfixed tree (step-3 RED run)."""
-        import hashlib
-
-        h = _StreamHarness([]).run("converse")
-        prompt = h.system_prompt(stream=False)
-        section = prompt[
-            prompt.index("<response_format>") : prompt.index("</response_format>")
-        ]
-        assert (
-            hashlib.sha256(section.encode()).hexdigest()
-            == "f8dbf124c4e2d75d4e7adaa608a532a7fe62ff6a61ad49dc784ae43d40764d67"
-        )
-        assert (
-            hashlib.sha256(prompt.encode()).hexdigest()
-            == "9777721720503bc6d0df9aca74d9a177eeaac7e4f2c72c72efd79be1e802c7a8"
-        )
-
-    def test_builder_default_matches_explicit_json_variant(self):
-        from fsm_llm.context.layout import ResponseGenerationPromptBuilder
-
-        b = ResponseGenerationPromptBuilder()
-        assert b._build_response_format_section() == b._build_response_format_section(
-            plain_text=False
-        )

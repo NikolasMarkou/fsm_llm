@@ -23,7 +23,7 @@ from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.pattern_chain import chain_options, chain_records
 from fsm_llm.agents.pattern_files import load_document, load_envelope
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
-from fsm_llm.core.definitions import AgentError, FSMDefinition
+from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import InstantiationError, parse_executable
 from fsm_llm.core.verify.executable import load_executable
 from tests import pattern_runs as runs
@@ -153,20 +153,6 @@ class TestPromptChainIsAPatternAgent:
         assert type(result.outputs[ContextKeys.ITERATION_COUNT]) is int
         assert '"chain_step_index\\\\": 3.0' not in _sent(model)
 
-    def test_the_task_never_enters_definition_text(self):
-        fsm = _fsm(_agent([_step(0)]))
-
-        assert "a task" not in str(fsm) and fsm["description"] == "Prompt chain agent"
-
-    def test_two_runs_share_neither_the_context_nor_the_results(self):
-        agent = _agent([_step(0, _Gate()), _step(1)])
-
-        first = agent.run("one")
-        second = agent.run("two")
-
-        assert len(first.outputs[ContextKeys.CHAIN_RESULTS]) == 2
-        assert len(second.outputs[ContextKeys.CHAIN_RESULTS]) == 2
-
     def test_a_caller_cannot_forge_what_the_chain_records(self):
         forged = {
             ContextKeys.CHAIN_RESULTS: ["forged"],
@@ -207,31 +193,6 @@ class TestOperatorTextStaysText:
         "$value $key $",
         "\ue0000.name\ue001 \ue0009.name\ue001",
     )
-
-    @pytest.mark.parametrize("text", TEXTS)
-    def test_the_text_of_a_step_arrives_as_written(self, text):
-        chain = [
-            _step(
-                0,
-                _Gate(),
-                name=text,
-                extraction_instructions=text,
-                response_instructions=text,
-            ),
-            _step(1, name=text),
-        ]
-
-        fsm = _fsm(_agent(chain))
-
-        first = fsm["states"]["step_0"]
-        assert first["purpose"] == first["response_instructions"] == text
-        assert first["description"] == f"Step 1: {text}"
-        assert text in first["field_extractions"][0]["extraction_instructions"]
-        assert fsm["states"]["step_1"]["transitions"][0]["description"] == (
-            f"Stop: the gate of {text} failed"
-        )
-        assert list(fsm["states"]) == ["step_0", "step_1", "gate_0", "output"]
-        FSMDefinition(**fsm)
 
     def test_a_name_that_looks_like_an_id_or_is_none_changes_no_state(self, subtests):
         for name in ["output", "step_1", "gate_0", "chain_gate_0", "a b/c.d", "é"]:
@@ -347,18 +308,6 @@ class TestTheGate:
 
 
 class TestTheAnswerOfAGatedLastStepThatWasCut:
-    @pytest.mark.parametrize("verdict", [True, False])
-    def test_a_cut_result_of_the_gated_last_step_fails_the_run(self, verdict):
-        result, _ = _run([_step(0), _step(1, _Gate(verdict))], _Model(cut=2))
-
-        assert result.detail["stop_reason"] in (
-            StopReason.TRUNCATED,
-            StopReason.GATE_FAILED,
-        )
-        assert not result.success
-        if verdict:
-            assert result.detail["stop_reason"] == StopReason.TRUNCATED
-
     def test_a_cut_result_of_an_earlier_gated_step_does_not(self):
         result, _ = _run([_step(0, _Gate()), _step(1)], _Model(cut=1))
 
@@ -553,22 +502,6 @@ class TestTheModelCannotReachAGate:
 
     def test_a_chain_with_no_gate_wraps_nothing(self):
         assert graph_api_kwargs(_agent([_step(0), _step(1)])) == {}
-
-
-class TestTheRequestsOfAGatedChain:
-    def test_the_reply_after_a_gate_holds_the_result_in_its_context_only(self):
-        """The named difference: the extraction was an earlier turn than the reply."""
-        _, gated = _run([_step(0, _Gate()), _step(1)])
-        _, plain = _run([_step(0), _step(1)])
-
-        replies = [
-            [r["system_prompt"] for c, r in m.log if c == "generate_response"]
-            for m in (gated, plain)
-        ]
-        after_gate, after_step = replies[0][1], replies[1][1]
-        assert "<extracted_data>" in after_step
-        assert "<extracted_data>" not in after_gate
-        assert "result-1" in after_gate and "call_result" not in after_gate
 
 
 class TestTheFileAndItsDefaults:

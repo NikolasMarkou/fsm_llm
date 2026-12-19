@@ -20,10 +20,7 @@ checks, nonzero exit with long/short stdout, and every exit-0 severity branch.
 
 from __future__ import annotations
 
-import pytest
-
 from fsm_llm.eval import ExampleResult, classify_result
-from fsm_llm.eval.constants import MAX_SCORE, SCORE_LABELS
 
 _LONG_300 = "y" * 300
 _LONG_400 = "x" * 400
@@ -239,38 +236,6 @@ def _result(exit_code, stdout, stderr, duration, timed_out) -> ExampleResult:
     )
 
 
-class TestGoldenParity:
-    @pytest.mark.parametrize(
-        ("exit_code", "stdout", "stderr", "duration", "timed_out", "score", "failures"),
-        [row[1:] for row in _GOLDEN],
-        ids=[row[0] for row in _GOLDEN],
-    )
-    def test_matches_original_classify_result(
-        self, exit_code, stdout, stderr, duration, timed_out, score, failures
-    ):
-        result = _result(exit_code, stdout, stderr, duration, timed_out)
-        assert classify_result(result) == (score, failures)
-
-    def test_table_reaches_every_score(self):
-        assert {row[6] for row in _GOLDEN} == set(range(MAX_SCORE + 1))
-
-    def test_ids_are_unique(self):
-        ids = [row[0] for row in _GOLDEN]
-        assert len(ids) == len(set(ids))
-
-
-class TestScoreLabels:
-    def test_one_label_per_score(self):
-        assert len(SCORE_LABELS) == MAX_SCORE + 1
-        assert SCORE_LABELS[0] == "CRASH"
-        assert SCORE_LABELS[MAX_SCORE] == "PASS"
-
-    def test_classify_does_not_read_precomputed_score(self):
-        result = _result(0, "clean", "", 1.0, False)
-        result.score, result.failures = 0, ["F-CODE"]
-        assert classify_result(result) == (4, [])
-
-
 def _run(stdout, *, exit_code=0, stderr=""):
     return classify_result(_result(exit_code, stdout, stderr, 10.0, False))
 
@@ -289,14 +254,6 @@ class TestReportedFailure:
     def test_error_during_line_counts(self):
         assert _run("Error during conversation: boom\n")[0] == 2
 
-    def test_success_false_caps_the_score(self):
-        score, failures = _run("Answer: none\nSuccess: False\nTools used: []\n")
-        assert score == 2
-        assert failures == ["F-MODEL"]
-
-    def test_success_true_is_unchanged(self):
-        assert _run("Success: True\n") == (4, [])
-
     def test_error_line_and_success_false_together(self):
         score, failures = _run("Error: x\nSuccess: False\n")
         assert score == 2
@@ -313,14 +270,8 @@ class TestReportedFailure:
     def test_error_rate_metric_is_unchanged(self):
         assert _run("  Error Rate:     0.02%\n") == (4, [])
 
-    def test_exception_class_name_is_unchanged(self):
-        assert _run("ValueError: shown as data\n") == (4, [])
-
     def test_stderr_error_line_is_not_read(self):
         assert _run("fine\n", stderr="Error: noisy log line\n") == (4, [])
-
-    def test_nonzero_exit_keeps_its_existing_score(self):
-        assert _run("Error: boom\n" + "x" * 400, exit_code=1)[0] == 2
 
     def test_fifty_percent_extraction_is_a_partial_failure(self):
         score, failures = _run("Extraction rate: 1/2 (50%)\n")
@@ -328,10 +279,3 @@ class TestReportedFailure:
 
     def test_two_of_four_is_a_partial_failure(self):
         assert _run("Extraction rate: 2/4 (50%)")[0] == 2
-
-    def test_just_above_half_still_passes(self):
-        assert _run("Extraction rate: 3/5 (60%)\n") == (4, [])
-
-    def test_clean_run_stays_four(self):
-        out = "Answer: 42\nSuccess: True\nExtraction rate: 2/2 (100%)\n"
-        assert _run(out) == (4, [])

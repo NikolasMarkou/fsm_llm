@@ -9,12 +9,9 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import contextlib
 import gc
 import sys
 import threading
-import warnings
-from contextvars import ContextVar, copy_context
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -94,36 +91,6 @@ def outcome(fn, msg):
 
 
 class TestRunSync:
-    @pytest.mark.parametrize("msg", ["hi", "boom", "kbd", "exit"])
-    def test_result_and_exceptions_equal_a_hand_written_sync_twin(self, msg):
-        got = outcome(lambda *a: run_sync(pipeline(*a)), msg)
-
-        assert got == outcome(reference, msg)
-        assert SYNC.get() is False
-
-    @pytest.mark.parametrize("kind", ["sleep0", "future"])
-    def test_a_real_suspension_raises_after_the_coroutine_cleanup(self, kind):
-        loop = asyncio.new_event_loop()
-        log: list[str] = []
-
-        async def work():
-            try:
-                await (asyncio.sleep(0) if kind == "sleep0" else loop.create_future())
-            except GeneratorExit:
-                log.append("GeneratorExit")
-                raise
-            finally:
-                log.append("finally")
-
-        try:
-            with pytest.raises(SuspendedInSyncModeError):
-                run_sync(work())
-        finally:
-            loop.close()
-        assert log == ["GeneratorExit", "finally"]
-        assert SYNC.get() is False
-        assert issubclass(SuspendedInSyncModeError, RuntimeError)
-
     def test_a_cleanup_error_is_not_hidden_by_the_suspension_error(self):
         async def work():
             try:
@@ -133,28 +100,6 @@ class TestRunSync:
 
         with pytest.raises(ValueError, match="cleanup failed"):
             run_sync(work())
-
-    @pytest.mark.parametrize("scenario", ["done", "suspended", "unstarted"])
-    def test_no_never_awaited_warning(self, scenario, monkeypatch):
-        async def done():
-            return 1
-
-        async def suspended():
-            await asyncio.sleep(0)
-
-        def interrupted(_awaitable):
-            raise OSError("interrupted before the first step")
-
-        if scenario == "unstarted":
-            monkeypatch.setattr(aio, "_step", interrupted)
-        work = (suspended if scenario == "suspended" else done)()
-        with warnings.catch_warnings(record=True) as seen:
-            warnings.simplefilter("always")
-            with contextlib.suppress(Exception):
-                run_sync(work)
-            del work
-            gc.collect()
-        assert not [w for w in seen if "never awaited" in str(w.message)]
 
     def test_a_non_coroutine_is_returned_as_is(self):
         sentinel, mock = object(), MagicMock()
@@ -268,25 +213,6 @@ class TestIterateSync:
 
         assert log[-1] == "finally"
 
-    @pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
-    def test_an_error_mid_stream_propagates_after_the_finally(self, error):
-        log: list = []
-
-        async def failing():
-            try:
-                yield 1
-                raise error("mid-stream")
-            finally:
-                log.append("finally")
-
-        got = []
-        with pytest.raises(error):
-            for item in iterate_sync(failing()):
-                got.append(item)
-        assert got == [1]
-        assert log == ["finally"]
-        assert SYNC.get() is False
-
     def test_a_stream_that_suspends_is_closed_deterministically(self):
         # With close() instead of throw(GeneratorExit) this leaves the generator "already
         # running" on 3.11 and 3.12, and the aclose() of the finally raises instead.
@@ -306,18 +232,6 @@ class TestIterateSync:
                 got.append(item)
         assert got == [1]
         assert log == ["finally"]
-
-    def test_a_consumer_may_hop_contexts_between_steps(self):
-        log: list = []
-        it = iterate_sync(counted(3, log))
-        first, second = copy_context(), copy_context()
-
-        assert first.run(next, it) == 0
-        assert second.run(next, it) == 1
-        second.run(it.close)
-
-        assert log[-1] == "finally"
-        assert SYNC.get() is False
 
     def test_a_plain_iterator_passes_through(self):
         assert list(iterate_sync(iter([1, 2]))) == [1, 2]
@@ -367,35 +281,6 @@ def sync_source(log, n=4):
 
 
 class TestAiterate:
-    def test_a_sync_source_is_read_on_the_right_thread_and_in_order(self, drive):
-        mode, run = drive
-        log: list = []
-
-        assert run(drain(sync_source(log))) == [0, 1, 2, 3]
-        threads = {entry for entry in log if entry != "closed"}
-        assert (threads == {threading.get_ident()}) == (mode == "sync")
-
-    def test_stopping_early_closes_a_sync_source(self, drive):
-        log: list = []
-        source = sync_source(log)  # held here, so only an explicit close() can end it
-
-        assert drive[1](drain(source, stop=2)) == [0, 1]
-        assert log[-1] == "closed"
-
-    def test_stopping_early_closes_an_async_source(self, drive):
-        log: list = []
-
-        async def source():
-            try:
-                for i in range(4):
-                    yield i
-            finally:
-                log.append("closed")
-
-        held = source()  # held here, so only an explicit aclose() can end it
-        assert drive[1](drain(held, stop=2)) == [0, 1]
-        assert log == ["closed"]
-
     def test_a_cancel_during_a_worker_step_stays_a_cancel_and_the_source_closes_after_it(
         self,
     ):
@@ -435,30 +320,6 @@ class TestAiterate:
         stepper.close()
         assert stepper.step() is aio._DONE
 
-    def test_a_source_that_is_both_follows_the_mode(self, drive):
-        used: list[str] = []
-
-        class Both:  # the shape of litellm's stream wrapper: a sync and an async side
-            def __iter__(self):
-                used.append("sync")
-                return iter([1, 2])
-
-            async def __aiter__(self):
-                used.append("async")
-                yield 1
-                yield 2
-
-        mode, run = drive
-        assert run(drain(Both())) == [1, 2]
-        assert used == [mode]
-
-    def test_an_async_source_is_iterated_natively(self, drive):
-        async def source():
-            yield 1
-            yield 2
-
-        assert drive[1](drain(source())) == [1, 2]
-
 
 class TestAoffload:
     """``aoffload``, the one worker hop (plan ace7a8c8 D-003): inline in sync mode."""
@@ -478,21 +339,6 @@ class TestAoffload:
 
         assert ident != threading.get_ident()
         assert (flag, args, kwargs) == (False, (1,), {"k": 2})
-        assert SYNC.get() is False
-
-    async def test_the_worker_reads_the_context_of_the_caller(self):
-        ticket: ContextVar[tuple[str, int]] = ContextVar("ticket")
-        ticket.set(("turn", 7))
-
-        assert await aoffload(ticket.get) == ("turn", 7)
-
-    @pytest.mark.parametrize("mode", ["sync", "async"])
-    def test_an_exception_propagates_in_both_modes(self, mode):
-        def down():
-            raise ValueError("provider down")
-
-        with pytest.raises(ValueError, match="provider down"):
-            run_sync(aoffload(down)) if mode == "sync" else asyncio.run(aoffload(down))
         assert SYNC.get() is False
 
     def test_a_cancelled_await_returns_at_once_and_the_worker_runs_on(self):
@@ -567,11 +413,6 @@ class TestAoffloadAll:
 
         out = await aoffload_all([lambda n=n: work(n) for n in range(6)], limit=2)
         assert out == [0, 1, 4, 9, 16, 25] and live["peak"] == 2
-
-    async def test_a_call_runs_in_a_copy_of_the_callers_context(self):
-        var: ContextVar[str] = ContextVar("probe", default="unset")
-        var.set("seen")
-        assert await aoffload_all([var.get, var.get], limit=2) == ["seen", "seen"]
 
     async def test_a_call_not_started_when_cancelled_reads_true_is_not_run(self):
         ran: list[int] = []

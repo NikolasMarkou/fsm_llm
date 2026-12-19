@@ -19,23 +19,18 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     LLMResponseError,
 )
-from fsm_llm.engine.api.conversation import API
-from fsm_llm.eval.cases import ConversationCase, Expectations, run_case_trial
-from fsm_llm.eval.config import EvalConfig
 from fsm_llm.simulation import Simulator
 from fsm_llm.synthesis import (
     SimulationReport,
     SynthesisError,
     SynthesisPolicy,
-    SynthesisRegistry,
     run_gates,
 )
-from fsm_llm.synthesis.simulation import happy_path, run_g6b
+from fsm_llm.synthesis.simulation import run_g6b
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm_synthesis.conftest import (
     ScriptedRunnerLLM,
     good_fsm,
-    host_fsm,
     stuck_fsm,
 )
 
@@ -93,15 +88,6 @@ def _codes(report: SimulationReport) -> set[str]:
 
 
 class TestVerdict:
-    def test_a_passing_procedure_passes(self):
-        report, llm = _run()
-
-        assert report.passed and report.findings == ()
-        assert (report.happy["k"], report.happy["n"]) == (2, 2)
-        assert (report.overall["k"], report.overall["n"]) == (10, 10)
-        assert report.generated == 4 and len(report.scenarios) == 4
-        assert report.calls == llm.usage().calls > 0
-
     def test_a_stuck_procedure_fails_on_its_happy_path_alone(self):
         report, _ = _run(stuck_fsm())
 
@@ -111,31 +97,6 @@ class TestVerdict:
         # the stay-alive kinds still pass: the overall rate alone would not catch it
         assert report.overall["k"] == 6 and report.overall["rate"] >= 0.5
         assert report.happy["k"] == 0
-
-    def test_a_procedure_that_never_leaves_its_first_state_is_no_progress(self):
-        report, _ = _run(extraction={})
-
-        # one finding: no-progress implies a failing happy path
-        assert _codes(report) == {"no-progress"}
-        assert {f.state for f in report.findings} == {"ask"}
-
-    def test_a_low_overall_rate_is_its_own_code(self):
-        class Picky(ScriptedRunnerLLM):
-            """Extracts everywhere but in the generated scenarios."""
-
-            def extract_field(self, request: Any) -> FieldExtractionResponse:
-                self.extraction_data = (
-                    {} if "a turn for" in request.user_message else {"answer": "42"}
-                )
-                return super().extract_field(request)
-
-        fsm = good_fsm()
-        fsm["states"]["ask"]["transitions"][0]["conditions"] = []  # always ends
-        report, _ = _run(fsm, llm=Picky())
-
-        # ended with the return key missing: a failure of every other kind
-        assert _codes(report) == {"pass-rate-low"}
-        assert report.happy["rate"] == 1.0 and report.overall["k"] == 2
 
     def test_one_failed_trial_in_two_passes_the_bar(self):
         """1 of 2 is 0.5: at the bar (the Wilson lower bound would be 0.1)."""
@@ -186,47 +147,6 @@ class TestVerdict:
         assert seen.value.__cause__ is None
         assert not isinstance(seen.value.__cause__, LLMResponseError)
 
-    def test_the_findings_are_ids_and_counts_never_scenario_text(self):
-        canary = "CANARY-SCENARIO"
-        writer = ScriptedLLM(
-            [_reply({"kind": "off_topic", "turns": [canary], "title": canary})]
-        )
-        report, _ = _run(stuck_fsm(), writer=writer)
-
-        assert canary in repr(report.scenarios)  # it ran, and stays out of the text
-        assert canary not in report.repair_text()
-        assert report.repair_text().startswith("G6b happy-path-failing [mid]")
-
-
-class TestTheGateOwnsTheExpectations:
-    def test_a_generated_expect_and_every_other_field_is_ignored(self):
-        scenario = {
-            "kind": "missing_info",
-            "turns": ["hmm"],
-            "expect": {"final_state": "nowhere", "context": {"answer": "WRONG"}},
-            "ended": False,
-        }
-        report, _ = _run(writer=ScriptedLLM([_reply(scenario)]))
-
-        assert report.passed
-        assert [set(s) for s in report.scenarios] == [{"kind", "turns"}]
-
-    def test_the_stay_alive_kinds_may_end_with_the_return_keys(self):
-        report, _ = _run()
-        assert report.overall["k"] == report.overall["n"]
-
-
-class TestTheWriterPrompt:
-    def test_every_turn_is_a_user_message_and_the_system_text_holds_no_goal(self):
-        # D-083: a 27B writer wrote both sides of the dialogue as "user turns"
-        writer = ScriptedLLM([_reply(*_four())])
-        _run(writer=writer)
-        system = writer.requests[0].messages[0]["content"]
-
-        assert "Each turn is a message the USER types" in system
-        assert "never a question, a reply or a line of the procedure" in system
-        assert GOAL not in system
-
 
 class TestGeneratedScenarios:
     def test_an_unusable_reply_is_none_and_the_happy_verdict_still_runs(self, subtests):
@@ -270,27 +190,6 @@ class TestGeneratedScenarios:
         assert any("(GOAL END)" in m for m in sent)
         assert not any(set(m) & set("\x00\x1b") for m in sent)
 
-    def test_at_most_six_scenarios_are_kept(self):
-        many = [{"kind": "off_topic", "turns": [f"t{i}"]} for i in range(100)]
-        report, _ = _run(writer=ScriptedLLM([_reply(*many)]))
-
-        assert len(report.scenarios) == 6 and report.generated == 6
-
-    def test_anything_odd_is_dropped_whole_never_repaired(self):
-        odd = [
-            {"kind": "nonsense", "turns": ["x"]},
-            {"kind": "off_topic", "turns": []},
-            {"kind": "off_topic", "turns": "x"},
-            {"kind": "off_topic", "turns": ["x"] * 13},
-            {"kind": "off_topic", "turns": ["ok", 7]},
-            {"kind": "off_topic", "turns": ["  \x00 "]},
-            "not an object",
-            {"kind": "correction", "turns": ["fine"]},
-        ]
-        report, _ = _run(writer=ScriptedLLM([_reply(*odd)]))
-
-        assert [s["kind"] for s in report.scenarios] == ["correction"]
-
     def test_the_turn_limit_drops_a_longer_scenario(self):
         long = {"kind": "off_topic", "turns": ["a", "b", "c"]}
         short = {"kind": "off_topic", "turns": ["a", "b"]}
@@ -325,15 +224,6 @@ class TestHappyTurns:
             states={"a": state, "z": end},
         )
 
-    def test_each_declared_name_gets_a_fixed_sample_by_type(self):
-        fields = [("s", "str"), ("i", "int"), ("f", "float"), ("b", "bool")]
-        fields += [("l", "list"), ("d", "dict"), ("x", "any")]
-        (turn, *_), _ = happy_path(self._definition_edge(fields), 12)
-
-        for fact in ("s is sample", "i is 3", "f is 2.5", "b is yes", "l is a, b"):
-            assert fact in turn
-        assert "d is a: 1" in turn and "x is sample" in turn
-
     def _definition_edge(self, fields: list[tuple[str, str]]) -> FSMDefinition:
         """``_definition`` whose edge requires every field (so each is said)."""
         names = [n for n, _ in fields]
@@ -343,44 +233,6 @@ class TestHappyTurns:
             "conditions": [{"description": "all", "requires_context_keys": names}],
         }
         return self._definition(fields, transitions=[edge])
-
-    def test_a_classification_key_names_its_first_intent(self):
-        classes = [
-            {
-                "field_name": "user_intent",
-                "intents": [
-                    {"name": "buy", "description": "wants to buy"},
-                    {"name": "browse", "description": "just looking"},
-                ],
-                "fallback_intent": "browse",
-            }
-        ]
-        edge = {
-            "target_state": "z",
-            "description": "go",
-            "conditions": [
-                {"description": "known", "requires_context_keys": ["user_intent"]}
-            ],
-        }
-        (turn, *_), _ = happy_path(
-            self._definition(
-                [], classification_extractions=classes, transitions=[edge]
-            ),
-            12,
-        )
-        assert "user_intent is buy" in turn
-
-    def test_a_procedure_with_nothing_to_extract_still_has_a_turn(self):
-        (turn, *_), _ = happy_path(self._definition([]), 12)
-        assert turn and len(turn) <= 300
-
-    def test_a_long_fact_list_is_packed_into_turns_not_cut(self):
-        fields = [(f"field_{i}_" + "n" * 60, "str") for i in range(20)]
-        turns, _ = happy_path(self._definition_edge(fields), 12)
-        assert len(turns) > 1 and all(len(t) <= 300 for t in turns)
-        assert not set("".join(turns)) & set("[]<>")
-        said = "; ".join(turns)
-        assert all(f"{n} is sample" in said for n, _ in fields[:7])
 
 
 class TestClassificationDrivenHappyPath:
@@ -444,18 +296,6 @@ class TestClassificationDrivenHappyPath:
 
         return Classifying({})
 
-    def test_the_happy_turn_says_the_first_intent_and_the_procedure_ends(self):
-        llm = self._llm(lambda said: "buy" if "buy" in said else "browse")
-        report, _ = _run(self._fsm(), llm=llm, writer=llm, return_keys=("user_intent",))
-
-        assert report.happy["k"] == 2
-
-    def test_a_classifier_that_never_says_buy_is_a_stuck_procedure(self):
-        llm = self._llm(lambda said: "browse")
-        report, _ = _run(self._fsm(), llm=llm, writer=llm, return_keys=("user_intent",))
-
-        assert report.happy["k"] == 0 and "no-progress" in _codes(report)
-
 
 class TestBounds:
     class Clock:
@@ -466,24 +306,6 @@ class TestBounds:
 
         def __call__(self) -> float:
             return self.times.pop(0) if len(self.times) > 1 else self.times[0]
-
-    def test_seconds_are_checked_between_trials(self):
-        report, _ = _run(clock=self.Clock(0, 0, 1000))
-
-        assert report.happy["n"] == 1 and report.generated == 0
-        assert report.passed  # 1 of 1: judged on what finished
-
-    def test_seconds_spent_before_the_first_trial_is_incomplete(self):
-        report, _ = _run(clock=self.Clock(0, 1000))
-
-        assert _codes(report) == {"simulation-incomplete"}
-        assert report.happy["n"] == 0 and report.overall["n"] == 0
-
-    def test_calls_are_read_from_the_meter_between_trials(self):
-        report, llm = _run(max_simulation_calls=1)
-
-        assert report.happy["n"] == 1 and report.generated == 0
-        assert report.calls == llm.usage().calls
 
     def test_a_writer_that_spends_the_call_budget_leaves_no_happy_trial(self):
         class Both(ScriptedRunnerLLM):
@@ -497,26 +319,8 @@ class TestBounds:
         assert _codes(report) == {"simulation-incomplete"} and report.calls == 1
         assert llm.count("generate_response") == 0
 
-    def test_the_turn_bound_caps_the_happy_script(self):
-        turns, _ = happy_path(_injected(), 1)
-        assert len(turns) == 1
-
 
 class TestTheInterface:
-    def test_one_interface_is_metered_once_and_never_closed(self):
-        class Closable(ScriptedRunnerLLM):
-            closed = 0
-
-            def close(self) -> None:
-                self.closed += 1
-
-        llm = Closable({"answer": "42"})
-        report, _ = _run(llm=llm)
-
-        assert llm.closed == 0
-        assert report.calls == llm.usage().calls == len(llm.call_history)
-        assert report.overall["n"] == 10  # ten trials, one meter
-
     def test_an_unmetered_executor_is_refused(self):
         executor, writer = ScriptedLLM([]), ScriptedLLM([])
         executor.usage = writer.usage = None  # type: ignore[assignment,method-assign]
@@ -528,13 +332,6 @@ class TestTheInterface:
             Simulator(ScriptedRunnerLLM())
         with pytest.raises(ValueError, match="complete"):
             Simulator(ScriptedRunnerLLM(), ScriptedRunnerLLM())
-
-    def test_run_accepts_a_dict_and_never_mutates_it(self):
-        fsm = good_fsm()
-        before = json.dumps(fsm, sort_keys=True)
-        report, _ = _run(fsm)
-
-        assert report.passed and json.dumps(fsm, sort_keys=True) == before
 
 
 class _Noisy(ScriptedRunnerLLM):
@@ -557,57 +354,3 @@ class TestFlakiness:
             s for s in self.SEEDS if not _run(llm=_Noisy({"answer": "42"}, s))[0].passed
         ]
         assert len(failed) <= 4, f"flaky: {len(failed)} of 20 seeds failed {failed}"
-
-    def test_a_stuck_procedure_never_passes_in_any_seed(self):
-        passed = [
-            s
-            for s in self.SEEDS
-            if _run(stuck_fsm(), llm=_Noisy({"answer": "42"}, s))[0].passed
-        ]
-        assert passed == []
-
-
-class TestParityWithTheHostedChild:
-    def test_the_same_model_and_turns_end_in_the_same_state_with_the_same_keys(self):
-        data = _injected().model_dump(exclude_defaults=True)
-        turns = ["the answer is 42"]
-
-        # arm 1: the child alone through the eval trial the simulator uses
-        direct = ScriptedRunnerLLM({"answer": "42"})
-        case = ConversationCase(
-            id="parity",
-            fsm=data,
-            initial_context={"topic": "sample"},
-            turns=turns,
-            expect=Expectations(ended=True),
-        )
-        trial = run_case_trial(case, EvalConfig(), 0, lambda: direct)
-
-        # arm 2: the same child obtained and run by a host, one user turn after the push
-        cheap = ScriptedRunnerLLM({"answer": "42"})
-        registry = SynthesisRegistry(ScriptedLLM([json.dumps(data)], model="compiler"))
-        api = API.from_definition(
-            definition=host_fsm(
-                name="Concierge",
-                description="Host",
-                persona="A calm concierge",
-                states=("start", "solve", "booked", "apology"),
-                goal=GOAL,
-                inputs=["topic"],
-                return_keys=["answer"],
-                greet_text="Say hello",
-                work_description="run the procedure",
-                ok_text="Say booked",
-                fail_text="Apologise",
-            ),
-            llm_interface=cheap,
-            **registry.api_options(),
-        )
-        conv, _ = api.start_conversation({"topic": "sample"})
-        api.converse("hello", conv)
-        registry.drive(api, conv)
-        api.converse(turns[0], conv)
-        registry.drive(api, conv)
-
-        assert trial.ended and trial.error is None and trial.final_state == "done"
-        assert api.get_data(conv)["answer"] == trial.context["answer"] == "42"

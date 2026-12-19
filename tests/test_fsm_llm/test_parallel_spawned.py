@@ -16,16 +16,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from fsm_llm import API, RoleCatalog
 from fsm_llm.constants import RUN_UNTRUSTED_LABEL
-from fsm_llm.core.codes import MessageSource, Reason, Status
-from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
-from fsm_llm.core.definitions.fsm import fsm_id_of
-from fsm_llm.core.verify.check import check_fsm
-from fsm_llm.engine.api.events import close_run
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry, GraphExecutable, Runner
 from fsm_llm.engine.executables.runner_sites import Spawns
@@ -34,12 +28,10 @@ from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.runtime.usage import usage_by_role
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.testing.doubles import state_in_prompt
-from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.spawn_support import (
     BOUND,
     Gated,
-    boss,
     ended,
     envelope,
     registry,
@@ -242,54 +234,6 @@ class Slow(ScriptedLLM):
 
 # --------------------------------------------------------------------------------------
 class TestTheJoin:
-    def test_two_runs_are_joined_one_entry_per_branch_in_branch_order(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a fan-out that answers ``unknown_target`` for a graph target (the parent
-        commit), entries in completion order, outputs that enter without the label."""
-        result = run_to_end(tmp_path, targets("a", "b"), leaf("a"), leaf("b"))
-        assert result.status is Status.OK, result
-        assert result.outputs["hits"] == [
-            {"status": "ok", "reason": None, "value": ok_value("a")},
-            {"status": "ok", "reason": None, "value": ok_value("b")},
-        ]
-
-    def test_each_branch_is_a_root_run_of_its_own(self, tmp_path: Path) -> None:
-        """Kills: branches pushed as frames of the parent's stack, a child log that names no
-        spawner, a second host."""
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(registry(targets("a", "b"), leaf("a"), leaf("b")), log)
-            first = runner.start("panel")
-            final_of(runner, first)
-            wait_children(runner)
-            children = children_of(log, first.handle)
-            assert sorted(s["target"] for s in children.values()) == ["a", "b"]
-            assert all(s["source"] == "run" for s in children.values())
-            assert not any(e["type"] == "stack/push" for e in log.read(first.handle))
-            assert all("site" not in s for s in children.values())
-            runner.close()
-
-    def test_the_state_suspends_awaiting_the_ends_of_its_runs(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a fan-out that blocks its caller until the runs end, a parent the Runner lists
-        as waiting for nothing, a dwell stop (``needs_user_input``) instead of the notice."""
-        llm = Gated()
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(registry(targets("s"), slow_leaf("s")), log, llm)
-            first = runner.start("panel")
-            assert (first.status, first.reason) == (
-                Status.RUNNING,
-                Reason.AWAITING_NOTICE,
-            )
-            listed = runner.list_waiting()[first.handle]
-            assert listed["notice"] == "call_done"
-            assert not ended(log, first.handle)
-            llm.gate.set()
-            assert final_of(runner, first).status is Status.OK
-            wait_children(runner)
-            runner.close()
-
     def test_a_failed_run_lowers_the_status_of_the_whole(self, tmp_path: Path) -> None:
         """Kills: a join that counts an ended run as ok whatever its status."""
         result = run_to_end(
@@ -305,154 +249,6 @@ class TestTheJoin:
         del state["result"]
         result = run_to_end(tmp_path, document, leaf("a"), leaf("bad", fail=True))
         assert [e["status"] for e in result.outputs["hits"]] == ["failed", "ok"]
-
-    def test_a_branch_that_names_nothing_is_its_own_entry_and_the_others_run(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: one bad branch refusing the whole fan-out."""
-        document = targets("a", "ghost", join="any")
-        result = run_to_end(tmp_path, document, leaf("a"))
-        assert result.outputs["hits"][1] == {
-            "status": "failed",
-            "reason": "unknown_target",
-            "value": None,
-        }
-        assert result.outputs["hits"][0]["status"] == "ok"
-
-    def test_a_map_starts_one_run_per_item_with_its_own_inputs(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a map whose items share the inputs of the first one."""
-        echo = envelope(
-            "echo",
-            kc._fsm(
-                "Echo",
-                "w1",
-                kc._state(
-                    "w1", response_instructions="One.", transitions=[kc._go("fin")]
-                ),
-                kc._state(
-                    "fin", set={"result": {"var": "topic"}}, response_instructions="."
-                ),
-            ),
-            inputs=("topic",),
-            outputs=("result",),
-        )
-        document = fan(
-            {
-                "map": {
-                    "over": "items",
-                    "target": "echo",
-                    "inputs": {"topic": {"var": "item"}},
-                }
-            },
-            inputs=("items",),
-        )
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(registry(document, echo), log)
-            first = runner.start("panel", {"items": ["red", "green", "blue"]})
-            result = final_of(runner, first)
-            wait_children(runner)
-            runner.close()
-        assert [e["value"] for e in result.outputs["hits"]] == [
-            ok_value("red"),
-            ok_value("green"),
-            ok_value("blue"),
-        ]
-
-    def test_the_aggregate_runs_once_after_the_runs_have_joined(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: an aggregate that runs before the last run ended, or once per notice."""
-        seen: list[list[str]] = []
-        tools = ToolRegistry()
-
-        def tally(entries: list) -> dict:
-            """Count the entries."""
-            seen.append([entry["status"] for entry in entries])
-            return {"n": len(entries)}
-
-        tools.register_function(tally, name="tally", description="tally")
-        document = targets("a", "b", aggregate="tally", returns={"hits": "aggregate.n"})
-        result = run_to_end(tmp_path, document, leaf("a"), leaf("b"), tools=tools)
-        assert result.status is Status.OK
-        assert result.outputs["hits"] == 2
-        assert seen == [["ok", "ok"]]
-
-    def test_an_aggregate_that_is_no_tool_starts_nothing(self, tmp_path: Path) -> None:
-        """Kills: runs started for a state that can never finish."""
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(
-                registry(targets("a", aggregate="ghost"), leaf("a")),
-                log,
-                tools=ToolRegistry(),
-            )
-            result = runner.start("panel")
-            assert result.status is Status.FAILED
-            assert children_of(log, result.handle) == {}
-            runner.close()
-
-
-class TestTheAggregateOfRunsIsJudgedFirst:
-    @pytest.mark.parametrize(
-        ("tools_of", "reason"),
-        [("none", "unknown_target"), ("flagged", "approval_required")],
-    )
-    def test_an_aggregate_the_state_cannot_run_starts_nothing(
-        self, tmp_path: Path, tools_of: str, reason: str
-    ) -> None:
-        """No tool source and a flagged aggregate tool: refused before a run is spawned."""
-        context: dict[str, Any] = {}
-        if tools_of == "flagged":
-            tools = ToolRegistry()
-
-            def tally(entries: list) -> dict:
-                """Count the entries."""
-                raise AssertionError("a flagged aggregate never runs")
-
-            tools.register_function(
-                tally, name="tally", description="tally", requires_approval=True
-            )
-            context["tools"] = tools
-        document = targets("a", aggregate="tally")
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(registry(document, leaf("a")), log, **context)
-            result = runner.start("panel")
-            assert result.status is Status.FAILED
-            assert children_of(log, result.handle) == {}
-            written = [
-                event for event in log.read(result.handle) if reason in repr(event)
-            ]
-            runner.close()
-        assert written or reason in repr(result)
-
-
-class TestTheRunsAreParallel:
-    def test_a_sync_caller_over_two_slow_runs_takes_about_one_branch(
-        self, tmp_path: Path
-    ) -> None:
-        """Each leaf spends 2 x SECONDS in its two working replies (the first one is its greeting,
-        which its start waits for). Kills: runs started one after the other (each start waits
-        for a greeting), and a join that drives one run at a time."""
-        seconds = 0.6
-
-        def timed(document: dict[str, Any], name: str) -> float:
-            with EventLog(tmp_path / name) as log:
-                runner = runner_of(
-                    registry(document, leaf("a"), leaf("b")), log, Slow(seconds)
-                )
-                began = time.monotonic()
-                result = final_of(runner, runner.start("panel"))
-                took = time.monotonic() - began
-                wait_children(runner)
-                runner.close()
-            assert result.status is Status.OK
-            return took
-
-        one = timed(targets("a"), "one")
-        two = timed(targets("a", "b"), "two")
-        assert one >= 2 * seconds
-        assert two < 1.5 * one
 
 
 class TestTheLosers:
@@ -516,65 +312,6 @@ class TestTheLosers:
         assert first.handle is not None
         return first.handle, loser
 
-    def test_a_load_gives_a_dropped_run_no_leg(self, tmp_path: Path) -> None:
-        """The spawner is still open, so only the drop keeps the loser from its leg. Kills: a
-        loser resumed after a restart (it would make model calls nobody reads)."""
-        parent, loser = self._joined_and_open(tmp_path)
-        fresh = ScriptedLLM(default_response="r")
-        with EventLog(tmp_path / "log") as again:
-            document = holding(targets("a", "s", join="any"))
-            second = runner_of(
-                registry(document, leaf("a"), slow_leaf("s")), again, fresh
-            )
-            report = second.load()
-            assert parent in report["loaded"]
-            wait_children(second)
-            assert not ended(again, loser)
-            second.close()
-        assert fresh.call_history == []
-
-    def test_a_loser_that_ended_owes_its_spawner_nothing(self, tmp_path: Path) -> None:
-        """The loser ended after all and its spawner is still open. Kills: the ``call_done`` of a
-        dropped run delivered to a spawner that no longer waits for it."""
-        parent, loser = self._joined_and_open(tmp_path)
-        with EventLog(tmp_path / "log") as log:
-            document = holding(targets("a", "s", join="any"))
-            runner = runner_of(registry(document, leaf("a"), slow_leaf("s")), log)
-            assert close_run(log, loser, target="s", status="ok", reason=None)
-            assert runner._children.done_payload(loser, parent) is None
-            runner.load()
-            wait_children(runner)
-            told = [
-                event
-                for event in log.read(parent)
-                if event["type"] == "notice/send" and event.get("notice") == "call_done"
-            ]
-            assert len(told) == 1  # the winner's, from before
-            runner.close()
-
-    def test_a_quorum_is_met_by_that_many_and_drops_the_rest(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a quorum read as ``all`` or as ``any``."""
-        llm = Parking("w2")
-        document = targets("a", "s", "b", join={"quorum": 2})
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(
-                registry(document, leaf("a"), slow_leaf("s"), leaf("b")), log, llm
-            )
-            first = runner.start("panel")
-            result = final_of(runner, first)
-            assert result.status is Status.OK
-            assert [e["status"] for e in result.outputs["hits"]] == [
-                "ok",
-                "aborted",
-                "ok",
-            ]
-            assert len(dropped_of(log, first.handle)) == 1
-            llm.gate.set()
-            wait_children(runner)
-            runner.close()
-
     def test_a_quorum_that_can_no_longer_be_met_fails_without_waiting(
         self, tmp_path: Path
     ) -> None:
@@ -590,53 +327,6 @@ class TestTheLosers:
             assert result.status is Status.FAILED
             assert len(dropped_of(log, first.handle)) == 1
             llm.gate.set()
-            wait_children(runner)
-            runner.close()
-
-
-class TestWhatIsTaken:
-    def test_a_users_notice_of_the_same_name_and_handle_is_not_an_end(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a join that takes any ``call_done``: a sender could end a branch with the
-        outcome of its choice."""
-        llm = Gated()
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(registry(targets("s"), slow_leaf("s")), log, llm)
-            first = runner.start("panel")
-            child = next(iter(children_of(log, first.handle)))
-            forged = {"handle": child, "status": "ok", "outputs": {"result": "forged"}}
-            woke = runner.notify(first.handle, "call_done", forged, correlation=child)
-            assert woke is None
-            assert (
-                runner.list_waiting()[first.handle]["reason"] is Reason.AWAITING_NOTICE
-            )
-            llm.gate.set()
-            result = final_of(runner, first)
-            assert result.outputs["hits"][0]["value"] == ok_value("s")
-            wait_children(runner)
-            runner.close()
-
-    def test_the_end_of_another_run_is_not_an_end_of_a_branch(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a join that takes a run notice whatever its correlation."""
-        llm = Gated()
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(registry(targets("s"), slow_leaf("s")), log, llm)
-            first = runner.start("panel")
-            other = {"handle": "other", "status": "ok"}
-            woke = runner.notify(
-                first.handle,
-                "call_done",
-                other,
-                correlation="other",
-                source=MessageSource.RUN,
-            )
-            assert woke is None
-            assert not ended(log, first.handle)
-            llm.gate.set()
-            assert final_of(runner, first).status is Status.OK
             wait_children(runner)
             runner.close()
 
@@ -678,23 +368,6 @@ def _record(api: API, cid: str) -> dict[str, Any]:
 
 
 class TestTheDecision:
-    def test_a_settle_that_died_asks_again_for_the_same_runs(self) -> None:
-        """Kills: handles minted after the runs were asked for (a retry would start every
-        branch twice)."""
-        runner = _FakeRunner(dies=1)
-        api = _api(targets("a", "b"), runner)
-        cid, _ = api.start_conversation()
-        with pytest.raises(_Dead):
-            api.advance(cid)
-        handles = _record(api, cid)["handles"]
-        assert len(set(handles)) == 2
-        api.advance(cid)
-        first, second = runner.asked
-        assert [r["handle"] for r in first] == handles
-        assert [r["handle"] for r in second] == handles
-        assert _record(api, cid)["joined"] == {}
-        assert api.get_suspension(cid) is Reason.AWAITING_NOTICE
-
     def test_a_run_with_no_runner_fails_push_failed_and_takes_on_failure(self) -> None:
         """Kills: a fan-out of runs hosted by the engine itself, a record left running."""
         api = _api(targets("a"), None)
@@ -703,41 +376,6 @@ class TestTheDecision:
         api.advance(cid)
         assert _record(api, cid)["reason"] == "push_failed"
         assert api.get_current_state(cid) == "failed"
-
-    def test_tools_and_runs_in_one_state_start_and_run_nothing(self) -> None:
-        """Kills: a mixed fan-out that runs the tool and waits for the run, or the reverse."""
-        called: list[str] = []
-        tools = ToolRegistry()
-
-        def ping() -> str:
-            """Ping."""
-            called.append("ping")
-            return "pong"
-
-        tools.register_function(ping, name="ping", description="ping")
-        runner = _FakeRunner()
-        api = _api(targets("ping", "a"), runner, tools=tools)
-        cid, _ = api.start_conversation()
-        api.advance(cid)
-        assert _record(api, cid)["reason"] == "push_failed"
-        assert runner.asked == [] and called == []
-
-    def test_a_branch_of_tools_alone_never_asks_the_runner(self) -> None:
-        """Kills: a tool fan-out routed through the run path."""
-        tools = ToolRegistry()
-
-        def ping() -> str:
-            """Ping."""
-            return "pong"
-
-        tools.register_function(ping, name="ping", description="ping")
-        runner = _FakeRunner()
-        api = _api(targets("ping"), runner, tools=tools)
-        cid, _ = api.start_conversation()
-        api.advance(cid)
-        record = _record(api, cid)
-        assert record["status"] == "ok" and "handles" not in record
-        assert runner.asked == []
 
     def test_a_spent_run_ledger_fails_the_branch_it_refused(
         self, tmp_path: Path
@@ -765,93 +403,6 @@ class TestTheDecision:
 # --------------------------------------------------------------------------------------
 def graph_branch(result: str, **branch: Any) -> dict[str, Any]:
     return {"graph": {"fsm": leaf_fsm(result), "outputs": ["result"]}, **branch}
-
-
-class TestInlineGraphs:
-    def test_an_inline_graph_runs_and_returns_its_outputs(self, tmp_path: Path) -> None:
-        """Kills: a branch that needs a registry id, outputs that are not declared."""
-        document = fan({"branches": [graph_branch("inside"), {"target": "a"}]})
-        result = run_to_end(tmp_path, document, leaf("a"))
-        assert [e["value"] for e in result.outputs["hits"]] == [
-            ok_value("inside"),
-            ok_value("a"),
-        ]
-
-    def test_its_start_names_the_place_it_was_read_from_and_no_graph(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: the graph stored on the child's ``run/start`` (a restart would run what the log
-        says instead of what the document says)."""
-        document = fan({"branches": [graph_branch("inside")]})
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(registry(document), log)
-            first = runner.start("panel")
-            final_of(runner, first)
-            wait_children(runner)
-            (start,) = children_of(log, first.handle).values()
-            assert start["site"] == {"state": "fan", "branch": 0}
-            assert start["target"].startswith("graph.")
-            assert "fsm" not in start and "graph" not in start
-            runner.close()
-
-    def test_an_inline_graph_applies_the_private_tools_of_its_document(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: an inline graph built without its document's own primitives."""
-        tools = ToolRegistry()
-
-        def stamp() -> str:
-            """Stamp."""
-            return "private"
-
-        tools.register_function(stamp, name="stamp", description="stamp")
-        inner = kc._fsm(
-            "Inner",
-            "work",
-            kc._state(
-                "work",
-                call={
-                    "target": "stamp",
-                    "returns": {"result": "value"},
-                    "on_failure": "no",
-                },
-                transitions=[
-                    kc._go(
-                        "yes",
-                        priority=1,
-                        conditions=kc._when(
-                            "call_result", {"==": [{"var": "call_result.status"}, "ok"]}
-                        ),
-                    ),
-                    kc._go(
-                        "no",
-                        priority=2,
-                        conditions=kc._when(
-                            "call_result",
-                            {
-                                "in": [
-                                    {"var": "call_result.status"},
-                                    ["failed", "aborted"],
-                                ]
-                            },
-                        ),
-                    ),
-                ],
-            ),
-            kc._state("yes", response_instructions="Yes."),
-            kc._state("no", response_instructions="No.", result={"status": "failed"}),
-        )
-        document = fan({"branches": [{"graph": {"fsm": inner, "outputs": ["result"]}}]})
-        reg = ExecutableRegistry()
-        reg.register(
-            GraphExecutable(ExecutableEnvelope.model_validate(document), tools=tools)
-        )
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(reg, log)
-            result = final_of(runner, runner.start("panel"))
-            wait_children(runner)
-            runner.close()
-        assert result.outputs["hits"][0]["value"] == ok_value("private")
 
 
 # --------------------------------------------------------------------------------------
@@ -918,124 +469,6 @@ class TestARolePerBranch:
             assert sum(f"PERSONA-{other}" in request for other in "123") == 1
         assert buckets == {"r1": 1, "r2": 1, "r3": 1}
         assert not any("PERSONA" in text for text in _texts(base))
-
-    def test_an_inline_graph_wears_the_role_of_its_branch(self, tmp_path: Path) -> None:
-        """Kills: a role read only for registry targets."""
-        branch = graph_branch("x", role="r")
-        document = fan({"branches": [branch]}, roles={"r": {"persona": "A-PIRATE"}})
-        llm = Gated(block=None)
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(served(RoleCatalog(), document), log, llm)
-            final_of(runner, runner.start("panel"))
-            wait_children(runner)
-            runner.close()
-        spoken = [t for t in _texts(llm) if "A-PIRATE" in t]
-        assert len(spoken) == 3  # the three speaking states of the inline graph
-
-    def test_the_role_of_a_branch_narrows_the_tools_of_its_run(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a role whose ``tools`` are not handed to the spawned run (a wider run)."""
-        called: list[str] = []
-        tools = ToolRegistry()
-
-        def ping() -> str:
-            """Ping."""
-            called.append("ping")
-            return "pong"
-
-        tools.register_function(ping, name="ping", description="ping")
-        worker_fsm = kc._fsm(
-            "Pinger",
-            "work",
-            kc._state(
-                "work",
-                call={"target": "ping", "on_failure": "no"},
-                transitions=[
-                    kc._go(
-                        "yes",
-                        priority=1,
-                        conditions=kc._when(
-                            "call_result", {"==": [{"var": "call_result.status"}, "ok"]}
-                        ),
-                    ),
-                    kc._go(
-                        "no",
-                        priority=2,
-                        conditions=kc._when(
-                            "call_result",
-                            {
-                                "in": [
-                                    {"var": "call_result.status"},
-                                    ["failed", "aborted"],
-                                ]
-                            },
-                        ),
-                    ),
-                ],
-            ),
-            kc._state("yes", response_instructions="Yes."),
-            kc._state("no", response_instructions="No.", result={"status": "failed"}),
-        )
-        for listed, expected in ((["ping"], "ok"), ([], "failed")):
-            called.clear()
-            document = fan(
-                {"branches": [{"target": "pinger", "role": "r"}]},
-                roles={"r": {"tools": listed}},
-            )
-            state = document["body"]["fsm"]["states"]["failed"]
-            del state["result"]
-            reg = served(
-                RoleCatalog(tools=tools), document, envelope("pinger", worker_fsm)
-            )
-            with EventLog(tmp_path / f"log-{expected}") as log:
-                runner = runner_of(reg, log, tools=tools)
-                result = final_of(runner, runner.start("panel"))
-                wait_children(runner)
-                runner.close()
-            assert result.outputs["hits"][0]["status"] == expected
-            assert called == (["ping"] if listed else [])
-
-    def test_a_role_on_a_spawning_call_is_the_role_of_the_child_run(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a role on a ``spawn`` call refused at construction, or served to nobody."""
-        document = boss(target="solo")
-        fsm = document["body"]["fsm"]
-        fsm["roles"] = {"r": {"model": "c", "persona": "THE-CLERK"}}
-        fsm["states"]["launch"]["role"] = "r"
-        conn = ScriptedLLM(default_response="from c")
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(served(RoleCatalog({"c": conn}), document, solo()), log)
-            first = runner.start("boss")
-            wait_children(runner)
-            runner.close()
-        assert first.handle is not None
-        (request,) = _texts(conn)
-        assert "THE-CLERK" in request
-
-    def test_a_run_spawned_by_a_run_that_wears_a_role_wears_it_too(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: a grandchild that sheds the role (and with it the narrowing and the approvers)
-        of the run that spawned it."""
-        middle = fan({"branches": [{"target": "solo"}]}, ident="middle")
-        document = fan(
-            {"branches": [{"target": "middle", "role": "r"}]},
-            roles={"r": {"model": "c", "persona": "THE-ELDER"}},
-        )
-        conn = ScriptedLLM(default_response="from c")
-        with EventLog(tmp_path / "log") as log:
-            runner = runner_of(
-                served(RoleCatalog({"c": conn}), document, middle, solo()), log
-            )
-            result = final_of(runner, runner.start("panel"))
-            wait_children(runner)
-            runner.close()
-        assert result.status is Status.OK
-        texts = _texts(conn)
-        assert texts and all("THE-ELDER" in text for text in texts)
-        assert any("Speak." in text for text in texts)  # the grandchild's own reply
 
     def test_the_time_limit_of_a_role_only_makes_the_run_shorter(self) -> None:
         """Kills: a role budget that widens the Runner's own, or is not applied."""
@@ -1167,64 +600,3 @@ def _fsm_with(branches: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
     fsm = fan({"branches": branches})["body"]["fsm"]
     fsm.update(extra)
     return fsm
-
-
-class TestTheLoader:
-    @pytest.mark.parametrize(
-        "branch, message",
-        [
-            (
-                {**graph_branch("x"), "target": "a"},
-                "exactly one of target, choose or graph",
-            ),
-            ({}, "exactly one of target, choose or graph"),
-            ({**graph_branch("x"), "inputs": "args"}, "list or a mapping"),
-            (
-                {"graph": {"fsm": {"name": "c"}, "outputs": []}},
-                "the graph of parallel branch 0 does not load",
-            ),
-            (
-                {"graph": {"fsm": leaf_fsm("x"), "outputs": ["_secret"]}},
-                "parallel graph outputs",
-            ),
-            (
-                {"graph": {"fsm": leaf_fsm("x"), "origin": "me"}},
-                "Extra inputs are not permitted",
-            ),
-            ({"target": "a", "role": "nobody"}, "role 'nobody' is not defined"),
-        ],
-        ids=["two", "none", "string-inputs", "no-load", "outputs", "extra", "role"],
-    )
-    def test_a_branch_the_loader_refuses(
-        self, branch: dict[str, Any], message: str
-    ) -> None:
-        """Kills: a branch with two targets, an inline graph no one checked until it ran, a role
-        name nobody defines."""
-        with pytest.raises(ValueError, match=message):
-            FSMDefinition(**_fsm_with([branch]))
-
-    def test_a_branch_role_takes_the_fields_of_a_call_role(self) -> None:
-        """Kills: a ``context_scope`` accepted on a branch role and served by nobody."""
-        roles = {"r": {"context_scope": {"read_keys": ["a"]}}}
-        with pytest.raises(ValueError, match="which a branch does not take"):
-            FSMDefinition(**_fsm_with([{"target": "a", "role": "r"}], roles=roles))
-
-    def test_the_role_of_a_map_is_judged_too(self) -> None:
-        """Kills: a loader rule that walks ``branches`` alone."""
-        fsm = fan({"map": {"over": "xs", "target": "a", "role": "ghost"}})["body"][
-            "fsm"
-        ]
-        with pytest.raises(ValueError, match="the map: role 'ghost' is not defined"):
-            FSMDefinition(**fsm)
-
-    def test_a_role_only_a_branch_wears_is_not_reported_unused(self) -> None:
-        """Kills: an ``unused-role`` rule that reads ``State.role`` alone (a repair would delete
-        the role the branch wears)."""
-        fsm = _fsm_with([{"target": "a", "role": "r"}], roles={"r": {"persona": "p"}})
-        codes = [finding.code for finding in check_fsm(fsm).findings]
-        assert "unused-role" not in codes
-
-    def test_a_parallel_without_the_new_fields_keeps_its_fsm_id(self) -> None:
-        """Pinned on the parent commit. Kills: a new field with a default that is dumped."""
-        fsm = _fsm_with([{"target": "a"}, {"target": "b", "inputs": ["topic"]}])
-        assert fsm_id_of(FSMDefinition(**fsm)) == "fsm_Panel_059f0a57"

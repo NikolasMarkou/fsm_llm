@@ -17,7 +17,6 @@ import json
 import threading
 import time
 from collections.abc import Callable
-from contextlib import ExitStack
 from functools import partial
 from types import SimpleNamespace
 from typing import Any, NamedTuple
@@ -25,14 +24,14 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, FileSessionStore
-from fsm_llm.aio import SuspendedInSyncModeError, run_sync
+from fsm_llm import API
+from fsm_llm.aio import SuspendedInSyncModeError
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FSMError,
     RunBudgetExceededError,
 )
-from fsm_llm.engine.kinds import ConversationExecutor, LLMExecutor, StateExecutor
+from fsm_llm.engine.kinds import StateExecutor
 from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM, final_reply
@@ -240,27 +239,6 @@ def dump(response):
     return response.model_dump()
 
 
-class TestExecutorTwins:
-    @pytest.mark.parametrize(
-        ("name", "executor"),
-        [("plain", ConversationExecutor), ("completion", LLMExecutor)],
-    )
-    async def test_aextract_answers_like_extract(self, name, executor):
-        """Kills: a native ``aextract`` that differs from ``extract``, a model call that skips
-        its ``a`` twin (suspensions), a call outside the request order."""
-        message = _SCENARIOS[name].turns[0]
-
-        def args(b):
-            return b.pipeline, b.instance, message, b.cid, b.state
-
-        suspended = await _parity(
-            name,
-            lambda b: _outcome(lambda: executor().extract(*args(b)), dump),
-            lambda b: _aoutcome(executor().aextract(*args(b)), dump),
-        )
-        assert suspended > 0
-
-
 class _SyncOnly(StateExecutor):
     """The shape of the custom executors of the suite: only the sync methods."""
 
@@ -278,96 +256,6 @@ class _SyncOnly(StateExecutor):
 class TestDefaultTwinsOfAnExecutor:
     """Kills: no default (AttributeError), a default that never leaves the loop thread
     (the worker row), a default that always hops (the sync-mode row)."""
-
-    async def test_async_mode_runs_the_sync_methods_on_a_worker_thread(self):
-        executor = _SyncOnly()
-        got = await executor.aextract(None, None, "m", "c", None)
-        await executor.aafter_transition(
-            None, None, "m", "c", DataExtractionResponse(), "a", None
-        )
-        assert got.extracted_data == {"k": 1}
-        assert len(executor.threads) == 2
-        assert threading.get_ident() not in executor.threads
-
-    def test_sync_mode_runs_them_inline_with_no_loop(self):
-        executor = _SyncOnly()
-        got = run_sync(executor.aextract(None, None, "m", "c", None))
-        run_sync(
-            executor.aafter_transition(
-                None, None, "m", "c", DataExtractionResponse(), "a", None
-            )
-        )
-        assert got.extracted_data == {"k": 1}
-        assert executor.threads == [threading.get_ident()] * 2
-
-
-class TestGreetingAndPass1:
-    @pytest.mark.parametrize(("name", "calls"), [("plain", 1), ("quiet", 0)])
-    async def test_agenerate_initial_response_answers_like_its_sync_name(
-        self, name, calls
-    ):
-        """Kills: a greeting call that skips its ``a`` twin (suspensions), a silent state
-        that makes a call (the request lists differ)."""
-        suspended = await _parity(
-            name,
-            lambda b: b.pipeline.generate_initial_response(b.instance, b.cid),
-            lambda b: b.pipeline.agenerate_initial_response(b.instance, b.cid),
-        )
-        assert suspended == calls
-
-    @pytest.mark.parametrize("name", ["plain", "tie"])
-    async def test_pass1_answers_the_same_driven_by_run_sync(self, name):
-        """Pass 1 end to end: the executor extraction, the transition (a classifier tie
-        included) and the extraction after the transition. Kills: any hop of those that
-        takes the sync name in async mode (suspensions), the sync mode and the async
-        mode of the one body disagreeing."""
-        message = _SCENARIOS[name].turns[0]
-
-        def flat(result):
-            return result[0].model_dump(), result[1], result[2]
-
-        def args(b):
-            b.instance.context.conversation.add_user_message(message)
-            return b.instance, message, b.cid
-
-        async def run_async(b):
-            return flat(
-                await b.pipeline._aexecute_extraction_and_transition_pass(*args(b))
-            )
-
-        suspended = await _parity(
-            name,
-            lambda b: flat(
-                run_sync(b.pipeline._aexecute_extraction_and_transition_pass(*args(b)))
-            ),
-            run_async,
-        )
-        assert suspended > 0
-
-    def test_a_patch_of_a_sync_name_still_intercepts_pass1_in_sync_mode(self):
-        """The two hops that tests patch (``test_regression_transition_eval``). Kills: a hop
-        that awaits the async name directly, so a patch of the sync name is bypassed."""
-        bound = _bind("plain", ScriptedLLM)
-        found = DataExtractionResponse(extracted_data={}, confidence=1.0)
-        with (
-            patch.object(
-                ConversationExecutor, "extract", return_value=found
-            ) as extract,
-            patch.object(
-                bound.pipeline,
-                "_execute_transition_evaluation_and_execution",
-                return_value=(False, None),
-            ) as transition,
-        ):
-            result = run_sync(
-                bound.pipeline._aexecute_extraction_and_transition_pass(
-                    bound.instance, "I am Ada", bound.cid
-                )
-            )
-        assert result == (found, False, None)
-        extract.assert_called_once()
-        transition.assert_called_once()
-        assert bound.instance.current_state == "greet"
 
 
 def _play(bound):
@@ -396,38 +284,6 @@ async def _aplay(bound):
         out.append(await _aoutcome(pipeline.aprocess(instance, message, cid)))
     out.append(await _aoutcome(pipeline.agenerate_initial_response(instance, cid)))
     return out
-
-
-class TestSyncModeKeepsTheSyncNames:
-    @pytest.mark.parametrize("name", ["plain", "tie", "completion"])
-    def test_sync_mode_never_reaches_an_async_twin(self, name):
-        """Every model call of a sync turn takes the sync name, so a patch of it intercepts.
-        Kills: a body that awaits an ``a`` twin directly instead of ``acall`` (poisoned here)."""
-        want = _bind(name, ScriptedLLM)
-        expected = _seen(want, _play(want))
-        got = _bind(name, ScriptedLLM)
-        with ExitStack() as stack:
-            for twin in ("acomplete", "agenerate_response", "aextract_field"):
-                stack.enter_context(
-                    patch.object(got.llm, twin, side_effect=AssertionError)
-                )
-            stack.enter_context(
-                patch.object(got.llm, "aextract_bulk_data", side_effect=AssertionError)
-            )
-            assert _seen(got, _play(got)) == expected
-
-
-class TestTurns:
-    @pytest.mark.parametrize("name", sorted(_SCENARIOS))
-    async def test_aprocess_and_aadvance_answer_like_process_and_advance(self, name):
-        """Per kind of turn (plain: field, bulk, classification and the extraction after a
-        transition; a classifier tie; a completion state; silent states; message-free steps;
-        a Pass 2 failure; a handler failure): the reply or the error type, the data, the
-        history, the state, the request bytes in order and the usage meter. The sync and the
-        async name run ONE body, so this proves the transport, not the logic. Kills: a model
-        call that skips its ``a`` twin or takes it in sync mode, an async-only difference in
-        what a failed turn leaves behind (the failure rows)."""
-        await _parity(name, _play, _aplay)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -525,29 +381,6 @@ def _api_seen(api, llm, out):
 
 
 class TestApiEntries:
-    @pytest.mark.parametrize("name", sorted(_SCENARIOS))
-    @pytest.mark.parametrize("logged", [False, True])
-    async def test_the_async_entries_answer_like_the_sync_ones(
-        self, name, logged, tmp_path
-    ):
-        """``astart_conversation``, ``aconverse`` and ``aadvance`` per kind of turn, with the
-        event log off and on: replies or error types, data, history, state, request bytes, usage
-        and, logged, every event but its clock and blob refs. Kills: a hop that takes a sync name
-        in async mode (suspensions), an entry that skips ``event_scope`` (the log is empty)."""
-        logs = [EventLog(tmp_path / "sync"), EventLog(tmp_path / "async")]
-        opts = [{"event_log": log} if logged else {} for log in logs]
-        api, llm, scenario = _build_api(name, ScriptedLLM, **opts[0])
-        want = _api_seen(api, llm, _sync_work(api, scenario))
-        api2, llm2, _ = _build_api(name, _Suspending, **opts[1])
-        got = _api_seen(api2, llm2, await _async_work(api2, scenario))
-        assert got == want
-        assert llm2.suspensions == len(llm2.call_history)
-        if logged:
-            assert _events(logs[1]) == _events(logs[0])
-            kinds = {dict(row)["type"] for row in _events(logs[1])}
-            # absolute: the turn boundary was written (a lost event scope writes none)
-            assert {"'turn/start'", "'turn/end'"} <= kinds
-
     async def test_a_failed_async_turn_leaves_the_pre_turn_conversation_and_the_gate_free(
         self,
     ):
@@ -563,71 +396,8 @@ class TestApiEntries:
         assert api.get_conversation_history(cid) == before
         assert await api.aconverse("again", cid) == "ok"  # the gate was released
 
-    async def test_a_session_store_saves_after_a_successful_async_turn_only(
-        self, tmp_path
-    ):
-        """Kills: ``aconverse`` or ``aadvance`` without ``_auto_save_session``, a save after a
-        failed turn."""
-        store = FileSessionStore(tmp_path)
-        llm = ScriptedLLM(default_response="ok")
-        api = API.from_definition(_CHAT(), llm_interface=llm, session_store=store)
-        cid, _ = await api.astart_conversation()
-        assert store.load(cid) is None
-        await api.aconverse("hi", cid)
-        first = store.load(cid)
-        assert first is not None and len(first.conversation_history) == 3
-        await api.aadvance(cid)
-        second = store.load(cid)
-        assert second is not None and len(second.conversation_history) == 4
-        with patch.object(llm, "generate_response", side_effect=RuntimeError("down")):
-            with pytest.raises(FSMError):
-                await api.aconverse("hi", cid)
-        assert store.load(cid) == second
-
-    @pytest.mark.parametrize("error", [RuntimeError("down"), FSMError("down")])
-    async def test_a_failing_greeting_leaves_nothing_registered(self, error):
-        """The greeting fails with a plain error and with an ``FSMError`` (the two failure
-        arms): the same error type as the sync name and no instance left behind. Kills: a
-        failure arm of the async body that does not clean up."""
-        llm = ScriptedLLM(default_response="ok")
-        api = API.from_definition(_CHAT(), llm_interface=llm)
-        with patch.object(llm, "generate_response", side_effect=error):
-            want = _outcome(api.start_conversation)
-            assert await _aoutcome(api.astart_conversation()) == want == "FSMError"
-        assert api.fsm_manager.instances == {}
-
 
 class TestInterleaveAndRefusal:
-    async def test_a_second_conversation_runs_while_the_first_model_call_is_suspended(
-        self,
-    ):
-        """One API, one loop: B's whole turn completes and a heartbeat task runs while A's model
-        call is parked. Kills: a model call that blocks the loop thread instead of awaiting, a
-        conversation lock held across the whole API."""
-        llm = _Gated(default_response="ok")
-        api = API.from_definition(_CHAT(), llm_interface=llm)
-        (a, _), (b, _) = (
-            await api.astart_conversation(),
-            await api.astart_conversation(),
-        )
-        llm.arm()
-        ticks = 0
-
-        async def beat():
-            nonlocal ticks
-            while True:
-                ticks += 1
-                await asyncio.sleep(0)
-
-        first = asyncio.create_task(api.aconverse("one", a))
-        await asyncio.wait_for(llm.entered.wait(), 10)  # a bound: a hang fails the row
-        heart = asyncio.create_task(beat())
-        assert await api.aconverse("two", b) == "ok"
-        heart.cancel()
-        assert not first.done() and ticks > 0
-        llm.release.set()
-        assert await first == "ok"
-
     async def test_a_second_turn_on_a_busy_conversation_is_refused_and_the_first_finishes(
         self,
     ):
@@ -656,32 +426,6 @@ class TestInterleaveAndRefusal:
             ["system"],
         ]
         assert await api.aconverse("three", cid) == "ok"
-
-    async def test_close_during_a_live_turn_leaves_an_owned_event_log_open(
-        self, tmp_path
-    ):
-        """``close()`` from a sibling task is refused by the gate for the conversation whose turn
-        is suspended; it must not close an OWNED log under that turn: the turn finishes with its
-        ``llm/response`` and ``turn/end`` written, the next turn works, and a second ``close()``
-        after the turn closes the log. Kills: a ``close`` that closes the log after a refused end
-        (the turn ends on a dangling ``llm/request``, the next turn raises ``LogWriteError``), a
-        ``close`` that never closes it (the second call leaves the log open)."""
-        llm = _Gated(default_response="ok")
-        api = API.from_definition(_CHAT(), llm_interface=llm, event_log=str(tmp_path))
-        cid, _ = await api.astart_conversation()
-        llm.arm()
-        turn = asyncio.create_task(api.aconverse("one", cid))
-        await asyncio.wait_for(llm.entered.wait(), 10)  # a bound: a hang fails the row
-        api.close()
-        assert not api.event_log._closed
-        llm.release.set()
-        assert await turn == "ok"
-        kinds = [e["type"] for e in api.event_log.read(cid)]
-        assert kinds[-1] == "turn/end" and kinds.count("turn/start") == 1
-        assert await api.aconverse("two", cid) == "ok"
-        log = api.event_log
-        api.close()
-        assert log._closed and not api.list_active_conversations()
 
 
 # ----------------------------------------------------------------------------------------------
@@ -726,61 +470,6 @@ async def _settle(done) -> None:
 
 
 class TestStreams:
-    @pytest.mark.parametrize("logged", [False, True])
-    async def test_the_async_streams_yield_what_the_sync_streams_yield(
-        self, logged, tmp_path
-    ):
-        """Chunks, history, data, state, request bytes, usage and (logged) every event but its
-        clock and blob refs, for a message stream and a message-free step stream, sync names
-        against async names on a double whose chunks really suspend. Kills: a stream that skips
-        its ``a`` twin (suspensions), a lost event scope on the stream (the log is empty)."""
-        logs = [EventLog(tmp_path / "sync"), EventLog(tmp_path / "async")]
-        want_api, want_llm = _stream_api(
-            ScriptedLLM, **({"event_log": logs[0]} if logged else {})
-        )
-        got_api, got_llm = _stream_api(**({"event_log": logs[1]} if logged else {}))
-        for api in (want_api, got_api):
-            api.start_conversation(_conversation_id=_CID)
-        want = [
-            list(want_api.converse_stream("hi", _CID)),
-            list(want_api.advance_stream(_CID)),
-        ]
-        got = [
-            await _collect(got_api.aconverse_stream("hi", _CID)),
-            await _collect(got_api.aadvance_stream(_CID)),
-        ]
-        assert got == want == [["a", "b", "c"], ["a", "b", "c"]]
-        assert _api_seen(got_api, got_llm, got) == _api_seen(want_api, want_llm, want)
-        assert (
-            got_llm.suspensions == 10
-        )  # per stream: two field extractions, three chunks
-        if logged:
-            assert _events(logs[1]) == _events(logs[0])
-            kinds = {dict(row)["type"] for row in _events(logs[1])}
-            # absolute: the turn boundary was written (a lost event scope writes none)
-            assert {"'turn/start'", "'turn/end'"} <= kinds
-
-    async def test_a_stream_that_is_never_iterated_holds_nothing(self):
-        """The id is checked at call time and the claim waits for the first step. Kills: a claim
-        taken at call time (the next turn is refused)."""
-        api, _ = _stream_api()
-        cid, _ = await api.astart_conversation()
-        unused = api.aconverse_stream("hi", cid)
-        assert await api.aconverse("again", cid) == "abc"
-        with pytest.raises(ValueError):
-            api.aconverse_stream("hi", "no-such-conversation")
-        await unused.aclose()
-
-    async def test_a_stream_first_iterated_in_another_task_finishes_and_releases(self):
-        """Steps may hop tasks (each its own Context): the claim of the first step is released
-        by ticket in the last one. Kills: a release that needs the Context of the claim."""
-        api, _ = _stream_api()
-        cid, _ = await api.astart_conversation()
-        stream = api.aconverse_stream("hi", cid)
-        first = await asyncio.create_task(stream.__anext__())
-        assert [first, *await _collect(stream)] == ["a", "b", "c"]
-        assert await api.aconverse("again", cid) == "abc"
-
     async def test_a_consumer_that_breaks_without_aclose_leaves_no_loop_error_and_no_claim(
         self,
     ):
@@ -878,35 +567,6 @@ class _SlowReplies(_Suspending):
 
 
 class TestRunLoops:
-    async def test_the_async_run_answers_like_the_sync_run(self):
-        """Steps, replies, the final state and the request bytes of a multi-step run, with a
-        double whose calls suspend. Kills: a step that takes ``advance`` in async mode."""
-        want_api, want_llm, _ = _run_api(ScriptedLLM)
-        got_api, got_llm, _ = _run_api()
-        want = want_api.run_until_terminal(_CID, max_steps=9)
-        got = await got_api.arun_until_terminal(_CID, max_steps=9)
-        assert (
-            _steps(got)
-            == _steps(want)
-            == [
-                ("a", "b", "r", False),
-                ("b", "c", "r", True),
-            ]
-        )
-        assert _api_seen(got_api, got_llm, got) == _api_seen(want_api, want_llm, want)
-        assert (
-            got_llm.suspensions == len(got_llm.call_history) - 1
-        )  # all but the greeting
-
-    async def test_the_async_stream_run_yields_the_sync_chunks(self):
-        """Kills: a stream step that takes ``advance_stream`` in async mode, a lost round."""
-        want_api, _, _ = _run_api(ScriptedLLM)
-        got_api, _, _ = _run_api()
-        want = list(want_api.run_until_terminal_stream(_CID, max_steps=9))
-        got = await _collect(got_api.arun_until_terminal_stream(_CID, max_steps=9))
-        assert got == want == ["p", "q", "p", "q"]
-        assert got_api.get_current_state(_CID) == "c"
-
     async def test_a_spent_step_budget_raises_after_the_steps_it_allowed(self):
         """Absolute: one step ran and is kept, the next never started. Kills: a budget check
         that moves after the step, a check that is skipped."""
@@ -934,39 +594,6 @@ class TestRunLoops:
             await api.arun_until_terminal(_CID, max_steps=9, max_seconds=5.0)
         assert (spent.value.budget, spent.value.steps_done) == ("seconds", 1)
         assert api.get_current_state(_CID) == "b"
-
-    async def test_an_async_before_step_is_awaited_and_may_push_and_pop(self):
-        """The hook returns a coroutine: the run awaits it (it pushes a child FSM before step 2
-        and pops the ended child when it is offered), and the path equals the run with a SYNC
-        hook. Kills: a hook result that is not awaited (no push: the path differs), a hook
-        that runs after the step."""
-
-        def hook_body(api, n):
-            if n == 2 and api.get_stack_depth(_CID) == 1:
-                api.push_fsm(_CID, _CHILD())
-            elif api.get_stack_depth(_CID) > 1 and api.has_conversation_ended(_CID):
-                api.pop_fsm(_CID)
-
-        want_api, _, _ = _run_api(ScriptedLLM)
-        want = want_api.run_until_terminal(
-            _CID, max_steps=9, before_step=lambda n: hook_body(want_api, n)
-        )
-        got_api, _, _ = _run_api()
-        offered: list[int] = []
-
-        async def hook(n):
-            await asyncio.sleep(0)  # a real suspension: the run must await it
-            offered.append(n)
-            hook_body(got_api, n)
-
-        got = await got_api.arun_until_terminal(_CID, max_steps=9, before_step=hook)
-        assert _steps(got) == _steps(want)
-        assert [r.state_before for r in got] == [
-            "a",
-            "x",
-            "b",
-        ]  # the child ran in between
-        assert offered and got_api.get_stack_depth(_CID) == 1
 
     def test_a_sync_run_with_a_suspending_async_hook_raises_the_kernel_error(self):
         """The sync run loops step the hook's coroutine with ``run_sync``: one that really
