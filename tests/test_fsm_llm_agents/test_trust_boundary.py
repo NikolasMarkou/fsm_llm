@@ -376,7 +376,6 @@ class TestConstructorKwargRejection:
             Agent("native_fc", _Harness().registry, hitl=self._hitl())
 
     def test_debate_with_tools_raises(self):
-
         with pytest.raises(TypeError, match="tools"):
             Agent("debate", _Harness().registry)
 
@@ -613,17 +612,14 @@ class TestUngatedFlaggedToolWarning:
 
 
 def _rewoo(**kwargs: Any) -> Any:
-
     return Agent("rewoo", **kwargs)
 
 
 def _plan_execute(**kwargs: Any) -> Any:
-
     return Agent("plan_execute", **kwargs)
 
 
 def _parallel_react(**kwargs: Any) -> Any:
-
     return Agent("parallel_react", **kwargs)
 
 
@@ -969,7 +965,6 @@ class TestFlaggedToolsFailClosed:
         assert harness.runs == []
 
     def test_verified_react_inherits_the_refusal(self):
-
         with pytest.raises(AgentError, match="nobody can approve"):
             Agent(
                 "verified_react",

@@ -330,7 +330,6 @@ class TestReactFamilySharedSkeleton:
         return registry
 
     def test_rewoo_trace_is_the_base_trace_and_keeps_a_name_with_a_paren(self):
-
         agent = Agent("rewoo", self._registry(), llm_interface=PromptGroundedLLM())
         trace = agent._build_trace(
             {

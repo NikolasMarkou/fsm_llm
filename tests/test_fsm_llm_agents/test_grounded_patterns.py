@@ -434,7 +434,6 @@ class TestSuccessContract:
     ``success=False`` (c1d5bfbc D-022 forbids raising, not reporting)."""
 
     def test_evalopt_forced_pass_at_max_refinements_reports_failure(self):
-
         agent = Agent(
             "evaluator_optimizer",
             max_iterations=10,
@@ -451,7 +450,6 @@ class TestSuccessContract:
         assert result.detail["stop_reason"] == "forced_pass"
 
     def _maker_checker(self, facts: dict[str, tuple[object, str]]):
-
         return Agent(
             "maker_checker",
             max_iterations=10,
@@ -476,7 +474,6 @@ class TestSuccessContract:
         assert result.detail["stop_reason"] == "forced_pass"
 
     def test_self_consistency_empty_aggregate_is_no_result(self):
-
         agent = Agent(
             "self_consistency",
             max_iterations=5,
@@ -529,7 +526,6 @@ class TestReactLoop:
     and executor/HITL feedback reaches the next think turn."""
 
     def _agent(self, llm, runs, max_iterations=6, **kwargs):
-
         return Agent(
             "react",
             _lookup_registry(runs),
@@ -598,7 +594,6 @@ class TestReactLoop:
         assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_reflexion_think_prompt_keeps_episodic_memory_without_trace(self):
-
         runs: list[str] = []
         llm = PromptGroundedLLM(facts=_REACT_FACTS)
         agent = Agent(
@@ -650,7 +645,6 @@ class TestReflexionLoop:
     silent intermediate states."""
 
     def _agent(self, llm, runs, **kwargs):
-
         return Agent(
             "reflexion",
             _lookup_registry(runs),
@@ -745,7 +739,6 @@ class TestPlanExecuteLoop:
     silent and typed."""
 
     def _agent(self, llm, registry, **kwargs):
-
         return Agent(
             "plan_execute", registry, max_iterations=20, llm_interface=llm, **kwargs
         )
@@ -851,7 +844,6 @@ class TestSelfConsistencyVote:
     )
 
     def _run(self, replies):
-
         agent = Agent(
             "self_consistency",
             model="mock/model",
@@ -985,7 +977,6 @@ class TestMakerCheckerLoop:
     reviser sees the checker's feedback, and only ``output`` speaks."""
 
     def _run(self):
-
         llm = _TurnAwareLLM(_maker_checker_derived())
         agent = Agent(
             "maker_checker",
@@ -1102,7 +1093,6 @@ def _rewoo_registry(calls: list[str], *, fail: bool = False) -> object:
 
 
 def _rewoo_run(plan: list, *, fail: bool = False) -> tuple:
-
     calls: list[str] = []
     llm = PromptGroundedLLM(
         facts={
@@ -1159,7 +1149,6 @@ class TestOrchestratorWorkers:
     worker's budget or timeout error ends the run."""
 
     def _agent(self, worker, max_workers: int = 5):
-
         llm = PromptGroundedLLM(
             facts={
                 "subtasks": (["part one", "part two"], "Plan the trip"),
@@ -1440,7 +1429,6 @@ class TestSuccessReflectsWhoConcluded:
     # -- EvalOpt / MakerChecker: forced_pass only on an overridden verdict --
 
     def _evalopt(self, max_iterations: int):
-
         return Agent(
             "evaluator_optimizer",
             max_iterations=max_iterations,
@@ -1468,7 +1456,6 @@ class TestSuccessReflectsWhoConcluded:
         assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
 
     def _maker_checker(self, max_iterations: int):
-
         return Agent(
             "maker_checker",
             max_iterations=max_iterations,
@@ -1489,7 +1476,6 @@ class TestSuccessReflectsWhoConcluded:
     # -- ReAct family: a model conclusion on the last think turn succeeds --
 
     def _react_family(self, pattern: str, facts: dict, max_iterations: int):
-
         runs: list[str] = []
         result = Agent(
             pattern,

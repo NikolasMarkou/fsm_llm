@@ -277,7 +277,6 @@ class _Rig:
         self.pr = pr
 
     def agent(self, tools: Any = None, **kw: Any) -> Any:
-
         settings = {**self.pr._config(), **kw}
         return Agent("react", tools or _agent_tools(), context=self.ctx, **settings)
 

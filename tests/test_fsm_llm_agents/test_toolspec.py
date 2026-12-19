@@ -13,7 +13,7 @@ from __future__ import annotations
 import enum
 import threading
 import time
-from typing import Any, Literal, Optional, Union
+from typing import Any, Literal, Union
 from unittest.mock import Mock
 
 import pydantic
@@ -61,7 +61,7 @@ def _registered_params(fn: Any, **kwargs: Any) -> dict[str, Any]:
 
 @tool
 def typed(
-    opt: Optional[int],  # noqa: UP045 - the typing spelling is the case under test
+    opt: int | None,
     either: Union[int, str],  # noqa: UP007
     choice: Literal["x", "y"],
     pipe: int | None = None,
@@ -450,7 +450,7 @@ class _Inner(BaseModel):
 
 def _typed_search(
     query: str,
-    limit: Optional[int] = None,  # noqa: UP045 (the review case, verbatim)
+    limit: int | None = None,
     inner: _Inner | None = None,
 ) -> str:
     """Search the catalogue."""

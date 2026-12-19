@@ -69,14 +69,12 @@ class TestMetaBuilderConfigValidators:
     shares with AgentSettings (one function each). These tests verify enforcement."""
 
     def test_temperature_below_zero_rejected(self):
-
         from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(Exception, match="temperature"):
             MetaBuilderConfig(temperature=-0.1)
 
     def test_temperature_above_two_rejected(self):
-
         from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(Exception, match="temperature"):
@@ -95,14 +93,12 @@ class TestMetaBuilderConfigValidators:
         assert config.temperature == 2.0
 
     def test_max_tokens_zero_rejected(self):
-
         from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(Exception, match="max_tokens"):
             MetaBuilderConfig(max_tokens=0)
 
     def test_max_tokens_negative_rejected(self):
-
         from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(Exception, match="max_tokens"):

@@ -92,7 +92,6 @@ class TestJsonDumpsSafety:
     """
 
     def test_cli_json_output_redacts_an_objects_str(self):
-
         class Leaky:
             def __str__(self):
                 return "password=hunter2"

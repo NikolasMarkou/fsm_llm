@@ -590,7 +590,6 @@ class TestExtractionSourceSections:
     the context and history a message-free bulk extraction reads."""
 
     def _sections(self, context, *, instance_data=None, exchanges=None):
-
         instance = _make_instance(context_data=instance_data, exchanges=exchanges)
         return "\n".join(
             DataExtractionPromptBuilder().build_extraction_source_sections(

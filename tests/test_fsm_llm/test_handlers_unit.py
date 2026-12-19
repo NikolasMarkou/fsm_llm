@@ -1008,7 +1008,6 @@ class _DeepcopyCounter:
     call re-enter the patched module global and are not counted)."""
 
     def __init__(self):
-
         self._real = copy.deepcopy
         self.count = 0
         self._depth = 0

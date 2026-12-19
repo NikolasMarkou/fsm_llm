@@ -295,7 +295,6 @@ class TestRewooRowsOnAgent:
 
     @staticmethod
     def _build(registry: ToolRegistry, **kwargs: Any) -> Any:
-
         return Agent("rewoo", registry, **kwargs)
 
     @pytest.mark.parametrize(

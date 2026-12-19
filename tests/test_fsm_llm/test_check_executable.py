@@ -89,7 +89,6 @@ class TestAPresetNeedsItsBases:
         return bases
 
     def test_a_base_off_the_allow_list_is_a_model_error(self) -> None:
-
         report = check_executable(
             self._preset(),
             allow={"executables": ["debate"]},

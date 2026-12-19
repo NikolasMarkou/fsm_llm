@@ -152,7 +152,6 @@ class TestTheAnswerSourceDecidesTruncation:
     context key; only the unused closing reply was cut (review pass 3, WARNING 1)."""
 
     def _evalopt(self, llm: PromptGroundedLLM):
-
         return Agent(
             "evaluator_optimizer",
             max_iterations=10,
@@ -162,7 +161,6 @@ class TestTheAnswerSourceDecidesTruncation:
         )
 
     def _maker_checker(self, llm: PromptGroundedLLM):
-
         return Agent(
             "maker_checker",
             max_iterations=10,
@@ -178,7 +176,6 @@ class TestAnswerWasCutOffSeam:
 
     @staticmethod
     def _agent(**kw: Any):
-
         return Agent(
             "maker_checker",
             maker_instructions="m",
