@@ -1,13 +1,10 @@
-"""Constants of the tool layer: the subset of the agents context keys, defaults and
-message templates that the registry and the tool models read, the tool statuses and the
-text of one stored tool observation (``OBSERVATION_ENTRY``).
+"""Constants of the tool layer: context keys, defaults, message templates, the tool
+statuses and the text of one stored tool observation (``OBSERVATION_ENTRY``).
 
 The agents classes of the same names (``fsm_llm.agents.constants``) assign every
-attribute below from these classes, in their own position, so ``vars()`` of the agents
-classes lists the names and each value has one source at import time. At run time the
-classes that share a name are linked (``MirroredConstants``, ``mirror`` below): setting
-or deleting a shared name on ANY of them sets or deletes it on all of them, so a reader
-of any class sees an override made on any other.
+attribute below from these classes. At run time the classes that share a name are
+linked (``MirroredConstants``, ``mirror``): setting or deleting a shared name on any of
+them sets or deletes it on all of them.
 """
 
 from __future__ import annotations
@@ -29,20 +26,16 @@ _DECLARED: weakref.WeakKeyDictionary[type, tuple[str, ...]] = (
 class MirroredConstants(type):
     """Metaclass of a constants class that shares attributes with another class.
 
-    Interface contract: a class made with it behaves as a plain class (its values
-    stay in ``vars()`` in definition order, ``repr`` and ``__bases__`` unchanged);
-    only assignment and deletion of a name registered with :func:`mirror` also
-    assign or delete that name on the other classes of the group. The write to a
-    peer goes through ``type.__setattr__``, which bypasses this hook, so no write
-    loops. A name that is not registered stays local. Never raises beyond what a
-    plain class would (``AttributeError`` when deleting an absent name).
+    A class made with it behaves as a plain class; only assignment and deletion
+    of a name registered with :func:`mirror` also assign or delete that name on
+    the other classes of the group. The write to a peer goes through
+    ``type.__setattr__``, which bypasses this hook, so no write loops.
 
-    ``class C(metaclass=MirroredConstants, mirrors=(Lower, ...))`` links, once *C* exists,
-    every name the body of each *Lower* declared (:func:`mirror` and its refusals).
+    ``class C(metaclass=MirroredConstants, mirrors=(Lower, ...))`` links, once *C*
+    exists, every name the body of each *Lower* declared.
 
-    Thread safety: the write to the class and the writes to its peers happen under
-    one module lock, so concurrent overrides of a shared name are serialised and the
-    last writer wins on every class of the group (a reader takes no lock).
+    The write to the class and to its peers happens under one module lock, so
+    the last writer wins on every class of the group (a reader takes no lock).
     """
 
     def __new__(
@@ -77,12 +70,11 @@ class MirroredConstants(type):
 def mirror(owner: type, copy: type, names: Iterable[str]) -> None:
     """Link attribute *names* of *copy* to the same names of *owner*.
 
-    Interface contract: both classes must use :class:`MirroredConstants` (``TypeError``
-    otherwise) and hold the very same object under each name when called
-    (``ValueError`` otherwise: a copy that already drifted is a defect, not a link).
-    The link is symmetric and joins groups: a name that *owner* already shares with a
-    third class is shared by all three. The class keyword ``mirrors=`` calls it once
-    per pair, when *copy* is created; ``mirror_links`` returns what is registered.
+    Both classes must use :class:`MirroredConstants` (``TypeError`` otherwise) and
+    hold the very same object under each name when called (``ValueError``
+    otherwise: a copy that already drifted is a defect, not a link). The link is
+    symmetric and joins groups: a name that *owner* already shares with a third
+    class is shared by all three.
     """
     for cls in (owner, copy):
         if not isinstance(cls, MirroredConstants):
@@ -169,11 +161,8 @@ class LogMessages(metaclass=MirroredConstants):
 
 
 # One tool observation as the agent loop stores it (``agents.recording`` formats
-# it with ``OBSERVATION_ENTRY.format``). ``agents.outcome`` reads an observation
-# back by splitting on the last "Result:" and ``agents.untrusted_reply`` measures
-# the wrapper with this. Defined here rather than in ``agents`` (moved down from
-# ``agents/constants/outcomes.py``, plan d454fd62 step 95) so the tool layer owns
-# its own wire text. No module under ``synthesis`` reads it.
+# it with ``OBSERVATION_ENTRY.format``; ``agents.untrusted_reply`` measures the
+# wrapper with it). Defined here so the tool layer owns its own wire text.
 OBSERVATION_ENTRY = "[Step {step}] Tool: {tool} | Input: {input} | Result: {result}"
 
 

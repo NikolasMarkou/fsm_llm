@@ -1,19 +1,9 @@
 """
 The tool layer: the tool models, the registry that runs them and the helpers around both.
 
-A layer package: ``models`` (``ToolDefinition``, ``ToolCall``, ``ToolResult``,
-``ToolAnnotations``), ``registry`` (``ToolRegistry``), ``decorator`` (``@tool``),
-``schema`` (the JSON parameter schema inferred from type hints), ``arguments`` (what
-a model sent turned into call arguments, and ``redact_secret_entries``), ``hints``,
-``timeouts`` (the per-call timeout), ``errors`` (``ToolExecutionError``,
-``ToolNotFoundError``), ``limits`` (``require_int_limit``, ``bounded_repr``),
-``truncation`` and ``constants`` (the subset of the agents constants these modules
-read, plus ``ToolRunStatus``, ``ToolObservationPrefix`` and ``OBSERVATION_ENTRY``). The agents package builds
-on it (``fsm_llm.agents`` re-exports the public names); the tools never import
-``agents``.
-
-Imports the kernel and ``core`` only (errors, codes, names, the tool observer seam and the
-redaction walk ``core.redaction.redact_context``), nothing above: not ``context``.
+A layer package: it imports the kernel and ``core`` only, nothing above. The agents
+package builds on it (``fsm_llm.agents`` re-exports the public names); the tools never
+import ``agents``.
 
 This ``__init__`` is the one import surface of the package (a static ``__all__``);
 a private name is imported from the module that defines it.

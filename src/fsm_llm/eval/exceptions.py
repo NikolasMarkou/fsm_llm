@@ -1,9 +1,4 @@
-"""
-Exception hierarchy for the fsm_llm.eval package.
-
-Rooted at ``fsm_llm.core.definitions.FSMError`` so a caller catching the framework's
-base error also catches every evaluation failure.
-"""
+"""Exception hierarchy for the fsm_llm.eval package, rooted at ``FSMError``."""
 
 from __future__ import annotations
 

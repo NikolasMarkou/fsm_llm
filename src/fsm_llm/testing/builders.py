@@ -2,9 +2,7 @@
 Reply builders: the three ``CompletionResponse`` shapes a scripted double returns.
 
 A model turn is a final text, a request for tool calls or a malformed tool-call
-turn; these three functions build each one so a test does not spell out a
-``CompletionResponse`` and its ``ModelToolCall`` tuple by hand. The ``kind``
-strings come from ``fsm_llm.core.codes.CompletionKind``.
+turn. The ``kind`` strings come from ``fsm_llm.core.codes.CompletionKind``.
 """
 
 from __future__ import annotations
@@ -22,11 +20,9 @@ def final_reply(
 
     Interface contract (queue item of ``ScriptedLLM``, or any ``complete`` fake):
         - ``text``: the reply, or ``None`` for a reply with no text at all.
-        - ``finish_reason``: the provider's reason the reply ended, ``None``
-          when it sent none; ``"length"`` makes ``truncated`` true (a reply cut
-          at ``max_tokens``).
-        - Returns a frozen ``CompletionResponse`` of kind
-          ``CompletionKind.FINAL``. Never raises.
+        - ``finish_reason``: the provider's reason the reply ended;
+          ``"length"`` makes ``truncated`` true (a reply cut at ``max_tokens``).
+        - Returns a ``CompletionResponse`` of kind ``CompletionKind.FINAL``.
     """
     return CompletionResponse(
         kind=CompletionKind.FINAL.value, text=text, finish_reason=finish_reason
@@ -45,12 +41,9 @@ def tool_call_reply(
           a dict (it is copied). The calls get the ids ``call_1``, ``call_2``,
           ... in order.
         - ``text``: any text the model wrote beside the calls, else ``None``.
-        - ``finish_reason``: as for ``final_reply``.
-        - Returns a frozen ``CompletionResponse`` of kind
-          ``CompletionKind.CALLS``.
-        - Raises ``ValueError`` when no call is given (a ``calls`` reply with
-          no call does not exist), and the response model's own
-          ``ValidationError`` (a ``ValueError``) for a blank tool name.
+        - Returns a ``CompletionResponse`` of kind ``CompletionKind.CALLS``.
+        - Raises ``ValueError`` when no call is given, and for a blank tool
+          name (the response model's ``ValidationError``).
     """
     if not calls:
         raise ValueError(
@@ -73,8 +66,7 @@ def malformed_reply(text: str | None = None) -> CompletionResponse:
 
     Interface contract (queue item of ``ScriptedLLM``, or any ``complete`` fake):
         - ``text``: whatever text came with the broken turn, else ``None``.
-        - Returns a frozen ``CompletionResponse`` of kind
-          ``CompletionKind.MALFORMED`` that carries no calls, as the real
-          interface returns it. Never raises.
+        - Returns a ``CompletionResponse`` of kind ``CompletionKind.MALFORMED``
+          that carries no calls, as the real interface returns it.
     """
     return CompletionResponse(kind=CompletionKind.MALFORMED.value, text=text)

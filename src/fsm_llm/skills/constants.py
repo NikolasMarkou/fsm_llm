@@ -4,8 +4,8 @@ consumers of the layer. ``SKILL_DEFANG``, which ``text`` reads, stays in ``fsm_l
 from __future__ import annotations
 
 # Resource bounds for reading untrusted skill folders (`SkillLimits` defaults).
-# One byte bound serves SKILL.md and every resource read. A real skill is small
-# (7 local skills, largest SKILL.md 50,857 bytes), so these leave wide headroom.
+# One byte bound serves SKILL.md and every resource read. A real skill is small,
+# so these leave wide headroom.
 SKILL_MAX_SKILLS = 500
 SKILL_MAX_FILE_BYTES = 262_144
 SKILL_MAX_RESOURCES = 1_000
@@ -28,8 +28,8 @@ SKILL_SCAN_FACTOR = 4
 # in bytes before any parsing and in flow nesting (`[`/`{`).
 SKILL_MAX_FRONTMATTER_BYTES = 16_384
 SKILL_MAX_YAML_DEPTH = 64
-# Format limits of the open standard (agentskills.io, read 2026-10-23). The
-# description limit is a warning, not a cut: a real skill has 1,020 characters.
+# Format limits of the open standard (agentskills.io). The description limit is
+# a warning, not a cut: real skills sit close to it.
 SKILL_NAME_MAX_CHARS = 64
 SKILL_DESCRIPTION_MAX_CHARS = 1_024
 SKILL_COMPATIBILITY_MAX_CHARS = 500

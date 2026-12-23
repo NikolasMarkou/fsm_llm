@@ -36,11 +36,9 @@ _PURE_HEX_RE = re.compile(r"^[0-9a-f]+$", re.IGNORECASE)
 def _colon_composite_tail(stripped: str) -> str | None:
     """The credential-bearing tail of a ``<prefix>:<tail>`` value, or ``None``.
 
-    Returns ``None`` when *stripped* carries no colon, and when the value is
-    the ``<label>:<hex digest>`` integrity shape. NEVER logs *stripped*.
-    Never raises for any EXACT ``str`` *stripped*, which is all it is ever
-    given: the one type check is in :func:`_looks_like_credential_value`. Do
-    not widen the claim or repeat the guard here.
+    ``None`` when *stripped* carries no colon, and when the value is the
+    ``<label>:<hex digest>`` integrity shape. Takes an exact ``str`` only: the
+    one type check is in :func:`_looks_like_credential_value`, do not repeat it.
     """
     if ":" not in stripped:
         return None
@@ -51,10 +49,7 @@ def _colon_composite_tail(stripped: str) -> str | None:
 
 
 def _shannon_entropy(text: str) -> float:
-    """Bits of Shannon entropy per character of *text*.
-
-    Never raises for any EXACT ``str`` *text* (see :func:`_looks_like_credential_value`).
-    """
+    """Bits of Shannon entropy per character of *text* (an exact ``str``)."""
     if not text:
         return 0.0
     counts: dict[str, int] = {}
@@ -74,16 +69,14 @@ def _normalise_credential_value(stripped: str) -> str:
     """Unwrap transport syntax from *stripped*, returning the payload to judge.
 
     Two normalisations, applied in this order and at most once each:
-    percent-decoding, then `<auth-scheme> <credential>` unwrapping. A value
-    carrying neither is returned unchanged. The result is never longer than the
-    input, so the ``_VALUE_SCAN_LIMIT`` bound still holds. NEVER logs
-    *stripped*. Never raises for any EXACT ``str`` *stripped* (see
-    :func:`_looks_like_credential_value`).
+    percent-decoding, then `<auth-scheme> <credential>` unwrapping. The result
+    is never longer than the input, so the ``_VALUE_SCAN_LIMIT`` bound still
+    holds. Takes an exact ``str`` only.
     """
     if "%" in stripped:
         # `errors="ignore"` DROPS undecodable bytes rather than substituting
         # U+FFFD, which keeps the result inside the credential charset. That is
-        # the fail-CLOSED direction (S-2): a mangled escape must not buy a KEEP.
+        # the fail-closed direction: a mangled escape must not buy a KEEP.
         stripped = unquote(stripped, errors="ignore")
     fields = str.split(stripped)
     if len(fields) == 2 and str.lower(fields[0]) in _AUTH_SCHEME_WORDS:
@@ -94,11 +87,9 @@ def _normalise_credential_value(stripped: str) -> str:
 def _generic_shape_is_credential(text: str) -> bool:
     """The generic shape arm: length, charset, character-class mix, entropy.
 
-    Vocabulary-free by construction: it reads only the shape of *text*. It is
-    separate from :func:`_looks_like_credential_value` because ``_is_path_shaped``
-    asks the same question of a path's individual segments, and two copies of a
-    security threshold would be a defect. NEVER logs *text*. Never raises for any
-    EXACT ``str`` *text* (see :func:`_looks_like_credential_value`).
+    Vocabulary-free: it reads only the shape of *text* (an exact ``str``). One
+    copy of the thresholds: ``_is_path_shaped`` asks the same question of a
+    path's segments through this function.
     """
     if len(text) < _MIN_CREDENTIAL_VALUE_LENGTH:
         return False
@@ -122,10 +113,9 @@ def _generic_shape_is_credential(text: str) -> bool:
 def _is_path_shaped(stripped: str) -> bool:
     """True if *stripped* is an object-storage / filesystem path.
 
-    A trigger (file extension, or four-plus `/`-separated fields) is necessary
-    but NOT sufficient: the carve-out applies only when no individual segment is
-    itself credential material. NEVER logs *stripped*. Never raises for any
-    EXACT ``str`` *stripped* (see :func:`_looks_like_credential_value`).
+    A trigger (a file extension, or ``_PATH_SEGMENT_TRIGGER`` `/`-separated
+    fields) is necessary but not sufficient: the carve-out applies only when no
+    individual segment is itself credential material. Takes an exact ``str``.
     """
     if "/" not in stripped:
         return False
@@ -146,8 +136,8 @@ def _is_output_credential(value: str) -> bool:
 
     The judge of ``names.has_credential_prefix``. The prefix matches in its published case;
     a prefix of at most ``_SHORT_PREFIX_MAX_CHARS`` characters also needs a value of at least
-    ``_SHORT_PREFIX_MIN_VALUE_CHARS`` characters with no whitespace or ``/`` after it. NEVER
-    logs *value*. Never raises for any EXACT ``str`` *value*.
+    ``_SHORT_PREFIX_MIN_VALUE_CHARS`` characters with no whitespace or ``/`` after it. Takes
+    an exact ``str`` only.
     """
     sample = value[:_VALUE_SCAN_LIMIT]
     if sample.lstrip().lower().startswith(_PEM_PREFIX):
@@ -167,29 +157,22 @@ def _is_output_credential(value: str) -> bool:
 def _looks_like_credential_value(value: object, name: str = "") -> bool:
     """Return True if *value* has the SHAPE of credential material.
 
-    This is layer 2 of the context-key security filter and it is only ever
-    consulted for a key whose NAME layer 1 left ambiguous (see
-    :func:`is_forbidden_context_entry`). It reads the value's shape (charset,
+    Layer 2 of the context-key security filter, consulted only for a key whose
+    name layer 1 left ambiguous. It reads the value's shape (charset,
     character-class mix, length and Shannon entropy, plus published vendor
     prefixes and PEM armour), never its meaning.
 
-    Non-``str`` values are never credentials by this test: an ``int``, ``bool``
-    or ``float`` cannot carry key material, and containers are recursed into by
-    the callers rather than inspected here. A ``str`` SUBCLASS is credential
-    material fail-CLOSED and is never inspected (see the comment at the
-    type check).
+    A non-``str`` value is never a credential by this test (the callers recurse
+    into containers). A ``str`` subclass is credential material, fail closed,
+    and is never inspected.
 
-    *name* is the context key the value was stored under, and is read by ONE
-    rule only: the fail-closed UUID/ULID identifier-noun carve-out. It defaults
-    to ``""``, which is the fail-closed direction: a caller that supplies no name
-    gets no carve-out. It is read through the unbound ``str.lower``, so a hostile
-    ``str`` subclass cannot hook it; a non-``str`` *name* is blanked to ``""``
-    first, the same fail-closed direction.
+    *name* is the context key the value was stored under, read by one rule
+    only: the UUID/ULID identifier-noun carve-out. The default ``""`` gives no
+    carve-out (fail closed), and so does a non-``str`` *name*.
 
-    NEVER logs *value* and never re-raises with it attached. Never raises, for
-    ANY *value* and ANY *name* of ANY type, including hostile ``str``
-    subclasses of either. Inspects at most ``_VALUE_SCAN_LIMIT`` leading
-    characters, so cost is bounded regardless of how large the context value is.
+    Never logs *value*. Never raises, for any *value* and any *name*,
+    including hostile ``str`` subclasses of either. Inspects at most
+    ``_VALUE_SCAN_LIMIT`` leading characters.
     """
     if not isinstance(value, str):
         return False
@@ -210,11 +193,9 @@ def _looks_like_credential_value(value: object, name: str = "") -> bool:
     # Unwrapping runs BEFORE the vendor-prefix test so `Bearer sk_live_...` reaches the enumerated arm.
     stripped = _normalise_credential_value(sample.strip())
 
-    # Published vendor prefixes (enumerated arm). This is tested BEFORE the
-    # length floor on purpose: a self-identifying vendor prefix is conclusive
-    # regardless of how short the credential is, and several real formats sit
-    # under the floor -- an AWS access key id (`AKIA...`) is exactly 20
-    # characters. Ordering these the other way round leaked all three.
+    # Published vendor prefixes (enumerated arm), tested BEFORE the length
+    # floor: a vendor prefix is conclusive however short the credential is, and
+    # real formats sit under the floor (an AWS access key id is 20 characters).
     if stripped.lower().startswith(_CREDENTIAL_VALUE_PREFIXES):
         return True
 

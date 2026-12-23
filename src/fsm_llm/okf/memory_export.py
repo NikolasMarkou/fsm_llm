@@ -1,13 +1,9 @@
 """
 Export of memory entries to Open Knowledge Format: ``bundle_from_memory_entries``.
 
-Turns memory entries (plain mappings, shaped like ``SemanticMemoryStore`` entries) into an
-in-memory ``OKFBundle``. It imports this package and the kernel, never the engine or
-``handlers``, so ``fsm-llm-okf export`` (``okf.cli``) needs no engine module.
-``fsm_llm.engine.okf_bridge`` re-exports the function.
-
-Not re-exported by the ``fsm_llm.okf`` facade (import it by this module's name). OKF text is
-untrusted third-party prose: summaries are control-stripped and capped.
+It imports this package and the kernel, never the engine or ``handlers``, so
+``fsm-llm-okf export`` needs no engine module. Not re-exported by ``fsm_llm.okf``:
+import it by this module's name.
 """
 
 from __future__ import annotations
@@ -108,33 +104,26 @@ def bundle_from_memory_entries(
 ) -> OKFBundle:
     """Turn memory entries (plain mappings) into an in-memory ``OKFBundle``.
 
-    Interface contract:
-        - ``entries``: mappings shaped like ``SemanticMemoryStore`` entries;
-          only ``id``, ``text`` and ``metadata`` are read, embeddings NEVER. A
-          non-mapping entry or a missing, blank or non-string ``text`` is
-          skipped with a warning ``OKFIssue``; nothing raises.
-        - Concept id ``memory/<slug of the entry id>`` (characters outside
-          ``A-Za-z0-9._-`` become ``-``, at most 80; a repeated slug gets
-          ``-2``, ``-3``), so a hostile id cannot shape the path.
-        - ``type`` is metadata ``type`` else ``Memory``; ``title`` is metadata
-          ``title`` else the first non-blank line (capped at
-          ``OKF_SUMMARY_FIELD_CHARS``); ``tags`` are the string items of a
-          metadata ``tags`` list. The body is the text (cut at
-          ``OKF_EXPORT_TEXT_MAX_CHARS`` with a warning). A lone surrogate in the
-          text, id or metadata becomes U+FFFD (``text-sanitized``).
-        - The other metadata goes under ``extra["metadata"]`` as JSON-native
-          data cut at depth 4, 100 items per level, 2,000 characters per string
-          and 4,096 nodes: ``int``, ``float`` and ``str`` subclasses
-          (``IntEnum``) become their base type, tuples lists; any other value
-          (``Decimal``, ``UUID``, ``datetime``, ``set``, ``bytes``) and
-          non-string keys are dropped. If the frontmatter would still pass
-          ``OKF_MAX_FRONTMATTER_BYTES`` bytes, ``extra["metadata"]`` goes
-          whole, then the tags. ONE ``metadata-truncated`` warning per entry
-          names the cuts (depth, items, size, text, values). Secret or
-          internal-prefixed keys are dropped at any depth, silently.
-        - ``generated`` is ``{by: generated_by or "fsm-llm/<version>", at: now
-          or the current time}`` (explicit UTC offset); no ``verified``, so
-          every export is ``unverified``.
+    - ``entries``: mappings shaped like ``SemanticMemoryStore`` entries; only
+      ``id``, ``text`` and ``metadata`` are read, embeddings NEVER. A non-mapping
+      entry or a missing, blank or non-string ``text`` is skipped with a warning
+      ``OKFIssue``; nothing raises.
+    - The concept id is ``memory/<slug of the entry id>`` (a repeated slug gets
+      ``-2``, ``-3``), so a hostile id cannot shape the path.
+    - ``type`` is metadata ``type`` else ``Memory``; ``title`` is metadata
+      ``title`` else the first non-blank line; ``tags`` are the string items of
+      a metadata ``tags`` list. The body is the text (cut at
+      ``OKF_EXPORT_TEXT_MAX_CHARS`` with a warning). A lone surrogate becomes
+      U+FFFD (``text-sanitized``).
+    - The other metadata goes under ``extra["metadata"]`` as bounded JSON-native
+      data: subclasses of ``int``, ``float`` and ``str`` become their base type,
+      tuples lists; any other value and non-string keys are dropped. If the
+      frontmatter would still pass ``OKF_MAX_FRONTMATTER_BYTES``, the metadata
+      goes whole, then the tags. ONE ``metadata-truncated`` warning per entry
+      names the cuts. Secret or internal-prefixed keys are dropped at any depth,
+      silently.
+    - ``generated`` is ``{by: generated_by or "fsm-llm/<version>", at: now or
+      the current time}``; no ``verified``, so every export is ``unverified``.
     """
     issues: list[OKFIssue] = []
     concepts: list[OKFConcept] = []
@@ -185,7 +174,7 @@ def bundle_from_memory_entries(
             extra={"metadata": meta} if meta else {},
             body=text,
         )
-        if not writes_within_caps(concept):  # drop metadata, then tags (D-018)
+        if not writes_within_caps(concept):  # drop metadata, then tags
             notes.add("size")
             concept.extra.clear()
             if not writes_within_caps(concept):

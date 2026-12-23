@@ -31,7 +31,6 @@ class ApprovalRequest(BaseModel):
     conversation_id: str | None = None
 
 
-# Type aliases
 #: ``True`` is the one yes; ``Reason.AWAITING_APPROVAL`` (the member) is a pending answer, no yes.
 ApprovalCallback = Callable[[ApprovalRequest], bool | Reason]
 ApprovalPolicy = Callable[[ToolCall, dict[str, Any]], bool]

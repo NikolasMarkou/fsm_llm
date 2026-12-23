@@ -3,25 +3,14 @@ Command-line entry point for :mod:`fsm_llm.eval` (``fsm-llm-eval``).
 
 Usage::
 
-    fsm-llm-eval examples                         # every example, 4 workers
     fsm-llm-eval examples --category agents --workers 6
-    fsm-llm-eval examples --filter react --model gpt-4o-mini
-    fsm-llm-eval examples --list                  # discovered examples only
     fsm-llm-eval examples --config eval.json --fail-under 80
-    fsm-llm-eval run cases.json                   # 3 trials per case
     fsm-llm-eval run cases.jsonl --trials 5 --fail-under 90
-    fsm-llm-eval run cases.json --list            # case ids only
 
 Settings precedence: built-in defaults < a dataset's embedded ``config`` (``run``
-only) < ``--config FILE`` < explicit flags. The model is ``--model`` (or the
-config), else ``$LLM_MODEL`` (``--env-file`` fills it), else one stderr line (the
-``ModelNotConfiguredError`` message) and exit 1: there is no default model.
-
-**Exit codes.** ``0`` success, also for low scores unless ``--fail-under`` is
-given; ``1`` usage error, bad config or dataset, unwritable output, or nothing
-matched; ``2`` only when ``--fail-under PCT`` is given and the score is below it;
-``130`` interrupted by Ctrl-C or SIGTERM (queued work is cancelled and a partial
-report is written).
+only) < ``--config FILE`` < explicit flags. Exit codes: ``0`` success, also for a
+low score; ``1`` a usage error or any failure; ``2`` only below ``--fail-under
+PCT``; ``130`` interrupted (a partial report is written).
 """
 
 from __future__ import annotations
@@ -161,7 +150,7 @@ def _config_from(
 
 
 def _print_progress(completed: int, total: int, result: ExampleResult) -> None:
-    """One line per finished example (the ``scripts/eval.py`` format)."""
+    """One line per finished example."""
     label = SCORE_LABELS[result.score]
     fails = f" [{', '.join(result.failures)}]" if result.failures else ""
     timeout = " TIMEOUT" if result.timed_out else ""
@@ -325,15 +314,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
 def main_cli(argv: Sequence[str] | None = None) -> int:
     """Parse ``argv`` and run one subcommand (``run()`` is the process entry).
 
-    Interface contract:
-        - ``argv``: arguments WITHOUT the program name; ``None`` reads
-          ``sys.argv[1:]``.
-        - Returns the exit code (0, 1, 2 under ``--fail-under``, 130 on
-          Ctrl-C). ``EvalError`` (bad config or dataset, unwritable output),
-          ``ModelNotConfiguredError`` (no model named) and a missing
-          ``--env-file`` are reported on stderr as one line and exit 1, never raised.
-        - Raises ``SystemExit`` only from argparse (``--help`` exits 0, a
-          usage error exits 1).
+    ``argv`` is the arguments without the program name; ``None`` reads
+    ``sys.argv[1:]``. Returns the exit code. ``EvalError``,
+    ``ModelNotConfiguredError`` and a missing ``--env-file`` are reported on
+    stderr as one line and exit 1, never raised. Raises ``SystemExit`` only
+    from argparse (``--help`` exits 0, a usage error exits 1).
     """
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -364,8 +349,7 @@ def run(argv: Sequence[str] | None = None) -> int:
     overrides it), then returns ``main_cli(argv)``.
     """
     # Enable logging HERE, at the process entry, never in main_cli: tests call
-    # main_cli in-process and must not flip global logging (see the comment on
-    # fsm_llm.logging.setup_cli_logging).
+    # main_cli in-process and must not flip global logging.
     from fsm_llm.logging import setup_cli_logging
 
     setup_cli_logging("WARNING")

@@ -1,31 +1,19 @@
 """
 Assertions for conversations and run results, and an opt-in path recorder.
 
-Four plain functions say what a test expects of a driven conversation in one
-line and fail with the first divergence in the message:
+Each function says what a test expects of a driven conversation in one line and
+fails with the first divergence in the message. ``source`` is a
+``ConversationRun`` (from ``ScriptedUser.run`` or ``advance_until_terminal``) or
+an ``(api, conversation_id)`` pair.
 
-- ``assert_state(source, state_id)``: the conversation is in that state now.
-- ``assert_context(source, **expected)``: those context keys hold those values.
-- ``assert_path(source, expected, *, exact=True)``: the states visited.
-- ``assert_result(result, *, kind=None, status=None, reason=...)``: a completion
-  state's ``{kind, text, calls}`` or a synthesis ``{status, procedure_id,
-  version, reason}`` result.
+The functions raise ``AssertionError`` explicitly, never through an ``assert``
+statement, so ``python -O`` does not turn them into no-ops, and set
+``__tracebackhide__`` so pytest shows the failing line of the test. They do not
+import pytest: every message is built by hand.
 
-``source`` is a ``ConversationRun`` (from ``ScriptedUser.run`` or
-``advance_until_terminal``) or an ``(api, conversation_id)`` pair. The functions
-raise ``AssertionError`` explicitly, never through an ``assert`` statement, so
-``python -O`` does not turn them into no-ops, and set ``__tracebackhide__`` so
-pytest shows the failing line of the test. They do not import pytest and need no
-``pytest.register_assert_rewrite``: every message is built by hand.
-
-``PathRecorder`` is a handler that records the states a conversation visits, for
-conversations driven by code under test (an agent, a runner) where no
-``ConversationRun`` exists. It is opt-in because registering any handler changes
-how the pipeline copies the context (see its docstring).
-
-Expected codes pass through ``fsm_llm.core.codes`` (``CompletionKind``, ``Status``,
-``Reason`` ``from_string``), so a typo raises ``ValueError`` listing the
-vocabulary instead of failing a comparison that could never pass.
+Expected codes pass through ``fsm_llm.core.codes`` (``from_string``), so a typo
+raises ``ValueError`` listing the vocabulary instead of failing a comparison
+that could never pass.
 """
 
 from __future__ import annotations
@@ -113,17 +101,15 @@ def assert_state(source: ConversationRun | tuple[API, str], /, state_id: str) ->
 
     Interface contract:
         - ``source``: a ``ConversationRun`` or an ``(api, conversation_id)``
-          pair. The state is read live from the API (``api.get_current_state``),
-          so it is the state at the moment of the call, not the end of the run:
-          a test that kept talking after ``ScriptedUser.run`` asserts the new
-          state. With a pushed FSM it is the state of the top of the stack.
-        - A conversation closed with ``end_conversation`` (``close=True``) is
-          read from the API's snapshot taken at the close; for one the API never
-          started, or whose snapshot it dropped (its cache keeps 10,000), the
-          assertion fails with a line saying so.
+          pair. The state is read live from the API, so it is the state at the
+          moment of the call, not the end of the run. With a pushed FSM it is
+          the state of the top of the stack.
+        - A conversation closed with ``end_conversation`` is read from the
+          API's snapshot taken at the close; one the API cannot read fails the
+          assertion with a line saying so.
         - Raises ``AssertionError`` (``state: expected 'x', got 'y'``, with the
-          recorded path when ``source`` is a ``ConversationRun``); ``TypeError``
-          for a bad ``source`` or a non-string ``state_id``.
+          recorded path of a ``ConversationRun``); ``TypeError`` for a bad
+          ``source`` or a non-string ``state_id``.
     """
     __tracebackhide__ = True
     if not isinstance(state_id, str):
@@ -143,17 +129,14 @@ def assert_context(
 
     Interface contract:
         - ``source``: as for ``assert_state``; the data is ``api.get_data(...)``
-          read live, so internal keys (a leading ``_`` and the other reserved
-          prefixes) are not visible and cannot be asserted.
-        - ``expected``: key names and values; a key is compared with ``==``.
-          This is a subset check. To demand the exact key set, compare
-          ``api.get_data(conversation_id)`` with a dict yourself.
-        - Checks the keys in the order given and reports the first divergence:
-          ``context: key 'x' is missing (keys: [...])`` or
-          ``context['x']: expected 1, got 2`` (long values are cut).
+          read live, so internal keys are not visible and cannot be asserted.
+        - ``expected``: key names and values, compared with ``==``. A subset
+          check: to demand the exact key set, compare ``api.get_data(...)``
+          with a dict yourself.
+        - Checks the keys in the order given and reports the first divergence
+          (a missing key, or ``context['x']: expected 1, got 2``).
         - ``ValueError`` when no key is named (it would assert nothing);
-          ``TypeError`` for a bad ``source``; the conversation-unreadable
-          failure is the one of ``assert_state``.
+          ``TypeError`` for a bad ``source``.
     """
     __tracebackhide__ = True
     if not expected:
@@ -206,22 +189,18 @@ def assert_path(
     """Assert the states a conversation visited, in order.
 
     Interface contract:
-        - ``source``: a ``ConversationRun`` (its ``states``: the state after the
-          start, then after each reply; a stay repeats the id), a sequence of
-          state ids (``PathRecorder.path(conversation_id)``, a plain list), or a
-          non-empty sequence of ``AdvanceResult`` (the path is the first
-          ``state_before`` then every ``state_after``). A path recorded by a
-          ``PathRecorder`` has no repeat for a stay, a run's has.
+        - ``source``: a ``ConversationRun`` (its ``states``; a stay repeats the
+          id), a sequence of state ids (``PathRecorder.path(...)``, which has
+          no repeat for a stay), or a non-empty sequence of ``AdvanceResult``
+          (the first ``state_before`` then every ``state_after``).
         - ``expected``: a sequence of state ids (not one string).
         - ``exact=True`` (default): the path must equal ``expected``. The
-          failure names the first index where they differ and prints both paths
-          (``path: first difference at index 2: expected 'c', got 'b'``); a path
-          that stops early or goes on says which state it missed or added.
+          failure names the first index where they differ and prints both
+          paths.
         - ``exact=False``: ``expected`` must be an ordered subsequence of the
-          path (each state visited, in that order, other states and repeats may
-          lie between); the failure names the first expected state not found.
-        - ``TypeError`` for a bad ``source`` or ``expected``; ``AssertionError``
-          otherwise.
+          path (other states and repeats may lie between); the failure names
+          the first expected state not found.
+        - ``TypeError`` for a bad ``source`` or ``expected``.
     """
     __tracebackhide__ = True
     if isinstance(expected, (str, bytes)) or not isinstance(expected, Sequence):
@@ -314,24 +293,20 @@ def assert_result(
     """Assert the ``kind``, ``status`` and ``reason`` of a run result.
 
     Interface contract:
-        - ``result``: the value a state wrote to its result key
-          (``api.get_data(cid)["completion_result"]``, an llm state's
-          ``{kind, text, calls}``, or a synthesis state's ``{status,
-          procedure_id, version, reason}``), or a ``CompletionResponse``
-          (``kind`` only).
-        - ``kind``, ``status``: a member of ``CompletionKind`` or ``Status`` or its
-          string; ``None`` (default) does not check it.
+        - ``result``: the value a state wrote to its result key (an llm state's
+          ``{kind, text, calls}``, a record with ``status`` and ``reason``), or
+          a ``CompletionResponse`` (``kind`` only).
+        - ``kind``, ``status``: a member of ``CompletionKind`` or ``Status`` or
+          its string; ``None`` (default) does not check it.
         - ``reason``: a ``Reason`` member or string; ``None`` asserts the result
           carries NO reason (the key is ``None`` or absent); left out, it is
-          not checked (the default is a private ``<unset>`` marker, not ``None``).
-        - Every expected value is validated first, whatever the result holds: a
-          typo raises ``ValueError`` listing the vocabulary. Naming nothing to
-          check is a ``ValueError`` too.
-        - Checks ``kind``, then ``status``, then ``reason``, and reports the first
-          divergence (``kind: expected 'final', got 'calls'``). An actual value
-          outside the vocabulary fails with a message saying so; a result that is
-          ``None`` (the key was never written) or lacks the checked field fails
-          with its own message; a ``CompletionResponse`` has no status or reason.
+          not checked.
+        - Every expected value is validated first: a typo raises ``ValueError``
+          listing the vocabulary. Naming nothing to check is a ``ValueError``
+          too.
+        - Checks ``kind``, then ``status``, then ``reason``, and reports the
+          first divergence. A result that is ``None`` (the key was never
+          written) or lacks the checked field fails with its own message.
         - ``TypeError`` for a result that is neither a mapping nor a
           ``CompletionResponse``.
     """
@@ -384,32 +359,24 @@ class PathRecorder(BaseHandler):
         assert_path(recorder.path(conversation_id), ["start", "done"])
 
     Interface contract:
-        - ``PathRecorder(*, name="PathRecorder", priority=10_000)``: a
-          ``BaseHandler``; the high priority number makes it run after the
-          handlers a test registers beside it. ``API(handlers=[recorder])`` or
-          ``api.register_handler(recorder)``.
+        - A ``BaseHandler``; its high priority number makes it run after the
+          handlers a test registers beside it.
         - Records the initial state (at ``START_CONVERSATION``) and the target
-          of every transition (at ``POST_TRANSITION``), per frame, keyed by the
-          ``_conversation_id`` of the context: a pushed FSM is its own frame
-          with its own id. A stay is not a transition, so it adds nothing
+          of every transition (at ``POST_TRANSITION``), per frame: a pushed FSM
+          is its own frame with its own id. A stay adds nothing
           (``ConversationRun.states`` repeats the id, the recorder does not). A
-          conversation restored from a session records no initial state (the
-          start handlers are suppressed). A ``POST_TRANSITION`` handler that
-          fails later in the same chain rolls the turn back after the recorder
-          saw the hop; the hop stays recorded.
-        - ``path(conversation_id) -> tuple[str, ...]``; ``ValueError`` listing
-          the recorded ids for one it never saw. ``frames`` is the tuple of
-          conversation ids seen, in order. ``clear()`` forgets everything.
-        - Never changes a conversation: ``should_execute`` returns ``False`` and
-          ``execute`` returns ``{}``. It records on the thread that fired the
-          timing and is safe to read from another.
-
+          conversation restored from a session records no initial state. A hop
+          whose turn was rolled back later stays recorded.
+        - ``path(conversation_id)``: ``ValueError`` for an id it never saw.
+          ``frames`` is the tuple of conversation ids seen, in order.
+        - Never changes a conversation: ``should_execute`` returns ``False``.
+          It is safe to read from another thread.
         - SIDE EFFECT of registering ANY handler, this one included: the
           pipeline deep-copies the context at every handler timing that has a
-          handler (with zero handlers it skips the copy, D-022), so each turn
-          makes more copies, and a context value that cannot be deep-copied
-          raises on a turn that ran without a handler. Use the recorder only
-          where that is acceptable, and prefer ``ConversationRun.states`` for a
+          handler (with zero handlers it skips the copy), so each turn makes
+          more copies, and a context value that cannot be deep-copied raises on
+          a turn that ran without a handler. Use the recorder only where that
+          is acceptable, and prefer ``ConversationRun.states`` for a
           conversation a ``ScriptedUser`` drives.
     """
 

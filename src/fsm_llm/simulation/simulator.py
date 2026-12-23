@@ -45,18 +45,11 @@ class Budget:
 class Simulator:
     """Plays scripted users against a definition on one executor interface.
 
-    Interface contract (callers: ``synthesis.simulation.run_g6b``,
-    tests): ``Simulator(executor, judge=None, *, allow_same_model=False,
-    clock=time.monotonic)``. ``executor`` runs the procedure under test and needs a
-    callable ``usage()``, else ``ValueError``. ``judge`` (default ``executor``) writes
-    scenarios and must implement ``complete``, else ``ValueError``; it is read as
-    ``.judge`` and must be distinct from the executor (``roles``) unless
-    ``allow_same_model``, else ``SimulationError``. Neither is
-    ever closed or replaced. ``budget(max_seconds, max_calls)`` starts a run's bounds.
-    ``trial(fsm, initial_context, turns, *, budget)`` plays one conversation on a
-    fresh ``API`` over the executor and returns the ``Trial`` (an error is data), or
-    ``None`` when ``budget`` was spent before the trial or before a turn after its
-    first: a stopped trial is dropped, it says nothing about the procedure.
+    ``executor`` runs the procedure under test and needs a callable ``usage()``,
+    else ``ValueError``. ``judge`` (default ``executor``) writes scenarios and must
+    implement ``complete``, else ``ValueError``; it must be distinct from the
+    executor (``roles``) unless ``allow_same_model``, else ``SimulationError``.
+    Neither is ever closed or replaced.
     """
 
     def __init__(
@@ -108,9 +101,12 @@ class Simulator:
         *,
         budget: Budget,
     ) -> Trial | None:
-        """One trial, or ``None`` when the bound stopped it. The bound is read before
-        the trial and before every turn after the first, so a trial spends at most one
-        turn past it."""
+        """One conversation on a fresh ``API`` over the executor: the ``Trial`` (an
+        error is data), or ``None`` when the bound stopped it.
+
+        The bound is read before the trial and before every turn after the first,
+        so a trial spends at most one turn past it. A stopped trial is dropped: it
+        says nothing about the procedure."""
         if budget.spent():
             return None
         cut, first = False, True

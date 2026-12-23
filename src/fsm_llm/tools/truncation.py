@@ -12,20 +12,10 @@ from __future__ import annotations
 def smart_truncate(text: str, max_length: int = 2000) -> str:
     """Truncate text while preserving structure and tail content.
 
-    For text exceeding *max_length*, keeps the first ~60% and last ~40%
-    of the content (by lines), joined by a truncation marker showing how
-    many characters were removed.
-
-    For JSON text (starts with ``{`` or ``[``), attempts to truncate at
-    line boundaries so that partial key-value pairs are avoided.
-
-    Args:
-        text: The text to truncate.
-        max_length: Maximum allowed length in characters.
-
-    Returns:
-        The original text if within limits, or a head+tail truncation
-        with a marker in the middle.
+    Text within *max_length* characters is returned as is. Longer text keeps
+    about the first 60% and the last 40% of the budget, cut at line boundaries
+    where it can, joined by a marker that says how many characters were
+    removed. A *max_length* too small for the marker gives the head only.
     """
     if len(text) <= max_length:
         return text
@@ -73,7 +63,6 @@ def smart_truncate(text: str, max_length: int = 2000) -> str:
     if not head_lines or not tail_lines:
         return text[:head_budget] + marker + text[-tail_budget:]
 
-    # Check for overlap (text is mostly short lines that all fit)
     head_end_idx = len(head_lines)
     tail_start_idx = len(lines) - len(tail_lines)
     if head_end_idx >= tail_start_idx:

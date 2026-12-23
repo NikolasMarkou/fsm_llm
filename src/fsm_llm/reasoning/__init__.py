@@ -2,9 +2,8 @@
 FSM-LLM Reasoning Engine
 ========================
 
-A structured reasoning framework for solving complex problems using
-Finite State Machines to guide Large Language Models through systematic
-reasoning processes.
+Structured reasoning: an orchestrator graph classifies a problem, applies one
+strategy graph and validates the answer.
 
 Basic Usage:
     from fsm_llm.reasoning import solve
@@ -12,16 +11,7 @@ Basic Usage:
     result = solve("Your problem here")  # ``await asolve(...)`` in a loop
     print(result.status.value, result.answer)
 
-Available Reasoning Types:
-    - SIMPLE_CALCULATOR: Direct arithmetic calculations
-    - ANALYTICAL: Breaking down complex systems
-    - DEDUCTIVE: Deriving specific from general
-    - INDUCTIVE: Finding patterns from examples
-    - CREATIVE: Generating novel solutions
-    - CRITICAL: Evaluating arguments
-    - HYBRID: Combining approaches
-    - ABDUCTIVE: Finding best explanations
-    - ANALOGICAL: Learning through analogies
+``get_available_reasoning_types()`` lists the strategies.
 """
 
 from fsm_llm.engine.executables.namespaces import EXECUTABLE_SOURCES
@@ -38,11 +28,10 @@ from .utilities import get_available_reasoning_types
 
 
 def _builtin_executables() -> list:
-    """The ``reasoning`` source of ``executable_sources``: nine strategies and ``reasoning.solve``.
+    """The ``reasoning`` source of ``executable_sources``: the strategies and ``reasoning.solve``.
 
-    Lazy on purpose: ``reasoning.executables`` is imported on the first call, so importing this
-    package loads ``fsm_llm.engine.executables`` (the source namespace lives there) but not
-    ``reasoning.executables``.
+    Lazy on purpose: ``reasoning.executables`` is imported on the first call, not when this
+    package is imported.
     """
     from .executables import builtin_executables
 

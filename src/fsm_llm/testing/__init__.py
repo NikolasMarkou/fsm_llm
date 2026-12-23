@@ -6,33 +6,14 @@ Public test doubles, a scripted user and assertions for code built on
 drives a conversation, and assertion helpers that name a state, a context
 value, a visited path or a run result in one line.
 
-Exported: the fake ``LLMInterface`` implementations ``MockLLM2Interface``
-(fixed answers), ``PromptGroundedLLM`` (a fact comes back only when the prompt
-shows its evidence) and ``ScriptedLLM`` (a queue of replies, fields from a
-dict, the Pass-2 reply per state, metered, and an unscripted call recorded and
-raised as ``UnscriptedCallError``); the reply builders ``final_reply``,
-``tool_call_reply`` and ``malformed_reply``; ``state_in_prompt``, the one
-reader of the state tag of a response prompt; and ``hash_embed``, a pure
-embedder; ``ScriptedUser``, which drives a conversation from fixed messages and
-rules, ``advance_until_terminal`` for message-free FSMs, and the
-``ConversationRun`` record of either (the visited path included); the plain
-assertions ``assert_state``, ``assert_context``, ``assert_path`` and
-``assert_result`` (explicit ``AssertionError``, never ``assert``); and
-``PathRecorder``, an opt-in handler that records the states code under test
-visits.
-
 Import it by name, ``from fsm_llm.testing import ...``; ``import fsm_llm`` never
-loads it and no library module imports it. It imports the core and
-``fsm_llm.core.codes`` only, never ``pytest``, ``litellm`` or another subpackage,
-and importing it has no side effect (no clock, no randomness, no socket).
-
-Install:
-    pip install "llm-fsm[testing]"  (the extra adds no third-party dependency)
+loads it and no library module imports it. It never imports ``pytest``,
+``litellm`` or another subpackage, and importing it has no side effect (no
+clock, no randomness, no socket).
 """
 
 from __future__ import annotations
 
-# Version info: imported via __version__.py to stay in sync
 from .__version__ import __version__  # noqa: F401
 from .assertions import (
     PathRecorder,

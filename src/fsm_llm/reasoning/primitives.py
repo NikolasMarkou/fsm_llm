@@ -4,16 +4,6 @@ A ``call`` state of ``strategies/orchestrator.json`` and of
 ``strategies/simple_calculator.json`` applies these; no caller is offered them and no model
 names one. Each is a plain function of the values its state hands in, so a verdict or a
 choice comes from code and reaches the context only through the handler-only call record.
-
-Interface contract:
-
-- ``private_primitives(choices=None)``: a NEW ``ToolRegistry`` on every call. It always holds
-  ``CALCULATE_TOOL``; with *choices* (the eligible strategies of a solve, ``analytical`` among
-  them) also ``SELECT_TOOL`` and ``VALIDATE_TOOL``. A host that pushes a built-in graph from
-  its own ``call`` state passes it as ``API(tools=)``, else the graph's call does not run.
-- ``validate_solution(context)``: the verdict on one attempt; never raises.
-- ``execute_calculation(context)``: ``{calculation_result, calculation_error}``; never raises.
-- ``strategy_for(recommended, preferred, choices, analytical)``: the strategy a solve runs.
 """
 
 from __future__ import annotations
@@ -56,7 +46,7 @@ def _content_words(text: str) -> set[str]:
 
 
 def _text(value: Any) -> str:
-    # a non-str problem type or statement (a caller's, a model's) reads as "" (D-061)
+    # a non-str problem type or statement (a caller's, a model's) reads as ""
     return value if isinstance(value, str) else ""
 
 
@@ -75,7 +65,7 @@ def validate_solution(context: dict[str, Any]) -> dict[str, Any]:
         or context.get(ContextKeys.REASONING_STRATEGY) == calculator
         or context.get(ContextKeys.REASONING_TYPE_SELECTED) == calculator
     )
-    # a refused calculation is no solution, whatever the model wrote beside it (D-052)
+    # a refused calculation is no solution, whatever the model wrote beside it
     has_solution = is_solution(solution) and not context.get(
         ContextKeys.CALCULATION_ERROR_DETAILS
     )
@@ -167,7 +157,13 @@ def _state_tool(
 
 
 def private_primitives(choices: list[StrategyChoice] | None = None) -> ToolRegistry:
-    """The primitives the reasoning graphs apply (see the module text)."""
+    """A NEW ``ToolRegistry`` of the primitives the reasoning graphs apply.
+
+    It always holds ``CALCULATE_TOOL``; with *choices* (the eligible strategies of
+    a solve, ``analytical`` among them) also ``SELECT_TOOL`` and ``VALIDATE_TOOL``.
+    A host that pushes a built-in graph from its own ``call`` state passes it as
+    ``API(tools=)``, else the graph's call does not run.
+    """
     registry = ToolRegistry().register(
         handler_tool(
             CALCULATE_TOOL,

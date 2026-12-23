@@ -8,31 +8,18 @@ from .protocol import HandlerTiming
 
 
 class BaseHandler:
-    """
-    Base class for implementing FSM handlers with self-contained execution conditions.
+    """Base class of a hand-written handler (an ``FSMHandler``).
 
-    This class provides a foundation for creating custom handlers by implementing
-    the FSMHandler protocol. It includes common functionality like name management
-    and priority handling, while leaving the core logic (should_execute and execute)
-    for subclasses to implement.
-
-    Subclasses must override:
-    - ``should_execute()``: Define when the handler should run
-    - ``execute()``: Implement the handler's core functionality
+    A subclass overrides ``should_execute`` (when to run) and ``execute`` (what
+    to do). The defaults never run and return no update.
     """
 
     def __init__(
         self, name: str | None = None, priority: int = 100, critical: bool = False
     ):
-        """
-        Initialize the base handler with name and priority.
+        """*name* defaults to the class name; lower *priority* runs first.
 
-        :param name: Optional name for the handler (defaults to class name if None)
-        :type name: str | None
-        :param priority: Execution priority where lower values indicate higher priority
-        :type priority: int
-        :param critical: If True, handler errors are raised even in "continue" error mode
-        :type critical: bool
+        With *critical* a failure is raised even in the "continue" error mode.
         """
         self.name = name or self.__class__.__name__
         self._priority = priority
@@ -40,12 +27,7 @@ class BaseHandler:
 
     @property
     def priority(self) -> int:
-        """
-        Get the handler's execution priority.
-
-        :return: Priority value where lower numbers execute first
-        :rtype: int
-        """
+        """The execution priority: lower numbers run first."""
         return self._priority
 
     def should_execute(
@@ -56,37 +38,13 @@ class BaseHandler:
         context: dict[str, Any],
         updated_keys: set[str] | None = None,
     ) -> bool:
-        """
-        Determine if this handler should execute based on current conditions.
+        """Whether the handler runs now; the base answers False (override it).
 
-        Default implementation always returns False. Subclasses must override this
-        method to implement their specific execution conditions.
-
-        :param timing: The lifecycle hook point being executed
-        :type timing: HandlerTiming
-        :param current_state: Current FSM state identifier
-        :type current_state: str
-        :param target_state: Target state identifier (None if not transitioning)
-        :type target_state: str | None
-        :param context: Current context data dictionary
-        :type context: dict[str, Any]
-        :param updated_keys: Set of context keys being updated (for CONTEXT_UPDATE timing)
-        :type updated_keys: set[str] | None
-        :return: Always False in base implementation
-        :rtype: bool
+        *target_state* is ``None`` when no transition is under way; *updated_keys*
+        is set at the ``CONTEXT_UPDATE`` timing. Must not mutate *context*.
         """
         return False
 
     def execute(self, context: dict[str, Any]) -> dict[str, Any]:
-        """
-        Execute the handler's core logic and return context updates.
-
-        Default implementation does nothing and returns an empty dictionary.
-        Subclasses must override this method to implement their specific functionality.
-
-        :param context: Current context data dictionary
-        :type context: dict[str, Any]
-        :return: Empty dictionary in base implementation
-        :rtype: dict[str, Any]
-        """
+        """Do the work and return the context updates; the base returns ``{}``."""
         return {}

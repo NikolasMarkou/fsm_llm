@@ -53,10 +53,10 @@ def _logged_status(outcome: ToolResult) -> str:
 
 
 class ToolRegistry:
-    """
-    Registry for managing tools available to agents.
+    """The tools a model may call: registration, lookup, prompt and schema
+    views, and execution.
 
-    Provides registration, lookup, prompt generation, and execution.
+    ``requires_approval`` is stored, never enforced here: the caller gates.
     """
 
     def __init__(self) -> None:
@@ -66,10 +66,11 @@ class ToolRegistry:
     def register(self, tool: ToolDefinition, *, replace: bool = False) -> ToolRegistry:
         """Register a tool definition. Returns self for chaining.
 
-        A name that is already taken raises ``NameCollisionError`` and leaves the first
-        tool in place; ``replace=True`` replaces it (the tool keeps its position). The
-        guard matters: a tool built ungated must never silently take the place of one
-        that ``requires_approval``.
+        A taken name raises ``NameCollisionError`` and leaves the first tool in
+        place, so an ungated tool never silently replaces one that
+        ``requires_approval``; ``replace=True`` replaces it (the tool keeps its
+        position). Raises ``ValueError`` for a tool with no ``execute_fn`` or
+        the reserved name ``none``.
         """
         if tool.execute_fn is None:
             raise ValueError(f"Tool '{tool.name}' must have an execute_fn")
@@ -99,17 +100,19 @@ class ToolRegistry:
     ) -> ToolRegistry:
         """Register a function as a tool. Returns self for chaining.
 
-        ``annotations`` and ``timeout_seconds`` go to the ``ToolDefinition`` (see
-        there). An inferred schema also gets an ``args_model``; an explicit
-        ``parameter_schema`` does not. ``replace`` is that of ``register``.
+        ``name`` defaults to the function's name and ``description`` to its
+        docstring. With no ``parameter_schema`` the schema is inferred from the
+        type hints and also gets an ``args_model``; an explicit one does not.
+        ``annotations`` and ``timeout_seconds`` go to the ``ToolDefinition``;
+        ``replace`` is that of ``register``.
         """
         tool_name = name or callable_name(fn)
         tool_desc = description or fn.__doc__ or f"Tool: {tool_name}"
 
         args_model: type[BaseModel] | None = None
         if parameter_schema is None:
-            # TOOL-03: infer like ``@tool``; both go through the one rule in
-            # ``infer_schema_from_hints`` (D-009), so they cannot disagree.
+            # Infer like ``@tool``: both go through the one rule in
+            # ``infer_schema_from_hints``, so they cannot disagree.
             parameter_schema = infer_schema_from_hints(fn)
             if parameter_schema:
                 args_model = _args_model_from_hints(fn, tool_name)
@@ -127,20 +130,17 @@ class ToolRegistry:
         return self.register(tool, replace=replace)
 
     def get(self, name: str) -> ToolDefinition:
-        """Get a tool by name."""
+        """The tool called *name*; ``ToolNotFoundError`` for an unknown one."""
         tool = self._registry.get(name)
         if tool is None:
             raise ToolNotFoundError(name)
         return tool
 
     def list_tools(self) -> list[ToolDefinition]:
-        """List all registered tools.
+        """A snapshot list of the registered tools, in registration order.
 
-        Returns a point-in-time **snapshot**: callers (including this class's own
-        ``to_prompt_description``/``get_json_schemas``/``to_classification_schema``)
-        iterate the returned list, never the live dict, so a concurrent
-        ``register()`` cannot raise ``RuntimeError: dictionary changed size during
-        iteration``. Never holds the registry's lock on return.
+        Iterate this list, never the live registry: a concurrent ``register()``
+        cannot disturb it, and the registry's lock is not held on return.
         """
         return [tool for _, tool in self._registry.items()]
 
@@ -158,10 +158,9 @@ class ToolRegistry:
     def _empty_like(self) -> ToolRegistry:
         """A new registry of this class with no tools and this one's non-tool settings.
 
-        The hook of ``subset``. The default is ``type(self)()``, right for a class whose
-        constructor takes nothing; a subclass that takes arguments or carries state overrides
-        it (the wrapper policy table of ``subset``). A subclass that does not override it and
-        needs constructor arguments gets that constructor's ``TypeError`` from ``subset``.
+        The hook of ``subset``. The default is ``type(self)()``; a subclass whose
+        constructor takes arguments or that carries state overrides it, else
+        ``subset`` raises that constructor's ``TypeError``.
         """
         return type(self)()
 
@@ -185,36 +184,12 @@ class ToolRegistry:
     def subset(self, names: Iterable[str]) -> ToolRegistry:
         """A NEW registry holding only the tools called *names*.
 
-        Interface contract:
-
-        - The result is a different object of the SAME class as ``self`` (built through
-          ``_empty_like()``), and ``self`` is not changed. The tools are the very same
-          ``ToolDefinition`` objects, so ``requires_approval``, annotations, the timeout and the
-          function are exactly the original's and a call through the subset is gated by the
-          same flag. Later changes to ``self`` do not reach the subset (a snapshot, not a view).
-        - Order: the registration order of ``self``, never the order of *names* (deterministic;
-          a duplicate in *names* is ignored). An empty *names* gives an empty registry.
-        - An unknown name raises ``ToolNotFoundError`` naming it, and nothing is built. A single
-          string raises ``TypeError``.
-        - A subset of a subset works and narrows again.
-
-        Wrapper policy, one row per registry class (what the subset carries besides the tools):
-
-        ============================  =====================================================
-        ``ToolRegistry``              nothing
-        ``CachingToolRegistry``       the same ``max_entries``; a FRESH empty cache and zero
-                                      hit and miss counters (a result cached by the whole
-                                      registry is never replayed through the subset)
-        ``RetryingToolRegistry``      the same ``max_retries`` and ``backoff_seconds``
-        ``SemanticToolRegistry``      the same embedding model, backend, ``top_k`` and
-                                      ``auto_embed``; the vectors of the kept tools are
-                                      copied (no embedding call), so ``retrieve`` ranks the
-                                      subset only; a tool with no vector is embedded lazily
-        ``OverlayToolRegistry``        its base registry is narrowed by this same rule (so a
-                                      wrapper base keeps its policy) and the ``reason`` tool
-                                      stays when it is named
-        another subclass              ``type(self)()``, unless it overrides ``_empty_like``
-        ============================  =====================================================
+        A snapshot of the same class as ``self`` (built through
+        ``_empty_like()``); ``self`` is not changed. The tools are the very same
+        ``ToolDefinition`` objects, so ``requires_approval``, annotations and
+        the timeout carry over. The order is the registration order of ``self``,
+        never that of *names*. An unknown name raises ``ToolNotFoundError`` and
+        nothing is built; a single string raises ``TypeError``.
         """
         wanted = set(self._resolve_names(names))
         tools = self.list_tools()
@@ -229,7 +204,7 @@ class ToolRegistry:
         tool: ToolDefinition,
         parameters: dict[str, Any],
     ) -> dict[str, Any]:
-        """Validate parameters against a tool's schema.
+        """Warn about missing required and unknown parameters; never raises.
 
         Returns the schema ``properties`` dict (may be empty).
         """
@@ -268,18 +243,17 @@ class ToolRegistry:
         parameters: dict[str, Any],
         schema_props: dict[str, Any],
     ) -> Any:
-        """Call a tool function using the appropriate calling convention.
+        """Call a tool function once, by the calling convention its signature asks.
 
-        Tries **kwargs expansion first, then falls back to positional
-        argument mapping when the model provides misnamed or missing keys.
-        Handles async tool functions (e.g. MCP tools) by running them
-        synchronously via asyncio.
+        A dict-style function gets the parameter dict; any other gets the
+        parameters bound by name, with the fallback remap when the model sent
+        misnamed keys (``ToolArgumentError`` when nothing binds). An async
+        function (an MCP tool) is run to completion synchronously.
         """
-        # Handle async tool functions (e.g. MCP tools)
         # `original_fn` is assigned unconditionally so `inspect.signature` sees the real function; the coroutine is created in the worker so it belongs to that thread's loop.
         original_fn = fn
         # A partial of a coroutine function, or an instance with an async
-        # __call__, is async too (review item 3).
+        # __call__, is async too.
         is_async = inspect.iscoroutinefunction(fn) or inspect.iscoroutinefunction(
             _introspection_target(fn)
         )
@@ -320,7 +294,6 @@ class ToolRegistry:
         if param_count == 1 and not schema_props and by_position:
             # Dict-style tool: single param with no schema -> pass dict
             return fn(parameters)
-        # Detect the dict-style pattern: fn(params: dict) with schema
         ann = first_param.annotation
         # A `dict[...]` generic or a string annotation is dict-style only when the schema does not name the parameter; a schema-named dict parameter is called by keyword.
         if (
@@ -331,9 +304,7 @@ class ToolRegistry:
                 or (_is_dict_annotation(ann) and first_param.name not in schema_props)
             )
         ):
-            # A dict-style function expects a single dict; pass parameters directly
             return fn(parameters)
-        # Multi-param or schema-aware: pass as **kwargs
         sent = _unwrap_nested_tool_input(parameters, schema_props)
         params = sent
         if schema_props and not _accepts_extra_keywords(sig):
@@ -347,7 +318,7 @@ class ToolRegistry:
                     sig, _fallback_arguments(sig, sent, schema_props, bind_error)
                 )
             except TypeError as unbound:
-                # the tool never ran: the one cause that is `invalid_args` (D-006)
+                # the tool never ran: the one cause that is `invalid_args`
                 raise ToolArgumentError(
                     str(unbound), tool_name=callable_name(original_fn)
                 ) from unbound
@@ -356,22 +327,20 @@ class ToolRegistry:
     def execute(self, tool_call: ToolCall, *, gated: bool = False) -> ToolResult:
         """Execute a tool call and return the result. Never raises.
 
-        ``gated=True`` marks a call an approver granted (passed by the HITL
-        executor). This registry runs it like any call; subclasses that
-        re-run calls (``RetryingToolRegistry``) must never re-run a gated one.
-
-        A tool with ``timeout_seconds`` runs in a worker thread: past the limit the
-        call returns a failed result with ``timed_out=True`` whose error says
-        the outcome is unknown. A Python thread cannot be killed, so the tool
-        keeps running and its side effects may still happen; its late result
-        is discarded with a WARNING.
+        A failure is a ``ToolResult`` with ``success=False`` and an
+        ``error_code`` (unknown tool, arguments that do not bind, a body that
+        raised, a timeout). ``gated=True`` marks a call an approver granted: it
+        runs like any call here, and a subclass that re-runs calls must never
+        re-run a gated one. A tool with ``timeout_seconds`` runs in a worker
+        thread: past the limit the result has ``timed_out=True`` (outcome
+        unknown). The thread cannot be stopped, so its side effects may still
+        happen; its late result is dropped with a WARNING.
         """
-        # Single locked lookup instead of `in` + `[]`: the two-step form could see
-        # the tool present and then KeyError when a concurrent caller replaced the
-        # dict entry between the check and the read.
+        # One locked lookup, never `in` then `[]`: a concurrent replace could
+        # land between the check and the read.
         tool = self._registry.get(tool_call.tool_name)
         if tool is None:
-            # nothing ran, so nothing is logged (D-006, C-6); the code says why
+            # nothing ran, so nothing is logged; the code says why
             return ToolResult(
                 tool_name=tool_call.tool_name,
                 success=False,
@@ -503,21 +472,10 @@ class ToolRegistry:
         """Register an agent as a tool, enabling supervisor/orchestrator patterns.
 
         The agent must have a ``run(task: str)`` method returning a core
-        ``RunResult`` (what an ``Agent`` returns) or a result that projects onto
-        one through ``run_result()`` (a ``MetaBuilderResult``). A result that is not ``ok``
-        (``success`` is ``False``: a failed or aborted run) fails the tool call
-        (``ToolExecutionError``, so the caller sees a failed ``ToolResult``); a
-        result with no ``answer`` is the empty string, never the word ``None``;
-        a result of another type fails the call naming the type.
-
-        Args:
-            agent: An agent instance with a ``.run()`` method.
-            name: Tool name for the registry.
-            description: Description exposed to the LLM.
-            replace: As for ``register``.
-
-        Returns:
-            Self for chaining.
+        ``RunResult`` or a result with ``run_result()``, else ``ValueError``.
+        The tool takes one string parameter ``task`` and returns the ``answer``
+        (``""`` when there is none). A result that is not ``ok``, or of another
+        type, fails the tool call. Returns self for chaining.
         """
         if not hasattr(agent, "run") or not callable(agent.run):
             raise ValueError(f"Agent must have a callable run() method: {agent}")
@@ -557,23 +515,9 @@ class ToolRegistry:
     def get_json_schemas(self) -> list[dict[str, Any]]:
         """Return OpenAI-compatible function-calling tool schemas.
 
-        Produces the ``tools=[...]`` payload expected by provider-native
-        function calling (OpenAI/Anthropic/litellm). Each entry has the shape::
-
-            {
-                "type": "function",
-                "function": {
-                    "name": str,
-                    "description": str,
-                    "parameters": {"type": "object", "properties": {...},
-                                   "required": [...]},
-                },
-            }
-
-        The ``parameters`` object is the tool's ``args_model`` JSON schema when
-        it has one (``Optional``/``Union``/``Literal`` typed exactly, ``title``
-        keywords dropped), else it is derived from ``parameter_schema``
-        (``properties`` + ``required``). Tools with no schema get an
+        Each entry is ``{"type": "function", "function": {"name",
+        "description", "parameters"}}``, where ``parameters`` is an object
+        schema from ``tool_parameters_schema``. A tool with no schema gets an
         empty-properties object.
         """
         schemas: list[dict[str, Any]] = []
@@ -601,16 +545,12 @@ class ToolRegistry:
         return schemas
 
     def to_classification_schema(self) -> dict[str, Any]:
-        """
-        Generate a ClassificationSchema-compatible dict for tool selection.
-
-        Can be passed to fsm_llm.ClassificationSchema().
-        """
+        """A classification-schema dict for tool selection: one intent per tool
+        plus the fallback intent ``none`` (no tool is needed)."""
         intents = [
             {"name": tool.name, "description": tool.description}
             for tool in self.list_tools()
         ]
-        # Add a fallback intent for when no tool matches
         if not any(t["name"] == ContextKeys.NO_TOOL for t in intents):
             intents.append(
                 {
@@ -626,11 +566,9 @@ class ToolRegistry:
         }
 
     def register_python_tool(self, tool: Any, *, replace: bool = False) -> ToolRegistry:
-        """Register a ``PythonToolDefinition`` as a tool.
+        """Register ``tool.to_tool_definition()`` (a ``PythonToolDefinition``).
 
-        Convenience method that calls ``tool.to_tool_definition()`` and
-        registers the result (``replace`` is that of ``register``).  Returns *self*
-        for chaining.
+        ``replace`` is that of ``register``. Returns self for chaining.
         """
         return self.register(tool.to_tool_definition(), replace=replace)
 
@@ -638,10 +576,10 @@ class ToolRegistry:
 def registry_from(tools: Iterable[Any]) -> ToolRegistry:
     """A new ``ToolRegistry`` holding *tools*, however each one is given.
 
-    Interface contract (caller: ``create_agent(tools=[...])``): each item is a ``ToolDefinition``, a
-    ``@tool`` function (its ``_tool_definition``) or a plain function
-    (``register_function``). Raises what ``register`` / ``register_function``
-    raise (a duplicate name: ``NameCollisionError``, a bad signature, ``TypeError`` for a non-callable).
+    Each item is a ``ToolDefinition``, a ``@tool`` function (its
+    ``_tool_definition``) or a plain function (``register_function``). Raises
+    what ``register`` and ``register_function`` raise (a duplicate name is a
+    ``NameCollisionError``).
     """
     registry = ToolRegistry()
     for item in tools:

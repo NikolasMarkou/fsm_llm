@@ -44,11 +44,10 @@ def roles_of(
 ) -> Roles:
     """The ``Roles`` of a run, refusing a judge that is not distinct.
 
-    Interface contract (caller: ``Simulator.roles``): ``judge`` must differ from
-    ``executor`` and, when given, from ``compiler``: the same object, equal model names
-    (``interface_model``, compared by ``_form``) or an unnamed side is refused with
-    ``SimulationError(code=CODE_JUDGE_NOT_DISTINCT)``; the message names no model.
-    ``allow=True`` skips the check. Never calls a model.
+    ``judge`` must differ from ``executor`` and, when given, from ``compiler``: the
+    same object, equal model names (compared by ``_form``) or an unnamed side is
+    refused with ``SimulationError(code=CODE_JUDGE_NOT_DISTINCT)``; the message names
+    no model. ``allow=True`` skips the check. Never calls a model.
     """
     if not allow:
         for other in (executor, compiler):

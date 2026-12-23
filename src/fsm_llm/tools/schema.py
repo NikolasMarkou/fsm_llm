@@ -42,16 +42,13 @@ def infer_schema_from_hints(fn: Callable[..., Any]) -> dict[str, Any]:
 
     Supports standard Python types (str, int, float, bool, list, dict) and
     ``typing.Annotated[T, "description"]`` for per-parameter descriptions.
-
-    Returns an empty dict for dict-style single-param functions (a positional
-    ``params: dict``, ``dict[...]``, or unannotated; a keyword-only one keeps its
-    named schema), for zero-parameter functions, and for a
-    function whose only parameters are ``*args``/``**kwargs``. ``*args`` and
-    ``**kwargs`` are never properties and never required: ``@tool`` and
-    ``register_function`` share this one rule.
+    Returns ``{}`` for a dict-style function (one positional parameter that is a
+    ``dict`` or unannotated), for one with no parameter and for one whose only
+    parameters are ``*args``/``**kwargs``, which are never properties. ``@tool``
+    and ``register_function`` share this one rule.
     """
     # A partial or a callable instance carries no annotations of its own: read
-    # them from the wrapped function / the class's __call__ (review item 3).
+    # them from the wrapped function / the class's __call__.
     try:
         hints = get_type_hints(_introspection_target(fn), include_extras=True)
     except Exception as exc:
@@ -96,9 +93,8 @@ def infer_schema_from_hints(fn: Callable[..., Any]) -> dict[str, Any]:
             hint, elem = list, typing.get_args(inner)[:1]
         # A mapping type (``dict``/``dict[...]``, ``Mapping``, ``MutableMapping``,
         # a ``TypedDict``), bare or in Optional, is an ``object`` like bare
-        # ``dict`` (the args model already says so); the "string" default
-        # advertised it as a string. The lone positional dict-style rule above
-        # (D-009) is untouched and stays dict-only.
+        # ``dict``, never the "string" default. The lone positional dict-style
+        # rule above stays dict-only.
         elif _is_mapping_hint(inner):
             hint = dict
         # Default to "string" for missing or unknown types
@@ -127,13 +123,12 @@ def infer_schema_from_hints(fn: Callable[..., Any]) -> dict[str, Any]:
 def required_names(definition: ToolDefinition) -> tuple[str, ...]:
     """The parameters a call of *definition* must give: the one reading of ``required``.
 
-    Interface contract (callers: ``agents.tools.recover_tool_input``, ``agents.pattern_tools``):
-        - A ``required`` list of the ``parameter_schema`` is returned as written (its strings).
-        - With no ``required`` key, a schema that is the one inferred from the tool's own
-          function requires nothing: inference leaves the key out when every parameter has a
-          default. Any other schema (written by hand) requires every declared parameter,
-          including the keys of a flat ``{name: description}`` schema.
-        - Never raises for a well-formed definition.
+    A ``required`` list of the ``parameter_schema`` is returned as written (its
+    strings). With no ``required`` key, a schema that is the one inferred from
+    the tool's own function requires nothing: inference leaves the key out when
+    every parameter has a default. Any other schema (written by hand) requires
+    every declared parameter, including the keys of a flat
+    ``{name: description}`` schema.
     """
     schema = definition.parameter_schema or {}
     listed = schema.get("required")
@@ -197,14 +192,9 @@ def _strip_schema_titles(node: Any) -> Any:
 def tool_parameters_schema(tool: ToolDefinition) -> dict[str, Any]:
     """The one parameter schema a model is shown for *tool*.
 
-    Interface contract (callers: ``ToolRegistry.get_json_schemas`` for native
-    tool calling, ``ToolRegistry.to_prompt_description`` and the think-state
-    examples in ``prompts.py`` for prompt-mode agents):
-        - The title-free JSON schema of ``tool.args_model`` when it has one
-          (exact ``Optional``/``Union``/``Literal`` types, ``$defs`` kept),
-          else ``tool.parameter_schema``, else ``{}``.
-        - Returns the schema dict (``properties``, ``required``, ``$defs``
-          when present); never raises.
+    The title-free JSON schema of ``tool.args_model`` when it has one (exact
+    ``Optional``/``Union``/``Literal`` types, ``$defs`` kept), else
+    ``tool.parameter_schema``, else ``{}``. Never raises.
     """
     # One schema source per tool for everything a model is shown; never read `tool.parameter_schema` directly in a prompt or payload builder.
     return _args_model_schema(tool.args_model) or tool.parameter_schema or {}
@@ -213,18 +203,12 @@ def tool_parameters_schema(tool: ToolDefinition) -> dict[str, Any]:
 def schema_types(prop: Any, *, root: Mapping[str, Any] | None = None) -> list[str]:
     """The JSON types a property schema allows, in order, without repeats.
 
-    Interface contract (callers: ``ToolRegistry.to_prompt_description`` and
-    the think-state examples in ``prompts.py``, both passing the tool's
-    ``tool_parameters_schema`` as *root*):
-        - Reads ``type`` (a string or a list), ``anyOf``/``oneOf`` members and
-          a local ``$ref`` (``#/...``, e.g. ``#/$defs/Color``), which is
-          resolved against *root* and read as the schema it points to (a
-          ``str`` Enum is ``string``, an ``IntEnum`` ``integer``, a model
-          ``object``).
-        - A ``$ref`` that cannot be resolved (no *root*, a non-local or
-          dangling pointer, a reference cycle) adds no type: on its own the
-          property reads as ``[]`` (any value), never as a guessed type.
-        - ``[]`` when no type is stated (any value). Never raises.
+    Reads ``type`` (a string or a list), ``anyOf``/``oneOf`` members and a local
+    ``$ref`` (``#/$defs/Color``), which is resolved against *root* (the tool's
+    ``tool_parameters_schema``) and read as the schema it points to. A ``$ref``
+    that cannot be resolved (no *root*, a non-local or dangling pointer, a
+    cycle) adds no type, never a guessed one. ``[]`` when no type is stated
+    (any value). Never raises.
     """
     return list(dict.fromkeys(_schema_types(prop, root, frozenset())))
 
@@ -286,17 +270,13 @@ def _args_model_from_hints(
 ) -> type[BaseModel] | None:
     """A pydantic model of *fn*'s keyword arguments, built from its signature.
 
-    Interface contract (callers: ``@tool`` and ``register_function``, only for
-    a function whose inferred ``parameter_schema`` is non-empty):
-        - One field per parameter (``self``/``cls`` skipped), typed by its
-          resolved hint; ``Annotated[T, "desc"]`` becomes ``T`` with that
-          description (other ``Annotated`` metadata is kept); a default makes
-          the field optional.
-        - Returns ``None`` when a parameter has no annotation, is ``*args``/
-          ``**kwargs``, the hints cannot be resolved, or pydantic cannot build
-          the model or its JSON schema: those tools keep the coarse
-          ``parameter_schema`` and the registry binder.
-        - Never raises.
+    One field per parameter (``self``/``cls`` skipped), typed by its resolved
+    hint; ``Annotated[T, "desc"]`` becomes ``T`` with that description (other
+    ``Annotated`` metadata is kept); a default makes the field optional.
+    Returns ``None`` when a parameter has no annotation, is ``*args`` or
+    ``**kwargs``, the hints cannot be resolved, or pydantic cannot build the
+    model or its JSON schema: those tools keep the coarse ``parameter_schema``.
+    Never raises.
     """
     try:
         hints = get_type_hints(_introspection_target(fn), include_extras=True)

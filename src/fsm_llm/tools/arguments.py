@@ -27,21 +27,13 @@ _REDACT_WRAPPER_KEY = "value"
 def redact_secret_entries(value: Any) -> Any:
     """A copy of *value* with secret-looking entries' values redacted, for display.
 
-    Contract:
-        - Every mapping entry, at any nesting level (dicts inside dicts and
-          inside lists/tuples), whose ``(key, value)`` matches
-          ``fsm_llm.constants.is_forbidden_context_entry`` keeps its key and
-          gets the value ``"<redacted>"``. Other values are unchanged.
-        - A non-container value (a string, number, ``None``) is returned as is:
-          it carries no key to match.
-        - Never mutates *value*; mappings and lists in the result are new
-          objects. Depth-bounded (fail closed) like the CLI log redaction.
-        - Shared by every agent site that shows tool input or memory values in
-          an observation, a trace, a log line or a tool reply.
+    Every mapping entry, at any nesting level, whose ``(key, value)`` matches
+    ``fsm_llm.constants.is_forbidden_context_entry`` keeps its key and gets the
+    value ``"<redacted>"``. A non-container value is returned as is: it carries
+    no key to match. Never mutates *value*; depth-bounded (fail closed).
 
-    This redacts a copy for what is shown (the tool and the approver get the real
-    input) through the core redaction, and keeps the key so a reader sees which
-    argument was passed.
+    For what is shown only (an observation, a trace, a log line, a tool reply):
+    never feed the result to a tool or an approver, both get the real input.
     """
     return redact_context({_REDACT_WRAPPER_KEY: value})[_REDACT_WRAPPER_KEY]
 
@@ -53,11 +45,9 @@ def _unwrap_nested_tool_input(
 
     Models sometimes echo the envelope ``{"tool_name": "x", "tool_input":
     {"a": 1}, "b": 2}``. Returns the nested dict merged with the siblings
-    (``tool_name`` dropped). Precedence: the NESTED value wins on a key clash;
-    a sibling fills only keys the nested dict lacks (siblings are never
-    dropped). Returns ``parameters`` unchanged when there is no dict
-    ``tool_input`` or the schema declares a real ``tool_input`` parameter.
-    Never raises.
+    (``tool_name`` dropped); the nested value wins on a key clash. Returns
+    ``parameters`` unchanged when there is no dict ``tool_input`` or the schema
+    declares a real ``tool_input`` parameter. Never raises.
     """
     nested = parameters.get(ContextKeys.TOOL_INPUT)
     if not isinstance(nested, dict) or ContextKeys.TOOL_INPUT in schema_props:

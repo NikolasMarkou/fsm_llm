@@ -26,14 +26,14 @@ def write_scenarios(
 ) -> list[dict[str, Any]]:
     """The scenarios ``llm`` writes: ``{"kind", "turns"}`` dicts, at most ``max_scenarios``.
 
-    Interface contract (callers: ``synthesis.simulation.run_g6b``): ``system`` and
-    ``user`` are the two messages, built by the caller (the caller fences any
-    untrusted text in ``user``; this function adds none). One ``complete`` call under
-    ``Purpose.SIMULATE``. Each turn is control-stripped, defanged by ``safe_text`` and
-    cut at ``turn_chars``. A cut or non-final reply, a malformed one, a failing call
-    (``LLMResponseError``) is ``[]``; a scenario that is odd in any way (a kind outside
-    ``kinds``, no turns, more than ``max_turns``, a non-string turn, a turn that cleans
-    to empty) is dropped whole, never repaired. No text of the reply goes anywhere else.
+    ``system`` and ``user`` are the two messages, built by the caller (the caller
+    fences any untrusted text in ``user``; this function adds none). One ``complete``
+    call under ``Purpose.SIMULATE``. Each turn is control-stripped, defanged by
+    ``safe_text`` and cut at ``turn_chars``. A cut or non-final reply, a malformed one
+    or a failing call (``LLMResponseError``) is ``[]``; a scenario that is odd in any
+    way (a kind outside ``kinds``, no turns, more than ``max_turns``, a non-string
+    turn, a turn that cleans to empty) is dropped whole, never repaired. No text of
+    the reply goes anywhere else.
     """
     request = CompletionRequest(
         messages=[

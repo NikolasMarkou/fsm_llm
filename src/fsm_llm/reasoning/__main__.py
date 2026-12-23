@@ -1,7 +1,7 @@
-"""
-Command-line interface for the FSM-LLM reasoning engine.
+"""The reasoning CLI, ``python -m fsm_llm.reasoning`` (no console script).
 
-Supports multiple output formats, reasoning type selection, and detailed tracing.
+Product output is ``print``, never the logger; library logging is enabled only by
+``--verbose``.
 """
 
 from __future__ import annotations
@@ -70,12 +70,7 @@ class CLIDefaults:
 
 
 def setup_argument_parser() -> argparse.ArgumentParser:
-    """
-    Set up and configure the command-line argument parser.
-
-    Returns:
-        argparse.ArgumentParser: Configured argument parser
-    """
+    """Build the command-line argument parser."""
     parser = argparse.ArgumentParser(
         description=f"FSM-LLM Reasoning Engine v{__version__}",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -93,14 +88,12 @@ the strategies found in DIR).
         """,
     )
 
-    # Positional argument
     parser.add_argument(
         "problem",
         nargs="?",
         help="Problem statement to solve (use quotes if it contains spaces)",
     )
 
-    # Reasoning configuration
     reasoning_group = parser.add_argument_group("reasoning options")
     reasoning_group.add_argument(
         "--type",
@@ -123,7 +116,6 @@ the strategies found in DIR).
         help='Initial context as JSON string (e.g., \'{"key": "value"}\')',
     )
 
-    # Model configuration
     model_group = parser.add_argument_group("model options")
     model_group.add_argument(
         "--model",
@@ -134,7 +126,6 @@ the strategies found in DIR).
     )
     add_env_file(parser)
 
-    # Output configuration
     output_group = parser.add_argument_group("output options")
     output_group.add_argument(
         "--output",
@@ -164,7 +155,6 @@ the strategies found in DIR).
         help="Minimal output (solution only, no formatting)",
     )
 
-    # Information commands
     info_group = parser.add_argument_group("information")
     info_group.add_argument(
         "--list-types",
@@ -179,22 +169,13 @@ the strategies found in DIR).
 
 
 def validate_arguments(args: argparse.Namespace) -> None:
-    """
-    Validate command-line arguments for consistency and correctness.
-
-    Args:
-        args: Parsed command-line arguments
-
-    Raises:
-        argparse.ArgumentError: If arguments are invalid or inconsistent
-    """
-    # Check for conflicting output options
+    """Raise ``argparse.ArgumentError`` for ``--quiet`` with ``--verbose``; warn
+    about an unusual ``--save`` extension."""
     if args.quiet and args.verbose:
         raise argparse.ArgumentError(
             None, "--quiet and --verbose are mutually exclusive"
         )
 
-    # Validate save file extension if provided
     if args.save:
         valid_extensions = {".json", ".txt", ".md"}
         if args.save.suffix.lower() not in valid_extensions:
@@ -210,17 +191,9 @@ def validate_arguments(args: argparse.Namespace) -> None:
 
 
 def parse_context_json(context_str: str | None) -> dict[str, Any]:
-    """
-    Parse initial context from JSON string with comprehensive error handling.
+    """The ``--context`` JSON object as a dict (``{}`` when not given).
 
-    Args:
-        context_str: JSON string containing initial context
-
-    Returns:
-        dict[str, Any]: Parsed context dictionary
-
-    Raises:
-        SystemExit: If JSON parsing fails
+    Text that is not a JSON object is one error line and ``SystemExit(1)``.
     """
     if not context_str:
         return {}
@@ -245,18 +218,8 @@ def parse_context_json(context_str: str | None) -> dict[str, Any]:
 def format_solution_output(
     solution: str, trace_info: dict[str, Any], output_format: str, quiet: bool
 ) -> str:
-    """
-    Format the solution output according to the specified format.
-
-    Args:
-        solution: The final solution string
-        trace_info: Dictionary containing reasoning trace information
-        output_format: Output format (text, json, detailed)
-        quiet: Whether to use minimal output
-
-    Returns:
-        str: Formatted output string
-    """
+    """The solution in *output_format* (an ``OutputFormat`` value); with *quiet*
+    the bare solution, whatever the format."""
     if quiet:
         return solution.strip()
 
@@ -307,11 +270,9 @@ def _format_detailed_output(solution: str, trace_info: dict[str, Any]) -> str:
         "Reasoning Trace:",
     ]
 
-    # Show trace steps (limited to avoid overwhelming output)
     for i, step in enumerate(steps[: CLIDefaults.MAX_TRACE_STEPS_DISPLAY], 1):
         lines.append(f"  {i:2d}. {step}")
 
-    # Show truncation notice if needed
     remaining_steps = len(steps) - CLIDefaults.MAX_TRACE_STEPS_DISPLAY
     if remaining_steps > 0:
         lines.append(f"  ... ({remaining_steps} more steps)")
@@ -337,20 +298,10 @@ def save_results_to_file(
     trace_info: dict[str, Any],
     output_format: str,
 ) -> None:
-    """
-    Save results to the specified file with appropriate format.
-
-    Args:
-        save_path: Path where to save the results
-        problem: Original problem statement
-        solution: Generated solution
-        trace_info: Reasoning trace information
-        output_format: Format used for display output
-    """
-    # Create parent directories if they don't exist
+    """Write the results to *save_path* (parents are created): JSON for a
+    ``.json`` path or the JSON output format, else text."""
     save_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Determine save format based on file extension or output format
     if save_path.suffix.lower() == ".json" or output_format == OutputFormat.JSON:
         _save_as_json(save_path, problem, solution, trace_info)
     else:
@@ -401,17 +352,16 @@ def display_available_reasoning_types(
     """Print all available reasoning types with descriptions to stdout.
 
     ``reasoning_types`` is the name -> description table to print (``main`` passes the one of
-    its registry); ``None`` is the nine built-ins.
+    its registry); ``None`` is the built-ins.
     """
     # Product output: print(), never the logger (the `fsm_llm` disable would
-    # drop it when main() is called in-process). Same rule as runner.py D-018.
+    # drop it when main() is called in-process).
     print("Available Reasoning Types")
     print(CLIDefaults.SECTION_SEPARATOR)
 
     if reasoning_types is None:
         reasoning_types = get_available_reasoning_types()
 
-    # Calculate column width for alignment
     max_name_length = max(len(name) for name in reasoning_types.keys())
 
     for type_name, description in reasoning_types.items():
@@ -433,24 +383,13 @@ def solve_problem_with_engine(
     verbose: bool,
     registry: ExecutableRegistry | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """
-    Solve the problem (``solving.solve``).
+    """Solve the problem (``solving.solve``) and return ``(answer, detail)``.
 
-    Args:
-        problem: Problem statement to solve
-        initial_context: Initial context for reasoning
-        model: LLM model to use; ``None`` reads env ``LLM_MODEL``
-        verbose: Whether to enable verbose logging
-        registry: The registry the solve chooses its strategy from (``None``: the built-ins)
-
-    Returns:
-        tuple[str, dict[str, Any]]: Solution and trace information
-
-    Raises:
-        Exception: If the solve fails, a run that did not end ``ok`` included
+    *model* ``None`` reads env ``LLM_MODEL``; *registry* ``None`` is the
+    built-ins. Raises when the solve fails or returns no answer.
     """
     # Any failure propagates: main() reports it as the one error line, never the
-    # logger (its record carries a timestamp, D-053 of plan 51fde95b).
+    # logger (its record carries a timestamp).
     if verbose:
         logger.info(f"Starting problem solving process (model: {model})")
         logger.info(CLIDefaults.SUBSECTION_SEPARATOR)
@@ -472,10 +411,9 @@ def solve_problem_with_engine(
 def load_registry(directory: Path | None) -> ExecutableRegistry | None:
     """The registry of ``--executables DIR``, or ``None`` when the option is not given.
 
-    Contract: the nine built-ins plus the ``*.json`` strategy documents of *directory*
-    (``engine.executables.directory.load_directory_registry``, which defines the warning lines and
-    the ``FileNotFoundError`` for a missing directory, one ``error:`` line and exit 1 in ``main``);
-    a built-in id in a file is refused, never replaced.
+    The built-ins plus the ``*.json`` strategy documents of *directory*
+    (``engine.executables.directory.load_directory_registry``; a missing directory is a
+    ``FileNotFoundError``). A built-in id in a file is refused, never replaced.
     """
     if directory is None:
         return None
@@ -483,17 +421,15 @@ def load_registry(directory: Path | None) -> ExecutableRegistry | None:
 
 
 def main() -> int:
-    """
-    Main CLI entry point with comprehensive error handling.
+    """The CLI entry point: returns the exit code (0 ok, 1 failure, 130 Ctrl-C).
 
-    Returns:
-        int: Exit code (0 for success, non-zero for error)
+    A failure is one ``error:`` line on stderr, with a traceback only under
+    ``--verbose``.
     """
     # An unencodable character is written as \uXXXX, never ends a finished solve.
     escape_unencodable_output()
     verbose = False  # argparse accepts a prefix (--verb): read the parsed flag
     try:
-        # Parse and validate arguments
         parser = setup_argument_parser()
         args = parser.parse_args()
         verbose = args.verbose
@@ -515,33 +451,26 @@ def main() -> int:
                 f"(choose from {', '.join(repr(name) for name in types)})"
             )
 
-        # Handle information commands
         if args.list_types:
             display_available_reasoning_types(types)
             return 0
 
-        # Validate required arguments
         if not args.problem:
             parser.error("Problem statement is required (use --help for examples)")
 
-        # Parse initial context
         initial_context = parse_context_json(args.context)
 
-        # Override reasoning type if specified
         if args.type:
             initial_context[ContextKeys.PREFERRED_REASONING_TYPE] = args.type
 
-        # Solve the problem
         solution, trace_info = solve_problem_with_engine(
             args.problem, initial_context, args.model, args.verbose, registry
         )
 
-        # Format and display output
         output = format_solution_output(solution, trace_info, args.output, args.quiet)
 
         print(output)
 
-        # Save results if requested
         if args.save:
             save_results_to_file(
                 args.save, args.problem, solution, trace_info, args.output
@@ -569,7 +498,7 @@ def main() -> int:
             import traceback
 
             traceback.print_exc()
-        else:  # one line, the hint inside it (D-053)
+        else:  # one line, the hint inside it
             report_error(
                 _PROG, f"error: {e} (use --verbose for detailed error information)"
             )

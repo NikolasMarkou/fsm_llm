@@ -1,10 +1,9 @@
 """
 Human-in-the-Loop (HITL) manager of the policy layer.
 
-Provides approval gates, confidence-based escalation, and human override
-mechanisms: ``HumanInTheLoop`` decides whether a tool call needs approval, asks a
-human and escalates. Agents wire it into their FSM through handlers and context
-(``fsm_llm.agents``); this module knows nothing about an agent run.
+``HumanInTheLoop`` says whether a tool call needs approval, asks the host's
+approver and escalates. It holds no grant and stores no answer: a grant bound to
+one call is made by the engine. This module knows nothing about an agent run.
 """
 
 from __future__ import annotations
@@ -32,17 +31,14 @@ from .approval import (
 )
 from .constants import Defaults, LogMessages
 
-# Type aliases
 EscalationCallback = Callable[[str, dict[str, Any]], None]
 
 
 class HumanInTheLoop:
-    """
-    Human-in-the-Loop manager for agent approval and escalation.
+    """The approval and escalation manager a host gives an agent or an ``API``.
 
-    Integrates with ``Agent`` to gate tool executions that require
-    human approval, escalate when confidence is low, and allow
-    human overrides.
+    ``True`` is the only yes: ``request_approval`` returns the callback's answer
+    as given, so a gating caller compares with ``is True``.
 
     Usage::
 
@@ -63,21 +59,17 @@ class HumanInTheLoop:
         approval_timeout: float | None = None,
     ) -> None:
         """
-        Initialize HITL manager.
-
-        :param approval_policy: Function that decides if a tool call needs approval.
-            Receives (tool_call, context) and returns True if approval is needed.
-        :param approval_callback: Function that requests approval from a human.
-            Receives ApprovalRequest and returns True if approved, or
-            ``Reason.AWAITING_APPROVAL`` while the answer is pending (asked again later).
-        :param on_escalation: Callback when the agent escalates to a human.
+        :param approval_policy: ``(tool_call, context) -> bool``: True when the call
+            needs approval.
+        :param approval_callback: Asks a human. Receives an ``ApprovalRequest`` and
+            returns True if approved, or ``Reason.AWAITING_APPROVAL`` while the
+            answer is pending (asked again later).
+        :param on_escalation: Called with ``(reason, context)`` on an escalation.
         :param confidence_threshold: Escalate if agent confidence falls below this.
-        :param approval_timeout: Max seconds to wait for approval. None = no limit.
-            If exceeded, the tool call is treated as denied. A value that is not
-            a finite number in ``(0, Defaults.MAX_TOOL_TIMEOUT_S]`` raises
-            ``ToolExecutionError`` here, at construction (``request_approval``
-            keeps the same refusal as a backstop; neither is a silent denial
-            of every request).
+        :param approval_timeout: Seconds to wait for the callback; ``None`` is no
+            limit. Past it the call is treated as denied. A value that is not a
+            finite number in ``(0, Defaults.MAX_TOOL_TIMEOUT_S]`` raises
+            ``ToolExecutionError`` here, at construction.
         """
         if approval_timeout is not None:
             check_timeout("approval_callback", approval_timeout)
@@ -88,7 +80,11 @@ class HumanInTheLoop:
         self.confidence_threshold = confidence_threshold
 
     def requires_approval(self, tool_call: ToolCall, context: dict[str, Any]) -> bool:
-        """Check if a tool call requires human approval."""
+        """The policy's answer for this call; False with no policy.
+
+        It does not read the tool's ``requires_approval`` flag: the caller
+        combines the two.
+        """
         if self._approval_policy is None:
             return False
         return self._approval_policy(tool_call, context)
@@ -98,15 +94,14 @@ class HumanInTheLoop:
         tool_call: ToolCall,
         context: dict[str, Any],
     ) -> bool | Reason:
-        """
-        Request approval from a human.
+        """Ask the approval callback and return its answer as given.
 
-        Returns True if approved, False if denied (a timeout counts as denied).
-        A callback that answers ``Reason.AWAITING_APPROVAL`` (that member itself, not its
-        string) says the decision is PENDING: the member is returned as given and recorded as
-        ``pending``; it is no yes (the engine asks again at a later entry,
-        ``engine/api/primitive_approval.py``).
-        Raises ``ApprovalDeniedError`` if no callback is set.
+        True is approved; a timeout returns False. A callback that answers
+        ``Reason.AWAITING_APPROVAL`` (that member itself, not its string) says
+        the decision is PENDING: the member is returned and recorded as
+        ``pending``; it is no yes (the engine asks again at a later entry).
+        Raises ``ApprovalDeniedError`` if no callback is set; an exception of
+        the callback is re-raised unchanged.
         """
         logger.info(
             LogMessages.APPROVAL_REQUESTED.format(
@@ -152,7 +147,7 @@ class HumanInTheLoop:
             else:
                 # The callback runs as a timed tool does: in a copy of the caller's
                 # context variables, its exception (SystemExit too) raised here, a
-                # late one logged, a bad timeout refused (F-AB-04).
+                # late one logged, a bad timeout refused.
                 try:
                     approved = call_with_timeout(
                         lambda: callback(request),

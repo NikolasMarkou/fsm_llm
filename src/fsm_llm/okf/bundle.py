@@ -36,29 +36,26 @@ _CHECK_DEADLINE = OKFIssue(  # frozen, so one instance serves every bundle
 class OKFBundle:
     """Concepts by id, plus the link graph and lexical search over them.
 
-    Interface contract:
-        - Build with ``OKFBundle(concepts, root=, issues=, okf_version=,
-          index_text=, max_seconds=)`` or ``load_bundle``; ``root`` is ``None``
-          for an in-memory bundle. ``index_text`` is control-stripped and
-          capped. ``max_seconds`` (``None``: unbounded) bounds ``check_bundle``
-          and the first ``backlinks`` call, each on its own clock.
-        - ``get(id)`` -> concept or ``None``; ``len``, ``in`` and iteration
-          (id order) work as for a mapping of ids; ``list(type=, prefix=,
-          include_deprecated=False)`` -> concepts in id order (``type`` is
-          compared case-insensitively).
-        - ``search(query, limit=5, include_deprecated=False)`` -> ``(concept,
-          score)`` best first, score in (0, 1], ties by id; lexical, tokens of
-          3+ characters; ``[]`` for a non-string or token-less query.
-        - ``resolve_link(target, from_id)`` -> the id of an EXISTING concept
-          or ``None`` (external, escaping, broken and non-concept targets all
-          give ``None``); it also serves path-valued keys such as ``resource``.
-        - ``outgoing(id)`` / ``backlinks(id)`` -> ids in order, no self-links;
-          outgoing covers body links, ``resource`` and ``sources[].resource``.
-          A ``backlinks`` build past ``max_seconds`` adds one ``check-deadline``
-          issue and answers from the part built; a finished build removes it.
-        - ``incomplete`` -> the ``INCOMPLETE_CODES`` in ``issues`` (a load
-          stop); ``put(concept)`` adds or replaces and invalidates every cache.
-        Nothing here raises on bundle content or touches the filesystem.
+    Nothing here raises on bundle content or touches the filesystem.
+
+    - ``root`` is ``None`` for an in-memory bundle. ``index_text`` is
+      control-stripped and capped. ``max_seconds`` (``None``: unbounded) bounds
+      ``check_bundle`` and the first ``backlinks`` call, each on its own clock.
+    - ``len``, ``in`` and iteration (id order) work as for a mapping of ids;
+      ``list`` gives concepts in id order (``type`` is compared
+      case-insensitively).
+    - ``search`` -> ``(concept, score)`` best first, score in (0, 1], ties by
+      id; lexical, tokens of 3+ characters; ``[]`` for a non-string or
+      token-less query.
+    - ``resolve_link(target, from_id)`` -> the id of an EXISTING concept or
+      ``None`` (external, escaping, broken and non-concept targets); it also
+      serves path-valued keys such as ``resource``.
+    - ``outgoing(id)`` / ``backlinks(id)`` -> ids in order, no self-links;
+      outgoing covers body links, ``resource`` and ``sources[].resource``. A
+      ``backlinks`` build past ``max_seconds`` adds one ``check-deadline`` issue
+      and answers from the part built; a finished build removes it.
+    - ``incomplete`` -> the ``INCOMPLETE_CODES`` in ``issues`` (a load stop);
+      ``put(concept)`` adds or replaces and invalidates every cache.
     """
 
     def __init__(

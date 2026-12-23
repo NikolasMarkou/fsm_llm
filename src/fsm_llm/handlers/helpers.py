@@ -25,18 +25,11 @@ def clear_keys_on_entry(
     in context from an earlier visit is never re-extracted. Clearing it on
     entry to the state that produces it lets that state's extraction run again.
 
-    Contract:
-        - ``keys``: non-empty; duplicates are dropped, order kept.
-        - ``state``: the state whose entry (``POST_TRANSITION`` with that
-          target state, :meth:`HandlerBuilder.on_state_entry`) fires the
-          handler.
-        - ``name``: handler name; defaults to ``clear_keys_on_<state>``.
-        - ``priority``: handler priority (lower runs first), default 100.
-        - Returns a :class:`BaseHandler` to pass to ``API.register_handler``;
-          its delta is :func:`clear_keys_delta` of ``keys``.
-        - Raises ``ValueError`` at build time for empty ``keys`` or ``keys``
-          that is not a collection of ``str`` names (``None`` or a bare
-          ``str``, ``definitions.checked_key_names``).
+    The handler fires at ``POST_TRANSITION`` with ``state`` as the target and
+    returns :func:`clear_keys_delta` of ``keys`` (duplicates dropped, order
+    kept). ``name`` defaults to ``clear_keys_on_<state>``. Raises ``ValueError``
+    for empty ``keys`` or ``keys`` that is not a collection of ``str`` names
+    (``None`` or a bare ``str``).
     """
     cleared = checked_key_names(keys, argument="keys")
     if not cleared:

@@ -1,16 +1,13 @@
 """
 A scripted user: drive a conversation without a person, record what happened.
 
-``ScriptedUser`` sends messages to an ``API`` conversation, one at a time: first
-the messages it was given, then an answer chosen by a rule that reads the last
-reply, then a fallback, then it stops. ``advance_until_terminal`` does the same
-for an FSM that needs no user message (``API.run_until_terminal``). Both return
-a ``ConversationRun``, the record a test (and ``assert_path``) reads.
+``ScriptedUser`` and ``advance_until_terminal`` both return a ``ConversationRun``,
+the record a test (and ``assert_path``) reads.
 
-The path of a run is sampled the way ``fsm_llm.eval`` samples it: one
-``get_current_state`` call after the start and after each reply. One ``converse``
-or ``advance`` makes at most one transition, so the sampled states are the exact
-path. The core keeps no state history of its own.
+The path of a run is sampled: one ``get_current_state`` call after the start and
+after each reply. One ``converse`` or ``advance`` makes at most one transition,
+so the sampled states are the exact path. The core keeps no state history of
+its own.
 """
 
 from __future__ import annotations
@@ -37,23 +34,19 @@ class ConversationRun:
 
     Interface contract (returned by ``ScriptedUser.run`` and
     ``advance_until_terminal``; read by the assertions):
-        - ``api`` / ``conversation_id``: the API and the conversation that was
-          driven, so a test can read it further (``api.get_data(...)``) unless
-          the run closed it.
+        - ``api`` / ``conversation_id``: what was driven, so a test can read it
+          further unless the run closed it.
         - ``greeting``: the reply of ``start_conversation`` (``""`` when the
           initial state is silent).
-        - ``messages``: the user messages sent, in order (empty for a
-          message-free run).
-        - ``replies``: one reply per ``messages`` item, or one per step of an
-          ``advance_until_terminal`` run (``""`` for a silent state, the same
-          value ``converse`` returns there).
+        - ``messages``: the user messages sent (empty for a message-free run).
+        - ``replies``: one reply per message, or one per step of an
+          ``advance_until_terminal`` run (``""`` for a silent state).
         - ``states``: the path, ``(state after start, state after each reply)``;
           always ``len(replies) + 1`` long. A stay shows as a repeated id.
           After a pushed FSM the ids are those of the stack top at each sample.
         - ``ended``: whether the conversation had ended when the run stopped,
           read before ``close`` ran.
-        - Frozen; ``messages``, ``replies`` and ``states`` are tuples. The
-          ``api`` field is left out of ``repr`` and ``==``.
+        - Frozen; the ``api`` field is left out of ``repr`` and ``==``.
     """
 
     api: API = field(repr=False, compare=False)
@@ -112,29 +105,24 @@ class ScriptedUser:
 
     Interface contract (build once, ``run`` against any ``API``; a user holds no
     state between runs):
-        - ``messages``: sent first, in order. An iterable of strings, not one
-          string (``TypeError``: ``"hi"`` would be sent letter by letter).
+        - ``messages``: sent first, in order. A sequence of strings, not one
+          string (``TypeError``).
         - ``rules``: ``(matcher, utterance)`` pairs tried in order against the
-          last reply (the greeting before the first message) once the messages
-          are spent; the first that fires supplies the next message. A
-          ``matcher`` is a regex (``str`` or compiled, ``re.search``) or a
-          callable ``reply -> bool``. An ``utterance`` that is a string is sent
-          on every match; a sequence of strings is sent in order, one per
-          match, and the rule stops firing when it is used up.
+          last reply once the messages are spent; the first that fires supplies
+          the next message. A ``matcher`` is a regex (``re.search``) or a
+          callable ``reply -> bool``. A string ``utterance`` is sent on every
+          match; a sequence is sent in order, one per match, and the rule
+          stops firing when it is used up.
         - ``fallback``: the message sent when no rule fires; ``None`` (default)
-          stops the run there. A string fallback repeats, so ``max_turns``
-          bounds it.
-        - ``max_turns``: the most messages one run sends (non-negative int,
-          default 25), a stop and no error. A run also stops when the
-          conversation has ended or nothing is left to send.
-        - ``run(api, *, initial_context=None, close=False)``: starts a
-          conversation on ``api`` (``initial_context`` is copied), drives it and
-          returns a ``ConversationRun``. ``close=True`` ends the conversation
-          afterwards, also when the run raised.
-        - Failure modes: exceptions of the API, the LLM or a matcher
-          PROPAGATE (``fsm_llm.eval`` records them as data; a test wants the
-          traceback). A bad argument raises ``TypeError`` or ``ValueError`` at
-          construction, a bad regex ``re.error``.
+          stops the run there.
+        - ``max_turns``: the most messages one run sends, a stop and no error.
+          A run also stops when the conversation has ended.
+        - ``run``: starts a conversation on ``api`` (``initial_context`` is
+          copied), drives it and returns a ``ConversationRun``. ``close=True``
+          ends the conversation afterwards, also when the run raised.
+        - Exceptions of the API, the LLM or a matcher PROPAGATE. A bad argument
+          raises ``TypeError`` or ``ValueError`` at construction, a bad regex
+          ``re.error``.
     """
 
     def __init__(
@@ -233,19 +221,15 @@ def advance_until_terminal(
 
     Interface contract (for an FSM whose states need no user message):
         - Starts a conversation on ``api`` (``initial_context`` is copied), runs
-          ``api.run_until_terminal(conversation_id, max_steps=..., max_seconds=...)``
-          and returns a ``ConversationRun`` with ``messages == ()``, one reply per
-          step (``""`` for a silent state) and ``states`` built from the
-          ``AdvanceResult`` of each step: the state after the start, then each
-          ``state_after``.
+          ``api.run_until_terminal`` and returns a ``ConversationRun`` with
+          ``messages == ()``, one reply per step and ``states`` from the
+          ``AdvanceResult`` of each step.
         - ``max_steps`` is required, as for ``run_until_terminal``.
-        - A run that stands still (``fsm_llm.constants.DEFAULT_DWELL_STEPS``
-          steps in a row that change nothing: it waits for a user message)
-          returns its record with ``ended`` False, as the run loop's dwell
-          rule returns it; ``final_state`` is where it waits.
+        - A run that stands still (it waits for a user message) returns its
+          record with ``ended`` False; ``final_state`` is where it waits.
         - ``close=True`` ends the conversation afterwards, also on an error.
-        - Failure modes: ``RunBudgetExceededError`` when a budget is spent, and
-          any ``FSMError`` of a failed step, propagate unchanged.
+        - ``RunBudgetExceededError`` when a budget is spent, and any
+          ``FSMError`` of a failed step, propagate unchanged.
     """
     conversation_id, greeting = api.start_conversation(_copied(initial_context))
     try:

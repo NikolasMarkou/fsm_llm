@@ -9,21 +9,11 @@ Usage::
     fsm-llm-okf search BUNDLE QUERY [--limit N] [--max-seconds S]
     fsm-llm-okf export MEMORY_JSON OUT_DIR [--overwrite]
 
-``--max-seconds`` is the load's wall-clock budget (default 120); a spent budget
-is a ``load-deadline`` error issue, so ``validate`` exits 1.
-
-The primary report goes to stdout, diagnostics and summaries to stderr. This
-tool prints directly and does not depend on library logging (off by default).
-Every string taken from a bundle passes ``text.strip_unsafe_text`` first, so a
-bundle cannot drive the terminal with escape sequences.
-
-**Exit codes.** ``0`` success; ``1`` failure (a bundle error under ``validate``,
-with ``--strict`` also a warning; an unreadable bundle or memory file; an
-unknown concept id; a refused export); ``2`` usage error (argparse);
-``130`` interrupted by Ctrl-C.
-
-Imports ``core``, the kernel and this package only: never a subpackage, litellm or an engine
-module.
+The primary report goes to stdout, diagnostics and summaries to stderr; the tool
+prints directly and does not depend on library logging. Every string taken from a
+bundle passes ``text.strip_unsafe_text`` first, so a bundle cannot drive the
+terminal with escape sequences. A spent ``--max-seconds`` budget is a
+``load-deadline`` error issue, so ``validate`` exits 1.
 """
 
 from __future__ import annotations
@@ -271,18 +261,14 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run one ``fsm-llm-okf`` command and return its exit code.
 
-    Interface contract:
-        - ``argv``: arguments after the program name (``None`` = ``sys.argv``).
-        - Returns 0, 1 or 130; a usage error (or ``--help``) raises
-          ``SystemExit`` from argparse, as for every other console script.
-        - Never raises for bundle, file or I/O problems: an ``OKFError`` or
-          ``OSError`` becomes one stderr line and exit 1.
-        - Text the terminal cannot encode (a CJK title on an ASCII or cp1252
-          console) is written as ``\\uXXXX`` escapes, never a traceback; the
-          standard streams are reconfigured for the rest of the process.
-        - A bundle whose load was stopped (a spent time or size limit) prints
-          one fixed note on stderr from ``list``, ``show`` and ``search``, and
-          still exits 0; ``validate`` reports the error issue instead.
+    ``argv`` is the arguments after the program name (``None`` = ``sys.argv``).
+    Returns 0, 1 or 130; a usage error (or ``--help``) raises ``SystemExit``
+    from argparse. An ``OKFError`` or ``OSError`` becomes one stderr line and
+    exit 1. Text the terminal cannot encode is written as ``\\uXXXX`` escapes
+    (the standard streams are reconfigured for the rest of the process). A
+    bundle whose load was stopped prints one fixed note on stderr from ``list``,
+    ``show`` and ``search`` and still exits 0; ``validate`` reports the error
+    issue instead.
     """
     return run_cli(_build_parser(), argv, prog=_PROG, errors=(OKFError,))
 

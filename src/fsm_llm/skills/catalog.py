@@ -7,9 +7,9 @@ prose: content never raises (a defect becomes a ``SkillIssue``), nothing in a sk
 folder is executed or imported, ``allowed-tools`` is reported, never enforced, the
 body is never kept.
 
-Spec status: the open standard at agentskills.io, read on 2026-10-23, unversioned
-and mutable. Names are ASCII (``[a-z0-9]`` and single hyphens), as Anthropic's docs
-say; a unicode name is skipped (``name-invalid``), never loaded as a lookalike.
+The format is the open standard at agentskills.io, unversioned and mutable. Names
+are ASCII (``[a-z0-9]`` and single hyphens); a unicode name is skipped
+(``name-invalid``), never loaded as a lookalike.
 """
 
 from __future__ import annotations
@@ -176,12 +176,12 @@ def parse_skill_text(
 ) -> tuple[AgentSkill | None, list[SkillIssue]]:
     """Parse the text of one ``SKILL.md`` into ``(skill or None, issues)``.
 
-    Interface contract: pure and total (no filesystem access, never raises on
-    content). ``None`` comes with an ``error`` issue: bad frontmatter, a missing
-    or non-string description, or a name that is not ``[a-z0-9]`` words joined by
-    single hyphens in 1 to 64 characters (defaulting to *folder_name*). All else
-    loads with a warning (at most ``SKILL_MAX_ISSUES_PER_SKILL``, then one
-    ``issues-truncated`` info); the body is counted, discarded."""
+    Pure and total (no filesystem access, never raises on content). ``None``
+    comes with an ``error`` issue: bad frontmatter, a missing or non-string
+    description, or a name that is not ``[a-z0-9]`` words joined by single
+    hyphens (it defaults to *folder_name*). All else loads with a warning (at
+    most ``SKILL_MAX_ISSUES_PER_SKILL``, then one ``issues-truncated`` info); the
+    body is counted, discarded."""
     issues: list[SkillIssue] = []
     where = f"{folder_name}/{skill_md}"
     note = capped_note(
@@ -497,13 +497,13 @@ def load_skills(
 ) -> SkillCatalog:
     """Load the skills under the named directories into a ``SkillCatalog``.
 
-    Interface contract: ``SkillError`` only for caller misuse (no path, a root
-    that is missing or not a directory); every other problem is a ``SkillIssue``.
-    A root holding a ``SKILL.md`` is one skill, else each child directory holding
-    one is (depth 1); a symlinked skill directory is followed once, symlinks
-    inside a skill are skipped. The earlier root, then sorted order, wins a
-    duplicate name. A spent bound makes the catalog ``incomplete``. Residual
-    holes: TOCTOU (``O_NOFOLLOW`` guards the last part) and hardlinks."""
+    ``SkillError`` only for caller misuse (no path, a root that is missing or not
+    a directory); every other problem is a ``SkillIssue``. A root holding a
+    ``SKILL.md`` is one skill, else each child directory holding one is (depth
+    1); a symlinked skill directory is followed once, symlinks inside a skill
+    are skipped. The earlier root, then sorted order, wins a duplicate name. A
+    spent bound makes the catalog ``incomplete``. Not covered: a file swapped
+    between check and open (``O_NOFOLLOW`` guards the last part), hardlinks."""
     limits = limits or SkillLimits()
     roots = _open_roots(path_or_paths)
     deadline = time.monotonic() + limits.max_seconds
@@ -556,11 +556,11 @@ def load_skills(
 class SkillCatalog:
     """The loaded skills (metadata only) and what was found while loading them.
 
-    Interface contract: ``get``, ``in``, ``len``, iteration and ``names`` never
-    raise. ``read_body`` and ``read_resource`` re-read from disk, confined,
-    bounded and paged; an unknown name or any refusal is a ``SkillError`` with a
-    FIXED message (the code is in ``details``). ``render_catalog`` is the
-    labelled, escaped block for a caller's task string (``""`` for nothing to say)."""
+    ``get``, ``in``, ``len``, iteration and ``names`` never raise. ``read_body``
+    and ``read_resource`` re-read from disk, confined, bounded and paged; an
+    unknown name or any refusal is a ``SkillError`` with a FIXED message (the
+    code is in ``details``). ``render_catalog`` is the labelled, escaped block
+    for a caller's task string (``""`` for nothing to say)."""
 
     def __init__(
         self,
@@ -657,12 +657,9 @@ class SkillCatalog:
         ``SkillError`` for an unsafe path, a symlink, a non-regular, oversize or
         unreadable file, and binary (NUL) or non-UTF-8 content.
 
-        Line ends are normalised to ``\\n`` first (``\\r\\n`` and a lone ``\\r``, as
-        ``split_frontmatter`` does for a body), so a CRLF file (a Windows checkout
-        with ``core.autocrlf``) pages exactly like its LF twin: ``strip_unsafe_text``
-        turns every ``\\r`` into a space, which gave each line a trailing space and
-        shifted ``length`` and the offsets. Offsets and ``length`` count the
-        normalised text; the byte bounds (``max_file_bytes``) count the file."""
+        Line ends are normalised to ``\\n`` first (``\\r\\n`` and a lone ``\\r``), so
+        a CRLF file pages exactly like its LF twin. Offsets and ``length`` count
+        the normalised text; the byte bounds (``max_file_bytes``) count the file."""
         parts = _path_parts(path)
         if parts is None:
             raise _refuse("path-refused")

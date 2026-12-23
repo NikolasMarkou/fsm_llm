@@ -5,32 +5,6 @@ One function decides it for every consumer: the closed ``choose.targets`` list o
 spelling table of ``map_reasoning_type`` and the solution keys of the final answer. A second filter
 on any of those paths is a defect: the lists would drift apart and a model could be shown a strategy
 the call refuses.
-
-Interface contract:
-
-- ``strategy_choices(registry)``: the eligible strategies of an ``ExecutableRegistry`` as a list of
-  ``StrategyChoice`` (frozen: ``name``, ``target_id``, ``description``, ``aliases``,
-  ``solution_key``), the nine built-ins first in ``STRATEGY_ORDER``, the rest by id. Eligible: kind
-  ``strategy`` AND capability ``strategy``, the latest version of its id, a document strategy (an
-  envelope with a strategy declaration), lifecycle not ``deprecated``, ``contract.inputs`` within
-  ``PROBLEM_KEYS``, a ``name`` that is an ASCII identifier and unique (case-insensitively). What
-  passed the kind and capability filter and fails a rule is skipped with ONE WARNING naming its id
-  and why; a ``procedure`` (model-written) executable is never listed whatever it claims. An alias
-  that equals a name or an earlier alias is dropped with a WARNING (names win). Never raises for a
-  registry it can read; the id is only a registry key, no target is ever resolved by a string
-  import.
-- ``classification_intents(choices)``: the closed intents of the classifier as ``{name,
-  description}`` dicts, derived from the SAME ``choices`` the call's ``choose.targets`` came from:
-  in list order, at most ``MAX_CLASSIFICATION_INTENTS`` (15); when more are eligible the first 15
-  are kept and, if ``analytical`` is not among them, the 15th is replaced by it; ``ValueError`` when
-  no choice is named ``analytical``. The description of a choice is already one control-stripped
-  line, so a description cannot forge another intent line.
-- ``find_choice(choices, text)``: the choice a spelling names (the name or an alias, case and
-  padding ignored; a name beats an alias), or ``None``.
-- ``builtin_choices()``: the choices of the nine built-ins, from one private cached tuple (a fresh
-  list each call), what ``registry=None`` means in ``utilities``.
-- ``choices_for(registry)``: ``builtin_choices()`` for ``None``, else ``strategy_choices(registry)``.
-- ``ANALYTICAL``: the name of the strategy every solve falls back to.
 """
 
 from __future__ import annotations
@@ -66,6 +40,7 @@ __all__ = [
     "strategy_choices",
 ]
 
+#: The name of the strategy every solve falls back to.
 ANALYTICAL = ReasoningType.ANALYTICAL.value
 
 #: The keys a strategy may declare as inputs: the four a solve has (the orchestrator hands a pushed
@@ -95,7 +70,17 @@ class StrategyChoice:
 
 # The ONE eligibility rule of a solve: no second filter, no string import of a target, no `procedure` kind, and lifecycle refuses only `deprecated`.
 def strategy_choices(registry: ExecutableRegistry) -> list[StrategyChoice]:
-    """The eligible strategies of *registry*, built-ins first (see the module docstring)."""
+    """The eligible strategies of *registry*: the built-ins first in
+    ``STRATEGY_ORDER``, the rest by id.
+
+    Eligible: kind and capability ``strategy``, the latest version of its id, a
+    document with a strategy declaration, lifecycle not ``deprecated``,
+    ``contract.inputs`` within ``PROBLEM_KEYS``, a ``name`` that is an ASCII
+    identifier and unique (case-insensitively). One that fails a rule is skipped
+    with one WARNING naming its id and why. An alias that equals a name or an
+    earlier alias is dropped with a WARNING (names win). Never raises for a
+    registry it can read.
+    """
     rank = {strategy_id(name): index for index, name in enumerate(STRATEGY_ORDER)}
     listed: list[Any] = [
         executable
@@ -113,7 +98,7 @@ def strategy_choices(registry: ExecutableRegistry) -> list[StrategyChoice]:
     for executable in listed:
         if executable.id not in rank and not seeded:
             # the built-ins are judged (they sort first): their aliases are taken before any
-            # other name is, so a user strategy named `math` cannot take the alias (D-044 (3))
+            # other name is, so a user strategy named `math` cannot take the alias
             seeded = True
             for built_in in eligible:
                 for alias in built_in.envelope.body.strategy.aliases:
@@ -179,8 +164,7 @@ def _skip_reason(executable: Any, owners: dict[str, str]) -> str | None:
 def find_choice(choices: list[StrategyChoice], text: str) -> StrategyChoice | None:
     """The choice a spelling names: a name or an alias, case and padding ignored.
 
-    A name beats an alias (the first pass of ``strategy_choices`` keeps them apart, so the two
-    loops below can never disagree); ``None`` for an unknown spelling. Never raises for a ``str``.
+    A name beats an alias; ``None`` for an unknown spelling.
     """
     key = text.lower().strip()
     for choice in choices:
@@ -197,9 +181,9 @@ def eligible_choices(
 ) -> tuple[list[StrategyChoice], StrategyChoice]:
     """The strategies of *registry* a solve may choose and the one it falls back to.
 
-    Contract: ``strategy_choices`` decides (skipped ones are warned there); raises
-    ``ReasoningRegistryError`` when no eligible strategy is named ``analytical`` (the
-    fallback) or fewer than two are eligible (a closed classification needs two intents).
+    Raises ``ReasoningRegistryError`` when no eligible strategy is named ``analytical``
+    (the fallback) or fewer than two are eligible (a closed classification needs two
+    intents).
     """
     choices = strategy_choices(registry)
     analytical = find_choice(choices, ANALYTICAL)
@@ -217,7 +201,13 @@ def eligible_choices(
 
 
 def classification_intents(choices: list[StrategyChoice]) -> list[dict[str, str]]:
-    """The classifier's closed intents derived from *choices* (see the module docstring)."""
+    """The classifier's closed intents as ``{name, description}`` dicts.
+
+    Derived from the SAME *choices* the call's ``choose.targets`` came from, in
+    list order, at most ``MAX_CLASSIFICATION_INTENTS``; when more are eligible
+    and ``analytical`` is not among the kept ones, the last is replaced by it.
+    ``ValueError`` when no choice is named ``analytical``.
+    """
     kept = choices[:MAX_CLASSIFICATION_INTENTS]
     if not any(choice.name == ANALYTICAL for choice in kept):
         analytical = next((c for c in choices if c.name == ANALYTICAL), None)
@@ -238,7 +228,7 @@ def _builtin() -> tuple[StrategyChoice, ...]:
 
 
 def builtin_choices() -> list[StrategyChoice]:
-    """The nine built-in strategies as choices, in ``STRATEGY_ORDER`` (a fresh list)."""
+    """The built-in strategies as choices, in ``STRATEGY_ORDER`` (a fresh list)."""
     return list(_builtin())
 
 

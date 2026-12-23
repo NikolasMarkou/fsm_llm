@@ -4,16 +4,6 @@ Fake ``LLMInterface`` implementations and a fake embedder for offline tests.
 None of them reaches a network, a clock or a random source, and none is a
 ``unittest.mock`` object: they are plain classes (and one pure function) whose
 attributes a test may read, change between turns and subclass.
-
-- ``MockLLM2Interface`` answers every field from a fixed dict and every reply
-  with one fixed text, whatever the prompt says.
-- ``PromptGroundedLLM`` knows a fact only when the prompt shows the evidence
-  for it, like a real model reading its prompt.
-- ``ScriptedLLM`` answers ``complete`` from a queue, fields from a dict and the
-  Pass-2 reply per state, keeps every request, meters its calls like the real
-  interface, and records a call nothing scripted instead of hiding it.
-- ``state_in_prompt`` reads the state a response prompt was written for.
-- ``hash_embed`` is a deterministic embedder for semantic-memory tests.
 """
 
 from __future__ import annotations
@@ -58,14 +48,10 @@ _KIND_BULK = profile_of("data_extraction").usage_kind
 class _AsyncMirror(LLMInterface):
     """The ``a*`` twins of the three public doubles: the sync method, on the calling thread.
 
-    Interface contract (an ``LLMInterface`` that replaces the worker-thread defaults of
-    the base; the concrete doubles implement the sync methods):
-        - Each ``a<name>`` calls ``self.<name>`` inline, with no ``to_thread``: the same
-          result, the same ``call_history``/``requests`` and meter records, the same
-          errors (a subclass override of the sync method is honoured).
-        - ``agenerate_response_stream`` is lazy like the sync generator; the sync
-          generator is released (and so closed) when the consumer stops early.
-        - Not a public name: it is no part of ``__all__``.
+    Each ``a<name>`` calls ``self.<name>`` inline, with no ``to_thread``: the same
+    result, records, meter counts and errors, and a subclass override of the sync
+    method is honoured. ``agenerate_response_stream`` is lazy like the sync
+    generator, which is released (and so closed) when the consumer stops early.
     """
 
     async def acomplete(self, request: CompletionRequest) -> CompletionResponse:
@@ -96,9 +82,8 @@ class _AsyncMirror(LLMInterface):
 def state_in_prompt(prompt: str) -> str | None:
     """The state id a response prompt was written for, or ``None``.
 
-    Interface contract (the one reader of the ``current_state`` tag; the
-    response prompt builder in ``fsm_llm.context.layout.response`` writes it, a drift test
-    pins the two together):
+    Interface contract (the one reader of the ``current_state`` tag that the
+    response prompt builder in ``fsm_llm.context.layout.response`` writes):
         - ``prompt``: the ``system_prompt`` of a ``ResponseGenerationRequest``
           (any text is accepted).
         - Returns the id inside the first ``current_state`` tag, or ``None``
@@ -112,21 +97,17 @@ def state_in_prompt(prompt: str) -> str | None:
 class MockLLM2Interface(_AsyncMirror):
     """A fixed-answer LLM double for the 2-pass pipeline.
 
-    Not ``unittest.mock``: a plain ``LLMInterface`` subclass with public,
-    mutable attributes. It answers Pass 1 field extraction from a dict and
-    Pass 2 with one text, so it cannot tell a context-free prompt from a
-    grounded one (see ``PromptGroundedLLM`` for that).
+    A plain ``LLMInterface`` subclass with public, mutable attributes. It
+    answers Pass 1 field extraction from a dict and Pass 2 with one text,
+    whatever the prompt says (see ``PromptGroundedLLM`` for a grounded fake).
 
-    Interface contract (subclassed by the repo's own tests, which override
-    ``generate_response``/``extract_field`` and call ``super()``):
-        - Parameters: ``extraction_data`` is ``{field_name: value}`` (``None``
-          or empty means no field is known); ``response_text`` is the Pass-2
-          reply; ``cut_reply`` flags the reply as cut at ``max_tokens``;
-          ``cut_fields`` names fields that come back unusable and cut.
-        - Attributes, all plain and changeable between turns:
-          ``extraction_data`` (dict), ``response_text``, ``cut_reply``,
-          ``cut_fields`` (a ``set``, built from the argument) and
-          ``call_history``, a list a test may read or ``.clear()``.
+    Interface contract (tests subclass it, override ``generate_response`` or
+    ``extract_field`` and call ``super()``):
+        - Parameters, kept as plain attributes a test may change between
+          turns: ``extraction_data`` is ``{field_name: value}``;
+          ``response_text`` is the Pass-2 reply; ``cut_reply`` flags the reply
+          as cut at ``max_tokens``; ``cut_fields`` (kept as a ``set``) names
+          fields that come back unusable and cut.
         - ``extract_field``: value ``extraction_data.get(field_name)`` with
           confidence 1.0 and ``is_valid=True``; a missing name gives value
           ``None``, confidence 0.0 and ``is_valid=False``; a name in
@@ -151,10 +132,6 @@ class MockLLM2Interface(_AsyncMirror):
         self.extraction_data = extraction_data or {}
         self.response_text = response_text
         self.call_history: list[tuple[str, object]] = []
-        # A provider cut-off at max_tokens (plan 0068b055 D-025): when True the
-        # Pass-2 reply carries `truncated=True`; a field named in `cut_fields`
-        # comes back unusable (value None) with `truncated=True`. Both are plain
-        # attributes, so a test can change them between turns.
         self.cut_reply = cut_reply
         self.cut_fields = set(cut_fields)
 
@@ -186,34 +163,27 @@ class MockLLM2Interface(_AsyncMirror):
 class PromptGroundedLLM(_AsyncMirror):
     """Fake LLM that knows a fact only when the prompt shows its evidence.
 
-    ``MockLLM2Interface`` answers every field from a fixed dict whatever the
-    prompt says, so it cannot tell a context-free prompt from a grounded one.
-    This fake can: a value comes back only when the text it would ground on
-    is in the request, like a real model reading its prompt.
+    Unlike ``MockLLM2Interface`` it can tell a context-free prompt from a
+    grounded one: a value comes back only when the text it would ground on is
+    in the request, like a real model reading its prompt.
 
     Interface contract:
-        - ``facts``: ``{field_name: (value, evidence)}``. ``evidence`` is a
-          substring; the field resolves to ``value`` only when it occurs in
-          the request text.
+        - ``facts``: ``{field_name: (value, evidence)}``; the field resolves to
+          ``value`` only when the substring ``evidence`` is in the request text.
         - ``extract_field``: the text is ``system_prompt``, ``user_message``
-          and the JSON-dumped ``context``. Returns ``value`` (``is_valid=True``)
-          or ``None`` (``is_valid=False``, confidence 0) for a missing fact or
-          absent evidence.
-        - ``extract_bulk_data``: returns only facts whose name the prompt asks
-          for (``"name"`` quoted in ``system_prompt``) and whose evidence is in
-          ``system_prompt`` or ``user_message``. A context-free prompt
-          therefore yields ``{}``.
+          and the JSON-dumped ``context``. A missing fact or absent evidence
+          gives ``None`` (``is_valid=False``, confidence 0).
+        - ``extract_bulk_data``: only facts whose name the prompt asks for
+          (``"name"`` quoted in ``system_prompt``) and whose evidence is in
+          ``system_prompt`` or ``user_message``; a context-free prompt yields
+          ``{}``.
         - ``generate_response``: ``responses[state]`` for the state named by
           the prompt's ``<current_state>`` tag, else ``default_response``.
-        - ``complete``: scripts no reply; raises ``LLMResponseError``, so a
-          classifier call fails soft exactly like a provider outage. The method
-          exists because core refuses an interface without ``complete`` for an
-          FSM that classifies. Not recorded.
-        - ``requests``: every other call as ``(kind, request)`` in call
-          order, kind being the method name. Only ``complete`` raises.
-        - ``model`` is the plain attribute ``"prompt-grounded-fake"``;
-          ``facts``, ``responses`` and ``default_response`` are plain
-          attributes (copies of the arguments), changeable between turns.
+        - ``complete``: raises ``LLMResponseError``, so a classifier call fails
+          soft like a provider outage. Not recorded.
+        - ``requests``: every other call as ``(method name, request)`` in call
+          order. ``facts``, ``responses``, ``default_response`` and ``model``
+          are plain attributes, changeable between turns.
     """
 
     def __init__(
@@ -285,67 +255,53 @@ class PromptGroundedLLM(_AsyncMirror):
 class UnscriptedCallError(AssertionError):
     """A ``ScriptedLLM`` call that nothing in the script covers.
 
-    Interface contract:
-        - Raised by ``ScriptedLLM`` itself, and recorded in its ``unexpected``
-          list first. An ``AssertionError``, so a test that lets it escape
-          fails with the message (which names the call and what is missing).
-        - The pipeline swallows any exception raised inside field and bulk
-          extraction, so there the error does not reach the test: call
-          ``ScriptedLLM.assert_exhausted()`` at the end of the test.
+    Interface contract: raised by ``ScriptedLLM`` after it recorded the call in
+    ``unexpected``; the message names the call and what is missing. The pipeline
+    swallows an exception raised inside field and bulk extraction, so there the
+    error does not reach the test: call ``ScriptedLLM.assert_exhausted()`` at the
+    end of the test.
     """
 
 
 class ScriptedLLM(_Metered, _AsyncMirror):
     """A queue-driven ``LLMInterface`` for one test: script the replies, run, assert.
 
-    Not ``unittest.mock``: a plain subclass with public, mutable attributes.
-    ``complete`` answers from an ordered queue, ``extract_field`` and
-    ``extract_bulk_data`` from a dict, ``generate_response`` (Pass 2) from a
-    per-state dict. Whatever the script does not cover is an unexpected call:
-    recorded, counted as an error and raised, never answered with an invented
-    reply.
+    A plain subclass with public, mutable attributes. ``complete`` answers from
+    an ordered queue, ``extract_field`` and ``extract_bulk_data`` from a dict,
+    ``generate_response`` (Pass 2) from a per-state dict. Whatever the script
+    does not cover is an unexpected call: recorded, counted as an error and
+    raised, never answered with an invented reply.
 
-    Interface contract (the double for the completion, classification,
-    agent, synthesis and meta-builder tests; subclass it to add routing):
+    Interface contract (subclass it to add routing):
         - ``replies``: the ``complete`` queue, consumed in order. An item is a
-          text (a ``final_reply``), a ``CompletionResponse`` (build one with
-          ``final_reply``, ``tool_call_reply``, ``malformed_reply``) or an
-          exception INSTANCE that the call raises. ``__init__`` takes any
-          iterable except a single string and copies it; ``replies`` is a
-          plain list a test may extend later. A reply of another type raises
-          ``TypeError`` (at construction, or when taken from the queue).
+          text (a ``final_reply``), a ``CompletionResponse`` or an exception
+          INSTANCE that the call raises. Any iterable except a single string;
+          ``replies`` is a plain list a test may extend later. A reply of
+          another type raises ``TypeError``.
         - ``extraction_data``: ``{field_name: value}``. ``None`` (the default)
-          means no extraction is expected, so any extraction call is
-          unscripted. A dict, even ``{}``, answers ``extract_field`` (a name it
-          lacks comes back not extracted, which is not an unexpected call) and
+          means any extraction call is unscripted. A dict, even ``{}``, answers
+          ``extract_field`` (a name it lacks comes back not extracted) and
           ``extract_bulk_data`` (a copy of the whole dict).
         - ``responses``: ``{state_id: reply_text}`` for ``generate_response``,
-          the state read from the prompt with ``state_in_prompt``.
-          ``default_response`` is the reply for a state ``responses`` does not
-          name (``None``: such a call is unscripted).
-        - ``stream_chunks``: what ``generate_response_stream`` yields, the same
-          chunks every time; empty (the default) streams the one scripted reply
-          as a single chunk.
-        - ``model``: a plain attribute, ``None`` by default. A classification
-          entry of an FSM that names a different ``model`` builds a real
-          interface, so leave it ``None`` unless a test needs the attribute.
+          the state read with ``state_in_prompt``; ``default_response`` is the
+          reply for any other state (``None``: such a call is unscripted).
+        - ``stream_chunks``: what ``generate_response_stream`` yields; empty
+          (the default) streams the one scripted reply as a single chunk.
+        - ``model``: ``None`` by default. A classification entry that names a
+          different ``model`` makes the engine build a real interface, so
+          leave it ``None`` unless a test needs the attribute.
         - Records: ``requests`` (every ``CompletionRequest`` that reached
-          ``complete``), ``call_history`` (every call of any method, in order,
-          as ``(method_name, request)``), ``calls(method_name)`` (the requests
-          of one method) and ``unexpected`` (the unscripted ones, same shape).
+          ``complete``), ``call_history`` (every call, in order, as
+          ``(method_name, request)``), ``calls(method_name)`` and
+          ``unexpected`` (the unscripted ones, same shape).
         - ``assert_exhausted()``: raises ``AssertionError`` when ``unexpected``
-          is not empty or ``replies`` still holds an unused item. Call it at
-          the end of a test; it is the only thing that fails a test whose
-          unscripted extraction call the pipeline swallowed.
-        - ``usage()`` / ``reset_usage()``: the real interface's counters
-          (``LLMUsage``, kinds ``generate``, ``stream``, ``extract``,
-          ``classify``, ``complete``). Every call counts; a call that raises,
-          a scripted exception or an unscripted call, also counts an error.
-          Answered calls count as ``usage_missing`` (no token usage). A
-          ``Simulator`` reads these.
-        - Failure modes: an unscripted call raises ``UnscriptedCallError``;
-          a scripted exception propagates as itself. The double never sleeps,
-          reads a clock or touches a network.
+          is not empty or ``replies`` still holds an unused item. It is the
+          only thing that fails a test whose unscripted extraction call the
+          pipeline swallowed.
+        - ``usage()`` / ``reset_usage()``: the real interface's counters.
+          Every call counts; a call that raises also counts an error.
+        - An unscripted call raises ``UnscriptedCallError``; a scripted
+          exception propagates as itself.
     """
 
     def __init__(
@@ -518,18 +474,15 @@ def hash_embed(dim: int = 8) -> Callable[[str], list[float]]:
     """A deterministic embedder: the same text always gives the same vector.
 
     Interface contract (an ``EmbedFn``, ``Callable[[str], list[float]]``, the
-    seam of the agents' semantic memory; no class, because the package has no
-    embedder base class by decision):
-        - ``dim``: the vector length, a positive ``int`` (default 8). A larger
-          one separates more words; 8 is enough to tell a few phrases apart.
+    seam of the agents' semantic memory):
+        - ``dim``: the vector length, a positive ``int``, else ``ValueError``.
+          A larger one separates more words.
         - Returns a pure function ``embed(text) -> list[float]``: a
-          feature-hashed bag of lowercase words (``\\w+``), counted into ``dim``
-          buckets by SHA-256 and scaled to unit length. Texts that share words
-          are closer (cosine) than texts that do not; case and punctuation do
-          not matter. No clock, no randomness, no state between calls.
+          feature-hashed bag of lowercase words, scaled to unit length. Texts
+          that share words are closer (cosine) than texts that do not; case
+          and punctuation do not matter.
         - Text with no word (empty, only punctuation) is hashed whole, so no
           vector is ever all zeros.
-        - Raises ``ValueError`` for a ``dim`` that is not a positive ``int``.
     """
     if isinstance(dim, bool) or not isinstance(dim, int) or dim < 1:
         raise ValueError(f"dim must be a positive int, got {dim!r}")

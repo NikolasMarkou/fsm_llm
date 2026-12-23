@@ -203,9 +203,9 @@ def _atomic_write(
 ) -> None:
     """Write *data* to *path* with ``fileio.atomic_write``.
 
-    Interface contract: ``mode=None`` is a ``mkstemp`` temp file (0600, what
-    ``write_bundle`` writes). With a ``mode``, a create applies the umask to it and a
-    replace (not ``exclusive``) sets the bits exactly, so the replaced file keeps its
+    ``mode=None`` is a ``mkstemp`` temp file (0600, what ``write_bundle`` writes).
+    With a ``mode``, a create applies the umask to it and a replace (not
+    ``exclusive``) sets the bits exactly, so the replaced file keeps its
     permission bits. ``FileExistsError`` for an ``exclusive`` write onto an existing
     *path*; ``OSError`` on any failure."""
     atomic_write(
@@ -227,34 +227,23 @@ def write_bundle(
 ) -> list[Path]:
     """Write *bundle* under *path* (created if missing); return the files written.
 
-    Interface contract:
-        - One ``<id>.md`` per concept: frontmatter in a fixed key order (type,
-          title, description, resource, tags, sources, usage_window, generated,
-          verified, status, stale_after, then ``extra`` in original order), the
-          body, a trailing newline. Unknown keys survive and a second write of
-          a loaded bundle is byte-identical; ``datetime`` values get an explicit
-          UTC offset (naive is UTC), strings read from disk are verbatim.
-        - Every id and target is validated and every file rendered AND encoded
-          BEFORE the first byte is written: a bad or lookalike id, a lone
-          surrogate, a frontmatter value too deep, large or cyclic
-          (``OKF_MAX_YAML_DEPTH``, ``OKF_MAX_FRONTMATTER_BYTES`` nodes), a
-          frontmatter or file over its byte cap, an over-long path, or a file
-          and a directory sharing a path leave the directory untouched
-          (``OKFError`` naming them, capped). What is written always loads back;
-          the writer refuses what it cannot render within the caps and names
-          the concept (a concept that loads clean near a cap can be refused: a
-          re-rendered block scalar grows about 6%).
-        - Each target passes ``security.resolve_within``; a symlinked target or
-          directory component is refused even with ``overwrite=True``. An
-          existing file is replaced only with ``overwrite=True``.
-        - ``write_index`` adds a root ``index.md`` (``okf_version: "0.2"``, a
-          bullet per concept per ``# <type>``, cut at ``_INDEX_BUDGET`` bytes
-          with a last ``* ... and N more concepts``); kept if it exists, unless
-          ``overwrite``.
-        - Atomic PER FILE (temp file, fsync, rename), not per bundle: an I/O
-          failure midway leaves the files already written, and a parent
-          directory swapped for a symlink between validation and the write
-          still wins.
+    - One ``<id>.md`` per concept: frontmatter in a fixed key order (the known
+      keys, then ``extra``), the body, a trailing newline. Unknown keys survive
+      and a second write of a loaded bundle is byte-identical; ``datetime``
+      values get an explicit UTC offset (naive is UTC).
+    - Every id and target is validated and every file rendered and encoded
+      BEFORE the first byte is written: any problem (a bad or lookalike id, a
+      lone surrogate, a frontmatter or file over a cap, an over-long path, a
+      file and a directory sharing a path) raises ``OKFError`` naming it and
+      leaves the directory untouched. What is written always loads back.
+    - A symlinked target or directory component is refused even with
+      ``overwrite=True``. An existing file is replaced only with
+      ``overwrite=True``.
+    - ``write_index`` adds a root ``index.md`` (cut at ``_INDEX_BUDGET`` bytes);
+      kept if it exists, unless ``overwrite``.
+    - Atomic per file, not per bundle: an I/O failure midway leaves the files
+      already written, and a parent directory swapped for a symlink between
+      validation and the write still wins.
     """
     try:
         root = Path(path).resolve()

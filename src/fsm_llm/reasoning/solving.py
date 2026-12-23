@@ -3,19 +3,7 @@
 ``strategies/orchestrator.json`` is the whole flow. ``asolve`` fits it to a registry (the
 closed target list of ``execute_reasoning`` and the classifier's intents, both from the one
 rule of ``selection``), runs it on one ``API`` of its own and returns a core ``RunResult``.
-
-Interface contract:
-
-- ``asolve(problem, *, registry, context, model, llm_interface, initial_context, max_steps,
-  max_seconds) -> RunResult`` and ``solve``, the same with no event loop (see the docstring of
-  ``asolve`` for the results and errors). No state is shared between two solves.
-- ``solve_graph(registry)``: a ``SolveGraph`` with the fitted orchestrator ``definition``,
-  the ``targets`` resolver (the registry, plus the fitted classifier), the eligible
-  ``choices`` and the derived ``max_steps``. ``ReasoningRegistryError`` for a registry that
-  cannot serve a solve.
-- ``failed_record(context)``: the call record of a run that ended in ``solve_failed``.
-- ``final_solution(context, solution_keys)``: the answer text of a finished context.
-- ``reasoning_summary(trace)``: the human-readable lines of a trace.
+No state is shared between two solves.
 """
 
 from __future__ import annotations
@@ -79,7 +67,9 @@ class _Targets:
 
 @dataclass(frozen=True)
 class SolveGraph:
-    """The orchestrator fitted to a registry (see the module text)."""
+    """The orchestrator fitted to a registry: its ``definition``, the ``targets``
+    resolver (the registry, plus the fitted classifier), the eligible ``choices``
+    and the derived ``max_steps``."""
 
     definition: dict[str, Any]
     targets: _Targets
@@ -88,7 +78,10 @@ class SolveGraph:
 
 
 def solve_graph(registry: ExecutableRegistry) -> SolveGraph:
-    """Fit the orchestrator and the classifier to the eligible strategies of *registry*."""
+    """Fit the orchestrator and the classifier to the eligible strategies of *registry*.
+
+    ``ReasoningRegistryError`` for a registry that cannot serve a solve.
+    """
     choices, analytical = eligible_choices(registry)
     definition = load_fsm("orchestrator")
     states = definition["states"]
@@ -165,20 +158,18 @@ async def asolve(
 
     :param registry: The strategies the solve may choose (every eligible one of an
         ``ExecutableRegistry``; it must hold ``analytical`` and one other). ``None`` is the
-        nine built-ins. Tools of a user strategy are mounted on it
+        built-ins. Tools of a user strategy are mounted on it
     :param context: A ``RunContext``: interface, event log, cancel token, shared budget,
         limits and tools (an explicit ``llm_interface`` wins)
     :param model: ``None`` reads env ``LLM_MODEL``; not used with an injected interface
     :param initial_context: Extra context of the orchestrator (copied)
     :param max_steps: Ceiling on the steps of the run, frames included; ``None`` is the derived
-        ``solve_step_budget`` (180 for the shipped files), narrowed by the context's
+        ``solve_step_budget``, narrowed by the context's
     :param max_seconds: Wall-clock ceiling; ``None`` is the context's, else none
     :return: A ``RunResult``. ``ok``: ``answer`` (also ``outputs["final_solution"]``) and
         ``detail`` with ``reasoning_trace``, ``summary``, ``final_context`` and
-        ``all_responses``. Not ``ok`` (``aborted/budget_spent``, ``aborted/cancelled``,
-        ``aborted/needs_user_input`` for a solve the run loop's dwell rule stopped, with
-        ``detail["suspended"]`` and ``detail["steps_done"]``, ``failed/provider_error``,
-        ``failed/prompt_too_large``, or the record of a failed ``classify``, ``select`` or
+        ``all_responses``. Not ``ok`` (a spent budget, a cancel, a solve that stood still,
+        a provider failure, or the record of a failed ``classify``, ``select`` or
         ``validate`` call): no answer, ``detail["message"]`` says why and
         ``detail["partial_context"]`` holds what the solve had
     :raises ValueError: A bad limit, one above the context's, an interface without

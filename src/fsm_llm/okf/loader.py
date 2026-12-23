@@ -55,21 +55,20 @@ def load_bundle(
     other problem (oversize, non-UTF-8, symlinked, unsafe-named or unreadable
     files, a spent limit) becomes an ``OKFIssue`` and the rest loads.
 
-    Interface contract:
-        - Files are visited in sorted order; only exact ``.md`` names count.
-          ``index.md`` and ``log.md`` in any case, at any level, are reserved,
-          never concepts (the root ``index.md`` supplies ``okf_version`` and
-          ``index_text``). Entries starting with ``.`` are skipped silently.
-        - An id (the path without ``.md``) must pass the writer's id rule, else
-          ``id-unsafe``. Ids that collide after NFC, case folding and removal of
-          soft hyphen and joiners all load, with an ``id-collision`` warning
-          naming the first (``write_bundle`` refuses such a bundle).
-        - Symlinks are skipped, never followed; files pass ``resolve_within``.
-          Stops with an error issue at ``max_files``, ``max_total_bytes`` and
-          ``max_seconds`` (``load-deadline``, checked between entries); what was
-          loaded is kept (``issues`` are capped, stops are never cut). Directories
-          past ``max_depth`` are not entered.
-        - Residual holes: TOCTOU (``O_NOFOLLOW`` guards the last part), hardlinks.
+    - Files are visited in sorted order; only exact ``.md`` names count.
+      ``index.md`` and ``log.md`` in any case, at any level, are reserved, never
+      concepts (the root ``index.md`` supplies ``okf_version`` and
+      ``index_text``). Entries starting with ``.`` are skipped silently.
+    - An id (the path without ``.md``) must pass the writer's id rule, else
+      ``id-unsafe``. Ids that collide after normalisation all load, with an
+      ``id-collision`` warning naming the first (``write_bundle`` refuses such a
+      bundle).
+    - Symlinks are skipped, never followed; files pass ``resolve_within``. Stops
+      with an error issue at ``max_files``, ``max_total_bytes`` and
+      ``max_seconds`` (``load-deadline``, checked between entries); what was
+      loaded is kept. Directories past ``max_depth`` are not entered.
+    - Not covered: a file swapped between check and open (``O_NOFOLLOW`` guards
+      the last part), hardlinks.
     """
     limits = limits or OKFLimits()
     try:

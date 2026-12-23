@@ -31,10 +31,9 @@ _GIVEN_UP: contextvars.ContextVar[tuple[threading.Event, ...]] = contextvars.Con
 def call_abandoned() -> bool:
     """Whether nobody waits any more for the timed call this code runs inside.
 
-    Interface contract (caller: the orchestrator's delegation, which starts one worker after
-    another): True once ``call_with_timeout`` gave up on this call, or on a timed call around
-    it (expiry, or an interrupt of its wait); False before that and outside a timed call.
-    A body that starts further work reads it between two pieces. Never raises.
+    True once ``call_with_timeout`` gave up on this call, or on a timed call around
+    it (expiry, or an interrupt of its wait); False before that and outside a timed
+    call. A body that starts further work reads it between two pieces. Never raises.
     """
     return any(event.is_set() for event in _GIVEN_UP.get())
 
@@ -45,13 +44,11 @@ def check_timeout(tool_name: str, timeout_seconds: Any) -> None:
     """Raise ``ToolExecutionError`` (``TOOL_BAD_TIMEOUT``) unless *timeout_seconds* is
     a finite number in ``(0, Defaults.MAX_TOOL_TIMEOUT_S]`` (a bool is not one).
 
-    Interface contract: the one timeout predicate, shared by
-    ``call_with_timeout`` (every timed call) and ``HumanInTheLoop.__init__``
-    (so a bad ``approval_timeout`` fails at construction). Returns ``None``.
-    A number is a ``float`` or a ``numbers.Integral`` (an ``int``, ``np.int64``),
-    what ``thread.join(timeout=...)`` accepts; ``Decimal``, ``Fraction`` and
-    ``np.float32`` are refused. An integer is compared as an integer, so ``10**400`` is
-    refused, not an ``OverflowError``.
+    The one timeout predicate, shared by ``call_with_timeout`` and
+    ``HumanInTheLoop.__init__``. A number is a ``float`` or a
+    ``numbers.Integral`` (an ``int``, ``np.int64``); ``Decimal``, ``Fraction``
+    and ``np.float32`` are refused. An integer is compared as an integer, so
+    ``10**400`` is refused, not an ``OverflowError``.
     """
     number = (
         operator.index(timeout_seconds)
@@ -80,21 +77,12 @@ def call_with_timeout(
 ) -> Any:
     """Run *call* in a daemon worker thread and wait at most *timeout_seconds* seconds.
 
-    Interface contract (callers: ``ToolRegistry.execute``, for a tool with
-    ``timeout_seconds``, and ``HumanInTheLoop.request_approval``):
-        - Raises ``ToolExecutionError`` (``TOOL_BAD_TIMEOUT``) without running
-          *call* when *timeout_seconds* is not a finite number in
-          ``(0, Defaults.MAX_TOOL_TIMEOUT_S]``.
-        - Returns ``call()``'s value, or re-raises its exception, when it ends
-          in time. The worker runs in a copy of the caller's context variables.
-        - On expiry raises ``ToolTimedOut`` (a ``ToolExecutionError``,
-          ``TOOL_TIMED_OUT``: outcome unknown). The worker keeps running; its
-          late value or exception is discarded with a WARNING naming the tool
-          (``TOOL_LATE_RESULT``).
-        - Holds no lock while waiting. Nothing it does after the worker starts
-          can raise, except the timeout and the tool's own exception.
-        - Also the timed wait of ``HumanInTheLoop.request_approval`` (the
-          callback is the "tool"; a ``ToolTimedOut`` means denied).
+    Returns ``call()``'s value, or re-raises its exception, when it ends in
+    time; the worker runs in a copy of the caller's context variables. On expiry
+    raises ``ToolTimedOut`` (outcome unknown): the worker keeps running and its
+    late value or exception is dropped with a WARNING. A bad *timeout_seconds*
+    raises ``ToolExecutionError`` without running *call*. Holds no lock while
+    waiting. Also the timed wait of ``HumanInTheLoop.request_approval``.
     """
     check_timeout(tool_name, timeout_seconds)
     timed_out_error = ToolTimedOut(

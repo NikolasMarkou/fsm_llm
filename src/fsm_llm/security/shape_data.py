@@ -111,8 +111,7 @@ _UUID_VALUE_RE = re.compile(
 # ULID (Crockford base32, 26 chars) -- the other standard opaque request id.
 _ULID_VALUE_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 
-# The identifier nouns that earn the carve-out above. Authored before any
-# disposition was measured.
+# The identifier nouns that earn the carve-out above.
 # Do NOT split these nouns by polarity (measured: 4 new over-strips, and the read site is a disjunction), extend, shrink, delete the carve-out or make it unconditional: the predicate is wrong, not the list.
 _IDENTIFIER_NOUN_VOCABULARY = frozenset(
     {
@@ -149,8 +148,7 @@ _NAME_TOKEN_SPLIT_RE = re.compile(r"[^a-z0-9]+")
 # sufficient evidence on its own.
 _PATH_VALUE_RE = re.compile(r"^[^\s]*/[^\s]*\.[A-Za-z0-9]{1,6}$")
 
-# `<n>` or more `/`-separated fields is the other path trigger. Pulled out of
-# the expression it used to be inlined in so the two triggers read as one rule.
+# `<n>` or more `/`-separated fields is the other path trigger.
 _PATH_SEGMENT_TRIGGER = 4
 
 # The charset a credential value is drawn from: base64 / base64url / base32 / hex

@@ -22,49 +22,36 @@ _WIN_LOOP_ERRORS = (1921,)
 def resolve_within(root: Path, relative: str | os.PathLike[str]) -> Path | None:
     """Resolve *relative* under *root* and return it only if it stays inside.
 
-    The shared path confinement of the FSM and executable libraries, the OKF and
-    Agent Skills readers and writers, the monitor's example files and the synthesis
-    library; other sites keep their own checks. Never re-inline it in any of them.
+    The one shared path confinement: never re-inline it.
 
-    Interface contract:
-        - ``root``: a directory path that is ALREADY resolved (absolute, no
-          symlinks). An unresolved root fails closed: the resolved candidate
-          can then never equal it or have it as a parent, so ``None`` comes
-          back for every input.
-        - ``relative``: a ``str`` or path-like, joined under ``root``. An
-          absolute value replaces ``root`` in the join and is therefore
-          refused unless it already lands inside ``root``.
-        - Returns the fully resolved absolute path when it equals ``root`` or
-          lies below it, else ``None``. The target need not exist.
-        - Performs no read, write, create or delete of the target.
-        - Failure mode: ``ValueError`` for an embedded NUL byte in *relative*
-          (raised here on every platform: Windows with Python 3.13 or later no
-          longer raises it from ``resolve()``), ``RuntimeError`` or ``OSError``
-          for a symlink loop (on Windows, ``OSError`` with ``winerror`` 1921
-          counts as one). Other ``Path.resolve()`` errors propagate
-          unchanged. The caller decides how to refuse.
+    - ``root`` must be ALREADY resolved (absolute, no symlinks). An unresolved
+      root fails closed: ``None`` comes back for every input.
+    - ``relative`` is joined under ``root``. An absolute value replaces
+      ``root`` in the join and is refused unless it lands inside ``root``.
+    - Returns the fully resolved absolute path when it equals ``root`` or lies
+      below it, else ``None``. The target need not exist and is not touched.
+    - Raises ``ValueError`` for an embedded NUL byte in *relative* and
+      ``RuntimeError`` or ``OSError`` for a symlink loop; other
+      ``Path.resolve()`` errors propagate. The caller decides how to refuse.
 
-    The order is load-bearing: RESOLVE FIRST, COMPARE SECOND, and compare path
-    COMPONENTS. A lexical check before resolving (``startswith``, a ``..``
+    The order is load-bearing: resolve first, compare second, and compare path
+    components. A lexical check before resolving (``startswith``, a ``..``
     scan, ``os.path.normpath``) passes a symlink created inside the root that
     points outside it, and ``/tmp/ws-evil`` is a string-prefix of ``/tmp/ws``.
-    Only ``Path.resolve()`` collapses links, and only ``resolved == root or
-    root in resolved.parents`` is correct for siblings.
 
-    Residual hole (TOCTOU): a symlink swapped in between this call and the
-    caller's open still wins. Closing that needs ``openat2`` / ``O_NOFOLLOW``;
-    this guard stops path arguments chosen by a model or found in a bundle, not
-    a hostile local process.
+    Not covered: a symlink swapped in between this call and the caller's open.
     """
+    # Raised here on every platform: Windows with Python 3.13 or later no
+    # longer raises it from resolve().
     if "\0" in os.fspath(relative):
         raise ValueError("embedded null byte")
     resolved = (root / relative).resolve()
     if sys.version_info >= (3, 13):
         # Python 3.13 made the non-strict resolve() above stop quietly at a
         # symlink loop and return the looped path; 3.11 and 3.12 raise
-        # RuntimeError. A strict resolve of the result raises ELOOP again, so the
-        # failure mode in the contract holds on every version. A missing target
-        # is fine and stays allowed. Windows has no ELOOP: its loop is
+        # RuntimeError. A strict resolve of the result raises ELOOP again, so a
+        # loop raises on every version. A missing target is fine and stays
+        # allowed. Windows has no ELOOP: its loop is
         # ERROR_CANT_RESOLVE_FILENAME (1921), which the non-strict resolve()
         # swallows.
         try:

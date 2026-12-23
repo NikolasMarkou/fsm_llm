@@ -1,8 +1,4 @@
-"""Handler system exceptions.
-
-``HandlerSystemError`` is the root of the handler errors and ``HandlerExecutionError`` wraps a
-failed handler.
-"""
+"""Handler system exceptions."""
 
 from __future__ import annotations
 
@@ -12,35 +8,19 @@ from fsm_llm.core.definitions import FSMError
 
 
 class HandlerSystemError(FSMError):
-    """
-    Base exception class for all handler system related errors.
-
-    This serves as the root of the exception hierarchy for the handler system,
-    allowing clients to catch all handler-related exceptions with a single except clause.
-    Inherits from FSMError so that ``except FSMError`` catches handler errors too.
-    """
+    """Root of the handler errors (an ``FSMError``)."""
 
     pass
 
 
 class HandlerExecutionError(HandlerSystemError):
-    """
-    Exception raised when a handler execution fails during runtime.
+    """A handler failed: wraps the original error and names the handler.
 
-    This exception wraps the original error that occurred during handler execution,
-    providing additional context about which handler failed and preserving the
-    original exception for debugging purposes.
+    ``partial_context`` holds the updates of the handlers that ran before it.
     """
 
     def __init__(self, handler_name: str, original_error: Exception):
-        """
-        Initialize the handler execution error.
-
-        :param handler_name: Name of the handler that failed
-        :type handler_name: str
-        :param original_error: The original exception that caused the failure
-        :type original_error: Exception
-        """
+        """Build the message from the handler name and the original error."""
         self.handler_name = handler_name
         self.original_error = original_error
         # Updates from handlers that succeeded *before* this failure.
@@ -49,9 +29,8 @@ class HandlerExecutionError(HandlerSystemError):
 
     def __reduce__(self):
         # Exception pickling replays ``cls(*self.args)`` and ``args`` holds only
-        # the formatted message, so the default protocol could not rebuild this
-        # two-argument constructor (C6). Rebuild from the real arguments and
-        # restore the instance attributes (``partial_context``, ``details``).
+        # the formatted message: rebuild from the real arguments and restore the
+        # instance attributes (``partial_context``, ``details``).
         return (
             self.__class__,
             (self.handler_name, self.original_error),

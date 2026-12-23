@@ -4,16 +4,12 @@ executable, with pass/fail expectations, repeated trials, and Wilson confidence 
 
 A dataset is a JSON list of cases, a JSON object ``{"config": {...}, "cases":
 [...]}``, or a ``.jsonl`` file with one case per line. A case names either an
-``executable`` (a registry id or an envelope file, run once with its ``inputs``
-through the ``Executable`` protocol) or an ``fsm``. A case with an FSM
-(a path relative to the dataset file, or an inline definition) has an optional
-``initial_context``, the user ``turns`` to send, and ``expect``: any of
-``final_state``, ``visited_states``, ``context``, ``context_keys``,
-``responses_contain`` and ``ended``. Every case runs ``config.trials`` times
-in-process through :class:`fsm_llm.API`; a trial passes when every declared
-expectation (and every ``checks`` callable given in Python) holds, and every
-turn was sent unless the case declares ``ended``. The run directory gets ``rows.jsonl`` (one row per trial,
-appended as it finishes), ``results.json`` and ``summary.md``.
+``executable`` (a registry id or an envelope file, run once with its ``inputs``)
+or an ``fsm`` (a path relative to the dataset file, or an inline definition,
+with the user ``turns`` to send). Every case runs ``config.trials`` times
+in-process; a trial passes when every declared expectation (and every ``checks``
+callable given in Python) holds. The run directory gets ``rows.jsonl`` (one row
+per trial, appended as it finishes), ``results.json`` and ``summary.md``.
 """
 
 from __future__ import annotations
@@ -268,22 +264,14 @@ def _read_jsonl(path: Path) -> list[tuple[Any, str]]:
 def load_cases(path: str | Path) -> tuple[list[ConversationCase], dict[str, Any]]:
     """Load a conversation dataset and return ``(cases, embedded_config)``.
 
-    Interface contract (callers: the ``run`` CLI and the Python API):
-        - ``.jsonl`` files hold one case per line (blank lines skipped, no
-          embedded config); other files hold a JSON list of cases or an
-          object ``{"config": {...}, "cases": [...]}``.
-        - A string ``fsm`` is resolved against the dataset's directory and must
-          exist; the returned case holds the absolute path. An ``executable`` is
-          resolved here too (a ``.json`` name as such a path, else a registry id)
-          and must load.
-        - ``embedded_config`` is a config layer (validated here) for
-          :func:`fsm_llm.eval.config.merge_config`; ``{}`` when absent.
-        - Raises ``EvalDatasetError`` for a missing, non-UTF-8 or malformed
-          file, an
-          invalid case (unknown key, no turns, no expectation, an expectation its
-          kind of case cannot check), a missing FSM file, an executable that does
-          not load, duplicate ids, or zero cases; ``EvalConfigError`` for a bad
-          embedded config.
+    A string ``fsm`` is resolved against the dataset's directory and must
+    exist; the returned case holds the absolute path. An ``executable`` is
+    resolved here too (a ``.json`` name as such a path, else a registry id) and
+    must load. ``embedded_config`` is a validated config layer for
+    ``merge_config`` (``{}`` when absent, and always for a ``.jsonl`` file).
+    Raises ``EvalDatasetError`` for a missing, non-UTF-8 or malformed file, an
+    invalid case, a missing FSM file, an executable that does not load,
+    duplicate ids, or zero cases; ``EvalConfigError`` for a bad embedded config.
     """
     dataset = Path(path)
     if not dataset.is_file():
@@ -373,17 +361,12 @@ def _run_model_label(
 ) -> str:
     """The model name a conversation run is labelled with.
 
-    Interface contract (callers: :func:`run_cases`, :func:`run_dataset`):
-        - With an ``llm_interface_factory`` the injected interface owns the
-          model, so no ``LLM_MODEL`` is needed and this never raises: the
-          factory's own ``model`` attribute when it is a non-blank ``str`` (a
-          callable object or a function carrying one), else the model the
-          config or the environment names (``llm.resolve_model``), else
-          ``INJECTED_MODEL_LABEL``. The label only names the run directory and
-          the report; the interface answers whatever it is.
-        - Without one, ``llm.resolve_model(config.model)``: the config, then
-          ``LLM_MODEL``; with neither it raises ``ModelNotConfiguredError``
-          (there is no default model).
+    With an ``llm_interface_factory`` this never raises: the factory's own
+    ``model`` attribute when it is a non-blank ``str``, else the model the
+    config or the environment names, else ``INJECTED_MODEL_LABEL``. The label
+    only names the run directory and the report. Without a factory it is
+    ``llm.resolve_model(config.model)``, which raises
+    ``ModelNotConfiguredError`` when nothing names a model.
     """
     # With a factory, ``resolve_model`` must not raise (the caller injects every interface), but a config or environment model still labels the run.
     if llm_interface_factory is None:
@@ -458,26 +441,19 @@ def run_case_trial(
 ) -> TrialResult:
     """Run one trial of ``case`` and check its expectations. Never raises.
 
-    Interface contract (callers: :func:`run_cases`, tests):
-        - An ``fsm`` case builds a fresh ``API`` per trial: ``llm_interface=factory()``
-          when a factory is given, else ``model=resolve_model(config)``, the set
-          ``temperature``/``max_tokens`` and ``config.llm_kwargs``.
-        - It sends the turns in order and stops early once the conversation has
-          ended (a terminal state accepts no more turns); ``turns_sent``
-          records how many were sent. Unsent turns are a failure unless the
-          case declares ``expect.ended``. ``stop`` (default none) is called
-          before every turn: a true result ends the trial there, like an
-          ended conversation.
-        - An ``executable`` case runs once through ``Executable.run``
-          (:func:`fsm_llm.eval.executables.run_executable`): ``context`` holds the
-          outputs, ``responses`` the answer, ``status``/``reason`` the outcome. A
-          status that is not ``ok`` is a failure unless the case declares
-          ``expect.status``. ``stop`` is called once, before the run: a true
-          result gives an ``error`` and no run.
-        - ``failures`` = the ``expect`` checks, then each of ``checks`` called
-          with the finished trial.
-        - Any exception (bad FSM, LLM down, a raising factory or check) gives a
-          failed trial with ``error`` set; the API is closed in every case.
+    - An ``fsm`` case builds a fresh ``API`` (``llm_interface=factory()`` when a
+      factory is given, else the model and LLM settings of ``config``) and sends
+      the turns in order, stopping once the conversation has ended. Unsent
+      turns are a failure unless the case declares ``expect.ended``. ``stop`` is
+      called before every turn: a true result ends the trial there.
+    - An ``executable`` case runs once: ``context`` holds the outputs,
+      ``responses`` the answer. A status that is not ``ok`` is a failure unless
+      the case declares ``expect.status``. A true ``stop()`` before the run
+      gives an ``error`` and no run.
+    - ``failures`` = the ``expect`` checks, then each of ``checks`` called with
+      the finished trial.
+    - Any exception (bad FSM, LLM down, a raising factory or check) gives a
+      failed trial with ``error`` set; the API is closed in every case.
     """
     start = time.monotonic()
     close_error: str | None = None
@@ -545,21 +521,13 @@ def run_cases(
 ) -> CaseReport:
     """Run every case ``config.trials`` times and write the run's reports.
 
-    Interface contract (callers: the ``run`` CLI, :func:`run_dataset`):
-        - ``config.workers`` threads run (case, trial) pairs, each through
-          :func:`run_case_trial` (with ``checks``); trial numbers start at 1.
-        - Each trial's row is appended to ``run_dir/rows.jsonl`` and flushed as
-          it finishes, then ``progress`` is called.
-        - Ctrl-C (``KeyboardInterrupt``) or SIGTERM (main thread only) cancels
-          the trials not yet started and returns a partial report
-          (``interrupted=True``, finished trials only).
-        - Writes ``results.json`` and ``summary.md`` (:func:`write_case_report`)
-          and returns the report; ``dataset`` is recorded there when given.
-        - Model: with ``llm_interface_factory`` no model is needed; the report's
-          ``model`` is the factory's ``model`` attribute, else the model the
-          config or ``LLM_MODEL`` names, else ``"injected"``. Without a factory
-          the model is ``llm.resolve_model(config.model)``: the config, then
-          ``LLM_MODEL``, else ``ModelNotConfiguredError`` (no default).
+    ``config.workers`` threads run (case, trial) pairs through
+    :func:`run_case_trial`; trial numbers start at 1. Each trial's row is
+    appended to ``run_dir/rows.jsonl`` as it finishes, then ``progress`` is
+    called. Ctrl-C or SIGTERM (main thread only) cancels the trials not yet
+    started and returns a partial report (``interrupted=True``). With
+    ``llm_interface_factory`` no model is needed; without one, a missing model
+    raises ``ModelNotConfiguredError``.
     """
     # Trials run on threads in this process, not a subprocess per trial; a hung LLM call is bounded by litellm's own request timeout.
     model = _run_model_label(config, llm_interface_factory)
@@ -601,21 +569,14 @@ def run_dataset(
 ) -> CaseReport:
     """Load a dataset, run it, write the reports, and return them: one call.
 
-    Interface contract (the Python counterpart of ``fsm-llm-eval run``):
-        - Settings layer like the CLI: defaults < the dataset's embedded
-          ``config`` < ``config`` (a JSON file path, a mapping, or an
-          ``EvalConfig`` whose explicitly set fields count) < ``overrides``
-          (``EvalConfig`` field names, e.g. ``trials=5, model="..."``).
-        - The run directory follows the CLI rule (``output_dir``, else a new
-          directory under ``output_root``); ``llm_interface_factory``,
-          ``checks`` and ``progress`` are passed to :func:`run_cases`.
-        - Raises ``EvalDatasetError``/``EvalConfigError`` for a bad dataset or
-          setting and ``EvalError`` when no run directory can be created;
-          without a factory the model must be named (``model=``, the dataset
-          or config file, or ``LLM_MODEL``), else ``ModelNotConfiguredError``
-          is raised before a run directory is created. With a factory no
-          model is needed and the run directory is labelled by the factory's
-          ``model`` attribute, else the named model, else ``injected``.
+    The Python counterpart of ``fsm-llm-eval run``. Settings layer like the
+    CLI: defaults < the dataset's embedded ``config`` < ``config`` (a JSON file
+    path, a mapping, or an ``EvalConfig`` whose explicitly set fields count) <
+    ``overrides`` (``EvalConfig`` field names, e.g. ``trials=5``). Raises
+    ``EvalDatasetError``/``EvalConfigError`` for a bad dataset or setting and
+    ``EvalError`` when no run directory can be created. Without a factory a
+    missing model raises ``ModelNotConfiguredError`` before a run directory is
+    created.
     """
     cases, embedded = load_cases(path)
     if isinstance(config, EvalConfig):

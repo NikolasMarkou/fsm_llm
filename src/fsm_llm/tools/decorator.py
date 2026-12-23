@@ -37,11 +37,10 @@ def tool(
         @tool(parameter_schema={"properties": {"query": {"type": "string"}}})
         def search(params: dict) -> str: ...
 
-    When called without explicit *parameter_schema*, the decorator infers a
-    JSON schema from the function's type hints (str→string, int→integer, etc.).
-    Use ``typing.Annotated[str, "description"]`` for per-parameter descriptions.
-    An inferred schema also gets an ``args_model`` (pydantic, from the
-    signature) whose exact JSON schema ``get_json_schemas`` emits.
+    *name* defaults to the function's name and *description* to the first line
+    of its docstring. Without *parameter_schema* a JSON schema is inferred from
+    the type hints (use ``typing.Annotated[str, "description"]`` for
+    per-parameter descriptions) and the tool also gets an ``args_model``.
     ``annotations`` (:class:`ToolAnnotations`) and ``timeout_seconds`` go to the
     ``ToolDefinition``.
 
@@ -79,5 +78,4 @@ def tool(
     if fn is not None:
         # Called as bare @tool (no parentheses)
         return decorator(fn)
-    # Called as @tool(...) with keyword arguments
     return decorator

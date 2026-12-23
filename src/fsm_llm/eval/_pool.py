@@ -29,14 +29,10 @@ _SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 def sigterm_as_interrupt() -> Iterator[None]:
     """For the duration of the block, SIGTERM raises ``KeyboardInterrupt``.
 
-    Interface contract (caller: :func:`run_interruptible`): ``timeout(1)``, a
-    service manager and ``kill`` send SIGTERM, which would end the process
-    before the partial report is written; as a ``KeyboardInterrupt`` it takes
-    the Ctrl-C path (queued work cancelled, report written, exit 130). The
-    previous SIGTERM handler is restored on exit, also when the block raises.
-    Outside the main thread nothing is installed (``signal.signal`` only works
-    there), and a SIGTERM the process deliberately ignores (``SIG_IGN``) stays
-    ignored, so the block just runs. Never raises by itself.
+    So a SIGTERM takes the Ctrl-C path (queued work cancelled, the partial
+    report written) instead of ending the process. The previous handler is
+    restored on exit. Outside the main thread nothing is installed, and a
+    SIGTERM the process ignores (``SIG_IGN``) stays ignored.
     """
     if (
         threading.current_thread() is not threading.main_thread()
@@ -83,13 +79,11 @@ def _signal_child(proc: subprocess.Popen[str], sig: signal.Signals) -> None:
 class _ChildScope:
     """The example subprocesses of ONE ``run_interruptible`` call.
 
-    Interface contract (caller: ``run_interruptible``; workers reach it through
-    :func:`run_tracked`): ``add`` registers a running child and raises
-    :class:`PoolInterrupted` once ``terminate_all`` ran, so a child spawned by a
-    worker that was mid-spawn at the interrupt is refused, not left running
-    (the caller kills it). ``terminate_all`` SIGTERMs every registered child's
-    process group, waits up to ``grace`` seconds for them to exit, SIGKILLs the
-    rest and returns. Never raises. Thread-safe.
+    ``add`` registers a running child and raises :class:`PoolInterrupted` once
+    ``terminate_all`` ran, so a child spawned by a worker that was mid-spawn at
+    the interrupt is refused, not left running (the caller kills it).
+    ``terminate_all`` SIGTERMs every registered child's process group, waits up
+    to ``grace`` seconds, then SIGKILLs the rest. Thread-safe.
     """
 
     def __init__(self) -> None:
@@ -136,16 +130,13 @@ def run_tracked(
 ) -> subprocess.CompletedProcess[str]:
     """``subprocess.run(args, capture_output, utf-8 text)`` whose child an interrupt ends.
 
-    Interface contract (caller: ``examples.run_example``): same arguments and
-    results as ``subprocess.run`` with ``capture_output=True, text=True,
+    As ``subprocess.run`` with ``capture_output=True, text=True,
     encoding="utf-8", errors="replace", check=False``: stdin is piped only when
-    ``input`` is not ``None`` (else inherited), ``subprocess.TimeoutExpired``
-    carries the partial output, any other failure to start raises as ``Popen``
-    does. Differences: on POSIX the child runs in its own session, so a timeout
-    or an interrupt ends its whole process group, and when called by a worker of
-    ``run_interruptible`` the child is registered with that run, so an
-    interrupt terminates it (SIGTERM, grace, SIGKILL). Called outside a pool the
-    child is simply not registered. Raises :class:`PoolInterrupted` for a child
+    ``input`` is not ``None``, and ``subprocess.TimeoutExpired`` carries the
+    partial output. Differences: on POSIX the child runs in its own session, so
+    a timeout or an interrupt ends its whole process group, and when called by
+    a worker of ``run_interruptible`` the child is registered with that run, so
+    an interrupt terminates it. Raises :class:`PoolInterrupted` for a child
     refused after an interrupt.
     """
     scope: _ChildScope | None = getattr(_active, "scope", None)
@@ -190,23 +181,14 @@ def run_interruptible(
 ) -> bool:
     """Run ``work(item)`` for every item on ``workers`` threads.
 
-    Interface contract (callers: ``examples.run_examples``, ``cases.run_cases``):
-        - SIGTERM during the run counts as Ctrl-C (:func:`sigterm_as_interrupt`;
-          only from the main thread).
-        - ``on_done(item, future)`` runs on the calling thread, in completion
-          order; the future is done, so ``future.result()`` does not block.
-        - Returns ``False`` when every item finished, ``True`` when a
-          ``KeyboardInterrupt`` (Ctrl-C or SIGTERM) arrived: queued items are
-          cancelled and never reach ``on_done``, and the pool is shut down
-          without waiting (items already running finish in the background,
-          unreported). The subprocesses those items started through
-          :func:`run_tracked` are terminated first (SIGTERM to the process
-          group, ``CHILD_TERMINATE_GRACE_SECONDS``, then SIGKILL), so their
-          threads end at once and the process can exit. Work that runs in the
-          calling process (the case runner's trials) cannot be stopped: it
-          finishes in the background.
-        - Any other exception from ``on_done`` cancels the queue, ends the
-          children the same way and propagates.
+    ``on_done(item, future)`` runs on the calling thread, in completion order,
+    with a finished future. Returns ``False`` when every item finished, ``True``
+    when a ``KeyboardInterrupt`` (Ctrl-C, or SIGTERM on the main thread)
+    arrived: queued items are cancelled and the subprocesses the running items
+    started through :func:`run_tracked` are terminated. Work that runs in the
+    calling process (the case runner's trials) cannot be stopped: it finishes in
+    the background, unreported. Any other exception from ``on_done`` cancels the
+    queue, ends the children the same way and propagates.
     """
     scope = _ChildScope()
 

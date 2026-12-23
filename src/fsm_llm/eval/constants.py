@@ -11,8 +11,8 @@ from __future__ import annotations
 #: Default root directory under which each run gets its own directory.
 DEFAULT_OUTPUT_ROOT = "evaluation"
 
-#: Minute-resolution run-directory timestamp (local time), the historical
-#: ``scripts/eval.py`` layout: ``<stamp>_<git-short-hash>_<model-slug>``.
+#: Minute-resolution run-directory timestamp (local time); the directory name
+#: is ``<stamp>_<git-short-hash>_<model-slug>``.
 RUN_DIR_TIMESTAMP_FORMAT = "%Y-%m-%d_%H-%M"
 
 #: Highest ``_N`` suffix tried when run directories with the same name exist.

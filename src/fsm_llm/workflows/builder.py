@@ -4,53 +4,14 @@ A workflow is no engine of its own. ``Workflow`` collects steps and ``build`` wr
 definition plus a ``ToolRegistry``; ``API`` runs them (one evaluator). A step over a Python
 function is a ``call`` state applying that function as a primitive: ``takes`` are the context
 keys it is called with (its parameter names) and ``gives`` the keys of the dict it returns.
-A step function takes no other input and writes no other key.
+A step function takes no other input and writes no other key. It is registered as the tool
+``step_<id>``, so no step id selects a target of the host's registry.
 
-Interface contract:
-
-- ``Workflow(name, description="")``. Every method below adds one state and returns the
-  workflow; an id is an ASCII identifier, unique in the flow, and ``END`` or ``FAILED`` name
-  the two terminal states. A step with no ``next`` goes to the step declared after it, the
-  last one to ``END``. A method that raises adds nothing. ``build`` raises ``WorkflowDefinitionError`` for a bad id, an unknown
-  target, anything the FSM loader refuses and a state of the builder's own (``<id>_merged``
-  of a ``parallel``, ``<id>_retry`` of a step with ``retries``, ``wave_<ids>`` of a wave)
-  that a step of that name would replace; it runs nothing. A function is registered as the
-  tool ``step_<id>``, so no step id selects a target of the host's registry.
-- ``step(id, fn, takes, gives, next, when, on_error, retries, timeout_seconds,
-  requires_approval, after)``: *fn* (sync or ``async``) as a primitive. ``when`` is a list of
-  ``(JsonLogic, target)`` tried in order before ``next``. A failed call (the function raised,
-  timed out, or returned no key of ``gives``) is retried *retries* times with no delay, for
-  each entry into the step, then goes to ``on_error`` (default ``FAILED``).
-- ``branch(id, cases, default)``: no call; the first true ``(JsonLogic, target)`` wins.
-- ``switch(id, key, cases, default)``: ``branch`` on the value of context key *key*.
-- ``assign(id, values, next)``: ``set`` of the state (context key to JsonLogic expression).
-- ``parallel(id, parts, next, on_error)``: *parts* are ``(id, fn, takes, gives[,
-  timeout_seconds])``, run at once; each part's keys are merged when all succeeded, and a
-  part that returns no key of its ``gives`` fails the step, as it does a ``step``.
-- ``wait(id, notice, correlation_key, gives, next, on_error, timeout_seconds, on_timeout)``:
-  suspends until ``API.notify``; ``gives`` maps a context key to ``value`` or
-  ``value.<field>``. The correlation key is handler-only, so no step gives it: give another key
-  and ``assign`` it. ``timeout_seconds`` and ``on_timeout`` (both or neither: a step id) end the
-  wait ``failed/budget_spent`` once that long passed, checked when the run is touched (a
-  notify, a run loop, ``Runner.expire``), and go to ``on_timeout`` instead of ``on_error``.
-- ``call(id, target, takes, gives, next, on_error, retries)``: a ``call`` to an executable of
-  the host's registry (``API(targets=)``) or a tool (``API(tools=)``); ``gives`` maps a
-  context key to an output of the target. A pattern that holds a tool is asked under the
-  approver of its own agent: a flow with an approver cannot call it.
-- ``state(id, spec)``: any FSM state as a dict (an ``llm`` state, an extraction).
-- ``after=`` switches the flow to dependency order: steps ready together are one ``parallel``
-  state (a wave). A step in a wave takes no ``next``, ``when``, ``on_error``, ``retries`` or
-  ``requires_approval`` (``build`` refuses it: the form would drop them) and a ``call`` in
-  one names a tool and gives ``value`` or ``value.<field>``.
-- ``build() -> (definition, tools)``; ``api(**api_kwargs) -> API``; ``run(context,
-  max_steps, max_seconds, **api_kwargs) -> RunResult`` runs to the end: the status and reason
-  are those of the terminal state (else of the step that failed), a spent budget is
-  ``aborted/budget_spent``, a flow suspended at a ``wait`` is ``running`` (notify it through
-  ``api()``) and a flow that stands still on a gate is ``aborted/needs_user_input``. ``outputs`` are the context without internal and secret-named entries.
-  ``max_seconds`` is read between steps and interrupts none: a step that blocks
-  needs its own ``timeout_seconds``. ``api_kwargs`` are those of ``API`` (``tools=`` joins
-  the flow's). The model is the one every entry point takes (``model=``, then ``LLM_MODEL``);
-  a flow no state of which asks a model runs with none configured.
+Every ``Workflow`` method that adds a step returns the workflow; one that raises adds
+nothing. An id is an ASCII identifier, unique in the flow; ``END`` and ``FAILED`` name the
+two terminal states. A step with no ``next`` goes to the step declared after it, the last one
+to ``END``. ``after=`` switches the flow to dependency order: steps ready together are one
+``parallel`` state (a wave).
 """
 
 from __future__ import annotations
@@ -155,7 +116,7 @@ def _asks_a_model(
 
 
 class Workflow:
-    """A flow of steps, written as an FSM. See the module docstring."""
+    """A flow of steps, written as an FSM (the common rules are in the module docstring)."""
 
     def __init__(self, name: str, description: str = "") -> None:
         self.name = name
@@ -180,6 +141,13 @@ class Workflow:
         requires_approval: bool = False,
         after: Sequence[str] = (),
     ) -> Workflow:
+        """*fn* (sync or ``async``) as a primitive, called with the context keys *takes*.
+
+        ``when`` is a list of ``(JsonLogic, target)`` tried in order before ``next``.
+        A failed call (the function raised, timed out, or returned no key of
+        *gives*) is retried *retries* times with no delay, for each entry into the
+        step, then goes to ``on_error``.
+        """
         staged = ToolRegistry()
         self._function(staged, id, fn, takes, timeout_seconds, requires_approval)
         return self._add(
@@ -209,6 +177,12 @@ class Workflow:
         retries: int = 0,
         after: Sequence[str] = (),
     ) -> Workflow:
+        """A ``call`` to an executable of the host's registry (``API(targets=)``) or
+        a tool (``API(tools=)``); *gives* maps a context key to an output of the target.
+
+        A pattern that holds a tool is asked under the approver of its own agent: a
+        flow with an approver cannot call it.
+        """
         inputs = dict(takes) if isinstance(takes, Mapping) else list(takes)
         return self._add(
             id,
@@ -231,7 +205,12 @@ class Workflow:
         on_error: str = FAILED,
         after: Sequence[str] = (),
     ) -> Workflow:
-        """*parts*: ``(id, fn, takes, gives)`` or the same with a fifth ``timeout_seconds``."""
+        """Run *parts* at once: each is ``(id, fn, takes, gives)`` or the same with a
+        fifth ``timeout_seconds``.
+
+        Each part's keys are merged when all succeeded; a part that returns no key
+        of its ``gives`` fails the step, as it does a ``step``.
+        """
         staged = ToolRegistry()
         for part, fn, takes, _, *limit in parts:
             self._function(staged, part, fn, takes, limit[0] if limit else None, False)
@@ -256,6 +235,7 @@ class Workflow:
         *,
         after: Sequence[str] = (),
     ) -> Workflow:
+        """No call: the first true ``(JsonLogic, target)`` of *cases* wins, else *default*."""
         return self._add(id, kind="pure", when=list(cases), next=default, after=after)
 
     def switch(
@@ -267,6 +247,7 @@ class Workflow:
         *,
         after: Sequence[str] = (),
     ) -> Workflow:
+        """``branch`` on the value of context key *key*: *cases* maps a value to a target."""
         when = [
             ({"==": [{"var": key}, value]}, target) for value, target in cases.items()
         ]
@@ -280,6 +261,7 @@ class Workflow:
         next: str | None = None,
         after: Sequence[str] = (),
     ) -> Workflow:
+        """Set context keys: *values* maps a key to a JsonLogic expression."""
         return self._add(id, kind="pure", set=dict(values), next=next, after=after)
 
     def wait(
@@ -295,6 +277,15 @@ class Workflow:
         on_timeout: str | None = None,
         after: Sequence[str] = (),
     ) -> Workflow:
+        """Suspend until ``API.notify`` sends *notice*; *gives* maps a context key to
+        ``value`` or ``value.<field>``.
+
+        The correlation key is handler-only, so no step gives it: give another key
+        and ``assign`` it. ``timeout_seconds`` and ``on_timeout`` (both or neither;
+        a step id) end the wait ``failed/budget_spent`` once that long passed,
+        checked when the run is touched (a notify, a run loop, ``Runner.expire``),
+        and go to ``on_timeout`` instead of ``on_error``.
+        """
         timeout = {"timeout_seconds": timeout_seconds, "on_timeout": on_timeout}
         return self._add(
             id,
@@ -313,7 +304,8 @@ class Workflow:
     def state(
         self, id: str, spec: Mapping[str, Any], *, after: Sequence[str] = ()
     ) -> Workflow:
-        """A state written by hand. With no ``transitions`` it goes to the next step."""
+        """Any FSM state as a dict (an ``llm`` state, an extraction). With no
+        ``transitions`` it goes to the next step."""
         return self._add(id, kind="raw", spec=dict(spec), after=after)
 
     def _add(
@@ -366,7 +358,16 @@ class Workflow:
     # -- the graph ------------------------------------------------------------------------
 
     def build(self) -> tuple[dict[str, Any], ToolRegistry]:
-        """The FSM of the flow and the tools its states apply."""
+        """The FSM of the flow and the tools its states apply; it runs nothing.
+
+        Raises ``WorkflowDefinitionError`` for a flow with no step, an unknown
+        target or ``after=`` id, an ``after=`` cycle, anything the FSM loader
+        refuses, a state of the builder's own (``<id>_merged``, ``<id>_retry``,
+        ``wave_<ids>``) that a step of that name would replace, and a step in a
+        wave that is no call, sets ``next``, ``when``, ``on_error``, ``retries`` or
+        ``requires_approval`` (the form would drop them) or gives anything but
+        ``value`` or ``value.<field>``.
+        """
         if not self._steps:
             raise WorkflowDefinitionError(f"workflow {self.name!r} has no step")
         steps, order = self._ordered()
@@ -584,7 +585,13 @@ class Workflow:
     # -- running --------------------------------------------------------------------------
 
     def api(self, **api_kwargs: Any) -> API:
-        """An ``API`` of the flow with its tools (and *api_kwargs*)."""
+        """An ``API`` of the flow with its tools; *api_kwargs* are those of ``API``
+        (``tools=`` joins the flow's).
+
+        The model is the one every entry point takes (``model=``, then
+        ``LLM_MODEL``); a flow no state of which asks a model runs with none
+        configured.
+        """
         definition, tools = self.build()
         if (outside := api_kwargs.get("tools")) is not None:
             joined = ToolRegistry()
@@ -629,7 +636,16 @@ class Workflow:
         max_seconds: float | None = None,
         **api_kwargs: Any,
     ) -> RunResult:
-        """Run the flow to its end over *context* and end the conversation."""
+        """Run the flow to its end over *context* and close its ``API``.
+
+        The status and reason are those of the terminal state (else of the step
+        that failed); a spent budget is ``aborted/budget_spent``, a flow suspended
+        at a ``wait`` is ``running`` (to notify it, hold the ``API`` from ``api()``
+        instead) and a flow that stands still on a gate is
+        ``aborted/needs_user_input``. ``outputs`` are the context without internal
+        and secret-named entries. ``max_seconds`` is read between steps and
+        interrupts none: a step that blocks needs its own ``timeout_seconds``.
+        """
         api = self.api(**api_kwargs)
         try:
             conversation_id, _ = api.start_conversation(dict(context or {}))

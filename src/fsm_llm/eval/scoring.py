@@ -38,12 +38,10 @@ def _parse_extraction_rate(stdout: str) -> tuple[int, int] | None:
 
 
 def _check_state_stuck(stdout: str) -> bool:
-    """Check if FSM is stuck in initial state by comparing first and last state mentions."""
-    # Look for "State: <name>" lines (printed during conversation)
+    """True when every ``State: <name>`` line names the same state (no transition)."""
     states = re.findall(r"State:\s+(\S+)", stdout)
     if not states:
         return False
-    # If all state mentions are the same, the FSM never transitioned
     return len(set(states)) == 1
 
 
@@ -57,34 +55,24 @@ def _count_missing_fields(stdout: str) -> tuple[int, int]:
 
 def _check_empty_handler_metrics(stdout: str) -> bool:
     """Check if handler analytics show zero activity (empty arrays, 0 counts)."""
-    # Look for handler sections with empty arrays like "phases: []" or "stages: []"
     if "HANDLER" not in stdout and "HOOK" not in stdout:
         return False  # No handler section — not applicable
 
-    # Count empty list indicators in handler/analytics sections
     empty_lists = len(re.findall(r":\s*\[\]", stdout))
-    # Count zero-value metrics like "0 updates", "0 entries"
     zero_metrics = len(re.findall(r":\s*0\b", stdout))
 
     return empty_lists >= 2 or zero_metrics >= 2
 
 
 def classify_result(result: ExampleResult) -> tuple[int, list[str]]:
-    """Heuristic scoring and failure classification based on output analysis.
+    """Score one example run: returns ``(score 0-4, list of failure codes)``.
 
-    Returns (score 0-4, list of failure codes).
-
-    Checks (in order):
-    1. Crash detection (import errors, validation errors, instant exit)
-    2. Timeout detection
-    3. Error signals in output (tracebacks, tool failures, parse errors)
-    4. Extraction quality (extraction rate, field completion, state movement)
-    5. Handler activity (for examples with handler analytics)
-
-    A clean exit that printed an ``Error:`` line or ``Success: False`` ran but
-    reported failure: it adds ``F-CODE`` / ``F-MODEL`` and the score is capped
-    at ``_REPORTED_FAILURE_CAP`` (2, "PARTIAL": some features work, a key
-    behaviour fails). An extraction rate of at most 50% is a partial failure.
+    A run that could not start scores 0 and a timeout 1. Otherwise the error
+    signals in the output, the extraction quality and the handler activity
+    give the failure codes, and the score follows from them. A clean exit that
+    printed an ``Error:`` line or ``Success: False`` adds ``F-CODE`` /
+    ``F-MODEL`` and is capped at ``_REPORTED_FAILURE_CAP``. An extraction rate
+    of at most 50% is a partial failure.
     """
     failures: list[str] = []
     combined = result.stdout + result.stderr
@@ -140,8 +128,8 @@ def classify_result(result: ExampleResult) -> tuple[int, list[str]]:
         if "F-CODE" not in failures:
             failures.append("F-PARSE")
 
-    # The example itself said the run failed (added after the legacy signals so
-    # the F-PARSE rule above sees the same F-CODE state as before).
+    # The example itself said the run failed. Keep this after the signals above:
+    # the F-PARSE rule must not see an F-CODE added here.
     reported_failure = False
     if _ERROR_LINE.search(result.stdout):
         if "F-CODE" not in failures:

@@ -113,8 +113,7 @@ _CRYPTO_KEY_QUALIFIERS = (
 # holding key material (strip) while `file_key` identifies a file (keep).
 # Anything not on this list keeps, so `keyword`, `keyboard_layout`,
 # `keystone_species`, `key_value_pair` and `key_performance_indicator` need no
-# allowlist of their own -- which is why the older `_SAFE_KEY_WORDS` and
-# `_SAFE_KEY_HEADS` are gone rather than moved.
+# allowlist of their own.
 # Keep the key and token head lists at PARITY: a head added to one goes in both, or its asymmetry is recorded (`token_raw` and `token_pem` once reached the prompt).
 _CREDENTIAL_MATERIAL_HEADS_SHARED = (
     "raw|plaintext|cleartext|material|content|contents|body|payload|data"
@@ -184,7 +183,6 @@ _BEARER_TOKEN_QUALIFIERS = (
 # ordinary tail (`token_count`, `token_max_length`, `token_per_second`,
 # `token_ids`, `tokenizer_config`) and a small dangerous one. Only the heads
 # that name the VALUE strip.
-#
 _TOKEN_MATERIAL_HEADS = (
     _CREDENTIAL_MATERIAL_HEADS_SHARED + "|" + _TOKEN_ONLY_MATERIAL_HEADS
 )

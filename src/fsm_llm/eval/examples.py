@@ -99,17 +99,12 @@ def get_timeout(
 def discover_examples(config: EvalConfig) -> list[ExampleTarget]:
     """Find the example scripts selected by ``config``.
 
-    Interface contract (callers: the ``examples`` CLI, ``--list``, tests):
-        - Scans ``config.examples_dir`` for every name in
-          ``EXAMPLE_SCRIPT_NAMES`` (all ``run.py`` first, then all
-          ``run_manual.py``, each sorted by path). Scripts fewer than two
-          directories deep are skipped.
-        - Names are ``<category>/<dir>`` plus ``_<x>`` for ``run_<x>.py``;
-          ``config.category`` must equal the category and ``config.name_filter``
-          must be a substring of the name.
-        - stdin and timeout come from the built-in tables merged with the
-          config's table overrides.
-        - Returns ``[]`` when the directory is missing or nothing matches.
+    Scans ``config.examples_dir`` for every name in ``EXAMPLE_SCRIPT_NAMES``
+    (all ``run.py`` first, then all ``run_manual.py``, each sorted by path);
+    scripts fewer than two directories deep are skipped. Names are
+    ``<category>/<dir>`` plus ``_<x>`` for ``run_<x>.py``. stdin and timeout
+    come from the built-in tables merged with the config's overrides. Returns
+    ``[]`` when the directory is missing or nothing matches.
     """
     root = Path(config.examples_dir)
     inputs = {**EXAMPLE_INPUTS, **config.example_inputs}
@@ -165,24 +160,19 @@ def run_example(
 ) -> ExampleResult:
     """Run one example to completion or timeout and return its scored result.
 
-    The subprocess gets a copy of the environment plus ``LLM_MODEL=model``,
-    ``PYTHONDONTWRITEBYTECODE=1``, ``PYTHONUNBUFFERED=1``, ``PYTHONIOENCODING=utf-8``
-    and ``PYTHONUTF8=1`` (the pipes are UTF-8 on both sides), the target's stdin
-    script (or none), and ``cwd``. Never raises: a timeout gives
-    ``exit_code=None, timed_out=True`` with the partial output; any other
-    failure to run gives ``exit_code=-1``. The child runs through
-    ``_pool.run_tracked``: inside ``run_examples`` an interrupt (Ctrl-C,
-    SIGTERM) ends it, and on POSIX a timeout kills its whole process group.
-
-    ``PYTHONUNBUFFERED`` matters on a timeout: the child's stdout is a pipe, so
-    Python block-buffers it, and a child killed at the timeout loses whatever
-    was not flushed, leaving the partial output (and the log) empty. With it,
-    every print reaches the pipe at once. The partial output of a timeout may
-    arrive as ``bytes`` or ``str``; ``_decode`` accepts both.
+    The subprocess gets a copy of the environment plus ``LLM_MODEL=model`` and
+    UTF-8, unbuffered standard streams, the target's stdin script (or none),
+    and ``cwd``. Never raises: a timeout gives ``exit_code=None,
+    timed_out=True`` with the partial output; any other failure to run gives
+    ``exit_code=-1``. The child runs through ``_pool.run_tracked``: inside
+    ``run_examples`` an interrupt (Ctrl-C, SIGTERM) ends it, and on POSIX a
+    timeout kills its whole process group.
     """
     env = os.environ.copy()
     env["LLM_MODEL"] = model
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    # Keep it unbuffered: a child killed at the timeout loses whatever a
+    # block-buffered pipe had not flushed, and the partial output is empty.
     env["PYTHONUNBUFFERED"] = "1"
     # `run_tracked` encodes the stdin script and decodes both pipes as UTF-8; a
     # child on a Windows host (or a legacy locale) would use cp1252, mangle
@@ -293,27 +283,19 @@ def run_examples(
 ) -> ExampleReport:
     """Run ``targets`` on a thread pool and write logs, scorecard and results.json.
 
-    Interface contract (callers: the ``examples`` CLI and the Python API):
-        - ``config.workers`` threads each drive one subprocess
-          (:func:`run_example`); the interpreter is ``config.python`` or
-          ``sys.executable``, the working directory the parent of
-          ``config.examples_dir``.
-        - ``run_dir/logs/`` is created before the first example starts, so it
-          exists even when the run is interrupted before one finishes. Each log
-          is written as its example finishes, then ``progress`` is called. A
-          worker that raises becomes a score-0 result with the error text.
-        - Ctrl-C (``KeyboardInterrupt``) or SIGTERM (main thread only) cancels
-          the examples not yet started and returns a partial report
-          (``interrupted=True``, finished examples only), still written to disk.
-        - Returns the report with results sorted by name.
+    ``config.workers`` threads each drive one subprocess (:func:`run_example`),
+    in the parent directory of ``config.examples_dir``. Each log is written as
+    its example finishes, then ``progress`` is called; a worker that raises
+    becomes a score-0 result. Ctrl-C or SIGTERM (main thread only) cancels the
+    examples not yet started and returns a partial report
+    (``interrupted=True``), still written to disk. Results are sorted by name.
     """
     python = config.python or sys.executable
     cwd = Path(config.examples_dir).resolve().parent
     results: list[ExampleResult] = []
-    # The closing banner and the scorecard name ``logs/``; an interrupt before
-    # the first example finished used to leave no such directory (live finding
-    # D5, live-runs-3). Create it up front, here and not in ``create_output_dir``,
-    # so a caller that passes its own ``run_dir`` gets it too.
+    # The closing banner and the scorecard name ``logs/``: create it before the
+    # first example starts, here and not in ``create_output_dir``, so it exists
+    # after an early interrupt and for a caller that passes its own ``run_dir``.
     (run_dir / "logs").mkdir(parents=True, exist_ok=True)
 
     def record(target: ExampleTarget, future: Future[ExampleResult]) -> None:

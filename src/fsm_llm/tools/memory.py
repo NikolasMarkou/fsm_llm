@@ -3,17 +3,8 @@
 The one body behind ``fsm_llm.agents.memory_tools.create_memory_tools`` (the tools an agent gives
 itself) and the ``team_*`` memory tools of ``fsm_llm.engine.executables.team`` (the memory a tree
 of runs shares), which differ in their names, in whether what they read back is labelled and in
-what happens after a write.
-
-Interface contract: ``memory_tool_definitions(memory, *, prefix="", present=None,
-recall_annotations=READ_ONLY_ANNOTATIONS, changed=None) -> list[ToolDefinition]`` returns the four
-definitions bound to *memory*, in the order remember, recall, forget, list_memories, each named
-``prefix + name``. Hidden buffers (``memory.hidden_buffers``, e.g. ``metadata``) are never listed,
-searched, forgotten or written, and secret-looking values are shown as ``<redacted>``
-(``redact_secret_entries``). *present* is applied to every text ``recall`` and ``list_memories``
-return (``None``: as is); *recall_annotations* are the annotations of those two; *changed* is
-called with no argument after a ``remember`` or a ``forget`` changed the memory, and what it raises
-is the failure of the tool call.
+what happens after a write. The docstrings of the four inner functions are the tool
+descriptions a model is shown.
 """
 
 from __future__ import annotations
@@ -44,7 +35,16 @@ def memory_tool_definitions(
     recall_annotations: ToolAnnotations = READ_ONLY_ANNOTATIONS,
     changed: Callable[[], None] | None = None,
 ) -> list[ToolDefinition]:
-    """The four memory tools bound to *memory* (see the module docstring)."""
+    """The four memory tools bound to *memory*, each named ``prefix + name``.
+
+    The order is remember, recall, forget, list_memories. Hidden buffers
+    (``memory.hidden_buffers``, e.g. ``metadata``) are never listed, searched,
+    forgotten or written, and secret-looking values are shown as ``<redacted>``.
+    *present* is applied to every text ``recall`` and ``list_memories`` return
+    (``None``: as is); *recall_annotations* are the annotations of those two;
+    *changed* is called with no argument after a ``remember`` or a ``forget``
+    changed the memory, and what it raises is the failure of the tool call.
+    """
 
     def shown_text(text: str) -> str:
         return text if present is None else present(text)

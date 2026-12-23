@@ -69,9 +69,10 @@ class ContextKeys:
     REASONING_TRACE = "reasoning_trace"
 
     # Execution control
-    # The strategy NAME the execute_reasoning call runs (written by the entry
-    # handler); the call state chooses its target by CLASSIFIED_PROBLEM_TYPE,
-    # which holds the target id, and writes its record to CALL_RESULT.
+    # The strategy NAME the execute_reasoning call runs (set from the record of
+    # the select call); the call state chooses its target by
+    # CLASSIFIED_PROBLEM_TYPE, which holds the target id, and writes its record
+    # to CALL_RESULT.
     REASONING_TYPE_SELECTED = "reasoning_type_selected"
     CALL_RESULT = "call_result"
     VALIDATION_RECORD = "validation_record"
@@ -178,7 +179,7 @@ class Defaults:
     MIN_SOLUTION_LENGTH = 20  # Minimum chars for a substantive solution
     MAX_TOTAL_STEPS = 50  # Orchestrator steps of one solve
     # Characters of a strategy description kept as ONE line for a closed intent, a type listing
-    # and the CLI (``fsm_llm.text.capped_line``); the llm_description precedent of core.
+    # and the CLI (``fsm_llm.text.capped_line``).
     STRATEGY_DESCRIPTION_CHARS = 300
 
 
@@ -187,8 +188,7 @@ def solve_step_budget(strategy_steps: int, classifier_steps: int) -> int:
 
     The orchestrator's own steps (``Defaults.MAX_TOTAL_STEPS``), one classifier run and a full
     strategy run for the first attempt and each retry. The two numbers are the ``max_steps`` of
-    the calls of ``strategies/orchestrator.json`` (180 for the shipped file). A pop of an ended
-    frame is not a step.
+    the calls of ``strategies/orchestrator.json``. A pop of an ended frame is not a step.
     """
     return (
         Defaults.MAX_TOTAL_STEPS

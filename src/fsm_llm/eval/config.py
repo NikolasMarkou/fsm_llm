@@ -2,11 +2,8 @@
 Evaluation settings: one validated model, JSON config files, layered merging.
 
 Every setting has a default, so ``EvalConfig()`` is a complete configuration.
-Settings come in layers, later layers winning: built-in defaults, a config
-embedded in a dataset, a ``--config FILE``, then explicit CLI flags. Each layer
-is a plain dict of only the keys it sets; ``merge_config`` folds them and
-validates once. Unknown keys are rejected, so a typo is an error rather than a
-silently ignored setting.
+Each layer is a plain dict of only the keys it sets; ``merge_config`` folds
+them, later layers winning, and validates once. Unknown keys are rejected.
 """
 
 from __future__ import annotations
@@ -124,12 +121,11 @@ def _validated(layer: Mapping[str, Any], source: str) -> EvalConfig:
 def load_config(path: str | Path) -> dict[str, Any]:
     """Read a JSON config file and return the layer it sets.
 
-    Interface contract (callers: the CLI ``--config`` option and any script):
-        - The file must hold one JSON object whose keys are ``EvalConfig``
-          fields; it is validated on its own, so errors name the file.
-        - Returns only the keys the file sets (a layer for ``merge_config``).
-        - Raises ``EvalConfigError`` for a missing or unreadable (or non-UTF-8)
-          file, invalid JSON, a non-object, an unknown key, or a bad value.
+    The file must hold one JSON object whose keys are ``EvalConfig`` fields; it
+    is validated on its own, so errors name the file. Returns only the keys the
+    file sets (a layer for ``merge_config``). Raises ``EvalConfigError`` for a
+    missing, unreadable or non-UTF-8 file, invalid JSON, a non-object, an
+    unknown key, or a bad value.
     """
     config_path = Path(path)
     try:
@@ -147,13 +143,10 @@ def load_config(path: str | Path) -> dict[str, Any]:
 def merge_config(*layers: Mapping[str, Any] | None) -> EvalConfig:
     """Fold config layers over the defaults, later layers winning.
 
-    Interface contract (callers: both CLI commands and the Python API):
-        - Each layer is a mapping of ``EvalConfig`` field names to values;
-          ``None`` layers are skipped. Scalar fields are replaced; the table
-          fields merge key by key, so a later layer can override one example
-          timeout without restating the others.
-        - Returns the validated ``EvalConfig``.
-        - Raises ``EvalConfigError`` on an unknown key or a bad value.
+    Each layer is a mapping of ``EvalConfig`` field names to values; ``None``
+    layers are skipped. Scalar fields are replaced; the table fields merge key
+    by key, so a later layer can override one example timeout without restating
+    the others. Raises ``EvalConfigError`` on an unknown key or a bad value.
     """
     merged: dict[str, Any] = {}
     for layer in layers:

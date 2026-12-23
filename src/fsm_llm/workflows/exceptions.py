@@ -1,8 +1,4 @@
-"""
-Custom exceptions for the FSM-LLM Workflow builder.
-
-``Cls(message, details=None)``: the message comes first (the ``FSMError`` constructor).
-"""
+"""Custom exceptions for the FSM-LLM Workflow builder."""
 
 from __future__ import annotations
 

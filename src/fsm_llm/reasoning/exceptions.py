@@ -12,7 +12,7 @@ class ReasoningError(FSMError):
 
 
 class ReasoningExecutionError(ReasoningError):
-    """Error during reasoning execution (FSM push/pop, sub-FSM processing)."""
+    """A reasoning run failed (``details`` hold the conversation id and the partial context)."""
 
     def __init__(self, message: str, reasoning_type: str | None = None, **kwargs):
         super().__init__(message, **kwargs)
@@ -22,7 +22,6 @@ class ReasoningExecutionError(ReasoningError):
 class ReasoningRegistryError(ReasoningError, ValueError):
     """The registry given to ``solve(registry=)`` cannot serve a solve.
 
-    Raised before any model call when its eligible strategies (``selection.strategy_choices``) hold no
-    strategy named ``analytical`` (the fallback of every solve) or fewer than two (the choice is a
-    closed classification, which needs two intents).
+    Raised before any model call when its eligible strategies hold no strategy named
+    ``analytical`` (the fallback of every solve) or fewer than two.
     """

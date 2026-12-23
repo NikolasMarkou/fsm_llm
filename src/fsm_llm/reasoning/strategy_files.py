@@ -1,30 +1,13 @@
 """The reasoning FSMs as package data.
 
-The nine strategies, the classifier and the orchestrator are JSON envelopes under
-``reasoning/strategies/<name>.json`` (the ``fsm-llm/executable`` format of
-``fsm_llm.core.definitions.executable``): ``body.fsm`` is the FSM the engine runs, and a
+The strategies, the classifier and the orchestrator are JSON envelopes under
+``reasoning/strategies/<name>.json``: ``body.fsm`` is the FSM the engine runs, and a
 strategy also holds ``description`` and ``body.strategy`` (``aliases``, ``results``,
-``solution_key``). Every file is canonical text (``json.dumps(indent=2,
-ensure_ascii=True)``, one final newline, LF), read here as UTF-8 through
-``importlib.resources`` and never imported as code. This module imports nothing else of the
-package, so any module of it may import this one.
-
-Interface contract:
-
-- ``FSM_NAMES``: every FSM name.
-- ``STRATEGY_ORDER``: the nine strategy names. The solution keys of the final answer are read
-  in this order, and the glob order of the directory is alphabetical, so the order is written
-  here and a test pins it.
-- ``load_document(name)``: a deep copy of the envelope; ``KeyError`` for a name not in
-  ``FSM_NAMES`` (a name is never joined into a path unchecked). ``load_fsm(name)`` is the deep
-  copy of its ``body.fsm``. A file that is missing or unparsable raises its own error: it is a
-  packaging bug, not an input.
-- ``strategy_facts(name)``: ``{description, aliases, results, solution_key}`` of a strategy,
-  fresh on every call (a caller may mutate it); ``KeyError`` for a name not in
-  ``STRATEGY_ORDER``.
-- ``solution_keys()``: the ``solution_key`` of every strategy, in ``STRATEGY_ORDER``.
-- ``strategy_id(name)``: the executable id of a strategy (``reasoning.<name>``, the target id a
-  ``call`` state names). The one spelling of the id.
+``solution_key``). Every file is canonical text, read here as UTF-8 through
+``importlib.resources`` and never imported as code. A name is checked against
+``FSM_NAMES`` before it is joined into a path, and only deep copies are handed out. A file
+that is missing or unparsable raises its own error: a packaging bug, not an input. This
+module imports nothing else of the package, so any module of it may import this one.
 """
 
 from __future__ import annotations
@@ -49,6 +32,7 @@ FSM_NAMES: tuple[str, ...] = (
     "hybrid",
 )
 
+# The solution keys of the final answer are read in this order (the directory's glob order is alphabetical, so the order is written here).
 STRATEGY_ORDER: tuple[str, ...] = (
     "simple_calculator",
     "analytical",
@@ -67,7 +51,7 @@ _ID_PREFIX = "reasoning."
 
 
 def strategy_id(name: str) -> str:
-    """The executable id of the strategy *name* (a ``ReasoningType`` value)."""
+    """The executable id of the strategy *name*: the one spelling of the id."""
     return f"{_ID_PREFIX}{name}"
 
 
@@ -101,7 +85,8 @@ def load_fsm(name: str) -> dict[str, Any]:
 
 
 def strategy_facts(name: str) -> dict[str, Any]:
-    """The four facts of the strategy *name*, fresh (``KeyError`` when not a strategy)."""
+    """``{description, aliases, results, solution_key}`` of the strategy *name*,
+    fresh on every call (``KeyError`` when not a strategy)."""
     if name not in STRATEGY_ORDER:
         raise KeyError(name)
     document = _document(name)

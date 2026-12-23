@@ -1,34 +1,19 @@
-"""The reasoning strategies and ``reasoning.solve`` as executables (roadmap E2.4).
+"""The reasoning strategies and ``reasoning.solve`` as executables.
 
-``builtin_executables()`` returns ten executables, each a document of ``reasoning/strategies/``:
-the nine strategies (ids ``reasoning.<name>``) run by the engine's ``GraphExecutable``, and
-``reasoning.solve``, the orchestrator document, run by ``solving.asolve``. ``strategy_registry()``
-is a registry of the nine strategies alone: what a solve chooses from. ``fsm_llm.reasoning``
-registers ``builtin_executables`` as the ``reasoning`` source of the ``executable_sources``
-namespace, so ``ExecutableRegistry().load_sources()`` serves them without the engine importing
-this package.
+Each is a document of ``reasoning/strategies/``. ``fsm_llm.reasoning`` registers
+``builtin_executables`` as the ``reasoning`` source of the ``executable_sources`` namespace, so
+``ExecutableRegistry().load_sources()`` serves them without the engine importing this package.
 
-Interface contract:
-
-- ``reasoning.<name>`` (kind ``strategy``, capability ``strategy``, lifecycle ``builtin``): the body
-  is ``body.fsm`` of the file, the very FSM a solve pushes (``strategy_files.load_fsm(name)``); the
-  declaration is its ``body.strategy`` (aliases, results, solution key). The contract is ONE
-  input, ``problem_statement`` (the problem arrives through context, never definition text, so
-  the template AND the instance identity do not depend on it), and NO declared output (plan
-  baa37f40 D-030): a run returns every non-None key of ``results``, so a refused calculator
-  expression returns ``calculation_error_details`` instead of failing the run, and a caller with
-  no ``constraints`` runs. The orchestrator hands a pushed strategy its own ``call`` inputs (the
-  four problem keys); the contract's inputs do not limit them. All nine run standalone and none
-  needs a handler: ``simple_calculator`` carries the private primitive its ``call`` state applies
-  (``primitives.private_primitives``, named in ``requires.tools``). The result carries both
-  identities.
-- ``reasoning.solve`` (kind ``fsm``): inputs ``problem``,
-  ``context`` (a mapping, optional) and ``preferred_reasoning_type`` (optional). A run is
-  ``solving.asolve`` with the run context (its interface or ``LLM_MODEL``, log, cancel token,
-  ledger, limits and tools) over the built-in strategies: ``outputs["final_solution"]`` and
-  ``answer`` the same text, ``detail`` with ``reasoning_trace`` and ``summary`` and never the
-  context. A ``call`` state of another graph that pushes this document serves the classifier
-  and the private primitives itself; without them the solve ends ``failed``.
+- ``reasoning.<name>`` (a strategy, run by the engine's ``GraphExecutable``): the body is
+  ``body.fsm`` of the file, the very FSM a solve pushes. The contract is ONE input,
+  ``problem_statement``, and NO declared output: a run returns every non-None key of
+  ``results``, so a refused calculator expression returns ``calculation_error_details``
+  instead of failing the run. The orchestrator hands a pushed strategy its own ``call``
+  inputs; the contract's inputs do not limit them.
+- ``reasoning.solve`` (the orchestrator document, run by ``solving.asolve``): inputs
+  ``problem``, ``context`` (a mapping, optional) and ``preferred_reasoning_type`` (optional).
+  A ``call`` state of another graph that pushes this document serves the classifier and the
+  private primitives itself; without them the solve ends ``failed``.
 """
 
 from __future__ import annotations
@@ -149,8 +134,8 @@ class _SolveRun(FsmInstance):
 
 class _SolveDocument(NonResumableMixin, GraphExecutable):
     """``reasoning.solve``: the orchestrator document, run by ``asolve``, never resumable
-    (a solve owns no continuation, plan 9ee64bbc D-004: a stalled solve is
-    ``aborted/needs_user_input`` whatever log the context holds)."""
+    (a solve owns no continuation: a stalled solve is ``aborted/needs_user_input``
+    whatever log the context holds)."""
 
     def instantiate(
         self,
@@ -162,7 +147,7 @@ class _SolveDocument(NonResumableMixin, GraphExecutable):
 
 
 def builtin_executables() -> list[GraphExecutable]:
-    """The nine strategies in ``STRATEGY_ORDER``, then ``reasoning.solve``."""
+    """The strategies in ``STRATEGY_ORDER``, then ``reasoning.solve``."""
     envelope = _envelope("orchestrator")
     return [
         *(_strategy_executable(name) for name in STRATEGY_ORDER),
@@ -171,19 +156,16 @@ def builtin_executables() -> list[GraphExecutable]:
 
 
 def strategy_registry() -> ExecutableRegistry:
-    """A registry holding the nine built-in strategies: the ``TargetResolver`` of the orchestrator.
+    """A NEW registry holding the built-in strategies: what a solve chooses from.
 
-    Contract: takes nothing and returns a NEW ``ExecutableRegistry`` on every call (the engine
-    owns its own), holding exactly the nine ``reasoning.<name>`` strategies of
-    ``STRATEGY_ORDER`` and not ``reasoning.solve`` (the engine is not its own target). The
-    objects are the ones ``builtin_executables()`` builds, so a strategy resolves with the
-    same identities in either place. Never raises for a packaged file.
+    It holds the ``reasoning.<name>`` strategies of ``STRATEGY_ORDER`` and not
+    ``reasoning.solve`` (the orchestrator is not its own target).
     """
     return _with_builtins(ExecutableRegistry())
 
 
 def strategy_builtins() -> list[Executable]:
-    """The nine built-in strategy executables in ``STRATEGY_ORDER`` (new objects on every call)."""
+    """The built-in strategy executables in ``STRATEGY_ORDER`` (new objects on every call)."""
     # GraphExecutable satisfies the Executable protocol (its attributes are read-only)
     return [cast("Executable", _strategy_executable(n)) for n in STRATEGY_ORDER]
 

@@ -9,17 +9,15 @@ OKF_MAX_FILES = 5_000
 OKF_MAX_FILE_BYTES = 262_144
 OKF_MAX_TOTAL_BYTES = 33_554_432
 OKF_MAX_DEPTH = 16
-# Wall-clock bound for one `load_bundle`, checked between files. Measured
-# (D-017): hostile frontmatter costs about 27 ms/KB in the pure-Python YAML
-# parser, 14 minutes for a full-size hostile bundle without this bound; a
-# legitimate 5,000-file bundle with 1.7 KB of frontmatter per file took 18.9 s,
-# and with 4.5 KB 12.7 ms/file, so 30 s cut real bundles. Callers can lower it
-# with `OKFLimits(max_seconds=...)`.
+# Wall-clock bound for one `load_bundle`, checked between files: hostile
+# frontmatter is slow in the pure-Python YAML parser, and a much lower bound
+# cut real full-size bundles. Callers can lower it with
+# `OKFLimits(max_seconds=...)`.
 OKF_MAX_LOAD_SECONDS = 120.0
 # Flow nesting (`[`/`{`) allowed in one frontmatter block.
 OKF_MAX_YAML_DEPTH = 64
-# A frontmatter block above this is not YAML-parsed (pure-Python PyYAML costs
-# about 0.7 s for 262 KB, so 128 such files would cost minutes).
+# A frontmatter block above this is not YAML-parsed (pure-Python PyYAML is slow
+# on a large block, and a bundle can hold many).
 OKF_MAX_FRONTMATTER_BYTES = 16_384
 # Issues kept per bundle (errors first, then warnings, then info) and the
 # characters kept of the root `index.md` body.

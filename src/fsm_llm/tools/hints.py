@@ -83,8 +83,7 @@ def _accepts_extra_keywords(sig: inspect.Signature) -> bool:
 def callable_name(fn: Any) -> str:
     """A display name for any callable: ``__name__``, else its type's name.
 
-    ``functools.partial`` objects and callable instances have no ``__name__``
-    (review item 3: ``register_function`` raised AttributeError for them).
+    ``functools.partial`` objects and callable instances have no ``__name__``.
     """
     return getattr(fn, "__name__", None) or type(fn).__name__
 

@@ -86,15 +86,11 @@ def make_run_dir(
 ) -> Path:
     """Create and return a fresh run directory under ``root``.
 
-    Interface contract (callers: the examples runner and the conversation-case
-    runner):
-        - Name: ``<YYYY-MM-DD_HH-MM>_<git-short-hash of cwd>_<model_slug>``
-          (local time, ``now`` defaults to the current time). When that name
-          exists, ``_2``, ``_3``, ... is appended; an existing directory is
-          never reused or overwritten (created with ``exist_ok=False``).
-        - Missing parents of ``root`` are created.
-        - Raises ``EvalError`` when the directory cannot be created (unwritable
-          root, or ``MAX_RUN_DIR_SUFFIX`` names already taken).
+    The name is ``<YYYY-MM-DD_HH-MM>_<git-short-hash of cwd>_<model_slug>``
+    (local time). When that name exists, ``_2``, ``_3``, ... is appended; an
+    existing directory is never reused or overwritten. Missing parents of
+    ``root`` are created. Raises ``EvalError`` when the directory cannot be
+    created (unwritable root, or ``MAX_RUN_DIR_SUFFIX`` names already taken).
     """
     stamp = (now or datetime.now()).strftime(RUN_DIR_TIMESTAMP_FORMAT)
     base = f"{stamp}_{git_short_hash(cwd)}_{model_slug(model)}"
@@ -125,12 +121,11 @@ def open_run_dir(
 ) -> Path:
     """Create the directory one run writes into and return it.
 
-    Interface contract (callers: the examples and conversation-case runners):
-        - ``output_dir`` given: used verbatim; it may exist only if it is an
-          empty directory (a run never writes over another run's files).
-        - ``output_dir`` ``None``: a fresh directory under ``output_root`` from
-          :func:`make_run_dir`, named after the git commit of ``cwd``.
-        - Raises ``EvalError`` when neither is possible.
+    ``output_dir`` given: used verbatim; it may exist only if it is an empty
+    directory (a run never writes over another run's files). ``output_dir``
+    ``None``: a fresh directory under ``output_root`` from :func:`make_run_dir`,
+    named after the git commit of ``cwd``. Raises ``EvalError`` when neither is
+    possible.
     """
     if output_dir is None:
         return make_run_dir(output_root, model, cwd=cwd)

@@ -2,20 +2,14 @@
 Byte-faithful editing of one OKF concept file, for an editor such as the monitor.
 
 A caller names a bundle folder (under a root it controls) and a concept id, never a
-file path. Bundles: ``bundle_path``, ``list_bundles``, ``create_bundle``. One
-concept: ``read_concept_file`` (the stored bytes as text, their digest and whether
-they may be edited), ``check_concept_text`` (the issues of an edited text),
-``save_concept_file`` and ``delete_concept_file`` (both carry the digest of what
-was read).
+file path. A save or delete carries the digest of what was read.
 
-SECURITY: every target passes ``security.resolve_within`` and must EQUAL its
-lexical path (no symbolic link anywhere below the root, through the writer's
-``_target_problem``); a read opens with ``O_NOFOLLOW`` and refuses what is not a
-regular file; a save writes only a text that ``parse_concept_text`` accepts with no
-error and that the loader would load (the id rule, the depth, the byte cap, strict
-UTF-8, not a reserved name, no lookalike of an existing name). A refusal raises
-``OKFError`` with ``details["code"]`` in ``constants.FILE_EDIT_CODES`` and a fixed
-message that never names a path, and leaves the disk as it was.
+SECURITY: every target must EQUAL its resolved path (no symbolic link anywhere
+below the root, the writer's ``_target_problem``); a read refuses what is not a
+regular file; a save writes only a text the loader would load with no error. A
+refusal raises ``OKFError`` with ``details["code"]`` in
+``constants.FILE_EDIT_CODES`` and a fixed message that never names a path, and
+leaves the disk as it was.
 """
 
 from __future__ import annotations
@@ -123,10 +117,9 @@ def _target(
 def bundle_path(root: str | os.PathLike[str], name: str) -> Path:
     """The path of bundle *name* under *root* (it need not exist).
 
-    Interface contract: *name* must already be its own
-    ``core.fsm_library.safe_name`` (1 to 64 lower-case letters, digits, ``-`` or
-    ``_``, no normalisation), else ``bad_name``; ``<root>/<name>`` may not be or
-    pass through a symbolic link (``unsafe_path``). *root* must be a directory
+    *name* must already be its own ``core.fsm_library.safe_name`` (no
+    normalisation), else ``bad_name``; ``<root>/<name>`` may not be or pass
+    through a symbolic link (``unsafe_path``). *root* must be a directory
     (``not_found``); it is resolved, so the returned path has no link in it and
     is what ``read_concept_file`` and the others take."""
     try:
@@ -144,11 +137,11 @@ def list_bundles(
 ) -> tuple[list[str], int]:
     """``(names, skipped)``: the bundle folders directly under *root*, sorted.
 
-    Interface contract: a bundle is a real directory (not a symbolic link) whose
-    name is its own safe name; dot entries and files are ignored; a symlinked
-    directory, an unsafe name and every folder past *limit* are counted in
-    ``skipped``. At most ``OKF_MAX_FILES`` entries of *root* are read. A missing
-    root is ``not_found``, an unreadable one ``io``."""
+    A bundle is a real directory (not a symbolic link) whose name is its own safe
+    name; dot entries and files are ignored; a symlinked directory, an unsafe
+    name and every folder past *limit* are counted in ``skipped``. At most
+    ``OKF_MAX_FILES`` entries of *root* are read. A missing root is
+    ``not_found``, an unreadable one ``io``."""
     base = fileio._root_dir(root, _refuse)
     try:
         with os.scandir(base) as scan:
@@ -200,19 +193,14 @@ def read_concept_file(
 ) -> dict[str, Any]:
     """The stored file of *concept_id* in *bundle*.
 
-    Interface contract: returns ``{"text", "digest", "editable", "reason"}``:
-    ``digest`` is the sha256 hex of the stored bytes (pass it back to save or
-    delete), ``text`` those bytes decoded as strict UTF-8, ``editable`` True and
-    ``reason`` ``None``; a reserved ``index`` or ``log`` file is read with
-    ``editable`` False and reason ``reserved``, a file that is not UTF-8 with
-    reason ``not UTF-8 text`` and ``text`` decoded with replacement characters
-    for display only (a save of it is refused), a read-only file or folder with
-    ``the file is read-only`` or ``the folder is read-only``; the first of these
-    that holds is the reason. *bundle* is a
-    directory path with no symbolic link in it (``bundle_path``). Refusals:
-    ``bad_name``,
-    ``unsafe_path`` (a link, a FIFO, a device, a directory), ``not_found``,
-    ``too_large`` (over ``OKF_MAX_FILE_BYTES``), ``io``."""
+    Returns ``{"text", "digest", "editable", "reason"}``: ``digest`` is the sha256
+    hex of the stored bytes (pass it back to save or delete) and ``text`` those
+    bytes decoded as UTF-8. View only (``editable`` False, with the ``reason``):
+    a reserved ``index`` or ``log`` file, a file that is not UTF-8 (``text`` then
+    holds replacement characters, for display only), a read-only file or folder.
+    *bundle* is a directory path with no symbolic link in it (``bundle_path``).
+    Refusals: ``bad_name``, ``unsafe_path`` (a link, a FIFO, a device, a
+    directory), ``not_found``, ``too_large``, ``io``."""
     target = _target(_bundle_dir(bundle), concept_id, allow_reserved=True)
     reserved = _is_reserved(concept_id.split("/")[-1])
     return fileio._read_for_editor(
@@ -227,14 +215,12 @@ def read_concept_file(
 def check_concept_text(concept_id: str, text: str) -> list[OKFIssue]:
     """The issues of *text* saved as *concept_id*; pure, no file system.
 
-    Interface contract: never raises. The writer-side errors come first
-    (``id-unsafe``, ``id-reserved``, ``file-too-large`` over ``OKF_MAX_FILE_BYTES``
-    UTF-8 bytes, ``not-utf8`` for a lone surrogate), then the issues of
-    ``parse_concept_text`` (the loader's own parse), then one ``control-chars``
-    info when the text holds control or format characters other than line ends,
-    tabs and a leading BOM (kept as written: they are flagged, never removed). A
-    text over the byte cap is not parsed. A save is refused when any issue is an
-    error."""
+    Never raises. The writer-side errors come first (``id-unsafe``,
+    ``id-reserved``, ``file-too-large``, ``not-utf8`` for a lone surrogate), then
+    the issues of ``parse_concept_text`` (the loader's own parse), then one
+    ``control-chars`` info for control or format characters (flagged, never
+    removed). A text over the byte cap is not parsed. A save is refused when any
+    issue is an error."""
     issues: list[OKFIssue] = []
     cid = concept_id if isinstance(concept_id, str) else None
 
@@ -287,20 +273,21 @@ def save_concept_file(
 ) -> str:
     """Write *text* as the file of *concept_id* in *bundle*; return its new digest.
 
-    Interface contract: the file holds exactly ``text.encode("utf-8")``.
-    ``expected_digest=None`` creates: exclusive (``os.link``), the umask decides
-    the mode, missing folders are made (and removed again on a failure); an
-    existing name, or a lookalike of an existing name in its folder, is
-    ``exists``. A digest replaces: the stored file must be a regular UTF-8 file
-    whose bytes hash to it (else ``conflict``, or ``not_text``) and that this
-    process may write (else ``io``), and it keeps its permission bits. Under one
-    module lock with the check. Refusals, the disk unchanged: the errors of ``check_concept_text`` (``bad_name``, ``reserved``,
-    ``too_large``, ``not_text``, ``invalid`` with ``details["issues"]``),
-    ``unsafe_path`` (a link anywhere below the bundle, a FIFO, a directory or a
-    file where a folder goes), ``not_found`` (no bundle), ``conflict``, ``exists``,
-    ``io`` (the temp file is removed). Residuals: another process writing between
-    the check and the replace wins; a bundle at its load caps (``OKF_MAX_FILES``,
-    ``OKF_MAX_TOTAL_BYTES``) may not load a new file."""
+    The file holds exactly ``text.encode("utf-8")``.
+
+    - ``expected_digest=None`` creates, exclusively: the umask decides the mode
+      and missing folders are made (and removed again on a failure). An existing
+      name, or a lookalike of one in its folder, is ``exists``.
+    - A digest replaces: the stored file must be a regular UTF-8 file whose bytes
+      hash to it (else ``conflict``, or ``not_text``); it keeps its permission
+      bits.
+    - Refusals, the disk unchanged: the errors of ``check_concept_text``
+      (``bad_name``, ``reserved``, ``too_large``, ``not_text``, ``invalid`` with
+      ``details["issues"]``), ``unsafe_path`` (a link anywhere below the bundle,
+      a FIFO, a directory or a file where a folder goes), ``not_found`` (no
+      bundle), ``conflict``, ``exists``, ``io``.
+    - Not covered: another process writing between the check and the replace
+      wins; a bundle at its load caps may not load a new file."""
     base = _bundle_dir(bundle)
     if (refusal := _id_refusal(concept_id, allow_reserved=False)) is not None:
         raise refusal
@@ -339,11 +326,10 @@ def delete_concept_file(
 ) -> None:
     """Delete the file of *concept_id* in *bundle* (one ``os.unlink``).
 
-    Interface contract: the stored file must be a regular file whose bytes hash to
-    *expected_digest* (``conflict`` otherwise, the file kept); never a directory or
-    a link (``unsafe_path``), never ``index`` or ``log`` (``reserved``); a missing
-    file is ``not_found``. Under one module lock with the check. Folders left
-    empty are kept."""
+    The stored file must be a regular file whose bytes hash to *expected_digest*
+    (``conflict`` otherwise, the file kept); never a directory or a link
+    (``unsafe_path``), never ``index`` or ``log`` (``reserved``); a missing file is
+    ``not_found``. Folders left empty are kept."""
     base = _bundle_dir(bundle)
     with _LOCK:
         target = _target(base, concept_id, allow_reserved=False)

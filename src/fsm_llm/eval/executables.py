@@ -34,13 +34,12 @@ def is_document_path(name: str) -> bool:
 def resolve_executable(name: str) -> tuple[Executable, ExecutableRegistry]:
     """The executable ``name`` and the registry it runs under.
 
-    Interface contract (callers: ``cases.load_cases``, :func:`run_executable`):
-        - A new registry per call, holding the built-ins of the ``executable_sources``
-          namespace; a ``name`` ending in ``.json`` is read as one envelope document and added
-          to it (so a preset file finds its base), any other ``name`` is an exact id.
-        - Raises ``ExecutableError`` for an unknown id, an invalid document or a document whose
-          id a built-in has, ``OSError`` for a file that cannot be read and ``ValueError`` for
-          one that is not UTF-8 JSON.
+    A new registry per call, holding the built-ins of the ``executable_sources``
+    namespace; a ``name`` ending in ``.json`` is read as one envelope document and added
+    to it (so a preset file finds its base), any other ``name`` is an exact id. Raises
+    ``ExecutableError`` for an unknown id, an invalid document or a document whose id a
+    built-in has, ``OSError`` for a file that cannot be read and ``ValueError`` for one
+    that is not UTF-8 JSON.
     """
     registry = ExecutableRegistry()
     registry.load_sources()
@@ -86,13 +85,12 @@ def run_executable(
 ) -> dict[str, Any]:
     """Run the executable of ``case`` once and return the ``TrialResult`` fields it gives.
 
-    Interface contract (caller: ``cases.run_case_trial``, once per trial). Never raises for
-    a failing run. A fresh registry, executable and interface (``factory()``, else one built
-    from ``config``); the run is ``Executable.run(case.inputs, context=RunContext(...))`` with
-    ``case.max_seconds`` (default ``DEFAULT_RUN_MAX_SECONDS``) as its time budget and no
-    tools, callables, approver or event log. A run that returned gives ``status``,
-    ``reason``, ``context`` (its outputs) and ``responses`` (its answer), whatever the
-    status; an exception, or a true ``stop()`` before the run, gives ``error`` alone.
+    Never raises for a failing run. A fresh registry, executable and interface
+    (``factory()``, else one built from ``config``); the run has ``case.max_seconds``
+    (default ``DEFAULT_RUN_MAX_SECONDS``) as its time budget and no tools, callables,
+    approver or event log. A run that returned gives ``status``, ``reason``, ``context``
+    (its outputs) and ``responses`` (its answer), whatever the status; an exception, or a
+    true ``stop()`` before the run, gives ``error`` alone.
     """
     assert case.executable is not None
     try:

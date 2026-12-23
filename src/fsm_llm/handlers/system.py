@@ -54,11 +54,7 @@ def _record_handler(
 
 
 class HandlerSystem:
-    """
-    Central orchestrator for executing custom functions during FSM execution.
-
-    This class manages the registration and execution of handlers, providing error
-    handling and context management.
+    """Registers handlers and runs the qualifying ones at a timing.
 
     One ``HandlerSystem`` serves every conversation of an ``API``, so the
     timed-handler straggler cap (``constants.MAX_TIMED_HANDLER_STRAGGLERS``)
@@ -71,34 +67,26 @@ class HandlerSystem:
         handler_error_mode: HandlerErrorMode | str = HandlerErrorMode.CONTINUE,
         handler_timeout: float | None = None,
     ):
-        """
-        Initialize the handler system with specified error handling behavior.
+        """*handler_error_mode* is a ``HandlerErrorMode`` or its value string
+        (``"continue"`` or ``"raise"``); anything else raises ``ValueError``.
 
-        :param handler_error_mode: How to handle errors during handler execution:
-            a ``HandlerErrorMode`` or its value string (``"continue"`` or
-            ``"raise"``), coerced once here
-        :type handler_error_mode: HandlerErrorMode | str
-        :param handler_timeout: Maximum seconds a handler may run before timeout.
-            ``None`` disables timeout (default). Reachable through
-            ``API(handler_timeout=...)``.
-        :type handler_timeout: float | None
-        :raises ValueError: If handler_error_mode is not one of: continue, raise
+        *handler_timeout* is the seconds one handler may run; ``None`` (the
+        default) runs handlers inline with no limit.
         """
         # Rebound, never mutated in place (copy-on-write, see register_handler).
         self.handlers: list[FSMHandler] = []
         self._registration_lock = threading.Lock()
         self.handler_error_mode = HandlerErrorMode.from_string(handler_error_mode)
         self.handler_timeout = handler_timeout
-        # Timed-handler threads still running after their timeout (D-049).
+        # Timed-handler threads still running after their timeout.
         self._stragglers: list[threading.Thread] = []
         self._stragglers_lock = threading.Lock()
 
     def register_handler(self, handler: FSMHandler) -> None:
-        """
-        Register a new handler with the system and maintain priority ordering.
+        """Add *handler*, keeping priority order (lower numbers first).
 
-        :param handler: The handler instance to register
-        :type handler: FSMHandler
+        Raises ``TypeError`` for a priority that is a bool or no real number and
+        ``ValueError`` for NaN.
         """
         # Rebind a NEW sorted list under the lock (an in-place sort shows readers an empty list); reject an unorderable priority HERE, naming the handler.
         priority = getattr(handler, "priority", 100)
@@ -119,12 +107,11 @@ class HandlerSystem:
     def handlers_at(self, timing: HandlerTiming) -> list[FSMHandler]:
         """Return the registered handlers that subscribe to ``timing``.
 
-        Contract: pure and cheap (no ``should_execute`` call, no copying);
-        returns a new list in priority order. A handler with no ``timings``
-        attribute, or ``timings is None``, subscribes to every timing. An empty
-        result means ``execute_handlers`` would do nothing at this timing.
+        Pure and cheap (no ``should_execute`` call, no copying); returns a new
+        list in priority order. A handler with no ``timings`` attribute, or
+        ``timings is None``, subscribes to every timing.
         """
-        registered = self.handlers  # one snapshot reference (D-019)
+        registered = self.handlers  # one snapshot reference
         return [
             h
             for h in registered
@@ -139,24 +126,12 @@ class HandlerSystem:
         context: dict[str, Any],
         updated_keys: set[str] | None = None,
     ) -> dict[str, Any]:
-        """
-        Execute all qualifying handlers at the specified timing point.
+        """Run the qualifying handlers of *timing* and return their merged updates.
 
-        Properly cascade context updates between handlers, ensuring that each handler
-        sees the cumulative changes made by previous handlers.
-
-        :param timing: The lifecycle hook point being executed
-        :type timing: HandlerTiming
-        :param current_state: Current state identifier of the FSM
-        :type current_state: str
-        :param target_state: Target state identifier (None if not transitioning)
-        :type target_state: str | None
-        :param context: Current context data dictionary
-        :type context: dict[str, Any]
-        :param updated_keys: Set of context keys being updated (for CONTEXT_UPDATE timing)
-        :type updated_keys: set[str] | None
-        :return: Dictionary containing all context updates from executed handlers
-        :rtype: dict[str, Any]
+        Each handler sees the updates of the ones before it; *context* itself is
+        not written. A failure is logged and skipped in ``continue`` mode and
+        raised as ``HandlerExecutionError`` in ``raise`` mode or for a
+        ``critical`` handler.
         """
         output_context: dict[str, Any] = {}
         candidates = self.handlers_at(timing)
@@ -169,17 +144,11 @@ class HandlerSystem:
         def _report_and_maybe_raise(
             handler_name: str, handler: FSMHandler, exc: Exception
         ) -> None:
-            """Log + apply the configured handler_error_mode for a failure at ``handler``.
-
-            Shared by the ``should_execute()`` probe and the actual handler
-            execution below so both failure points get identical error-mode
-            semantics without duplicating the raise/continue decision twice.
-            Raises ``HandlerExecutionError`` (critical or handler_error_mode="raise");
-            otherwise returns normally (handler_error_mode="continue").
-            """
-            # C6: a condition lambda's failure arrives already wrapped by
-            # `LambdaHandler.should_execute`; wrapping it again doubled the
-            # message and hid the real cause behind `original_error`.
+            """Log the failure, then raise ``HandlerExecutionError`` (critical or
+            ``raise`` mode) or return (``continue`` mode); shared by the probe and
+            the execution."""
+            # A condition lambda's failure arrives already wrapped by
+            # `LambdaHandler.should_execute`: do not wrap it again.
             if isinstance(exc, HandlerExecutionError):
                 error = exc
             else:
@@ -192,13 +161,11 @@ class HandlerSystem:
                     raise error
                 raise error from exc
 
-        # Execute applicable handlers in priority order (lower priority numbers first)
         for handler in candidates:
             handler_name = getattr(handler, "name", handler.__class__.__name__)
             probe_context = context if updated_context is None else updated_context
 
             try:
-                # Check if this handler should execute based on current conditions
                 should_run = handler.should_execute(
                     timing, current_state, target_state, probe_context, updated_keys
                 )
@@ -216,13 +183,11 @@ class HandlerSystem:
             logger.debug(f"Executing handler {handler_name} at {timing.name}")
 
             try:
-                # Execute the handler with optional timeout
                 result = self._execute_single_handler(
                     handler, updated_context, handler_name
                 )
                 _record_handler(handler_name, timing, None, result)
 
-                # Update context with handler result if valid
                 if isinstance(result, dict):
                     updated_context.update(result)
                     output_context.update(result)
@@ -244,18 +209,14 @@ class HandlerSystem:
     def _execute_single_handler(
         self, handler: FSMHandler, context: dict[str, Any], handler_name: str
     ) -> dict[str, Any] | None:
-        """Execute a single handler, optionally with timeout protection.
+        """Run one handler, inline or under ``handler_timeout``.
 
-        When ``handler_timeout`` is set, the handler runs on a private copy of
-        ``context`` in a daemon thread joined with the timeout. A handler that
-        finishes in time (returning or raising) has its in-place writes to the
-        copy adopted back into ``context``, exactly as if it had run untimed.
-        On timeout its result and writes are discarded and ``TimeoutError`` is
-        raised; the thread keeps running until the handler returns, but only
-        ever touches its own copy. While ``MAX_TIMED_HANDLER_STRAGGLERS`` such
-        threads are still alive (counted across every conversation this
-        system serves), a new timed call raises ``TimeoutError`` at once
-        without starting a thread.
+        A timed handler runs on a private copy of ``context`` in a daemon thread.
+        Finished in time (returning or raising), its writes to the copy are
+        adopted into ``context``. On timeout its result and writes are discarded
+        and ``TimeoutError`` is raised; the thread keeps running on its own copy.
+        While ``MAX_TIMED_HANDLER_STRAGGLERS`` such threads are alive a new timed
+        call raises ``TimeoutError`` at once without starting a thread.
         """
         if self.handler_timeout is None:
             return handler.execute(context)
@@ -295,7 +256,7 @@ class HandlerSystem:
                 outcome["error"] = exc
 
         # The worker runs in a copy of the caller's context, so a ContextVar the
-        # caller set (a monitor handler's states, F-HV-01) is visible to it.
+        # caller set (a monitor handler's states) is visible to it.
         worker = threading.Thread(
             target=contextvars.copy_context().run,
             args=(_run,),
@@ -310,10 +271,10 @@ class HandlerSystem:
             raise _HandlerTimedOut(
                 f"Handler '{handler_name}' timed out after {self.handler_timeout}s"
             )
-        # D-049: the thread is done, so `private` is final. Adopt it wholesale
-        # (sets, nested edits and deletes), so turning a timeout on does not
-        # change what later handlers see. Do NOT adopt before the join says
-        # the thread finished: a straggler's writes must stay invisible (C2).
+        # The thread is done, so `private` is final. Adopt it wholesale (sets,
+        # nested edits and deletes), so turning a timeout on does not change what
+        # later handlers see. Do NOT adopt before the join says the thread
+        # finished: a straggler's writes must stay invisible.
         context.clear()
         context.update(private)
         if "error" in outcome:

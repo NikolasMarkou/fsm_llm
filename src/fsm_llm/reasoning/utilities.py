@@ -20,11 +20,10 @@ def lookup_reasoning_type(
 ) -> str | None:
     """The strategy a spelling names (a name or an alias, case and padding ignored), or ``None``.
 
-    Contract: ``registry`` is the ``ExecutableRegistry`` whose eligible strategies
-    (``selection.strategy_choices``) are consulted; ``None`` means the nine built-ins. Never
-    raises for a ``str`` and never logs a spelling it does not know (``map_reasoning_type`` is
-    its warning wrapper); a registry with a skipped strategy logs that WARNING per call, so a
-    long-lived caller reads the choices once (a solve does).
+    ``registry`` is the ``ExecutableRegistry`` whose eligible strategies are consulted;
+    ``None`` means the built-ins. Never logs a spelling it does not know
+    (``map_reasoning_type`` is its warning wrapper); a registry with a skipped strategy logs
+    that WARNING per call, so a long-lived caller reads the choices once.
     """
     choice = find_choice(choices_for(registry), type_str)
     return None if choice is None else choice.name
@@ -33,13 +32,8 @@ def lookup_reasoning_type(
 def map_reasoning_type(
     type_str: str, *, registry: ExecutableRegistry | None = None
 ) -> str:
-    """
-    Map a reasoning type string to a standardized value.
-
-    :param type_str: Input reasoning type string
-    :param registry: Registry whose strategies are known; ``None`` is the built-in nine
-    :return: The strategy name; an unknown spelling is ``analytical`` with a WARNING
-    """
+    """The strategy name a spelling maps to; an unknown one is ``analytical``
+    with a WARNING. ``registry`` ``None`` means the built-ins."""
     mapped = lookup_reasoning_type(type_str, registry=registry)
     if mapped is None:
         logger.warning(f"Unknown reasoning type '{type_str}', defaulting to analytical")
@@ -51,11 +45,9 @@ def map_reasoning_type(
 def get_available_reasoning_types(
     *, registry: ExecutableRegistry | None = None
 ) -> dict[str, str]:
-    """
-    Get all available reasoning types with descriptions.
+    """The available reasoning types: name -> one-line description (a new dict).
 
-    :param registry: Registry whose eligible strategies are listed (the built-ins first, in
-        their documented order); ``None`` is the built-in nine
-    :return: Dictionary of type name -> one-line description (a new dict on every call)
+    ``registry`` is the registry whose eligible strategies are listed (the
+    built-ins first); ``None`` is the built-ins.
     """
     return {choice.name: choice.description for choice in choices_for(registry)}
