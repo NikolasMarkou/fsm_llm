@@ -60,20 +60,7 @@ class ToolRegistry:
     """
 
     def __init__(self) -> None:
-        # DECISION plan-2026-07-20T040150-876e7164/D-005 [STALE]: ONE NON-REENTRANT leaf
-        # lock guards EVERY read, write and iteration of the tools. It is the lock of
-        # the `NameRegistry` below (core/names.py, plan ace7a8c8/D-049: the old private
-        # `_tools` dict and `_tools_lock` are gone). Registration racing prompt/schema
-        # building was measured to raise `RuntimeError: dictionary changed size during
-        # iteration` in 20/20 trials (`parallel_react` dispatches tools on a
-        # ThreadPoolExecutor while the main thread rebuilds the prompt), so the lock is
-        # NOT optional on the iteration sites. Do NOT "fix" a deadlock here by switching
-        # to `RLock`: every acquisition is leaf-level and releases before calling any
-        # other method, mirroring `WorkingMemory._lock`'s shell/`_locked()` split
-        # (D-007 of plan-2026-07-19T191147-4b664252) and
-        # `CachingToolRegistry._cache_lock`. Iterating methods snapshot via
-        # `list_tools()` and iterate the snapshot outside the lock, so the lock is
-        # never held across a tool `execute_fn`, an LLM call or a user callback.
+        # One non-reentrant leaf lock (the NameRegistry's) guards every read, write and iteration; never switch to RLock or hold it across a tool call or callback.
         self._registry: NameRegistry[ToolDefinition] = NameRegistry("tools")
 
     def register(self, tool: ToolDefinition, *, replace: bool = False) -> ToolRegistry:
@@ -289,11 +276,7 @@ class ToolRegistry:
         synchronously via asyncio.
         """
         # Handle async tool functions (e.g. MCP tools)
-        # DECISION plan_2026-05-29_d9092060/D-006 [STALE]
-        # original_fn is assigned unconditionally so inspect.signature always sees
-        # the real function, not the sync wrapper.  The coroutine is created
-        # inside the worker lambda so it belongs to the worker thread's event loop
-        # (A-ISSUE-001, A-ISSUE-002).
+        # `original_fn` is assigned unconditionally so `inspect.signature` sees the real function; the coroutine is created in the worker so it belongs to that thread's loop.
         original_fn = fn
         # A partial of a coroutine function, or an instance with an async
         # __call__, is async too (review item 3).
@@ -328,15 +311,8 @@ class ToolRegistry:
         if param_count == 0:
             return fn()
         first_param = next(iter(sig.parameters.values()))  # param_count >= 1 here
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-024: a lone ``**kwargs``
-        # is not the dict-style param. Do NOT pass it the dict positionally:
-        # every zero-argument MCP tool and monitor stub tool failed that way.
-        # DECISION plan-2026-11-06T093029-0068b055/D-018 (extends D-009): the
-        # dict goes in BY POSITION, so only a parameter that can take one is
-        # dict-style. A keyword-only ``payload: dict`` (plain, ``dict[...]``, or
-        # ``= None``) is a named schema property: call it by keyword. Do NOT pass
-        # it the dict positionally (TypeError on every call) and do NOT widen
-        # the bare-dict rule beyond the single-parameter case.
+        # A lone `**kwargs` is not the dict-style parameter: never pass it the dict positionally (every zero-argument tool failed that way).
+        # The dict goes in by position, so a keyword-only `payload: dict` is called by keyword; never widen the bare-dict rule beyond the single-parameter case.
         by_position = first_param.kind not in (
             inspect.Parameter.KEYWORD_ONLY,
             inspect.Parameter.VAR_KEYWORD,
@@ -346,11 +322,7 @@ class ToolRegistry:
             return fn(parameters)
         # Detect the dict-style pattern: fn(params: dict) with schema
         ann = first_param.annotation
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-024
-        # A dict[...] generic or a string annotation (__future__) is the
-        # dict-style form only when the schema does not name the parameter; do
-        # NOT widen the bare-`dict` rule, a schema-named dict param is called
-        # by keyword.
+        # A `dict[...]` generic or a string annotation is dict-style only when the schema does not name the parameter; a schema-named dict parameter is called by keyword.
         if (
             param_count == 1
             and by_position
@@ -366,15 +338,7 @@ class ToolRegistry:
         params = sent
         if schema_props and not _accepts_extra_keywords(sig):
             params = {k: v for k, v in sent.items() if k in schema_props}
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-023: bind BEFORE calling.
-        # When the arguments bind, the tool runs exactly once and a TypeError
-        # from its body is a failed call. Do NOT go back to ``try: fn(**params)
-        # except TypeError: <retry>``: that re-ran a tool whose body raised
-        # TypeError after a side effect (TOOL-01). The fallback sees the keys the
-        # model sent (``sent``), before the schema filter, like the old one did.
-        # Positional-only parameters bind by position from their named keys
-        # (`_bind_by_name`); the fallback's arguments are bound the same way,
-        # so a bind error never reaches the tool body.
+        # Bind before calling, so the tool runs exactly once; never go back to `try: fn(**params) except TypeError: retry` (it re-ran a tool after a side effect).
         try:
             bound = _bind_by_name(sig, params)
         except TypeError as bind_error:
@@ -427,14 +391,7 @@ class ToolRegistry:
                 )
 
             schema_props = self._validate_tool_params(tool, tool_call.parameters)
-            # DECISION plan-2026-11-24T193347-3f4530d3/D-006
-            # The event log hook: `tool/call` is written (and fsynced for a side-effecting
-            # call) HERE, after the arguments are validated and BEFORE the body, and a write
-            # that fails raises into the `except` below: a failed result, the body never ran.
-            # `tool/result` is written by THIS caller after the body returned, raised or timed
-            # out (a timeout is `unknown`, never `failed`); the worker thread never writes.
-            # An unregistered name and a cache hit log nothing, a retry is its own call. Do NOT
-            # import the log here (D-005), move the hook after the body, or let it raise out.
+            # `tool/call` is written here, after validation and before the body; a failed write means the body never runs. Never move the hook after the body.
             try:
                 handle = begin_tool(
                     tool.name,

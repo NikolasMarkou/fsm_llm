@@ -305,18 +305,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         runs_tools=False,
         beside_tools=True,
     ),
-    # DECISION plan-2026-12-08T223831-e2f26d0e/D-042
-    # The tools of a batch are run by the engine (a `parallel` state), never by this body: it only writes
-    # down the entries the state recorded. The agent's tools sit beside it in a LIVE VIEW of the agent's
-    # registry (`beside_tools`, `OverlayToolRegistry`), never a copy (a copy drops the cache and retry
-    # wrappers of D-043 (13)), so a model can name only the closed list of the option `tool_targets`; do
-    # NOT run the tools here (a second dispatch path with its own pool), do NOT let the body read the model's
-    # unfiltered `tool_calls` (a call to a name the run lacks is dropped by the graph) and do NOT mark it
-    # `runs_tools=False` (a flagged tool has no approval path in a `parallel` state). The rules the handler
-    # loop held live in `patterns/parallel_react.json` as data and are pinned by tests: the unconditional
-    # `think -> select` fallback (D-002 of plan 3e4eb3e5), the conclude edge that needs evidence or a forced
-    # stop (D-008 of plan c1d5bfbc), the unknown name that is a no-tool call (D-006 of plan bae35b90).
-    # See decisions.md D-042.
+    # The engine runs the tools of a batch (a `parallel` state) and this body only records the entries: never run tools here, read the model's raw `tool_calls` or set `runs_tools=False`.
     RECORD_TOOL: _Primitive(
         reads=(
             "batch",
@@ -427,12 +416,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Run and check the current step of the plan.",
         dispatches=True,
     ),
-    # DECISION plan-2026-12-08T081741-86494fb1/D-007
-    # The whole delegation of a round is ONE tool call: the loop over the subtasks stays in Python, so one
-    # `handler_timeout` bounds it and a run-ending error of a worker stops the next one. Do NOT split it
-    # into a state per worker (step arithmetic over `max_workers`, and the error has no way out), do NOT
-    # mark it as running the agent's tools (a flagged tool passed as `tools=` for the workers would be
-    # refused) and do NOT keep the error holder on the agent (D-042 of plan 06a5ec0a). See decisions.md D-007.
+    # A whole delegation round is ONE tool call with the worker loop in Python: never a state per worker, never marked as running the agent's tools, no error holder on the agent.
     DELEGATE_TOOL: _Primitive(
         reads=(
             ContextKeys.SUBTASKS,
@@ -451,13 +435,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         callables=("worker_factory",),
         dispatches=True,
     ),
-    # DECISION plan-2026-12-08T223831-e2f26d0e/D-020
-    # The whole decomposition is ONE tool call, as the delegation above (D-007 of plan 86494fb1): the
-    # recursion over the subtasks stays in Python, one `handler_timeout` bounds the round and a
-    # run-ending error of a subtask stops the next one. Do NOT make it a graph recursion (a `pattern` is
-    # never a frame, and JsonLogic cannot index a list by a context value), do NOT mark it as running the
-    # agent's tools (ADaPT runs none) and do NOT read the sub-run's seed or clock from `self` (a shared
-    # agent would race): both come from the attempt's scope (`RunScope.seed`, `RunScope.deadline`). See decisions.md D-020.
+    # The whole decomposition is ONE tool call with the recursion in Python: never a graph recursion, never marked as running the agent's tools, seed and clock from the attempt's scope.
     ADAPT_TOOL: _Primitive(
         reads=(ContextKeys.SUBTASKS, ContextKeys.OPERATOR, ContextKeys.CURRENT_DEPTH),
         writes=(ContextKeys.SUBTASK_RESULTS,),
@@ -465,13 +443,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Run the subtasks of a decomposition, each one level down.",
         runs_tools=False,
     ),
-    # DECISION plan-2026-12-08T223831-e2f26d0e/D-040
-    # A sample is the greeting of ONE one-state FSM, run by a branch of the `parallel` state: it never runs
-    # a turn (the outer conversation would be held for it), takes its seed and clock from the attempt's
-    # scope as `adapt_subtasks` does (D-020), and the vote is a second, critical primitive so that "all
-    # samples failed" and a failing `aggregation_fn` end the run as an `AgentError`. Do NOT make the sample
-    # a graph (a branch of a parallel state is a tool) and do NOT give the sample's API the graph's tools.
-    # See decisions.md D-040.
+    # A sample is the greeting of ONE one-state FSM run by a `parallel` branch, and the vote is a second, critical primitive: never make the sample a graph or give its API the graph's tools.
     SAMPLE_TOOL: _Primitive(
         reads=(ContextKeys.TASK, "temperature"),
         writes=("sample",),
@@ -500,10 +472,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
 DISPATCHING_STEPS = frozenset(n for n, p in _PRIMITIVES.items() if p.dispatches)
 
 
-# DECISION plan-2026-12-08T081741-86494fb1/D-006
-# Do NOT replace this with a `agent.step_budget` of the file: a plan step is four graph steps and a replan
-# four, and no `per * max_iterations + 16` both finishes every run the handler pattern finished and keeps
-# `max_iterations` a bound on the tool calls of a small run. See decisions.md D-006.
+# Never replace this with an `agent.step_budget` of the file: a plan step and a replan are four graph steps each, and no per-iteration formula bounds both the run and its tool calls.
 def plan_step_ceiling(max_iterations: int, max_replans: int) -> tuple[int, str]:
     """The core step ceiling of a graph that applies ``CHECK_TOOL``, and its formula.
 
@@ -600,10 +569,7 @@ def with_private_steps_unasked(envelope: ExecutableEnvelope, approver: Any) -> A
     every other call on (a step of a variant that runs the agent's tools would be asked like any call). They can never stand for a tool a model names: ``primitive_registry`` refuses a host tool of
     the same name, and the tool a model selects is one of the closed list of the agent's own tools.
     """
-    # DECISION plan-2026-12-12T001207-8c77cf9e/D-072
-    # The approver is the approval boundary of the run: only a private step that runs none of the host's tools
-    # is exempt. Do NOT exempt a step with `runs_tools`, and do NOT widen the set to an applied primitive or
-    # to a name a model selects. See decisions.md D-072.
+    # The approver is the approval boundary of the run: only a private step that runs none of the host's tools is exempt, never one with `runs_tools` or a name a model selects.
     names = frozenset(
         n for n in step_primitives(envelope) if not _PRIMITIVES[n].runs_tools
     )
@@ -646,13 +612,7 @@ def primitive_writes(envelope: ExecutableEnvelope) -> frozenset[str]:
     )
 
 
-# DECISION plan-2026-12-08T081741-86494fb1/D-005
-# A private primitive goes into a NEW registry of one run's `API`. Do NOT register it on the agent's
-# `tools` (a plan step or a model could then name it), do NOT wrap it in `ShownResults` (it cuts the
-# results the pattern keeps whole), and do NOT give a flagged tool an approval path here: the body
-# calls `execute(call)` with no grant, so the agent and the body both refuse it. Keyed on the call
-# target, not on the pattern id: a preset or a host's copy of the graph needs the tool too.
-# See decisions.md D-005.
+# A private primitive goes into a NEW registry of one run's `API`: never on the agent's `tools`, never wrapped in `ShownResults`, and no approval path for a flagged tool here.
 def primitive_registry(
     agent: Agent,
     *,

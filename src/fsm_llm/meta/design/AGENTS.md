@@ -114,7 +114,7 @@ Chat commands (`COMMANDS`): `/help`, `/show`, `/diff [A B]`, `/check`, `/suggest
 
 ## Invariants and constraints
 
-Read the `# DECISION` anchors before editing near them.
+Read the comments beside the code before editing near them.
 
 - After the first build every free-text message is ONE change request. Do not add intent routing (D-004 of plan 030aea07).
 - The op list is closed and capped. A reply over a cap or outside the list is a refusal for the repair round, never cut or partly applied. The one no-op exception is an `add_transition` of an edge that already exists, reported in `already` (D-017 of plan 030aea07, D-001 of plan fbd481b2).

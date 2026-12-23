@@ -161,14 +161,7 @@ class FSMDefinition(BaseModel):
         ..., description="Starting state identifier", min_length=1
     )
 
-    # DECISION plan-2026-11-12T023759-9013b0e3/D-004: the default is the
-    # registry constant (4.2 when this was written, 4.4 since the roles of plan
-    # 32019baf). `fsm_id` and the library digest hash
-    # `model_dump(exclude_defaults=True)`, so the default is not hashed and an
-    # omitted version keeps its id; an explicit older version ("4.1") is hashed
-    # and moves the id, by design. Do NOT special-case `version` in the hash
-    # (exclude it, or treat "4.1" as the default): that moves the ids of
-    # explicit "3.0" and "4.0" definitions or adds a rule beside D-030.
+    # The default is the registry constant and `fsm_id` hashes `exclude_defaults`: an omitted version keeps its id, an explicit older one moves it; no special case in the hash.
     version: str = Field(
         default=SCHEMA_VERSION_DEFAULT,
         description="FSM definition version",
@@ -182,14 +175,7 @@ class FSMDefinition(BaseModel):
         max_length=MAX_PERSONA_LENGTH,
     )
 
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-033: opt-in and FSM-wide. The
-    # default stays empty because a default-closed rule (auto-minting every
-    # key a transition reads) would freeze 36 of 49 shipped example FSMs. The
-    # pipeline consults it at three filters (bulk return, per-field configs,
-    # post-transition configs). A listed key that is also a
-    # classification_extractions field is NOT covered (classification writes
-    # are a separate channel, in Pass 1 and after a transition: D-002 of plan
-    # 52ce5464); only a framework result key is closed to classification.
+    # Opt-in and FSM-wide, empty by default (default-closed would freeze most example FSMs); a listed key stays classifiable, only a framework result key is closed.
     handler_only_keys: list[str] = Field(
         default_factory=list,
         description=(
@@ -302,27 +288,8 @@ class FSMDefinition(BaseModel):
         problem = role_problem(self)
         if problem is not None:
             raise ValueError(problem)
-        # DECISION plan-2026-11-12T023759-9013b0e3/D-003: a declared version
-        # older than the fields used is a WARNING, once per definition object,
-        # and nothing else. Do NOT raise or add an error here: the loader and
-        # `FSMValidator` must never be stricter than they were (the
-        # never-stricter pins), and a file declaring "4.1" with a `synthesize`
-        # state has always loaded. Library logging is off by default, so the
-        # visible channel is the `FSMValidator` report (`_validate_schema_versions`).
-        # Once per OBJECT, not per construction: pydantic runs this validator
-        # again each time the instance is validated as a field of another model
-        # (`FSMStackFrame` in `API.start_conversation` and `push_fsm`), which
-        # logged one WARNING per conversation. The object is remembered in
-        # `_REPORTED_DEFINITIONS` (by identity, dropped when it is collected).
-        # DECISION plan-2026-11-12T023759-9013b0e3/D-016: the once-per-object
-        # rule above is this decision's. A definition changed after its first
-        # report is not re-reported (accepted).
-        # Do NOT use a `PrivateAttr` or any field for the flag (a private attr
-        # makes pydantic synthesize a `model_post_init` that reaches the public
-        # API snapshot, and a field would reach `model_dump` and move `fsm_id`
-        # and the library digest) and do NOT use a content-keyed or
-        # once-per-process cache (unrelated definitions and tests would
-        # suppress each other).
+        # A declared version older than the fields used is a WARNING and nothing else: the loader and `FSMValidator` are never stricter than they were.
+        # Reported once per object, remembered by identity: no `PrivateAttr` or field (it would reach the API snapshot or `fsm_id`) and no content-keyed or process cache.
         if _first_report(self):
             newer = newer_fields(self)
             if newer:
@@ -336,7 +303,7 @@ class FSMDefinition(BaseModel):
     # The edge rules of a result-key state stay in the LOADER (they need the whole
     # FSM and `FSMValidator` may never be stricter than the loader: do NOT move
     # this call to core/verify/). They are the `check_definition` hook of each
-    # kind in state_kinds.py; `kind_call`'s D-034/D-035 anchor says what the
+    # kind in state_kinds.py; the comment in `kind_call` says what the
     # rules must keep. The real evaluator and `logic_referenced_keys` are handed
     # in because that leaf module cannot import them.
     def _check_kind_rules(self) -> None:
@@ -369,15 +336,7 @@ def definition_canonical(definition: FSMDefinition) -> tuple[str, str]:
     sorted keys and the digest is the 64-hex sha256 of that very text. Takes a
     loaded definition.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-030 (refines D-016): the
-    # hash covers `model_dump(exclude_defaults=True)`, so a field left at
-    # its default (given explicitly or omitted) is not in it and adding an
-    # optional field to the models changes no id. Do NOT hash the full
-    # dump (every new optional field re-ids every FSM, as `completion`
-    # and `handler_only_keys` did), and do NOT use `exclude_unset` (an
-    # explicit default and an omitted field then hash differently) or
-    # `exclude_none` (an explicit None merges into a non-None default).
-    # See D-030.
+    # The hash covers `model_dump(exclude_defaults=True)` so a new optional field changes no id; never the full dump, `exclude_unset` or `exclude_none`.
     return sorted_json_digest(definition.model_dump(exclude_defaults=True))
 
 
@@ -633,21 +592,9 @@ class FSMContext(BaseModel):
         """Update context with new data.
 
         Writes exactly the keys of ``new_data``, internal-prefix keys included
-        (no warning: see the DECISION below).
+        (no warning: see the comment below).
         """
-        # DECISION plan-2026-11-06T093029-0068b055/D-026
-        # No WARNING for an internal-prefix key here. Every caller that reaches
-        # this method writes the key BY NAME through a public write path
-        # (start_conversation seeding, push_fsm inheritance, API.update_context,
-        # the pop-merge diff): agents seed `_max_iterations` etc. on every run,
-        # so the line was noise on the documented path. The accidental paths
-        # never get here: an extraction result is stripped by
-        # `clean_context_keys` first, and a handler delta is merged straight
-        # into `context.data` by `merge_delta` (reserved keys refused there
-        # with their own WARNING). Do NOT re-add a warning in this method, and
-        # do NOT re-inline a prefix check to bring it back; guard a new
-        # accidental-write path at that path. The debug line below names the
-        # keys.
+        # No WARNING for an internal-prefix key here: every caller writes it by name through a public path; guard a new accidental-write path at that path.
         if new_data:
             logger.debug(f"Updating context with keys: {list(new_data.keys())}")
             self.data.update(new_data)
@@ -663,11 +610,7 @@ class FSMContext(BaseModel):
         memory, or with empty buffers, it equals ``dict(data)`` in content
         and key order. Never raises.
         """
-        # DECISION plan-2026-09-21T203800-8a03483a/D-008: the one WM-under-data
-        # merge for every decision point. Do NOT let a buffer value override
-        # context.data (existing FSMs that never write WM must stay
-        # byte-identical) and do NOT merge hidden buffers (get_all_data skips
-        # them; they carry orchestration metadata that must never reach an LLM).
+        # The one working-memory-under-data merge of every decision point: a buffer value never overrides context.data and hidden buffers are never merged.
         if self.working_memory is not None and hasattr(
             self.working_memory, "get_all_data"
         ):
@@ -678,10 +621,7 @@ class FSMContext(BaseModel):
 
     def get_user_visible_data(self) -> dict[str, Any]:
         """``get_merged_data()`` without internal-prefix keys."""
-        # DECISION plan-2026-11-06T093029-0068b055/D-003: key policy lives in
-        # security/ (has_internal_prefix). Do NOT re-add a literal key such
-        # as "system" here: a user key named ``system`` is an ordinary key,
-        # shown to extraction prompts as it already is in Pass 2 and get_data.
+        # Key policy lives in security/ (has_internal_prefix): no literal key such as "system" here, a user key of that name is an ordinary key.
         return {
             key: value
             for key, value in self.get_merged_data().items()

@@ -100,15 +100,7 @@ async def aoffload(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     return await asyncio.to_thread(fn, *args, **kwargs)
 
 
-# DECISION plan-2026-12-08T223831-e2f26d0e/D-032
-# `aoffload_all` is the ONE fan-out of the library: a bounded set of worker hops, joined. Do NOT run
-# the calls of a fan-out on a pool of our own or on the default executor (a hop is `to_thread`, so
-# each worker reads a copy of the caller's Context and the turn scope with it), do NOT run them
-# concurrently in sync mode on a loop that is already running (that blocks it: the sync rule is
-# inline, one by one), do NOT start a call after a failure or after `cancelled()` answers True (the
-# worker reads both BEFORE its call, so a stop is seen by every call not yet started) and do NOT
-# swallow a failure (the first one is re-raised after the join; the others are dropped). See
-# decisions.md D-032.
+# `aoffload_all` is the ONE fan-out: no pool of our own or default executor, inline in sync mode on a running loop, no call after a failure or cancel.
 async def aoffload_all(
     calls: Sequence[Callable[[], T]],
     *,
@@ -208,10 +200,7 @@ def _step(awaitable: Any) -> Any:
         suspended_on = awaitable.send(None)
     except StopIteration as done:
         return done.value
-    # DECISION plan-2026-11-19T025425-51fde95b/D-004: end a suspended step with
-    # throw(GeneratorExit), never close(). On Python 3.11 and 3.12 close() on an asend()
-    # awaitable leaves the async generator "already running" (fixed in 3.14). Raise the
-    # error after this cleanup and outside any finally, so it hides no other error.
+    # End a suspended step with throw(GeneratorExit), never close() (3.11 and 3.12 leave the generator "already running"); raise after the cleanup.
     try:
         awaitable.throw(GeneratorExit)
     except (GeneratorExit, StopIteration, StopAsyncIteration):
@@ -334,10 +323,7 @@ async def aiterate(source: Iterable[T] | AsyncIterable[T]) -> AsyncGenerator[T, 
             if aclose is not None:
                 await aclose()
         return
-    # DECISION plan-2026-11-19T025425-51fde95b/D-043: never close a sync source from the loop
-    # thread while a worker step is inside it (ValueError "generator already executing" would
-    # replace the cancel), and never await that step to end it (a cancel would wait for the
-    # source). `_Stepper` defers the close to the end of the step. See decisions.md D-043.
+    # Never close a sync source from the loop thread while a worker step is inside it, and never await that step: `_Stepper` defers the close.
     stepper = _Stepper(iter(source))
     try:
         while True:
@@ -389,10 +375,7 @@ async def asteps(
     ``yield``: the asyncgen finalizer runs ``aclose`` in another Context, where a reset of a
     token set elsewhere raises ``ValueError``. Closing this generator closes ``source``.
     """
-    # DECISION plan-2026-11-19T193704-f150ec28/D-014
-    # Bind per STEP, never across a ``yield`` (probe p7): do NOT hold a ``with bind():`` around
-    # the whole generator, even though it reads simpler. A consumer that breaks without
-    # ``aclose`` has the finalizer close it in a NEW task, and the token reset raises there.
+    # Bind per STEP, never across a ``yield``: a consumer that breaks without ``aclose`` is finalized in a NEW task, where the token reset raises.
     try:
         while True:
             with bind():

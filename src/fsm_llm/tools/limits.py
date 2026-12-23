@@ -11,13 +11,7 @@ from fsm_llm.core.definitions import AgentError
 from .constants import Defaults
 
 # --- constructor limits -------------------------------------------------------
-# DECISION plan-2026-11-06T093029-0068b055/D-008 (extended in step 12.8, D-020)
-# One rule for every ``max_*`` / ``num_*`` constructor limit of an agent:
-# ``require_int_limit``. Do NOT clamp a bad value silently (``max(1, n)``), do
-# NOT re-inline an ad-hoc ``if n < 1`` check in a pattern (it let True, 1.5, NaN,
-# inf and "3" through, and a bare TypeError for str and None), and do NOT
-# f-string the value into a message (an int past 4300 digits makes the f-string
-# itself raise ValueError): show it through ``bounded_repr``.
+# One rule for every `max_*`/`num_*` constructor limit, `require_int_limit`: never clamp silently, re-inline a check or f-string the value (use `bounded_repr`).
 
 
 def bounded_repr(value: Any, limit: int = 40) -> str:

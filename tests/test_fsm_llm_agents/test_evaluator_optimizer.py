@@ -271,7 +271,7 @@ class _PromptRecordingVersionedLLM(_VersionedLLM):
 
 
 class TestPreviousOutputStaysOutOfFinalContext:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-012 (item 11): the redo stash
+    """The redo stash
     is dropped from ``RunResult.final_context`` only; prompts still see it."""
 
 

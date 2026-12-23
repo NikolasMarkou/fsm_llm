@@ -95,12 +95,7 @@ ERROR_PRIORITY = 900
 # A spent wait deadline goes to `on_timeout` before the way onward and the failure edge, which
 # the same record (`failed/budget_spent`) also passes.
 TIMEOUT_PRIORITY = 50
-# DECISION plan-2026-12-14T200021-f5f132be/D-009
-# Do NOT register a step function under its bare id: a `call` resolves a FRAME before a tool,
-# with no collision error, so a step named like a target of the host's registry (`debate`,
-# `adapt`) ran that target on the model and never the function. Do NOT take the prefix off to
-# keep a tool name short; a registry that holds a name with it is a collision the engine
-# reports.
+# Never register a step function under its bare id: a `call` resolves a frame before a tool, so a step named like a host target would run that target.
 #: The tool of a function step is ``step_<id>``.
 STEP_TOOL_PREFIX = "step_"
 # What a step may set that a wave (one `parallel` state) cannot keep, with its default.

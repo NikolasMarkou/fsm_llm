@@ -218,15 +218,7 @@ def _forget(api: _ApiSurface, root_id: str, entry: Mapping[str, Any]) -> None:
             del box[found[0]]
 
 
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-032
-# With an event log a notice is DURABLE before it can be taken: its entry holds its place in the
-# inbox as pending, its `notice/send` checkpoint is written, and only then does the entry get the
-# send's `seq`, which `settle_wait` names in the `notice/deliver` it writes AFTER the final record.
-# Do NOT let a settle take a pending entry (a death would lose an accepted notice and its deliver
-# could name no send), do NOT write the deliver before the record (a death between them would lose
-# the notice; this order delivers it again: at least once), do NOT read the message-source scope
-# for the `source` (one reader, D-012 of plan 3f4530d3), and do NOT write through any log but the
-# API's own (a log-off API writes nothing, under any scope). See decisions.md D-032.
+# A notice is durable before it can be taken: write notice/send first, never take a pending entry, and write notice/deliver only after the final record (at least once).
 async def _durable(api: _ApiSurface, root_id: str, entry: dict[str, Any]) -> None:
     """Log the PENDING *entry* (its ``notice/send``), then give it the line's ``seq``; on a failure
     or a cancel the entry leaves the inbox and the error propagates (``notify`` queued nothing)."""
@@ -244,12 +236,7 @@ async def _durable(api: _ApiSurface, root_id: str, entry: dict[str, Any]) -> Non
         entry["seq"] = seq  # only now may a settle take it
 
 
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-037
-# A resume gives back what `notify` ACCEPTED as its line holds it: the blob is the REDACTED body (a
-# secret-looking value became `<redacted>`; the host's hook may lengthen or reshape it). Do NOT
-# re-apply the payload cap or the correlation shape here (every later resume of the run would fail
-# with `LogCorruptError`) and do NOT drop an accepted notice; refuse only what the log cannot give
-# back (a bad name, a missing blob, no reference). See decisions.md D-037.
+# A resume gives back each accepted notice as its line holds it (redacted); never re-apply the payload cap or drop one, refuse only what the log cannot give back.
 def rebuilt_inbox(log: EventLog, root_id: str) -> list[dict[str, Any]]:
     """The notices a resume gives back (see the module docstring), as their lines hold them."""
     entries = []
@@ -282,14 +269,7 @@ def restore_inbox(
             api._inbox.setdefault(root_id, deque()).extendleft(reversed(entries))
 
 
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-029
-# A notice is taken in `settle`, AFTER the turn committed, by the waiting state whose own running
-# record is at the idle top of the stack, and it leaves the inbox only once its final record is
-# written. Do NOT take it in Pass 1 or on arrival (a rolled back turn would lose it), do NOT read
-# the name, the correlation key or the returns from the record (from the state's own config), do
-# NOT remove the notice before the write (a cancel or a refused write would lose it), do NOT hold
-# the inbox lock across the write or any other lock (it is a leaf), and do NOT let a notice become a
-# user message, a history entry or an approval answer. See decisions.md D-029.
+# Take a notice in settle after the commit, by the state's own config, and remove it only after the final record is written; it is never a user message or an approval answer.
 async def settle_wait(
     api: _ApiSurface,
     root_id: str,

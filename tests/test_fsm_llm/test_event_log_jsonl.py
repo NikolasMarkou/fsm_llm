@@ -1239,16 +1239,6 @@ class TestSource:
         assert jsonl._fsync is os.fsync
         assert jsonl._truncate is os.ftruncate
 
-    def test_the_d011_anchor_sits_once_at_the_writer_and_names_the_forbidden_shapes(
-        self,
-    ) -> None:
-        text = JSONL_SOURCE.read_text(encoding="utf-8")
-        token = "plan-2026-11-17T100529-21e6f00d/D-011"
-        assert text.count(token) == 1
-        block = text[text.index(f"# DECISION {token}") :].split("\n\n")[0].lower()
-        for phrase in ("shared", "default=str", "text-mode", "buffered", "splitlines"):
-            assert phrase in block, phrase
-
     def test_every_raw_os_open_in_the_module_adds_the_binary_flag(self) -> None:
         tree = ast.parse(JSONL_SOURCE.read_text(encoding="utf-8"))
         opens = [

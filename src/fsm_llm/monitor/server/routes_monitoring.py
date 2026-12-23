@@ -33,10 +33,7 @@ async def api_metrics() -> dict[str, Any]:
     return metrics.model_dump()
 
 
-# DECISION plan-2026-09-28T090000-3c9e41d2/D-005
-# Conversation snapshots wait on the conversation's turn lock (a whole LLM
-# call). Do NOT call them on the event loop: every route and /ws froze for the
-# length of a turn. They run in a worker thread.
+# Conversation snapshots wait on the conversation's turn lock (a whole LLM call), so they run in a worker thread, never on the event loop.
 
 
 @app.get("/api/conversations", dependencies=_GATED)
@@ -270,12 +267,7 @@ async def api_instance_destroy(instance_id: str) -> dict[str, str]:
     """Destroy a managed instance."""
     mgr = get_manager()
     try:
-        # DECISION plan-2026-09-12T065608-089d0ec7/D-007: end_instance can
-        # now block for up to its bounded agent-teardown join timeout (see
-        # instance_manager/lifecycle.py); keep it off the event loop the same way the
-        # launch routes already do, rather than shrinking the join timeout to
-        # sub-second (which would make the teardown warning fire on every
-        # merely-slow agent, not just a genuinely hung one).
+        # end_instance can block for its bounded agent-teardown join, so keep it off the event loop rather than shrinking the join timeout.
         await asyncio.to_thread(mgr.end_instance, instance_id)
         return {"status": "ok"}
     except Exception as e:

@@ -178,10 +178,7 @@ def _read_document(
     A flat envelope of ``None`` ends the load: with the written one for a preset whose base
     cannot be loaded here, with ``(None, None)`` for a document that was refused.
     """
-    # DECISION plan-2026-12-12T001207-8c77cf9e/D-015
-    # A 1.x document is refused here, in one line that names the command. Do NOT convert it
-    # here or anywhere a document is run (no second reader of 1.x): the converter rewrites a
-    # file the user asked to have rewritten, behind `fsm-llm-validate --upgrade` only.
+    # A 1.x document is refused here in one line naming the command; never convert it where a document is run (no second reader of 1.x).
     if is_envelope_1x(data):
         verdict.note("schema", "error", ENVELOPE_1X_REFUSAL)
         return None, None

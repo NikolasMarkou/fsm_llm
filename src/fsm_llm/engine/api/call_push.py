@@ -217,11 +217,7 @@ async def _try_push(
         if isinstance(planned, Reason):
             return refuse(planned)
         resolved, plan = planned
-    # DECISION plan-2026-12-16T004830-b437dce8/D-028
-    # The role is read from the PARENT's own call state here, at every push, and never from the
-    # record (a forged `call_result` selects nothing). A frame is never pushed with the role
-    # dropped: a role the host catalog cannot serve ends `failed/push_failed`. Do NOT keep the role
-    # on the record or in a snapshot, and do NOT widen the frame with it: it only narrows.
+    # Read the role from the parent's own call state at every push, never from the record or a snapshot; it only narrows, and an unserved role fails the push.
     try:
         ambient = ambient_for_call(api, top.conversation_id, top.fsm_definition, state)
     except (FSMError, ValueError) as error:

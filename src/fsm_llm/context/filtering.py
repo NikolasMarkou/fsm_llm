@@ -124,7 +124,7 @@ _JSON_NATIVE_LEAF_TYPES = (str, int, float, bool)
 
 # Stdlib value scalars whose ``str()`` IS the value (an ISO date, a number, a
 # UUID) and carries no attribute fields. EXACT types only: a subclass can
-# override ``__str__``. See decisions.md D-032.
+# override ``__str__``.
 _VALUE_SCALAR_TYPES = frozenset(
     {
         datetime.date,
@@ -155,17 +155,11 @@ def redact_non_json_leaf(value: Any) -> Any:
           ``FileSessionStore.save`` ``default=`` hook);
           ``fsm._strip_internal_mapping`` does NOT use it.
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-010
-    # Redact, do NOT drop (the model still learns the key exists) and do NOT
-    # ``str()`` the object: its ``__str__``/``__repr__`` is exactly the path
-    # that carried `password='...'` fields past every key filter. Do NOT wire
-    # this into `get_data`'s walker: a handler-stored object is legitimate
-    # application data there. See decisions.md D-010.
+    Redact, never drop (the model still learns the key exists) and never ``str()`` the object:
+    its ``__str__`` carried ``password='...'`` fields past every key filter; ``get_data``'s
+    walker does not use this hook, a handler-stored object is legitimate data there.
     """
-    # DECISION plan-2026-09-21T203800-8a03483a/D-032
-    # The stdlib value scalars stay (a date in context is ordinary data and a
-    # prior plan pins it reaching Pass 2); do NOT widen this to `isinstance`
-    # or to arbitrary types with a "safe-looking" `__str__`. See D-032.
+    # The stdlib value scalars stay (a date in context is ordinary data): do NOT widen this to `isinstance` or to types with a "safe-looking" `__str__`.
     if (
         value is None
         or isinstance(value, _JSON_NATIVE_LEAF_TYPES)
@@ -186,10 +180,7 @@ def redacting_json_default(value: Any) -> str:
     ``redact_non_json_leaf`` keep-set; json never calls ``default`` for its
     other kept types), else ``"<redacted:TypeName>"``. Never raises.
     """
-    # DECISION plan-2026-09-22T080837-8b258a25/D-008
-    # Do NOT go back to `default=str`: an object's `__str__` is the path that
-    # carried a secret to disk, to a prompt and to the dashboard. Do NOT copy
-    # the scalar type set here; reuse the leaf hook.
+    # Do NOT go back to `default=str` (an object's `__str__` carried a secret to disk, a prompt and the dashboard) and do NOT copy the scalar type set here: reuse the leaf hook.
     redacted = redact_non_json_leaf(value)
     return str(value) if redacted is value else redacted
 
@@ -203,26 +194,9 @@ def filter_context_tree(
 ) -> dict[Any, Any]:
     """Recursively filter a mapping's keys, bounded at ``max_depth``.
 
-    # DECISION plan-2026-09-12T135914-45a654de/D-016
-    # This is the ONE shared depth-bounded recursion (dict/list/tuple, own
-    # ``_TOO_DEEP`` sentinel, fail-closed at the bound) previously
-    # hand-duplicated byte-identically between `fsm.py`'s
-    # `_strip_internal_value`/`_strip_internal_mapping` and `context.py`'s
-    # `clean_value`/`clean_mapping` closures. It does NOT change, weaken, or
-    # merge either caller's per-key policy -- see `fsm.py`'s own
-    # `# DECISION plan-2026-07-20T040150-876e7164/D-010` comment (kept in
-    # place at that call site) for why `fsm.py`'s predicate MUST stay a bare
-    # `isinstance(key, str) and has_internal_prefix(key)` check with a
-    # no-op `on_drop`: it feeds `API.get_data()`, a per-turn read accessor,
-    # and must never gain `context.py`'s None-stripping, forbidden-pattern
-    # check, or WARNING logging. `context.py`'s richer 5-reason predicate and
-    # its logging/`removed_keys`/`warned_keys` tracking are reproduced
-    # UNCHANGED inside its own `should_drop`/`on_drop` closures at its call
-    # site -- this walker only owns the recursion shape, never the policy.
-    # Do NOT widen `should_drop`'s contract to accept `None`,
-    # `remove_none_values`, or `is_forbidden_context_entry` as walker-level
-    # concepts -- that would be exactly the leak D-010 forbids. See
-    # decisions.md D-016 (and the historical D-010 it respects).
+    This walker owns only the recursion shape, never a caller's policy: ``None``-stripping,
+    ``remove_none_values`` and ``is_forbidden_context_entry`` never become walker-level concepts,
+    because the ``get_data`` caller must stay a bare internal-prefix check with a no-op ``on_drop``.
 
     Contract:
         - ``source``: the mapping to filter (rebuilt into a new dict; never
@@ -280,34 +254,14 @@ def filter_context_tree(
           filter, with a `leaf` hook) -- a "same shape, different behavior"
           extraction, not a policy merge.
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-011
-    # The depth bound alone does not bound WORK: 3-way aliasing at 14 levels
-    # is 3**14 paths and never finished. Guards sit NEXT TO the bound
-    # (never replacing it, per D-010): an active-path `id()` set drops a true
-    # cycle. Do NOT keep a global `seen` set (that drops the second
-    # occurrence of a shared list). See decisions.md D-011.
-    #
-    # DECISION plan-2026-09-21T203800-8a03483a/D-045
-    # Both callers return or COMMIT data (`get_data`, `save_session`, the
-    # extracted-data commit), so this walker must NEVER truncate: do NOT put
-    # a node budget back here (it silently cut a 150,000-item list and
-    # dropped every later key). Aliasing is bounded by memoising per
-    # (container, depth). Cyclic input over the work ceiling RAISES, never
-    # returns a partial value. The truncating budget belongs to the prompt
-    # walker only. See D-045.
-    #
-    # DECISION plan-2026-09-21T203800-8a03483a/D-052
-    # Memoise per SUBTREE, not per graph: one unrelated self-referential dict
-    # must not turn a 1,000-alias list into 200,000 visits and a raise. Do
-    # NOT memoise a container that can reach a cycle (a cached subtree can
-    # reach a container that is active at the reuse site, which must then be
-    # a cycle drop), and do NOT go back to one global acyclic bit. See D-052.
+    The depth bound does not bound work (3-way aliasing at 14 levels is 3**14 paths), so an
+    active-path ``id()`` set drops a true cycle next to it; never a global ``seen`` set, which
+    drops the second occurrence of a shared list.
+    The walker never truncates, because its callers return or commit the data: no node budget
+    here (one silently cut a 150,000-item list) and cyclic input over the work ceiling raises.
+    Memoise per subtree, never a container that can reach a cycle and never one global acyclic bit.
     """
-    # DECISION plan-2026-09-22T080837-8b258a25/D-037
-    # A plain dict of leaves reaches no container, so `reaching` is empty and
-    # `distinct_items` is len(source) either way: skip only the pre-scan. Do
-    # NOT widen to Mapping/dict subclasses (the pre-scan walks a non-dict
-    # Mapping's keys) and do NOT add a truncating shortcut (D-045). See D-037.
+    # A plain dict of leaves skips only the pre-scan: do NOT widen this to Mapping or dict subclasses (the pre-scan walks their keys) or add a truncating shortcut.
     reaching: set[int]
     if type(source) is dict and not any(
         isinstance(value, (dict, list, tuple)) for value in source.values()

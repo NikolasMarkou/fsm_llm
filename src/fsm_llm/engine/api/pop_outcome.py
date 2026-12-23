@@ -114,12 +114,7 @@ def _outcome(
     merged: dict[str, Any] = {}
     if config.returns:
         for parent_key, child_key in config.returns.items():
-            # DECISION plan-2026-12-14T200021-f5f132be/D-008
-            # Every target has one output `answer`, whatever key its document keeps it in: the
-            # DECLARED answer key of the target (a strategy's solution, else an output named
-            # `answer`, else the first declared output) wins over a child key that happens to be
-            # named `answer` (an author key, a model extraction). Do NOT read `answer` first and the
-            # declared key after: a child with its own `answer` replaced a strategy's solution.
+            # The target's declared answer key wins over a child key that happens to be named `answer` (else a child's own `answer` replaces a strategy's solution).
             if child_key == ANSWER_OUTPUT and pushed is not None and pushed.answer_key:
                 child_key = pushed.answer_key
             value = child_data.get(child_key)
@@ -158,14 +153,7 @@ def _handler_written(definition: FSMDefinition) -> frozenset[str]:
     return frozenset(definition.handler_only_keys) - classified
 
 
-# DECISION plan-2026-11-23T122249-baa37f40/D-044
-# The output map of a target is a second road to the merge that the loader refuses for a declared
-# `returns` (`kind_call.check_result_edges` rule 3): a parent key the parent owns (its
-# `handler_only_keys` or any result key, `handler_only_names`) takes a child value only when the
-# CHILD wrote it by a handler. Do NOT drop the rule (a user strategy document could write
-# `hybrid_loop_count` or `validation_result` from its model's reply) and do NOT widen the
-# exception to every child key the child lists as handler-only (a listed key stays classifiable,
-# so a model can still write it: `_handler_written`).
+# A parent-owned key (handler-only or a result key) takes a mapped child value only when the child wrote it by a handler; a listed key alone is not enough.
 def _mapped_returns(
     state_id: str,
     config: CallStateConfig,

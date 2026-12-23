@@ -213,13 +213,7 @@ class MessageSource(str, Enum):
         return _parse(cls, value, "message source")
 
 
-# DECISION plan-2026-11-24T193347-3f4530d3/D-012
-# The source of a message is a record on `turn/start`, never an input of a decision of a turn. Its
-# one reader is `engine/events.open_turn`; do NOT read it in `policy/`, `handlers/`, the HITL gate or
-# a prompt (an approval is never selected by source, and no request byte may carry it), do NOT
-# hold the scope across a `yield`, and do NOT move it to `runtime` (`testing/` may import only
-# core). The `source` argument of `API.notify` (plan b437dce8 D-016) is a separate input and never
-# read from this scope, which still has its one reader. See decisions.md D-012.
+# The message source is a `turn/start` record with one reader (`engine/events.open_turn`): never read it in policy, handlers or a prompt.
 _MESSAGE_SOURCE: ContextVar[MessageSource] = ContextVar(
     "fsm_llm_message_source", default=MessageSource.USER
 )

@@ -47,13 +47,7 @@ __all__ = [
     "role_scope",
 ]
 
-# DECISION plan-2026-11-24T193347-3f4530d3/D-011
-# The purpose is a ContextVar read where the events are written (`runtime/scope.py`), never a
-# `CompletionRequest` field (it would move `kind_equality_baseline.json`, the D5 request
-# goldens and the API snapshot), never a keyword of `RequestObserver` (every fake observer
-# would break) and never the `call_type` (it is behaviour-bearing: Ollama temperature 0, the
-# forced `response_format`, the usage kind). Do NOT read it in a request builder or pass it to
-# a provider, and do NOT hold the scope across a `yield`. See decisions.md D-011.
+# The purpose is a ContextVar read where events are written: never a request field, an observer keyword or the `call_type`, and never held across a `yield`.
 _PURPOSE: ContextVar[Purpose | None] = ContextVar("fsm_llm_purpose", default=None)
 
 #: The purpose each known call type implies when no scope is set: the ``purpose`` column of

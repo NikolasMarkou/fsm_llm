@@ -411,14 +411,7 @@ class TestValidatorAgreesWithFSMDefinition:
             ("intents_too_short", _fsm_with_n_intents(1)),
             ("intents_in_range", _fsm_with_n_intents(15)),
             ("intents_too_long", _fsm_with_n_intents(16)),
-            # DECISION plan-2026-07-20T040150-876e7164/D-001 [STALE] -- VACUITY REPAIR.
-            # The 7 fixtures above touch only `value_error`, `missing` and the
-            # LIST-length classes: i.e. exactly the classes that were ALREADY
-            # promoted. They therefore could not fail no matter how large the
-            # false-green surface got, and in fact all 7 passed while 40 of 51
-            # measured constraint violations were false greens. Every fixture
-            # below exercises a class that WAS false-green. Do not delete these
-            # to "simplify" the case list -- that restores the vacuity.
+            # Each fixture below exercises a class that was false-green; do not delete them to shorten the list (that restores the vacuity).
             ("state_id_pattern", _fsm_violating(("states", "start", "id"), "café")),
             ("state_id_too_long", _fsm_violating(("states", "start", "id"), "s" * 101)),
             ("name_too_short", _fsm_violating(("name",), "")),
@@ -469,11 +462,7 @@ class TestValidatorAgreesWithFSMDefinition:
         assert any(loader_rejects.values()), "no case exercises the reject branch"
         assert not all(loader_rejects.values()), "no case exercises the accept branch"
 
-        # DECISION plan-2026-07-20T040150-876e7164/D-001 [STALE] -- second vacuity guard.
-        # "Both branches were taken" is too weak: the original 7 fixtures
-        # satisfied it while covering only already-promoted classes. Assert the
-        # case list actually SPANS the classes that were false-green, so deleting
-        # a fixture above fails HERE rather than silently shrinking coverage.
+        # Assert the case list spans the classes that were false-green, so deleting a fixture fails here ("both branches taken" is too weak).
         covered = set()
         for _name, data in cases:
             try:
@@ -500,27 +489,9 @@ class TestValidatorAgreesWithFSMDefinition:
     def test_type_coercion_failure_agrees_with_the_loader(self):
         """DELIBERATELY INVERTED. Was `test_simplified_dict_leniency_preserved`.
 
-        # DECISION plan-2026-07-20T040150-876e7164/D-001 [STALE]
-        This test previously asserted the OPPOSITE: that `priority: "not-an-int"`
-        (an `int_parsing` error) must stay a WARNING and leave `is_valid=True`,
-        under the rationale "type-coercion leniency is NOT part of the `missing`
-        widening". That rationale was FALSIFIED BY MEASUREMENT, not by taste:
-
-            API.from_file(<fsm with priority="not-an-int">)
-            -> ValueError: Input should be a valid integer ... [type=int_parsing]
-
-        `API.from_file` hard-refuses this file exactly as it refuses `id: "café"`.
-        Under the standing invariant "api from_file is the truth always", a
-        validator that returns is_valid=True here is emitting a FALSE GREEN --
-        `fsm-llm-validate` exits 0 on a file the loader crashes on. The old
-        assertion was therefore pinning a live defect in place.
-
-        Do NOT re-invert this test to "restore" coercion leniency. Doing so
-        reintroduces the false green AND puts the suite back in contradiction
-        with `test_constraint_sweep_validator_agrees_with_loader`, which derives
-        the same conclusion mechanically from `core/definitions/`. If deliberate
-        coercion leniency is ever genuinely wanted, it has to be implemented in
-        the LOADER first -- the validator only ever mirrors the loader.
+        `API.from_file` refuses an `int_parsing` error, so the validator must report it as an error:
+        do not re-invert this test to restore coercion leniency (a false green); leniency would
+        have to be implemented in the loader first.
         """
         data = _valid_fsm_data()
         data["states"]["start"]["transitions"][0]["priority"] = "not-an-int"
@@ -548,13 +519,8 @@ class TestValidatorAgreesWithFSMDefinition:
         cover `missing` must NOT have flipped it into a deny-list -- if it had,
         this synthetic unknown type would be promoted to an error.
 
-        # DECISION plan-2026-07-20T040150-876e7164/D-001 [STALE]
-        The synthetic stand-in used to be `string_too_short`. That name is now a
-        RECOGNIZED, promoted member of the allow-list (it is loader-raising and
-        was a measured false green), so it can no longer stand in for "a type
-        name this validator has never heard of" -- it would test the promotion
-        branch, not the fail-safe branch. Only the stand-in changed; every
-        assertion below is the original.
+        The stand-in is no longer `string_too_short` (now a promoted member of the allow-list);
+        only the stand-in changed.
 
         The stand-in MUST be a name pydantic does not emit. Do NOT swap in a real
         pydantic type name to "fix" a failure here: that silently converts this
@@ -574,25 +540,7 @@ class TestValidatorAgreesWithFSMDefinition:
 # ------------------------------------------------------------------
 # Mechanical validator/loader agreement sweep.
 #
-# DECISION plan-2026-07-20T040150-876e7164/D-001 [STALE]
-# THE LIST IN validator.py IS NOT THE CONTROL. THIS IS.
-#
-# Three consecutive plans "fixed" the validator/loader disagreement by adding
-# the type names they happened to have looked at, and each time the remaining
-# false greens survived because no test constructed the exact input shape that
-# would expose them. The 7-fixture `test_agreement_property_across_fixtures`
-# passed throughout while 40 of the 51 constraint violations below were live
-# false greens.
-#
-# So this sweep does NOT enumerate type names or fields by hand. It walks
-# `core/definitions/` reflectively from `FSMDefinition`, derives one violating
-# fixture per declared constraint, and asserts agreement as an IFF. A future
-# `Field(...)` constraint that introduces an unlisted pydantic type name fails
-# HERE, loudly, on the commit that adds it.
-#
-# Do NOT "simplify" this into a hardcoded list of cases. A hardcoded list can
-# only ever see the vocabulary its author already knew about, which is the
-# exact failure mode this file has now hit four times.
+# This sweep, not the list in validator.py, is the control: it derives one violating fixture per declared constraint reflectively; never hardcode the cases.
 # ------------------------------------------------------------------
 
 
@@ -1130,7 +1078,7 @@ _VALIDATOR_VIOLATIONS = {
         ("states", "start", "classification_extractions", 0, "fallback_intent"),
         "not_a_declared_intent",
     ),
-    # Step 8 (plan-2026-09-22T080837-8b258a25/D-011): the key set and bounds of
+    # Step 8: the key set and bounds of
     # `ClassificationPromptConfig` and the `transition_classification` shape
     # are checked at load (ValueError -> value_error).
     ("ClassificationExtractionConfig", "_validate_prompt_config"): (

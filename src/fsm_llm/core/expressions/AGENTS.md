@@ -44,7 +44,7 @@ flowchart TD
 | File | Role | Notes |
 | --- | --- | --- |
 | `__init__.py` | Public surface, static `__all__` | Docstring is the specification of the None / UNDEFINED / missing rules |
-| `evaluator.py` | `evaluate_logic`, `_evaluate_logic`, `_evaluate_short_circuit`, `_data_operators`, lambda operators, `_op_has_context`, `_op_context_length`, `_WORK` counter | Read the `# DECISION` anchors (D-006, D-013, D-048, D-054, D-007) before editing dispatch |
+| `evaluator.py` | `evaluate_logic`, `_evaluate_logic`, `_evaluate_short_circuit`, `_data_operators`, lambda operators, `_op_has_context`, `_op_context_length`, `_WORK` counter | Read the comments beside the code before editing dispatch |
 | `access.py` | `get_var`, `is_missing`, `missing`, `missing_some`, `_op_var`, `_op_missing`, `_op_missing_some` | `is_missing` is the one missing predicate |
 | `comparison.py` | `soft_equals`, `hard_equals`, `less`, `less_or_equal`, `greater`, `greater_or_equal`, `as_float`, `_number`, `_numeric_equal`, `_PLAIN_NUMBER_RE` | `_PLAIN_NUMBER_RE` (ASCII) is the one numeric-string grammar |
 | `arithmetic.py` | `_safe_div`, `_safe_mod`, `_minus` | Operands go through `comparison._number` |
@@ -122,7 +122,7 @@ Bounds (from `fsm_llm.constants`): `MAX_JSONLOGIC_DEPTH = 50`, `MAX_JSONLOGIC_IT
 - An operator that takes raw arguments or a lambda body also needs `JSONLOGIC_RAW_ARGUMENT_OPERATIONS` or `JSONLOGIC_LAMBDA_OPERATIONS` in `constants.py` kept in step, because the load-time walk in `core/definitions/transition.py` reads them.
 - Keep operators pure: no clock, no I/O, no model call. Bound anything that builds a collection or a string.
 - New public names go in `__init__.py` `__all__`; the repo's public API snapshot is regenerated with `make api-snapshot`.
-- `# DECISION plan-.../D-NNN` comments state what not to do. Keep them with the code they guard; `tests/fixtures/anchor_multiset.json` tracks them.
+- The comments beside the code state what not to do. Keep them with the code they guard.
 - Semantics changes alter how deployed FSM definitions route. Write a test that fails before the change.
 - Tests, from the repo root:
 

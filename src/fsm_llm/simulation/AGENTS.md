@@ -125,7 +125,7 @@ Module-level, not exported: `roles.roles_of(compiler, executor, judge, *, allow=
 
 ## Working here
 
-- Read the `# DECISION` anchors in `simulator.py` and `roles.py` before editing nearby code.
+- Read the comments beside the code in `simulator.py` and `roles.py` before editing nearby code.
 - A change to a public name or signature needs `make api-snapshot` in the same commit and the diff reviewed.
 - Use the project virtualenv and run from the repo root:
 

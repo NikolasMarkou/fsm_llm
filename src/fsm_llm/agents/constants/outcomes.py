@@ -50,13 +50,7 @@ class StopReason(str, Enum):
     # thread, a monitor) before it reached a final state; recorded by
     # ``Agent.arun``, the last output still ships.
     ENDED = "ended"
-    # DECISION plan-2026-11-06T093029-0068b055/D-025: the final turn's reply
-    # (or an extraction it needed) was cut off by the provider at max_tokens,
-    # so the answer is a fragment or the cut-off apology. Recorded by
-    # the run verdict of ``Agent.arun`` from core's cut-off record
-    # (``CONTEXT_KEY_CUT_OFF``), and by REWOO's plan executor for a cut plan;
-    # the answer text still ships. Only when no other reason forced the stop.
-    # Do NOT report it as success. See decisions.md D-025.
+    # The final reply (or an extraction it needed) was cut at max_tokens: the answer text still ships, only when no other reason forced the stop, and never as success.
     TRUNCATED = "truncated"
 
     @classmethod

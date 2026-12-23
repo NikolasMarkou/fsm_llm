@@ -88,13 +88,7 @@ def _overlay(base: dict[str, Any], top: ExecutableEnvelope) -> dict[str, Any]:
     return doc
 
 
-# DECISION plan-2026-11-24T043150-a555dcfe/D-033
-# A preset is resolved ONCE, here, at load, to a flat document that the one reader (`parse_executable`
-# and the rest of `load_executable`) then checks; the base's template and variants come
-# from the base alone. Do NOT read `extends` anywhere else (an overlay at run time is a second
-# reader of the document), do NOT let a preset replace what the base binds, do NOT lift the depth
-# bound or the cycle check, and do NOT resolve a preset without a lookup (a base that cannot be found
-# is refused, never guessed).
+# A preset is resolved once, here, at load, to a flat document: no second reader of `extends`, no override of what the base binds, the depth and cycle checks stay.
 def resolve_extends(preset: ExecutableEnvelope, lookup: BaseLookup) -> dict[str, Any]:
     """The flat document of *preset*, its chain read through *lookup* (see the module text)."""
     chain = [preset]

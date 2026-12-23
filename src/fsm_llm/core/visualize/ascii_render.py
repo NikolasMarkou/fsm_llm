@@ -167,16 +167,7 @@ def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
 
 def build_fancy_header(name: str) -> list[str]:
     """Create a fancy header for the FSM visualization."""
-    # DECISION plan-2026-09-20T114608-a8e47b88/D-019
-    # Width used to grow with the name (`max(60, len(name) + 10)`), while every
-    # sibling top-level box (METADATA/STATES/TRANSITIONS/PERSONA, all built via
-    # `_section_box_row`) is hard-coded to 60 -- so an FSM name over ~50 chars
-    # rendered a header box WIDER than every box below it, and `.center(width)`
-    # never shortens, so a name that did not fit was never truncated either. Do
-    # NOT let this box's width vary with content again: cap it to 60 like its
-    # siblings, and elide an over-long name through `_fit()` (the same helper
-    # D-033/D-002/D-007 use for exactly this failure shape) instead of growing
-    # the box. See decisions.md D-019.
+    # The header box is 60 wide like its siblings and a long name is elided through `_fit()`; never let the width grow with the name.
     width = 60
     display_name = _fit(name, width - 2)
     lines = [
@@ -203,12 +194,7 @@ def build_metadata_section(
     ]
 
     # Format description with word wrapping
-    # DECISION plan-2026-07-18T051819-80b0bd4d/D-009 [STALE]: do NOT "simplify" this back to
-    # fsm_data.get("description", "No description") + a bare textwrap.wrap(...).
-    # `.get(k, default)` returns None for an explicit null, and textwrap.wrap("")
-    # / wrap("   ") both return [], so `wrapped_desc[0]` raised out of this
-    # public, non-pydantic-validated function. Same guard in `build_states_section`
-    # and `build_transitions_section`.
+    # `or`, not `.get(k, default)`: an explicit null description, or one of only spaces, made `wrapped_desc[0]` raise.
     description = fsm_data.get("description") or "No description"
     # Wrap to the space left AFTER the "Description: " label, so a normal
     # description never reaches `_section_box_row`'s truncation.
@@ -326,10 +312,7 @@ def build_states_section(
         )
 
         # State ID with type and metrics.
-        # DECISION plan-2026-07-19T191147-4b664252/D-022 [STALE]
-        # No leading "│ " here: the border glyph is supplied by `_states_box_row` from the
-        # box's own style. Baking one in produced the doubled "║│ greeting" glyph on every
-        # state box in the default `full` style. See decisions.md D-022.
+        # No leading "│ " here: `_states_box_row` supplies the border glyph, and baking one in doubled it.
         state_line = f" {state_id}{state_type_str}"
         if role_tag := _role_tag(state.get("role")):
             state_line += f" {role_tag}"
@@ -341,16 +324,7 @@ def build_states_section(
             icon_str = " " + " ".join(icons)
             # Make sure we don't exceed the box width
             body = width - len(icon_str)
-            # DECISION plan-2026-09-20T114608-a8e47b88/D-007
-            # A bare `state_line[:body]` here truncates BEFORE `_states_box_row`'s
-            # own `_fit()` call ever sees this string: by the time `_fit` runs, the
-            # content is already exactly `width` chars, so `_fit` is a no-op. That
-            # silently reproduces D-033's byte-identical-row bug for any long-
-            # shared-prefix state that ALSO carries an icon (required_keys/
-            # branching/merge) -- the D-002 fix at `build_state_boxes` did not
-            # cover this sibling site. Route through `_fit` here too, reserving
-            # `body` chars for the state-id text so the trailing icon still fits.
-            # Do NOT go back to a bare slice. See decisions.md D-007.
+            # Through `_fit`, never a bare `state_line[:body]`: a slice here made `_fit` a no-op for long same-prefix ids with an icon.
             state_line = _fit(state_line, body).ljust(body) + icon_str
 
         lines.append(_states_box_row(vertical, state_line))

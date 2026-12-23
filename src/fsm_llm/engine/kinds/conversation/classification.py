@@ -84,8 +84,7 @@ class ConversationClassificationMixin(_ConversationSurface):
           result dict (intent, confidence, reasoning, entities, plus
           ``low_confidence`` when below ``confidence_threshold`` (a non-fallback
           intent is then discarded) and ``context_snapshot`` of the
-          JSON-native ``context_keys`` values), written for every result
-          (plan-2026-09-21T203800-8a03483a/D-005). Readable via
+          JSON-native ``context_keys`` values), written for every result. Readable via
           ``FSMManager.get_complete_conversation``.
 
         Args:
@@ -147,7 +146,7 @@ class ConversationClassificationMixin(_ConversationSurface):
                     f"intent={result.intent}, confidence={result.confidence:.2f}"
                 )
 
-                # plan-2026-09-21T203800-8a03483a/D-005 (A4): the full result
+                # The full result
                 # of EVERY classification of this field (fallback and
                 # discarded low-confidence ones too) is the inspectable
                 # record; see _record_classification_result.

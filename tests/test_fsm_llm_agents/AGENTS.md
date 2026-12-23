@@ -140,7 +140,7 @@ Nothing is exported. Entry points are pytest node ids, for example:
 
 ## Invariants and constraints
 
-Behaviour these tests pin; changing agents code that breaks them is a regression unless the owning DECISION is revised:
+Behaviour these tests pin; changing agents code that breaks them is a regression unless the rule itself is deliberately changed:
 
 - Budget hard ceiling is `max_iterations * Defaults.FSM_BUDGET_MULTIPLIER` (3), passed to core `run_until_terminal` as `max_steps` with the seconds left as `max_seconds`; a spent budget is the value `aborted/budget_spent` of the `RunResult` (`run_guards.stopped_result`). A SelfConsistency sample checks the run's wall-clock deadline itself (`self_consistency_steps.take_sample`, its `deadline` argument). native_fc's ceiling is `2 * max_iterations + 4` (`_step_ceiling`) and its post-loop states are seconds-exempt.
 - `think -> act` is an unconditional lowest-priority fallback; approval edge beats it. Loop states in ADaPT (`assess`, `decompose`), EvalOpt (`generate`) and MakerChecker (`check`) each have exactly one unconditional fallback with the highest priority number.
@@ -180,5 +180,5 @@ Test-writing constraints:
 - Naming: `test_<module>.py`, classes `Test<Feature>`, helpers prefixed `_` (`_make_registry`, `_registry`, `_agent`, `_run`).
 - New agent pattern: add creation, FSM-shape (`FSMDefinition(**fsm)` must validate), constants, handler unit tests, and a loop test with a fake LLM that proves no state BLOCKs.
 - New HITL-capable agent: add it to `_agent_classes()` in `test_hitl_security.py` and to the parametrized cases in `test_think_fallback.py`.
-- Read the `DECISION plan-.../D-NNN` notes in docstrings before changing an assertion; many pin a measured failure.
+- Read the docstring of a test before changing its assertion; many pin a measured failure.
 - No document states this suite's test count; measure it with `pytest tests/test_fsm_llm_agents --collect-only -q | tail -1`.

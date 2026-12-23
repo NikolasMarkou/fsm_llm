@@ -1,28 +1,21 @@
 """The shape rules of the agent pattern FSMs, as rows over the definition dict (plan a555dcfe, step 8).
 
-Each rule was a ``# DECISION`` anchor in a builder under ``agents/fsm_definitions/``. E4.2 (steps 9
-to 18) turns the builders into JSON files, which cannot carry an anchor (``decision_index.py
---check`` refuses an anchor in an unscanned file), and the owner dropped the anchors of replaced
-code (D-029 of plan ace7a8c8). The rules must outlive them, so each is a function over a plain
-definition dict that returns its problems, with one row on today's dicts (GREEN: the rule is true
-now) and one planted mutant on a copy (RED: the rule can fail). After a conversion the rows read
-the file instance: ``definitions()`` is ``tests.executables_corpus.fsm_cases()``, which step 9 and
-the later ones re-point at the file.
+Each rule was a comment in a builder under ``agents/fsm_definitions/``. E4.2 (steps 9 to 18) turns
+the builders into JSON files, which cannot carry a comment. The rules must outlive them, so each is
+a function over a plain definition dict that returns its problems, with one row on today's dicts
+(GREEN: the rule is true now) and one planted mutant on a copy (RED: the rule can fail). After a
+conversion the rows read the file instance: ``definitions()`` is
+``tests.executables_corpus.fsm_cases()``, which step 9 and the later ones re-point at the file.
 
-Anchors each rule replaces (the anchors stay in the builders until the builders go):
+The rules:
 
-- ``fallback``: ``plan-2026-09-24T045559-3e4eb3e5/D-002`` (the unconditional lowest-priority edge
-  of ``think``, ``generate``, ``check``, ``assess``, ``decompose``).
-- ``conclude_on_evidence``: ``plan-2026-09-24T091842-c1d5bfbc/D-008`` and
-  ``plan-2026-09-29T103145-06a5ec0a/D-051`` (no conclude on the flag alone; a forced stop
-  concludes on its own).
-- ``strict_flag``: ``plan-2026-10-01T093600-944e2692/D-022`` (a flag gate compares with ``===``).
-- ``field_types``: ``plan-2026-09-29T103145-06a5ec0a/D-050`` (``any`` for a whole artifact, ``str``
-  for short prose).
-- ``context_keys``: ``plan-2026-09-29T103145-06a5ec0a/D-017`` (a field never has ``context_keys``
-  None and never lists ``agent_trace``).
-- ``no_bulk``: ``plan-2026-09-29T103145-06a5ec0a/D-009`` and ``plan-2026-09-30T062855-07ad3f8c/D-031``
-  (no state-level bulk call, except ``think`` under classification, which relies on it).
+- ``fallback``: the unconditional lowest-priority edge of ``think``, ``generate``, ``check``,
+  ``assess``, ``decompose``.
+- ``conclude_on_evidence``: no conclude on the flag alone; a forced stop concludes on its own.
+- ``strict_flag``: a flag gate compares with ``===``.
+- ``field_types``: ``any`` for a whole artifact, ``str`` for short prose.
+- ``context_keys``: a field never has ``context_keys`` None and never lists ``agent_trace``.
+- ``no_bulk``: no state-level bulk call, except ``think`` under classification, which relies on it.
 """
 
 from __future__ import annotations

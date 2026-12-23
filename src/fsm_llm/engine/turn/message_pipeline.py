@@ -189,12 +189,7 @@ class MessagePipeline(
         ambient = self.ambient_of(instance)
         if name is None and ambient is None:
             return None
-        # DECISION plan-2026-12-04T145454-32019baf/D-030
-        # only a `conversation` state wears a role in the pipeline (finding B-02). The `llm` kind
-        # joined it (plan 2026-12-18 D-006): its persona and instructions are a `<role>` section of
-        # its one call and its model serves it. A `call` state's role is the ambient role of the
-        # frame it pushes (below), never the reply the call state speaks itself. Do NOT widen this
-        # test to `call`.
+        # Only a `conversation` or `llm` state wears a role here; a `call` state's role is the ambient role of the frame it pushes, so never widen this test to `call`.
         if kind_of(state).name not in (
             StateKindName.CONVERSATION.value,
             StateKindName.LLM.value,
@@ -210,14 +205,7 @@ class MessagePipeline(
                     f"'{instance.fsm_id}' does not hold",
                     {"state_id": state.id, "role": name},
                 )
-        # DECISION plan-2026-12-16T004830-b437dce8/D-028
-        # A frame pushed by a `call` state that wears a role carries that role as its AMBIENT role:
-        # a conversation state with no role of its own speaks with it, one with a role of its own
-        # keeps its own persona, instructions and connection (field by field, own first) and takes
-        # only what it leaves unset. The table read for `own` stays the frame's OWN definition: a
-        # child never reads its parent's roles table. Do NOT return the ambient role for a state
-        # of another kind and do NOT build it here from a record: it was derived from the
-        # parent's call state when the frame was pushed or restored (`engine/api/role_frames.py`).
+        # The ambient role fills only what the state's own role leaves unset; `own` is read from the frame's own table and the ambient role is never built here from a record.
         if ambient is None:
             return own
         return ambient.overlay(own)
@@ -237,11 +225,7 @@ class MessagePipeline(
         Only the conversation executor and Pass 2 call this. The classifier and the tie-break keep
         the conversation's own interface.
         """
-        # DECISION plan-2026-12-04T145454-32019baf/D-014
-        # the role's interface serves the EXTRACTION and REPLY calls only. The
-        # classifier and the tie-break keep the conversation's own interface (and its credentials)
-        # unless a classification entry names its own model. Do NOT route `Classifier` through
-        # `llm_for`, and do NOT wrap `self.llm_interface` here: a role-free state gets the same object.
+        # The role's interface serves the extraction and reply calls only; never route `Classifier` through `llm_for` or wrap `self.llm_interface` here.
         role = self.role_for(instance, state)
         model = None if role is None else role.model
         if role is None and kind_of(state).name == StateKindName.LLM.value:
@@ -313,17 +297,8 @@ class MessagePipeline(
         ``timing`` is keyword-only, so a positional argument cannot silently bind to
         ``current_state``.
         """
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-022
-        # Zero handlers at this timing: nothing can read or return a delta, so
-        # skip the deep copy (14 -> ~4 copies on a zero-handler advance turn, and
-        # a non-copyable context value no longer crashes a handler timing). Do NOT
-        # extend this to the D-012 pre-turn snapshots below: rollback needs them.
-        # A Mock(spec=HandlerSystem) returns a truthy Mock here and keeps the path.
-        #
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-029
-        # `handlers_at` is an OPTIONAL fast-path hook, not part of the public
-        # `handler_system=` seam: a duck-typed system with only
-        # `execute_handlers` must keep working. Do NOT call it unguarded (RB-11).
+        # No handler at this timing: skip the deep copy; never extend the skip to the pre-turn snapshots, rollback needs them.
+        # `handlers_at` is an optional fast-path hook; never call it unguarded, a duck-typed system with only `execute_handlers` must keep working.
         handlers_at = getattr(self.handler_system, "handlers_at", None)
         if callable(handlers_at) and not handlers_at(timing):
             return
@@ -334,10 +309,7 @@ class MessagePipeline(
 
         def merge_delta(delta: dict[str, Any]) -> None:
             """Apply a handler delta dict to the instance context (None = delete)."""
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-018
-            # An ERROR handler runs after the turn was rolled back; merging its
-            # returned dict would write into that rolled-back state (RA-07).
-            # update_context is the supported write path. Do NOT re-enable.
+            # An ERROR handler runs after the rollback, so its returned dict is never merged (`update_context` is the write path); do not re-enable it.
             if timing is HandlerTiming.ERROR:
                 if delta:
                     logger.debug(
@@ -345,30 +317,9 @@ class MessagePipeline(
                         f"{sorted(delta)}"
                     )
                 return
-            # DECISION plan-2026-09-20T114608-a8e47b88/D-018
-            # This is the ONE place a handler-returned `None` deletes a
-            # context key -- `ContextCompactor.compact`/`prune` included.
-            # Those two only ever see `instance.context.data` (a plain dict,
-            # via this method's own `context` variable above); they cannot
-            # reach `.metadata` themselves and never delete anything
-            # directly, so the fix cannot live inside them without changing
-            # their public `context: dict[str, Any]` signature. Every
-            # None-delta deletion, from ANY handler, passes through here --
-            # do NOT special-case `ContextCompactor` with a second deletion
-            # site; that would leave the exact same stale-digest gap for
-            # every other handler using this same convention. A deleted
-            # key's provenance digest must go with it or a pruned
-            # low-entropy value's digest can outlive its plaintext in a
-            # persisted session file (findings/residual-findings-verify.md
-            # #8). See decisions.md D-018.
+            # The one place a handler-returned None deletes a context key, with its provenance digest; never add a second deletion site for `ContextCompactor`.
             for key, value in delta.items():
-                # DECISION plan-2026-09-21T203800-8a03483a/D-020
-                # Framework-seeded keys (constants.RESERVED_CONTEXT_KEYS) are
-                # never set or deleted by a handler delta. Do NOT widen this to
-                # every `has_internal_prefix` key: agents handlers own internal
-                # keys (`_replan_count`, `_max_iterations`) that must merge.
-                # An unchanged echo (a handler returning its whole context) is
-                # skipped silently; only a real overwrite/delete warns (D-035).
+                # Reserved framework keys are never set or deleted by a handler delta; never widen this to every internal-prefixed key, agents handlers own some.
                 if has_internal_prefix(key) and key in RESERVED_CONTEXT_KEYS:
                     stored = instance.context.data.get(key)
                     if value is None or value != stored:
@@ -399,37 +350,7 @@ class MessagePipeline(
                 merge_delta(updated_context)
 
         except Exception as e:
-            # DECISION plan-2026-07-18T051819-80b0bd4d/D-006 [STALE]: re-raise UNCONDITIONALLY.
-            # HandlerSystem.execute_handlers raises only when handler_error_mode == "raise" OR
-            # the failing handler is critical=True, so anything escaping it already
-            # means "must propagate". Do NOT reintroduce an `if handler_error_mode == "raise"`
-            # re-gate here: it swallowed every critical failure under "continue".
-            #
-            # SCOPE OF THE partial-context MERGE BELOW: it preserves what earlier
-            # handlers at this timing point already produced, and that survives for
-            # CONTEXT_UPDATE. It does NOT survive at POST_TRANSITION:
-            # _execute_state_transition intentionally restores the pre-transition
-            # snapshot (see the rollback below) taken BEFORE these handlers ran, so
-            # the rollback overwrites this merge. That override is deliberate and
-            # correct — a half-applied transition is worse than a lost partial
-            # delta. Pinned by tests/test_fsm_llm/test_pipeline_handler_contract.py::
-            # TestPostTransitionHandlerFailure.  It also does not survive for a key
-            # that the pre-transition CONTEXT_UPDATE rollback owns (D-005 shape (c));
-            # every other key at that timing point is preserved as stated.
-            #
-            # UPDATE (D-002, plan-2026-09-12T065608-089d0ec7): for PRE_PROCESSING
-            # and POST_PROCESSING specifically, this merge no longer survives a
-            # raise that escapes to MessagePipeline.process()/process_stream():
-            # those two call sites are now each individually wrapped in a
-            # restore-on-exception block that reverts the whole pre-turn snapshot
-            # (turn-atomicity), which runs immediately after this merge and undoes
-            # it. The merge below still happens (so a caller catching the
-            # exception at THIS layer, below process(), still sees the partial
-            # delta applied to `instance.context.data` for one statement), but
-            # process()/process_stream() wipe it before the exception reaches
-            # their caller. See D-002 in decisions.md and
-            # test_pipeline_handler_contract.py::TestPartialHandlerResultsPreserved
-            # (updated by the same step) for the narrowed contract.
+            # Re-raise unconditionally (whatever escapes `execute_handlers` must propagate; never re-gate on `handler_error_mode`) after merging the partial delta, which an outer rollback may undo.
             merge_delta(getattr(e, "partial_context", None) or {})
             logger.error(f"Handler execution error at {timing.name}: {e!s}")
             raise

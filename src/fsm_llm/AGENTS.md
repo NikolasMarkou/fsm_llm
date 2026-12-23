@@ -177,14 +177,13 @@ make format          # ruff format src/ tests/
 make type-check      # python -m mypy -p fsm_llm
 make lint-imports    # .importlinter contracts
 make api-snapshot    # regenerate tests/fixtures/api_snapshot.txt, then review the diff
-make decision-check  # decision anchors against plans/ANCHORS.md
 make build           # wheel and sdist
 .venv/bin/python -m pytest tests/test_fsm_llm/          # core layers
 .venv/bin/python -m pytest tests/test_fsm_llm_agents/   # one folder per subpackage
 .venv/bin/python -m pytest tests/test_fsm_llm_regression/
 ```
 
-- Read the `# DECISION plan-<id>/D-NNN` comments next to code before editing it; they say what not to do. Keep them with their code (`test_decision_anchor_multiset.py` counts them).
+- Read the comments next to code before editing it; the one-line rule comments say what not to do. Keep them with their code.
 - Import a private name from its defining module. A test patch aims at the module that performs the lookup, never at a package `__init__` that re-exports the name (`test_patch_targets.py`).
 - Module moves are recorded in `tests/fixtures/module_path_map.json` (`test_module_path_map.py`).
 - A public rename or removal is a clean break: no alias, a `**BREAKING:**` entry in `CHANGELOG.md`, and examples under `examples/` updated in the same commit (`tests/test_examples/`).

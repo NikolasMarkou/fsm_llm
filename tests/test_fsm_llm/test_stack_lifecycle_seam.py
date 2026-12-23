@@ -1,13 +1,8 @@
 """Integration-seam regression tests for the FSM stack lifecycle (`API.push_fsm`/`API.pop_fsm`).
 
-T1 (DECISION plan-2026-07-18-80b0bd4d/D-013): `pop_fsm` calls the blocking
-`fsm_manager.end_conversation` with `_stack_lock` DELIBERATELY released (see the D-001 narrow-lock
-comment in `engine/api/stack.py`), then re-acquires the lock to remove the frame. The old removal predicate was
-positional (`inner_stack[-1].conversation_id == current_frame.conversation_id`), so a concurrent
-`push_fsm` on the same root id during that window appended a new top frame, the predicate went
-False, and the already-ended frame was stranded in the stack forever — permanently bricking the
-conversation (`converse` and every later `pop_fsm` fail, since
-`_get_current_fsm_conversation_id` keeps returning a torn-down FSMManager conversation).
+T1: `pop_fsm` ends the frame with `_stack_lock` released, so the frame is removed by identity and
+never by position (a concurrent `push_fsm` in that window used to strand the ended frame and
+brick the conversation).
 
 Determinism contract for the threaded tests in this file:
 - NO `time.sleep()` anywhere. Ordering is forced purely with `threading.Barrier` /

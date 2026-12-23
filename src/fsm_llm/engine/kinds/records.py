@@ -26,27 +26,8 @@ from fsm_llm.core.definitions import (
     FSMInstance,
 )
 
-# DECISION plan-2026-09-20T165703-0d9c218e/D-001
-# The ONE exception tuple both classifier call sites degrade on (D-004 of
-# plan-2026-07-19T191147-4b664252 chose it for
-# `_aexecute_classification_extractions`; this plan's D-001 extends it to
-# `_aresolve_ambiguous_transition`). A soft failure means: the classification
-# extraction is skipped (or raised as ClassificationError when required), and an
-# ambiguous transition becomes a "stay". Programming errors (AttributeError,
-# NameError, ZeroDivisionError, ...) and BaseException are NOT in the tuple and
-# propagate. Do not widen either site back to `except Exception`, and do not
-# inline a second copy of this tuple -- add classes here or nowhere.
-# DECISION plan-2026-10-01T093600-944e2692/D-039 (narrows the class list of
-# D-001 above; the one-tuple rule stands): only the classifier's own error
-# family is soft. Since D-006 the conversation's own, possibly custom,
-# interface answers here, and the classifier turns every provider failure
-# (LLMResponseError, `complete` being total) and every unreadable reply into
-# a ClassificationError. Do NOT add ValueError, TypeError, KeyError,
-# RuntimeError or OSError back: a bug in a custom `complete`, a broken
-# prompt_config or a classifier refused at construction (no `complete`, a
-# model mismatch) became a silent "stay" or a skipped field. See D-039.
-# A missing `complete` is soft: `_get_classifier` raises ClassificationError
-# for it (plan-2026-10-01T093600-944e2692/D-046).
+# The one exception tuple both classifier call sites soft-fail on: never widen a site to `except Exception` and never inline a second copy.
+# Only the classifier's own error family is soft: ValueError, TypeError, KeyError, RuntimeError or OSError here would turn a bug into a silent stay.
 _CLASSIFICATION_SOFT_FAIL_EXCEPTIONS: tuple[type[Exception], ...] = (
     ClassificationError,
 )
@@ -77,15 +58,7 @@ def _record_provenance(instance: FSMInstance, committed: dict[str, Any]) -> None
         prov[key] = _value_digest(value)
 
 
-# DECISION plan-2026-09-21T203800-8a03483a/D-005 (A4): full classification
-# records live in `context.metadata`, NOT in a `_<field>_classification` data
-# key: `clean_context_keys` drops every internal-prefixed key before commit,
-# and `has_internal_prefix` must not be special-cased per field. Writes are
-# copy-on-write (a NEW dict replaces the metadata entry): do NOT switch to
-# `metadata.setdefault(...)[field] = record`, because
-# `get_complete_conversation` returns a SHALLOW copy of metadata and a later
-# turn would mutate a snapshot a caller already holds. Records hold
-# JSON-native values only (`_json_native_values`).
+# Full classification records live in `context.metadata` (an internal data key is dropped before commit), written copy-on-write because callers hold shallow copies.
 def _record_classification_result(
     instance: FSMInstance, field_name: str, record: dict[str, Any]
 ) -> None:
@@ -140,9 +113,5 @@ def _json_native_values(data: dict[str, Any], keys: list[str]) -> dict[str, Any]
                 out[key] = json.loads(json.dumps(data[key], allow_nan=False))
             except (TypeError, ValueError, RecursionError):
                 continue
-    # DECISION plan-2026-09-22T080837-8b258a25/D-031
-    # Filter the STORED JSON copy with the never-truncating data walker. Do NOT
-    # use the prompt walker (its node budget truncates), filter only the top
-    # level (nested secrets leak to the monitor), or filter before the round
-    # trip (a cycle would then be cut and stored instead of omitted). D-007.
+    # Filter the stored JSON copy with the never-truncating data walker, at every depth and after the round trip (a cycle is omitted, not cut).
     return filter_context_tree(out, MAX_CONTEXT_FILTER_DEPTH, _drop_forbidden_entry)

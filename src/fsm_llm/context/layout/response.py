@@ -170,14 +170,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         ``user_message=None`` (a step without a user message) gets the
         no-message wording; any string keeps the conversational one.
         """
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-035
-        # A step without a user message has nobody to answer: its reply is
-        # the state's output. Do NOT send it the conversational wording below
-        # ("acknowledge new information from user input", "acknowledge this
-        # transition", "ask follow-up questions"): live, the model then opened
-        # final answers with thanks for a message nobody sent. Do NOT key this
-        # on an empty string either: `""` is the greeting and `converse("")`,
-        # whose prompts must stay byte-identical. See decisions.md D-035.
+        # A step with no user message gets its own wording (the conversational one made the model thank nobody); key it on `None`, never on `""` (the greeting and `converse("")` stay byte-identical).
         if user_message is None:
             return self._build_task_section("""
             You are the Response Generation component of a state machine run.
@@ -222,11 +215,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         they are persona-free, so a role changes what an extraction MEANS only through the model
         that serves it.
         """
-        # DECISION plan-2026-12-04T145454-32019baf/D-014
-        # role text is a `<role>` section of PASS 2 only, after the state context;
-        # the `<persona>` section and every extraction and classification prompt stay as they were.
-        # Do NOT replace the persona section (it moves the prefix bytes of the whole conversation) and
-        # do NOT put role text in Pass 1.
+        # Role text is a `<role>` section of Pass 2 only, after the state context: do NOT replace the persona section (it moves the prefix bytes of the conversation) or put role text in Pass 1.
         if role is None or not (role.persona or role.instructions):
             return []
         sections = ["<role>"]
@@ -322,13 +311,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         if not extracted_data:
             return []
 
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-039
-        # Filter with the SAME security filter as <current_context>: a declared
-        # `password` field extracted this turn must not be echoed to Pass 2.
-        # Do NOT "simplify" by passing `extracted_data` through unfiltered (it is
-        # shown even outside `read_keys`, D-005, but never unfiltered), and keep
-        # `default=str` on the dumps below: without it one datetime/Decimal value
-        # raises and drops the whole section.
+        # The SAME security filter as <current_context>: an extracted `password` must not be echoed to Pass 2, so never pass `extracted_data` through unfiltered.
         data = self._filter_context_for_security(extracted_data)
         if not data:
             return []
@@ -340,14 +323,12 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
     ) -> list[str]:
         """Build the ``<rejected_corrections>`` block.
 
-        DECISION plan-2026-09-19T175721-21cd7f8e/D-032: when the user asked for
-        a change the store refused (provenance rule, D-015), Pass 2 is told so
-        and the stored value stands; otherwise the reply says "updated" about
-        data that never changed (LV3-01). Do NOT emit it for values the user
-        did not ask for (the pipeline only passes grounded ones), and keep the
-        same security filter and CDATA escaping as ``<extracted_data>``.
+        When the user asked for a change the store refused, Pass 2 is told so and the stored value
+        stands (else the reply says "updated" about data that never changed); it is not emitted
+        for values the user did not ask for, and it keeps the security filter and CDATA escaping
+        of ``<extracted_data>``.
 
-        D-050: ``extraction_failed`` adds ONE plain line (before the block, if
+        ``extraction_failed`` adds ONE plain line (before the block, if
         any) because the automatic re-extraction of the user's latest message
         raised and a restated value may not have been stored; it is worded
         "may not", not "was not", since a per-field call of the same turn can
@@ -423,15 +404,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
                 ],
             )
         if plain_text:
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-003: the streaming
-            # path yields raw deltas and persists their concatenation, so a
-            # prompt that demands the {"message","reasoning"} envelope leaks it
-            # to the user and into history (live: it then taught the model to
-            # answer in envelopes). Do NOT "fix" this by stripping the envelope
-            # from the token stream (holds back tokens, breaks time-to-first-
-            # token) or by unwrapping only at persist time (the user still sees
-            # it); that unwrap is the recorded fallback if the model ignores
-            # this instruction. The sync prompt below is deliberately unchanged.
+            # The streaming path yields raw deltas, so its prompt must not demand the JSON envelope (it leaked to the user and into history); do NOT strip the envelope from the token stream or unwrap only at persist time.
             return [
                 "<response_format>",
                 "Respond with plain text only: the natural, user-facing reply.",
@@ -480,23 +453,8 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
             - Maintain consistent persona based on the <persona>.
             - Don't mention technical system details or internal states.
             """)
-        # DECISION plan-2026-11-28T175224-276ef57a/D-050
-        # A state with no transitions of the ROOT frame ends the conversation, so its reply
-        # must not invite one more answer: live (a 9b), the appointment closing reply
-        # ended in a question in 10 of 10 runs because this list said "Ask
-        # follow-up questions". `terminal` is read from the state the reply is
-        # written FOR (post-transition, as the output format is): do NOT read the
-        # state before the transition, do NOT forbid questions outright (three
-        # shipped closing states tell the model to ask, the line yields to
-        # <response_instructions>), do NOT touch a non-terminal prompt or the
-        # no-message branch above (byte equal to the parent, pinned by tests).
-        # DECISION plan-2026-11-28T175224-276ef57a/D-075
-        # "The conversation ends after it" is true of the root frame only: a pushed frame
-        # (`push_fsm`, a `call` or `synthesize` child, a frame `fork`/`resume` rebuilt) hands
-        # the conversation back to its parent after the pop, and the user CAN answer. So
-        # `terminal` is false for a `nested_frame` and its terminal state keeps the old line,
-        # byte equal to the parent. Do NOT give the closing line to a nested frame and do NOT
-        # read the depth of the stack here (the builder knows the instance, not the stack).
+        # A terminal state of the ROOT frame must not invite an answer: read `terminal` from the post-transition state, do NOT forbid questions outright, and leave non-terminal and no-message prompts byte equal.
+        # Only the root frame ends the conversation: do NOT give the closing line to a nested frame (its parent continues) and do NOT read the stack depth here.
         follow_up = (
             "This is the last reply: the conversation ends after it and the user "
             "cannot answer. Confirm what was done and say goodbye. Do not ask a "

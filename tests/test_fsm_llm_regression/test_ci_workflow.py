@@ -17,8 +17,8 @@ here as data.
 * The action pins are 40 hex characters with the release tag in a trailing `# vX.Y.Z` comment,
   the same table as `docs.yml` (progress.md "Step 106"); `test_supply_chain.py` (step 109) reads
   every workflow file for the same rule and for the write-permission allowlist.
-* The job `lint` runs once (ruff, format, mypy, the `.pth` audit, the import contracts, the
-  decision gate, `actionlint` and `zizmor`); the job `test` is the matrix and runs in parallel
+* The job `lint` runs once (ruff, format, mypy, the `.pth` audit, the import contracts,
+  `actionlint` and `zizmor`); the job `test` is the matrix and runs in parallel
   with it, beside `supply-chain` (audits the installed environment, `test_supply_chain.py`) and
   `dependency-review` (pull requests only, the one job with a write scope). The canonical leg
   (Linux, Python 3.12, `mcp`, `otel`, `a2a` installed: the one the coverage baseline is measured on) runs the
@@ -348,17 +348,13 @@ def workflow_problems(text: str) -> set[str]:
     elif "git fetch" not in str(guard["run"]) or "main" not in str(guard["run"]):
         found.add("ratchet-guard-fetch")
 
-    # The lint job: every command, once, and the decision gate with its step summary.
+    # The lint job: every command, once.
     lint_runs = _runs(lint)
     for label, command in (
         ("ruff-check", "ruff check src/ tests/"),
         ("ruff-format", "ruff format --check src/ tests/"),
         ("mypy", "python -m mypy -p fsm_llm"),
         ("import-contract", _IMPORT_CONTRACT),
-        (
-            "decision-check",
-            "python scripts/decision_index.py --check",
-        ),
         ("changelog-check", _CHANGELOG_CHECK),
         ("linters-install", _LINTERS_INSTALL),
         ("zizmor", _ZIZMOR),
@@ -366,9 +362,6 @@ def workflow_problems(text: str) -> set[str]:
     ):
         if lint_runs.count(command) != 1:
             found.add("lint-" + label)
-    summary = _step_running(lint, "decision_index.py --report")
-    if summary is None or "GITHUB_STEP_SUMMARY" not in str(summary["run"]):
-        found.add("lint-decision-summary")
     return found
 
 
@@ -659,13 +652,6 @@ class TestTheRealWorkflow:
         assert lint.count("python -m mypy -p fsm_llm") == 1
         assert _IMPORT_CONTRACT in lint
         assert not [r for r in test if "mypy" in r or "ruff" in r]
-
-    def test_the_decision_gate_and_its_summary_run_in_the_lint_job(self):
-        lint = _load(_real_text())["jobs"]["lint"]
-        assert "python scripts/decision_index.py --check" in _runs(lint)
-        summary = _step_running(lint, "decision_index.py --report")
-        assert summary is not None
-        assert "GITHUB_STEP_SUMMARY" in summary["run"]
 
     def test_the_changelog_check_runs_once_in_the_lint_job_only(self):
         wf = _load(_real_text())
@@ -1124,16 +1110,6 @@ MUTANTS: list[tuple[str, Any, str]] = [
         "lint-import-contract",
     ),
     (
-        "the decision gate removed",
-        _drop_step("Check the decision anchors"),
-        "lint-decision-check",
-    ),
-    (
-        "the decision summary removed",
-        _drop_step("Summarise the decision anchors"),
-        "lint-decision-summary",
-    ),
-    (
         "the changelog check removed",
         _drop_step("Check the changelog"),
         "lint-changelog-check",
@@ -1149,10 +1125,10 @@ MUTANTS: list[tuple[str, Any, str]] = [
     (
         "the changelog check run twice",
         _edit(
-            "      - name: Summarise the decision anchors\n",
+            "      - name: Check the changelog\n",
             "      - name: Check the changelog again\n"
             "        run: python scripts/changelog_check.py check\n"
-            "      - name: Summarise the decision anchors\n",
+            "      - name: Check the changelog\n",
         ),
         "lint-changelog-check",
     ),
@@ -1371,7 +1347,6 @@ class TestMutantsAreKilled:
                 "ruff-format",
                 "mypy",
                 "import-contract",
-                "decision-check",
                 "changelog-check",
                 "linters-install",
                 "zizmor",

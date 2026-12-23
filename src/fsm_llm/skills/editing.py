@@ -22,12 +22,7 @@ leaves the disk as it was.
 
 from __future__ import annotations
 
-# DECISION plan-2026-12-03T061049-f6945fe6/D-001
-# Agent Skills support is no longer read-only: THIS module is the one writer of skill
-# files (the monitor calls it). Do NOT add a second writer elsewhere, do NOT add a YAML
-# dumper or a form editor (the text is written as typed, D-002), and do NOT import,
-# run or shell out anything a skill folder holds (D-025 of plan 4c2042f3 binds this
-# module too; the AST pin of tests/test_fsm_llm_agents/test_agent_skills.py scans it).
+# THIS module is the one writer of skill files: no second writer, no YAML dumper or form editor, and nothing a skill folder holds is imported or run.
 import os
 import stat
 import threading
@@ -421,18 +416,8 @@ def _editable_dir(root: str | os.PathLike[str], folder: str) -> Path:
     return path
 
 
-# DECISION plan-2026-12-03T061049-f6945fe6/D-002
-# The editor's text is the STORED BYTES: do NOT read through `read_body`,
-# `read_resource` or `strip_unsafe_text` (they normalise and strip), do NOT normalise
-# line ends or drop a BOM, and do NOT re-dump the frontmatter. A save writes exactly
-# `text.encode("utf-8")`, so an open then a save with no edit leaves the file
-# byte-identical, its permission bits (an execute bit) included.
-# DECISION plan-2026-12-03T061049-f6945fe6/D-004
-# ONE module lock (`_LOCK`) holds the digest check AND the write or unlink of every
-# save, create and delete. Do NOT check under one hold and act under another, and do
-# NOT add an overwrite flag: a create is exclusive (`os.link`) and a replace or a
-# delete needs the digest of what was read. Another process can still write between
-# the check and the replace: the named residual.
+# The editor's text is the STORED BYTES: no `read_body`, `read_resource` or `strip_unsafe_text`, no line-end or BOM change, no frontmatter re-dump.
+# ONE module lock (`_LOCK`) holds the digest check AND the write or unlink; never check and act under separate holds, and add no overwrite flag.
 def save_skill_file(
     root: str | os.PathLike[str],
     folder: str,

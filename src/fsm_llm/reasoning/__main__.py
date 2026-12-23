@@ -502,11 +502,7 @@ def main() -> int:
         apply_env_file(args)  # before the model is resolved
 
         if args.verbose:
-            # DECISION plan-2026-09-29T044048-3a032517/D-016
-            # --verbose must show the engine's own records, which the
-            # library-wide disable of "fsm_llm" silences. Enable them only
-            # here, on the flag. Do NOT enable logging unconditionally or in
-            # solve_problem_with_engine: without --verbose the CLI stays quiet.
+            # Enable library logging only here, on --verbose; never unconditionally or in solve_problem_with_engine (the CLI stays quiet otherwise).
             setup_cli_logging("INFO")
 
         # The strategies of --executables are read first: --type and --list-types follow the

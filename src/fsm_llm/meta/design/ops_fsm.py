@@ -493,15 +493,7 @@ class FsmDialect(OpDialect):
         for end, state_id in (("from_state", source), ("target_state", target)):
             if _state(work, state_id) is None:
                 return f"{label}: {end} '{_plain(state_id)}' does not exist"
-        # DECISION plan-2026-11-30T235344-030aea07/D-017
-        # The op lane is a closed list with hard caps: a reply over a cap or outside the list is a
-        # refusal the repair round reads, never a cut text or a dropped op (D-003 of plan 276ef57a).
-        # Do NOT widen the list (no set_overview, no raw logic, no `when` beyond key, op, value),
-        # do NOT cut an over-long text to fit, and do NOT let one refused op leave the others
-        # applied: the whole list is void. An add_transition with no description gets the code text
-        # `Go to <target_state>` (the schema asks for the description, so this is the fallback for a
-        # provider that does not enforce it; without it the probe's first run ended in the same
-        # refusal on 8 of 8 cells), and an edge the ops do not name is never rewritten.
+        # The op list is closed and capped: an over-cap or off-list reply voids the whole list, never cut or partly applied; a missing description becomes `Go to <target_state>`.
         edge: dict[str, Any] = {
             "from_state": source,
             "target_state": target,
@@ -511,14 +503,7 @@ class FsmDialect(OpDialect):
         if when and any(str(v).strip() for v in when.values()):
             edge["when"] = dict(when)
         new_gate = _gate_key(edge.get("when"))
-        # DECISION plan-2026-12-02T201646-fbd481b2/D-001
-        # An add_transition of an edge that already exists (same ends, same gate as _gate_key
-        # compares it) is a reported no-op: the end state it asks for already holds, so it voids
-        # nothing and is named to the user as already in the draft. A different gate between the
-        # same two states is a NEW edge and is added, not a duplicate. Do NOT widen this no-op to
-        # any refusal (an unknown state, an edge to a missing state, a remove_state of a state
-        # that never existed: those stay refusals that void the whole list, D-017 and D-003 of
-        # plan 276ef57a), and do NOT drop it silently (it is listed in `already`).
+        # An add_transition of an existing edge (same ends, same gate) is a no-op reported in `already`; never widen this to other refusals or drop it silently.
         if any(
             (t.get("from_state"), t.get("target_state"), _gate_key(t.get("when")))
             == (source, target, new_gate)
@@ -528,13 +513,7 @@ class FsmDialect(OpDialect):
                 f"{label}: the edge from '{_plain(source)}' to '{_plain(target)}' with "
                 "that gate is already in the FSM; not added again"
             )
-        # DECISION plan-2026-11-30T235344-030aea07/D-021
-        # Edge order inside a state is the priority order, and a retry edge (a self-loop or an
-        # ungated edge) must stay LAST: the first live 27b chat (step 13) lost an "add a state
-        # after X" edit three times because the new gated edge was appended behind the old retry
-        # loop, which the checker then called a shadowing edge. A gated edge that is not itself a
-        # fallback goes in front of the first fallback of its source state. Do NOT sort the whole
-        # list or reorder edges the ops do not name.
+        # A gated non-fallback edge goes before the first fallback (self-loop or ungated) of its source, since edge order is priority; never sort or reorder unnamed edges.
         added.setdefault((source, target), i)
         if "when" in edge and target != source:
             at = next(
@@ -556,8 +535,7 @@ class FsmDialect(OpDialect):
     ) -> str | None:
         edges = work["transitions"]
         source, target = op["from_state"].strip(), op["target_state"].strip()
-        # The closed-list rule of D-017 (the anchor above), applied to the order of two ops
-        # (plan fbd481b2, step 7.1; no new anchor token, the rule is that anchor's):
+        # The closed-list rule (the comment above), applied to the order of two ops:
         # `remove_transition` removes EVERY edge between the two states, so one that follows an
         # op of the same list that ADDED an edge between them would remove that edge too and
         # leave the state with no way out; the lane then accepted the version after two repair

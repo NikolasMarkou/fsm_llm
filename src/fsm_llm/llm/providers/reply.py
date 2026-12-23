@@ -99,13 +99,7 @@ def _completion_response(response: Any) -> CompletionResponse:
         raw_calls = getattr(message, "tool_calls", None) or []
     except (AttributeError, IndexError, KeyError, TypeError) as e:
         raise LLMResponseError(f"Malformed LLM response shape: {e}") from e
-    # DECISION plan-2026-10-01T093600-944e2692/D-039: `complete` is total. A
-    # reply shape that cannot be read raises LLMResponseError here, never a
-    # raw TypeError from iterating it: the classifier turns only
-    # LLMResponseError into its soft ClassificationError, so any other
-    # exception now fails the turn. Do NOT iterate `tool_calls` unchecked:
-    # a str, bytes or mapping, or anything that is not iterable, is a shape
-    # error; any other iterable is materialised once into a list.
+    # `complete` is total: an unreadable reply shape raises LLMResponseError, never a raw TypeError, so never iterate `tool_calls` unchecked.
     try:
         if isinstance(raw_calls, (str, bytes, Mapping)):
             raise TypeError("a str, bytes or mapping is not a list of calls")
@@ -127,17 +121,7 @@ def _completion_response(response: Any) -> CompletionResponse:
             f"Malformed LLM response shape: content is {type(content).__name__}"
         )
 
-    # DECISION plan-2026-10-01T093600-944e2692/D-027: a tool turn with ANY
-    # call that has no name or non-object arguments is `malformed` with no
-    # calls, the valid ones included, so a consumer runs none of them
-    # (06a5ec0a/D-025, bf7ffe24/D-016). Do NOT coerce bad arguments to `{}`
-    # (a tool ran with parameters the model never sent) or drop only the bad
-    # call. The reasoning trace is recovered only without tool calls
-    # (bf7ffe24/D-003: `content: None` is their normal shape). See D-027.
-    # An id-less call makes the turn malformed too (D-039), and so does an id
-    # repeated within the turn: its result could not be paired in the next
-    # turn (check_tool_transcript refuses both), so it is refused here,
-    # before any tool runs, not after.
+    # A call with no name, no id, a repeated id or non-object arguments makes the whole turn `malformed` with no calls; never coerce or drop only the bad call.
     finish_reason = _finish_reason(response)
     calls: list[ModelToolCall] = []
     seen_ids: set[str] = set()

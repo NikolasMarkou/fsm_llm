@@ -6,7 +6,7 @@ Python helpers that sit beside some of the agent pattern files of `fsm_llm.agent
 
 An agent pattern (debate, maker-checker, native function calling, ...) is a finite state machine stored as a JSON file in `src/fsm_llm/agents/patterns/`. Most of the pattern is data in that file. A few parts depend on the caller: personas, instructions, the tools available now, a system policy. This package computes those parts. It does not build any state machine itself.
 
-It also holds the reasons behind several rules of those JSON files, as `# DECISION` comments, because JSON cannot hold comments.
+It also holds the reasons behind several rules of those JSON files, as comments, because JSON cannot hold comments.
 
 ## How it works
 
@@ -63,4 +63,4 @@ print(native_step_ceiling(10))
 - "Context keys" are the names of values in the conversation's data that a prompt is allowed to read. `loop_field_context_keys` always starts with `task` and `observations`, and raises `ValueError` for `agent_trace` or an internal key (one with a prefix such as `_`).
 - `native_seed` edits the context dict it is given. It deletes `agent_trace` and writes the transcript from the task alone, so a transcript supplied by the caller is not used.
 - Nothing here calls a model.
-- Read the `# DECISION` comments before changing a function or the JSON file it belongs to. Many record a bug or a measurement.
+- Read the comments before changing a function or the JSON file it belongs to. Many record a bug or a measurement.

@@ -30,14 +30,7 @@ from .shapes import _is_output_credential, _looks_like_credential_value
 INTERNAL_KEY_PREFIXES = ["_", "system_", "internal_", "__"]
 
 
-# DECISION plan-2026-07-19T191147-4b664252/D-009 [STALE]
-# This helper exists because the identical `any(key.startswith(p) ...)`
-# expression was copy-pasted to FIVE call sites (context.py, fsm.py,
-# core/definitions x2, prompts.py) and NONE of them case-folded -- so
-# `SYSTEM_foo` bypassed the filter at every site at once (F-13).
-# Do NOT re-inline `key.startswith(...)` at a call site, and do NOT hardcode
-# the prefix list: five hand-maintained copies is what caused this defect.
-# Import this helper instead. See decisions.md D-009.
+# The one internal-prefix test: never re-inline `key.startswith(...)` or copy the prefix list (five uncased copies let `SYSTEM_foo` through).
 def has_internal_prefix(key: str, prefixes: Iterable[str] | None = None) -> bool:
     """Return True if ``key`` carries an internal context-key prefix.
 
@@ -58,10 +51,7 @@ def has_internal_prefix(key: str, prefixes: Iterable[str] | None = None) -> bool
     """
     if prefixes is None:
         prefixes = INTERNAL_KEY_PREFIXES
-    # DECISION plan-2026-07-20T103203-b8a6b855/D-006 [STALE] -- unbound `str.lower`, not
-    # `key.lower()`: a `str` SUBCLASS overriding `.lower` ran arbitrary code here
-    # and out of every prompt builder (probed at `a414601`). `lowered` is then an
-    # exact `str`, so bound `.startswith` is safe. Do NOT re-bind either call.
+    # Unbound `str.lower`, never `key.lower()`: a `str` subclass overriding `.lower` ran arbitrary code here; do NOT re-bind either call.
     lowered = str.lower(key)
     return any(lowered.startswith(str.lower(prefix)) for prefix in prefixes)
 
@@ -84,15 +74,7 @@ _AMBIGUOUS_CREDENTIAL_ABBREVIATIONS = frozenset(
     {"sk", "pk", "mk", "dk", "ek", "psk", "skey", "ckey", "privkey", "seckey"}
 )
 
-# DECISION plan-2026-07-20T040150-876e7164/D-021 [STALE]
-# Names for which layer 2 decides the TOKEN arm. This regex is CHARACTER-FOR-
-# CHARACTER the middle alternative D-015 shipped inside
-# `FORBIDDEN_CONTEXT_PATTERNS` -- a `<qualifier>_token` shape whose qualifiers
-# do not ALL decompose into `_SAFE_TOKEN_QUALIFIERS`. Keeping it identical is
-# the point of the change and the honest statement of it: the set of names is
-# unchanged, and what changed is that the arm now ASKS THE VALUE instead of
-# stripping unconditionally. `billed_tokens`, `prefill_tokens`, `subword_token`
-# and `truncation_token` are in this set and are now kept.
+# Names whose TOKEN arm the value decides instead of an unconditional strip (`billed_tokens` is kept); the set of names is the old layer-1 one, unchanged.
 _TOKEN_VALUE_SCAN_NAME_RE = re.compile(
     rf"(?!(?:(?:{_SAFE_TOKEN_QUALIFIERS}){_SEP_RUN})+{_TOKEN_TRIGGER}{_PLAIN_WORD_END})"
     rf"(?:^|.*[\W_])[a-z0-9]+{_SEP_RUN}{_TOKEN_TRIGGER}{_WORD_END}",
@@ -100,33 +82,8 @@ _TOKEN_VALUE_SCAN_NAME_RE = re.compile(
 )
 
 
-# DECISION plan-2026-09-21T203800-8a03483a/D-012
-# DECISION plan-2026-09-21T203800-8a03483a/D-031
-# Credential names with no `password`/`secret`/`key`/`token` substring, which
-# layer 1 never reached (audit D5). Each term matches ONLY as a whole
-# `[\W_]`-delimited segment (camelCase via the snake re-test below): `pin`
-# strips `pin`/`user_pin`/`newPin` but never `shipping`/`spin`/`opinion`, and
-# `pass` never `passenger`/`compass`/`bypass`/`passport`. Do NOT drop the
-# segment anchors to catch `dbpass`/`userpin` (that re-opens every substring
-# false positive above); those stay open by design, like `dbpassword`.
-# Two KEEP rules bound the over-strip, both reused rather than invented:
-#   1. a tail that decomposes ENTIRELY into `_PASSWORD_POLICY_SUFFIXES`
-#      (`pin_attempts`, `otp_enabled`, `criteria_pass_count`) is metadata,
-#      by the same measured rule `password_*` already uses (D-030);
-#   2. a `bool` value is never credential material (`all_criteria_pass:
-#      True`, a pass/fail flag). Numbers are NOT exempt: a PIN,
-#      CVV, OTP or card number is routinely stored as an int.
-# A name-only caller (`value=None`) strips. See decisions.md D-012, D-031.
-#
-# DECISION plan-2026-09-21T203800-8a03483a/D-046
-# Rule 1 is NAME-only no longer: a policy-suffix name KEEPS only a value that
-# cannot be credential material (`_policy_tail_value_is_credential`), so
-# `pin_enabled: "1234"` and `authorization_status: "Bearer ..."` strip while
-# `pin_attempts: 3` and `pin_status: "locked"` stay. A term may carry a digit
-# suffix (`cvv2`, `pin2`), `cvc` is a term, and an acronym run is split
-# (`PINCode` -> `PIN_Code`) for THIS rule only. Do NOT apply the acronym split
-# to layer 1 (unmeasured there) and do NOT make the policy-suffix tail
-# name-only again. See decisions.md D-046.
+# Credential terms match only as whole `[\W_]`-delimited segments: do NOT drop the anchors to catch `dbpass`/`userpin` (re-opens `shipping`, `passenger`); numbers are not exempt (a PIN is an int).
+# A policy-suffix name keeps only a value that cannot be credential material: do NOT make the tail name-only again or apply the acronym split to layer 1 (unmeasured there).
 _CREDENTIAL_NAME_TERMS = (
     r"passwd|pwd|pass|passcode|passphrase|pin|otp|mfa[\W_]?code|cvv|cvc|ssn"
     r"|credit[\W_]?card|card[\W_]?number|cookie|jwt|bearer|authorization"
@@ -145,16 +102,7 @@ _CREDENTIAL_NAME_ANY_RE = re.compile(
 )
 # Upper-case run followed by a capitalised word: `PINCode` -> `PIN_Code`.
 _ACRONYM_BOUNDARY = re.compile(r"(?<=[A-Z])(?=[A-Z][a-z])")
-# DECISION plan-2026-09-21T203800-8a03483a/D-052
-# What a policy-suffix credential name (`pin_status`, `cookie_max_age`) may
-# hold and still reach a prompt. Do NOT reopen the D-046 allowances these
-# replace: "any number below 1,000" kept every 3-digit CVV (`cvv_status:
-# 737`) and "any plain letter words" kept letter-only secrets (`pin_status:
-# "hunter"`). A number is kept only under a count suffix (below
-# `_POLICY_TAIL_MAX_COUNT`) or a duration suffix (any size), a string only
-# when EVERY word is in `_POLICY_TAIL_STATE_WORDS` or it is an ISO date, and a
-# dict (or a list of dicts / safe scalars) is kept so the walker filters its
-# inner keys by their own names. See decisions.md D-052.
+# What a policy-suffix credential name may hold: do NOT reopen "any number below 1,000" (kept `cvv_status: 737`) or "any plain letter words" (kept `pin_status: "hunter"`).
 _POLICY_TAIL_RE = re.compile(
     rf"{_CREDENTIAL_NAME_HEAD}(?P<tail>(?:[-_.]?(?:{_PASSWORD_POLICY_SUFFIXES}))+)$",
     re.IGNORECASE,
@@ -282,17 +230,7 @@ _CONTAINER_NODE_BUDGET = 256
 _CONTAINER_MAX_DEPTH = 16
 
 
-# DECISION plan-2026-11-05T134105-5ed71cf2/D-004
-# The key arm used to KEEP every non-`str` value, so `partner_key: ["sk_live_..."]`,
-# a one-key dict or `b"-----BEGIN ..."` reached the prompt (audit F-SU-02); walkers
-# test names of dict keys only, never a container held under an ambiguous name.
-# This judges the STRING LEAVES with the same value test, and fails CLOSED when it
-# cannot finish (node budget, depth bound, a cycle, a container subclass that
-# raises). Do NOT mirror the token arm (strip every container under an ambiguous
-# key name): that over-strips honest `order_key: [...]` lists the D-019 corpus
-# keeps. Do NOT loosen the exact-`str` rule of `_looks_like_credential_value`
-# (D-006): a `str` subclass leaf is still credential material. Do NOT apply this
-# to the token arm, whose non-`str` default is already fail-closed.
+# Judge the string leaves of a container and fail closed: do NOT strip every container under an ambiguous key (over-strips `order_key: [...]`), loosen the exact-`str` leaf rule or apply this to the token arm.
 def _key_value_is_credential(value: object, name: str) -> bool:
     """Layer-2 verdict for the key arm: does *value* hold credential material?
 
@@ -411,26 +349,15 @@ def is_forbidden_context_entry(key: object, value: object = None) -> bool:
     if any(pattern.match(key) for pattern in COMPILED_FORBIDDEN_CONTEXT_PATTERNS):
         return True
 
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-040
-    # camelCase names (`newPassword`, `clientSecret`) carry no `_` boundary for
-    # the layer-1 patterns, so they are re-tested in snake_case form. Do NOT
-    # widen the patterns to plain substrings instead (that strips `tokenizer`,
-    # `secretary`, `keyboardLayout`); `dbpassword`/`mysecret` stay open by
-    # design. Exact `str` only: `.sub` on a hostile `str` subclass would
-    # dispatch to its overrides (D-006 polarity).
+    # camelCase names are re-tested in snake_case: do NOT widen the patterns to substrings instead (strips `tokenizer`, `secretary`); exact `str` only, `.sub` on a subclass runs its overrides.
     snake_key = _CAMEL_BOUNDARY.sub("_", key) if type(key) is str else key
     if snake_key != key and any(
         pattern.match(snake_key) for pattern in COMPILED_FORBIDDEN_CONTEXT_PATTERNS
     ):
         return True
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-031 -- tested BEFORE the token
-    # referral so a name matching both (`pin_token`) gets the stricter verdict
-    # (same rule as D-021 below). Only a `bool` value keeps a matched name.
-    # DECISION plan-2026-09-21T203800-8a03483a/D-046 -- a policy-suffix tail
-    # keeps only a non-credential-shaped value; acronym split for this rule only.
-    # A tuple, not a set: hashing a hostile `str` subclass key would dispatch
-    # to its `__hash__` (D-006 polarity). The acronym split is exact-`str` only.
+    # Tested BEFORE the token referral so a name matching both (`pin_token`) gets the stricter verdict; a `bool` keeps a matched name, a policy tail only a non-credential value.
+    # A tuple, not a set: hashing a hostile `str` subclass key would dispatch to its `__hash__`; the acronym split is exact-`str` only.
     name_forms: tuple[str, ...] = (key, snake_key)
     if type(key) is str:
         name_forms += (_ACRONYM_BOUNDARY.sub("_", snake_key),)
@@ -448,22 +375,14 @@ def is_forbidden_context_entry(key: object, value: object = None) -> bool:
                 return False
         return True
 
-    # DECISION plan-2026-07-20T040150-876e7164/D-021 [STALE] -- the TOKEN referral is
-    # tested FIRST, and deliberately: a name matching both shapes (`foo_key_token`)
-    # must get the STRICTER of the two defaults, and the token arm's is
-    # fail-CLOSED where the key arm's is fail-open. Do not reorder these.
+    # The TOKEN referral comes before the key arm: a name matching both (`foo_key_token`) must get the stricter, fail-closed default; do not reorder.
     if _TOKEN_VALUE_SCAN_NAME_RE.match(key):
         return _token_value_is_credential(value, key)
 
     if value is None:
         return False
 
-    # DECISION plan-2026-07-20T103203-b8a6b855/D-006 [STALE] -- site B, the key-arm read.
-    # Unbound `str.lower`, not `key.lower()`. The polarity here is NOT the
-    # value arm's: failing closed on every `str` subclass KEY would strip
-    # unrelated names wholesale, so this site reads the underlying buffer, as the
-    # layer-1 regexes (`patterns.py`) already do. `lowered_key` is then an exact `str`, so
-    # the frozenset lookup cannot reach a subclass `__eq__` either.
+    # Unbound `str.lower`, not `key.lower()`: read a subclass key's buffer here; failing closed on every `str` subclass KEY would strip unrelated names wholesale.
     lowered_key = str.lower(key)
     if not (
         lowered_key in _AMBIGUOUS_CREDENTIAL_ABBREVIATIONS
@@ -471,6 +390,5 @@ def is_forbidden_context_entry(key: object, value: object = None) -> bool:
     ):
         return False
 
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-004 -- containers and bytes are
-    # judged by their string leaves; see `_key_value_is_credential`.
+    # Containers and bytes are judged by their string leaves (`_key_value_is_credential`).
     return _key_value_is_credential(value, key)

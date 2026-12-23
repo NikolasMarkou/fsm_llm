@@ -186,4 +186,3 @@ analyses/
 evaluation/2[0-9][0-9][0-9]-*/
 evaluation/rebaseline_run*/
 .claude/
-!plans/ANCHORS.md

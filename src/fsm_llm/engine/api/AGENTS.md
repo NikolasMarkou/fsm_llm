@@ -115,7 +115,7 @@ Constructor: `API(fsm_definition, llm_interface=None, model=None, api_key=None, 
 
 ## Invariants and constraints
 
-Read the `# DECISION` anchors before editing; they state what not to do.
+Read the comments beside the code before editing; they state what not to do.
 
 Locking and async:
 - `_stack_lock` is a plain non-reentrant `threading.Lock`. Never hold it across an `FSMManager` call or an `await`. Never call a `FrameStacks` method or `_release_unreferenced_temp_definitions` while holding it.

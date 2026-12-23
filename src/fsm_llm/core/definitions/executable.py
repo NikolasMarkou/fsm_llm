@@ -354,12 +354,7 @@ def is_envelope_1x(document: object) -> bool:
     )
 
 
-# DECISION plan-2026-12-12T001207-8c77cf9e/D-130
-# A mark is a value a full dump of another document never writes: `extends`, `agent` or
-# `strategy` not null (an empty `agent` counts), a NON-EMPTY options schema or variant table.
-# Do NOT mark by the presence of `options_schema` or `variants` (`model_dump` writes their
-# defaults, so a dumped FSM document would reload as a pattern) and do NOT read
-# `model_fields_set` (a preset is re-parsed from the dump of its base).
+# A pattern mark is a value a full dump of another document never writes; never mark by the presence of `options_schema` or `variants`, never read `model_fields_set`.
 def adapter_label(document: object) -> str | None:
     """The adapter label (``Executable.kind``) of an envelope or a raw, unchecked document.
 

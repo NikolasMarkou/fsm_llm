@@ -426,8 +426,7 @@ class TestStep09B1B4:
 class TestStep09_2:
     """B1/B3 completion: arithmetic on a None operand is None (not False, which
     ordering operators coerced to 0), so an enclosing comparison stays False;
-    ``==`` coerces only plain decimal/scientific numeric strings
-    (plan-2026-09-21T203800-8a03483a/D-048)."""
+    ``==`` coerces only plain decimal/scientific numeric strings."""
 
     def test_b1_bare_arithmetic_condition_with_unset_operand_fails(self):
         """A bare arithmetic condition is None -> falsy -> the gate stays shut."""
@@ -446,8 +445,7 @@ class TestStep09_3:
     """Review pass 2 concern 2: arithmetic on a missing operand is an internal
     UNDEFINED value that no comparison (``==``, ``!=``, ``===``, ``!==``,
     ordering, ``in``, ``contains``) can satisfy; logical operators treat it as
-    falsy; ``evaluate_logic`` returns it as None. ``_PLAIN_NUMBER_RE`` is ASCII
-    (plan-2026-09-21T203800-8a03483a/D-054)."""
+    falsy; ``evaluate_logic`` returns it as None. ``_PLAIN_NUMBER_RE`` is ASCII."""
 
     def test_b1_real_nulls_unchanged(self):
         """Guard (passes on the pre-step source): D-017 ``null == null`` for

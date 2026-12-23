@@ -60,13 +60,13 @@ stateDiagram-v2
 | Path | Role | Notes |
 | --- | --- | --- |
 | `__init__.py` | Public names; registers the `meta` executable source | Static `__all__`; importing it loads neither `executable` nor `design` |
-| `cli.py` | `fsm-llm-meta`: flags, one-shot build, interactive build, design chat, saving | Built on `fsm_llm.cli_support`. Anchor D-054 of plan 276ef57a at `_save` |
-| `definition.py` | `build_meta_builder_fsm()` and private state/edge dict helpers | Anchors D-011, D-022 (plan 944e2692: `===` gates), D-017 (plan 156336e1: no classify state, silent `start`) |
+| `cli.py` | `fsm-llm-meta`: flags, one-shot build, interactive build, design chat, saving | Built on `fsm_llm.cli_support`. Rule comment at `_save` |
+| `definition.py` | `build_meta_builder_fsm()` and private state/edge dict helpers | `===` gates, no classify state, silent `start` |
 | `definitions.py` | `ArtifactType`, `BuildProgress`, `MetaBuilderConfig`, `MetaBuilderResult`, `MetaDraft` | Field rules of the config are shared functions from `fsm_llm.agents.definitions` |
 | `constants.py` | `MetaDefaults`, state and context-key classes, `MetaBuildOutcome`, triggers, `META_WHEN_OPS`, `META_NOTES`, `META_HANDLER_ONLY_KEYS`, `META_BUILD_OUTPUT_KEYS` | One home for names, caps and trigger words |
-| `prompts.py` | Schemas, `build_response_format`, `build_artifact_prompt`, `repair_turn`, `repair_message`, `WHEN_RULES`, `ROLE_RULES`, review and welcome text | One home for build-request bytes; role text appears only with `RoleFacts`. Anchors D-070 (plan 276ef57a), D-018 (plan 32019baf), D-010 (plan c1d5bfbc) |
+| `prompts.py` | Schemas, `build_response_format`, `build_artifact_prompt`, `repair_turn`, `repair_message`, `WHEN_RULES`, `ROLE_RULES`, review and welcome text | One home for build-request bytes; role text appears only with `RoleFacts`. |
 | `output.py` | `format_artifact_json`, `format_summary`, `save_artifact`, `build_report`, `strict_failed` | `strict_failed` is the one rule behind `--strict` exit, save and report |
-| `executable.py` | `MetaBuilderExecutable` (id `meta_builder`, kind `pattern`, code-backed), `meta_build_tool` | Anchor D-068 of plan ace7a8c8 |
+| `executable.py` | `MetaBuilderExecutable` (id `meta_builder`, kind `pattern`, code-backed), `meta_build_tool` | A run budget sets the agent's timeout |
 | `exceptions.py` | `MetaBuilderError(AgentError)` and subclasses | |
 | `builder/` | `MetaBuilderAgent` as a shell (`agent.py`) over mixins (`session.py`, `runs.py`, `results.py`, `handlers.py`, `hints.py`), plus `judge`, `assembly`, `conditions`, `roles`, `specs`, `names`, `surface` | No LLM call of its own: every call is a turn or step on the core `API`. Imports neither `design` nor `cli` |
 | `builders/` | `fsm.py` (`FSMArtifactBuilder`, `check_context_key`, `check_role_name`), `executables.py` (`Target`, `workflow_targets`, `agent_bases`, `compile_workflow`, `compile_agent`, `assemble_workflow`, `assemble_agent`, `check_document`, `default_registry`, `bases_lookup`, `Draft`) | No model call, no file write. The two modules do not import each other. `fsm.py` is 786 lines, near the 800-line module cap: split in a pure-move commit before adding code |
@@ -147,7 +147,7 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output|-o FILE] [--temperature T] 
 
 ## Working here
 
-- Read the `# DECISION` anchors next to the code before editing.
+- Read the comments next to the code before editing.
 - Where to edit: states and edges in `definition.py`; names, caps and trigger words in `constants.py`; any build-request text or schema in `prompts.py`; document shapes in `builders/`; edit ops in `design/ops_*.py`; CLI flags in `cli.py`.
 - A change to a generated document shape needs the matching change in `design/decompile.py` and `design/decompile_read.py`, or saved documents open read-only.
 - `builders.executables.default_registry` and `bases_lookup` have callers in `run_cli.py`, `runner.py` and `monitor/`.

@@ -93,15 +93,7 @@ class StrategyChoice:
     solution_key: str
 
 
-# DECISION plan-2026-11-23T122249-baa37f40/D-033
-# This is the ONE rule for which registered executables a solve may choose (the closed
-# `choose.targets`, the classifier's intents, `--type`, the spelling table). Do NOT filter a second
-# time on any of those paths (the model could be offered a strategy the call refuses), do NOT
-# resolve a target through `importlib` or any string import (the id is a registry key only), do NOT
-# make a `procedure` (model-written) executable eligible by widening the kind filter, and do NOT
-# let a lifecycle claim decide eligibility beyond refusing `deprecated` (the envelope default
-# `draft` must stay selectable). The registry's `get` serves the latest version, so older versions
-# of an id are skipped silently.
+# The ONE eligibility rule of a solve: no second filter, no string import of a target, no `procedure` kind, and lifecycle refuses only `deprecated`.
 def strategy_choices(registry: ExecutableRegistry) -> list[StrategyChoice]:
     """The eligible strategies of *registry*, built-ins first (see the module docstring)."""
     rank = {strategy_id(name): index for index, name in enumerate(STRATEGY_ORDER)}

@@ -70,12 +70,7 @@ function _endSend() {
     _stopSendUi();
 }
 
-// DECISION plan-2026-11-30T235344-030aea07/D-049
-// Cancel stops WAITING; it deletes the server session only for a build that has no version yet.
-// In a design session (a draft exists) the session, its versions and its undo are the user's work:
-// Cancel aborts the request, frees the page slot and keeps the session, and says that the server cannot
-// stop the model call. Do NOT force-delete it "because a request was cancelled" (review W-1): one
-// cancelled /fix would drop every version not kept with /save-session.
+// Cancel stops waiting; it deletes the server session only for a build with no version yet, never a design session (its versions are the user's work).
 const KEPT_CANCEL_NOTE = 'Cancelled. The page stopped waiting, but the server cannot stop the model call: it runs on until the provider answers, '
     + 'and a command sent meanwhile is refused as busy. Your session and its versions are kept; the call may still add a version, and /show reads the current one.';
 
@@ -466,12 +461,7 @@ export async function saveBuilderToLibrary() {
     const token = _sessionToken;
     const btn = $('builder-save-btn');
     if (design.canSave()) {
-        // DECISION plan-2026-11-30T235344-030aea07/D-051
-        // In a design session Save goes through the session's `save` command, which owns the rules of D-020
-        // and D-040 (a draft with errors, a name the session does not own, an entry somebody changed): the
-        // page offers NO Overwrite box and sends no overwrite, so a name typed over a loaded one can never
-        // replace a stranger's entry (review W-3). Do NOT bring the box back for a loaded name, and do NOT
-        // post a design session's draft to POST /api/library, which knows nothing of the session.
+        // In a design session Save goes through the session's `save` command: no Overwrite box, no overwrite flag, and never a POST of the draft to /api/library.
         _saving = true;
         if (btn) btn.disabled = true;
         try { await design.saveDraft(name, false); } finally { _saving = false; if (btn) btn.disabled = false; }
@@ -559,12 +549,7 @@ function _buildResultSummary(artifact, artifactType) {
     return html;
 }
 
-// DECISION plan-2026-12-01T144430-bae35b90/D-013
-// The diagram shows the LAST draft that asked for it. Each graph request takes the next number and a reply paints
-// only when its number is still the latest (`_hideGraph` takes one too): a slow /api/fsm/visualize reply of an older
-// draft (a large FSM, a busy server) landed after an undo and painted the old draft over the new one. The session
-// token alone cannot tell two requests of one session apart. Do NOT paint on the token only, and do NOT drop the
-// number from `_hideGraph` (a late reply would fill the hidden svg the next shown graph starts from).
+// The diagram shows the last draft that asked for it: each graph request (and `_hideGraph`) takes a number and a reply paints only when its number is still the latest.
 let _graphSeq = 0;
 
 /** Hide the diagram (no FSM states to draw) and drop any graph reply still on its way. */

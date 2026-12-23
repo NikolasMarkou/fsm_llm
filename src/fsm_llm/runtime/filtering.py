@@ -88,12 +88,7 @@ def filter_context(
     """
     if not isinstance(mapping, Mapping):
         raise TypeError(f"filter_context takes a mapping, got {type(mapping).__name__}")
-    # DECISION plan-2026-11-17T100529-21e6f00d/D-009
-    # Internal keys leave a payload at EVERY depth, and only the TOP-LEVEL names a caller
-    # allow-lists (the definition's transcript keys, see engine/events.py) stay. Do NOT keep
-    # internal keys by prefix or deny-list here: the grant `_approval_granted` lives in that
-    # namespace. Secret-looking values are replaced first (`redact_context`) and never
-    # restored. See decisions.md D-009.
+    # Internal keys leave a payload at every depth and only allow-listed top-level names stay; never keep them by prefix or deny-list (`_approval_granted` lives there).
     keep = frozenset(keep_internal)
     redacted = redact_context(dict(mapping))
     top = {
@@ -106,15 +101,7 @@ def filter_context(
     return safe
 
 
-# DECISION plan-2026-12-16T173330-d2ba974a/D-011
-# What a run returns as `outputs` is judged by its NAME: do NOT pass it through `visible_entries`,
-# whose value layer drops an author's `object_key` holding a UUID or a hex digest. An entry goes
-# only when it is refused with its value AND either its name alone is refused or the value holds
-# a published credential prefix or PEM armour, so the name-only strip of a number or a flag
-# (`billed_tokens: 137`, `has_pin: True`) does not drop those. Do NOT drop the prefix arm:
-# `openai_key: sk-proj-...` is no secret by its name and was printed by `fsm-llm-run`. The full
-# value layer stays for events, logs and prompts. See decisions.md D-011 and, for how strict
-# the prefix arm is, D-013.
+# Outputs are judged by name, never through `visible_entries` (its value layer drops honest digests); keep the credential-prefix arm for a secret under a plain name.
 def visible_outputs(mapping: Mapping[str, Any]) -> dict[str, Any]:
     """Return the entries of *mapping* a run may hand back as its outputs, as a new dict.
 

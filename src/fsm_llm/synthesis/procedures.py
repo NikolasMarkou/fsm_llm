@@ -93,7 +93,6 @@ def admission(
     # A compile may name an executable the policy lists (G5 `call-state`), so a stored procedure
     # may hold a `call` to one: `supported_in_procedure` stays False for `call` (it is kind-level),
     # and the policy decides here per state. Do NOT open `llm`, `parallel` or `wait` this way.
-    # (Plan 2026-12-18 decision R-004, decisions.md.)
     for state in definition.states.values():
         spec = kind_of(state)
         if spec.supported_in_procedure:
@@ -108,9 +107,7 @@ def admission(
     refused = lifecycle_reason(lifecycle, min_lifecycle)
     if refused is not None:
         return refused
-    # DECISION plan-2026-11-10T194139-2cefeb61/D-062
-    # `require_simulation` binds every path that runs a stored procedure, not
-    # only `obtain`. Do NOT copy the G6b test inline; use `gates.simulated`.
+    # `require_simulation` binds every path that runs a stored procedure, not only `obtain`; use `gates.simulated`, never an inline copy of the G6b test.
     if policy.require_simulation and gates_passed is not None:
         if not simulated(gates_passed):
             return Reason.NOT_SIMULATED.value
@@ -144,11 +141,7 @@ def _document(definition: FSMDefinition, record: LibraryRecord) -> dict[str, Any
     }
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-035
-# A stored procedure becomes a callable id only through the checks a compile's reuse applies: at
-# least `verified`, an approver on the record where the policy needs one, and `admission`.
-# Do NOT offer a `draft` (a graph can store one under a goal it chose) and do NOT put the stored
-# goal or name, which are model or caller text, into the document. See decisions.md D-035.
+# A stored procedure becomes a callable id only through the checks of a compile's reuse (at least `verified`, an approver where needed, `admission`); never a `draft`, and no stored goal or name in the document.
 def procedure_source(
     library: FSMLibrary, *, policy: SynthesisPolicy | None = None
 ) -> Callable[[], Iterator[dict[str, Any]]]:

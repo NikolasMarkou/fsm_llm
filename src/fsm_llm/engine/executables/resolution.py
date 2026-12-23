@@ -2,7 +2,7 @@
 ``non_frame_kind``, ``set_alias`` and ``resolve``, with the ``Resolution`` record.
 
 The contract of each method is in the docstring of ``registry``; the leaf ``_lock`` rule is
-anchored there and binds ``set_alias`` too.
+stated there and binds ``set_alias`` too.
 """
 
 from __future__ import annotations

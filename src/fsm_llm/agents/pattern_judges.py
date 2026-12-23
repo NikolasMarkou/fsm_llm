@@ -65,9 +65,7 @@ def chain_answer(
     base: _Base, final_context: dict[str, Any], responses: list[str]
 ) -> str:
     """The last chain step result, else the last non-empty reply (*base* is the standard rule)."""
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-010: any non-empty last
-    # result or reply is the answer. Do NOT re-add a minimum length: it
-    # dropped "Paris"/"42" and shipped the failure sentence as success.
+    # Any non-empty last result or reply is the answer: never re-add a minimum length (it dropped "Paris"/"42" and shipped the failure sentence as success).
     chain_results = final_context.get(ContextKeys.CHAIN_RESULTS, [])
     last = artifact_text(chain_results[-1]).strip() if chain_results else ""
     return last or base(final_context, responses)
@@ -95,10 +93,7 @@ def is_extraction_envelope(text: str) -> bool:
     Matches only a JSON object carrying the internal ``extracted_data`` key: prose that merely mentions the
     word is unaffected. Tolerates a single ```` ```json ```` code fence.
     """
-    # DECISION plan_2026-05-31_03830272/D-001 [STALE]: skip responses that are the
-    # raw bulk-extraction envelope ({"extracted_data": ...}). On weak models
-    # that internal Pass-2 JSON can be the last response; returning it leaks
-    # plumbing as the user-facing answer (the adapt JSON-leak bug).
+    # Skip a response that is the raw bulk-extraction envelope ({"extracted_data": ...}): on weak models it can be the last response and leaks plumbing as the answer.
     s = text.strip()
     if s.startswith("```"):
         s = s[3:]
@@ -129,14 +124,7 @@ def adapt_answer(final_context: dict[str, Any], responses: list[str]) -> str:
     reply."""
     entries = subtask_entries(final_context)
     if entries:
-        # DECISION plan-2026-12-01T144430-bae35b90/D-004
-        # A decomposed run ships the COMBINE reply (COMBINE is the one
-        # terminal state and speaks in the turn that enters it), at the
-        # cost of trusting a model-written synthesis over the verbatim
-        # subtask answers. Do NOT drop it for the joined parts when it is
-        # non-empty: that made the COMBINE model call dead work. Do NOT ship
-        # an extraction envelope or an earlier reply when COMBINE never ran
-        # (a run closed from outside): the joined parts ship. See decisions.md D-004.
+        # A decomposed run ships the non-empty COMBINE reply, not the joined parts; when COMBINE never ran the joined parts ship, never an envelope or an earlier reply.
         if OutcomeMixin._forced_stop_reason(final_context) is not StopReason.ENDED:
             if reply := last_reply(responses):
                 final_context[COMBINE_SHIPPED] = True
@@ -149,9 +137,7 @@ def adapt_answer(final_context: dict[str, Any], responses: list[str]) -> str:
         if parts:
             return "\n\n".join(parts)
 
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-010: any non-empty
-    # attempt_result or reply is an answer; no minimum length ("Paris",
-    # "42" shipped the failure sentence). The envelope skip stays.
+    # Any non-empty attempt_result or reply is an answer, with no minimum length; the envelope skip stays.
     attempt_result = final_context.get(ContextKeys.ATTEMPT_RESULT)
     if not entries and isinstance(attempt_result, str) and attempt_result.strip():
         return attempt_result
@@ -199,14 +185,7 @@ def adapt_outcome(
         if answer_cut_off:
             return False, StopReason.TRUNCATED
         return True, StopReason.EVIDENCE
-    # DECISION plan_2026-05-31_03830272/D-001 [STALE]: do NOT hard-code
-    # success=True. A run that looped to the iteration limit without
-    # an answer key and without executing a tool is degenerate: apply the
-    # _completion_is_real guard so leaked filler is success=False. ADaPT also
-    # legitimately completes via a SUCCEEDED attempt (attempt_result, no
-    # separate answer key): count attempt_result as an answer key ONLY when
-    # attempt_succeeded is true (a FAILED attempt's attempt_result is
-    # partial/garbage, not a real completion).
+    # Never hard-code success=True: apply the `_completion_is_real` guard, and count attempt_result as an answer key ONLY when attempt_succeeded is true.
     attempt_keys = (
         [ContextKeys.ATTEMPT_RESULT]
         if final_context.get(ContextKeys.ATTEMPT_SUCCEEDED)

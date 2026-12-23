@@ -95,12 +95,7 @@ def vote_key(sample: str) -> str:
     return " ".join(text.casefold().split()).strip(" *_.!")
 
 
-# DECISION plan-2026-09-29T103145-06a5ec0a/D-037
-# Vote on the normalized final answer, but RETURN a full sample (the first of
-# the winning group). Do NOT return the bare vote key: callers and the
-# examples show the answer as prose, and a one-word key ("canberra") loses
-# the case and the reasoning. Do NOT vote on whole-text equality (PAT-05):
-# samples that agree in different prose then never agree.
+# Vote on the normalized final answer but RETURN a full sample of the winning group: never the bare vote key, and never vote on whole-text equality.
 def majority_vote(samples: list[str]) -> str:
     """Default aggregation: the first sample of the most common final answer.
 
@@ -132,12 +127,7 @@ def take_sample(
             raise AgentError("the run is ending: no further sample starts")
         if time.monotonic() >= deadline:
             raise AgentTimeoutError(timeout_seconds)
-        # DECISION plan-2026-10-01T093600-944e2692/D-038: the sample's temperature travels on core's
-        # Pass-2 request (context key CONTEXT_KEY_RESPONSE_TEMPERATURE), not on the interface, so it
-        # applies through an injected `llm_interface` too. Do NOT pass `temperature=` to API (refused
-        # beside an injected interface, and silently dropped before that refusal) and do NOT build a
-        # private interface per sample. Do NOT run a turn here: a sample is the greeting alone (a tool
-        # that ran a turn would hold the outer conversation for it). See decisions.md D-038.
+        # The sample's temperature travels on core's Pass-2 request (a context key), never as `temperature=` on API or a private interface; a sample is the greeting alone, never a turn.
         api = create_api(SAMPLE_FSM)
         conversation_id, reply = api.start_conversation(
             {

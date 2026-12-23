@@ -45,7 +45,7 @@ flowchart TD
 | `lambda_handler.py` | `LambdaHandler(BaseHandler)` | Evaluates the builder conditions; `_as_set` treats a bare `str` as one name |
 | `builder.py` | `HandlerBuilder`, `create_handler` | `.do()` records the lambda and returns `build()`, that is a handler, not the builder |
 | `helpers.py` | `clear_keys_on_entry` | Built on `create_handler(...).on_state_entry(state)` |
-| `system.py` | `HandlerSystem`, `_record_handler`, `_HandlerTimedOut` | Holds most `# DECISION` anchors of the module |
+| `system.py` | `HandlerSystem`, `_record_handler`, `_HandlerTimedOut` | Holds most of the rule comments of the module |
 
 ## Public interface
 
@@ -105,7 +105,7 @@ Exported (`__all__`): `BaseHandler`, `ConditionLambda`, `ExecutionLambda`, `FSMH
 
 ## Working here
 
-- Read the `# DECISION` anchors in `system.py` and `lambda_handler.py` before editing near them. Anchor tokens in `src/` are pinned by `tests/test_fsm_llm_regression/test_decision_anchor_multiset.py`.
+- Read the comments beside the code in `system.py` and `lambda_handler.py` before editing near them.
 - New public name: add it to `__all__` in `__init__.py` and regenerate the API snapshot with `make api-snapshot`.
 - New hook point: add the member to `HandlerTiming` in `protocol.py`, then add the dispatch in the engine; nothing here fires a timing by itself.
 - New builder condition: add the field and method in `builder.py`, copy it in `build()`, and check it in `LambdaHandler.should_execute`.

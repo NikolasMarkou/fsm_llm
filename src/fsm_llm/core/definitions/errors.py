@@ -75,11 +75,7 @@ class BuildError(FSMError, ValueError):
     error that caused the failure is chained as ``__cause__``.
     """
 
-    # DECISION plan-2026-10-02T052921-89b03f61/D-003
-    # Do NOT make this a separate error family per subpackage, and do NOT drop
-    # the ValueError base: existing ``pytest.raises(ValueError, match=...)`` and
-    # ``except ValueError`` on builders must keep passing. One class, one
-    # ``except BuildError`` for every builder. See decisions.md D-003.
+    # One class for every builder, with the ValueError base kept: existing ``except ValueError`` and ``pytest.raises(ValueError)`` on builders must keep passing.
     def __init__(self, message: str, errors: list[str] | None = None, **kwargs):
         super().__init__(message, **kwargs)
         self.errors = list(errors) if errors is not None else [message]
@@ -126,10 +122,7 @@ class ModelNotConfiguredError(FSMError, ValueError):
     the message as is.
     """
 
-    # DECISION plan-2026-11-12T073150-d454fd62/D-005
-    # Do NOT replace this error with a built-in default model: a fresh install
-    # must fail with a clear message, never download or call a model nobody
-    # chose. Do NOT drop the ValueError base (the monitor maps it to a 400).
+    # Never replace this error with a built-in default model (a fresh install must fail clearly), and keep the ValueError base (the monitor maps it to a 400).
     DEFAULT_MESSAGE: ClassVar[str] = (
         'No LLM model is set. Pass model="provider/name", or set the LLM_MODEL '
         "environment variable, or call fsm_llm.load_env() (CLI: --env-file PATH) "
@@ -216,14 +209,7 @@ class LLMResponseError(FSMError):
     pass
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-048
-# A request the engine refuses to send because its system prompt or user message is over the
-# cap is not a provider failure: no request exists, and a run that ended on it reported
-# `failed/provider_error` with only the class name kept, so a 27b strategy run looked like an
-# outage. It stays an `LLMResponseError` (every `except` and `raises` keeps working) and
-# `llm.failures.reason_of_llm_error` maps it to `Reason.PROMPT_TOO_LARGE`. Do NOT raise the
-# cap (it protects the local server context), do NOT truncate, and do NOT fold it back into
-# `provider_error`. See decisions.md D-048.
+# An over-cap prompt is no provider failure: it stays an `LLMResponseError` mapped to `Reason.PROMPT_TOO_LARGE`; never raise the cap, truncate or call it `provider_error`.
 class PromptTooLargeError(LLMResponseError):
     """A Pass 1 or Pass 2 request was refused for an over-cap system prompt or user message."""
 

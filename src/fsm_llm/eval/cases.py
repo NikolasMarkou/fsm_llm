@@ -89,10 +89,7 @@ class Expectations(BaseModel):
 
     @model_validator(mode="after")
     def _at_least_one_check(self) -> Expectations:
-        # DECISION plan-2026-09-29T061903-581c2634/D-004
-        # Do NOT accept an empty `expect` (not even when Python `checks` are
-        # passed): a case with no declared check passes every trial and reads
-        # as a measured success. See decisions.md D-004.
+        # Never accept an empty `expect`: a case with no declared check passes every trial and reads as a measured success.
         if not self.model_dump(exclude_none=True):
             raise ValueError("expect must declare at least one check")
         return self
@@ -388,11 +385,7 @@ def _run_model_label(
           ``LLM_MODEL``; with neither it raises ``ModelNotConfiguredError``
           (there is no default model).
     """
-    # DECISION plan-2026-11-12T073150-d454fd62/D-025
-    # Do NOT let ``resolve_model`` raise when a factory is given: it did so for
-    # a caller who injects every interface and sets no ``LLM_MODEL`` (review
-    # gate 1, concern 2). Do NOT drop the named model either: a config or
-    # environment model still labels a factory run that states none.
+    # With a factory, ``resolve_model`` must not raise (the caller injects every interface), but a config or environment model still labels the run.
     if llm_interface_factory is None:
         return resolve_model(config.model)
     named = getattr(llm_interface_factory, "model", None)
@@ -568,11 +561,7 @@ def run_cases(
           the model is ``llm.resolve_model(config.model)``: the config, then
           ``LLM_MODEL``, else ``ModelNotConfiguredError`` (no default).
     """
-    # DECISION plan-2026-09-29T061903-581c2634/D-004
-    # Trials run on threads in this process. Do NOT move them to a subprocess
-    # per trial to get a hard kill of a hung LLM call: that costs a fork per
-    # trial and pickling of inline FSMs and factories; hung calls are bounded
-    # by litellm's own request timeout instead. See decisions.md D-004.
+    # Trials run on threads in this process, not a subprocess per trial; a hung LLM call is bounded by litellm's own request timeout.
     model = _run_model_label(config, llm_interface_factory)
     pairs = [(case, n) for case in cases for n in range(1, config.trials + 1)]
     rows_path = run_dir / ROWS_FILENAME

@@ -68,10 +68,7 @@ class _PromptRequest(BaseModel):
     its length, the cap and (system prompt) the largest context keys.
     """
 
-    # DECISION plan-2026-09-30T062855-07ad3f8c/D-044: request models refuse
-    # unknown fields. Do NOT relax this to the pydantic default ("ignore"): a
-    # removed field (``skip_generation``) was then dropped silently and the
-    # request went out as a paid call. See decisions.md D-044.
+    # Request models refuse unknown fields: with the pydantic default a removed field was dropped silently and the request went out as a paid call.
     model_config = ConfigDict(extra="forbid")
 
     system_prompt: str = Field(
@@ -91,14 +88,7 @@ class _PromptRequest(BaseModel):
         max_length=USER_MESSAGE_MAX_CHARS,
     )
 
-    # DECISION plan-2026-11-06T093029-0068b055/D-002: an over-cap prompt is a
-    # typed, rolled-back error that names the field, the cap and the largest
-    # PUBLIC context keys (names and sizes, never values). Do NOT truncate the
-    # largest leaves here (silent data loss, a model-visible change, and the
-    # data paths never truncate), do NOT raise or drop the cap, and do NOT
-    # re-inline the key checks below: has_internal_prefix and
-    # is_forbidden_context_entry are the one policy. Any other ValidationError
-    # is re-raised unchanged.
+    # An over-cap prompt is a typed error naming the field, the cap and the largest public keys (never values): no truncation here, and the key policy is not re-inlined.
     @classmethod
     def checked(
         cls: type[_PromptRequestT],

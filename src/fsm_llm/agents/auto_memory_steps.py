@@ -108,7 +108,7 @@ def augment_task_with_memories(
     BEFORE injection. ``search`` returns the top-k by score regardless of how low
     it is, so without a cutoff an unrelated stored fact (e.g. an old calculation)
     leaks into every later turn and the agent repeats it. Substring-fallback
-    matches score 1.0 and always pass. (DECISION plan_2026-05-30_5598b755/D-006 [STALE])
+    matches score 1.0 and always pass.
     """
     try:
         results = memory.search(task, k=recall_k)
@@ -233,15 +233,7 @@ def bind_remember(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
     return lambda context: {} if run_cancelled(agent) else step(context)
 
 
-# DECISION plan_2026-05-30_5598b755/D-005 [STALE]
-# A first-class "answer directly" action. ReAct forces think -> act -> conclude
-# and the under-call guard (D-004) requires a tool to have run before concluding,
-# which is correct for tool tasks but leaves conversational / recall turns (which
-# need no external tool) flailing until the stall-detector fires. `respond` gives
-# those turns a valid action: the model answers from the conversation or its
-# recalled memory, the answer is recorded as an observation, and the loop
-# concludes cleanly. Scoped to the `auto_memory` pattern (the conversational agent) so
-# tool-only ReAct agents keep their stricter tool-first behavior.
+# `respond` is a first-class answer-directly action for conversational and recall turns that need no tool; scoped to `auto_memory` so tool-only ReAct agents stay tool-first.
 # The description below holds one em dash, written as the escape \u2014 (the text a model reads is byte
 # equal to the one `auto_memory.py` held; the repository carries no new em dash character).
 @tool(

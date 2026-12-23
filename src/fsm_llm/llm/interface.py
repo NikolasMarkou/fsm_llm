@@ -155,14 +155,8 @@ def resolve_model(model: str | None = None) -> str:
           ``Classifier`` and ``API`` take the model from that interface and read
           no environment.
     """
-    # DECISION plan-2026-11-12T073150-d454fd62/D-005
-    # Do NOT fall back to a built-in model here (the old built-in default): a
-    # silent default sent a fresh install to a 27B local model it never chose.
-    # DECISION plan-2026-11-12T073150-d454fd62/D-028
-    # The placeholder is not a model: a config built for an injected interface
-    # keeps working until it is used without one, then says "no model" (it used
-    # to reach litellm with ``unset/placeholder``). Do NOT send it to a provider
-    # and do NOT keep a second copy of the string in ``agents``.
+    # Never fall back to a built-in model here: a silent default sent a fresh install to a model it never chose.
+    # The placeholder is not a model: never send it to a provider and keep no second copy of the string in `agents`.
     for candidate in (model, os.environ.get(ENV_LLM_MODEL)):
         if candidate is not None:
             name = candidate.strip()
@@ -229,10 +223,7 @@ def check_tool_transcript(messages: Sequence[Any]) -> None:
         - Returns ``None`` for a valid transcript (an empty one included);
           raises ``LLMResponseError`` naming the first bad entry otherwise.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-021: refuse, never repair.
-    # Do NOT drop orphans, coerce ids with str(), pair by position or accept
-    # an id-less call: a provider that omits ids pairs two calls of one turn
-    # by position only, which nothing could detect (D-029). See D-021, D-029.
+    # Refuse, never repair: no dropping orphans, coercing ids, pairing by position or accepting an id-less call.
     index = 0
     while index < len(messages):
         message = messages[index]

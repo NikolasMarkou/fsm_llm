@@ -83,14 +83,7 @@ def _entities_of(raw: Any) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
-# DECISION plan-2026-11-11T233234-401d0471/D-003: the parameter is
-# `llm_interface` and the old keyword `llm` is refused by name. Both
-# classifiers take `**llm_kwargs` (connection settings for a private
-# interface), so without this guard a caller still writing `llm=x` would be
-# swallowed as a connection kwarg and a private provider interface built that
-# ignores `x` (a mocked-looking test or a host app then calls a real provider).
-# Do NOT add `llm` back as an alias or forward it, and do NOT replace this by a
-# generic unknown-kwarg check: litellm connection options are legitimate here.
+# The old keyword `llm` is refused by name (else `**llm_kwargs` swallows it and a private interface is built); no alias, and no generic unknown-kwarg check.
 def _refuse_old_llm_keyword(owner: str, llm_kwargs: dict[str, Any]) -> None:
     """Raise ``TypeError`` when ``llm_kwargs`` holds the keyword ``llm``, which would otherwise be
     swallowed: the parameter is ``llm_interface``.
@@ -157,28 +150,9 @@ class Classifier:
 
         self.schema = schema
         self.config = config or ClassificationPromptConfig()
-        # DECISION plan-2026-10-01T093600-944e2692/D-002 (supersedes
-        # 07ad3f8c/D-022): the classifier sends one `LLMInterface.complete`
-        # request per call and reads the typed reply. Do NOT import the
-        # provider SDK here, rebuild call params (model kwargs, timeout,
-        # response_format, Ollama preparation, the neutral user turn) or read
-        # provider objects: the llm package is the one request path and the one reply
-        # reader. The 120s default bounds a stalled provider so it cannot hold
-        # the conversation thread and its conv_lock (CA3-003). See decisions.md
-        # D-002.
-        # DECISION plan-2026-10-01T093600-944e2692/D-020: an injected
-        # `llm_interface` is used as is. Do NOT merge `api_key`/`llm_kwargs`
-        # into it or build a second interface beside it (two LLM paths for one
-        # classifier), and do NOT fall back to a private LiteLLMInterface when
-        # the injected one lacks `complete`: that is the bypass D-006 closes.
-        # See D-020.
-        # DECISION plan-2026-10-01T093600-944e2692/D-029: an injected
-        # `llm_interface` that is not an LLMInterface overriding `complete` is
-        # refused here, and `model` beside it must equal the interface's own
-        # `str` model.
-        # Do NOT accept either and fail per call (every tie became a silent
-        # "stay"), and do NOT accept a `model` when the interface has none
-        # (the label lied about the model that answers). See D-029.
+        # One `LLMInterface.complete` request per call; never import the provider SDK, rebuild call params or read provider objects here.
+        # An injected `llm_interface` is used as is: never merge settings into it, build a second interface or fall back to a private one.
+        # An injected interface that does not override `complete` is refused here, and `model` beside it must equal its own; never fail per call (a silent stay).
         self._llm: LLMInterface
         if llm_interface is not None:
             if api_key is not None or llm_kwargs:
@@ -347,13 +321,7 @@ class Classifier:
         """
         start = time.time()
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-004: per-call context is
-        # appended HERE, to the cached base prompt, never baked into
-        # __init__. Do NOT move it into the constructor or the pipeline's
-        # classifier cache key: one Classifier serves every turn of a state, so
-        # a constructor input would either go stale or bust the content-keyed
-        # cache on every turn. Do NOT render context text without the shared
-        # context/layout sanitizer/filter: history and data are user-controlled.
+        # Per-call context is appended here to the cached base prompt, never baked into the constructor or the cache key, and always through the shared sanitizer.
         if user_message is None:
             # Built per call: the cached prompts are the message wording, and
             # a message-free call is the rarer path.
@@ -387,14 +355,7 @@ class Classifier:
             max_tokens=self.config.max_tokens,
             call_type="classification",
         )
-        # DECISION plan-2026-10-01T093600-944e2692/D-029 (narrows D-019's
-        # "every failure"): only the documented failure of `complete`
-        # (LLMResponseError: an outage, an unreadable reply) becomes a
-        # ClassificationError, a member of the pipeline's soft-fail tuple.
-        # Do NOT widen this back to `except Exception`: since D-006 the
-        # conversation's own (possibly custom) interface runs here, and a bug
-        # in it (AttributeError, ...) must fail the turn as it does in
-        # generate_response, not become a silent "stay" (0d9c218e/D-001).
+        # Only LLMResponseError becomes a ClassificationError (soft fail); never widen to `except Exception`: a bug in the interface must fail the turn.
         try:
             async with allm_call(self._llm, "classification", request) as call:
                 response = await acall(self._llm, "complete", request)

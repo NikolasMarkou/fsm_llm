@@ -159,12 +159,7 @@ def _fsm_viz_or_400(data: Any) -> dict[str, Any]:
     names the page reads (``from``/``to``), plus the edge label cut to
     ``VIZ_EDGE_LABEL_CHARS``. The page lays the nodes out itself.
     """
-    # DECISION plan-2026-09-30T062855-07ad3f8c/D-018
-    # Nodes and edges come from core's build_fsm_graph. Do NOT derive them from
-    # the FSMSnapshot below (it only feeds the info panel) or from the raw
-    # dict: a second graph builder drifts from the Mermaid/DOT exporters. A
-    # definition core cannot graph (unknown initial state, dangling target) is
-    # a 400, not a diagram with edges to nowhere (D-040).
+    # Nodes and edges come from core's build_fsm_graph, never a second graph builder; a definition core cannot graph is a 400.
     snap = _snapshot_or_400(data)
     try:
         graph = build_fsm_graph(data)

@@ -25,35 +25,9 @@ class _RedactionWalk:
         self.met_cycle = False
 
 
-# DECISION plan-2026-07-18T162030-a02151fe/D-015 [STALE]
-# This duplicates the key-matching loop in ``context/layout/base.py``
-# ``_filter_context_for_security`` ON PURPOSE. Do NOT "clean this up" by
-# importing that method or hoisting it into a shared helper: it is a bound
-# method of ``BasePromptBuilder`` gated on ``config.filter_internal_context``,
-# so reusing it from the CLI would mean either instantiating a prompt builder
-# here or refactoring a security path. The REGEX list is the thing that must
-# stay single-sourced, and it is — never inline a secret pattern here.
-# Values are replaced rather than dropped so an operator debugging the CLI can
-# still see WHICH keys exist; a dropped key looks identical to a missing one.
-#
-# DECISION plan-2026-07-19T191147-4b664252/D-014 [STALE]
-# The recursion is NOT optional and the replace-don't-drop rule above is NOT a
-# harmonization bug. `clean_context_keys` (D-010) and `context/layout/base.py`'s
-# `_filter_context_for_security` (D-011) DROP a matched key; this one keeps the
-# key and redacts its VALUE, on purpose — see the paragraph above. Do NOT
-# "unify" the three. What IS shared, and must stay shared, is the matching
-# (`COMPILED_FORBIDDEN_CONTEXT_PATTERNS`) and the bound
-# (`MAX_CONTEXT_FILTER_DEPTH`); never inline a pattern or re-declare the depth.
-# Behavior AT the bound is fail-CLOSED for the same reason as D-010: a subtree
-# too deep to inspect is redacted wholesale rather than logged verbatim,
-# otherwise burying a secret 17 levels down prints it. See decisions.md D-014.
-#
-# DECISION plan-2026-09-22T080837-8b258a25/D-016
-# A cycle is REPLACED by `CYCLE_PLACEHOLDER`, never dropped (the rule above).
-# The (id, depth) memo caches ONLY a subtree whose walk met no placeholder: a
-# placeholder depends on the active path, so sharing it is wrong (D-052). Do
-# NOT key the memo by id alone (the depth bound truncates per depth), and do
-# NOT route this through `context.filtering.filter_context_tree` (it drops, D-023).
+# Duplicates the prompt filter's key-matching loop on purpose (only the regex list is shared); values are replaced, not dropped.
+# The recursion is required and fails closed at `MAX_CONTEXT_FILTER_DEPTH`: a subtree too deep to inspect is redacted whole.
+# A cycle becomes `CYCLE_PLACEHOLDER`; the (id, depth) memo caches only placeholder-free subtrees; never use `filter_context_tree` (it drops).
 def _redact_value(value: object, depth: int, walk: _RedactionWalk) -> object:
     """Redact one context value; recurses into dicts and into lists/tuples."""
     if not isinstance(value, (dict, list, tuple)):

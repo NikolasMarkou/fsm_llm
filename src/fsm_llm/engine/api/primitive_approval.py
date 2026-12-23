@@ -103,12 +103,8 @@ def call_digest(
     ).hexdigest()
 
 
-# DECISION plan-2026-09-24T045559-3e4eb3e5/D-015
-# An approval covers ONE run of ONE call: a later visit of the same call is asked again. Do NOT keep
-# or remember a yes.
-# DECISION plan-2026-09-24T091842-c1d5bfbc/D-004
-# The boundary is this grant, bound to the exact call the approver saw, never a context key (a model
-# or a caller can write `approval_granted`). Do NOT reduce it to a bare True.
+# An approval covers one run of one call; never keep or remember a yes.
+# The boundary is this grant, bound to the exact call the approver saw; never a context key or a bare True.
 class ApprovalGrant:
     """The in-memory token of ONE call an approver granted. See the module docstring.
 
@@ -195,14 +191,7 @@ def cancelled(api: _ApiSurface) -> bool:
     return bool(getattr(token, "cancelled", False))
 
 
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-049
-# A set token STOPS a held leg and finalizes nothing: at a wait, a pending approval and the start of a
-# `parallel` state the record stays `running` and the run returns `aborted/cancelled` with its handle,
-# so the next leg continues it. Do NOT end such a record `cancelled` there (the next leg would take its
-# `on_failure` edge: a host shutdown would destroy a wait or an approval the run reports as open), do
-# NOT make a yes outrank the token (D-033: nothing runs and nothing is written), and do NOT read this
-# from anything but the leg's own view of its context (`run_outcome._cancel_view`): a bare
-# `API(context=)` keeps ending the record `cancelled`.
+# A set token stops a held leg and writes nothing (the record stays running for the next leg); a bare `API(context=)` still ends the record cancelled.
 def holds_run(api: _ApiSurface) -> bool:
     """Whether the API serves a HELD leg of a resumable run: its context view says so."""
     return getattr(getattr(api, "_context", None), "held", False) is True
@@ -213,8 +202,7 @@ def _stopped(api: _ApiSurface) -> Review:
     return Review.moved_on() if holds_run(api) else Review.refuse(Reason.CANCELLED)
 
 
-# DECISION plan-2026-09-24T091842-c1d5bfbc/D-023
-# Only the value `True` is a yes. Do NOT test truthiness: a "yes", a 1 or a dict is a denial.
+# Only the value `True` is a yes; never test truthiness (a "yes", a 1 or a dict is a denial).
 def _ask_sync(
     approver: Any,
     decide: bool,
@@ -302,26 +290,8 @@ def _fresh(
     return data
 
 
-# Plan 31d45e86 D-020 (prose, no anchor token: the plan's anchors are not in the manifest yet).
-# The grant of a primitive is made by this module only, after the approver's strict `True`, held in
-# memory, bound to one call (tool, canonical digest of the resolved inputs, conversation id, state
-# id) and spent on use. Do NOT write it into the context, the record, a snapshot or an event (a model
-# or a caller could then forge it: `_approval_granted` is a key the old agent path had to defend),
-# do NOT redeem it against the values read BEFORE the ask (the context can change during a human
-# wait: derive the call again from the context AFTER the ask), do NOT hand the approver the live
-# inputs or context (a callable that mutates them would change what the tool receives), do NOT run
-# the tool when the cancel token is set after the ask (the human's yes does not outrank a cancel),
-# do NOT write a final record when the state moved on (a stale record in a state that left the
-# stack), do NOT treat a timeout, an exception or a non-bool answer as a yes, and do NOT add a
-# second place that decides approval (no handler, no context key, no `await_approval` state). See
-# decisions.md D-020.
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-033
-# A callback may answer `Reason.AWAITING_APPROVAL` (the member itself): the decision is PENDING. It
-# is judged after the same freshness checks and is no yes: nothing runs, the record waits with no
-# marker, and the next entry asks the approver again through this one gate. Do NOT treat it as a yes
-# or test its truthiness, do NOT store or reuse an answer (a restart asks again), do NOT take an
-# answer from anything but the approver (a notice, the inbox, the event log, a user message or a
-# record key), and do NOT let it outrank a cancel. See decisions.md D-033.
+# The grant is made here only, after a strict `True`, in memory, bound to one call and spent once: never store it, redeem it against pre-ask values, pass live inputs, outrank a cancel, or read a timeout, error or non-bool as yes.
+# An AWAITING_APPROVAL answer is pending, not a yes: nothing runs, nothing is stored, the next entry asks the approver again, and a cancel outranks it.
 async def review(
     api: _ApiSurface,
     root_id: str,
@@ -353,11 +323,7 @@ async def review(
     verdict = await _review_one(approvers[0], *args, data, target, flagged, inputs)
     if len(approvers) == 1 or verdict.inputs is None:
         return verdict
-    # DECISION plan-2026-12-16T004830-b437dce8/D-028
-    # A role's approver is asked IN ADDITION to the API's, never instead of it: a callback-only
-    # role approver would otherwise let through an unflagged tool the API's policy gates. Every
-    # approver judges the same call. Do NOT pick one approver for a role frame and do NOT combine
-    # their answers into one object (each keeps its own policy, flag rule and fail-closed cases).
+    # A role's approver is asked in addition to the API's, never instead; each judges the same call and keeps its own policy.
     gated, ran = verdict.gated, verdict.inputs
     for approver in approvers[1:]:
         fresh = _fresh(api, root_id, top, state, config, record)

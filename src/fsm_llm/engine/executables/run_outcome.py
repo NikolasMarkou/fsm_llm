@@ -196,16 +196,7 @@ class RunOutcomeMixin:
         is ``_finished`` and, with *finish*, the host's verdict (``TypeError`` when it is no
         ``RunResult``).
         """
-        # DECISION plan-2026-12-11T071623-9ee64bbc/D-020
-        # A run the loop stopped without ending (its dwell rule, or a record its top waits on:
-        # `run_suspension`, which also reads a loop that returned `()`) is `aborted/<reason>` with
-        # `detail["suspended"]`, ended once in `finally` as D-059 says. Do NOT map it before
-        # `raise_if_stopped` (the loop cannot see the token and ledger carried in
-        # `before_step`: a cancel or a spent ledger must still win), do NOT give it a handle
-        # (the conversation is ended, nothing can resume it: D-004) or an answer, and do NOT
-        # call `finish` for it (a stop is no verdict). The one exception is a run that keeps
-        # its continuation (`keep`: resumable, on a log that stores values): `running` with its
-        # handle, detached by `_drive` (D-024), still no answer and no `finish`.
+        # A run the loop stopped without ending is `aborted/<reason>`, mapped after `raise_if_stopped`, with no handle, answer or `finish`, unless it keeps its continuation (`running`).
         suspended = run_suspension(api, conversation_id, results)
         if suspended is not None:
             context.raise_if_stopped()
@@ -419,12 +410,7 @@ def open_run(log: EventLog, handle: str, target: str) -> tuple[dict[str, Any], A
     return start, log.get_json(ref)
 
 
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-038
-# The BODY that was logged decides whether a run continues: it must rebuild, under the executable
-# served now, to the logged instance identity (a document edited around an unchanged body goes on).
-# Only an explicit leg closes a run that cannot continue; a take-back that reads or delivers (the
-# Runner's `notify`, `publish` and `load`) never writes `run/end`. Do NOT compare the template
-# identity here, and do NOT close a run from `load` or a broadcast (a deploy would destroy the runs).
+# The logged body decides whether a run continues (it must rebuild to the logged instance identity); only an explicit leg closes a run, never `load` or a broadcast.
 async def taken(
     executable: GraphExecutable, log: EventLog, handle: str, *, close: bool = True
 ) -> FsmInstance | RunResult:
@@ -501,14 +487,7 @@ def _keeps(is_held: bool, api: API | None) -> bool:
     return is_held and log is not None and log.stores_values
 
 
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-040
-# A leg's API reads the cancel token of its context and nothing else of it (a whole `context=`
-# would charge the ledger beside `before_step`): the approval gate and the run loop's probe then see
-# a cancel, so it outranks the approver's yes (D-033). Do NOT pass the whole context, and do NOT give
-# the view to a take-back that only reads or delivers (the `Runner`: a cancel there would end a wait).
-# The ledger rides as `run_ledger`, a name only `call_push` reads, to count a pushed child run
-# (`max_runs`): never a step.
-# The view of a HELD leg also says so, and the token then finalizes no record (`holds_run`, D-049).
+# A leg's API gets only the cancel token of its context (and the ledger as `run_ledger`, to count child runs), never the whole context; a take-back gets no view.
 def _cancel_view(context: RunContext, is_held: bool = False) -> RunContext:
     """*context* with its token only: no model, log, targets, tools, step ledger or limit. Its ledger
     is carried as ``run_ledger`` (child runs only, read by ``engine.api.call_push``); with *is_held*

@@ -114,11 +114,7 @@ def checked_task(inputs: Mapping[str, Any], context: RunContext) -> str:
     return task
 
 
-# DECISION plan-2026-12-09T152531-f2de25c6/D-029
-# The run is the agent's own `arun`, awaited: a cancelled await rolls the turn back and
-# no worker thread is left running (the sync `agent.run` is no longer offloaded). Do NOT run
-# `agent.run` on a worker here, and do NOT map a stop back to an exception: an `Agent`
-# returns `aborted/budget_spent` and `aborted/cancelled` itself (D-004).
+# The run is the agent's own `arun`, awaited, so a cancel rolls the turn back and leaves no worker thread; never offload `agent.run`, never map a stop back to an exception.
 async def run_agent(
     owner: CodeBackedExecutable, run: Awaitable[RunResult], identity: Identity
 ) -> RunResult:
@@ -238,11 +234,6 @@ class PatternExecutable(CodeBackedExecutable):
             self.template_identity = identity_of(envelope).template_identity or ""
         self.lifecycle = envelope.lifecycle
 
-    # DECISION plan-2026-11-25T145435-659c07c3/D-005
-    # A preview is a fresh FSM dict and nothing else: no agent, model, handler, `HumanInTheLoop`,
-    # event log or caller text (no argument; a variable is the fixed string `<name>`). A stub
-    # tool is never flagged and never run. Do NOT build the real agent to draw it, take a task, or
-    # return a half graph (a file that cannot instantiate raises its typed error).
     @cached_property
     def frame_program(self) -> Any:
         """A pattern that needs no tool and no host object runs as a frame of a ``call`` as it
@@ -260,6 +251,7 @@ class PatternExecutable(CodeBackedExecutable):
         # the model name is never used: the frame speaks on the caller's interface
         return frame_program(Agent(envelope, model=PLACEHOLDER_MODEL))
 
+    # A preview is a fresh FSM dict and nothing else: never build the real agent to draw it, take a task or return a half graph; a stub tool is never flagged and never run.
     def preview_definition(self) -> dict[str, Any] | None:
         """The FSM an agent of this pattern runs, as a fresh dict; ``None`` for a frame target."""
         envelope = self.envelope
@@ -287,14 +279,7 @@ class PatternExecutable(CodeBackedExecutable):
             envelope, None, variants=step_variants(envelope), variables=variables
         )
 
-    # DECISION plan-2026-11-20T055240-ace7a8c8/D-061
-    # An executable NEVER supplies an approval grant: the host's `hitl` object passes through
-    # `objects` unchanged and the agent's own gate stays the only place the driver grant is
-    # written, bound to one exact call. Do NOT build a `HumanInTheLoop` here (not even a default
-    # or an auto-approving one), do NOT write the grant key or any run-output key into
-    # `initial_context`, and do NOT filter or forward the caller's seed in a new way: the agent
-    # strips grant and run-output keys itself (`filter_caller_inputs`). A tool with
-    # `requires_approval` and no `hitl` raises `AgentError` at construction, before any model call.
+    # An executable never supplies an approval grant: the host's `hitl` passes through unchanged; never build a `HumanInTheLoop` here or write a grant or run-output key into `initial_context`.
     async def execute(
         self,
         inputs: Mapping[str, Any],

@@ -73,7 +73,7 @@ class TestAgentOutputSchema:
 
 
 class TestStructuredOutputDiagnostic:
-    """DECISION plan_2026-05-30_26c9510a/D-001 [STALE] — a partial-context construction
+    """A partial-context construction
     failure must emit a diagnostic instead of being silently swallowed."""
 
 

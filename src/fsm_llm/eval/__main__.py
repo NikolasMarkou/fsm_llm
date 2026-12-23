@@ -364,8 +364,8 @@ def run(argv: Sequence[str] | None = None) -> int:
     overrides it), then returns ``main_cli(argv)``.
     """
     # Enable logging HERE, at the process entry, never in main_cli: tests call
-    # main_cli in-process and must not flip global logging (see D-016 of plan
-    # 3a032517 on fsm_llm.logging.setup_cli_logging).
+    # main_cli in-process and must not flip global logging (see the comment on
+    # fsm_llm.logging.setup_cli_logging).
     from fsm_llm.logging import setup_cli_logging
 
     setup_cli_logging("WARNING")

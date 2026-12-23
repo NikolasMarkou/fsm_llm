@@ -107,22 +107,7 @@ def _fit(content: str, width: int) -> str:
         ``content`` unchanged when it fits, otherwise ``head + "…" + tail`` of
         exactly ``width`` characters.
     """
-    # DECISION plan-2026-07-19T191147-4b664252/D-033 [STALE]
-    # D-028 fixed the ALIGNMENT by slicing every over-long row to the box width. That
-    # was correct and is not being undone — but a plain head slice is SILENT and
-    # LOSSY-AT-THE-TAIL, and for rows that carry a state id those two properties
-    # combine into something worse than a ragged box: two DISTINCT states sharing a
-    # long prefix render byte-identically. Measured on the TRANSITIONS graph,
-    # `checkout_payment_authorization_pending_manual_review_ALPHA` and `..._BRAVO`
-    # both rendered as `│ From: checkout_payment_authorization_pending_manual_review │`
-    # with no marker of any kind, and a 100-char id survived nowhere in the `full` or
-    # `detailed` render. A diagram whose whole purpose is showing which state goes
-    # where must not silently draw two different states as the same node.
-    # MIDDLE elision fixes both halves at once: the `…` makes the loss visible, and
-    # keeping the TAIL is what keeps same-prefix ids distinguishable — a head-only
-    # truncation plus an ellipsis would still render ALPHA and BRAVO identically.
-    # Do NOT "simplify" this back to `content[:width]`, and do NOT drop the tail half.
-    # See decisions.md D-033.
+    # Middle elision, never `content[:width]`: the ellipsis makes the loss visible and the kept tail keeps same-prefix ids distinguishable.
     if len(content) <= width:
         return content
     if width <= 1:
@@ -144,18 +129,7 @@ def _states_box_row(vertical: str, content: str) -> str:
         A row of exactly ``_STATES_BOX_INNER_WIDTH + 6`` characters, so that every
         row of every box lines up with the section's outer border.
     """
-    # DECISION plan-2026-07-19T191147-4b664252/D-022 [STALE]
-    # The `[:width]` slice before `.ljust(width)` is load-bearing, not defensive.
-    # `ljust` NEVER shortens, so before this helper existed a long state id or a long
-    # required-keys list pushed the right-hand border out of alignment for the rest of
-    # the box. This mirrors `build_state_boxes`' `[: box_width - 1].ljust(box_width - 1)`
-    # (see the `[REUSE]` note in findings/cli-exports-coherence.md). Do NOT drop the
-    # slice, and do NOT let callers pre-pad `content`. See decisions.md D-022.
-    # D-033: `_fit` replaces the bare `[:width]` slice so an over-long id is
-    # shortened VISIBLY and keeps its tail. The padding contract is unchanged.
-    # D-002 (plan-a8e47b88): `build_state_boxes` now routes through `_fit` too.
-    # D-007 (plan-a8e47b88): the sibling icon-budget branch in
-    # `build_states_section` (line ~569, at the time of this note) also fixed.
+    # `_fit` before `.ljust(width)` is load-bearing (`ljust` never shortens, a long id pushed the border out); callers never pre-pad `content`.
     width = _STATES_BOX_INNER_WIDTH
     return "│ " + vertical + _fit(content, width).ljust(width) + vertical + " │"
 
@@ -178,22 +152,7 @@ def _section_box_row(content: str) -> str:
         A row of exactly ``_SECTION_BOX_INNER_WIDTH + 4`` == 62 characters, matching
         the section's own border, for ANY input including one longer than the box.
     """
-    # DECISION plan-2026-07-19T191147-4b664252/D-028 [STALE]
-    # SC-18 says "a 100-char state id does not break box alignment" — unscoped. Step 14
-    # fixed only `build_states_section` (via `_states_box_row`) and the pinning test
-    # measured only that section, so the suite stayed green while METADATA rendered a
-    # 119-char row, TRANSITIONS a 127-char row and PERSONA a stray 58-char row against
-    # the same 62-char border. That is a scope-narrowed test standing in for a broader
-    # claim. The cause was uniform: every row was built as `"│ " + text.ljust(N)` with a
-    # HAND-COUNTED N per row, and `ljust` never shortens. Hand-counted widths also drifted
-    # on their own — several METADATA rows were 63-69 chars with no long id involved.
-    # Do NOT go back to per-row `.ljust(N)` literals in any section builder: route every
-    # bordered row through this helper so a new row cannot be added at the wrong width,
-    # and so truncation is automatic rather than per-call. The `[:width]` slice is
-    # load-bearing for the same reason it is in `_states_box_row`.
-    # See decisions.md D-028.
-    # D-033: `_fit` replaces the bare `[:width]` slice — see `_fit` for why a
-    # silent head-only truncation made the TRANSITIONS graph ambiguous.
+    # Every bordered row goes through this helper; never a per-row `.ljust(N)` literal (hand-counted widths drift and never truncate).
     width = _SECTION_BOX_INNER_WIDTH
     return "│ " + _fit(content, width).ljust(width) + " │"
 
@@ -382,13 +341,7 @@ def sort_states_logically(
             visited.add(state_id)
 
     # End with terminal states
-    # DECISION plan-2026-07-18T162030-a02151fe/D-010 [STALE]
-    # `sorted()` here is load-bearing, not cosmetic. Do NOT "simplify" this back to
-    # `list(terminal_states)`: `terminal_states` is a set of str, so its iteration order
-    # varies with PYTHONHASHSEED and the rendered diagram silently differs run-to-run
-    # (measured: 8 distinct orderings across 8 seeds, for both style="full" and
-    # style="compact"). Alphabetical is arbitrary but deterministic — that is the point.
-    # See decisions.md D-010.
+    # `sorted()` is load-bearing: a set of str iterates in PYTHONHASHSEED order, so the diagram would differ from run to run.
     terminal_states_list = sorted(terminal_states)
     # Don't add initial state again if it's also terminal
     if initial_state in terminal_states_list:
@@ -483,17 +436,7 @@ def build_state_boxes(
         )
 
         # State ID with state type (truncate to fit box width)
-        # DECISION plan-2026-09-20T114608-a8e47b88/D-002
-        # This was the one sibling call site D-022's own comment (above,
-        # `_states_box_row`) named but did not migrate: a bare
-        # `[: box_width - 1]` head slice, no ellipsis, no tail preservation. Two
-        # TERMINAL/INITIAL states sharing a >60-char prefix rendered
-        # byte-identical rows here in the STATE DIAGRAM section of
-        # `--style full` output, even though `_fit` had already fixed the
-        # exact same defect for `build_states_section`/`build_transitions_section`
-        # (D-033). Routing through `_fit` completes that sweep; it does not
-        # reverse D-033. Do NOT go back to a bare slice here. See decisions.md D-002.
-        # The `_fit` now lives in `_box_row`, which every row of this box uses.
+        # Goes through `_fit` (in `_box_row`), never a bare slice: two states sharing a long prefix rendered identical rows.
         box.append(
             _box_row(
                 vertical,

@@ -3,7 +3,7 @@
 the ERROR handlers.
 
 The ``_lock`` then ``conv_lock`` order and the lazy ``conv_lock`` of the nested stream closure
-are the contracts of the anchors below.
+are the contracts of the comments below.
 """
 
 from __future__ import annotations
@@ -123,33 +123,11 @@ def _turn_arms(
         yield instance
     except FSMError as e:
         manager._rollback_user_message(instance, message, log)
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-009
-        # An FSMError (notably LLMResponseError, the wrapped provider outage)
-        # fires the ERROR-timing handlers like any other failure, then is
-        # re-raised UNWRAPPED. Do NOT restore the bare rollback-and-raise: it
-        # made ERROR handlers unreachable for the main real failure while
-        # docs/handlers.md promises "ERROR -- On any exception".
+        # An FSMError fires the ERROR handlers like any other failure, then is re-raised unwrapped; never restore the bare rollback-and-raise.
         manager._fire_error_handlers(instance, e, log)
         raise
     except (KeyboardInterrupt, SystemExit, GeneratorExit, asyncio.CancelledError):
-        # DECISION plan-2026-07-18T162030-a02151fe/D-014 [STALE]
-        # [SUPERSEDED BY plan-2026-11-19T193704-f150ec28/D-002 on the cancel clause: a
-        # cancelled turn, and a closed turn coroutine (GeneratorExit), is rolled back whole
-        # (the driver restores the snapshot) and this arm pops its user message; do NOT run
-        # ERROR handlers or wrap it either]
-        # This clause must stay BEFORE `except Exception` and must re-raise
-        # BARE. Do NOT merge it into the Exception clause below and do NOT
-        # wrap it in FSMError: KeyboardInterrupt/SystemExit derive from
-        # BaseException precisely so ordinary handlers cannot swallow them,
-        # and wrapping would hand them to every `except Exception` upstream.
-        # Without the clause the signal skips _rollback_user_message and
-        # leaves an orphaned {'user': ...} entry with no matching reply.
-        # No ERROR-timing handlers run here either -- an interrupt is not an
-        # application error, and running user code while unwinding a signal
-        # is how a Ctrl-C becomes unkillable.
-        # On a stream GeneratorExit is the consumer abandoning the iterator: the pop
-        # only removes a trailing user message (a client timeout before the first
-        # token, CA3-002), so a partial reply the pipeline already kept stays.
+        # Stay before `except Exception` and re-raise bare (never wrap in FSMError, never run ERROR handlers); the pop removes a trailing user message only, a kept partial reply stays.
         manager._rollback_user_message(instance, message, log)
         raise
     except Exception as e:
@@ -199,15 +177,7 @@ class TurnsMixin:
         budget raises ``RunBudgetExceededError`` with the claim UNDONE (the caller's
         ``finally`` is not armed yet), so nothing is held after the raise.
         """
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-018
-        # Turn-level guard, not an ERROR-handler flag: a handler at ANY timing that
-        # calls converse() on its own conversation nested one turn per call (99
-        # provider calls for one user turn in repro1), and conv_lock is re-entrant
-        # (since plan f150ec28 a ``TurnGate``, owned by a ticket) so the owner
-        # always re-acquires it. Do NOT make conv_lock a plain
-        # Lock (readers and update_context legitimately re-enter it) and do NOT
-        # take ``_lock`` in the release path: that would nest ``_lock`` under
-        # ``conv_lock`` and invert the hard ``_lock -> conv_lock`` order.
+        # Turn-level guard against a handler that nests `converse` on its own conversation; never make `conv_lock` a plain lock or take `_lock` in the release path.
         if conversation_id in self._active_turns:
             raise FSMError(f"Conversation {conversation_id} is already being processed")
         # The same rule for the two timings with no turn in flight: update_context and
@@ -225,16 +195,7 @@ class TurnsMixin:
             )
         ticket = getattr(conv_lock, "current_ticket", lambda: None)()
         self._active_turns.add(conversation_id)
-        # DECISION plan-2026-11-18T071726-5a6a1f80/D-010
-        # The lifetime turn budget is charged HERE: one seam for converse, advance and both
-        # streams, after the claim and before the first model call, so a turn that later
-        # rolls back, fails Pass 2 or is refused as terminal still counts (the record is
-        # the manager's own, never in `_TurnSnapshot`). A spent budget undoes the claim
-        # (discard, then release; no lock taken) BEFORE raising, because the caller's
-        # `finally` does not exist yet: do NOT raise first and leave the id in
-        # `_active_turns` or `conv_lock` held (the next end_conversation would refuse).
-        # Do NOT write the event log here (this runs under `_lock`; `_claim_turn` writes
-        # it after the lock is released) and do NOT pop a spent frame.
+        # The lifetime budget is charged here, after the claim and before the first model call; a spent budget undoes the claim before raising, and no event log write under `_lock`.
         budget = self._turn_budgets.get(conversation_id)
         if budget is not None:
             try:
@@ -345,23 +306,9 @@ class TurnsMixin:
         turn (see ``_process_message_locked``). The turn guard and
         ``conv_lock`` are always released.
         """
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-024
-        # ONE locked sync turn for a message turn and a message-free step; the
-        # pipeline entry is the only thing the two callers pass in. Do NOT copy
-        # this block or `_process_message_locked` for the no-message case: the
-        # turn guard (21cd7f8e/D-018) and the error-clause order (21cd7f8e/D-009,
-        # a02151fe/D-014) would then have to hold in two places.
+        # One locked turn for a message turn and a message-free step; never copy this block for the no-message case.
         conv_lock, ticket = _claim_turn(self, conversation_id)
-        # DECISION plan-2026-11-17T100529-21e6f00d/D-008
-        # The event log's turn boundary lives HERE, not in the pipeline: `abegin_turn` runs
-        # before the user message is added, `aend_turn` after the except arms of
-        # `_process_message_locked` rolled back, both with `conv_lock` held and taking no
-        # manager lock, and each a hop to a lane thread (`open_turn` builds on the loop first,
-        # D-015 of plan 3f4530d3). Both are no-ops with no scope bound (the log off). The error is
-        # captured as its TYPE by `except BaseException`, never read from `sys.exc_info()`:
-        # in a `finally` that call answers with the CALLER's exception when this turn runs
-        # inside an `except` block and succeeds. `aend_turn` never raises an `Exception`, so
-        # the release below always runs. Do NOT move this into `_run_turn` (anchored bodies).
+        # The event log's turn boundary lives here, not in the pipeline; the error is captured as its type by `except BaseException`, never read from `sys.exc_info()`.
         turn = None
         error: type[BaseException] | None = None
         try:
@@ -472,29 +419,12 @@ class TurnsMixin:
         terminal state, or a failed turn. A never-iterated generator holds
         nothing.
         """
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-025
-        # ONE locked stream turn for a message turn and a message-free step,
-        # the stream counterpart of `_run_locked_turn` (D-024). Do NOT copy
-        # the closure below for the no-message case. This method is a plain
-        # function called by both entries; what 4c63deac/D-002 forbids (a lock
-        # acquire outside the closure, a `self.`-attribute generator) still
-        # holds inside it.
+        # One locked stream turn for a message turn and a message-free step; never copy the closure below for the no-message case.
         with self._lock:
             if conversation_id not in self.instances:
                 raise FSMError(f"Conversation {conversation_id} not found")
 
-        # DECISION plan-2026-07-21T082818-4c63deac/D-002
-        # The eager prologue above is LOCK-FREE by design: it touches only
-        # ``self._lock``/``self.instances`` for the existence check and NEVER
-        # ``conv_lock``.  conv_lock acquisition stays inside this NESTED-CLOSURE
-        # generator so an abandoned (never-iterated) generator cannot leak a
-        # lock, and the ``_lock -> conv_lock`` order is preserved.  The generator
-        # is a nested closure (capturing ``self``/args from scope) and
-        # deliberately NOT a ``self._..._inner`` method: a bound-method
-        # self-dispatch resolves to a Mock under ``Mock(spec=FSMManager)``
-        # unbound-self tests (D-003/CF1).  Do NOT hoist ``conv_lock.acquire``
-        # into the wrapper and do NOT reintroduce a ``self.``-attribute inner
-        # generator.
+        # The prologue above never touches `conv_lock`: it is taken inside this nested closure so an abandoned generator leaks no lock; never a `self.`-attribute generator.
         async def _stream() -> AsyncGenerator[str, None]:
             # conv_lock is acquired non-blocking at the FIRST ``next()`` (lazy),
             # preserving the no-leak-on-abandonment property.  The existence
@@ -503,7 +433,7 @@ class TurnsMixin:
             # cheap, and it correctly handles a conversation that vanished
             # between call and first iteration.
             conv_lock, ticket = _claim_turn(self, conversation_id)
-            # The event log's turn boundary, as in `_run_locked_turn` (D-008 anchor there).
+            # The event log's turn boundary, as in `_run_locked_turn` (see the comment there).
             turn = None
             error: type[BaseException] | None = None
             try:
@@ -570,26 +500,7 @@ class TurnsMixin:
                 },
             )
         except Exception as handler_err:
-            # DECISION plan-2026-07-20T040150-876e7164/D-009 [STALE]
-            # The HANDLER exception wins; the failure being unwound becomes
-            # its `__cause__`. This is the same shape (and the same rule) as
-            # `_cleanup_after_failed_start` 150 lines above, which chains
-            # `raise cleanup_err from original` for a structurally identical
-            # unwind-time handler pass.
-            # Do NOT restore the `log.warning(...)`-and-continue swallow that
-            # used to be here. Its stated justification was that promoting the
-            # reporter's own failure destroys the diagnosis of the failure
-            # being reported — that is FALSE for `raise X from Y`, which keeps
-            # BOTH: `handler_err` reaches the caller (a `critical=True`
-            # handler always raising is a package-wide contract) and `exc`
-            # survives as `handler_err.__cause__`, printed in any default
-            # traceback. The `log.error` below states both failures explicitly
-            # as well, because a traceback is not guaranteed to reach the
-            # operator.
-            # Do NOT narrow this to `getattr(handler, "critical", False)`:
-            # whatever escapes `execute_handlers` has ALREADY passed through
-            # the handler system's swallow decision (a non-critical handler
-            # under "continue" never reaches here).
+            # The handler exception wins and the failure being unwound becomes its `__cause__` (both logged); never swallow it with a warning or gate on `handler.critical`.
             log.error(
                 "ERROR-timing handler failed while unwinding a failed "
                 f"turn: {handler_err} "

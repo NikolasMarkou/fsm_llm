@@ -65,11 +65,7 @@ class HintsMixin(_MetaBuilderSurface):
         negation governs ("don't build it yet" and "do not ever build it" are
         not one; "it's not perfect but build it" and "why not build it" are).
         """
-        # DECISION plan-2026-10-01T093600-944e2692/D-044: a negation blocks a
-        # build phrase only when it governs it (right before it, filler words
-        # allowed). Do NOT go back to "any negation earlier in the clause":
-        # "don't forget to build it", "not a problem build it" and "it's not
-        # perfect but build it" stopped building (they built at e1f63a9).
+        # A negation blocks a build phrase only when it governs it (right before it, filler words allowed), not any negation earlier in the clause.
         if normalized.strip().rstrip(_TRAILING_PUNCTUATION) in META_BUILD_TRIGGERS:
             return True
         for clause in _CLAUSE_BREAK.split(normalized):

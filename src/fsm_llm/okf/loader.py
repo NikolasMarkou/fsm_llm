@@ -151,9 +151,7 @@ def load_bundle(
             issue("id-collision", f"{cid}.md", f"same as {first[:80]!r}")
         issues.extend(found)
 
-    # DECISION plan-2026-10-21T140931-095ea5f8/D-017
-    # Do NOT skip files with `st_nlink > 1`: a hardlink looks like any file,
-    # `cp -al` and uv create them, and the skip emptied honest bundles.
+    # Do NOT skip files with `st_nlink > 1`: `cp -al` and uv create hardlinks, and the skip emptied honest bundles.
     def visit_file(entry: os.DirEntry[str], here: tuple[str, ...]) -> None:
         """One regular ``.md`` file: skip it with an issue, or load it."""
         rel, cid = "/".join(here), "/".join(here)[:-3]

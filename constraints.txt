@@ -7,17 +7,7 @@
 # (built on a new, isolated CI/CD v2 pipeline with signed releases) going
 # forward. Pinned here to the latest available release as of this upgrade.
 #
-# DECISION plan-2026-09-24T091842-c1d5bfbc/D-002: one pin, no marker split.
-# Python 3.10: litellm 1.100.1 and 1.100.2 import typing.NotRequired (3.11+
-# only) at import time, so `import litellm` fails on 3.10; that kept the CI
-# 3.10 leg red from v0.8.0 on. 1.101.0 is the first fixed release (it imports
-# NotRequired from typing_extensions); 1.101.0-1.102.1 were checked to import
-# on 3.10. Versions 1.83.0-1.100.0 were NOT checked on 3.10. One pin for every
-# Python version on purpose: a per-version marker split would recreate the
-# CI-vs-local drift described below. Do not go back to 1.100.x.
-# (Python 3.10 is no longer supported, so the 3.10 import failure above is history;
-# the one-pin-no-marker-split rule stands.) 1.109.1 declares requires-python
-# >=3.10,<3.16, so it installs on 3.11 to 3.15, which is the tested range.
+# One pin for every Python version, never a per-version marker split (it recreates the CI-vs-local drift); 1.109.1 installs on 3.11 to 3.15.
 litellm==1.109.1
 
 # ---------------------------------------------------------------------------
@@ -106,11 +96,7 @@ actionlint-py==1.7.12.25
 twine==7.0.0
 cyclonedx-bom==8.0.1
 
-# DECISION plan-2026-09-24T091842-c1d5bfbc/D-025: pin mcp to the version CI was
-# measured green with. CI installs the `mcp` extra since 1d2611e, and the extra's
-# `mcp>=1.0.0` floats: mcp 2.x already renamed Tool.inputSchema and moved FastMCP,
-# so an unpinned CI would silently test a new major. Same rule as the dev tools
-# above: bump deliberately, with the stdio MCP tests on every matrix leg.
+# Pin mcp to the version CI ran green with: the extra's range floats and an unpinned CI would silently test a new major; bump deliberately.
 mcp==2.2.0
 
 # ---------------------------------------------------------------------------

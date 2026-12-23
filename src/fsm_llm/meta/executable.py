@@ -87,8 +87,7 @@ class MetaBuilderExecutable(CodeBackedExecutable):
             kwargs["llm_interface"] = llm
         if context.event_log is not None:
             kwargs["event_log"] = context.event_log
-        # DECISION plan-2026-11-20T055240-ace7a8c8/D-068: a run budget sets the agent's timeout and
-        # there is no host choice to keep. Do NOT assign `max_seconds` of a run that has none.
+        # A run budget sets the agent's timeout; never assign `max_seconds` of a run that has none.
         if context.max_seconds is not None:
             kwargs["config"] = config_for_interface(
                 MetaBuilderConfig, llm, timeout_seconds=context.max_seconds

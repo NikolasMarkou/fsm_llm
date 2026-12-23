@@ -403,14 +403,7 @@ def create_graph_tools(
             },
             execute_fn=body,
             annotations=annotations,
-            # DECISION plan-2026-12-16T004830-b437dce8/D-029
-            # `library_put` is NOT flagged by default (a flagged tool needs an approver on every
-            # `API`), and what an unflagged default put stores is a `draft`: the gates do not judge
-            # that a definition fits the goal its caller chose, and `obtain` serves a `verified`
-            # entry for that goal with no model call. `verified` needs a host switch: `approve_put`
-            # (flagged) or `verified_put` (the compile document's). Do NOT verify a default put, do
-            # NOT add a lifecycle input (a call never chooses `verified` or `trusted`) and do NOT
-            # skip the gates on a put. See decisions.md D-029 and D-032.
+            # `library_put` is unflagged by default and stores a `draft`; `verified` needs a host switch (`approve_put` or `verified_put`), no call chooses a lifecycle, and no put skips the gates.
             requires_approval=approve_put and name == "library_put",
         )
         for name, description, properties, required, body, annotations in table

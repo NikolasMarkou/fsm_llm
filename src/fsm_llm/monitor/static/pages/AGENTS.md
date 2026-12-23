@@ -121,7 +121,7 @@ Exports used by `app.js`, `ws.js` or sibling pages:
 - Logs: Clear remembers seen keys (`_clearedKeys`) and a server timestamp of any level (`_clearedBefore`); `refreshLogs` waits up to 3000 ms for that cursor. Search, filters and highlight all read `_logText(r)`. The sidebar badge counts ERROR/CRITICAL lines received. `state.autoScrollLogs` gates auto-scroll.
 - Knowledge: stored text goes into the textarea as `.value`, never through markup. A save carries the digest the document opened with; a 409 keeps the user's text; there is no Overwrite control. A CR LF file is normalized for the dirty check and re-encoded to CR LF on validate and save; a mixed-ending file opens view only. After a 200 the textarea is not rebuilt (`_adopt`). `index.md`, `log.md` (OKF) open view only; `SKILL.md` is never deletable.
 - Settings validates `refresh_interval` 0.5..60 and `max_events`/`max_log_lines` as integers 10..100000 before POST. The API key is stored through `services/auth.js` only.
-- Read the `// DECISION plan-.../D-NNN` comments in `builder.js`, `builder_design.js` and `knowledge.js` before editing next to them; they state what not to do.
+- Read the comments beside the code in `builder.js`, `builder_design.js` and `knowledge.js` before editing next to them; they state what not to do.
 
 ## Dependencies
 

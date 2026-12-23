@@ -21,10 +21,7 @@ from pydantic import BaseModel
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolAnnotations, ToolDefinition, ToolRegistry, callable_name
 
-# DECISION plan-2026-10-23T043147-4c2042f3/D-032: "skill" now means only Agent
-# Skills (SKILL.md, never executed); this loader EXECUTES files, so it was
-# renamed. Do NOT re-add the old Skill-prefixed names, the skill-named registry
-# method or the all-caps list name as aliases, re-exports or shims (no legacy).
+# This loader EXECUTES files and "skill" now means only Agent Skills: never re-add the old Skill-prefixed names as aliases, re-exports or shims.
 
 
 @dataclass
@@ -59,13 +56,7 @@ class PythonToolDefinition:
     timeout_seconds: float | None = None
     args_model: type[BaseModel] | None = None
 
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-014: `annotations`,
-    # `timeout_seconds` and `args_model` ride along from a `@tool` function to the
-    # registered ToolDefinition (defaults equal ToolDefinition's). Do NOT
-    # rebuild a definition from name/description/schema at a conversion site:
-    # a loaded `@tool(timeout_seconds=...)` then ran with no timeout, no retry
-    # safety and the coarse schema. `metadata` stays here only: ToolDefinition
-    # has no such field, so there is nothing to carry it to.
+    # `annotations`, `timeout_seconds` and `args_model` ride from a `@tool` function to the ToolDefinition: never rebuild a definition from name/description/schema at a conversion site.
     @classmethod
     def _from_tool_definition(
         cls, tool_def: ToolDefinition, category: str
@@ -301,15 +292,7 @@ class PythonToolLoader:
             # Names already provided via PYTHON_TOOLS win; the @tool scan skips them so
             # one function listed in both places is not loaded twice (PT-07).
             explicit_names = {tool.name for tool in tools}
-            # DECISION plan-2026-09-24T091842-c1d5bfbc/D-012: dedupe the @tool scan
-            # on the tool name against the @tool skills already loaded too, not
-            # only against PYTHON_TOOLS: dir() lists one function once per attribute
-            # name, so an alias loaded it twice. The first attribute in dir()
-            # (alphabetical) order wins; a DIFFERENT function claiming the same
-            # name is skipped with a warning (an alias of the same function is
-            # silent). Do NOT make this last-wins (ToolRegistry.register no longer is):
-            # that would make the loaded function depend on attribute spelling in
-            # the other direction and still hide the conflict.
+            # Dedupe the @tool scan on the tool name against the @tool functions already loaded too (an alias loaded one twice): the first in dir() order wins, never last-wins.
             tool_attrs: dict[str, tuple[str, Any]] = {}
 
             # Check for @tool decorated functions

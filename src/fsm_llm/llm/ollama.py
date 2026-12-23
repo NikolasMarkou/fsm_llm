@@ -43,17 +43,7 @@ EXTRACTION_JSON_SCHEMA: dict = {
     "required": ["extracted_data", "confidence"],
 }
 
-# DECISION plan-2026-09-19T175721-21cd7f8e/D-001
-# The `value` schema MUST carry a TYPE; do NOT restore `"value": {}` ("any type").
-# The schema is sent as an Ollama grammar AND pasted into the user message
-# (`prepare_ollama_messages`), and qwen3.5:9b reads `"value": {}` as "an object goes
-# here", returning dict-wrapped junk (`{'blue': 'blue'}`, `{'full_name_missing': True}`)
-# that is truthy, passes `is not None` gates and drives transitions (LV-01, measured
-# live). A schema `description` is NOT model-visible over `ollama_chat` (LESSONS
-# L154-156), so only the TYPE can steer; a global union was rejected because a
-# `dict` field must still accept objects, and unwrapping a dict is guesswork on data
-# the model invented. See decisions.md D-001.
-#
+# The `value` schema must carry a type, never `"value": {}`: the model reads that as "an object goes here" and returns dict-wrapped junk.
 # Per-field_type `value` type unions. Every union includes "null" (ungrounded ->
 # unset) and "string" (models quote numbers/booleans); only `dict` allows "object".
 _VALUE_TYPES_ANY: list[str] = ["string", "number", "boolean", "array", "null"]
@@ -97,11 +87,7 @@ def is_ollama_model(model: str) -> bool:
     a name that merely contains "ollama" (``openai/my-ollama-proxy``) is
     ``False``. Never raises for a ``str``.
     """
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-021: exact provider prefix,
-    # NOT a substring test. A substring match handed the typed json_schema
-    # grammar, /nothink and forced temperature 0 to any provider whose model
-    # name contained "ollama". Do NOT revert; an Ollama server fronted as
-    # `openai/<model>` needs an explicit opt-in instead.
+    # Exact provider prefix, never a substring test: a name that merely contains "ollama" got the grammar, /nothink and temperature 0.
     return model.lower().startswith(("ollama/", "ollama_chat/"))
 
 

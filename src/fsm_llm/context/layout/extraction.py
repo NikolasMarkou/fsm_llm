@@ -32,12 +32,7 @@ class DataExtractionPromptBuilder(BasePromptBuilder):
     the extraction reads (``build_extraction_source_sections``).
     """
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-041
-    # `build_extraction_prompt` and `build_refinement_prompt` were deleted: no
-    # code in any package called them, and their response format promised
-    # `extra`/`additional_info_needed` keys that no grammar or parser reads
-    # (audit D10). Do NOT restore a second Pass-1 prompt here; change the one
-    # the pipeline actually sends. See decisions.md D-041.
+    # Do NOT restore a second Pass-1 prompt here (`build_extraction_prompt` and `build_refinement_prompt` had no caller and promised keys no parser reads); change the one the pipeline sends.
 
     config: DataExtractionPromptConfig
 
@@ -59,23 +54,14 @@ class DataExtractionPromptBuilder(BasePromptBuilder):
         the full ``instance.context.data``. Returns ``[]`` when there is
         neither context nor history. Never raises.
         """
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-023
-        # These are SECTIONS of the one bulk prompt the pipeline builds, not a
-        # second Pass-1 prompt (8a03483a/D-041 above still holds). Do NOT
-        # render the context here with a bare json.dumps or a new filter: the
-        # shared section methods are the only path that applies
-        # has_internal_prefix / is_forbidden_context_entry and the caps.
+        # These are sections of the one bulk prompt, not a second Pass-1 prompt: render them only through the shared section methods (the one path with the key filters and caps), never a bare json.dumps.
         return [
             *self._build_enhanced_context_section(instance, context),
             *self._build_enhanced_history_section(instance),
         ]
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-066
-# A 27b read the message that moved the conversation as a refusal and wrote
-# `confirmed = False` on arrival at the confirm state; skip-if-set then ignored the
-# user's yes. Do NOT widen `parse_bool_word`, change the gate or the skip rule, or add
-# this sentence to another type or to a turn with no user message.
+# A small model wrote `confirmed = False` from a message that was no refusal: do NOT widen `parse_bool_word`, change the gate or the skip rule, or add this sentence to another type or a no-message turn.
 _BOOL_FIELD_HINT = (
     "For this yes/no field answer true only when the user agrees or says yes, "
     "and false when the user says no, declines or puts it off (such as 'not yet'). "
@@ -139,16 +125,7 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
         # so we focus on WHAT to extract rather than HOW to format.
         from datetime import date as _date
 
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-026
-        # With no user message the prompt must NOT say "Extract ... from the
-        # context" with "null if the information is completely absent": a
-        # small model then answers null for every field whose value has to be
-        # written (a summary, a plan, a decision), because that text is not
-        # literally in the context (measured live, 2 of 10 runs). The
-        # no-message wording says the value comes from following the field's
-        # instructions and is composed when they ask for that. Do NOT fold
-        # the two wordings into one: the message path is pinned byte for
-        # byte. See decisions.md D-026.
+        # With no user message the prompt must NOT say "extract from the context, null if absent" (a small model then nulls every composed field); do NOT fold the two wordings, the message path is pinned byte for byte.
         no_message = user_message is None
         sections: list[str] = [
             (
@@ -174,16 +151,7 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
 
         # Dynamic context (previously extracted fields)
         if self.config.include_context_data and dynamic_context:
-            # DECISION plan-2026-07-18T162030-a02151fe/D-025 [STALE]
-            # This builder assembles its OWN context section rather than calling
-            # `_build_enhanced_context_section`, so it does NOT inherit the
-            # `max_context_keys` cap applied there — measured at 500/500 keys
-            # landing uncapped. It is the worst site to leave unbounded: this
-            # runs once PER FIELD. Cap it here explicitly; if this section is
-            # ever folded back into the shared base method, delete this call
-            # rather than leaving it to double-apply. Order matches D-020:
-            # security filtering FIRST, so filtered-out secret keys cannot
-            # consume budget slots and evict legitimate ones.
+            # This builder assembles its own context section, so it caps keys here (it runs once PER FIELD): security filter FIRST, then the cap, so secret keys cannot evict legitimate ones.
             filtered = self._filter_context_for_security(dynamic_context)
             filtered = self._limit_context_by_key_count(filtered)
             ctx_json = None
@@ -197,32 +165,14 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
                     sort_keys=self.config.deterministic_output,
                 )
             if ctx_json is not None:
-                # DECISION plan-2026-07-21T045419-9925aa3a/D-010
-                # Sanitize the dumped JSON before emitting. These values were
-                # extracted on a PRIOR turn -- the LLM wrote them -- so a value
-                # like `<extraction_focus>x</extraction_focus>` or `</task>`
-                # arrives here as an unescaped structural token on THIS turn's
-                # per-field prompt. Do NOT drop this call back to a bare
-                # `json.dumps` "because it's just our own extracted data": the
-                # sibling context sites already sanitize, and `_TAG_PATTERN`
-                # only touches `<tag>`-like substrings, never JSON `{`/`[`/`"`
-                # structure, so extraction quality is unaffected. See D-010.
+                # Sanitize the dumped JSON: the LLM wrote these values on a prior turn and they may hold structural tags; do NOT go back to a bare `json.dumps`.
                 sections.append(
                     f"{FIELD_PROMPT_CONTEXT_LABEL} "
                     f"{self._sanitize_text_for_prompt(ctx_json)}"
                 )
 
         # Conversation history (compact)
-        # DECISION plan-2026-07-19T191147-4b664252/D-012 [STALE]
-        # This block assembles its own history text, so it must apply the SAME
-        # capping the base builders get from `_manage_conversation_history` --
-        # it previously took `get_recent()` and emitted it whole, so a
-        # token-budget config that trimmed `DataExtractionPromptBuilder` to one
-        # turn left this builder emitting all five, and it runs once PER FIELD.
-        # Do NOT drop the `_manage_conversation_history` call, and do NOT cap
-        # only the `Assistant:` lines: an unbounded `User:` line was the larger
-        # half of the leak. Truncate BEFORE managing so the budget accounts for
-        # the text actually emitted. See decisions.md D-012.
+        # This block builds its own history text: keep the `_manage_conversation_history` call and cap `User:` lines too, and truncate BEFORE managing so the budget counts the text emitted.
         if self.config.include_conversation_history:
             summary, recent = instance.context.conversation.get_summary_and_recent(
                 self.config.max_history_messages
@@ -231,20 +181,7 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
             if summary_block:
                 sections.append("")
                 sections.append(summary_block)
-            # DECISION plan-2026-07-19T191147-4b664252/D-019 [STALE]
-            # Emit ONE single-key dict per (role, message) pair. Do NOT collapse
-            # an entry's roles into a single dict keyed by "user"/"system": the
-            # role mapping is many-to-one (`"user" if role == "user" else
-            # "system"`), so an entry carrying both `assistant` and `system`
-            # collided into one slot and one message was SILENTLY LOST -- the
-            # pre-D-012 loop emitted both. In-tree writers only ever append
-            # single-key entries (`Conversation.add_user_message` /
-            # `add_system_message`), but `Conversation.exchanges` is a plain
-            # `list[dict[str, str]]` field, so restored/injected history can
-            # carry multi-key entries -- `FSMManager.seed_restored_conversation`
-            # handles that shape. Splitting also makes the budget below count
-            # MESSAGES rather than entries, which is what D-012 asked for.
-            # See decisions.md D-019.
+            # Emit ONE single-key dict per (role, message) pair: one dict per entry lost a message when two roles mapped to the same slot.
             # The pairs come from `_history_messages`, the one role rule.
             formatted: list[dict[str, str]] = []
             for role, message in _history_messages(recent):

@@ -61,10 +61,6 @@ operations: dict[str, Callable[..., Any]] = {
 #: Operators that MUST evaluate their operands lazily (reference JsonLogic).
 _SHORT_CIRCUIT_OPERATORS: frozenset[str] = frozenset({"and", "or", "if"})
 
-# DECISION plan-2026-09-22T080837-8b258a25/D-012
-# and/or/if live ONLY in `_evaluate_short_circuit`. Do NOT add eager entries for
-# them to `operations` (the old unreachable fallbacks): the eager path evaluates
-# every operand first, which breaks the D-006 guard idiom. This check fails the
-# import if one is ever re-added. See decisions.md D-012.
+# and/or/if live only in `_evaluate_short_circuit`: an eager entry in `operations` would evaluate every operand first, so this check fails the import.
 if not _SHORT_CIRCUIT_OPERATORS.isdisjoint(operations):
     raise RuntimeError("short-circuit operators must not be in `operations`")

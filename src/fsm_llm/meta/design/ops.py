@@ -112,12 +112,7 @@ _FSM = FsmDialect()
 def dialect_for(kind: str, roles: RoleFacts | None = None) -> OpDialect:
     """The dialect of an edit of ``kind``; ``roles`` are the operator's facts and matter only for
     an FSM."""
-    # DECISION plan-2026-12-04T145454-32019baf/D-018
-    # the table of accepted ops and arguments is chosen from the kind and the operator's
-    # FACTS (`roles`) only, never from an op name or a spec field the model wrote (the dialect
-    # picked here is the one that checks AND applies every op of the list): with `roles` None the
-    # six ops are all there is, and a reply naming a role op is refused as before. Do NOT let an
-    # op name switch the roles table on.
+    # The op dialect is chosen from the kind and the operator's `roles` facts only; an op name or a model-written spec field never switches the roles table on.
     if kind != "fsm":
         return DocumentDialect(kind)
     return _FSM if roles is None else RolesDialect(roles)

@@ -7,12 +7,9 @@ dead-edge dry run of ``dryrun``. Every finding
 becomes one ``GateFinding`` (converted, no shared base class). Nothing here
 raises on a hostile compile, logs or does I/O.
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-027
-# Order is fixed. G1 and G2 first (G2 only when G1 loaded: its stage 0 repeats
-# the loader's errors), then G3, G4, G6a and G5 together on the RAW compile, so one
-# repair message lists everything and a G1 failure runs no typed analysis. Do NOT
-# stop at the first failing gate (the repair loop would need one round per
-# gate), and do NOT make G2 stricter than the loader.
+The order is fixed: G1 and G2 first (G2 only when G1 loaded), then G3, G4, G6a and G5 together
+on the raw compile so one repair message lists everything; never stop at the first failing
+gate, and G2 is never stricter than the loader.
 """
 
 from __future__ import annotations
@@ -125,46 +122,26 @@ class GateReport:
         return "\n".join(capped_lines(lines, cap, 30))[:cap]
 
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-099
-# The loader's unknown-operator message ends with the allow-list, and `safe_text`
-# turned its `<` and `>` into look-alike characters that the model then wrote
-# (live: `{"\u2039": ...}`). The list is the loader's own constant, not model text,
-# so it is cut from the message BEFORE the defang and re-added AFTER it as plain
-# ASCII. Do NOT defang the note, do NOT keep the loader's tail (cut mid-list by the
-# 300 character cap anyway), do NOT hand-copy the list, and do NOT key on the
-# `Allowed: [` tail alone (another loader message ends the same way).
+# The loader's operator allow-list is cut from the message before the defang and re-added after it as plain ASCII; never defang it, hand-copy it or key on the `Allowed: [` tail alone.
 #: The loader's own phrase (core/definitions/fsm.py); a test over a real message pins it.
 _OPERATOR_FINDING = "Unsupported JsonLogic operator"
 _ALLOWED_TAIL = "Allowed: ["
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-104
-# The G3 `unresolvable-read` finding says a key is read by a computed name and not
-# what to write, so a model that nests `{"var": ...}` inside `missing` repeated it
-# four rounds running (live). The fixed note below names the plain-string shape.
-# Do NOT defang it (the defang turns its `[ ]` into `( )`), do NOT edit
-# `core/verify/flow.py` for it, and do NOT put a task word in it.
+# A fixed note names the plain-string shape for the G3 `unresolvable-read` finding; never defang it (its `[ ]` would turn into `( )`) or put a task word in it.
 _KEY_NAME_NOTE = (
     'Write {"var": "k"} and {"missing": ["k"]} with plain key-name strings, '
     'never a nested expression such as {"missing": [{"var": "k"}]}.'
 )
 
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-108
-# The G6a `edge-unfireable` finding says no value lets an edge fire and not why, so a
-# model that read `missing` as "present" rewrote the same dead edge four rounds running
-# (live, s2 y2). One fixed ASCII note, added to the FIRST such finding only (the cap is
-# shared). Do NOT defang it, do NOT repeat it per finding, do NOT put a task word in it.
+# One fixed ASCII note says `missing` means absent, added to the first `edge-unfireable` finding only; never defang it, repeat it or put a task word in it.
 _MISSING_NOTE = (
     'In logic, {"missing": ["k"]} is true only when k is ABSENT, so it never means '
     "present and an and of it with a test of k cannot pass. To need a key present "
     "use requires_context_keys."
 )
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-109
-# A G6b `happy-path-failing` on a key whose extraction text lists allowed values and
-# whose edge has no value gate means the check can only feed the filler, which the text
-# refuses (live, s2 smoke r4, two rounds running). The note says what to add. Same
-# rules as D-108: fixed ASCII, first such line only, no task word, gates unchanged.
+# One fixed ASCII note tells a key chosen from allowed values to gate on the value, on the first such `happy-path-failing` line only; no task word, gates unchanged.
 _VALUE_GATE_NOTE = (
     "A key that is chosen from a list of allowed values is only simulated with a "
     'real value when its edge has logic {"in": [{"var": "k"}, ["a", "b"]]} over '
@@ -227,10 +204,7 @@ def _structure(data: dict[str, Any]) -> list[GateFinding]:
     ]
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-036
-# `{"!": [a, b]}` is `not a`, and G6a's search found a witness for such an edge in a falsy
-# value (0, False) of `a`, so a wrong edge passed (live, 9b). Refuse it by syntax: do NOT
-# teach the dry-run fragment `!` or widen it.
+# `{"!": [a, b]}` is `not a`, and G6a found a witness in a falsy `a`, so refuse it by syntax; never teach the dry-run fragment `!`.
 def _negation_operands(definition: FSMDefinition) -> list[GateFinding]:
     """G6a ``negation-operands``: an edge whose logic gives ``!`` or ``!!`` two operands."""
     return [

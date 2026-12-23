@@ -85,13 +85,7 @@ def _logical_not(*args: Any) -> bool:
     if not args:
         return True
     if len(args) > 1:
-        # DECISION plan-2026-07-19T191147-4b664252/D-023 [STALE]
-        # Do NOT "fix" this by raising, or by folding the extra args in
-        # (e.g. `not any(args)`). Either would change the RESULT of every
-        # already-deployed FSM carrying this mistake, mid-conversation, on
-        # a LOW-severity observability finding. The sibling `!!` raises only
-        # as an accident of `bool()`'s arity, not as a designed contract —
-        # it is not a precedent to copy. See decisions.md D-023.
+        # Extra operands of `!` are warned about and ignored; never raise or fold them in (it would change the result of deployed FSMs).
         logger.warning(
             f"JsonLogic '!' takes a single operand but received {len(args)}; "
             f"negating the first and discarding {len(args) - 1} argument(s) of type "

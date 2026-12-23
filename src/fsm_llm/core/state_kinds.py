@@ -251,15 +251,7 @@ class StateKindName(str, Enum):
         )
 
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-017 (item 7)
-# This is the ONE minting rule. It used to be spelled twice (the pipeline's
-# `_build_field_configs_from_state` and a hand mirror `_minted_keys` in
-# core/verify/flow.py, kept equal by a parity test); both now read it through
-# `KindSpec.minted_keys`. Do NOT re-spell it in either place and do NOT change
-# it without the corpus: the llm/synthesize exclusion (those kinds use
-# `_no_minted_keys`), the classification-owned filter (anchored below, D-006 of
-# plan 21cd7f8e) and explicit `field_extractions` winning over an auto-minted
-# key.
+# The ONE minting rule, read through `KindSpec.minted_keys`; never re-spell it in the pipeline or the flow analysis.
 def _conversation_minted_keys(state: Any) -> tuple[str, ...]:
     """The conversation kind's ``minted_keys`` (see the module contract)."""
     auto: list[str] = list(getattr(state, "required_context_keys", None) or [])
@@ -268,13 +260,7 @@ def _conversation_minted_keys(state: Any) -> tuple[str, ...]:
             for key in getattr(condition, "requires_context_keys", None) or []:
                 if key not in auto:
                     auto.append(key)
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-006: a key owned by a
-    # classification_extractions entry is NOT auto-minted as a plain
-    # extraction. Minting it let the plain extractor fill a key the
-    # classifier had just rejected below its confidence threshold (the
-    # gated transition then fired anyway) and cost one wasted LLM call per
-    # turn. Do NOT gate this in the transition evaluator (wrong layer).
-    # Explicit ``field_extractions`` with the same name still win below.
+    # A key owned by a classification entry is not auto-minted as a plain extraction. Do NOT gate this in the transition evaluator (wrong layer).
     owned = {
         c.field_name for c in getattr(state, "classification_extractions", None) or []
     }
@@ -380,13 +366,7 @@ def _parallel_check_definition(
     )
 
 
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-043
-# The correlation key of a wait is HOST-OWNED: it must be listed in `handler_only_keys`, which every
-# plain extraction skips (the bulk reply of `extraction_instructions`, a required key, a field), and
-# no state may classify it (a classification still writes a listed key), or the user whose text the
-# model extracts into it would receive another run's notice and payload. Do NOT enumerate the
-# extraction channels instead (the bulk one was missed), and do NOT allow an unlisted key for
-# "convenience". A `set` copy and the `returns` of a call or another wait stay the author's own flow.
+# The correlation key of a wait is host-owned (in `handler_only_keys`, classified by no state), or a user could get another run's notice.
 def _wait_check_definition(
     definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
 ) -> str | None:
@@ -492,7 +472,7 @@ LLM = KindSpec(
     model_writable=True,
     # An inherited llm result made the child's llm state skip its
     # call (skip-if-set) and answer with the parent's reply, so the key is
-    # dropped on push (the rule stays anchored in `API.push_fsm`).
+    # dropped on push (the rule is stated in `API.push_fsm`).
     inherits_result_on_push=False,
     forbidden_declarations=_EXTRACTION_DECLARATIONS,
     dryrun_judged=False,
@@ -570,14 +550,7 @@ PARALLEL = KindSpec(
     supported_in_procedure=False,
 )
 
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-027
-# The `wait` form (D-009): the engine writes its record (`running` on arrival, final when a notice
-# is taken); the edges are judged by the call kind's rule in the wait wording. `requires_executor`
-# is True: an engine with no executor of the kind refuses a definition holding a wait state
-# (`MissingExecutorError`), and the engine's executor lives in the module table. Do NOT clear the
-# flag (a wait state run as `conversation` stays BLOCKED forever and never writes a record), do
-# NOT give it `role_fields` or `requires_targets` (it names no executable), and do NOT drop the
-# `(None,)` answer of `raw_declared_targets` (anchored in `kind_call.py`).
+# `wait` keeps `requires_executor` True (run as `conversation` it would block forever) and takes no `role_fields` or `requires_targets`.
 WAIT = KindSpec(
     name=StateKindName.WAIT.value,
     config_field="wait",

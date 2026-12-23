@@ -253,19 +253,7 @@ def _evaluate_short_circuit(
 ) -> Any:
     """Lazily evaluate the short-circuiting operators ``and``/``or``/``if``.
 
-    # DECISION plan-2026-07-21T045419-9925aa3a/D-006
-    # Do NOT revert this to eager evaluation (the old `evaluated_values`
-    # list-comp evaluated EVERY operand before dispatch). Guard idioms such as
-    # `{"and": [{"!=": [{"var":"x"},0]}, {"<": [{"/":[100,{"var":"x"}]},5]}]}`
-    # rely on the untaken branch NEVER being evaluated: with `x=0` the div-by-
-    # zero operand must be skipped and the whole condition return a clean
-    # `False`, not raise. Eager evaluation silently turned every such guard into
-    # an error-swallowed `False`. See decisions.md D-006.
-    #
-    # Do NOT wrap the sub-evaluations in a swallow-all try/except either: the
-    # TAKEN branch keeps the D-012/D-023 total contract — a div/mod-by-zero on
-    # the path actually taken still raises `TransitionEvaluationError` exactly
-    # as before (Invariant 4). Only the UNTAKEN branch is skipped.
+    Never evaluate eagerly or wrap the sub-evaluations in a swallow-all try/except: guard idioms rely on the untaken branch being skipped.
 
     Contract:
         operator: one of ``"and"``/``"or"``/``"if"`` (caller guarantees membership).
@@ -407,7 +395,7 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
 
     # Short-circuit operators evaluate operands lazily (only the taken branch).
     # Intercept BEFORE the eager list-comp below so an untaken branch that would
-    # raise (e.g. a div-by-zero guard) is never evaluated. See D-006 at
+    # raise (e.g. a div-by-zero guard) is never evaluated. See
     # `_evaluate_short_circuit`; `operations` has no entry for and/or/if.
     if operator in _SHORT_CIRCUIT_OPERATORS:
         return _evaluate_short_circuit(operator, values, data, _depth)
@@ -415,20 +403,8 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
     # For other operators, recursively evaluate values first
     evaluated_values = [evaluate_logic(val, data, _depth + 1) for val in values]
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-013: an unset operand makes an
-    # ordering operator False. Do NOT extend this to `==`/`!=`
-    # (`null == null` must stay True, D-017) and do NOT fall back to treating
-    # None as 0 or as "operand omitted" (`{"-": [a, null]}` was `-a`, and
-    # `<=`/`>=` were True for two unset vars through `soft_equals(None, None)`).
-    # DECISION plan-2026-09-21T203800-8a03483a/D-048: arithmetic on an unset
-    # operand does NOT return False: a False result was read as 0 by the
-    # enclosing comparison (`{"<": [{"-": [150, null]}, 100]}` was True).
-    # DECISION plan-2026-09-21T203800-8a03483a/D-054: nor does it return None:
-    # None satisfied `null == null`, `!= 0` and `in [null]`, so an "outstanding
-    # balance" gate fired on a missing `paid`. It returns the private
-    # `_UNDEFINED`, which every comparison/equality/membership operator treats
-    # as unsatisfiable. Do NOT let `_UNDEFINED` reach `soft_equals` & co, and
-    # do NOT make a `{"var"}` miss UNDEFINED (real nulls keep D-017). See D-054.
+    # An unset operand makes an ordering operator False; never extend that to `==`/`!=`, never treat None as 0 or as an omitted operand.
+    # Arithmetic on an unset operand is `_UNDEFINED`, never False (read as 0) or None (satisfies `null == null`); a `{"var"}` miss stays null.
     if any(v is _UNDEFINED for v in evaluated_values):
         if operator in _UNDEFINED_IS_FALSE_OPERATORS:
             return False
@@ -459,12 +435,7 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
             f"{len(evaluated_values)} argument(s) of type "
             f"{_type_names(evaluated_values)}: {type(e).__name__}"
         )
-        # DECISION plan-2026-11-05T134105-5ed71cf2/D-007: a failed ARITHMETIC
-        # operator (non-numeric operand such as an extracted "N/A", wrong
-        # arity) is `_UNDEFINED`, the same as the None-operand case above.
-        # Do NOT return False for it: the enclosing comparison reads False as
-        # 0 (`{"<": [{"+": ["abc", 1]}, 5]}` was True), the D-048 hazard
-        # through the error path. Other operators still fail to False.
+        # A failed arithmetic operator is `_UNDEFINED`, never False (the enclosing comparison reads False as 0); other operators still fail to False.
         if operator in _UNDEFINED_PROPAGATING_OPERATORS:
             return _UNDEFINED
         return False

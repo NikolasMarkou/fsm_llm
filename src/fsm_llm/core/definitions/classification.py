@@ -60,16 +60,7 @@ class IntentDefinition(BaseModel):
 
     @model_validator(mode="after")
     def validate_name_format(self) -> IntentDefinition:
-        # DECISION plan-2026-07-19T191147-4b664252/D-025 [STALE]: this check is a
-        # `model_validator` raising ValueError ON PURPOSE. Do NOT "simplify" it to
-        # `Field(pattern=_ASCII_IDENTIFIER.pattern)` to match `State.id` /
-        # `Transition.target_state`, even though that reads cleaner and enforces the
-        # identical charset. A `pattern=` violation is a `string_pattern_mismatch`
-        # error, and `validator.py`'s ALLOW-list (see D-013) deliberately EXCLUDES
-        # that type -- so the swap would make `fsm-llm-validate` report is_valid=True
-        # on an FSM that `API.from_file` then refuses to load. A ValueError from a
-        # `model_validator` is a `value_error`, which the ALLOW-list DOES promote to
-        # ERROR tier. The regex is shared; the enforcement mechanism must not be.
+        # A `model_validator` raising ValueError on purpose: a `Field(pattern=)` mismatch is not on the validator's allow-list, so validate would pass what the loader refuses.
         if not _ASCII_IDENTIFIER.fullmatch(self.name):
             raise ValueError(
                 f"Intent name must be alphanumeric ASCII with underscores, "
@@ -87,15 +78,7 @@ class ClassificationSchema(BaseModel):
     class.
     """
 
-    # DECISION plan-2026-07-19T191147-4b664252/D-013 [STALE]: the 15-intent cap
-    # is declared HERE, once. `ClassificationExtractionConfig` (a state's
-    # `classification_extractions` entry) inherits this class, so what loads
-    # and what `ConversationPass1._aexecute_classification_extractions` builds at
-    # runtime cannot disagree: an uncapped config used to pass `API.from_file`
-    # and `fsm-llm-validate` and then fail on first ENTRY to the state (F-09).
-    # Do NOT re-declare `intents` / `fallback_intent` on a subclass or copy the
-    # cap into another model; use `MAX_CLASSIFICATION_INTENTS`. See
-    # decisions.md D-013.
+    # The 15-intent cap is declared once, here, and inherited: never re-declare `intents` or `fallback_intent` on a subclass or copy the cap into another model.
     intents: list[IntentDefinition] = Field(
         min_length=2,
         max_length=MAX_CLASSIFICATION_INTENTS,
@@ -184,11 +167,7 @@ class ClassificationExtractionConfig(ClassificationSchema):
     ) -> dict[str, Any] | None:
         """Reject a ``prompt_config`` that ``ClassificationPromptConfig`` refuses.
 
-        # DECISION plan-2026-09-22T080837-8b258a25/D-011
-        # The verdict IS `ClassificationPromptConfig(**value)`, the object the
-        # extraction site builds. Do NOT copy its keys or bounds into Field
-        # constraints here: a second copy drifts and load and extraction would
-        # disagree.
+        The verdict is ``ClassificationPromptConfig(**value)`` itself, the object the extraction site builds; a copy of its keys or bounds here would drift.
         """
         if value is None:
             return value
@@ -206,10 +185,7 @@ def _coerce_entity_values(v: Any) -> dict[str, str | None]:
     A non-dict becomes ``{}``; a list joins with ``", "``; ``None`` stays
     ``None``; anything else is ``str()``'d. Never raises.
     """
-    # DECISION plan-2026-09-22T080837-8b258a25/D-010 (supersedes 80b0bd4d D-010)
-    # Both entity validators MUST call this one function; do not inline a copy.
-    # Do NOT map None to str(None): "None" is truthy and defeats a handler's
-    # `if entities.get(k):` check. Do NOT narrow `entities` to dict[str, str].
+    # Both entity validators call this one function; None is never mapped to "None" (truthy, defeats handler checks) and `entities` is not narrowed to dict[str, str].
     if not isinstance(v, dict):
         return {}
     return {

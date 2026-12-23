@@ -1041,8 +1041,7 @@ _D5_CREDENTIALS: dict[str, Any] = {
 class TestStep08D1D5:
     """D1-D5: a ``<think>`` draft never becomes the reply; non-JSON leaves are
     redacted on the prompt paths; cycles and aliasing are bounded; a flat bulk
-    reply's envelope keys are dropped; 18 credential names are stripped
-    (plan-2026-09-21T203800-8a03483a/D-009..D-012)."""
+    reply's envelope keys are dropped; 18 credential names are stripped."""
 
     # -- D1 --------------------------------------------------------------
 

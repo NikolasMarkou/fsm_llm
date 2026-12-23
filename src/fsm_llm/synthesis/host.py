@@ -278,11 +278,7 @@ class SynthesisRegistry:
 
     def _open(self, seed: Mapping[str, Any], strong: LLMInterface) -> _CompileFrame:
         policy = self.policy
-        # DECISION plan-2026-12-16T004830-b437dce8/D-034
-        # A judge that is not distinct from the strong model is refused here, before the frame
-        # exists, and a required simulation with no simulator by `compile_reuse` when nothing
-        # stored fits: both before the first model request. Do NOT move either behind the first
-        # request: the rounds would be spent first. See decisions.md D-034.
+        # A judge not distinct from the strong model is refused here and a required simulation with no simulator by `compile_reuse`, both before the first model request.
         if self.simulator is not None:
             try:
                 checked_roles(self.simulator, strong)

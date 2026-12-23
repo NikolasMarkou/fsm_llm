@@ -40,12 +40,12 @@ flowchart TD
 | --- | --- | --- |
 | `__main__.py` | `run`, `main_cli`, `build_parser`, `_cmd_examples`, `_cmd_run` | `_Parser` exits 1 on usage errors; only `run` calls `setup_cli_logging("WARNING")` |
 | `config.py` | `EvalConfig`, `load_config`, `merge_config` | pydantic `extra="forbid"`; `_TABLE_FIELDS` merge key by key; `_RESERVED_LLM_KWARGS`. Model resolution is not here (it is `fsm_llm.llm.resolve_model`) |
-| `examples.py` | discovery, `run_example`, `run_examples`, logs, scorecard, `get_timeout`, `health_score`, `score_totals`, `create_output_dir` | D-003 anchor on timeout precedence |
+| `examples.py` | discovery, `run_example`, `run_examples`, logs, scorecard, `get_timeout`, `health_score`, `score_totals`, `create_output_dir` | Comment on timeout precedence |
 | `scoring.py` | `classify_result(result) -> (score, failures)` | golden parity table in `tests/test_fsm_llm_eval/test_scoring.py` |
-| `cases.py` | `Expectations`, `ConversationCase`, `TrialResult`, `CaseReport`, loading, `run_case_trial`, `run_cases`, `run_dataset`, `write_case_report` | D-004 anchors (empty `expect`, trials on threads), D-025 anchor (`_run_model_label`) |
+| `cases.py` | `Expectations`, `ConversationCase`, `TrialResult`, `CaseReport`, loading, `run_case_trial`, `run_cases`, `run_dataset`, `write_case_report` | Comments on the empty `expect`, trials on threads and `_run_model_label` |
 | `executables.py` | `is_document_path`, `resolve_executable`, `run_executable` | ids from `ExecutableRegistry.load_sources()`; imports no `agents` or `reasoning` module |
 | `records.py` | `append_row`, `read_rows`, `write_json`, `utc_now`, `git_commit`, `git_short_hash`, `model_slug`, `make_run_dir`, `open_run_dir` | run dir names are compared across runs; keep the format |
-| `_pool.py` | `run_interruptible`, `run_tracked`, `sigterm_as_interrupt`, `PoolInterrupted`, `_ChildScope` | D-028 anchor on terminating children |
+| `_pool.py` | `run_interruptible`, `run_tracked`, `sigterm_as_interrupt`, `PoolInterrupted`, `_ChildScope` | Comment on terminating children |
 | `constants.py` | defaults, `EXIT_BELOW_THRESHOLD = 2`, `SCORE_LABELS`, `EXAMPLE_INPUTS`, `EXAMPLE_TIMEOUTS`, `CATEGORY_TIMEOUTS` | flat module constants |
 | `exceptions.py` | `EvalError(FSMError)`, `EvalConfigError`, `EvalDatasetError` | |
 | `__init__.py`, `__version__.py` | static `__all__`, version re-export from `fsm_llm` | |
@@ -160,6 +160,6 @@ Example names: `<category>/<dir>`, plus `_manual` for `run_manual.py`; all `run.
 - New `EvalConfig` field: default in `constants.py`, bounded field in `config.py`, a flag with default `None` in `__main__.py`, and its name in the `fields` tuple of `_cmd_examples` or `_cmd_run`. Table-like dict fields go in `_TABLE_FIELDS`.
 - New export: add it to the static `__all__` in `__init__.py`, then run `make api-snapshot` if the public API snapshot changes.
 - An example whose stdin reading or agent timeout changes needs `EXAMPLE_INPUTS` or `EXAMPLE_TIMEOUTS` updated in the same change.
-- Read the `# DECISION` anchors (D-003 in `examples.py`, D-004 and D-025 in `cases.py`, D-028 in `_pool.py`) before editing nearby.
+- Read the comments beside the code in `examples.py`, `cases.py` and `_pool.py` before editing nearby.
 - Tests: `.venv/bin/python -m pytest tests/test_fsm_llm_eval/` (`test_cases.py`, `test_cli.py`, `test_config.py`, `test_example_inputs.py`, `test_examples.py`, `test_executable_cases.py`, `test_records.py`, `test_scoring.py`, `test_timeout_table.py`). Offline; case tests inject `fsm_llm.testing.MockLLM2Interface`.
 - Sample dataset: `evaluation/datasets/simple_greeting_cases.json` with `evaluation/datasets/name_capture_fsm.json`.

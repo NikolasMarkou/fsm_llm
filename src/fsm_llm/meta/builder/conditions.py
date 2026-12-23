@@ -67,13 +67,8 @@ def _members(value: str) -> list[str]:
 def compile_when(when: Mapping[str, Any]) -> dict[str, Any]:
     """Compile ``{key, op, value}`` to one condition dict, or raise.
 
-    # DECISION plan-2026-11-28T175224-276ef57a/D-002
-    # The model writes three fields and code writes the logic. Do NOT accept raw
-    # JsonLogic (or any entry of ``when`` beyond ``key``, ``op``, ``value``) from a
-    # reply, do NOT widen the op list or add ``and``/``or``/nesting without a new
-    # decision, and do NOT parse a number out of text for ``==``: a small model fails
-    # at nested logic, and a model-written operator, variable or key is the
-    # model-writes-logic hole this grammar closes.
+    The model writes ``key``, ``op`` and ``value`` and code writes the logic: never accept raw JsonLogic,
+    widen the op list, nest, or parse a number out of text for ``==``.
 
     Contract: ``when`` is the parsed ``when`` object of a transition (``key`` and ``op``
     strings, ``value`` a string or a number). Returns

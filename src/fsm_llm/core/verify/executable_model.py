@@ -88,10 +88,7 @@ MODEL_SETTING_KEYS = frozenset({"model", "prompt_config"})
 
 #: The keys of an `llm` state that tune its call or label it (plan b437dce8 step 23): a plain
 #: turn, a token limit and a purpose label are the operator's, refused by presence at model origin.
-# DECISION plan-2026-12-16T004830-b437dce8/D-030
-# These three exist for the compile document, which an operator writes. Do NOT let a model write
-# one (a token limit and a log label are settings) and do NOT refuse them in G5 alone: V7 reads
-# this same tuple through `setting_refusals`. See decisions.md D-030.
+# Operator settings of the compile document: a model never writes one, and V7 reads this same tuple through `setting_refusals`.
 LLM_SETTING_KEYS = ("plain", "max_tokens", "purpose", "functions", "say", "extract")
 
 
@@ -136,13 +133,7 @@ def document_refusals(doc: Mapping[str, Any]) -> list[str]:
     # (it names the header only) and do NOT expand a document to judge it.
     if template_syntax_found(doc):
         codes.append("template-set")
-    # DECISION plan-2026-12-04T145454-32019baf/D-007
-    # A compile or a model-origin body never writes a role: G5 and V7 refuse the whole `roles`
-    # table and every `State.role` by presence (`roles-set`, `role-set`); the builders are
-    # operator-origin (D-018) and never pass here. Do NOT let the unknown-key rule stand in for
-    # these codes (the fields are known, so it accepts them), do NOT judge the entries one by
-    # one (only an absent, null or empty table passes) and do NOT accept a persona-only role
-    # as harmless.
+    # A model never writes a role: refuse the `roles` table and every `State.role` by presence, never entry by entry.
     if doc.get("roles") not in (None, {}):
         codes.append("roles-set")
     return codes
@@ -255,10 +246,7 @@ def arrival_key_problems(
         )
         if expression_reads(expression)[1]
     ]
-    # DECISION plan-2026-12-08T081741-86494fb1/D-014
-    # A model may not write the string form: the parameter names are those of the object, known
-    # only at run time, so a secret in host context reaches the tool. Do NOT judge it by the
-    # name of its key.
+    # A model may not write the string form (its parameter names are known only at run time, so a host secret could reach the tool).
     if isinstance(inputs, str):
         problems.append(
             f"{where}: call inputs is a string (the whole argument object): "
@@ -354,13 +342,8 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
             for name in dict.fromkeys(form_written_keys(state))
             if name in handler_only
         ]
-        # DECISION plan-2026-12-08T223831-e2f26d0e/D-030
-        # a model never writes `parallel` (G5: `kind_call.parallel_raw_declared_targets`). Do NOT
-        # let it through for allow-listed targets as a `call` state is: a fan-out is not judged.
-        # DECISION plan-2026-12-11T071623-9ee64bbc/D-027
-        # a model never writes `wait` (G5: `kind_call.wait_raw_declared_targets`); refused by
-        # presence, whatever it holds. Do NOT judge its notice or keys instead: no rule says which
-        # notices a model may wait for or what a notice may write.
+        # A model never writes `parallel`, allow-listed targets or not: a fan-out is not judged.
+        # A model never writes `wait`: refused by presence, never judged by its notice or keys.
         problems += [
             f"{where} is a {form} state: a model may not write one"
             for form in unwritable_forms()
@@ -425,12 +408,7 @@ def _model_problems(
             problems.append("an llm tool of the body has no readable name")
         elif n not in listed["tools"]:
             problems.append(f"body tool {_shown(n)} is not on the allow-list")
-    # DECISION plan-2026-11-28T050702-8525c797/D-003: a call target of the body is judged
-    # like a tool: against the allow-list AND against `requires.executables`, whatever the
-    # claim says (an empty claim beside a body that calls an executable is a disagreement).
-    # Do NOT leave it to the runtime resolver: `ExecutableRegistry.resolve_target` serves any
-    # registered id and has no origin, so a model-written `call` state would reach all of
-    # them. Gate G5 refuses a compiled `call` state outright (`synthesis/policy.py`).
+    # A call target of the body is judged like a tool (allow-list AND `requires.executables`), never left to the runtime resolver.
     claimed = {n for n in requires.executables if isinstance(n, str)}
     for n in dict.fromkeys(
         t for body in bodies for t in _declared_entries(body, "raw_declared_targets")

@@ -68,12 +68,7 @@ def delegate_to_workers(
         if worker_factory is not None:
             try:
                 worker_result = worker_factory(subtask_str)
-                # DECISION plan-2026-12-09T152531-f2de25c6/D-051
-                # A worker built the documented way (`Agent(...).run`) returns its stop as a VALUE
-                # (`aborted/cancelled`, `aborted/budget_spent`), where the class raised it; it ends the round as
-                # the raise did: the stop goes into the holder and no further worker starts (`capture_stop_of`,
-                # the one rule, shared with `adapt_subtasks`). Do NOT read only `answer` and `success` of a
-                # result here, and do NOT take a `max_iterations` forced stop for a stop (it is none there).
+                # A worker's stop returned as a VALUE (`aborted/...`) ends the round as a raise did: never read only `answer` and `success`, and a `max_iterations` forced stop is no stop.
                 if holder.capture_stop_of(worker_result):
                     logger.warning(f"Worker ended the run: {holder.error}")
                     break
@@ -108,11 +103,7 @@ def delegate_to_workers(
 
     all_results = existing_results + new_results
 
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-049: skipped subtasks go
-    # to their own key, never into worker_results. Do NOT record them as
-    # failed worker entries: the collect judge reads worker_results, took
-    # them for unfinished work and re-delegated (hierarchical_orchestrator
-    # 23 -> 66 calls). Do NOT drop them silently either (PAT-10, D-042).
+    # Skipped subtasks go to their own key, never into worker_results (the collect judge re-delegated them as unfinished work), and are never dropped silently.
     ran = {str(entry.get("subtask")) for entry in all_results}
     previous = context.get(ContextKeys.SKIPPED_SUBTASKS)
     skipped_all = [

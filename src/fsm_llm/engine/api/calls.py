@@ -144,20 +144,7 @@ class CallMarks:
         self.charged.difference_update([key for key in self.charged if key[0] in gone])
 
 
-# DECISION plan-2026-11-23T122249-baa37f40/D-023
-# `settle` applies a call record after the turn and supersedes 5a6a1f80/D-010 for call frames
-# ONLY (the engine pops THIS kind of frame at the child's end or its budget stop; it pops no
-# other). Do NOT take the target, the inputs or the budgets from the record or its `request`:
-# a forged public `call_result` (a snapshot, a log, a handler) would push a target the state
-# does not declare or hand the child a grant; read them from the PARENT's own definition and
-# context. Do NOT give the child `inherit_context=True` or any key but the declared inputs. Do
-# NOT call a manager method that takes a conversation lock while a turn holds it (settle runs
-# after the gate was released, reads through `peek_turn`, and does nothing while a turn is in
-# flight), do NOT hold `_stack_lock` across an await or a manager call, do NOT release the root
-# mark outside `finally`, and do NOT catch `BaseException` or `CancelledError` anywhere here (a
-# cancel leaves the record `running` and the next entry re-requests it). Do NOT merge twice: the
-# pop writes the returns and the final record in ONE `pop_fsm` merge, and a retry of a refused
-# end (`ending`) pops with no merge. Do NOT run it in a stream `finally`. See D-023.
+# Settle reads target, inputs and budgets from the parent's own definition, never the record; one merge per pop; never catch a cancel or hold a lock across an await.
 async def settle(
     api: _ApiSurface, root_id: str, *, wake: bool = False, waiting_only: bool = False
 ) -> Settled:
@@ -309,13 +296,7 @@ async def _try_pop(
     assert config is not None  # `_pop_request` answered
     top_state = top.fsm_definition.states.get(top_state_id)
     ended = top_state is not None and not top_state.transitions
-    # DECISION plan-2026-11-18T071726-5a6a1f80/D-012
-    # The ENGINE bounds a child: the push gave its frame `max_steps` and the manager's record for
-    # THAT frame says when it is spent (`turn_budget_spent`, a fact of the frame, never the text
-    # of a `RunBudgetExceededError`, so a spent HOST budget still raises). Do NOT keep a count of
-    # the child's steps in settle or in an executor (it missed every turn run outside the loop and
-    # restarted with each resumed run), do NOT write an abort key or wait for an abort edge and do
-    # NOT merge anything of an aborted child.
+    # The frame's own turn budget record says when a child is spent; never count child steps here, write an abort key or merge an aborted child.
     spent = api.fsm_manager.turn_budget_spent(top.conversation_id)
     program, failed, lost = frame_status(api, top, record)
     lost = (lost or lost_frame(api, top.conversation_id)) and not retry

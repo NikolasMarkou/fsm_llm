@@ -95,13 +95,7 @@ def _labelled(text: str) -> str:
     return f"{RUN_UNTRUSTED_LABEL} {safe_text(text, _MAX_RECALL_CHARS)}"
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-012
-# A model names a run of its tree by the roster name the document declared (or `parent`) and
-# nothing else. Do NOT accept a handle as `to` or `member` (a handle from any text would become a
-# notice target, across trees too), do NOT return a handle or a buffer listing that holds one (the
-# roster is the hidden `metadata` buffer), do NOT resolve a name in another tree's memory, and do
-# NOT send under any source but `run` (a team notice is never a user's and never answers an
-# approval, D-016). See decisions.md D-012.
+# A model names a run only by its roster name or `parent`: never accept or return a handle, resolve a name in another tree, or send under any source but `run`.
 def team_tools(context: RunContext, handle: str) -> ToolRegistry:
     """The team tools of the run *handle* (see the module docstring)."""
     from fsm_llm.tools import ToolAnnotations, ToolRegistry, tool  # lazy layer
@@ -418,10 +412,7 @@ class TeamBoard:
             reason = None if run is None or run.reason is None else run.reason.value
         return Status.RUNNING.value, reason
 
-    # DECISION plan-2026-12-16T004830-b437dce8/D-012
-    # A run ends only runs it spawned itself. Do NOT resolve the name through `_resolve` (it maps
-    # `parent`, and any model in the tree could then end the root) and do NOT accept a sibling: the
-    # spawner on the target's own `run/start` decides. See decisions.md D-012.
+    # A run ends only runs it spawned itself: never resolve the name through `_resolve` (it maps `parent`) or accept a sibling.
     def cancel(self, handle: str, member: str) -> str | None:
         target = self.roster(handle).get(member)
         if target is None:

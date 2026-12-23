@@ -179,6 +179,6 @@ Attachments and properties:
 - Moving `examples.py` to another depth requires changing `parents[4]`; a wrong depth is silent (no presets). `TestFindExamplesDir` in `tests/test_fsm_llm_monitor/test_instance_manager.py` pins it.
 - Keep both classes of `managed.py` and their base in one module.
 - Anything from a context or trace that reaches the dashboard goes through `redact_context`.
-- Read the `# DECISION` anchors before editing next to them; they state what not to do.
+- Read the comments beside the code before editing next to them; they state what not to do.
 - Keep `__init__.__all__` a single static list.
 - Tests: `.venv/bin/python -m pytest tests/test_fsm_llm_monitor/` (notably `test_instance_manager.py`, `test_instance_concurrency.py`, `test_lifecycle_remainders.py`, `test_agent_launch.py`, `test_agent_types.py`, `test_usage_metrics.py`, `test_roles_wiring.py`, `test_library_synthesis.py`, `test_pipeline_run.py`, `test_pipeline_targets.py`, `test_pipeline_routes.py`). Lint and types: `make lint`, `make type-check`.

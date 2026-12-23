@@ -171,10 +171,7 @@ def _parameters(tool: str, definition: ToolDefinition) -> list[dict[str, Any]]:
     return out
 
 
-# DECISION plan-2026-12-08T081741-86494fb1/D-012
-# One call state serves every tool, so this expression builds the argument object of the selected one
-# and the graph writes it OVER `tool_input`. Do NOT give it a context key of its own (a second copy of
-# the values, in context, logs and the event log) and do NOT go back to one call state per tool.
+# One call state serves every tool, so this expression builds the selected tool's arguments OVER `tool_input`: no context key of its own and no call state per tool.
 def _arguments(parameters: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The JsonLogic that builds the argument object of one tool (``args``, module docstring)."""
     pairs: list[Any] = []
@@ -244,11 +241,7 @@ def tool_options(
     for definition in _definitions(registry):
         name = _target_name(definition.name)
         parameters = _parameters(name, definition)
-        # DECISION plan-2026-12-07T050529-791517ca/D-017
-        # A graph records these NAMES only, so the recorded texts of react.json and reflexion.json must
-        # SAY the call was made with the model's earlier tool_input, and the denial that the same call is
-        # closed. Do NOT shorten them to the bare key list (the model then repeats the call until its
-        # reply is cut) and do NOT add the values back. Recheck any new wording on a live model.
+        # A graph records these NAMES only, so the recorded texts must SAY the call used the model's earlier tool_input: never shorten them to the bare key list or add the values back.
         keys = [p["name"] for p in parameters if p["source"] != "skip"]
         if len(keys) > ARRIVAL_MAX_KEYS:
             raise AgentError(
@@ -271,11 +264,7 @@ def records_results(envelope: ExecutableEnvelope) -> bool:
     return "tools" in envelope.body.options_schema.properties
 
 
-# DECISION plan-2026-12-08T040530-29e5f9c5/D-002
-# The graph gets this view, never the caller's registry. Do NOT hand it the raw values: the call
-# record holds a size marker for a container over its limit while the run ends ok, and long texts
-# overflow the prompt. Do NOT wrap the tool functions instead (calling convention, timeout, cache, retry and the
-# event log would change) and do NOT turn a failed result into a successful one to carry its text.
+# The graph gets this view, never the caller's registry or the raw values (they overflow the record and the prompt): never wrap the tool functions or turn a failed result into a success.
 class ShownResults:
     """A tool source that records each successful value as its ``summary`` (see the module docstring)."""
 

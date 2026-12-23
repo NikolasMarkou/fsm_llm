@@ -339,14 +339,7 @@ __all__ = [
 # Subpackages
 # --------------------------------------------------------------
 
-# DECISION plan-2026-09-29T044048-3a032517/D-003
-# The subpackages fsm_llm.{agents,reasoning,workflows,monitor,eval} are
-# NOT imported here and NOT listed in __all__. They import core as
-# `from fsm_llm import API`, so an eager import from this module would hit a
-# partially initialised fsm_llm, and monitor would drag in fastapi on
-# core-only installs. Do NOT add eager imports or a module __getattr__
-# loader; `from fsm_llm import agents` already works via the submodule
-# import protocol.
+# The subpackages are NOT imported here and NOT in __all__: no eager import and no module __getattr__ loader (they import core from this module).
 
 
 # --------------------------------------------------------------
@@ -356,13 +349,7 @@ __all__ = [
 
 def disable_warnings():
     """Disable framework warnings."""
-    # DECISION plan-2026-09-29T044048-3a032517/D-007
-    # C10: the module pattern is a prefix match, so a bare "fsm_llm" would
-    # also silence lookalike siblings such as fsm_llm_contrib. Match the
-    # package and its submodules only; the submodules include the five
-    # subpackages (fsm_llm.agents, fsm_llm.workflows, ...), which are part of
-    # the framework. Do NOT drop the "(\.|$)" boundary and do NOT add a
-    # per-subpackage exclusion list.
+    # The module pattern is a prefix match: keep the "(\.|$)" boundary (a lookalike sibling stays audible) and add no per-subpackage exclusion list.
     warnings.filterwarnings("ignore", category=UserWarning, module=r"fsm_llm(\.|$)")
 
 

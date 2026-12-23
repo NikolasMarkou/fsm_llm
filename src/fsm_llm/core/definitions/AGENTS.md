@@ -144,7 +144,7 @@ Other optional `State` fields: `role` (a name in `FSMDefinition.roles`), `set`, 
 - `executable_instance.IDENTITY_FORMAT` is the pinned string `"0.15.0"`. Do not replace it with `__version__`.
 - `FSMContext.update` writes internal keys without a WARNING. `get_merged_data` overlays `data` on non-hidden working-memory buffers (`data` wins); `working_memory` is `exclude=True`.
 - `CONTEXT_KEY_CUT_OFF` (`_cut_off`) is defined here, not in `constants.py`.
-- `# DECISION plan-.../D-NNN` comments state what not to do. Read them before editing nearby code, and keep the tokens when moving code (a regression test counts them).
+- The comments beside the code state what not to do. Read them before editing nearby code, and keep them with the code when moving it.
 
 ## Dependencies
 

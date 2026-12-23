@@ -154,17 +154,8 @@ def hitl_problems(
     entries are skipped): the state counts when ANY of them has it, so a body with no gate
     state can claim no ``hitl``. Each broken side is one line.
     """
-    # DECISION plan-2026-11-24T043150-a555dcfe/D-012: judged on the BODIES and never on a claim
-    # alone. Do NOT trust `capabilities` (a claim; LESSONS, the V7 bug of ace7a8c8), do NOT read
-    # the claim as the gate, and do NOT let an option decide whether the gate exists (approval is
-    # chosen by the run, never by data).
-    # DECISION plan-2026-12-08T081741-86494fb1/D-011
-    # The one gate of a pattern is the `approval_required` flag of a `call` state, asked by the
-    # engine after the turn (`API(approver=)`). Do NOT drop this rule with the handler gate it
-    # replaced (a document that claims hitl and flags no call would be listed and launched as
-    # gated), and do NOT apply it to template bodies only: it holds for every pattern body. The
-    # boundary itself is the engine's (`engine/api/primitive_approval.py`), which reads no claim.
-    # See decisions.md D-011.
+    # Judged on the bodies, never on a claim: do not trust `capabilities` and do not let an option decide whether the gate exists.
+    # The one gate of a pattern is the `approval_required` flag of a `call` state; the rule holds for every pattern body, not template bodies only.
     claimed = Capability.HITL in envelope.capabilities
     gated = any(_has_gate_call(b) for b in bodies)
     if claimed and not gated:
@@ -273,10 +264,7 @@ def _dollar_problems(fsm: Any, variants: Any) -> list[str]:
     """
     if not isinstance(fsm, Mapping):
         return []
-    # DECISION plan-2026-12-12T001207-8c77cf9e/D-101
-    # Judge a body with NO header too, and every `$` key, not one retired spelling. Do NOT leave
-    # this to the expander or the FSM loader: a state ignores an unknown key and a free-form slot
-    # takes any mapping, so a stray `$` node would load and reach the model as data. See D-101.
+    # Judge a body with no header too, and every `$` key: a stray `$` node would otherwise load and reach the model as data.
     allowed = TEMPLATE_SYNTAX_KEYS if TEMPLATE_KEY in fsm else _SCHEMA_KEYWORDS
     nodes: list[tuple[Any, str]] = [(fsm, "fsm")]
     for variant, ops in variants.items() if isinstance(variants, Mapping) else ():
@@ -349,13 +337,7 @@ def template_problems(body: GraphBody) -> list[str]:
 
 def model_problems(envelope: ExecutableEnvelope) -> list[str]:
     """V7: what a graph body written by a model may not carry (empty for a workflow)."""
-    # DECISION plan-2026-11-24T043150-a555dcfe/D-012: the content is judged and no claim is read
-    # here: `requires`, `capabilities`, `lifecycle` and `contract` never lift a refusal and there
-    # is NO early return (the ace7a8c8 bug skipped the body check when `requires.tools` said
-    # "none"). Do NOT refuse the kind as a whole (each field below is its own proof) and do NOT
-    # drop a field because another one was refused. A variant selection
-    # and an options schema come from a template a person wrote; `context_seed` reaches
-    # the driver.
+    # Judge the content and read no claim, with no early return: never refuse the kind as a whole or drop a field because another was refused.
     if not isinstance(envelope.body, GraphBody):
         return []
     body = envelope.body

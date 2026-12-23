@@ -109,14 +109,7 @@ class RunMixin(_MetaBuilderSurface):
         result (``best``: the latest one judged ``repair``, valid with warnings). The rounds and
         seconds used go to ``build_progress``. Raises ``BuilderError`` when the FIRST call fails.
         """
-        # DECISION plan-2026-11-28T175224-276ef57a/D-016: the repair is the existing
-        # `build_failed -> build -> call` edge, driven from here and bounded by rounds and
-        # seconds. Do NOT add a state or an edge to the meta FSM (the kind-equality
-        # baseline and the anchors D-011, D-023, D-035 of plan 944e2692 pin it), do NOT make a
-        # second call path (every repair is core's build step), do NOT keep a round counter or
-        # a history on the agent (it lives in the context, and the history is reset by every
-        # user turn in `_turn_hints`), and do NOT retry an outage (one failed call ends the
-        # loop). See decisions.md D-016.
+        # The repair is the existing `build_failed -> build -> call` edge, bounded by rounds and seconds: no new state, edge or call path, no counter on the agent, no retry of an outage.
         config = self.meta_config
         started, last_call = _clock(), 0.0
         history: list[dict[str, str]] = []
@@ -220,11 +213,7 @@ class RunMixin(_MetaBuilderSurface):
         try:
             api.advance(conversation_id)
         except LLMResponseError as e:
-            # DECISION plan-2026-07-20T040150-876e7164/D-006 [STALE]: a provider
-            # outage is an error, never an empty answer. Do NOT turn it into
-            # `""` or an empty spec: `run()` would then emit a stub artifact
-            # as if the build had merely underperformed. `""` keeps its one
-            # meaning: the model answered with nothing (an invalid build).
+            # A provider outage is an error, never `""` or an empty spec: `""` means only that the model answered with nothing.
             raise BuilderError(f"Meta-builder LLM call failed: {e!s}") from e
         except HandlerExecutionError as e:
             raise BuilderError(

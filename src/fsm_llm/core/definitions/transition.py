@@ -61,32 +61,9 @@ def _walk_logic_nodes(node: Any, _depth: int = 0) -> Iterator[tuple[str, Any]]:
     dicts included, are never walked; nor are the raw arguments of the
     `JSONLOGIC_RAW_ARGUMENT_OPERATIONS` (`var`, `missing`, `missing_some`).
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-014
-    # This supersedes D-007's "recurse into list/tuple ELEMENTS" clause below
-    # (B9): walking data-list elements rejected `{"in":[{"var":"x"},[{"foo":1}]]}`,
-    # which evaluates fine. Do NOT recurse into data lists or raw-argument
-    # operators again, and do NOT drop the depth or single-key checks (B5):
-    # without them over-deep or multi-key logic loads clean and is silently
-    # False at every turn (`evaluate_logic` raises, the evaluator swallows it).
-    # The depth bound is `evaluate_logic`'s own (every evaluated position at
-    # depth > MAX_JSONLOGIC_DEPTH raises there), so load and runtime agree.
-    # D-007's empty-dict rejection is kept. See decisions.md D-014.
+    Only an operator's argument list is walked, never a data list or a raw-argument operator, and the depth and single-key checks stay so that load and ``evaluate_logic`` agree.
 
-    # DECISION plan-2026-07-21T045419-9925aa3a/D-007
-    # An EMPTY dict is malformed JsonLogic (an operator object with zero operator
-    # keys), so this RAISES ValueError — that is how H6 rejects both a top-level
-    # `logic: {}` and a nested `{"and": [{}]}`. Do NOT "soften" this to silently
-    # skip empty dicts: `logic: {}` previously meant "always fail" while
-    # `logic: null` means "always pass", a silent divergence this guard closes.
-    # Do NOT recurse into a dict's KEYS (they are operators, already yielded) —
-    # only into its VALUES and into list/tuple ELEMENTS [superseded by D-014:
-    # only an operator's ARGUMENT list is walked, never a data list]. Primitives,
-    # including the literal strings in a data-list arg such as
-    # `{"in":[{"var":"x"},["a","b"]]}`, are DATA not operators and are ignored
-    # (false-reject trap). This
-    # helper lives here, NOT in expressions.py, because expressions.py imports
-    # FROM definitions.py — the reverse edge would be a circular import.
-    # See decisions.md D-007.
+    An empty dict is malformed JsonLogic and raises ValueError, never skipped; the helper lives here because expressions.py imports from definitions.
 
     Contract:
         node: a JsonLogic position that `evaluate_logic` evaluates (the root
@@ -193,10 +170,7 @@ def logic_referenced_keys(logic: Any) -> set[str]:
     }
 
 
-# DECISION plan-2026-12-08T081741-86494fb1/D-014
-# Do NOT judge a model-written expression by first segments alone: `{"var": "cfg.api_key"}` reads
-# `cfg` and hands the credential on. Do NOT skip lambda bodies either (`{"var": "api_key"}` under
-# `map` reads that field of every element).
+# A model-written expression is judged by every segment of every `var` path, lambda bodies included: `cfg.api_key` reads the credential, first segments alone miss it.
 def logic_model_reads(logic: Any, *, visits: bool = True) -> set[str]:
     """The names a model-written expression is judged by (V7, synthesis G5 and the `call.eval`
     gate): `logic_referenced_keys` plus EVERY segment of every `var` path, lambda bodies
@@ -326,14 +300,7 @@ class TransitionCondition(BaseModel):
         multi-key or over-deep (B5, D-014) `logic` dict at LOAD time, so `API.from_file` and `fsm-llm-validate`
         both fail on a malformed condition instead of blowing up mid-conversation.
 
-        # DECISION plan-2026-07-21T045419-9925aa3a/D-007
-        # Raise a plain ValueError (surfaces as pydantic error type `value_error`,
-        # already promoted to ERROR by validator.py's allow-list) so the
-        # validator/loader agreement IFF is preserved. Do NOT switch this to a
-        # different exception type or add `extra="forbid"` — either would break
-        # `test_constraint_sweep_validator_agrees_with_loader`. `logic is None`
-        # (absent) stays valid: it means "pass if required keys present".
-        # See decisions.md D-007.
+        Raises a plain ValueError (pydantic ``value_error``, promoted to ERROR by the validator) so validator and loader agree; ``logic is None`` stays valid.
         """
         if self.logic is None:
             return self

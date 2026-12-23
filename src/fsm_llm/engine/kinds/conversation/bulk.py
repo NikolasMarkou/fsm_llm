@@ -27,11 +27,7 @@ class _BulkFailed(dict):
     and the two pinned private call shapes still see "nothing extracted"; the
     two ``_execute_data_extraction`` call sites read ``isinstance`` first.
 
-    DECISION plan-2026-09-19T175721-21cd7f8e/D-050
-    Do NOT return ``(dict, bool)`` or add an out-parameter (both break the
-    pinned 4-argument spy signatures), do NOT stash the flag on
-    ``context.metadata`` (it is serialised into the session file) and do NOT
-    encode it as a key inside ``rejected_corrections`` (braids two meanings).
+    The flag is this marker class: never a ``(dict, bool)`` return or out-parameter (pinned spy signatures), a ``context.metadata`` entry or a ``rejected_corrections`` key.
     """
 
 
@@ -70,15 +66,7 @@ class ConversationBulkMixin(_ConversationSurface):
         prompt_context: dict[str, Any] | None = None
 
         if user_message is None:
-            # DECISION plan-2026-09-30T062855-07ad3f8c/D-023
-            # With no message the model extracts from the context, so the
-            # context is rendered INTO this prompt. Do NOT dump
-            # instance.context.data here (json.dumps or an f-string): it must
-            # pass the state's read_keys scope and then the prompt security
-            # filter inside build_extraction_source_sections, the same two
-            # gates <current_context> has in Pass 2. Do NOT skip the bulk call
-            # on a message-free turn either: a bulk-only state would then
-            # never extract anything. See decisions.md D-023.
+            # With no message the context is rendered into this prompt through the read_keys scope and the prompt security filter, never dumped raw; the bulk call is not skipped.
             prompt_context = self._services._apply_context_scope(
                 instance.context.get_user_visible_data(),
                 state,
@@ -114,18 +102,7 @@ class ConversationBulkMixin(_ConversationSurface):
         # loud error, never a failed bulk pass.
         llm = self._services.llm_for(instance, state)
 
-        # DECISION plan-2026-09-12T135914-45a654de/D-015
-        # Previously reached past the LLMInterface ABC via
-        # `cast(LiteLLMInterface, self._services.llm_interface)._make_llm_call(...)`:
-        # a private method of ONE concrete implementation, called from
-        # outside that class. Now goes through the public ABC surface
-        # (`extract_bulk_data`, llm/interface.py), which does its own parsing via the
-        # shared `strip_think_and_fences` helper (llm/text.py): the
-        # <think>-tag/fence-stripping regex that used to be hand-duplicated
-        # here is gone, not reconciled. Do NOT reintroduce a cast+private-call
-        # here; if a future LLMInterface subclass needs bulk extraction, it
-        # implements `extract_bulk_data` (default raises NotImplementedError,
-        # mirroring `extract_field`). See decisions.md D-015.
+        # Bulk extraction goes through the public `extract_bulk_data` of the interface, never a cast and a private call of one concrete class.
         try:
             request = BulkExtractionRequest.checked(
                 system_prompt=prompt,
@@ -139,20 +116,7 @@ class ConversationBulkMixin(_ConversationSurface):
             # Filter out None/empty values — extract_bulk_data returns the
             # extraction verbatim; this merge-time filtering is this
             # caller's own concern, not the LLM interface's.
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-019: this channel
-            # is steerable by user text, so it may never plant the agent
-            # marker or a secret-named key (both call sites read this
-            # return). Do NOT exempt declared names: a declared field has
-            # the per-field channel, and an exemption would re-open the
-            # no-config fallback. `is_admin`-style undeclared gate keys are
-            # closed ONLY when the author lists them in `handler_only_keys`
-            # (D-033, opt-in; LV2-04 stays the default). An internal-prefixed
-            # key is dropped here too, at the source: `clean_context_keys`
-            # strips it from the context later, but its name would first
-            # reach `rejected_corrections` and the event log
-            # `executor/result.extracted_keys`. D-026 of plan 0068b055 (see
-            # `FSMContext.update`) makes this accidental-write path guard
-            # itself: Do NOT re-add a warning to `FSMContext.update` instead.
+            # User text steers this channel, so it never plants the agent marker, a secret-named, internal-prefixed or handler-only key; declared names get no exemption.
             handler_only = self._handler_only_keys(instance)
             return {
                 k: v
@@ -167,6 +131,5 @@ class ConversationBulkMixin(_ConversationSurface):
             }
         except Exception as e:
             log.warning(f"Bulk extraction fallback failed: {e}")
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-050: a failed call is
-            # not "nothing to extract"; see _BulkFailed.
+            # A failed call is not "nothing to extract": return the marker, see _BulkFailed.
             return _BulkFailed()

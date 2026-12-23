@@ -317,12 +317,7 @@ class CallExecutor(RecordExecutor):
                 return refuse(
                     key, Reason.UNKNOWN_TARGET, state_id=state.id, target=target
                 )
-            # Plan 984b4c50 D-003 (a prose note, no anchor token). A pattern is
-            # refused LOUDLY, never run off the turn: delegated mode
-            # (a host thread, a polled handle) was deleted. Do NOT rebuild a launcher branch here
-            # and do NOT fall back to `unknown_target` for it (that reads as a typo in the target:
-            # `push_failed` plus this WARNING says what happened). Run such an executable through
-            # `Executable.run`, `fsm-llm-run` or the agents.
+            # A pattern target is refused loudly with `push_failed`, never run off the turn (delegated mode is gone) and never as `unknown_target` (reads as a typo).
             logger.warning(
                 f"Call state {state.id!r}: {target!r} is a {kind}, which a call cannot run "
                 "(delegated mode was removed); run it outside the FSM (an agent, or fsm-llm-run)"

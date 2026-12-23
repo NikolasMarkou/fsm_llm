@@ -116,16 +116,7 @@ def handed_inputs(
     return handed
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-001
-# A spawned child is a ROOT run that the `Runner` hosts, never a pushed frame and never a task or
-# thread of the engine. Do NOT push it as a frame (D-042 of plan 9ee64bbc: a pushed child is not
-# resumable and the stack fold is depth-indexed), do NOT start a thread or task here (the engine
-# owns none: only the Runner, a host object, does), do NOT hold a lock, the settle mark included,
-# across `aspawn` beyond what `settle` already holds (a child start is a model call and a log
-# write), do NOT take the target, inputs or member from the record (a forged `call_result` would
-# start whatever it names: derive them from the parent's own definition and context), do NOT
-# mint a second handle for a record that already has one (a retry would start a second child),
-# and do NOT merge `returns` here (nothing exists yet: a `wait` joins the child). See D-001.
+# A spawned child is a root run the Runner hosts, never a frame, task or thread of the engine; derive it from the parent's definition, mint one handle per record, merge no returns.
 async def settle_spawn(
     api: _ApiSurface,
     root_id: str,

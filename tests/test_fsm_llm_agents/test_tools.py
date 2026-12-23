@@ -498,7 +498,7 @@ class TestNormalizeToolInput:
 
 
 class TestListToolInput:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-011: the core ``any`` union
+    """The core ``any`` union
     allows ``array``, so a model can emit a list ``tool_input``. It must reach
     the tool as a list, not as its ``str()`` repr."""
 
@@ -540,7 +540,7 @@ def _run_ab(fn, schema=None):
 
 
 class TestDictParamToolDetection:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-024: a single-``params``-dict
+    """A single-``params``-dict
     tool must be called with its dict also when the annotation is a ``dict[...]``
     generic or a string (``from __future__ import annotations``, as in this
     file). Keyword tools and a dict-typed parameter that the schema names keep
@@ -548,7 +548,7 @@ class TestDictParamToolDetection:
 
 
 class TestKwargsOnlyTool:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-024 (review W5): a tool whose
+    """A tool whose
     only parameter is ``**kwargs`` (a zero-argument MCP tool's ``execute``, the
     monitor's stub tools) is called with keyword arguments, not with the
     parameters dict as one positional argument."""
@@ -804,7 +804,7 @@ def _registered(fn):
 
 
 class TestOneSchemaRule:
-    """DECISION plan-2026-11-06T093029-0068b055/D-009 (F-AB-05): ``@tool`` and
+    """F-AB-05: ``@tool`` and
     ``register_function`` infer a tool's schema by one rule, and a function
     that takes ``**kw`` receives every key the model sends."""
 

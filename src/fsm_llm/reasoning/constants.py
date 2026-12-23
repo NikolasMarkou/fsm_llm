@@ -60,12 +60,7 @@ class ContextKeys:
     FINAL_SOLUTION = "final_solution"
 
     # Validation
-    # DECISION plan-2026-09-12T135914-45a654de/D-014
-    # SOLUTION_VALID/CONFIDENCE_LEVEL were retired as duplicate aliases of
-    # VALIDATION_RESULT/SOLUTION_CONFIDENCE respectively (finding 19). Do NOT
-    # re-add either alias to backfill "backward compatibility" -- no external
-    # consumer was found (git history, CLAUDE.md/docs, examples/reasoning/
-    # math_tutor all checked); see decisions.md D-007 (PLAN) and D-014 (EXECUTE).
+    # Do NOT re-add the retired aliases SOLUTION_VALID and CONFIDENCE_LEVEL: they duplicated these two keys and had no consumer.
     VALIDATION_RESULT = "validation_result"
     SOLUTION_CONFIDENCE = "solution_confidence"
     VALIDATION_CHECKS = "validation_checks"

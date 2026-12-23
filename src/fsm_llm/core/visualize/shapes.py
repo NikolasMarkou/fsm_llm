@@ -151,16 +151,7 @@ def _require_initial_state(states: dict[str, Any], initial_state: str) -> None:
     Raises:
         ValueError: naming both fields, if the id is absent or is not text.
     """
-    # DECISION plan-2026-07-19T191147-4b664252/D-021 [STALE]
-    # This guard belongs HERE, ahead of `build_graph_representation`, and NOT in
-    # `build_states_section`. The finding located the failure at `states[state_id]` in the
-    # states section, but the FIRST raise is actually `calculate_depths`'
-    # `state_metrics[initial_state]["depth"] = 0` — which runs for EVERY style, before any
-    # section is built. A guard in `build_states_section` is therefore dead code that
-    # leaves `style="compact"`/`"minimal"` still emitting a bare `KeyError('start')`,
-    # rendered by `visualize_fsm_from_file` as the useless `"Error: 'start'"`. Do NOT
-    # "fix" this instead by skipping unknown ids while sorting: that hides a malformed
-    # definition behind a plausible-looking diagram. See decisions.md D-021.
+    # This guard runs here, before `build_graph_representation`, for every style; never skip unknown ids instead (hides a malformed definition).
     # A non-text id (a list or a dict is unhashable) is the same documented ValueError,
     # never the TypeError of the `in` test below.
     if not isinstance(initial_state, str):
@@ -185,31 +176,7 @@ def _require_valid_transition_targets(states: dict[str, Any]) -> None:
         ValueError: naming both the source state and the missing target, or the
             source state when a ``target_state`` is not text.
     """
-    # DECISION plan-2026-07-20T040150-876e7164/D-013 [STALE]
-    # Placement mirrors `_require_initial_state` (D-021) for the SAME measured reason:
-    # the first raise is `calculate_depths`' `state_metrics[target]["depth"] = ...`
-    # (probed, not read -- it fires for all three styles), which runs before any
-    # section is built. A guard inside `build_states_section` would be dead code for
-    # `style="compact"`/`"minimal"`.
-    #
-    # Do NOT "simplify" this by wiring the visualizer into `FSMValidator`. Both
-    # `FSMValidator` and `FSMDefinition`'s pydantic `model_validator` already reject a
-    # dangling `target_state` as an ERROR -- the original framing of this defect ("the
-    # validator passes input the visualizer crashes on") is a GHOST and was falsified at
-    # HEAD. The real gap is narrower: `visualize_fsm_ascii`/`visualize_fsm_from_file` are
-    # a SEPARATE entry point that never consults either layer, so `fsm-llm-visualize` on
-    # invalid input printed the useless `"Error: 'nowhere'"`. Running the full validator
-    # here is a different, larger design change (it would make the visualizer refuse
-    # everything the validator refuses, including WARNING-only shapes it renders fine).
-    #
-    # Do NOT delete this guard on the theory that "the validator already catches this" --
-    # nothing forces a user through the validator before the visualizer.
-    #
-    # This deliberately sweeps EVERY state, not only the ones `calculate_depths` reaches.
-    # Measured: a dangling target on an UNREACHABLE state does not crash today -- it
-    # renders an arrow to a state that does not exist. Refusing it is the D-021 rule
-    # ("do not hide a malformed definition behind a plausible-looking diagram") applied
-    # to the same shape, and it is a deliberate tightening. See decisions.md D-013.
+    # Sweeps every state before any section is built; never delete it or wire in `FSMValidator` instead (nothing forces the validator first).
     for state_id, state in states.items():
         for transition in _transitions_of(state):
             target = transition.get("target_state", "")

@@ -120,4 +120,4 @@ Tests for this code are in `tests/test_fsm_llm/`, for example:
 - A tie between transitions that the classifier cannot settle (error, low confidence, "none of these") means the conversation stays in its state.
 - A role (a named persona and model override in the FSM definition) can change the model used for extraction and replies. It never changes the model used by the tie-break classifier.
 - The pipeline does not remove the user message of a failed turn from the history. The manager that calls it does.
-- The code has many `# DECISION` comments. They record rules that were broken before and say what not to do. Read the ones near a line before you change it.
+- The code has many comments that record rules that were broken before and say what not to do. Read the ones near a line before you change it.

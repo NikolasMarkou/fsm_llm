@@ -1,7 +1,7 @@
 """Session persistence of ``API`` (``SessionsMixin``): ``save_session``, ``load_session`` and
 ``restore_session`` with the ``WorkingMemory`` rebuild.
 
-``restore_session`` takes no ``conv_lock`` (the anchors below name the seed call that does).
+``restore_session`` takes no ``conv_lock`` (the comments below name the seed call that does).
 """
 
 from __future__ import annotations
@@ -52,25 +52,10 @@ class SessionsMixin(_ApiSurface):
         # Validation and the D-014 idle refresh go through the top-of-stack
         # resolver; the state itself is read from the ROOT frame.
         self._get_current_fsm_conversation_id(conversation_id)
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-022
-        # Save the ROOT frame, not the top of the stack. A stacked save used to
-        # write the CHILD's state and data under the root id, so restore_session
-        # (which rebuilds only the root FSM and ignores stack_depth) hit a state
-        # that does not exist in the root definition and auto-save then
-        # overwrote the last good session. Do NOT "fix" this by saving the child
-        # under the child id: restore has no path that rebuilds stacks.
+        # Save the root frame, not the top of the stack: restore rebuilds only the root, so a saved child state would not exist in it.
         current_fsm_id = frame_stacks(self).root_frame(conversation_id).conversation_id
 
-        # DECISION plan-2026-09-20T114608-a8e47b88/D-005
-        # ONE atomic read (state + data + history + working memory +
-        # provenance) instead of 4 separately-locked reads: a concurrent turn
-        # used to be able to land in the gap between two of those reads and
-        # persist a torn snapshot (e.g. pre-transition state paired with
-        # post-transition data -- G2). Do NOT decompose this back into
-        # individual get_conversation_state/get_conversation_data/
-        # get_conversation_history/working-memory-reach-in calls -- that
-        # reintroduces the exact race this closes. See decisions.md D-005 and
-        # `FSMManager.get_conversation_snapshot`'s docstring.
+        # One atomic snapshot read; separate getters let a concurrent turn land between them and persist a torn snapshot.
         snapshot = self.fsm_manager.get_conversation_snapshot(current_fsm_id)
 
         state = SessionState(
@@ -92,12 +77,7 @@ class SessionsMixin(_ApiSurface):
         # H10: the flat context_data does not carry WorkingMemory, so persist it
         # separately. hidden_buffers are carried explicitly so a custom
         # hidden-buffer set survives the round-trip (D-032 downgrade).
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-031: persist the D-015
-        # provenance digests so a correction still lands after a restart
-        # (RB-05: iteration 2 failed closed and every restored key was
-        # frozen with no log). Digests are JSON-native strings. Do NOT
-        # re-seed provenance for keys the file never carried: a value the
-        # store has no digest for stays handler-seeded (never overwritten).
+        # Persist the provenance digests so a correction still lands after a restart; never re-seed provenance for keys the file never carried.
         if snapshot["provenance"]:
             state.metadata[METADATA_PROVENANCE] = snapshot["provenance"]
         if snapshot["working_memory"] is not None:
@@ -171,18 +151,7 @@ class SessionsMixin(_ApiSurface):
         if state is None:
             return None
 
-        # DECISION plan-2026-09-20T114608-a8e47b88/D-011
-        # A saved session's fsm_id legitimately drifts across additive schema
-        # upgrades (e.g. handler_only_keys: [] added to model_dump(), see
-        # CHANGELOG precedent) -- so this is a WARNING, not a hard-fail. Do
-        # NOT raise here: `set_conversation_state` below already guards the
-        # case that actually matters (a saved current_state that does not
-        # exist in THIS fsm_id's definition), and two definitions can share a
-        # state name (e.g. both have "start") without being the same FSM, so
-        # a mismatch can restore "successfully" onto semantically different
-        # states. This log is the operator-visible signal for that case --
-        # but only if the "fsm_llm" logger namespace is enabled (disabled by
-        # default at import, see this method's docstring).
+        # An fsm_id mismatch is a WARNING, not a raise: ids drift across additive schema upgrades and `set_conversation_state` guards a missing state.
         if state.fsm_id != self.fsm_id:
             logger.warning(
                 f"restore_session: saved session '{session_id}' was recorded "
@@ -245,36 +214,9 @@ class SessionsMixin(_ApiSurface):
 
         current_fsm_id = self._get_current_fsm_conversation_id(conv_id)
 
-        # DECISION plan-2026-07-21T072826-e3131cc2/D-003: restore_session must
-        # NOT leak a half-registered conversation on partial-setup failure. Once
-        # start_conversation(_suppress_start=True) has registered conv_id in
-        # conversation_stacks / fsm_manager.instances,
-        # ANY exception in history replay, WorkingMemory restore, or the
-        # set_conversation_state validation below (which RAISES FSMError for a
-        # corrupted/foreign/redeployed FSM whose saved current_state no longer
-        # exists) leaves a fully-initialized conversation loaded with someone
-        # else's history — invisible to the caller (conv_id is never returned)
-        # and reclaimed only after the idle timeout. Do NOT drop this try/except
-        # "to simplify"; it mirrors push_fsm's _rollback_push teardown-on-partial-
-        # setup-failure (prior plan H1/D-011). The nested try/except around the
-        # teardown is load-bearing (Pre-Mortem 3): end_conversation may itself
-        # raise on a half-initialized conversation, and teardown must NEVER mask
-        # the original error — swallow-and-log, then re-raise the original.
-        # NOTE (intentional): end_conversation fires END_CONVERSATION handlers on
-        # this teardown even though START was suppressed. This is DELIBERATE and
-        # consistent with engine/fsm/manager.py:_cleanup_after_failed_start (prior plan D-006):
-        # any failed conversation setup fires END on teardown. Do NOT suppress END
-        # handlers here — that would diverge from the failed-start precedent.
-        # An interrupt (KeyboardInterrupt, SystemExit) or a cancel is a failed setup
-        # too, but it tears down WITHOUT END handlers (D-010 below); the original is
-        # re-raised.
+        # A failed restore tears the half-registered conversation down and re-raises the original error; END handlers run for an Exception, not for an interrupt or cancel.
         try:
-            # DECISION plan-2026-09-22T080837-8b258a25/D-005
-            # All four seeds (summary, history, provenance, H10 WorkingMemory)
-            # go through ONE manager call that takes `_lock` only for the
-            # lookup, then `conv_lock`. Do NOT take `conv_lock` here, and do NOT
-            # reach into `fsm_manager._lock`/`.instances` in a seed: that was
-            # the C-NEW-007 inversion (`_lock` taken under `conv_lock`).
+            # All four seeds go through one manager call that takes `_lock` then `conv_lock`; never take either here (lock-order inversion).
             saved_prov = state.metadata.get(METADATA_PROVENANCE)
             self.fsm_manager.seed_restored_conversation(
                 current_fsm_id,
@@ -303,15 +245,7 @@ class SessionsMixin(_ApiSurface):
                 if isinstance(
                     failure, (KeyboardInterrupt, SystemExit, asyncio.CancelledError)
                 ):
-                    # DECISION plan-2026-12-01T194323-0bcc06f1/D-010
-                    # An interrupt or a cancel tears the half-restored conversation down
-                    # WITHOUT END handlers, as the failed-start path does (`starts.py`: the
-                    # interrupt arms call `_cleanup_conversation_resources` and nothing
-                    # else) and as a turn interrupt does. Do NOT run END handlers for it:
-                    # a handler that sends an email would fire on Ctrl-C. Do NOT write a
-                    # second manager teardown: `_abandon_half_restored` reuses the start
-                    # path's `_cleanup_conversation_resources`. An ordinary Exception keeps
-                    # the `end_conversation` branch below (the e3131cc2 D-003 anchor).
+                    # An interrupt or cancel tears the half-restored conversation down without END handlers (one would fire on Ctrl-C), reusing the start path's cleanup.
                     self._abandon_half_restored(conv_id)
                 else:
                     # Best-effort teardown of the just-created conversation.
@@ -417,14 +351,7 @@ class SessionsMixin(_ApiSurface):
         # keeps meaning zero buffers (the tested `from_dict({})` contract). Do
         # not collapse both into `wm.get("buffers") or {}` again.
         buffers_raw = wm.get("buffers")
-        # DECISION plan-2026-09-20T165703-0d9c218e/D-001
-        # Same None-vs-empty rule for `hidden_buffers`: a missing or null key
-        # passes `None` so `WorkingMemory` applies `DEFAULT_HIDDEN_BUFFERS`
-        # ({"metadata"}) and `from_dict` lets the embedded `_hidden_buffers` key
-        # decide; an explicit list (including `[]`) is honoured verbatim. Do NOT
-        # write `frozenset(wm.get("hidden_buffers") or [])`: that collapsed
-        # "absent" into "none hidden" and leaked `metadata` into the aggregate
-        # views (review-iter-2 concern 3). See decisions.md D-001.
+        # A missing or null `hidden_buffers` passes None (the default hides `metadata`); an explicit list, even empty, is honoured; never collapse them with `or []`.
         hidden_raw = wm.get("hidden_buffers")
         hidden = None if hidden_raw is None else frozenset(hidden_raw)
         if buffers_raw is None:

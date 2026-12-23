@@ -41,15 +41,7 @@ class Budget:
         )
 
 
-# DECISION plan-2026-11-25T074601-c720601d/D-006
-# The package contract and the interface rule (D-047 of plan 2cefeb61, carried to the
-# class). ``simulation`` imports no consumer (eval, synthesis, agents, testing). The
-# executor is THE interface the host gave: one object, metered once, never closed,
-# never replaced, refused without ``usage()`` (a bound it cannot read is no bound);
-# never build an interface from a model name here. The class returns a plain ``Trial``
-# and decides nothing: a verdict is the caller's code (G6b's ``_passes``), never a
-# field of the trial. Do NOT add ``run`` or ``replay`` here (they need
-# ``SynthesisPolicy``) and do NOT read a model-written field of a scenario.
+# ``simulation`` imports no consumer; the executor is THE host interface (metered once, never closed, replaced or rebuilt from a model name) and a ``Trial`` carries no verdict.
 class Simulator:
     """Plays scripted users against a definition on one executor interface.
 
@@ -107,11 +99,7 @@ class Simulator:
             self._calls(),
         )
 
-    # DECISION plan-2026-11-10T194139-2cefeb61/D-060
-    # The bound is read between turns through ``play(stop=...)`` and a stopped trial is
-    # dropped. Do NOT wrap the interface to refuse calls (the pipeline swallows an
-    # extraction error, so a turn would run on) and do NOT count a stopped trial as a
-    # failed procedure.
+    # The bound is read between turns through ``play(stop=...)`` and a stopped trial is dropped, never counted as failed; do not wrap the interface to refuse calls.
     def trial(
         self,
         fsm: FSMDefinition | dict[str, Any],

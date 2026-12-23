@@ -47,7 +47,7 @@ class LLMExecutor(AsyncExtractExecutor):
     """
 
     # Why False: an llm state's data is its one typed result and is
-    # committed as is (the D-021 anchor at the call site in ``engine/turn/pass1.py``,
+    # committed as is (the comment at the call site in ``engine/turn/pass1.py``,
     # ``_aexecute_extraction_and_transition_pass``, holds the rule). Do NOT set it
     # to True and do NOT clean the data elsewhere: ``clean_context_keys`` would
     # drop ``text: None`` and a tool argument such as ``{"_id": 1}`` from the
@@ -180,14 +180,7 @@ class LLMExecutor(AsyncExtractExecutor):
             log.debug(f"Completion result '{config.result_key}' already set; no call")
             return DataExtractionResponse(extracted_data={}, confidence=1.0)
 
-        # DECISION plan-2026-10-01T093600-944e2692/D-021: the request is the
-        # state's instructions plus the consumer's transcript and nothing
-        # else, apart from the one `<role>` section a state that wears a role
-        # adds below (plan 2026-12-18 D-006). Do NOT add prompt-builder text,
-        # history, rendered context or a neutral user turn here (native_fc's
-        # request bytes are pinned by a golden test), and do NOT drop or repair
-        # an unpaired transcript: an assistant tool-call message without its
-        # results is refused, never sent and never silently trimmed. See D-021.
+        # The request is the state's instructions, its one `<role>` section and the consumer's transcript, nothing else; an unpaired transcript is refused, never repaired.
         transcript = data.get(config.messages_key)
         if transcript is None:
             transcript = []
@@ -197,16 +190,7 @@ class LLMExecutor(AsyncExtractExecutor):
                 f"{type(transcript).__name__}, not a list of chat messages"
             )
         check_tool_transcript(transcript)
-        # DECISION plan-2026-10-01T093600-944e2692/D-029 (narrowed by D-039):
-        # a tool turn whose transcript holds no user message has no task:
-        # refuse it. The transcript is an internal key that session files do
-        # not carry, so a session restored in the middle of a tool loop
-        # arrives here empty, or holding only the tool exchange a runner
-        # rebuilt after the restore; sending it made the model's answer to
-        # nothing the result. Do NOT reduce this to "non-empty" (an assistant
-        # tool call plus its result passed that), do NOT send it, and do NOT
-        # persist the transcript to "fix" this (the session format is
-        # unchanged). See D-029, D-039.
+        # A tool turn whose transcript holds no user message has no task and is refused (a restored session); "non-empty" is not enough, and the transcript is never persisted.
         if (config.tools is not None or config.functions is not None) and not any(
             message.get("role") == "user" for message in transcript
         ):

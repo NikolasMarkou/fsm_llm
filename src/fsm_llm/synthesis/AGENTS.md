@@ -181,7 +181,7 @@ Approval, reuse, library
 
 - Tests: `.venv/bin/python -m pytest tests/test_fsm_llm_synthesis -q`. Offline; `conftest.py` blocks the network and the strong model is scripted.
 - Lint and types: `.venv/bin/python -m ruff check src/fsm_llm/synthesis tests/test_fsm_llm_synthesis`, `.venv/bin/python -m ruff format --check src/fsm_llm/synthesis tests/test_fsm_llm_synthesis`, `make type-check`.
-- Read the `# DECISION plan-<id>/D-NNN` anchors before editing nearby (they are in most modules here); they state what not to do. Keep them when moving code.
+- Read the comments beside the code before editing nearby (they are in most modules here); they state what not to do. Keep them when moving code.
 - New gate finding: add it to `run_gates` in the fixed order with a test where it fails a compile; keep it model-free unless it is G6b.
 - New policy field: validate it in `SynthesisPolicy.__post_init__` (integers through `_INT_LIMITS`) and add a reader in the same change.
 - New reason code: a member of `fsm_llm.core.codes.Reason`.

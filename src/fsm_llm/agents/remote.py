@@ -48,13 +48,7 @@ _AGENT_FAILED_MESSAGE = "Agent execution failed"
 
 
 if _HAS_FASTAPI:
-    # DECISION plan-2026-09-24T091842-c1d5bfbc/D-006: keep these request/
-    # response models at MODULE level. Do NOT move them back inside
-    # `_create_app`: with `from __future__ import annotations` every handler
-    # annotation is a string, and FastAPI resolves it against the handler's
-    # module globals only. A function-local `InvokeRequest` does not resolve,
-    # so FastAPI silently treated `request` as a required QUERY parameter and
-    # every `/invoke` and `/stream` call with a valid JSON body got 422.
+    # Keep these request/response models at MODULE level: FastAPI resolves string annotations against module globals only, and a function-local model made every call a 422.
     class _InvokeRequest(PydanticBaseModel):
         task: str
         context: dict[str, Any] | None = None
@@ -170,11 +164,7 @@ class AgentServer:
         """
         if self._api_key is None:
             return
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-006
-        # The compare is `security.api_key_matches` (hmac.compare_digest on
-        # surrogateescape bytes), shared with the monitor server through core so
-        # agents carry no monitor dependency. Do NOT compare with `!=` or hand
-        # `str` to compare_digest here, and do NOT copy the body back.
+        # Compare with `security.api_key_matches` (constant time, shared through core): never use `!=`, hand `str` to compare_digest or copy the body back here.
         if not api_key_matches(presented_api_key(request.headers), self._api_key):
             raise HTTPException(status_code=401, detail="missing or invalid API key")
 
@@ -203,14 +193,7 @@ class AgentServer:
         itself; await it through :meth:`_await_run`.
         """
         context = _server_context(request.context)
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-024: the slot is released
-        # by the RUN FUTURE's done callback, not by `async with` around the
-        # request. Do NOT scope the slot to the handler: on a 504 `wait_for`
-        # returns while the worker thread keeps running (threads cannot be
-        # cancelled), so a handler-scoped slot would let timed-out runs pile
-        # up without bound. Do NOT wait for a slot either: saturation is 503.
-        # The `locked()` check and `acquire()` are atomic on the event loop
-        # (an unlocked semaphore's acquire never suspends).
+        # The slot is released by the RUN FUTURE's done callback, never scoped to the handler (timed-out runs would pile up): saturation is 503, never a wait.
         if self._slots.locked():
             raise HTTPException(
                 status_code=503,
@@ -263,14 +246,7 @@ class AgentServer:
             self._check_input_size(request)
             run = await self._start_run(request)
             try:
-                # F10 (plan-2026-09-12T065608-089d0ec7/D-014): `wait_for` only
-                # detaches from the run future on timeout; the worker thread
-                # keeps running `self._agent.run` (threads cannot be
-                # cancelled), wastes budget harmlessly and its result is
-                # discarded. Accepted trade-off: every agent class builds a
-                # its own call-local state per run (D-014, plan
-                # 45a654de/D-012), so an orphaned run cannot corrupt another
-                # request's counters. Cooperative cancellation is out of scope.
+                # On timeout `wait_for` only detaches from the run future: the worker thread keeps running and its result is discarded (run state is call-local, so nothing is corrupted).
                 result = await self._await_run(run)
                 return _InvokeResponse(
                     answer=result.answer,

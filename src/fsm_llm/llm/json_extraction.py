@@ -27,7 +27,7 @@ def _match_brace_partners(text: str, brace_positions: list[int]) -> dict[int, in
           a single global scan from index 0 would find. The two differ whenever
           an earlier lone ``"`` shifts the global in-string parity, e.g.
           ``'he said " {"a": 1}'``; the per-start reading is load-bearing (see
-          the ``DECISION`` comments in this module).
+          the comments in this module).
         - Linear rather than quadratic: spans resolve innermost-first
           (descending start order) so an outer scan jumps over an already
           resolved nested span instead of re-walking it.
@@ -230,13 +230,7 @@ def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
     logger.debug("Attempting enhanced JSON extraction from text")
 
     # Strategy 1: Direct JSON parsing
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-010
-    # A text that parses cleanly to a non-object returns None immediately; it
-    # does NOT fall through to the brace scan. Falling through would recover
-    # the first object inside a top-level array (`[{"a":1}]` -> `{"a":1}`), a
-    # "recover more" change, though a top-level array is not a payload.
-    # Do NOT return the list/scalar either: the `dict | None` annotation was a
-    # lie and Classifier._parse_single died on it with AttributeError.
+    # Text that parses cleanly to a non-object returns None at once: no fall through to the brace scan, and never return the list or scalar.
     try:
         parsed = json.loads(text.strip())
         return (parsed if isinstance(parsed, dict) else None), None
@@ -245,13 +239,7 @@ def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
         pass
 
     # Strategy 2: Extract from code blocks
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-010
-    # The first fenced block is located with two `str.find` calls, NOT the regex
-    # ``` ```(?:json)?\s*([\s\S]*?)\s*``` ```: with an unclosed fence followed by a
-    # long whitespace run that pattern retries `\s*```` from every lazy-group
-    # position and is O(n^2) (50,000 spaces took minutes) on provider text. The
-    # body is everything between the opener (plus an optional `json` tag) and the
-    # next fence, stripped; identical to the regex's group(1).strip().
+    # Find the first fenced block with two `str.find` calls, never the lazy regex: it is O(n^2) on an unclosed fence followed by whitespace.
     scan_text = text
     fence_open = text.find("```")
     if fence_open != -1:
@@ -270,12 +258,7 @@ def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
                     return result, None
                 # RA-04: the fenced span is skipped, otherwise the brace scan
                 # would return the object inside a fenced array (`[{"a":1}]`).
-                # DECISION plan-2026-09-19T175721-21cd7f8e/D-029
-                # The span is BLANKED in place (positions preserved), not cut
-                # off with `text[fence_close + 3:]`: truncation lost an object
-                # BEFORE the fence. Strategy 4 reads this same string (set
-                # below); do NOT let it read the original `text`, that merged
-                # keys from the fenced array with an earlier object.
+                # Blank the fenced span in place (positions kept), never cut the text there: an object before the fence was lost, and Strategy 4 reads this same string.
                 scan_text = (
                     text[:fence_open]
                     + " " * (fence_close + 3 - fence_open)
@@ -289,50 +272,11 @@ def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
         # Find all potential JSON start positions
         brace_positions = [m.start() for m in re.finditer(r"\{", scan_text)]
 
-        # DECISION plan-2026-07-19T191147-4b664252/D-002 [STALE]
-        # The closing partner of every `{` is precomputed ONCE, innermost-first,
-        # instead of rescanning text[start_pos:] from every start position. That
-        # rescan was O(n^2): 20,000 bare `{` characters took 18.2s of CPU on
-        # text that arrives straight from the LLM provider, while the caller
-        # holds the per-conversation lock (a real DoS vector).
-        #
-        # This changed the COMPLEXITY ONLY. Two things below are load-bearing
-        # and must NOT be "simplified":
-        #   1. The loop stays FIRST-wins — see the D-023 block immediately
-        #      below, and decisions.md D-023. A last-wins flip was shipped and
-        #      REVERTED once already.
-        #   2. `_match_brace_partners` deliberately resolves each span with a
-        #      scan begun AT that start position with a fresh in-string state.
-        #      Do NOT replace it with one global left-to-right stack pass from
-        #      index 0. That looks equivalent and is not: a single earlier lone
-        #      `"` flips the global in-string parity, so a real object gets
-        #      classified as string content and dropped. Probe that regresses:
-        #        'x " {"a":1} " y'  ->  must return {'a': 1}, not None.
-        # See decisions.md D-002.
+        # Brace partners are precomputed once (the rescan was O(n^2)); each span is still scanned from its own start, never in one global stack pass.
         closing_index = _match_brace_partners(scan_text, brace_positions)
 
         skip_until = -1
-        # DECISION plan-2026-07-18T162030-a02151fe/D-023 [STALE]
-        # This strategy is FIRST-wins: it returns on the first successful parse.
-        # That disagrees with Strategy 4 below and with
-        # llm/providers/call.py::_extract_content_from_thinking, both of which prefer the LAST
-        # object. The divergence is REAL and still OPEN — which helper you hit
-        # depends only on whether the provider split the reasoning trace into a
-        # separate `thinking` field.
-        #
-        # Do NOT "fix" it by flipping this loop to last-wins. That was tried
-        # (D-021) and REVERTED, because it does not work:
-        #   - Strategy 2 (code fence, above) runs FIRST and is also first-match,
-        #     so the fenced draft-then-final case that motivated the flip stayed
-        #     broken. Only the unfenced variant changed.
-        #   - It actively broke the answer-then-example shape:
-        #     'The intent is {"intent": "buy"}. Schema: {"intent": "<name>"}'
-        #     started returning the EXAMPLE. For engine/classification.py that silently
-        #     degrades a correct intent to `fallback_intent`.
-        # Resolving this means deciding what these three helpers are FOR (is a
-        # trailing object a correction, or a restated schema?), and changing
-        # Strategy 2 in step with whatever is chosen. That is a design question,
-        # not a one-line tie-break. See decisions.md D-023.
+        # First-wins on purpose, unlike Strategy 4: a last-wins flip returned a restated schema example instead of the answer and was reverted.
         for start_pos in brace_positions:
             if start_pos <= skip_until:
                 continue  # Skip positions inside a previously scanned span

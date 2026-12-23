@@ -105,24 +105,7 @@ class BlobStore:
         """Store the canonical JSON of *value* and return its reference."""
         return self.put(canonical_json(value, what="blob payload"))
 
-    # DECISION plan-2026-11-17T100529-21e6f00d/D-011
-    # This is a LOCAL write-if-absent writer: do NOT replace it with, or share it as, an
-    # atomic-save helper (`fileio.atomic_write` is for a replace or an exclusive create, and
-    # this is neither: the target may legitimately exist and then has to be the blob). Do NOT rewrite a target
-    # that already has the right size, retry in a loop (the loser of a content-addressed
-    # race has nothing to retry: the replace is never repeated), treat a PermissionError or
-    # FileExistsError as success without checking that the final file is the blob, open a
-    # path in text mode or with a bare os.open (no O_BINARY: "\n" would become "\r\n" on
-    # Windows and fail the re-hash), or write the final path directly (a reader would see a
-    # half file). The write is a temp file in the SAME directory, fsync, then os.replace.
-    # D-025 allows ONE thing: after a refused replace, on win32 only, the check "is the
-    # target the blob" is retried a bounded number of times (_VERIFY_TRIES, 5 ms apart),
-    # because a racing replace makes the winner's file transiently unreadable there
-    # (PermissionError), which failed honest concurrent puts in CI run 44121497599; the
-    # file that stayed unreadable to the last try is accepted at the right size (the fast
-    # path in put trusts size alone); a readable file that hashes wrong never is.
-    # Never lengthen that wait, never retry on another platform, never repeat the replace.
-    # See D-011, D-012 and D-025.
+    # Local write-if-absent writer (temp file, fsync, os.replace): never the atomic-save helper, never repeat the replace; only the win32 blob check retries, bounded.
     def put(self, data: bytes) -> str:
         """Store *data* if absent and return its reference (see the class contract)."""
         if not isinstance(data, bytes):

@@ -12,10 +12,7 @@ from .constants import ContextKeys
 from .hints import _takes_mapping
 
 
-# DECISION plan-2026-09-24T091842-c1d5bfbc/D-011: a list reaches a positional
-# fallback parameter as a list only when its schema type is ``array``; any other
-# (string, untyped) parameter gets ``str(list)``, the exact pre-D-011 value. Do
-# NOT pass the raw list to a string parameter (``query.lower()`` then fails).
+# A list reaches a positional fallback parameter as a list only when its schema type is `array`; any other parameter gets `str(list)`, never the raw list.
 def _as_param_value(value: Any, prop: dict[str, Any] | None) -> Any:
     if isinstance(value, list) and (prop or {}).get("type") != "array":
         return str(value)
@@ -42,13 +39,9 @@ def redact_secret_entries(value: Any) -> Any:
         - Shared by every agent site that shows tool input or memory values in
           an observation, a trace, a log line or a tool reply.
 
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-016
-    # Redact a COPY for what is shown; the tool still receives the real input
-    # and `ApprovalRequest.parameters` stays raw (the approver must see the
-    # exact call). Do NOT inline a new key matcher or a second recursive walk
-    # here: this reuses the core CLI redaction (`is_forbidden_context_entry`
-    # at every level). Do NOT drop the key: the model and the reader should
-    # still see which argument was passed. See decisions.md D-016.
+    This redacts a copy for what is shown (the tool and the approver get the real
+    input) through the core redaction, and keeps the key so a reader sees which
+    argument was passed.
     """
     return redact_context({_REDACT_WRAPPER_KEY: value})[_REDACT_WRAPPER_KEY]
 
@@ -117,15 +110,7 @@ def _fallback_arguments(
         k for k, p in sig.parameters.items() if p.default is inspect.Parameter.empty
     ]
     stray = [v for k, v in params.items() if k not in sig.parameters]
-    # DECISION plan-2026-11-06T093029-0068b055/D-030 (extends D-009, step 12.35):
-    # a stray value is never mapped into a KEYWORD-ONLY mapping-typed parameter.
-    # A model that sends the flat object ``{"x": 1}`` for ``*, payload: dict``
-    # would run the tool with ``payload=1``, a scalar in a dict parameter; the
-    # call fails with the "requires parameters" message instead, so the model can
-    # name it. Do NOT pass the whole flat object in as the dict: that is the
-    # bare-dict rule, which is for a lone POSITIONAL parameter only. Do NOT widen
-    # this to positional parameters here: tests of the HITL executor rely on the
-    # old mapping for ``fn(params: dict, _name="x")`` (carried, CHANGELOG).
+    # A stray value is never mapped into a keyword-only mapping parameter (the call fails so the model can name it); never widen this to positional parameters.
     mapping_params = {
         k
         for k, p in sig.parameters.items()

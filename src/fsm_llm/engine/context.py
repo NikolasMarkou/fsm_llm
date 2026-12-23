@@ -168,14 +168,7 @@ class CancelToken:
         return f"CancelToken(cancelled={self.cancelled})"
 
 
-# DECISION plan-2026-11-26T022222-7efd5cb4/D-004
-# The shared run budget is ONE run-level ledger, a DECLARED field of `RunContext` carried by
-# reference through `dataclasses.replace` (`derive` rebuilds the context), charged
-# once per distinct step number by the hook of `step_hook`, under ONE leaf lock. Do NOT set it in
-# `__post_init__` (the second `replace` loses it), keep it in context data, a handler, a snapshot
-# or the engine's `_turn_budgets` (5a6a1f80 D-010), read it from the log, start its clock at
-# construction, charge per hook CALL (the ended-frame offer repeats a number), or hold the lock
-# across a hook, a raise or a log write.
+# The shared run budget is one ledger, a declared field of RunContext carried by reference, charged once per distinct step number under one leaf lock never held across a hook.
 class LedgerRefusal(RunBudgetExceededError):
     """The refusal of ONE ``RunBudget`` (``ledger``): what tells a ledger stop from a run's own."""
 
@@ -439,10 +432,7 @@ def _checked_api_settings(settings: Mapping[str, Any]) -> Mapping[str, Any]:
         raise TypeError(
             f"api_settings must be a mapping, got {type(settings).__name__}"
         )
-    # DECISION plan-2026-12-09T152531-f2de25c6/D-053
-    # Copy FIRST, then check the names of the COPY: `dict(settings)` reads `keys()` and a Mapping whose
-    # `__iter__` and `keys()` disagree passed a check that iterated the original and stored what the copy held
-    # (`handlers=`, the one way past the allow-list). Do NOT check `settings` and copy it afterwards.
+    # Copy first, then check the names of the copy: a Mapping whose `__iter__` and `keys()` disagree passed a check of the original.
     copy = dict(settings)
     unknown = sorted(str(name) for name in copy if name not in API_SETTINGS)
     if unknown:

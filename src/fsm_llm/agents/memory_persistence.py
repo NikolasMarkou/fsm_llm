@@ -52,14 +52,8 @@ def save_working_memory(memory: WorkingMemory, path: str) -> None:
     parent = os.path.dirname(target)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    # DECISION plan-2026-07-19T191147-4b664252/D-008 [STALE] (re-applies plan-2026-07-18/D-011)
-    # Do NOT write through a fixed `f"{target}.tmp"` name: two writers of one session then
-    # share the temp path, and the first replace consumes it out from under the second
-    # (measured at 47% FileNotFoundError under 4 threads). `fileio.atomic_write` gives each
-    # save its own temp file beside the target.
-    # DECISION plan-2026-09-22T080837-8b258a25/D-008
-    # Do NOT use `default=str`: an object's `__str__` (a secret) would
-    # reach disk. Share FileSessionStore's hook, never a local copy.
+    # Never write through a fixed `.tmp` name (two writers share it and one replace consumes it); `fileio.atomic_write` gives each save its own temp file.
+    # Never use `default=str` (an object's `__str__`, a secret, would reach disk); share FileSessionStore's hook, never a local copy.
     atomic_write(
         target,
         lambda fh: json.dump(

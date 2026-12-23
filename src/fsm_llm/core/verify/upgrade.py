@@ -48,12 +48,7 @@ from .result import FSMValidationResult
 _MAX_NESTING_DEPTH = 256
 
 # The body keys each 1.x ``kind`` could write.
-# DECISION plan-2026-12-12T001207-8c77cf9e/D-120
-# Refuse what 2.0 would read differently (a body key of another kind or of 2.0, a
-# `metadata.provenance` it would take for a procedure, a strategy with no declaration). Do NOT
-# pass it through or drop it: 2.0 has one body for every kind, so a refused or plain 1.x
-# document would load as a different one. See D-120. The one field dropped, `run.agent_type`,
-# only named the agent in logs and errors, and the upgrade warns of it (D-192).
+# Refuse what 2.0 would read differently, never pass it through or drop it: a 1.x document would load as a different one.
 _BODY_KEYS = {
     "fsm": {"fsm"},
     "strategy": {"fsm", "strategy"},
@@ -141,26 +136,8 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
         re-serialised, key order and non-ASCII text kept; the new version is
         the default, so the file's ``fsm_id`` and library digest change.
     """
-    # DECISION plan-2026-11-12T023759-9013b0e3/D-012
-    # DECISION plan-2026-11-12T023759-9013b0e3/D-016 (supersedes the rewrite
-    # rule of D-012: validate first, [4.0, default) only) and
-    # plan-2026-11-12T023759-9013b0e3/D-017 (an omitted `version` is nothing to
-    # do; the read and the load refuse on ANY exception)
-    # Do NOT stamp the version before the file is known to be an FSM: a
-    # package.json-like object, or an FSM whose `version` is its own revision
-    # ("1.3.0", "3.0"), must stay byte-identical. Load it through
-    # `FSMDefinition` first and rewrite only a declared N.M with
-    # 4.0 <= v < default (the range the registry knows; below 4.0 is
-    # "unknown", D-002). Refuse duplicate keys (a rewrite would drop one).
-    # Do NOT downgrade (a "5.0" file is never touched), do NOT rewrite or
-    # reformat a file when nothing changes (no write, mtime kept), do NOT write
-    # to stdout (it holds the JSON report only; the upgrade is a logger.info),
-    # and do NOT open the target for writing directly: the write is a
-    # `fileio.atomic_write` (a same-directory temp file + os.replace) so a
-    # failure leaves the original intact. The cost is that a rewritten file
-    # is normalised (indent 2; JSON has no comments to lose). Do NOT narrow the
-    # two `except Exception` below: a 100,000-deep `[` file raises RecursionError
-    # (not a ValueError) and the contract is "never raises".
+    # Load through `FSMDefinition` first and rewrite only a declared N.M in [4.0, default): never downgrade, and write atomically.
+    # Never narrow the two `except Exception` below: a very deep file raises RecursionError and the contract is "never raises".
     try:
         target, data = _read_for_rewrite(path)
     except Exception as e:  # OSError, ValueError, RecursionError, ...

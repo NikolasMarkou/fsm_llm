@@ -168,13 +168,7 @@ class HandlersMixin(_MetaBuilderSurface):
         raise. ``targets_for`` and ``lookup`` give the allow-list and the base patterns of a
         workflow or agent, ``roles`` the operator's facts.
         """
-        # DECISION plan-2026-10-01T093600-944e2692/D-035: every reply is
-        # assembled on a fresh builder and every output goes into context.
-        # Do NOT keep a builder, an artifact type or a completion flag on the
-        # agent: such a mirror sits outside core's rollback and drifted from
-        # the FSM (a failed build's states made every retry fail as orphans;
-        # `done` with `is_complete()` False). Do NOT let model output raise
-        # here: a raise left the session in `build`. See decisions.md D-035.
+        # Every reply is assembled on a fresh builder and every output goes into context; keep no builder, type or flag on the agent, and never let model output raise here.
         reply = context.get(_K.BUILD_REPLY)
         if not isinstance(reply, dict) or reply.get("kind") == META_BUILD_CALL_FAILED:
             # Cleared on entry, or the driver's record of a failed call

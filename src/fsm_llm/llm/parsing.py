@@ -74,13 +74,7 @@ def _field_value(data: dict[str, Any], field_name: str) -> Any:
     value = data.get("value")
     if value is not None:
         return value
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-035: do NOT fall back to
-    # data[field_name] when field_name is an envelope key AND the reply is
-    # envelope-shaped: there that key is the model's own explanation (or score,
-    # or echoed name), not the field's value (it fed meta-commentary back into
-    # later prompts). Do NOT widen the guard to flat replies: a flat
-    # `{"confidence": 0.8}` has no envelope, so the key is the value (fix
-    # 24.1). The D11 fallback stays for every other name. See decisions.md.
+    # Never fall back to data[field_name] for an envelope key of an envelope-shaped reply (it is the model's own explanation); a flat reply keeps the fallback.
     enveloped = "value" in data or "field_name" in data
     if enveloped and field_name in _FIELD_ENVELOPE_KEYS:
         return None
@@ -224,23 +218,11 @@ def _structured_reply(
         if not isinstance(data, dict):
             raise ValueError("Expected JSON object, got array or primitive")
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-039
-        # `reasoning` is NEVER the user-facing reply. Do NOT restore the
-        # empty-`message` -> `reasoning` fallback: it showed the model's
-        # internal chain of thought to the end user verbatim. An empty
-        # message now degrades to the apology (and the pipeline's
-        # one-shot retry); a structured reply without a `message` key
-        # is still the caller's schema (D-020 below, and
-        # plan-2026-09-19T175721-21cd7f8e/D-028). See decisions.md D-039.
+        # `reasoning` is never the user-facing reply: an empty `message` degrades to the apology, never to the model's chain of thought.
         reply = _reply_from_mapping(data)
         if reply is not None:
             return reply
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-020: a caller-
-        # requested schema without a `message` key makes the JSON
-        # text the reply. Do NOT unwrap it in the pipeline (it never
-        # sees the raw content) and do NOT apply this when no schema
-        # was sent: that is the D-022 shape ambiguity. Over the
-        # 5000-char cap it degrades to the ladder below.
+        # A caller-requested schema without a `message` key makes the JSON text the reply; never apply this when no schema was sent.
         as_text = json.dumps(data, ensure_ascii=False, default=str)
         if (
             structured
@@ -257,13 +239,7 @@ def _structured_reply(
 
 def _embedded_reply(content: str) -> ResponseGenerationResponse | None:
     """The reply of a JSON envelope embedded in text, else ``None``."""
-    # DECISION plan-2026-09-21T203800-8a03483a/D-009
-    # Strip <think> blocks BEFORE the scan: Strategy 3 is first-wins
-    # (utilities D-023, unchanged), so a JSON draft inside a reasoning
-    # trace used to beat the real answer after it. Do NOT flip the scan to
-    # last-wins instead, and do NOT feed it raw `content` again. When only
-    # a think block exists nothing is parsed here; the terminal rung
-    # decides (D-030). See decisions.md D-009.
+    # Strip <think> blocks before the first-wins scan, so a JSON draft inside a reasoning trace cannot beat the real answer.
     data = extract_json_from_text(remove_think_blocks(content))
     if not isinstance(data, dict):
         return None
@@ -293,13 +269,7 @@ def _field_from_mapping(
             data.get("confidence", default_confidence), default_confidence
         )
     except (TypeError, ValueError):
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-028
-        # An unreadable score keeps the value the model returned at
-        # 0.5 ("not scored"). Do NOT let it raise: the ladder then
-        # reaches the unstructured rung, which stores the WHOLE JSON
-        # TEXT as a valid str/any value. Do NOT default to 1.0 (it
-        # would bypass an author `confidence_threshold`) or 0.0
-        # (D-016 drops exact 0.0). See decisions.md D-028.
+        # An unreadable score keeps the value at 0.5: never raise (the whole JSON text would be stored), never 1.0 (bypasses a threshold) or 0.0 (dropped).
         confidence = 0.5
     return FieldExtractionResponse(
         field_name=field_name,
@@ -375,18 +345,7 @@ def _salvaged_field(
 def _coerce_raw_value(raw: str, field_type: str) -> Any:
     """Stripped, non-empty reply text as a value of ``field_type``; ``None`` if it is none."""
     if field_type == "str":
-        # DECISION plan-2026-07-18T162030-a02151fe/D-022 [STALE]
-        # This rung hands the raw text back as the field value even when
-        # that text is a prose-wrapped envelope. D-016 guarded it with
-        # `None if is_envelope(raw) else raw`; that guard is REVERTED,
-        # for the same reason as the response-generation raw-text rung and
-        # with a WORSE blast radius here. `None` means the key never
-        # lands in context, so a state listing it in
-        # `required_context_keys` never satisfies and the conversation
-        # silently loops re-asking. Measured: 'The API returned
-        # {"error": "not_found"} when I tried to save.' became `None`.
-        # A free-text `complaint` / `error_message` field is the
-        # canonical victim. See decisions.md D-022.
+        # Return the raw text even when it wraps an envelope: `None` keeps the key out of context and a state that requires it loops forever.
         return raw
     if field_type in ("int", "float"):
         # The pipeline's number rules (core.coerce.coerce_int/_float):
@@ -398,7 +357,7 @@ def _coerce_raw_value(raw: str, field_type: str) -> Any:
             return None
     if field_type == "bool":
         # Same closed vocabulary as `engine.kinds.conversation.fields._coerce_bool`
-        # (core.coerce.parse_bool_word, plan-2026-11-05T134105-5ed71cf2/D-008).
+        # (core.coerce.parse_bool_word).
         return parse_bool_word(raw)
     if field_type in ("dict", "list"):
         # Strict: only accept JSON-parsed values of the correct type
@@ -422,21 +381,7 @@ def _coerce_raw_field(
     raw: str, request: FieldExtractionRequest
 ) -> FieldExtractionResponse | None:
     """The field read from reply text no JSON rung could use, else ``None``."""
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-050
-    # Raw text that opens this field's own `{"field_name": ..., "value":`
-    # envelope (it reaches this rung when max_tokens cut it off) yields
-    # the salvaged value, or nothing. Do NOT store the envelope text: a
-    # str/any field then carried `{"field_name": "generated_output",
-    # "value": "...` into the agent answer. Do NOT widen this to prose
-    # that merely contains JSON (D-022 still binds): only a reply
-    # that STARTS with the envelope prefix is unwrapped. On Ollama the
-    # `any` grammar has no object branch, so for a JSON artifact this
-    # salvage, not the field type, is the protection (D-056).
-    # Do NOT return None for a COMPLETE value the strict decoder
-    # rejects (`\d`, `C:\Users`): its characters are kept (D-022's
-    # "key never lands" class). Do NOT pass a cut-off value off as
-    # whole: it is logged as truncated and returned at
-    # TRUNCATED_SALVAGE_CONFIDENCE, so a field threshold can drop it.
+    # A reply that STARTS with this field's own envelope yields the salvaged value, never the envelope text; a cut-off value comes back at the truncated confidence.
     if request.field_type in ("str", "any"):
         is_envelope, salvaged, truncated = _salvage_envelope_value(
             raw, request.field_name
@@ -535,84 +480,13 @@ class ParseMixin:
 
         # Handle unstructured response (plain text)
         # In this case, use the entire content as the message
-        #
-        # DECISION plan-2026-07-18T051819-80b0bd4d/D-016 [STALE]: this is the TERMINAL rung of the
-        # degradation ladder (structured -> embedded-JSON fallback -> raw text) and
-        # it MUST remain construct-safe — there is nothing below it to fall through
-        # to, so anything this construction raises escapes _parse_* and fails the
-        # whole turn. It builds the SAME max_length=5000-capped model as the rungs
-        # above, so guarding only those would have RELOCATED the crash here rather
-        # than fixing it. The slice is what makes the guarantee hold; do not remove
-        # it, and do not add an uncapped or non-literal field to this construction
-        # without re-checking every constraint on the model.
-        #
-        # DECISION plan-2026-07-18T051819-80b0bd4d/D-020 [STALE]: the terminal rung is the LAST
-        # LINE OF DEFENCE and must be BOTH construct-safe (above) AND
-        # ENVELOPE-SAFE (below).  Construct-safety alone is not enough, and
-        # shipping only half of it caused a real user-facing regression:
-        # D-016 capped `message` but not `reasoning`, which carries the SAME
-        # max_length=5000 (core/definitions/pass_models.py).  So
-        # {"message": "Your booking is confirmed.", "reasoning": "R"*9000} failed
-        # construction one rung up and landed here, and `content` was still the
-        # whole serialized payload — the END USER was shown
-        # `{"message": "Your booking is confirmed.", "reasoning": "RRRR…`.
-        # Pre-D-016 that raised a catchable exception; post-D-016 it was a
-        # silently-wrong success, which is WORSE than the defect being fixed.
-        # Never emit a serialized envelope as user-facing text: recover the
-        # human-readable `message` out of it, or say something generic.
-        #
-        # DECISION plan-2026-07-18T162030-a02151fe/D-022 [STALE]
-        # RESIDUAL LEAK, DELIBERATELY LEFT OPEN. `_looks_like_json` requires the
-        # text to BOTH start and end with a brace/bracket pair, so three envelope
-        # shapes still pass through verbatim: prose-PREFIXED (`Here you go:
-        # {...}`), prose-SUFFIXED, and markdown-FENCED (```json ... ```).
-        #
-        # This is a deliberate acceptance, not an oversight, and it was measured
-        # rather than argued. D-016 widened this guard to also fire on "any
-        # parseable non-empty JSON object appears ANYWHERE in the text" and that
-        # widening was REVERTED here, because it destroyed ordinary assistant
-        # replies. All four of these reached the user verbatim before the
-        # widening and were replaced by _GENERIC_FALLBACK_MESSAGE after it:
-        #   'Sure! To create a user, POST to /api/users with a body like
-        #    {"name": "Alice", "role": "admin"}.'
-        #   'The server returned {"error": "not_found"} which means the record
-        #    does not exist.'
-        #   'In Python you would write d = {"key": "value"} and then access
-        #    d["key"].'
-        #   'Here is the JSON you asked me to write: ```json\n{"order_id": 123}```'
-        #
-        # Do NOT re-attempt this with a smarter regex or a longer negative-case
-        # list. The reason is structural: the leak `{"note": "...", "status":
-        # "ok"}` and the legitimate quoted content `{"error": "not_found"}` are
-        # the SAME STRING SHAPE. No text-shape discriminator can separate "an
-        # envelope the model emitted by mistake" from "prose that legitimately
-        # contains JSON", so an over-firing guard silently eats correct replies —
-        # strictly worse than showing an obviously-wrong one. Closing this needs a
-        # DIFFERENT SIGNAL entirely: schema provenance, or a response-format flag
-        # recording that structured output was requested for this call.
-        # That signal now exists for the structured branch (`structured`, D-020),
-        # but this raw-text rung is still schema-blind. For a reply the provider
-        # CUT OFF the different signal is finish_reason "length"
-        # (plan-2026-11-06T093029-0068b055/D-024, below).
-        # See decisions.md D-022.
-        # D-030 (below) narrows the over-firing part: brace-shaped text that does
-        # not PARSE as JSON is prose and is no longer replaced.
-        #
+        # The terminal rung must stay construct-safe: keep the 5000-char slice, nothing below it catches a raise.
+        # Never emit a serialized envelope as user-facing text: recover its `message` or say something generic.
+        # Prose that merely contains JSON passes through on purpose: no text shape separates it from a leaked envelope, so never widen the guard.
         # Reuses this class's own `_looks_like_json` and the module's
         # `extract_json_from_text`; core must not import the equivalent
         # `is_extraction_envelope` from fsm_llm/agents/pattern_judges.py.
-        #
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-030 (supersedes the shape-only
-        # test above; D-022's accepted `{"a": 1}` case is unchanged). The braces
-        # decide nothing alone: the text is replaced by the message or the
-        # apology ONLY when it PARSES as JSON (object or array), so brace-shaped prose
-        # ('{name}, welcome! ...', '{1, 2, 3}') reaches the user and D-020's retry
-        # no longer doubles the apology. <think> blocks are dropped first (a
-        # provider may inline them); keep the original when nothing else is left.
-        # Do NOT use strip_think_and_fences here: it would strip code fences from
-        # a reply that is legitimately prose. Trade-off: a brace-shaped but
-        # malformed envelope is now shown as text, unless the provider cut it
-        # off at max_tokens (D-024 below). See decisions.md D-030.
+        # Brace-shaped text is replaced only when it PARSES as JSON; drop <think> blocks first and never strip code fences here.
         content = remove_think_blocks(content).strip() or content
         parsed: Any = None
         if self._looks_like_json(content):
@@ -629,18 +503,7 @@ class ParseMixin:
                     else None
                 )
                 content = (recovered or "").strip() or _GENERIC_FALLBACK_MESSAGE
-        # DECISION plan-2026-11-06T093029-0068b055/D-024: finish_reason is the
-        # DIFFERENT signal D-022 asked for, for the TRUNCATED case only. A reply
-        # the provider cut off at max_tokens (finish_reason "length") that
-        # opens as a JSON envelope and does NOT parse is a half envelope
-        # (live: `{ "message": "CONSOLIDATED ... Recommend`, shipped with
-        # success=True): it is replaced by _CUT_OFF_FALLBACK_MESSAGE. The
-        # decision is finish_reason AND unparsability, never the text shape
-        # alone (D-022 still binds): a cut PROSE reply is shipped as is (the
-        # WARNING in `_send` names it), and a whole reply is untouched. Do NOT
-        # salvage the fragment's prefix here (a half answer shown as whole) and
-        # do NOT reuse the generic message (D-020 would retry at the same
-        # max_tokens and be cut at the same place). See decisions.md D-024.
+        # A reply cut at max_tokens that opens as JSON and does not parse becomes the cut-off message; never salvage its prefix or reuse the generic message.
         if (
             parsed is None
             and _finish_reason(response) == FINISH_REASON_LENGTH
@@ -707,9 +570,7 @@ class ParseMixin:
         if value is None:
             return None
         try:
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-028
-            # Same rule as the primary rung: keep the value, 0.5 for an
-            # unreadable score (`_field_from_mapping`).
+            # Same rule as the primary rung: keep the value, 0.5 for an unreadable score.
             parsed = _field_from_mapping(data, request.field_name, value, 0.95)
         except (ValueError, TypeError) as e:
             # Fall THROUGH to the unstructured-coercion and terminal rungs.

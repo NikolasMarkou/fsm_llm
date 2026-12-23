@@ -32,13 +32,7 @@ class _HandlerTimedOut(TimeoutError):
     ``handler`` event calls ``timeout`` (a handler's own ``TimeoutError`` is an ``error``)."""
 
 
-# DECISION plan-2026-11-24T193347-3f4530d3/D-008
-# The `handler` event is written HERE, by the CALLER's thread after the handler returned, raised
-# or was joined, never by the worker of a timed handler: a straggler that returns late must write
-# nothing (it could reopen a released writer). It is evidence and best effort (a failed write is a
-# WARNING, the handler outcome and the order of handlers are untouched), carries NAMES only (the
-# handler's name, its timing, the keys it wrote, never a value) and no fsync. Do NOT write it from
-# the worker, add the handler's data, or let a write failure reach the turn.
+# The `handler` event is written by the CALLER's thread, never by a timed worker; it is best effort, carries names only and never fails the turn.
 def _record_handler(
     name: str,
     timing: HandlerTiming,
@@ -106,17 +100,7 @@ class HandlerSystem:
         :param handler: The handler instance to register
         :type handler: FSMHandler
         """
-        # DECISION plan-2026-09-21T203800-8a03483a/D-019
-        # Copy-on-write under a lock: build a NEW sorted list and rebind
-        # `self.handlers` in one assignment. Do NOT go back to
-        # `self.handlers.append(); self.handlers.sort()`: CPython empties a list
-        # for the whole duration of an in-place sort, so a concurrent reader
-        # (`handlers_at`, every turn) saw zero handlers and skipped them (C1).
-        # Readers take one reference without the lock; do NOT lock them.
-        # C6: reject an unorderable priority HERE, naming this handler. Left to
-        # `sorted()`, a string priority registered first was accepted and the
-        # TypeError surfaced on the NEXT (innocent) registration; a NaN never
-        # raised and silently scrambled the order.
+        # Rebind a NEW sorted list under the lock (an in-place sort shows readers an empty list); reject an unorderable priority HERE, naming the handler.
         priority = getattr(handler, "priority", 100)
         if isinstance(priority, bool) or not isinstance(priority, numbers.Real):
             raise TypeError(
@@ -179,29 +163,7 @@ class HandlerSystem:
         if not candidates:
             return output_context
 
-        # DECISION plan-2026-09-20T114608-a8e47b88/D-020
-        # `copy.deepcopy(context)` used to run unconditionally, before checking
-        # whether ANY handler at this timing would actually pass its own
-        # `should_execute()` filter for the current state/target/updated_keys.
-        # `should_execute()` never mutates `context` -- confirmed by reading
-        # both implementations in this module, not assumed: `BaseHandler`'s
-        # default always returns `False` without touching `context`, and
-        # `LambdaHandler.should_execute` (the only other implementation here)
-        # only ever READS `context` -- directly (`required_keys`/`updated_keys`
-        # membership checks) and through user-supplied `condition_lambdas`,
-        # which this system's documented contract treats as pure predicates,
-        # same as every other condition check in that method. It is therefore
-        # safe to probe every candidate's `should_execute()` against the
-        # UNCOPIED `context` until the FIRST one that will actually run is
-        # found, and pay for the deep copy exactly once, only then. Every
-        # handler probed before that point still sees the same original
-        # `context` a zero-registered-handler timing already skips entirely
-        # via the `candidates` guard above (which complements, and does not
-        # replace, the caller-side D-022 optimization in
-        # `MessagePipeline.execute_handlers`, `engine/turn/message_pipeline.py`). Do NOT
-        # deep-copy per-candidate inside this probe loop -- that would
-        # reintroduce the exact cost removed here, just paid earlier and
-        # more often.
+        # Probe `should_execute()` on the UNCOPIED context and deep-copy once, at the first handler that will run; do NOT deep-copy per candidate.
         updated_context: dict[str, Any] | None = None
 
         def _report_and_maybe_raise(
@@ -247,22 +209,7 @@ class HandlerSystem:
             if not should_run:
                 continue
 
-            # DECISION plan-2026-09-20T114608-a8e47b88/D-025
-            # copy.deepcopy(context) now runs OUTSIDE the handler-EXECUTION
-            # try/except below (D-020 originally placed it inside that try,
-            # alongside should_execute()). should_execute() has ALREADY
-            # confirmed this handler will run by this point, so D-020's
-            # "defer the copy until the first qualifying handler" benefit is
-            # unchanged -- this only moves WHERE the copy is attempted, not
-            # WHEN. A non-deep-copyable context value (e.g. a live
-            # threading.Lock a caller left in context) is a caller bug, not a
-            # handler-execution failure: pre-D-020 it raised a bare
-            # TypeError straight out of execute_handlers. With the copy
-            # inside the try, the default handler_error_mode="continue" silently
-            # swallowed it (empty dict, handler never ran, no exception) and
-            # handler_error_mode="raise" misattributed it to a handler that was never
-            # actually invoked. Do NOT move this back inside the try below --
-            # that reintroduces both regressions. See decisions.md D-025.
+            # Keep this deepcopy OUTSIDE the execution try below: an uncopyable context is a caller bug, not a handler failure to swallow or misattribute.
             if updated_context is None:
                 updated_context = copy.deepcopy(context)
 
@@ -313,13 +260,7 @@ class HandlerSystem:
         if self.handler_timeout is None:
             return handler.execute(context)
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-049
-        # Bound the timed-out threads that are still running. Do NOT drop this
-        # check to "just start another daemon thread": a handler hung on a
-        # network call or a lock leaked one thread per turn for the life of
-        # the process (review W3). Do NOT count in-flight threads that have not
-        # timed out: one HandlerSystem serves every conversation of an API, so
-        # concurrent healthy turns must never be refused.
+        # Bound the timed-out threads still running (a hung handler leaked one thread per turn); do NOT count in-flight threads that have not timed out.
         with self._stragglers_lock:
             self._stragglers = [t for t in self._stragglers if t.is_alive()]
             straggling = len(self._stragglers)
@@ -335,13 +276,7 @@ class HandlerSystem:
                 f"{MAX_TIMED_HANDLER_STRAGGLERS})"
             )
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-019
-        # A timed handler gets its OWN deep copy and runs in a per-call DAEMON
-        # thread. Do NOT hand it the shared `context` (a timed-out straggler
-        # kept writing into the dict the next handler was reading, C2), and do
-        # NOT go back to a ThreadPoolExecutor: its workers are non-daemon, so a
-        # straggler blocked interpreter exit. Deepcopy failure falls back to a
-        # shallow copy (top-level writes stay isolated) with a WARNING.
+        # A timed handler gets its OWN deep copy and a per-call DAEMON thread: never the shared `context`, never a ThreadPoolExecutor (non-daemon workers).
         try:
             private = copy.deepcopy(context)
         except Exception as exc:

@@ -135,16 +135,7 @@ class EdgeRule:
     written: tuple[str, ...] = ()
 
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-034 and
-# plan-2026-11-10T194139-2cefeb61/D-035: an edge of a result-key state (or of a
-# synthesize form) may read the result key OR a handler-only key (a host edge gated on a
-# handler-written key), and is then RUN on four sample results by the real evaluator. Do NOT
-# require the result key alone, do NOT move this check to validator.py (it may
-# never be stricter than the loader; the loader calls it, see
-# `FSMDefinition._check_kind_rules` and `synthesize_form`), and do NOT fall back to a
-# structural "mentions the key" rule alone: review pass 2 reproduced both holes
-# (`status == "failed"` strands the parent after an abort; a `!` edge on
-# the result fires only when there is none).
+# A result edge may read the result key or a handler-only key and is run on sample results; the loader calls this, never the validator.
 def check_result_edges(
     rule: EdgeRule,
     transitions: Iterable[Any],
@@ -225,17 +216,7 @@ def check_result_edges(
                 f"{result_key!r} is {label}, {result!r})"
             )
         else:
-            # DECISION plan-2026-11-28T050702-8525c797/D-004: the failure edge
-            # must WIN outright (it is the unique winner of the real ranking),
-            # not just pass. An earlier-priority edge that also passes
-            # misroutes the parent, and a tie sends it to the classifier model
-            # on the path that is meant to be deterministic; `on_failure` has
-            # no runtime reader, so this rule is the whole contract. Do NOT
-            # relax it to "passes" or to "wins or ties", and do NOT copy the
-            # ranking here: ask `winning_targets`, the ranking the runtime
-            # runs. The sampler stays the `"x"` fill (D-005): a failure edge
-            # gated on another key is a known limit, put the gate on the retry
-            # edge at a LOWER priority number.
+            # The failure edge must win outright through `winning_targets`, not just pass or tie: `on_failure` has no runtime reader.
             winners = evaluator.winning_targets(transitions, context)
             if winners != [goes_to]:
                 other = next(target for target in winners if target != goes_to)
@@ -428,14 +409,7 @@ def parallel_read_keys(state: Any) -> tuple[str, ...]:
 parallel_raw_result_key = _raw_result_key_of("parallel", DEFAULT_PARALLEL_RESULT_KEY)
 
 
-# DECISION plan-2026-12-08T223831-e2f26d0e/D-030
-# A model never writes a `parallel` state (version 1). Gate G5 has no code of its own for it: it
-# reads this hook as "the state names a target" and refuses the state (`call-state`), so the hook
-# must NEVER return an empty tuple, whatever the shape (a malformed `parallel` is one `None`
-# entry), and V7 refuses the key outright (`core/verify/executable_model.py`). Do NOT return `()` for a
-# shape that names nothing, do NOT judge branch targets against an allow-list here (a fan-out has
-# no allow-list answer yet), and do NOT add the field to `synthesis/policy.py` (it is within 50
-# lines of the module cap). See decisions.md D-030.
+# A model never writes `parallel`: G5 reads this hook as "names a target", so it must never return an empty tuple, whatever the shape.
 def parallel_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
     """The targets a RAW parallel state names (see the module contract)."""
     config = state["parallel"]
@@ -527,14 +501,7 @@ def wait_read_keys(state: Any) -> tuple[str, ...]:
 wait_raw_result_key = _raw_result_key_of("wait", DEFAULT_WAIT_RESULT_KEY)
 
 
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-027
-# A model never writes a `wait` state. A wait names no executable, but gate G5 refuses a state
-# only through this hook ("names a target", `call-state`, as for `parallel`), so it answers ONE
-# unreadable entry whatever the shape, and V7 refuses the key outright
-# (`core/verify/executable_model.py`). Do NOT return `()` because a wait names no target (G5 would let
-# the state through), do NOT return the notice name as a target (a notice is no executable id
-# and would then be judged against the executables allow-list), and do NOT add a field to
-# `synthesis/policy.py` (within 50 lines of the module cap).
+# A model never writes `wait`: this hook answers one unreadable entry, never `()` and never the notice name (a notice is no executable id).
 def wait_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
     """One unreadable target for every RAW wait state (see the module contract)."""
     return (None,)

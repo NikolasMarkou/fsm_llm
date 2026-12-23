@@ -87,4 +87,4 @@ api_key_matches("abc", "abc")                        # True, constant time
 - `resolve_within` needs a root that is already resolved. It does not protect against a symlink swapped in after the check and before the caller opens the file.
 - `resolve_within` returns `None` for an escape but raises for a NUL byte or a symlink loop.
 - Never log a value that these functions judge. Nothing in this package does.
-- Many comments hold `# DECISION plan-.../D-NNN` anchors with measurements and "do not" rules. Read them before changing a regex or a threshold.
+- Many comments state measured "do not" rules. Read them before changing a regex or a threshold.

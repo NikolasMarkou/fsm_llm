@@ -44,12 +44,7 @@ def load_env(
           is an ``OSError``, which the CLI runner turns into one stderr line.
         - Never logs or returns a value from the file.
     """
-    # DECISION plan-2026-11-12T073150-d454fd62/D-005
-    # Opt-in only: nothing may call this at import time, and the search starts
-    # at the working directory (find_dotenv's default starts at the CALLER's
-    # file, which made the result depend on where the package is installed).
-    # Do NOT add an implicit load, an env-var switch for one, or a second
-    # dotenv import elsewhere in src.
+    # Opt-in only: no call at import time, no implicit load or env-var switch, no second dotenv import; the search starts at the working directory.
     if path is None:
         found = dotenv.find_dotenv(usecwd=True)
         if not found:
@@ -59,19 +54,7 @@ def load_env(
         target = Path(os.fspath(path))
         if not target.is_file():
             raise FileNotFoundError(f"No .env file at {target}")
-    # DECISION plan-2026-11-12T073150-d454fd62/D-024
-    # A blank process variable does not block the file. python-dotenv's
-    # ``override=False`` keeps an empty value, so ``LLM_MODEL=""`` in the shell
-    # plus ``--env-file`` naming a model failed with "No LLM model is set"
-    # while ``resolve_model`` treats that blank as unset (review gate 1,
-    # concern 8). Do NOT special-case ``LLM_MODEL`` (one rule for every
-    # variable), and do NOT drop a blank variable the file gives no value.
-    # Re-review of the fixes, concern 1: the blank variables the file names are
-    # removed from the environment BEFORE ``load_dotenv`` runs, so a ``${VAR}``
-    # in the file resolves with the process values first, exactly as for an
-    # unset variable. Do NOT fill them from a separate ``dotenv_values`` read:
-    # that read resolves ``${VAR}`` with the file's own values first and gave
-    # a blanked variable a value the process had overridden.
+    # A blank process variable does not block the file (one rule for every variable); remove it BEFORE ``load_dotenv``, never fill from ``dotenv_values``.
     held_blank: dict[str, str] = {}
     if not override:
         for name in dotenv.dotenv_values(target, encoding="utf-8"):

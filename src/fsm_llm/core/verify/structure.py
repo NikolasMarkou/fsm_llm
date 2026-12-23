@@ -54,8 +54,7 @@ def _string_literals(node: Any) -> set[str]:
     Walked with an explicit stack: a deeply nested data list must not raise ``RecursionError``
     (a validator never raises on a mapping).
     """
-    # DECISION plan-2026-11-28T050702-8525c797/D-007: do NOT make this recursive again (a
-    # condition's data list is not depth-checked, so the nesting is the caller's to choose).
+    # Never make this recursive again: a condition's data list is not depth-checked.
     found: set[str] = set()
     seen: set[int] = set()
     stack = [node]
@@ -133,13 +132,7 @@ class StructureMixin:
         - All transition target states exist
         - No orphaned states (unreachable from initial state)
         """
-        # DECISION plan-2026-11-05T185903-5980fbb7/D-003: stage 0 already
-        # reported what `FSMDefinition`'s own structure validator raised (its
-        # first defect, with this very wording). Report a structural defect
-        # ONCE: skip a defect a `Schema:` error already states, keep the
-        # defects stage 0 did not reach (it raises at the first). Do NOT drop
-        # this stage when stage 0 failed: field errors stop pydantic's `after`
-        # validator, and the model validator stops at its first defect.
+        # Report a structural defect once (skip what a `Schema:` error already states), but never drop this stage when stage 0 failed.
         if not self.initial_state:
             if not self._initial_state_refused:
                 self.result.add_error("No initial state defined")
@@ -223,13 +216,7 @@ class StructureMixin:
         error would make ``fsm-llm-validate`` stricter than ``API.from_file``.
         """
         for state_id, state in self.states.items():
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-011
-            # Do NOT revert this (and the sibling `conditions` /
-            # `requires_context_keys` reads below) to `.get(k, [])`: pydantic
-            # `model_dump()` writes an explicit `None` for an absent Optional
-            # list, `.get(k, [])` then returns `None`, and the validator
-            # reports a dumped FSM INVALID that `API.from_file` loads fine.
-            # See decisions.md D-011.
+            # Read lists with `or []`, never `.get(k, [])`: `model_dump()` writes an explicit `None`, and a dumped FSM would be reported invalid.
             required_keys = state.get("required_context_keys") or []
 
             if not required_keys:
@@ -370,16 +357,7 @@ class StructureMixin:
         are typed models too (B4 of plan 52ce5464, a plain extension of this
         rule, WARNING only, never `extra="forbid"`).
 
-        # DECISION plan-2026-07-21T045419-9925aa3a/D-008
-        # WARNING tier ONLY -- never `add_error`. The loader accepts extra keys,
-        # so promoting them to ERROR would make `fsm-llm-validate` stricter than
-        # `API.from_file` and break `test_constraint_sweep_validator_agrees_with_
-        # loader`. Do NOT descend into the free-form dict fields (`logic`,
-        # `metadata`, `schema`, `transition_classification`, `validation_rules`):
-        # their keys are DATA, not model field names, so warning on them floods
-        # the report with false positives (Pre-Mortem 3). This pass reads only
-        # the STRUCTURAL child fields (`transitions`, `conditions`), never the
-        # data fields. See decisions.md D-008.
+        Warning tier only, never `add_error` (the loader accepts extra keys), and never descend into the free-form dict fields: their keys are data.
         """
 
         def _warn_unknown(node: Any, model: type[BaseModel], where: str) -> None:
@@ -435,12 +413,7 @@ class StructureMixin:
     def _validate_schema_versions(self) -> None:
         """Warn (never error) when the declared version predates a field used.
 
-        # DECISION plan-2026-11-12T023759-9013b0e3/D-003
-        # WARNING tier ONLY -- never `add_error`. The loader accepts a
-        # definition declaring "4.1" that uses a 4.2 field, so an error would
-        # make this validator stricter than `API.from_file`. It reads the
-        # definition stage 0 loaded (nothing when that load failed) and the
-        # registry in `schema_registry`, one place for the field versions.
+        Warning tier only, never `add_error`: the loader accepts a definition whose declared version predates a field it uses.
         """
         if self._definition is None:
             return

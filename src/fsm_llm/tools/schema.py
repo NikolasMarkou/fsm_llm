@@ -64,17 +64,7 @@ def infer_schema_from_hints(fn: Callable[..., Any]) -> dict[str, Any]:
     if not all_params:
         return {}
 
-    # DECISION plan-2026-11-06T093029-0068b055/D-009: ONE rule for ``@tool`` and
-    # ``register_function``. A lone POSITIONAL dict-style parameter (unannotated,
-    # ``dict``, ``dict[...]``, or its string form) is the dict-style call: schema
-    # ``{}``. A keyword-only one keeps its named schema and ``_invoke_tool_fn``
-    # calls it by keyword (the dict-style call passes the dict positionally and
-    # would raise TypeError); do NOT widen the rule to every kind.
-    # ``*args``/``**kwargs`` are never properties (the model cannot name them)
-    # and never required. Do NOT re-add a second pre-check in
-    # ``register_function`` (the two drifted apart once), and do NOT list
-    # ``**kw`` as a property: it bound as a required string and lost every
-    # argument. Runtime side: ``_invoke_tool_fn`` passes extras to ``**kw``.
+    # One rule for `@tool` and `register_function`: only a lone positional dict-style parameter gives schema `{}`; `*args`/`**kwargs` are never properties.
     if len(all_params) == 1 and all_params[0].kind in _POSITIONAL_KINDS:
         raw_hint = hints.get(all_params[0].name)
         if raw_hint is None or _is_dict_annotation(raw_hint):
@@ -100,10 +90,7 @@ def infer_schema_from_hints(fn: Callable[..., Any]) -> dict[str, Any]:
                     break
             hint = real_type
 
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-011 (P2-W4): a list-like
-        # generic, bare or in Optional, is an ``array`` with ``items`` (OpenAI
-        # rejects an array without them). Do NOT map it to "string": the
-        # positional fallback then passes str(list). Other Optionals unchanged.
+        # A list-like generic, bare or in Optional, is an `array` with `items`; never map it to "string" (the positional fallback would pass str(list)).
         inner, elem = _without_none(hint), ()
         if inner is list or typing.get_origin(inner) in _LIST_ORIGINS:
             hint, elem = list, typing.get_args(inner)[:1]
@@ -219,11 +206,7 @@ def tool_parameters_schema(tool: ToolDefinition) -> dict[str, Any]:
         - Returns the schema dict (``properties``, ``required``, ``$defs``
           when present); never raises.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-033: one schema source per
-    # tool for everything a model is shown. Do NOT read
-    # `tool.parameter_schema` directly in a prompt or a payload builder: a
-    # prompt-mode agent was shown `Optional[int]` as `string` while the
-    # native payload said integer-or-null. See decisions.md D-033.
+    # One schema source per tool for everything a model is shown; never read `tool.parameter_schema` directly in a prompt or payload builder.
     return _args_model_schema(tool.args_model) or tool.parameter_schema or {}
 
 
@@ -258,11 +241,7 @@ def _schema_types(
         found.append(declared)
     elif isinstance(declared, list):
         found.extend(t for t in declared if isinstance(t, str))
-    # DECISION plan-2026-10-01T093600-944e2692/D-041: a `$ref` is read as the
-    # schema it points to. Do NOT render it as "object": pydantic writes every
-    # Enum parameter as `{"$ref": "#/$defs/Color"}`, and a prompt-mode model
-    # told "object" sends an object the args_model rejects. Do NOT guess a
-    # type for a ref that does not resolve: it reads as "any".
+    # A `$ref` is read as the schema it points to, never rendered as "object"; a ref that does not resolve reads as "any".
     ref = prop.get("$ref")
     if isinstance(ref, str) and ref not in seen:
         target = _resolve_local_ref(ref, root)

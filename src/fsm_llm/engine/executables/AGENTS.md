@@ -58,23 +58,23 @@ stateDiagram-v2
 | --- | --- | --- |
 | `__init__.py` | Package surface, static `__all__` | Does not export `ToolExecutable`, `ToolMount` or `directory`; import those by module |
 | `protocol.py` | Protocols, errors, `check_input_keys`, `require_callables`, `refuse_resume`, `NonResumableMixin` | `DEFAULT_EXECUTABLE_MAX_STEPS = 100` |
-| `adapters.py` | `GraphExecutable`, `FsmInstance` (`arun`, `_resume`, `_drive`), three adapter factories | Read anchors D-059, D-024, D-039, D-026, D-042 and f2de25c6/D-019 before editing |
-| `run_outcome.py` | `RunOutcomeMixin`, `record_end`, `taken`, `open_run`, `close_lost`, marks, leg seams, `RunHeldError` | Anchors D-020, D-038, D-040 |
+| `adapters.py` | `GraphExecutable`, `FsmInstance` (`arun`, `_resume`, `_drive`), three adapter factories | Read the comments above `aresume` and `_drive` and beside the seams before editing |
+| `run_outcome.py` | `RunOutcomeMixin`, `record_end`, `taken`, `open_run`, `close_lost`, marks, leg seams, `RunHeldError` | Read the comments above `taken` and `_cancel_view` before editing |
 | `code_backed.py` | `CodeBackedExecutable`, `CodeBackedInstance`, `STOP_ERRORS`, `stop_of`, `cause_chain` | `stop_of` is the one mapping of a stopping error to status and reason |
 | `primitives.py` | `ToolExecutable`, `ToolMount`, `OUTPUT_KEY = "value"` | Flagged tools refused; no grant parameter may be added |
 | `registry.py` | `ExecutableRegistry`, `ReloadReport`, `MAX_RETAINED_TEMPLATES = 256` | Contract for reload, preset binding and residual layouts is in its docstring |
-| `reading.py` | `ReadingMixin`, `_in_rounds`, `_assemble`, `_Snapshot`, `MAX_DOCUMENT_BYTES = 2 MiB` | Anchors a555dcfe/D-031, 0bcc06f1/D-013 |
+| `reading.py` | `ReadingMixin`, `_in_rounds`, `_assemble`, `_Snapshot`, `MAX_DOCUMENT_BYTES = 2 MiB` | A registered entry precedes a file; a base that fails hard is served from its kept entry |
 | `resolution.py` | `ResolutionMixin`, `Resolution` | `resolve_target`, `non_frame_kind`, `resolve_primitive`, `set_alias`, `resolve` |
 | `aliases.py` | `AliasSpec`, `make_alias`, `is_template_identity`, `pick_route` | Pure: sha256 of `experiment:conversation_id`, no randomness |
 | `namespaces.py` | `EXECUTABLE_KINDS`, `EXECUTABLE_SOURCES`, `adapter_for` | Entry-point groups `fsm_llm.executable_kinds`, `fsm_llm.executable_sources` |
 | `directory.py` | `load_directory_registry`, `with_directories` | Built-ins registered first; bad files are one stderr warning line each |
-| `runner.py` | `Runner` public surface and leg logic | Anchor 9ee64bbc/D-034 (one holder per run) |
+| `runner.py` | `Runner` public surface and leg logic | One holder per run |
 | `runner_table.py` | `RunTable`, `Run`, `Host`, `Driver` protocol, `NOT_FOR_RUNS` | `RunTable.lock` is a leaf lock |
 | `runner_children.py` | `ChildHost`: hosting, `call_done` delivery, drain, stop | Children run in a fresh `contextvars.Context` |
-| `runner_sites.py` | `Spawns`: `aspawn`, `aspawn_all`, `drop_runs`, inline graphs, roles | Anchor b437dce8/D-001; `MAX_SPAWN_START_SECONDS = 600.0` |
-| `runner_ends.py` | `RunEnds`: `stop_run`, `close_ending`, `leg_over`, `orphaned` | Anchor b437dce8/D-001 |
+| `runner_sites.py` | `Spawns`: `aspawn`, `aspawn_all`, `drop_runs`, inline graphs, roles | The Runner owns the child's task or thread; `MAX_SPAWN_START_SECONDS = 600.0` |
+| `runner_ends.py` | `RunEnds`: `stop_run`, `close_ending`, `leg_over`, `orphaned` | A spawned run never outlives its spawner's `run/end` |
 | `runner_trees.py` | `TreePolicy`: tree roots, roster keys for a Runner without teams | Roster key is `<root>/<member>` |
-| `team.py` | `TeamTree`, `TeamBoard`, `team_tools` | Anchor b437dce8/D-012; roster key is the member name alone |
+| `team.py` | `TeamTree`, `TeamBoard`, `team_tools` | A model names a run by roster name only; roster key is the member name alone |
 
 ## Public interface
 
@@ -207,7 +207,7 @@ Runner:
 
 ## Working here
 
-- Read the `# DECISION plan-.../D-NNN` comments next to the code before editing it. They state what not to do.
+- Read the comments next to the code before editing it. They state what not to do.
 - Each module docstring is its interface contract. Update it in the same change as the behavior. (`runner.py` had drifted: it claimed every method is `run_sync` over its `a` twin, which is not true of `close`, `list_waiting`, `take_result` or `drop_runs`; fixed.)
 - Where a method has an `a` twin and does work, new async logic goes in the `a` method and the sync name stays a `run_sync` wrapper (`close` is the exception). Offload log reads and writes from async code with `aoffload`.
 - New code-backed executable: subclass `CodeBackedExecutable`, implement `execute`, register it through `EXECUTABLE_SOURCES` from the owning package. Do not import that package here.

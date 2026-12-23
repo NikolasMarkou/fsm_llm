@@ -168,12 +168,7 @@ class EditMixin(_SessionSurface):
     def _edit(
         self, message: str, *, source: str = "refine", carry: str | None = None
     ) -> DesignReply:
-        # DECISION plan-2026-11-30T235344-030aea07/D-004
-        # After a build every free-text message is ONE change request, never guessed to be a
-        # question or a command (a regex router already had negation bugs, D-044 of plan
-        # 944e2692, and a per-turn classifier costs a model call): what is not a change is a
-        # method of this class. Do NOT add intent routing here, and do NOT let a message that
-        # looks like a question skip the edit; a wrong guess costs only a visible "No change".
+        # After a build every free-text message is one change request; no intent routing, and a message that looks like a question never skips the edit.
         current = self._history.current
         assert current is not None
         change = safe_text(message, MetaDefaults.EDIT_CHANGE_CHARS)
@@ -267,19 +262,7 @@ class EditMixin(_SessionSurface):
         return carry is None and pending is not None and pending[0] is current
 
     def _hold(self, current: DraftVersion, change: str, carry: str | None) -> None:
-        # DECISION plan-2026-12-02T201646-fbd481b2/D-003
-        # A change the USER typed and the lane refused stays in view of the next
-        # change of the SAME version as that user's own words: the last KEPT_REFUSALS of them,
-        # oldest dropped, in order, so a refused "yes, do that" does not hide the request it
-        # answers. The list is one shot: the next user-typed change reads it, and an accepted or
-        # no-change attempt spends it (`_spend`); it is NEVER stored in the accepted version's
-        # requirement lines (only that change is), so a dropped request is not a standing
-        # requirement. Keyed by the version object, and /undo, /redo and /goto clear it (the same
-        # object comes back on a redo); held in memory only (the design file format is unchanged).
-        # Do NOT carry a refusal line, a check finding or the model's note (D-018 of plan
-        # 030aea07: ``<requirement>`` sits outside the data fences), do NOT hold or send these
-        # words for a change code composed (``carry`` is not None: /fix, /fixrun, /apply), and do
-        # NOT keep only the newest refusal.
+        # Refused user-typed changes (the last KEPT_REFUSALS) are sent once with the next change of the same version, memory only; never for code-composed changes, never stored as requirements.
         if carry is not None:
             return
         pending = self._refused
@@ -306,12 +289,7 @@ class EditMixin(_SessionSurface):
         carry: str | None,
         already: tuple[str, ...] = (),
     ) -> DesignReply:
-        # DECISION plan-2026-11-30T235344-030aea07/D-018
-        # A change that code composed from a finding or from a test run (``fix``, ``fix_run``)
-        # is NEVER carried as a requirement: it quotes text of a document or of a model reply, and
-        # ``<requirement>`` sits outside the data fences of every later prompt. ``carry`` is code's
-        # own line for it. Do NOT carry ``change`` for a fix "like any other change", and do NOT
-        # drop the version's own ``change`` (the user reads it in /versions, defanged).
+        # A change code composed from a finding or a test run is never carried as a requirement (it quotes document or model text); ``carry`` is code's own line for it.
         version = self._history.append(
             kind=current.kind,
             artifact=artifact,

@@ -167,13 +167,7 @@ from .surface import _ApiSurface
 _NO_SCOPE: AbstractContextManager[Any] = nullcontext()
 
 
-# DECISION plan-2026-12-08T223831-e2f26d0e/D-034
-# An API with NO event log must not run under the scope of ANOTHER log: a tool or an executable that
-# runs a turn of its own log-less API on a worker thread copied the Context of the outer turn, so its
-# model calls were appended to the outer conversation's log and `resume` failed on them. Do NOT leave
-# the shared no-op for that case (it inherits the outer scope), do NOT detach when no scope is bound
-# (the log-off path stays one ContextVar read and nothing else), and do NOT bind the outer scope
-# again for the inner API: its records are its own or nobody's. See decisions.md D-034.
+# A log-less API under another log's scope runs detached, so its calls never enter the outer log; with no scope bound it keeps the shared no-op.
 def _log_off() -> AbstractContextManager[Any]:
     """The context a log-off API runs a turn in: the shared no-op, or ``detach`` under a scope."""
     return _NO_SCOPE if current_scope() is None else detach()
@@ -289,18 +283,7 @@ def _later(log: EventLog, kind: RedactionKind, body: Any) -> Callable[[], str]:
     return lambda: log.put_json(body, kind=kind)
 
 
-# DECISION plan-2026-11-26T213359-77e5fef9/D-008
-# [PARTLY SUPERSEDES clause 6 of D-017 of plan 3f4530d3: the push is no longer written on the
-# loop.] In async mode the three blobs and the `stack/push` line are ONE job queued behind the
-# tree's jobs (`lane_after`: after the child's greeting, before the caller's next write); every
-# body is read HERE, on the loop (a pop or an update right after changes them). An inline
-# `stack/pop`, `run/end` or `update_context` cannot land before the push: `EventLog.append`
-# waits for the tree's deferred job and REFUSES the write past its bound (D-009; else the fold
-# reads a phantom frame, or raises LogCorruptError for a child record no push covers). Do NOT
-# await a lane call after the frame append (a cancel point, D-020 of plan baa37f40), read
-# state, context or definition inside the job, queue the pop instead of waiting
-# (`update_context` raises: it cannot be deferred), run the job inline outside SYNC mode or
-# add a public name. See decisions.md D-008.
+# Async: the push blobs and line are one lane job behind the tree's jobs, bodies read here on the loop; never await a lane call after the frame append.
 def record_push(
     api: _ApiSurface,
     conversation_id: str,
@@ -314,7 +297,7 @@ def record_push(
     preserve_history: bool,
     limits: Mapping[str, Any] | None = None,
 ) -> None:
-    """Append ``stack/push`` for a frame just added (a no-op with the log off; see the anchor).
+    """Append ``stack/push`` for a frame just added (a no-op with the log off; see the comment above).
 
     In async mode the write is one lane job (inline when no job ever started the lane of the
     tree, and in sync mode).
@@ -517,16 +500,7 @@ def record_resumed(
     log = getattr(api, "_event_log", None)
     if log is None:
         return
-    # DECISION plan-2026-11-18T071726-5a6a1f80/D-007
-    # Both writes go to the TOP frame of the resumed stack (`top_frame`), never to frame 0 and
-    # never to the frame a tool call was made at. The stack fold infers a lost `stack/pop` from
-    # any event at a frame below the top (D-004 clause c), so a record at a lower frame would
-    # make the next fold drop every frame above it: a runner's tool call at frame 0 stays
-    # unresolved while its child frames are open. Do NOT call `record_state(frame=0)` here, do NOT
-    # write a closing `turn/end` for a killed turn (it fakes an outcome the engine never decided;
-    # the next `turn/start` supersedes the open one), and do NOT write the `unknown` results
-    # before the resume record: a resume that fails must leave the calls unresolved so the next
-    # resume reports them again. See decisions.md D-007.
+    # Write both at the top frame (a lower-frame record makes the fold drop the frames above); no closing turn/end for a killed turn; resume record before the unknown results.
     record_state(
         api.fsm_manager,
         log,
@@ -617,12 +591,7 @@ async def arecord_notice_send(
         else None
     )
 
-    # DECISION plan-2026-12-11T071623-9ee64bbc/D-045
-    # This check and the append are not one step: a detach or an end on another thread (sync mode
-    # has no lane to order them) can release the writer between them, and a late plain `append`
-    # re-opens it and keeps the lock of a conversation no API holds. The line is appended with
-    # `held=True` (one step against `release`). Do NOT drop it, and do NOT hold the inbox lock
-    # across the write (a leaf lock across an fsync would block the loop thread).
+    # Append with held=True so a release on another thread cannot be undone by a late line; never hold the inbox lock across the write.
     def write() -> int | None:
         with api._inbox_lock:  # a leaf: one dict read
             if conversation_id not in api.conversation_stacks:

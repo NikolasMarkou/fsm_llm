@@ -60,5 +60,5 @@ Run it with the project virtualenv (`.venv/bin/python`).
 - Most of these strings are wire or persisted values (context keys, `StopReason` values). Renaming a value is a breaking change, even if the Python name stays.
 - `StopReason` is a `str` enum. Use `.value` when putting it into a message or a dict. `str(member)` and f-strings do not give the plain string.
 - Only `answered` and `evidence` map to a successful run. The mapping is `status_of_stop_reason` in `src/fsm_llm/core/codes.py`, so a new stop reason needs an entry there too.
-- The key sets in `keys.py` are part of a trust boundary: they stop a caller or a model from planting values such as `observations` or `forced_stop_reason`. Read the `# DECISION` comments before removing a key.
+- The key sets in `keys.py` are part of a trust boundary: they stop a caller or a model from planting values such as `observations` or `forced_stop_reason`. Read the comments beside a set before removing a key.
 - Not every pattern has a states class. Patterns defined as JSON files name their states in the file.

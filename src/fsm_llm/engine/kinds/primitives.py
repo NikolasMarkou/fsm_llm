@@ -440,14 +440,7 @@ def primitive_or_none(
         return None
 
 
-# DECISION plan-2026-12-08T223831-e2f26d0e/D-050
-# The approval flag is judged on the source a tool RUNS on as well as on the resolved primitive.
-# Do NOT read it from the resolver's answer alone (a mount of `targets=` and `tools=` can hold two
-# tools of one name, and the unflagged one cleared the flagged one that ran), do NOT let a flag on
-# either side be cleared by the other, and do NOT refuse the two-registry configuration at
-# construction (hosts mount the registry they also pass). A source that cannot answer (`in` or `get`
-# raises) counts as FLAGGED: a lazy source may raise for a tool it can still run, so an unreadable
-# flag is a refusal, never a pass (D-054). See decisions.md D-050 and D-054.
+# The approval flag is judged on the source a tool runs on AND on the resolved primitive; neither side clears the other, and an unreadable source counts as flagged.
 def needs_approval(source: ToolSource, name: str, primitive: ResolvedPrimitive) -> bool:
     """Whether the tool *name* is flagged on *source* (what runs) or on *primitive* (what resolved).
 
@@ -531,12 +524,7 @@ def primitive_input_problem(
     return None
 
 
-# DECISION plan-2026-12-08T223831-e2f26d0e/D-014
-# A private primitive stays in its own registry and the run's source is a union that dispatches by
-# name, private first. Do NOT copy both sides into one new ToolRegistry (the shared side's own
-# `execute` rules, retry, cache and cut, would be lost), do NOT let a shared or mounted tool or an
-# executable of the same name win or merely warn (the body's step would run someone else's code),
-# and do NOT take the private names from the document. See decisions.md D-014.
+# A private tool stays in its own registry and wins by name in the union: never copy both sides into one registry, never let a shared name win or merely warn.
 class _PrivateTools:
     """The union ``with_private_tools`` returns: a private name never leaves its own registry."""
 

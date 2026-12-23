@@ -98,12 +98,7 @@ class LibraryBinding:
         )
 
     def changed_since(self, root: Path | None, kind: str, name: str) -> bool:
-        # DECISION plan-2026-11-30T235344-030aea07/D-040
-        # Ownership is not by name alone: the digest recorded at ``load`` and after each ``save`` is
-        # compared at the NEXT save too, in a live session as at a resume (D-035), so a library entry
-        # somebody else changed meanwhile is never replaced unseen. ``overwrite`` and
-        # ``overwrite_names`` (the operator's own flags) still replace. Do NOT drop the check
-        # "because the session owns the name", and do NOT compare modified times.
+        # Ownership is by the digest recorded at load and after each save, compared at the next save too; never by name alone or by modified time.
         if name in self._overwrite_names:
             return False
         key = (library_folder(kind), name)
@@ -134,15 +129,7 @@ class LibraryBinding:
     def _own_again(self, root: Path | None, saved: SavedDesign) -> list[_Key]:
         """Own the library entries the file recorded that are still as they were; the
         ``(folder, name)`` of the ones that changed (a missing one is none: a save creates it)."""
-        # DECISION plan-2026-11-30T235344-030aea07/D-035
-        # A library entry is owned again after a resume ONLY when it still has the digest the
-        # session recorded when it loaded or saved it (so edit, keep, quit, resume and /save back
-        # works), and an entry that changed meanwhile is NOT owned: ``/save`` of that name is
-        # refused as for any file this session did not create, the name is dropped as the name
-        # of this draft (the page prefills an overwrite for a loaded name), and the reply says so.
-        # Do NOT restore ownership by name alone (it would replace somebody's change without a
-        # word), do NOT refuse the resume because an entry changed (the file is the source of the
-        # draft), and do NOT compare by modified time (a copy or a restore moves it).
+        # After a resume an entry is owned only if its digest is unchanged; never restore ownership by name, refuse the resume, or compare modified times.
         self._owned = set()
         self._digests = {}
         changed: list[_Key] = []

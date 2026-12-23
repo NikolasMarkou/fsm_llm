@@ -164,29 +164,8 @@ class ContextCompactor:
         return fallback_result
 
 
-# DECISION plan-2026-07-19T191147-4b664252/D-010 [STALE]
-# The depth bound is a SECURITY control, not a performance tweak, and the
-# behavior AT the bound is fail-CLOSED on purpose: a container nested deeper
-# than MAX_CONTEXT_FILTER_DEPTH is DROPPED, never passed through. Do NOT "fix"
-# the data loss by returning the sub-tree unfiltered at the limit -- that hands an
-# attacker a one-line bypass (bury the secret 17 levels down). Do NOT remove
-# the bound in favour of a cycle-detecting `seen` set either: the bound is
-# what makes a self-referential dict (`d["self"] = d`) terminate, and a
-# RecursionError here is a crash inside prompt construction on
-# provider-influenced data. The bound itself lives in constants.py so this
-# filter and `context.layout.base.BasePromptBuilder._filter_context_for_security` share ONE value
-# (D-011). See decisions.md D-010, D-011.
-#
-# DECISION plan-2026-09-12T135914-45a654de/D-016
-# The depth-bounded dict/list/tuple recursion itself (byte-identical to
-# `engine/fsm/helpers.py`'s walker) now lives in ONE shared place,
-# `context.filtering.filter_context_tree`. This call site supplies its OWN 5-reason
-# predicate and its OWN logging/`removed_keys`/`warned_keys` tracking via the
-# `should_drop`/`on_drop` closures below -- every behavior documented in this
-# function's docstring (None-stripping, forbidden-pattern check, WARNING
-# logging) is reproduced exactly as before, just relocated into the closures.
-# `engine/fsm/helpers.py`'s call site does NOT get any of this richer policy (see its own
-# D-010 comment). See decisions.md D-016.
+# The depth bound is a security control and fails closed: do NOT return a too-deep sub-tree unfiltered (a one-line bypass) or swap the bound for a `seen` set (the bound is what ends a self-referential dict).
+# The recursion lives once in `context.filtering.filter_context_tree`; this call site keeps its own 5-reason predicate and logging in the `should_drop`/`on_drop` closures.
 
 
 def clean_context_keys(
@@ -226,22 +205,9 @@ def clean_context_keys(
     def should_drop(key: Any, value: Any, full_key: str) -> str | None:
         """Return a removal reason, or ``None`` to keep ``key``.
 
-        # DECISION plan-2026-07-19T191147-4b664252/D-017 [STALE]
-        # The `isinstance(key, str)` guard MUST stay ABOVE the emptiness
-        # check. It used to sit below it, so `if not key` fired first and
-        # `0`, `False`, `0.0` and `()` were destroyed as "empty key" --
-        # while the sibling filter in `prompts.py` KEPT them, so the two
-        # filters disagreed on exactly the falsy non-`str` keys. Do NOT
-        # "tidy" the emptiness check back to the top: `not key` is only a
-        # meaningful test for `str`, and D-010's recursion into arbitrary
-        # nested data is what makes int-keyed dicts reachable here.
-        #
-        # A non-`str` key is also logged at WARNING (not silently skipped):
-        # pre-fix, `b"password".startswith("_")` RAISED, and converting a
-        # loud failure into a silent pass-through is a fail-OPEN default
-        # inside a fail-CLOSED control. `bytes` keys in particular bypass
-        # every name check. Do NOT downgrade this to debug/remove it.
-        # See decisions.md D-017.
+        The ``isinstance(key, str)`` guard stays ABOVE the emptiness check (below it, the falsy
+        non-``str`` keys ``0``, ``False`` and ``()`` were dropped as empty), and a non-``str`` key
+        is logged at WARNING, never skipped silently.
         """
         if not isinstance(key, str):
             log.warning(
@@ -266,7 +232,7 @@ def clean_context_keys(
             return "internal key prefix"
 
         # Check for forbidden security patterns. `value` feeds layer 2
-        # (constants.py D-019), which decides the ambiguous
+        # (the value-shape check), which decides the ambiguous
         # `<qualifier>_key` shape on the VALUE's shape -- the NAME cannot
         # separate `stripe_key` from `order_key`.
         if is_forbidden_context_entry(key, value):
@@ -290,16 +256,7 @@ def clean_context_keys(
             removed_keys.append(f"{full_key} ({reason})")
             log.debug(f"Context key '{full_key}' removed: {reason}")
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-010
-    # DECISION plan-2026-09-21T203800-8a03483a/D-011
-    # DECISION plan-2026-09-21T203800-8a03483a/D-045
-    # The leaf hook redacts non-JSON-native values (their str() carried object
-    # fields past the key filter); do NOT drop it to "keep values as-is". The
-    # walker's active-path cycle guard and per-subtree memoisation bound work on
-    # aliased input next to the depth bound (D-010 above). Do NOT pass a
-    # truncating node budget here: the result is COMMITTED to context (the
-    # extracted-data commit), so a cut value would be silently lost data.
-    # See decisions.md D-010, D-011, D-045.
+    # Keep the leaf hook (a non-JSON value's str() carried object fields past the key filter) and pass NO truncating node budget: the result is committed to context, so a cut value is lost data.
     cleaned = filter_context_tree(
         data,
         MAX_CONTEXT_FILTER_DEPTH,

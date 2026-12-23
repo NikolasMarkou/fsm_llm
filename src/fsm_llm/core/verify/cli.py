@@ -53,27 +53,12 @@ def _validate_executable(
         refused = outcome.refusal is not None
         if outcome.report is not None:
             return outcome.report, refused
-    # DECISION plan-2026-11-28T175224-276ef57a/D-068
-    # This command has no registry, so a preset's base is never loaded here: it asks for one INFO
-    # line, not the "base cannot be found" error that `fsm-llm-meta --type agent` files would get
-    # (and that would print as an ERROR record before a valid verdict). Do NOT downgrade the error
-    # afterwards, do NOT give `load_executable` a default that skips the base (a model-origin preset
-    # must not pass V7 unchecked) and do NOT import the agents package here.
+    # No registry here, so a preset's base is one INFO line: never downgrade the error afterwards, skip the base by default or import agents.
     return load_executable(data, base_unavailable=True)[1], refused
 
 
 def main(fsm_path, upgrade: bool = False):
-    # DECISION plan-2026-07-19T191147-4b664252/D-014 [STALE]
-    # NOT redundant — do not delete. `logging.py` calls `logger.disable("fsm_llm")`
-    # at import time, which is correct LIBRARY hygiene (a library must not hijack a
-    # host application's logging). But this function IS the application: it is the
-    # body of the `fsm-llm-validate` console script and of `fsm-llm --mode validate`,
-    # and every line it produces goes out through `logger`. Without this opt-in the
-    # tool writes ZERO bytes on success AND on failure, and only the exit code
-    # speaks. Mirrors `runner.py` (file logging enables it). See decisions.md
-    # D-014. The enable goes through the one `enable_library_logging`; the
-    # console script and `fsm-llm --mode validate` also call
-    # `setup_cli_logging("INFO")` before this, so no DEBUG record is printed.
+    # Not redundant: this function is the application, so it opts back in to library logging or the tool prints nothing.
     enable_library_logging()
 
     executable = _executable_document(fsm_path)
@@ -82,7 +67,7 @@ def main(fsm_path, upgrade: bool = False):
             fsm_path, executable, upgrade
         )
     else:
-        # Validate FIRST, then upgrade (D-016 below): the report describes the file
+        # Validate FIRST, then upgrade: the report describes the file
         # as it was handed in, its version warnings included. Upgrading first
         # stamped the version and the report lost the findings it exists to show.
         # An invalid file is never rewritten: `upgrade_fsm_file` loads the
@@ -93,20 +78,12 @@ def main(fsm_path, upgrade: bool = False):
     # Format output based on user preference
     output = json.dumps(validation_result.as_dict(), indent=2)
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-037
-    # The report is the tool's PRIMARY output: it goes to stdout so
-    # `fsm-llm-validate ... | jq` works (C8). Do NOT route it back through
-    # `logger` (stderr, stdout stayed empty). The logger keeps the diagnostics:
-    # the verdict line below and each error/warning as it is found, which is
-    # why the D-014 `logger.enable` above is still required.
+    # The report is the primary output and goes to stdout (pipeable); never route it through `logger`, which keeps the diagnostics.
     print(output)
     verdict = "valid" if validation_result.is_valid else "invalid"
     logger.info(f"Validation result: {verdict}")
 
-    # DECISION plan-2026-11-12T023759-9013b0e3/D-016: an asked upgrade that did
-    # not happen is a failure, whatever the validation said, so a script sees
-    # that nothing was written. Nothing to do (current, newer or omitted
-    # version) is not a refusal.
+    # An asked upgrade that did not happen is a failure whatever the validation said; nothing to do is not a refusal.
     if validation_result.is_valid and not upgrade_refused:
         return CLI_EXIT_OK
     return CLI_EXIT_FAILURE

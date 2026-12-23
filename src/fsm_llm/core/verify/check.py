@@ -31,10 +31,7 @@ from .result import _Finding
 from .structure import NO_GATING_EDGE
 from .validator import FSMValidator
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-004: the codes below are errors, every other
-# finding a warning, and `_NOT_REPAIRED` ones are shown and never sent back to the model. Do NOT
-# repair `ungated-key` (the engine extracts the keys of the outgoing edges: a round is wasted)
-# and do NOT put these checks inside `FSMValidator.validate()` (never stricter than the loader).
+# The codes below are errors, every other finding a warning; never repair `ungated-key` and never move these checks into `FSMValidator.validate()`.
 # Flow defects that make an FSM wrong (an edge that cannot fire, a loop with no way out, a
 # gate on a key nothing collects). The other flow codes are warnings.
 _FLOW_ERRORS = frozenset(
@@ -146,8 +143,7 @@ class CheckReport:
     def load_errors(self) -> list[str]:
         """The errors of the loader and the validator only, not the flow defects: what a
         hand-written FSM must clear to be stored (``core.fsm_library``)."""
-        # DECISION plan-2026-11-28T175224-276ef57a/D-018: this, not `is_valid`, is the save gate, the list badge and
-        # the validate route's `is_valid`. Do NOT refuse on a flow error (10 of 14 shipped FSMs).
+        # This, not `is_valid`, is the save gate; never refuse on a flow error (most shipped example FSMs have one).
         return [
             f.message
             for f in self.findings
@@ -377,14 +373,7 @@ def _pass_through(
     return found
 
 
-# DECISION plan-2026-12-02T201646-fbd481b2/D-002
-# `narration-state` is a WARNING that is never repaired (`_NOT_REPAIRED`, shown as `info` by the
-# design chat) and lives here, in `check_fsm`, only. Do NOT make it an error (a story that moves on
-# is legal and `--strict` already fails every warning), do NOT send it to a repair round (a model
-# that keeps its design would waste the round), do NOT move it into `FSMValidator.validate()` (never
-# stricter than the loader), and do NOT widen it to every open edge (29% of the examples corpus:
-# a greeting that asks and then moves on is fine). The hits over `examples/` are pinned by
-# `TestNarrationStateCorpus` in tests/test_fsm_llm/test_check_fsm.py.
+# `narration-state` is a never-repaired warning of `check_fsm` only: not an error, not in `FSMValidator.validate()`, not widened to every open edge.
 def _narration(definition: FSMDefinition) -> list[CheckFinding]:
     """``narration-state``: a conversation state, not the first, that only narrates and whose
     winning edge is open, so it moves on at the user's next message whatever that says.
@@ -444,16 +433,7 @@ def _narration(definition: FSMDefinition) -> list[CheckFinding]:
     return found
 
 
-# DECISION plan-2026-12-02T201646-fbd481b2/D-008
-# `redundant-gate` is a WARNING that is repaired (the fix is one `remove_transition` of the open
-# edge) and lives in `check_fsm` only. It says a gate decides nothing: the state also has an open
-# edge to the SAME target that is reached whenever the gate fails (the owner's hold-a-state edit
-# added the gated edge and left the old open one, so the state still moved on at every message).
-# Do NOT widen it to edges to different targets (a gated edge with an open fallback elsewhere is
-# the normal shape), do NOT report it when another edge can win between the two (the gate then
-# matters), do NOT report an open edge that an earlier open edge shadows (`shadowed-edge` says
-# it), and do NOT move it into `FSMValidator.validate()`. The hits over `examples/` are pinned by
-# `TestRedundantGateCorpus` in tests/test_fsm_llm/test_check_fsm.py.
+# `redundant-gate` is a repaired warning of `check_fsm` only: a gated and an open edge to the SAME target with no edge able to win between them.
 def _redundant_gates(definition: FSMDefinition) -> list[CheckFinding]:
     """``redundant-gate``: a conversation state with an edge that has a gate and an edge that
     has none, to the same target, where the open edge is tried at the same priority as the gate
@@ -662,10 +642,7 @@ def _body_findings(
     return found
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-037
-# One check for a model's document (a save, `fsm-llm-meta`, the repair loop) and for a saved file
-# (the library list): `load_executable` as a `CheckReport`, so `valid` means "the registry loads
-# it". Do NOT add a second validity rule beside this one.
+# The one check of an executable document is `load_executable` as a `CheckReport`; never add a second validity rule beside it.
 def check_executable(
     doc: Any,
     *,

@@ -67,11 +67,7 @@ def assemble_reply(
     if not raw:
         logger.warning("Build reply has no JSON spec; the build is incomplete")
     elif _is_schema_echo(raw):
-        # DECISION plan_2026-05-30_26c9510a/D-001 [STALE]: reject a JSON-schema
-        # echo: small models sometimes return the type definition ({"type",
-        # "properties","required"}) instead of a concrete artifact. Without
-        # this guard, _assemble_fsm silently emits an empty stub ("Unnamed
-        # FSM", states={}) and the build reports as nominally complete.
+        # Reject a JSON-schema echo (small models return the type definition), or the build would emit an empty stub and report complete.
         problems = [
             f"LLM returned a JSON schema instead of a concrete "
             f"{artifact_type.value.upper()} (keys={list(raw.keys())}). "
@@ -141,22 +137,12 @@ def _assemble_fsm(
     key, an unknown edge end, a gate that does not compile, two edges with no gate);
     the item is skipped and the error is part of the verdict.
     """
-    # DECISION plan-2026-11-28T175224-276ef57a/D-003
-    # Every per-item failure below is RETURNED and becomes a validation error of the
-    # build. Do NOT go back to logging a WARNING and dropping the item: a reply with
-    # a dropped edge was reported valid, which is how a hollow FSM looked good (an
-    # unknown edge target vanished with only a log line). A reply the model must
-    # repair is the point; the repair loop reads these lines.
+    # Every per-item failure is returned as a validation error for the repair loop; never log a WARNING and drop the item (a hollow FSM looked valid).
     errors: list[str] = []
     builder.set_overview(
         name=spec.name, description=spec.description, persona=spec.persona
     )
-    # DECISION plan-2026-12-04T145454-32019baf/D-018
-    # roles are written only when the OPERATOR gave names-only facts
-    # (`MetaBuilderAgent(roles=)`, `--allow-roles`, `--role-catalog`, monitor `--roles`). With
-    # `roles` None the spec's `roles` and each state's `role` are never read, so a roles-off build
-    # is byte-identical to today. Do NOT turn roles on from a reply or a request field, and do NOT
-    # call G5 or V7 from here: they stay the model-origin gates (D-007), the builder is not one.
+    # Roles are written only when the operator gave names-only facts; never turn them on from a reply or request field, and never call G5 or V7 from here.
     if roles is not None:
         errors.extend(_assemble_roles(spec.roles, builder, roles))
     state_ids: list[str] = []

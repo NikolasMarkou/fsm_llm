@@ -155,10 +155,7 @@ def check_host_tools(
     """``host_tools_of``, refused when the file also runs tools or the registry lacks a tool (module text)."""
     if (found := host_tools_of(envelope, options)) is None:
         return None
-    # DECISION plan-2026-12-07T050529-791517ca/D-011
-    # The host tools live in a registry of their own. Do NOT register them on a registry the model
-    # picks tools from, and do NOT allow them in a pattern that also runs tools: a model that names
-    # a tool would then reach the host's evaluator or gate. See decisions.md D-011.
+    # Host tools live in a registry of their own; never on one the model picks from, and never in a pattern that also runs tools (a model could reach the evaluator or gate).
     if envelope.requires.tools != "none":
         raise AgentError(
             f"pattern {envelope.id!r} applies {list(found.names)} as host tools "
@@ -171,10 +168,7 @@ def check_host_tools(
     return found
 
 
-# DECISION plan-2026-12-07T050529-791517ca/D-016
-# The host's `handler_timeout` bounds the evaluator as well as a gate, and a timed out
-# evaluation is a FAILING verdict. Do NOT run the evaluator with no limit, and do NOT let a
-# timeout leave no verdict (the old handler shipped such a run as ok). See decisions.md D-016.
+# The host's `handler_timeout` bounds the evaluator too, and a timed out evaluation is a failing verdict; never run it with no limit or leave no verdict.
 def tool_timeout(handler_timeout: object) -> float | None:
     """The ``timeout_seconds`` of a tool for the host's ``handler_timeout`` (module text)."""
     if handler_timeout is None:
@@ -194,12 +188,7 @@ def tool_timeout(handler_timeout: object) -> float | None:
     )
 
 
-# DECISION plan-2026-11-05T134105-5ed71cf2/D-012
-# Do NOT let a wrong-typed return leave the verdict unread: an evaluation that fails any other way
-# once left no verdict, and the loop took the model's own (Reflexion) or shipped the first draft
-# (EvaluatorOptimizer), so an outage of the caller's verifier shipped an unverified answer as a
-# success. A raise is the engine's `failed` call, which the document reads as a failed verdict too.
-# Do NOT abort the run instead: the loop refines on a failed verdict. See decisions.md D-012.
+# A wrong-typed or failed evaluation is a failed verdict, never an unread one (an outage shipped an unverified answer as success) and never an abort: the loop refines on it.
 def _verdict(result: object) -> dict[str, Any]:
     """The verdict of an evaluator's return as JSON data of at most ``MAX_RETURN_VALUE_CHARS``
     characters (the feedback is shortened first); a failed verdict for any other return."""
@@ -297,27 +286,8 @@ def host_tool_registry(
 
 # Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
 # The rules of `patterns/evaluator_optimizer.json` (a JSON file holds no comment, so they live here):
-#
-# DECISION plan-2026-09-29T103145-06a5ec0a/D-051: a genuine pass is never forced. Do NOT write
-# `forced_stop_reason` anywhere but in `judge`, and there only when the verdict failed: a flag set
-# on every transition past the budget made a real pass read as forced_pass.
-#
-# DECISION plan-2026-09-24T091842-c1d5bfbc/D-022: `judge` honours the turn budget itself (two turns
-# a round, `2 * visits.evaluate >= max_iterations`) and forces the output it just judged. Do NOT
-# move the budget onto an edge of another state: the run never stopped, or shipped an output no
-# evaluation saw.
-#
-# DECISION plan-2026-09-24T045559-3e4eb3e5/D-013: re-draft every round. Entering `refine` moves the
-# output to `previous_output` and clears it, and entering `evaluate` restores it when the refinement
-# produced none. Do NOT clear the output without the stash (the refine prompt reads it).
-#
-# DECISION plan-2026-12-07T050529-791517ca/D-011: the evaluator tool is reached by the literal
-# target of `evaluate` only. Do NOT add a tool state to this document that a model's value routes,
-# do NOT give `evaluate` a whole-context input, and keep `context_scope` on `output`: without it
-# the closing prompt shows the call record, which names the tool. See decisions.md D-011.
-#
-# DECISION plan-2026-11-05T134105-5ed71cf2/D-010: no `_extract_answer`
-# override and no minimum answer length here. The base chain ships the
-# judged artifact when it is non-empty ("Paris", "42", "Yes" are
-# answers); a `len(x) > 5` floor replaced it with the failure sentence
-# under success=True. Do NOT re-add a length test. See decisions.md.
+# A genuine pass is never forced: `forced_stop_reason` is written only in `judge`, and only when the verdict failed.
+# `judge` honours the turn budget itself and forces the output it just judged; never move the budget onto an edge of another state.
+# Re-draft every round; never clear the output without the `previous_output` stash (the refine prompt reads it).
+# The evaluator tool is reached by the literal target of `evaluate` only: no model-routed tool state, no whole-context input, and keep `context_scope` on `output`.
+# No `_extract_answer` override and no minimum answer length: "Paris", "42" and "Yes" are answers.

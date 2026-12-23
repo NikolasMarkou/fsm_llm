@@ -167,9 +167,7 @@ class _Run:
         }
 
     def _close_enough(self, match: Any) -> bool:
-        # DECISION plan-2026-11-10T194139-2cefeb61/D-033: the threshold judges embedder cosines
-        # only; a word-overlap score reuses on an exact goal (1.0) alone. Do NOT compare one
-        # threshold to both scales: set overlap ignores negation and word order.
+        # The threshold judges embedder cosines only; a word-overlap score reuses on an exact goal (1.0) alone, since set overlap ignores negation and word order.
         threshold = self.policy.reuse_min_score if match.embedded else 1.0
         return bool(match.score >= threshold)
 
@@ -206,10 +204,7 @@ class _Run:
                     approved=bool(record.provenance["approved_by"]),
                     gates_passed=record.provenance["gates_passed"],
                 )
-            # DECISION plan-2026-11-10T194139-2cefeb61/D-028
-            # A stored hit that the CURRENT policy needs approved but whose record has no approver
-            # is skipped, never reused and never run. Do NOT re-ask the reviewer for a hit, and do
-            # NOT serve a hit on the gates alone.
+            # A stored hit the current policy needs approved but whose record has no approver is skipped, never reused or run; never re-ask the reviewer or serve it on the gates alone.
             if refused is None:
                 return record, definition
             logger.warning(
@@ -326,12 +321,7 @@ class _Run:
             "refused": "",
         }
 
-    # DECISION plan-2026-12-16T004830-b437dce8/D-034
-    # An approval is the fact that THIS body ran, kept in the run's own memory: the body runs only
-    # after the frame's approver answered `True` for this call (the tool is flagged), and
-    # `compile_store` reads the set. Do NOT unflag the tool, do NOT carry the approval in a context
-    # key, a record or a call input (each is data someone else can write), and do NOT let
-    # `compile_store` skip the check because the graph routed here. See decisions.md D-034.
+    # An approval is the fact that this flagged body ran, kept in the run's own memory and read by `compile_store`; never unflag the tool or carry the approval in a key, record or input.
     def approve_procedure(
         self, digest: Any = None, review: Any = None
     ) -> dict[str, Any]:
@@ -454,11 +444,7 @@ class _Run:
         text = reply.get("text")
         # the call input wraps the record (`{"v": record}`): a bare null is a missing input
         cut = cut_off.get("v") if isinstance(cut_off, dict) else cut_off
-        # DECISION plan-2026-11-10T194139-2cefeb61/D-005
-        # A reply cut off at `max_tokens` is a failed round and is NEVER parsed (a cut object can
-        # still be valid JSON and mean less than the model wrote). A provider outage is no round at
-        # all: the llm state raises it to the host, with no retry. Do NOT repair a reply the gates
-        # did not see, and do NOT put model text in an error message.
+        # A reply cut off at `max_tokens` is a failed round and is never parsed; an outage is no round (raised to the host, no retry); no model text in an error message.
         response = CompletionResponse(
             kind="final" if reply.get("kind") == "final" else "malformed",
             text=text if isinstance(text, str) else None,
@@ -509,10 +495,7 @@ class _Run:
             "messages": _round(messages, reply.get("text"), report),
         }
 
-    # DECISION plan-2026-11-10T194139-2cefeb61/D-048
-    # A spent simulation bound is not repairable: its code reaches the document, whose `sim_repair`
-    # state ends the compile on it and on either round bound. Do NOT re-ask the strong model about
-    # it, and do NOT apply only one of the two round bounds (`attempts`, `sim_rounds`).
+    # A spent simulation bound is not repairable: the document's `sim_repair` state ends the compile on it and on either round bound (`attempts`, `sim_rounds`).
     def compile_simulate(
         self,
         definition: Any = None,

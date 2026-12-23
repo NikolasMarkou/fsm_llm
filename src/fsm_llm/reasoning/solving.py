@@ -96,13 +96,7 @@ def solve_graph(registry: ExecutableRegistry) -> SolveGraph:
     execute = states[OrchestratorStates.EXECUTE_REASONING]["call"]
     classifier = load_fsm("classifier")
     (entry,) = classifier["states"]["recommend_strategy"]["classification_extractions"]
-    # DECISION plan-2026-11-23T122249-baa37f40/D-034
-    # The classifier's closed intents and the targets of the strategy call are derived from
-    # the SAME list (`classification_intents(choices)`, at most 15, `analytical` kept): with
-    # the built-in registry they equal the two files, so no byte moves. Do NOT build either
-    # from another list or filter one of them on this path (the model could pick a strategy
-    # the call refuses, or miss one it lists), and do NOT type the strategy names into
-    # `extraction_instructions` or `purpose` again.
+    # Intents and call targets come from the SAME list; never build or filter one separately, or type strategy names into the prompt text again.
     execute["choose"]["targets"] = [choice.target_id for choice in choices]
     execute["choose"]["fallback"] = analytical.target_id
     entry["intents"] = classification_intents(choices)
@@ -154,15 +148,8 @@ def reasoning_summary(trace: dict[str, Any]) -> str:
     )
 
 
-# DECISION plan-2026-11-12T073150-d454fd62/D-005
-# The model is resolved through llm.resolve_model only, which raises ModelNotConfiguredError
-# when nothing is set. Do NOT give `model` a built-in default and do NOT read the environment
-# here by hand. An injected interface (argument or context) needs no model.
-#
-# DECISION plan-2026-11-26T022222-7efd5cb4/D-009
-# A context supplies interface, log, cancel, shared ledger, limits and tools ONLY (`adopt_into`
-# BEFORE the model is resolved): never its `callables`, and no grant exists here. Do NOT build
-# the step hook anywhere but at the start of the run it counts.
+# Resolve the model through llm.resolve_model only: no built-in default, no hand-read environment; an injected interface needs no model.
+# A context gives interface, log, cancel, ledger, limits and tools only (never `callables` or a grant); build the step hook at the run start only.
 async def asolve(
     problem: str,
     *,
@@ -248,9 +235,7 @@ async def asolve(
         )
     seed[ContextKeys.PROBLEM_STATEMENT] = problem
 
-    # DECISION plan-2026-12-08T223831-e2f26d0e/D-018: one `API` per solve, built here and
-    # closed below. Do NOT cache it or put back a solver object with a lock: a solve keeps
-    # nothing between calls, so concurrent solves need no coordination.
+    # One `API` per solve, built here and closed below; do NOT cache it or add a solver object with a lock (a solve keeps nothing between calls).
     api = API.from_definition(
         graph.definition,
         targets=graph.targets,
@@ -289,11 +274,8 @@ async def _arun(
     """The run of ``asolve``: start, step to a terminal state, read the answer."""
     started = time.monotonic()
     conversation_id: str | None = None
-    # DECISION plan-2026-10-01T093600-944e2692/D-054 (D-014): an unfinished solve is
-    # never a result with an answer.
-    # DECISION plan-2026-10-01T093600-944e2692/D-058: every failed solve (a spent budget or
-    # any error) carries what it had. Read it HERE, before `api.close()` ends the
-    # conversation.
+    # An unfinished solve is never a result with an answer.
+    # Every failed solve carries what it had: read the partial context HERE, before `api.close()` ends the conversation.
     suspended: Reason | None = None
     try:
         conversation_id, greeting = await api.astart_conversation(seed)
@@ -303,10 +285,7 @@ async def _arun(
             max_seconds=context.max_seconds,
             before_step=context.step_hook(),
         )
-        # DECISION plan-2026-12-11T071623-9ee64bbc/D-020: a solve the loop stopped without
-        # ending (its dwell rule) is `aborted/<reason>` with `detail["suspended"]` and the
-        # partial context. Do NOT map it before `raise_if_stopped` (the loop cannot see the token
-        # and ledger carried in `before_step`: a cancel or a spent ledger must still win).
+        # A solve the loop stopped without ending is `aborted/<reason>`; call `raise_if_stopped` before mapping it so a cancel or a spent ledger wins.
         suspended = run_suspension(api, conversation_id, results)
         if suspended is not None:
             context.raise_if_stopped()

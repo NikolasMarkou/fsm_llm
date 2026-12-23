@@ -155,7 +155,7 @@ State kinds (`state_kinds.KINDS`):
 
 ## Working here
 
-- Read the `# DECISION plan-.../D-NNN` comments next to the code you edit. They state what not to do, and their tokens are counted by a regression test.
+- Read the comments next to the code you edit. They state what not to do.
 - Keep modules under 800 physical lines. `definitions/fsm.py` (717 lines) is the closest, and `definitions/kinds.py` was split (the `llm` config became `llm_state.py`): split in a pure-move commit before adding code.
 - New state kind: config model in `definitions/`, `KindSpec` in `state_kinds.py` with hooks in a leaf module, add it to `KINDS`, and an executor in `engine/kinds/`.
 - New JsonLogic operator: allow-list in `fsm_llm/constants.py` plus exactly one dispatch table in `expressions/`.

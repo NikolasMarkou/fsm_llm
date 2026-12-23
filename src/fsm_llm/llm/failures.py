@@ -24,17 +24,7 @@ from fsm_llm.llm.providers.reply import is_malformed_tool_call_error
 
 __all__ = ["classify_failure", "reason_of_llm_error"]
 
-# DECISION plan-2026-11-24T193347-3f4530d3/D-010
-# The ORDER is the mapping. litellm's `Timeout` is a subclass of `APIConnectionError` and reports
-# status 408, `APIConnectionError` reports 500, and `ContextWindowExceededError` and
-# `ContentPolicyViolationError` are `BadRequestError`s (400), so a status-first or a
-# nearest-base-first mapper puts them in the wrong bucket. Ollama's garbled tool call is a plain
-# `APIConnectionError` whose text is the only difference, so the marker check runs BEFORE the
-# class names (and needs `tools_sent`). Class names, not `isinstance`: litellm may be imported in
-# exactly one module. Do NOT test the status first, move the marker check after the class names,
-# import a provider class here, or match message text beyond that one detector. A renamed
-# provider class falls through to `http_error` or `unknown`; `test_failure_codes` builds every
-# row from the REAL litellm class so the pin refresh catches it. See decisions.md D-010.
+# The order is the mapping: the marker check runs before the class names, matched by name and never by status, `isinstance` or other message text.
 _BY_CLASS_NAME: tuple[tuple[LlmFailureCode, frozenset[str]], ...] = (
     (LlmFailureCode.CONTEXT_OVERFLOW, frozenset({"ContextWindowExceededError"})),
     (LlmFailureCode.CONTENT_REFUSED, frozenset({"ContentPolicyViolationError"})),

@@ -66,14 +66,7 @@ class Pass1Mixin(_PipelineSurface):
 
         # Step 2: Update context with extracted data
         if extraction_response.extracted_data:
-            # DECISION plan-2026-10-01T093600-944e2692/D-021: an llm
-            # state's data is its one typed result (validated public key,
-            # JSON-native CompletionResponse dump) and is committed as is. Do
-            # NOT run it through clean_context_keys: that drops None values
-            # and internal-prefixed keys at every depth, so `text: None` and a
-            # tool argument such as `{"_id": 1}` or `{"x": None}` would be
-            # silently removed from the calls the consumer runs. Every other
-            # state's model-extracted data is still cleaned. See D-021.
+            # An llm state's typed result is committed as is; never run it through `clean_context_keys`, which drops None values and internal-prefixed keys.
             if executor.cleans_extracted:
                 extraction_response.extracted_data = clean_context_keys(
                     extraction_response.extracted_data, conversation_id
@@ -83,25 +76,7 @@ class Pass1Mixin(_PipelineSurface):
                 committed = extraction_response.extracted_data
                 await arecord_extraction(source_state, committed)
 
-                # DECISION plan-2026-07-19T191147-4b664252/D-005 [STALE]
-                # SHAPE (c) of three DIFFERENT partial-commit contracts in the turn pipeline.
-                # Roll back ONLY the keys this statement commits, then re-raise:
-                #   (a) _execute_state_transition — FULL context snapshot restore, because
-                #       a half-applied transition is worse than a lost handler delta.
-                #   (b) post-transition CONTEXT_UPDATE (below) — NO rollback; the
-                #       transition is already committed and cannot be undone here.
-                #   (c) HERE — scoped rollback. Do NOT "align" this with (a) by
-                #       deep-copying all of context.data: that would also discard the
-                #       deltas of CONTEXT_UPDATE handlers that already SUCCEEDED, which
-                #       D-006 guarantees survive at this timing point (pinned by
-                #       test_pipeline_handler_contract.py::TestPartialHandlerResultsPreserved).
-                # Without this, a permanently-failing critical handler wrote the field
-                # once and then blocked every later turn, while the user turn was popped
-                # from history — get_data() and history disagreed, and the extraction
-                # skip-guard below meant a retry never re-ran. Precedence note: if a
-                # handler delta touched one of `committed`'s keys, the rollback wins.
-                # The snapshot is SHALLOW on purpose: see `commit_with_key_rollback`
-                # (context/commit.py), which holds the BOUNDARY note and does the commit.
+                # Roll back only the keys this commit wrote, then re-raise; never deep-copy all of `context.data`, that discards the deltas of handlers that succeeded.
                 commit_with_key_rollback(
                     instance.context,
                     committed,
@@ -117,9 +92,7 @@ class Pass1Mixin(_PipelineSurface):
                         f"extracted keys {sorted(committed)}"
                     ),
                 )
-                # DECISION plan-2026-09-19T175721-21cd7f8e/D-015: recorded only
-                # after the handlers succeeded, so a rollback leaves no stale
-                # provenance; a handler edit of a key fails the digest compare.
+                # Record provenance only after the handlers succeeded, so a rollback leaves no stale provenance.
                 _record_provenance(instance, committed)
 
         record_extraction_miss(source_state, instance, self.fsm_resolver)

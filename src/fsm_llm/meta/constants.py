@@ -215,7 +215,7 @@ class MetaHandlerNames:
 # listed as core ``handler_only_keys``, so no extraction channel can plant a
 # build trigger, the artifact type or a build verdict. The two internal-prefixed
 # build keys need no entry (core never extracts an internal key, see the
-# FRAMEWORK_ONLY_KEYS anchor).
+# FRAMEWORK_ONLY_KEYS comment).
 META_HANDLER_ONLY_KEYS: tuple[str, ...] = (
     MetaContextKeys.REQUIREMENTS,
     MetaContextKeys.LATEST_REQUEST,

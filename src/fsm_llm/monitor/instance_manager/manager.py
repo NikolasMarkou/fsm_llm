@@ -124,8 +124,7 @@ class InstanceManager(
 
     @dashboard_config.setter
     def dashboard_config(self, config: DashboardConfig | None) -> None:
-        # version is a read-modify-write compound op; lock so concurrent setters
-        # do not lose an increment (DECISION plan_2026-05-29_0c00a594/D-003 [STALE]).
+        # version is a read-modify-write compound op; lock so concurrent setters do not lose an increment.
         with self._lock:
             self._dashboard_config = config
             self._dashboard_config_version += 1
@@ -163,14 +162,7 @@ class InstanceManager(
         with self._lock:
             collector = self._global_collector
             if value.log_level != self._config.log_level and not self._closed:
-                # DECISION plan-2026-11-27T201735-9283c1fd/D-006
-                # Register the new sink BEFORE the old one goes, and assign the config
-                # LAST: this class leaves no gap of its own between a remove and an add (a
-                # record inside the overlap may arrive twice, accepted; loguru can still drop
-                # a record already in flight to the old sink, a known limit), and a registration that raises must
-                # leave the old config, buffer sizes and sink as they were (the route
-                # answers 500). Do NOT remove the old sink first, assign ``_config`` or
-                # resize before the swap succeeded, or restore the old sink on failure.
+                # Register the new sink before the old one goes and assign the config last, so a failed registration leaves the old config, buffers and sink as they were.
                 new_sink = self._setup_loguru_sink(value.log_level)
                 collector.cleanup()  # removes the old sink
                 collector._log_sink_id = new_sink
@@ -247,12 +239,7 @@ class InstanceManager(
             for i in self._instances.values()
         )
 
-    # DECISION plan-2026-12-04T145454-32019baf/D-030
-    # a catalog `attach_roles` replaced is kept (bounded, strong references)
-    # and its usage is read LIVE with the current one, so a catalog attached again or still held by
-    # an instance is counted once (B-03, C-06). Do NOT fold a replaced catalog into `_ended_usage`
-    # at the swap (a meter only grows: a re-attach would count it twice); only the oldest one no
-    # instance holds is folded, when the bound is passed.
+    # A replaced role catalog is kept (bounded) and its usage read live, so a re-attached one counts once; only the oldest one no instance holds is folded into `_ended_usage`.
     def _evict_retired_roles(self) -> None:
         """Hold at most ``MAX_RETIRED_ROLE_CATALOGS`` retired catalogs: fold the oldest one no
         instance holds into ``_ended_usage`` and drop it. Only the interfaces no live source

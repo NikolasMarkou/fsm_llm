@@ -62,13 +62,11 @@ class ReasonToolMixin:
         tool is added), else an overlay of *tools* that holds the ``reason`` tool (the caller's registry is not
         changed). Never raises."""
         name = ReasoningIntegrationKeys.REASONING_TOOL_NAME
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-046: do NOT copy the
-        # caller's tools into a plain ToolRegistry (drops a Caching/Retrying
-        # subclass's execute) and do NOT intercept a user's own `reason` tool.
+        # Never copy the caller's tools into a plain ToolRegistry (it drops a Caching/Retrying subclass's execute) and never intercept a user's own `reason` tool.
         # REACT-05: a user tool named `reason` wins AT CONSTRUCTION. The agent keeps it, runs
         # it like any tool, and registers no reasoning tool. A `reason` tool the user registers
         # on the registry AFTER the agent was built is hidden behind the agent's own: the
-        # overlay answers its own names first (D-052 of plan e2f26d0e), and that fails safe
+        # overlay answers its own names first, and that fails safe
         # (the user's tool, flagged or not, cannot be reached through the agent).
         if name in tools:
             logger.warning(
@@ -87,11 +85,7 @@ class ReasonToolMixin:
                     "Use this when the task requires deep analytical, "
                     "deductive, or critical thinking."
                 ),
-                # DECISION plan-2026-12-08T081741-86494fb1/D-010
-                # `problem` is optional with an empty default, so the graph passes what the model
-                # wrote or "". Do NOT list it as required: a graph fills the one required string
-                # parameter with the task when the model gave no input, and the engine would reason
-                # on a text nobody chose. `_reason` refuses the blank.
+                # `problem` is optional with an empty default, never required: a graph would fill a required string with the task and the engine would reason on a text nobody chose.
                 parameter_schema={
                     "properties": {
                         "problem": {

@@ -383,12 +383,7 @@ async def alog_request(
     try:
         seq = await scope.log.lane_call(scope.root_id, job)
     except asyncio.CancelledError as exc:
-        # DECISION plan-2026-11-24T193347-3f4530d3/D-015
-        # The job still runs (an orphan). Its `provider/error` is queued on the SAME lane, so
-        # FIFO runs it after the request job and `seen` is final: a request is never left
-        # without its error, and nothing is awaited in the cancelled task. Do NOT shield or
-        # await a begin hop here, write the error before the job (no `request_seq`), or narrow
-        # the arm to `Exception` (D-008 of plan 51fde95b). See decisions.md D-015.
+        # The job still runs and its `provider/error` is queued on the same lane behind it; never shield or await here, and never narrow the arm to `Exception`.
         scope.settled(writing)
         cancelled(exc)
         raise

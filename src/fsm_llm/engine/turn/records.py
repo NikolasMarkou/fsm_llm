@@ -30,11 +30,7 @@ def _response_temperature(instance: FSMInstance) -> float | None:
     that is not a number in [0, 2] (a bool or a string included), so a bad
     value fails the turn instead of being dropped or coerced.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-038: a per-conversation
-    # Pass-2 temperature travels on the request, so it applies through an
-    # injected interface too. Do NOT read it at one Pass-2 site only, do NOT
-    # coerce or drop a bad value, and do NOT pass it as an `API(temperature=)`
-    # beside an injected interface (refused). See decisions.md D-038.
+    # The per-conversation Pass 2 temperature travels on the request, so an injected interface gets it too; never coerce or drop a bad value.
     value: float | None = instance.context.data.get(CONTEXT_KEY_RESPONSE_TEMPERATURE)
     return value
 
@@ -44,12 +40,7 @@ def _record_transition_classification(
 ) -> None:
     """Store the turn's transition-classification record under
     ``metadata[METADATA_KEY_TRANSITION_CLASSIFICATION]``."""
-    # DECISION plan-2026-09-30T062855-07ad3f8c/D-038: metadata is the ONLY
-    # home of this record. Do NOT also write it to a ``context.data`` key
-    # (the removed ``_transition_classification_result`` copy): two stores of
-    # one record drift, and an internal-prefixed data key is dropped by
-    # ``clean_context_keys`` anyway. Supersedes the data-key half of
-    # plan-2026-09-21T203800-8a03483a/D-005.
+    # Metadata is the only home of this record; never also write it to a `context.data` key, two stores drift.
     instance.context.metadata[METADATA_KEY_TRANSITION_CLASSIFICATION] = record
 
 

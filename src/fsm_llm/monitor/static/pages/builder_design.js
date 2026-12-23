@@ -36,12 +36,7 @@ const VERBS = {
     redo: 'Redoing', goto: 'Moving to a version', fix: 'Fixing the draft', try: 'Running a try',
     adopt: 'Applying your edit', save: 'Saving to the library', save_session: 'Saving the session',
 };
-// DECISION plan-2026-12-01T144430-bae35b90/D-013
-// A draft the builder cannot write again (`editable: false`) refuses only what needs the builder to write it: these
-// three. Undo, redo, goto and adopt (Edit JSON) call no model and the server takes them on ANY draft; its own reply
-// to a refused /fix names them as the way out ("correct the JSON by hand and apply it again, or go back to an
-// earlier version"). Do NOT refuse them on the page: a hand edit the builder cannot read back (a priority it would
-// number differently, a dangling edge) made every later change impossible, so the diagram could never follow again.
+// A non-editable draft refuses only the commands that need the builder to write it; undo, redo, goto and adopt call no model and must stay available.
 const MODEL_COMMANDS = ['fix'];
 const PROGRESS_POLL_MS = 1200;
 const FIRST_POLL_MS = 250;
@@ -916,10 +911,7 @@ export function canAdopt() {
 
 export async function adoptEdit(doc) {
     const data = await runCommand('adopt', { document: doc }, { echo: 'Edited the JSON by hand' });
-    // DECISION plan-2026-11-30T235344-030aea07/D-050
-    // A refused edit is a 200 whose reply_kind is `refused` (another kind, not an object, too large): the editor
-    // STAYS open with the user's text and the reason is shown beside it. Close it only when the server took the
-    // edit. Do NOT close it for any 200, and do NOT model the refusal as an HTTP error in the probe (review W-2).
+    // A refused edit is a 200 with reply_kind `refused`: keep the editor open with the user's text and show the reason; close it only when the server took the edit.
     if (data && data.reply_kind === 'refused') _host.showReason(_text(data.reply, 400));
     else if (data) _host.closeEditor();
     return data;

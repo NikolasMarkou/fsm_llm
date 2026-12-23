@@ -418,7 +418,7 @@ class TestFieldExtractionHistoryCapping:
 
     def _shared_history_prompt(self, instance, **cfg):
         # The Pass-2 builder uses the shared, already-capped history section
-        # (the Pass-1 twin was deleted, plan-2026-09-21T203800-8a03483a/D-041).
+        # (the Pass-1 twin was deleted).
         builder = ResponseGenerationPromptBuilder(ResponsePromptConfig(**cfg))
         return builder.build_response_prompt(
             instance, _make_state(), _make_fsm_definition(), user_message="hi"
@@ -832,8 +832,7 @@ class TestExtractedDataSectionIsFiltered:
 class TestStep03_1:
     """A3 completion: an extraction's ``context_keys`` can only narrow what
     the state's ``read_keys`` already exposes, and every classifier history
-    line is capped like the field-extraction history
-    (plan-2026-09-21T203800-8a03483a/D-004, D-047)."""
+    line is capped like the field-extraction history."""
 
 
 def _a6_fsm() -> FSMDefinition:
@@ -889,8 +888,7 @@ def _a6_block(prompt: str) -> str:
 class TestStep06A6:
     """A6: ``Conversation.summary`` (the trimmed-history digest) reaches the
     Pass-2 and per-field prompts in a sanitized ``<conversation_summary>``
-    block, and survives ``save_session``/``restore_session``
-    (plan-2026-09-21T203800-8a03483a/D-007)."""
+    block, and survives ``save_session``/``restore_session``."""
 
     def test_a6_no_summary_no_block(self):
         """Guard (passes on the pre-step source): prompts without a summary

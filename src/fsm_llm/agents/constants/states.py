@@ -5,14 +5,7 @@ from __future__ import annotations
 # ---------------------------------------------------------------------------
 # Agent FSM state names
 # ---------------------------------------------------------------------------
-# DECISION plan-2026-09-30T062855-07ad3f8c/D-047: each class names every state
-# of its pattern's FSM, and the code that builds that FSM, its per-state prompt
-# maps and its handler registrations all read these names. Do NOT write a state
-# id as a string literal there, and do NOT drop a member because only the builder
-# reads it: the same literal in a builder and in a handler registration is a
-# lockstep invariant nothing checks (a rename in one place leaves a handler that
-# never fires). A pattern that is a JSON file names its states in the file and
-# has no class here. See decisions.md D-047.
+# Each class names every state of its pattern's FSM; never write a state id as a string literal in a builder or handler registration (a rename leaves a handler that never fires).
 
 
 class MakerCheckerStates:

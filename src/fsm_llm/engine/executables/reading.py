@@ -8,7 +8,7 @@ It holds the file reading (``_members``, ``_read_document``), the two phases of 
 (``_in_rounds``: every item without ``extends`` first, then the presets in rounds), the snapshot
 and its assembly (``_Snapshot``, ``_assemble``), and the methods ``load_sources``,
 ``_read_paths``, ``_build_file``, ``_staged_bases`` and ``_add_from_source``. The contract of
-each method is in the docstring of ``registry``; the leaf ``_lock`` rule is anchored there and
+each method is in the docstring of ``registry``; the leaf ``_lock`` rule is stated there and
 binds these methods too.
 """
 
@@ -152,11 +152,7 @@ def _assemble(
     cased: dict[str, str] = {}
     held: set[str] = set()  # ids served from memory, closed to a file of any version
     refused: list[str] = []
-    # DECISION plan-2026-11-24T043150-a555dcfe/D-031
-    # A code-backed or registered entry (source `_MEMORY`) always precedes a file, whatever the
-    # order of the candidates: a built-in registered after `from_paths` must not lose its id to a
-    # user file of the same name. Do NOT sort path entries (their order is the registration order
-    # of the paths) and do NOT rely on the caller to register built-ins first.
+    # A code-backed or registered entry always precedes a file whatever the candidate order; never sort the path entries or rely on the caller's order.
     ordered = sorted(candidates, key=lambda c: c[1] != _MEMORY)
     for executable, source in ordered:
         key = (executable.id, executable.version)
@@ -324,25 +320,7 @@ class ReadingMixin:
                 (e.source, e.executable)
             )
 
-        # DECISION plan-2026-12-01T194323-0bcc06f1/D-013
-        # A base file that is present but fails HARD in this pass (half-saved JSON, a document
-        # that does not validate) is still SERVED from its kept entry, so a preset built on it
-        # must keep loading: the third source below is the kept entry of a label in `keep`.
-        # `keep` holds only files that failed for their own reason: a preset that waits for a
-        # base is not in it until `_in_rounds` gives up on every waiting preset at once, so the
-        # kept entry of a WAITING file is never offered as a base (D-015: a provisional failure
-        # that was later taken back lent a stale base, and a cycle of presets written over
-        # plain files loaded). Do NOT add a provisional failure state or a retraction, do NOT
-        # read a file entry of the previous snapshot for a label NOT in `keep` (a file removed or
-        # replaced in this pass: the preset must follow the file as it is now, or fail when it
-        # is gone), do NOT keep a second version ranking or a second first-wins rule next to
-        # `_assemble` (a base the registry refuses, among the entries known when the dependent
-        # is bound, is never the base: D-014), do NOT add a rebuild-until-stable loop (D-016
-        # of plan 0bcc06f1: unprototyped, and the hold-back machinery it would resemble failed
-        # in four review rounds; the residual layouts are documented and pinned), do NOT make a
-        # preset wait on other files (the phases of `_in_rounds` replace the hold-back), and do
-        # NOT take a second lock here: `reload` keeps the one atomic swap (D-059 of plan
-        # ace7a8c8). A staged entry competes by FILE order, not by the round it loaded in.
+        # A base that fails hard in this pass is served from its kept entry (labels in `keep` only); no provisional failure state, second ranking, rebuild loop or second lock.
         def lookup(ident: str) -> ExecutableEnvelope | None:
             fold = ident.casefold()
             pool = [(at[lab], e, lab) for lab, e in staged.get(fold, {}).items()]

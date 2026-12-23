@@ -263,16 +263,7 @@ def _read_at(fd: int, size: int, offset: int) -> bytes:
         os.lseek(fd, where, os.SEEK_SET)
 
 
-# DECISION plan-2026-11-26T213359-77e5fef9/D-005
-# A re-open of an evicted writer trusts the middle of the log and checks the tail: ONE bounded
-# window from the end (never the whole file) gives the `seq` of the last committed line, which the
-# writer compares, with the file identity, to what it recorded at the eviction. Do NOT continue
-# from the recorded `seq` without reading the file (the lock was free while the writer idled:
-# another process may have appended, cut or replaced the log, and the next line would fork it),
-# do NOT guess when the window cannot decide (None: the caller scans), do NOT skip a last line
-# that fails `decode_event`, and do NOT use this for a first open or `resume` (full scan, which
-# also finds a gapped middle). The identity check (inode, device, last `seq`) is not a proof:
-# a copy written over a deleted log can reuse both. See decisions.md D-005.
+# A re-open of an evicted writer checks the last `seq` in one bounded tail window; never continue from the recorded `seq` unread or use this for a first open.
 def _tail(fd: int, size: int) -> tuple[int, int] | None:
     """``(end offset of the last committed line, its seq)`` from the last ``_TAIL_BYTES`` of *fd*.
 
@@ -498,24 +489,8 @@ class JsonlWriter:
         if size > good:  # a torn tail: we hold the lock, so cutting it is ours to do
             _truncate(self._fd, good)
 
-    # DECISION plan-2026-11-17T100529-21e6f00d/D-011
-    # This is a LOCAL writer: do NOT replace it with, or share it as, an atomic-save helper
-    # (an append is not a replace, so the shared fileio.atomic_write does not fit). Do NOT
-    # use a buffered open("ab") (a SIGKILL lost 10 to 22 acknowledged events), a text-mode open (newline translation, the locale codec), str.splitlines()
-    # (U+2028 and U+0085 would cut one event into three), default=str or indent= in the
-    # encoder (hidden reprs, gigabytes on 3.14), or a second write per event (a kill between
-    # the two leaves a torn line). One event is one _write of the whole line (a batch is one
-    # _write of its concatenated lines), looped only over a short write; a partial line may
-    # exist only as a torn tail, cut by the next lock holder, so any interrupted write
-    # poisons this writer. See D-011 and D-012.
-    # DECISION plan-2026-11-24T193347-3f4530d3/D-014
-    # The line and its seq are written under `_guard`; the fsync of a checkpoint runs AFTER it,
-    # under `_sync_guard`, so an inline append on the event loop never waits for a disk that a
-    # lane thread is flushing. Do NOT fsync before the write or return before the fsync (a
-    # checkpoint is acknowledged only when durable), do NOT swallow a failed fsync (it poisons
-    # the writer and the append raises: the call the checkpoint protects must not run), do NOT
-    # take `_sync_guard` while holding `_guard` (order: `_sync_guard`, then `_guard`), and do NOT
-    # close a descriptor outside both locks. See decisions.md D-014.
+    # A local writer, never a shared atomic-save helper: no buffered or text-mode open, str.splitlines(), default=str or second write per event; one event is one write.
+    # The line is written under `_guard` and a checkpoint is fsynced after it under `_sync_guard`: never return before the fsync, swallow its failure or nest the locks.
     def append_many(
         self, events: Sequence[Mapping[str, Any]], *, checkpoint: bool = False
     ) -> list[int]:

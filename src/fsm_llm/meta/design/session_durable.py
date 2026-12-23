@@ -77,15 +77,7 @@ class DurableMixin(_SessionSurface):
         self, name: str | None = None, *, overwrite: bool = False
     ) -> DesignReply:
         """Keep the session under ``name``; see the module contract."""
-        # DECISION plan-2026-11-30T235344-030aea07/D-034
-        # NOTHING is written to the design folder until the user gives this command: a session
-        # that never asked leaves the library as it found it (criterion 7 of the plan, the rule of
-        # ``save``), and the name is chosen by a person, so no automatic name can replace the saved
-        # session of an earlier chat on the same artifact. After it, every change is written
-        # inside its own reply. Do NOT write the file from ``start``, ``load`` or the first
-        # version "because a library is attached", do NOT derive a name from the loaded artifact
-        # and write under it unasked, and do NOT replace a file this session did not create or
-        # resume without ``overwrite``.
+        # Nothing is written to the design folder until the user gives this command and a name; never write unasked or replace a file this session did not create without ``overwrite``.
         if self._history.current is None:
             return self._reply(NO_DRAFT, ReplyKind.REFUSED)
         if self._library_dir is None:
@@ -211,14 +203,7 @@ class DurableMixin(_SessionSurface):
 
     def open_design(self, saved: SavedDesign) -> DesignReply:
         """Open a ``SavedDesign`` ``find_design`` found; see the module contract."""
-        # DECISION plan-2026-11-30T235344-030aea07/D-036
-        # A design file is data from disk: every version is judged AGAIN here and the stored file
-        # carries no verdict; the request lines and texts were cleaned by ``store.decode_design`` and
-        # the requirements are cut again by ``_carry_lines``, because ``<requirement>`` sits outside
-        # the data fences of a later prompt. The history is replaced only after EVERY version was
-        # rebuilt and judged. Do NOT trust ``is_valid`` or a warning count from the file, do NOT
-        # hand a stored line to a prompt as it was read, and do NOT restore the file's ownership of
-        # a library entry that changed since (``/save`` would replace someone else's change).
+        # A design file is data from disk: every version is judged again and stored lines are cleaned; never trust a stored verdict or restore ownership of a changed entry.
         try:
             versions = [self._version_of(saved, row) for row in saved.versions]
         except Exception as e:  # a document the checker cannot read: nothing changes
@@ -244,13 +229,7 @@ class DurableMixin(_SessionSurface):
     def _version_of(
         self, saved: SavedDesign, row: Any
     ) -> tuple[DraftVersion, DraftCheck]:
-        # DECISION plan-2026-11-30T235344-030aea07/D-040
-        # The stored spec is kept ONLY when it compiles back to the stored artifact: the next edit
-        # starts from the spec, while /show, /check and the page show the
-        # artifact, so a file whose spec differs would edit a draft nobody was shown (and a
-        # read-only document would look editable). A pair that does not match loses the spec and
-        # the edit decompiles the artifact. Do NOT trust a stored spec because the artifact was
-        # judged, and do NOT keep it "when it is close": the one rule is the round trip.
+        # The stored spec is kept only when it compiles back to the stored artifact, else the edit decompiles the artifact; the round trip is the one rule.
         check = self._judge(saved.kind, row.artifact)
         spec = row.spec
         if spec is not None and not spec_matches(

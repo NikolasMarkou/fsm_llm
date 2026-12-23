@@ -120,7 +120,7 @@ Exit codes: 0 ok, 1 failure (for `validate`: any error issue, or any warning wit
 
 ## Working here
 
-- Read the `# DECISION` anchors next to the code you change; they state what not to do. Keep the anchor lines when moving code.
+- Read the comments next to the code you change; they state what not to do. Keep them with the code when moving it.
 - A new public name goes in the defining module's `__all__` and in `__init__.py`'s import and `__all__`; then run `make api-snapshot` from the repo root and review the diff.
 - New limits and fixed texts go in `constants.py` with the `SKILL_` prefix.
 - A new loader issue with a fixed message goes in `catalog._MESSAGES`, and in `catalog._ERROR_CODES` if it is an error. A new edit refusal code must first exist in `fsm_llm.constants.FILE_EDIT_CODES`, which is shared.

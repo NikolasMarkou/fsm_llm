@@ -89,16 +89,7 @@ class BuilderSessions:
         # the same MetaBuilderAgent corrupting its internal state (the agent is not
         # re-entrant). Mutated only under lock().
         self.busy: set[str] = set()
-        # DECISION plan-2026-11-27T102400-1f0925d2/D-004
-        # Extends the D-054 anchor in reserve to a start in flight. Reserved
-        # starts (one token each). A start reserves its token in the SAME lock block as the
-        # cap check, before agent.start, so a burst cannot pass the cap. A token counts
-        # against the session cap AND MAX_ABANDONED_BUILDERS from the reservation to the end
-        # of its thread: a start that times out (504) or is cancelled keeps its thread, so
-        # counting only the ones already given up lets a burst of starts leave every one of
-        # them running. Do NOT release at the 504 (the thread still runs, D-054), do NOT
-        # count only the detached ones, do NOT check and reserve in two lock blocks, and do
-        # NOT await in the arm that detaches (a cancel is raised).
+        # Starts in flight, one token each, reserved in the same lock block as the cap check and counted against both bounds until the thread ends (a timed-out start still runs).
         self.starting: set[str] = set()
         # Strong references to fire-and-forget tasks (the loop keeps only weak ones).
         self._background_tasks: set[asyncio.Future[Any]] = set()
@@ -120,12 +111,7 @@ class BuilderSessions:
 
     async def reserve(self, *, max_sessions: int, max_running: int) -> str:
         async with self.lock():
-            # DECISION plan-2026-11-19T025425-51fde95b/D-054
-            # A force-deleted build whose worker still runs stays COUNTED until the
-            # thread ends (an id in busy with no live session), against the
-            # session cap and MAX_ABANDONED_BUILDERS. Do NOT stop counting it on the
-            # delete (hidden model loops starve the shared thread pool), and do NOT add
-            # an executor or a thread cancel for it (a model call cannot be stopped).
+            # A force-deleted build whose worker still runs stays counted against both bounds until its thread ends; a model call cannot be stopped.
             orphans = len(self.busy - self.sessions.keys())
             running = orphans + len(self.starting)
             held = len(self.sessions) + running
@@ -222,15 +208,7 @@ class BuilderSessions:
                 self.sessions.pop(sid, None)
                 logger.debug(f"Cleaned up stale builder session: {sid}")
 
-    # DECISION plan-2026-11-28T175224-276ef57a/D-025
-    # A completed build is a session like any other: it stays in sessions with its
-    # result until its TTL (or a delete), counts against the session cap, and is never in
-    # busy, starting or the abandoned bound (it holds no worker). At the
-    # cap a start drops the OLDEST idle completed sessions to make room, never a running one
-    # (a session with a send in flight, a start in flight, an unfinished build). Do NOT pop
-    # the session at completion (GET /api/builder/result answered 404 right after "build
-    # it"), do NOT count a completed session as a running slot, do NOT evict a session that
-    # is busy or not complete.
+    # A completed build stays a session until its TTL or a delete and counts against the session cap only; at the cap a start evicts the oldest idle completed ones, never a running one.
     def evict_completed(self, count: int) -> None:
         """Drop up to *count* idle completed sessions, oldest first. The caller holds the
         session lock; an idle agent is not being mutated, so ``is_complete`` is safe."""

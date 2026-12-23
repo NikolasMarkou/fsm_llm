@@ -162,13 +162,7 @@ WHEN_RULES = (
     "states holds nothing: the edge with no when is taken whenever the when is not met."
 )
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-070
-# The FSM text says a confirmation state is for a task that asks the user to approve something, and that
-# telling the user a result is the reply of the last state: after D-067 taught the `confirmed` key, both
-# models put a confirm state in all 36 builds, also in the ticket task, whose bot then said "opened"
-# before it asked "is this correct?" (0 of 36 ended inside the script, ticket now does). Do NOT drop
-# the second half (the first half alone read as an order to confirm everything) and do NOT move it to
-# code: no rule knows which task states a result and which asks for approval.
+# The FSM text says a confirmation state is for a task that asks approval and that a result is the last state's reply; keep both halves, and keep it out of code.
 _TYPE_EXAMPLES: dict[ArtifactType, str] = {
     ArtifactType.FSM: (
         "Create states with unique state_ids, descriptions, and purposes. "
@@ -281,9 +275,7 @@ def build_response_format(
     not on the allow-list (no enum when there are no targets). Never raises for an
     ``ArtifactType`` member. ``roles`` as in :func:`artifact_schema`.
     """
-    # DECISION plan-2026-09-24T091842-c1d5bfbc/D-010: the enum is the grammar that steers the
-    # model (ollama's ``format`` is this schema verbatim). Do NOT drop it back to a free string:
-    # a free string lets the model invent an id that only fails later in the check.
+    # The enum of ids is the grammar that steers the model; never a free string, which lets the model invent an id that fails only later in the check.
     schema = artifact_schema(artifact_type, roles)
     ids = [t.id for t in targets]
     if ids and artifact_type == ArtifactType.WORKFLOW:
@@ -333,11 +325,7 @@ def _roles_block(artifact_type: ArtifactType, roles: RoleFacts | None) -> str:
     )
 
 
-# DECISION plan-2026-12-04T145454-32019baf/D-018
-# the role rules enter the build prompt only when roles are on for an FSM,
-# else this is "" and the prompt is byte-identical to a roles-off one (pinned by
-# `tests/fixtures/builder_prompt_bytes.json`). Do NOT add role text, or a sentence about roles
-# being off, to the default prompt.
+# The role rules enter the build prompt only when roles are on for an FSM, else "" and the prompt is byte-identical to a roles-off one; no role text in the default prompt.
 def _role_rules(artifact_type: ArtifactType, roles: RoleFacts | None) -> str:
     """``ROLE_RULES`` plus its model sentence for an FSM with roles on, else ``""``."""
     if roles is None or artifact_type != ArtifactType.FSM:

@@ -27,11 +27,8 @@ def resolve_agent_model(model: str | None = None) -> str:
           it too. An agent that holds an injected ``llm_interface`` does not
           come here: see ``config_for_interface``.
 
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-013
-    Do NOT make the ``model`` setting default to ``None`` and resolve later:
-    ``config.model`` is read directly at more than 20 sites (native_fc,
-    SelfConsistency, ReasoningReact, meta builder, log lines),
-    and every one of them needs a concrete string.
+    Do NOT make the ``model`` setting default to ``None`` and resolve later: ``config.model`` is
+    read directly at many sites and every one of them needs a concrete string.
     """
     return resolve_model(model)
 
@@ -67,24 +64,14 @@ _LimitT = TypeVar("_LimitT", bound="int | None")
 
 
 def _refuse_bool_number(v: Any) -> Any:
-    # DECISION plan-2026-11-06T093029-0068b055/D-020: do NOT accept a bool
-    # as a number. ``True`` is an ``int`` subclass and pydantic coerces it
-    # to 1 / 1.0, so ``temperature=True`` or ``max_iterations=True`` would
-    # run as a silent 1; it is a caller mistake, not a value. Digit strings
-    # and integral floats still coerce as before.
+    # Never accept a bool as a number: pydantic coerces `True` to 1, so `temperature=True` would run as a silent 1; it is a caller mistake.
     if isinstance(v, bool):
         raise ValueError("must be a number, not a bool")
     return v
 
 
 def _bound_int_limit(v: _LimitT) -> _LimitT:
-    # DECISION plan-2026-11-06T093029-0068b055/D-030 (extends D-020,
-    # step 12.35): an int field stops at ``Defaults.MAX_INT_LIMIT``, the bound
-    # ``require_int_limit`` puts on every constructor limit. Do NOT accept
-    # more: ``max_iterations=10**5000`` was valid and its ``repr()`` raised
-    # (the 4300-digit conversion limit), as did every log line and JSON
-    # dump of the config. Do NOT clamp (a refusal tells the caller);
-    # ``auto_summarize_after`` is already capped far below this.
+    # An int field stops at `Defaults.MAX_INT_LIMIT` and refuses more, never clamps: `max_iterations=10**5000` was valid and its `repr()` raised in every log line.
     if v is not None and v > Defaults.MAX_INT_LIMIT:
         raise ValueError(f"must be at most {Defaults.MAX_INT_LIMIT}")
     return v
@@ -140,11 +127,7 @@ def config_for_interface(
           else ``PLACEHOLDER_MODEL``; never raises for the model, because the
           interface, not this config, decides which model answers. A ``model`` in *fields* wins.
     """
-    # DECISION plan-2026-11-12T073150-d454fd62/D-005
-    # Do NOT build ``AgentSettings()`` eagerly for an agent that holds an injected
-    # interface: with no built-in model it would raise for a user test that
-    # passes only a double. Do NOT read a model from the interface any other
-    # way than ``interface_model`` (a mock attribute is not a model).
+    # Never build `AgentSettings()` eagerly for an agent with an injected interface (with no model it would raise), and read a model from the interface only through `interface_model`.
     if llm_interface is None and not model_owned_elsewhere:
         return config_cls(**fields)
     model = interface_model(llm_interface) or model_or_placeholder()

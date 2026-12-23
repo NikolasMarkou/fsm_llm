@@ -1,7 +1,7 @@
 """How a bounded run stops without ending its conversation: the two probes of the run loop, and
 ``run_suspension``, the one reading of a loop that returned.
 
-``_run_rounds`` (``run.py``) asks both once per round (the D-029 and D-017 anchors there say where
+``_run_rounds`` (``run.py``) asks both once per round (the comments there say where
 and why): ``settled_suspension``, before the budgets, returns the reason the top frame waits on a
 record of its own (a ``wait`` state's running record: ``Reason.AWAITING_NOTICE``; a ``call``
 state's record whose approval is pending: ``Reason.AWAITING_APPROVAL``, D-033); the dwell view

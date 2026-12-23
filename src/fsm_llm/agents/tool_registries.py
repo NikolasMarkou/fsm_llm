@@ -98,12 +98,7 @@ class CachingToolRegistry(ToolRegistry):
         A ``gated`` call (one an approver granted) always runs and is never
         cached: one approval covers exactly one execution.
         """
-        # DECISION plan-2026-10-01T093600-944e2692/D-033: a granted call
-        # bypasses the cache both ways. Do NOT serve it from the cache (the
-        # approver approved an execution that would never happen, and the
-        # model reports it as done) and do NOT store its result (a later
-        # identical call, granted or not, would replay the side effect's
-        # result without running). See D-052 of plan 06a5ec0a, D-008, D-033.
+        # A granted call bypasses the cache both ways: never serve it from the cache (the approved execution would not happen) and never store its result.
         if gated:
             return super().execute(tool_call, gated=True)
         key = self._cache_key(tool_call)
@@ -171,12 +166,7 @@ class RetryingToolRegistry(ToolRegistry):
 
     def _retryable(self, tool_call: ToolCall, *, gated: bool) -> bool:
         """True when a failed *tool_call* may be re-run. Never raises."""
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-052: one approval = one
-        # call (D-015). The approval gate and grant spend run once per executor
-        # turn, so a retry here would re-run an approved side effect with no
-        # second approval. Do NOT retry a requires_approval tool, and do NOT
-        # retry any granted execution (the executor passes `gated=True`, D-008
-        # of plan 944e2692; the registry cannot see the policy itself).
+        # One approval is one call: never retry a requires_approval tool or any granted execution, which would re-run an approved side effect with no second approval.
         if gated:
             return False
         try:
@@ -222,14 +212,9 @@ class OverlayToolRegistry(ToolRegistry):
     filtering (``SemanticToolRegistry.retrieve``) is not carried over.
     """
 
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-052: a live view, not a
-    # snapshot. The snapshot kept a tool's construction-time flag while
-    # `execute` ran the caller's current definition, so a tool re-registered
-    # on the caller's registry with requires_approval=True ran unasked, and
-    # the run() refusal could not see a flag added after construction. Do NOT
-    # copy `base`'s tools into this registry again.
+    # A live view of `base`, never a snapshot: a copy kept a tool's construction-time flag, so a tool later flagged requires_approval ran unasked.
     def __init__(self, base: ToolRegistry) -> None:
-        # `execute` passes `gated` on to *base* (D-033).
+        # `execute` passes `gated` on to *base*.
         refuse_execute_without_gated(base)
         super().__init__()
         self._base = base
@@ -240,13 +225,7 @@ class OverlayToolRegistry(ToolRegistry):
     def _owns(self, name: str) -> bool:
         return super().__contains__(name)
 
-    # DECISION plan-2026-12-08T223831-e2f26d0e/D-052
-    # A name registered on the overlay (a private primitive of a pattern, the `reason` tool) resolves
-    # to the overlay, whatever `base` holds. Do NOT let `base` win a name the overlay holds (a tool the
-    # host registered on the agent's registry after the run started took the place of the private
-    # record tool for the rest of the run, the reverse of D-014 for `_PrivateTools`), and do NOT drop
-    # the check at the start of a run (`NameCollisionError`: it is the clear early error). See
-    # decisions.md D-052.
+    # A name registered on the overlay resolves to the overlay whatever `base` holds: never let `base` win it, and keep the `NameCollisionError` check at the start of a run.
     def list_tools(self) -> list[ToolDefinition]:
         own = self._own_tools()
         names = {t.name for t in own}

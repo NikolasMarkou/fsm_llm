@@ -247,19 +247,7 @@ class EventLog(ToolEventsMixin):
         """True at level ``values``; a producer builds no blob when this is False."""
         return self._privacy is PrivacyLevel.VALUES
 
-    # DECISION plan-2026-11-26T213359-77e5fef9/D-004
-    # The bound is a table policy of THIS class, not a layer. A writer is evicted only when no
-    # append holds it (a pin, taken under `_guard` at the lookup and dropped after the fsync)
-    # and it is not poisoned (an eviction would heal it silently), least recently used first,
-    # and it is CLOSED INSIDE `_guard` (two `os.close`, no wait, no lane): do NOT pop it and
-    # close outside (a concurrent lease would meet the held flock: a spurious LogLockedError),
-    # do NOT wait for a lane job here (a lane thread can evict), do NOT evict a pinned or a
-    # poisoned writer. After an eviction the flock is gone, so `_live` (ids appended to and not
-    # released) is the in-process owner rule: `open_existing` refuses a live id, `has_writer`
-    # reads it, `prune` skips it, `release` and `_close_lane` forget it. A re-open of a live id
-    # is the SAME `JsonlWriter` open as a first one (lstat, O_NOFOLLOW, same-file check, lock
-    # refused never waited, torn tail cut) with `create=False`: a vanished log is
-    # `LogCorruptError`, never recreated at seq 1. See decisions.md D-004.
+    # A writer is evicted only when unpinned and not poisoned, and is closed inside `_guard`; after that `_live` is the owner rule and a re-open never recreates a log.
     @contextmanager
     def _lease(
         self, conversation_id: str, *, held: bool = False
@@ -377,8 +365,7 @@ class EventLog(ToolEventsMixin):
     # reads a pop with no push as a phantom frame and a child record with no push as
     # `LogCorruptError`. One wait covers every inline writer (one dict read when nothing is
     # in flight); a lane thread never waits (its jobs are the ordered ones). Past
-    # `LANE_WAIT_SECONDS` the write is REFUSED, never made out of order. See decisions.md
-    # D-008 and D-009.
+    # `LANE_WAIT_SECONDS` the write is REFUSED, never made out of order.
     def _await_deferred(self, conversation_id: str) -> None:
         job = self._deferred.get(conversation_id)
         if job is not None and not on_lane_thread() and not settle([job]):
@@ -411,14 +398,7 @@ class EventLog(ToolEventsMixin):
         OS failure.
         """
         check_conversation_id(conversation_id)
-        # DECISION plan-2026-11-18T071726-5a6a1f80/D-007
-        # The writer lock is taken HERE, before the caller reads a byte of the log: what it then
-        # folds is exactly what it will continue. Do NOT fold first and lock after (another
-        # resumer would fold the same log and both would continue it: a TOCTOU on a file with
-        # one writer), do NOT take the lock in the caller after a check of "no live writer" (the
-        # check and the lock are one step or none), and do NOT create the file, the `.lock` or
-        # the directory for an unknown id (it must raise and leave nothing). A log that is a
-        # link is refused inside `JsonlWriter`, also before the lock. See decisions.md D-007.
+        # Take the writer lock here, before the caller reads the log; never fold first and lock after, and never create a file, lock or directory for an unknown id.
         with self._guard:
             if self._closed:
                 raise LogWriteError("the event log is closed")
@@ -438,16 +418,7 @@ class EventLog(ToolEventsMixin):
         reserved = sorted(_RESERVED_FIELDS.intersection(fields))
         if reserved:
             raise EventPayloadError(f"the log assigns {reserved}; they are not fields")
-        # DECISION plan-2026-11-18T071726-5a6a1f80/D-016
-        # EVERY event of every append path passes here, so the privacy level is applied HERE:
-        # at `shape` the payload is cut to the per-type allow-list (`privacy.SHAPE_FIELDS`) and
-        # the event is marked `lvl: "shape"`. Do NOT filter in the producers instead (a new
-        # field would leak until someone remembers), do NOT drop only the large fields or keep
-        # a `*_ref` (a short user message hashes to a recoverable ref), and do NOT infer the
-        # level from "no state_ref" (it cannot tell a values log a shape writer continued).
-        # The marker is what makes a fold refuse a shape log loudly instead of returning None
-        # ("unknown id"). The default stays `values` (a shape log cannot restore anything).
-        # See decisions.md D-016.
+        # Every event passes here, so the privacy level is applied here: never filter in the producers, keep a `*_ref` at `shape` or infer the level from a missing ref.
         payload = dict(fields) if self.stores_values else shape_only(event_type, fields)
         envelope = {
             **to_jsonable(payload),

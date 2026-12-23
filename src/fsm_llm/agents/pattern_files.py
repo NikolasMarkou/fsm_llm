@@ -66,21 +66,8 @@ PATTERN_ORDER: tuple[str, ...] = (
 )
 
 
-# DECISION plan-2026-11-24T043150-a555dcfe/D-015
-# The shape rules of the shipped pattern files are held by tests/test_fsm_llm_agents/
-# test_pattern_shapes.py and a JSON file carries no anchor. Do NOT edit a file so that a rule stops
-# holding (an unconditional lowest-priority fallback edge, conclude on evidence, strict === flags,
-# `any` for artifact fields, no None context_keys, no state-level bulk call: the classification
-# variant of `think` keeps its bulk fill, because tool_name is classification-owned there and relies
-# on it when the classifier declines), do NOT drop the shape test when a file replaces a builder, and
-# do NOT let an option select the `approval` variant: the agent selects it from its one HITL
-# predicate (`Agent._hitl_active`). See decisions.md D-015.
-# DECISION plan-2026-12-08T223831-e2f26d0e/D-009
-# react.json and reflexion.json write the loop edges their record states share once: a one-item
-# `$each` in `body.fsm` binds the literal list as `loop_edges` and produces the `states` key. Do NOT
-# move the edges into the options of the pattern (a caller could then rewrite the graph) and do NOT
-# read `body.fsm["states"]` of these files: the states exist only in an instance, and a variant op
-# addresses `/$each/do/$value/<state>`. See decisions.md D-009.
+# The shape rules of the shipped pattern files are held by tests/test_fsm_llm_agents/test_pattern_shapes.py: never edit a file so a rule stops holding, and no option selects the `approval` variant.
+# react.json and reflexion.json write their shared loop edges once through a one-item `$each`: never move the edges into the pattern options or read `body.fsm["states"]` of these files.
 @cache
 def _document(name: str) -> dict[str, Any]:
     """The parsed document of *name*, shared: never hand it out, copy it."""

@@ -145,7 +145,7 @@ Callers include `fsm_llm.__init__`, `fsm_llm.__main__`, `engine/api/eval_run.py`
 
 ## Working here
 
-- Read the `# DECISION plan-.../D-NNN` comments next to the code you change; they state what not to do. Keep them with their code (a regression test counts the tokens).
+- Read the comments next to the code you change; they state what not to do. Keep them with their code.
 - New lint rule over a loaded FSM: add it to `check_fsm` in `check.py` (or `roles.py` / `team.py`), pick a code, decide error vs warning and whether it belongs in `_FLOW_ERRORS`, `_CHECK_ONLY_ERRORS` or `_NOT_REPAIRED`, and give it a `fix` if a repair loop should act on it. `narration-state` and `redundant-gate` have corpus tests over `examples/` in `tests/test_fsm_llm/test_check_fsm.py`.
 - New model-origin refusal: add the predicate to `executable_model.py` so V7 and G5 share it, then check whether `eval_gate._state_codes` needs it too.
 - New string field read by a prompt: consider adding it to `executable_pattern.TEXT_KEYS`.

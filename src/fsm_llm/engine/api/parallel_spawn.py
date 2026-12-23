@@ -352,16 +352,7 @@ def _drop(
         drop(runs)
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-002
-# A branch that is a run is a SPAWNED root run joined by this state. Do NOT push the branches as
-# frames (the stack fold is depth-indexed and single-stack), do NOT host them here (the Runner is
-# the one child host), do NOT mint a second handle for a record that has `handles` (a retry would
-# start a second run), do NOT take a target, an input, a role or a graph from the record (derive
-# them: `_plan`, and the Runner from the parent's definition), do NOT take a `call_done` that is
-# not of source `run` or not correlated with a handle of the record, do NOT consume a notice
-# before the record that holds its entry is written, and do NOT drop the losers before the final
-# record is written (a death between the two would leave the state waiting for runs nobody
-# resumes). See decisions.md D-002.
+# A run branch is a spawned root run joined here, never a pushed frame; derive it from the definition, never mint a second handle, write the final record before dropping losers.
 async def settle_runs(
     api: _ApiSurface,
     root_id: str,

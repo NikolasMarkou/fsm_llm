@@ -135,84 +135,11 @@ class BasePromptConfig:
 class BasePromptBuilder:
     """Base class with shared functionality for all prompt builders."""
 
-    # DECISION plan-2026-07-18T162030-a02151fe/D-017 [STALE]: ALLOW-list, not a deny-list.
-    # Do NOT reintroduce a `_CRITICAL_TAGS` enumeration of structural tags to
-    # escape. That design was a live injection bypass: the denylist and the tags
-    # the prompt builders actually emit were two hand-maintained lists, and they drifted:
-    # `previously_extracted`/`still_missing` were emitted by build_refinement_prompt
-    # but were never added to the 48-entry denylist, so a user message carrying
-    # them reached the built prompt unescaped and indistinguishable from the
-    # framework's own wrappers. Escaping every tag EXCEPT a tiny known-inert set
-    # means a tag later added to a prompt builder is covered without editing a list.
-    # Widening _SAFE_TAGS re-opens that hole for the tag added — each addition
-    # needs a seam test in test_prompt_injection_seam.py proving it is not
-    # structural.
-    #
-    # SCOPE CORRECTION (D-024): "covered automatically" is a claim about the
-    # ALLOW-LIST, not about the regex. What is escaped is still exactly what
-    # _TAG_PATTERN matches, and that is narrower than "any tag-like text" —
-    # attributes are not inspected, so `<b onclick="...">` passes through on the
-    # strength of its tag name alone.
+    # An ALLOW-list, never a `_CRITICAL_TAGS` denylist (it drifted from the tags the builders emit, a live injection bypass); each `_SAFE_TAGS` addition needs a seam test, and attributes are not inspected.
     _SAFE_TAGS: ClassVar[frozenset[str]] = frozenset({"b", "i"})
-    # DECISION plan-2026-07-18T162030-a02151fe/D-024 [STALE]
-    # `\s*` after `</?` is load-bearing — do NOT drop it as noise. Without it the
-    # pattern required a letter IMMEDIATELY after `<`, so `< task>` and
-    # `<   persona>` were left unescaped while `<task>` was escaped. See D-024.
-    #
-    # DECISION plan-2026-07-18T162030-a02151fe/D-026 [STALE]
-    # BOTH `\s*` around the optional slash are load-bearing. D-024 placed one only
-    # AFTER the slash, which closed the OPENER form and left the CLOSING form
-    # wide open: `< /task>` was unmatched and reached the prompt raw, and
-    # `<\n/task>` was MANUFACTURED into a live `< /task>` by the newline strip
-    # below — the exact defect D-024 claims to have fixed, surviving for closers.
-    # Closing the framework's own `<task>`/`<response_generation>` wrapper early
-    # is a stronger injection primitive than opening a new tag, so do NOT drop
-    # the leading `\s*` as symmetry noise.
-    #
-    # The slash is grouped as `(?:\s*/)?` and NOT written as the more obvious
-    # `<\s*/?\s*`. Do not "simplify" it back: the two forms accept exactly the
-    # same language (verified exhaustively over every string of length <=5 over
-    # `<>/ \t ab1.-`, 111110 cases, zero divergence), but `\s*/?\s*` puts two
-    # ambiguous whitespace runs side by side, so a non-matching `<` followed by
-    # a long run of spaces backtracks quadratically — measured 3229ms vs 1.8ms
-    # on the same input. This regex runs on user-controlled message text, so
-    # that is a denial-of-service shape, not just a slow path. See D-026.
-    #
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-047
-    # The tail is an ALTERNATION with two arms, and both are load-bearing:
-    #   `[^>]{0,256}/?>`  a tag closed within 256 characters (nested `<` allowed,
-    #                     so `</original_input <b>` is one escaped match);
-    #   `(?=[^>]{257})`   an OVERFLOWING tail seen by a ZERO-WIDTH lookahead, so
-    #                     a padded closer (`</task` + 300 characters + `>`) is
-    #                     still escaped, and only the `<` plus its name is
-    #                     matched, never the 257 characters after it.
-    # AMENDMENT (final review concern 1): the overflow arm first CONSUMED those
-    # 257 characters (`[^>]{257}`), so up to 260 characters of benign prose that
-    # merely held `<` and a letter, with no `>` anywhere, were HTML-escaped and
-    # cut off mid-sentence. Do NOT consume the tail again. Separately, a `<` and
-    # whitespace before a name with no `/` (`latency < threshold`) is a
-    # comparison, and an overflow-only match of that shape is kept raw in
-    # `_sanitize_text_for_prompt` ONLY when no `>` follows it anywhere in the
-    # text (D-054); a closer (`< /task`) is never exempt.
-    # The bound exists because an unbounded `[^>]*` scans to end-of-text for
-    # every `<a` of `<a<a<a...` (quadratic on user text, 10k chars 2.5 s per
-    # prompt, D-029). Do NOT go back to `[^<>]*` (iteration 3: a closer with a
-    # nested `<` matched only its inner `<b>` and reached Pass 2 raw), do NOT use
-    # the bounded arm alone (a padded closer regresses), and do NOT drop the
-    # D-038 guard in the substitution below: it stays load-bearing for a safe
-    # tag whose tail holds a second `<`. See D-047 in decisions.md.
-    #
-    # DECISION plan-2026-09-21T203800-8a03483a/D-040
-    # Two widenings (audit D9). (1) A name may also start with `_`, `!` or `?`,
-    # so `<_task>`, `<!-- -->`, `<![CDATA[` and `<?xml ?>` are escaped; digits
-    # still may not (`<3`, `<1s` are prose, and no XML name starts with one).
-    # (2) A THIRD, zero-width arm `(?=[^>]{0,256}\Z)` matches a `<name` with no
-    # `>` after it and fewer than 257 characters left, which the two arms above
-    # never matched; the substitution escapes it only when it is a CLOSER
-    # (`bye </task` must not meet the builder's own `</original_input>`) and
-    # keeps an opener raw exactly as before (`x<y`, `a < b`). Do NOT make this
-    # arm consuming or unbounded (`[^>]*$` is quadratic on `</a</a...`), and do
-    # NOT keep closers raw here. See decisions.md D-040 (differential results).
+    # Both `\s*` around the optional slash are load-bearing (`< task>` and `< /task>` reached the prompt raw); keep `(?:\s*/)?`, since `<\s*/?\s*` backtracks quadratically on user text.
+    # The tail is a bounded arm plus a zero-width overflow arm: do NOT go back to `[^<>]*` or an unbounded `[^>]*` (quadratic), use the bounded arm alone (a padded closer regresses) or consume the overflow tail (benign prose got escaped).
+    # A name may also start with `_`, `!` or `?`; the zero-width end arm escapes an unclosed CLOSER and keeps an opener raw. Do NOT make it consuming or unbounded (quadratic on `</a</a...`) or keep closers raw.
     _TAG_PATTERN = re.compile(
         r"<(?:\s*/)?\s*([A-Za-z_!?][A-Za-z0-9._:-]*)"
         r"(?:[^>]{0,256}/?>|(?=[^>]{257})|(?=[^>]{0,256}\Z))"
@@ -234,42 +161,26 @@ class BasePromptBuilder:
         """Sanitize text to prevent XML tag confusion in prompts.
 
         Flattens newlines to spaces, then escapes every XML-like tag except the inert formatting
-        tags in ``_SAFE_TAGS``, an allow-list by design (see the ``DECISION`` comment on it).
+        tags in ``_SAFE_TAGS``, an allow-list by design (see the comment on it).
         ``None`` gives ``""``.
         """
         if text is None:
             return ""
 
-        # DECISION plan-2026-07-18T162030-a02151fe/D-024 [STALE]
-        # ORDER IS LOAD-BEARING. Newline stripping must run BEFORE escaping, not
-        # after. Reversed (as it was), `<\ntask>x` did not match the tag pattern,
-        # was left unescaped, and the newline strip THEN turned it into the live
-        # `< task>x`. The sanitizer manufactured the payload it exists to
-        # neutralise. Do not move this below the sub. See D-024.
+        # Flatten newlines BEFORE escaping: reversed, `<\ntask>` went unescaped and the strip then made it a live `< task>`.
         flat = text.replace("\n", " ").replace("\r", " ")
 
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-054
-        # `last` is the offset of the final `>` in the text, computed ONCE (an
-        # O(n) scan per call, not per match). The comparison exemption below
-        # applies only to a match that ends AFTER it, i.e. with NO `>` anywhere
-        # later in the text. Do NOT loosen it back to "no `>` inside the match":
-        # an overflow-only match never contains one, so `< name` + 257 padding
-        # characters + `>` (a padded OPENER, the same attacker-controlled shape
-        # D-024 exists for) reached the prompt raw, and every earlier pattern
-        # (ed6cffd, d7f1679) escaped it. Do NOT write it as a slice
-        # (`">" not in flat[m.end():]`): that is O(n) per match and quadratic on
-        # `"< " * n`; `m.end() > last` is output-identical to the slice form
-        # (checked exhaustively over every string of length <= 6).
+        # `last` is the final `>`, found once: the comparison exemption needs NO `>` anywhere after the match (else a padded opener gets through); do NOT test it with a slice per match (quadratic).
         last = flat.rfind(">")
 
         return self._TAG_PATTERN.sub(
             lambda m: (
                 m.group(0)
                 if (
-                    # D-047/D-054: an overflow-only match holds no `>`; with a
+                    # An overflow-only match holds no `>`; with a
                     # space after `<`, no `/`, and no `>` anywhere after it,
                     # it is a comparison (`latency < threshold`), not a tag.
-                    # D-040: an end-arm OPENER stays raw when the old pattern
+                    # An end-arm OPENER stays raw when the old pattern
                     # could not match it at all, i.e. fewer than 257 characters
                     # follow the FIRST name character (the overflow arm used to
                     # backtrack the name to reach 257; that case still escapes).
@@ -280,14 +191,7 @@ class BasePromptBuilder:
                 )
                 or (
                     m.group(1).lower() in self._SAFE_TAGS
-                    # DECISION plan-2026-09-19T175721-21cd7f8e/D-038
-                    # A whitelisted tag is kept raw ONLY if its text holds no
-                    # second `<`. Before this guard `<b </task>` matched as ONE
-                    # safe `<b>` tag (the attribute tail swallowed the nested `<`)
-                    # and a hostile `</task>` reached the prompt unescaped. The
-                    # pattern is bounded `[^>]{0,256}` (D-047), which still
-                    # swallows a nested `<`, so this guard is load-bearing again.
-                    # Do NOT replace it with a parser (rewrite of a hot filter).
+                    # A safe tag stays raw only if its text holds no second `<` (`<b </task>` matched as one safe tag); do NOT replace this guard with a parser.
                     and "<" not in m.group(0)[1:]
                 )
                 else html.escape(m.group(0))
@@ -414,14 +318,7 @@ class BasePromptBuilder:
             logger.warning(f"Unknown history strategy: {self.config.history_strategy}")
             return exchanges
 
-    # DECISION plan-2026-07-18T162030-a02151fe/D-020 [STALE]
-    # Do NOT replace this with a token-budget cap mirroring
-    # `_limit_history_by_token_budget`. A token budget makes the set of context
-    # keys the model sees depend on the byte size of their VALUES, so one long
-    # value silently evicts unrelated keys. History tolerates that (dropping an
-    # old exchange loses recall); context does not (dropping a key the current
-    # state lists in `required_context_keys` breaks transition evaluation).
-    # Count-based capping keeps eviction independent of value size. See D-020.
+    # Cap context by key COUNT, never by token budget: a budget lets one long value evict unrelated keys, and a dropped required key breaks transition evaluation.
     def _limit_context_by_key_count(
         self, context_data: dict[str, Any]
     ) -> dict[str, Any]:
@@ -444,16 +341,7 @@ class BasePromptBuilder:
             )
         return result
 
-    # DECISION plan-2026-07-19T191147-4b664252/D-011 [STALE]
-    # This filter is the LAST line of defense before context text reaches the
-    # LLM. `clean_context_keys` does NOT cover it: that function has exactly one
-    # first-party callers (`engine/turn/`, with strip_forbidden_keys=False) and is
-    # not on the path for `initial_context` or `API.update_context` writes --
-    # for those two entry points nothing else filters before this. So it MUST
-    # recurse: while it only walked `context_data.items()`, a nested
-    # `{"user": {"password": "hunter2"}}` was measured going into the prompt
-    # INTACT. Do NOT "simplify" the recursion back to a flat loop, and do NOT
-    # drop the depth bound (fail-CLOSED at the limit -- see D-010).
+    # The last filter before context reaches the LLM (nothing else filters `initial_context` or `update_context` writes): it must recurse and keep its fail-closed depth bound, never a flat loop.
     def _filter_context_for_security(
         self, context_data: dict[str, Any]
     ) -> dict[str, Any]:
@@ -471,15 +359,10 @@ class BasePromptBuilder:
         and past ``MAX_CONTEXT_FILTER_NODES`` visited values the rest is
         dropped with a WARNING.
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-010
-        # Non-JSON leaves are REDACTED via the shared
-        # `context.filtering.redact_non_json_leaf`: `json.dumps(default=str)` would
-        # otherwise print a pydantic model's / dataclass's fields, secrets
-        # included, past every key check. Do NOT pass them through.
-        # DECISION plan-2026-09-21T203800-8a03483a/D-011
-        # Cycle guard (active path only) + node budget bound the work; the
-        # depth bound stays. Do NOT memoise shared containers (changes output
-        # for shared-but-acyclic data). See decisions.md D-010, D-011.
+        Non-JSON leaves are redacted through the shared ``context.filtering.redact_non_json_leaf``,
+        never passed through (``json.dumps(default=str)`` would print an object's fields, secrets
+        included). The active-path cycle guard and the node budget bound the work next to the depth
+        bound; shared containers are not memoised (that changes output for shared acyclic data).
         """
         if not self.config.filter_internal_context:
             return context_data
@@ -569,12 +452,7 @@ class BasePromptBuilder:
         budget: list[int],
     ) -> dict[str, Any]:
         """Apply the key filter to one mapping level, then recurse into values."""
-        # DECISION plan-2026-12-16T004830-b437dce8/D-012
-        # No model sees the id of a spawned run. Do NOT hide it by key name (the id sits in a spawn
-        # and a parallel record, under the author's own `handle_key`, in a `call_done` payload and
-        # in whatever a `set` or `returns` copied) and do NOT drop it from the records (the settle
-        # retry, the join and a wait's correlation read it): an entry that IS such an id is left
-        # out here, one inside a longer text is replaced at the leaf. See decisions.md D-012.
+        # No model sees the id of a spawned run: an entry that IS such an id is left out here. Do NOT hide it by key name or drop it from the records (settle, the join and a wait's correlation read it).
         filtered: dict[str, Any] = {}
         for key, value in source.items():
             if self._is_forbidden_context_key(key, value) or is_spawned_handle(value):
@@ -685,11 +563,7 @@ class BasePromptBuilder:
         prompts of conversations that never trimmed history stay
         byte-identical. Never raises.
         """
-        # DECISION plan-2026-09-21T203800-8a03483a/D-007 (A6): the summary is
-        # the only trace of trimmed exchanges, so it must reach the prompt,
-        # but it is raw user/assistant text. Do NOT emit it unsanitized or
-        # inside the history CDATA (its escaping covers `]]>`/`</` only), and
-        # do NOT emit an empty block when there is no summary.
+        # The summary must reach the prompt but is raw user and assistant text: do NOT emit it unsanitized, inside the history CDATA, or as an empty block when there is none.
         if not summary or not summary.strip():
             return ""
         text = self._sanitize_text_for_prompt(summary)

@@ -29,11 +29,7 @@ const _failure = (what, e) => `<span class="error-message">${esc(`${what}: ${e?.
 const _tabOf = name => (name === 'skills' ? 'skills' : 'okf');
 const _note = text => `<div class="text-small-dim">${esc(text)}</div>`;
 
-// DECISION plan-2026-12-03T061049-f6945fe6/D-023: a browser <textarea> turns every CR LF and lone CR of `.value` into
-// LF, so the page keeps the stored text and its line-end style and puts the CR LF back on validate and save. Do NOT
-// send `textarea.value` as is (a CR LF file would be saved as LF), do NOT compare the raw value with the stored text
-// for the dirty mark (a CR LF file would open dirty), and do NOT let a mixed-ending file be edited here: a text box
-// cannot hold it, so any save would change lines the user never touched.
+// A <textarea> turns CR LF into LF, so keep the stored text and its line-end style, put CR LF back on validate and save, and open a mixed-ending file view only.
 const _lf = text => String(text ?? '').replace(/\r\n?/g, '\n');
 const _eol = text => (!text.includes('\r') ? 'lf' : /\r(?!\n)|(?<!\r)\n/.test(text) ? 'mixed' : 'crlf');
 const _outgoing = (doc, value) => (doc.eol === 'crlf' ? _lf(value).replace(/\n/g, '\r\n') : _lf(value));

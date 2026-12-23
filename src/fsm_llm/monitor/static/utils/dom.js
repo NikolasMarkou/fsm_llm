@@ -123,13 +123,7 @@ function _firstFocusable(el) {
     return _focusables(el)[0] ?? null;
 }
 
-// DECISION plan-2026-11-27T201735-9283c1fd/D-007: Tab and Shift+Tab stay inside the TOP open dialog (O4).
-// One module stack and one document keydown listener that exists only while the stack is not empty; closeDialog
-// is the one place that pops. Do NOT trap with `inert` on the page behind alone (no browser proof, older engines
-// lack it), do NOT leave the listener after the last close, do NOT let a closed dialog trap (pop it in closeDialog
-// even when it is already hidden), do NOT trap the bottom dialog of a stack (the API key modal opens over the
-// launch modal on a 401), do NOT preventDefault when the browser's own Tab move stays inside, do NOT decide "outside" by
-// membership in the focusable list (a focusable the selector misses, inside the dialog, is not outside: Tab moves on by itself).
+// Tab stays inside the TOP open dialog: one stack, one keydown listener only while it is not empty, closeDialog always pops, "outside" is decided by `contains`, no `inert`-only trap.
 function _trap(e) {
     if (e.key !== 'Tab') return;
     const top = _open[_open.length - 1];

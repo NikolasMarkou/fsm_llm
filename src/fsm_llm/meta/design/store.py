@@ -281,15 +281,7 @@ def decode_design(
 
 
 def _decode(document: object, name: str, cap: int) -> SavedDesign:
-    # DECISION plan-2026-11-30T235344-030aea07/D-037
-    # The file is read as data from disk and FAILS CLOSED: one wrong type, count, number, source or
-    # tag refuses the whole file with one plain sentence, and what is kept is cleaned (every text
-    # through ``safe_text``, the request lines included because they sit outside the data fences
-    # of a later prompt, a spec only as JSON of an object written again by ``spec_text``, a name only
-    # through ``safe_name``). A file of another ``format`` or ``format_version`` is refused, never
-    # guessed at or upgraded. No verdict, model name or key is stored or read. Do NOT accept an
-    # unknown source or kind "to keep the user's work", do NOT keep a spec that is not JSON, do NOT
-    # trust a stored ``is_valid``, and do NOT lift the 4 MB file cap or the version cap here.
+    # The design file is data from disk and fails closed: one wrong field refuses the whole file, kept text is cleaned, no stored verdict is trusted, the caps stay.
     if not isinstance(document, Mapping):
         raise _fail("it is not a JSON object")
     tag = document.get("format")

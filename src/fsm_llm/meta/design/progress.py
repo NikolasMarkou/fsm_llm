@@ -34,15 +34,7 @@ Interface contract
   maps its arguments to a stage and sets it.
 """
 
-# DECISION plan-2026-11-30T235344-030aea07/D-030
-# A stage is a word of ``STAGES`` and a detail built only from two whole numbers and the word
-# ``round``. It is NEVER a message of a model, a finding, an exception or any text
-# that came from a draft: the page and a terminal print it without further thought, and a
-# progress line that quoted model text would be a second output channel outside every defang rule.
-# The holder is read by a route and a CLI listener with no reference to the session, so it takes
-# no session or slot lock. Do NOT add a free-text label argument, do NOT let a reader call into
-# the session or the agent to ask where it is (the agent is not re-entrant and a busy session is
-# exactly the case being read), and do NOT make a stage that is set outside an open call stay.
+# A stage is a word of ``STAGES`` plus two whole numbers and ``round``, never model or draft text; the holder takes no session lock and no reader calls into the session.
 
 from __future__ import annotations
 

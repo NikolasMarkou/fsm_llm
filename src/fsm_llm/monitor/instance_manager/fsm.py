@@ -58,25 +58,13 @@ def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) ->
 
     A refusal that names a role (``details["role"]``, a role that needs a catalog the monitor has
     not got or lacks a name of, plan 32019baf step 24) says so in ``roles.role_error_text``'s words.
-    A ``call`` state on a monitor with no executable registry keeps the D-034 text below byte
+    A ``call`` state on a monitor with no executable registry keeps the text below byte
     for byte (with ``--library`` or ``--executables`` it launches, ``_build_api``); when that state wears a role
     (read from ``fsm_data``) one clause names the role and says it is shown, not run.
 
-    # DECISION plan-2026-12-04T145454-32019baf/D-021
-    # a refusal that names a role says so in `roles.role_error_text` words; the
-    # D-034 text of a `call` state stays byte-identical and only gains one clause when the state
-    # wears a role. Do NOT reword that text and do NOT refuse a persona-only role:
-    # it needs no catalog.
-    # DECISION plan-2026-11-28T175224-276ef57a/D-022
-    # Core's message tells a Python caller to pass `executors=`/`targets=`, which a dashboard user
-    # cannot do: do NOT pass it through. A `synthesize` state runs only under `--library` (D-035,
-    # the registry built in `_build_api`).
-
-    # DECISION plan-2026-11-28T175224-276ef57a/D-034
-    # With no executable registry a `call` state stays refused, and the text says why. A frame
-    # left to `converse` alone takes the chat over (12 to 22 s per message on a 9b while the
-    # parent never answers), so do NOT wire `targets=` into a chat that does not call
-    # `finish_calls` after each turn, and do NOT drop the reason or the remedy (`fsm-llm-run`).
+    A refusal that names a role uses the ``roles.role_error_text`` words, a persona-only role is never refused, and the ``call`` text only gains one clause when the state wears a role.
+    Core's message (pass ``executors=`` or ``targets=``) is never passed through: a dashboard user cannot act on it.
+    With no executable registry a ``call`` state stays refused with the reason and the remedy (``fsm-llm-run``); never wire ``targets=`` into a chat that does not call ``finish_calls`` after each turn.
     """
     if (text := role_error_text(e)) is not None:
         return text
@@ -121,13 +109,7 @@ def _synthesis_of(
     """The ``SynthesisRegistry`` a launch gets, or ``None``: only with ``--library`` and only for
     a definition that holds a synthesize state. A ``call`` state of its own is resolved by the
     operator's *registry*."""
-    # DECISION plan-2026-11-28T175224-276ef57a/D-035
-    # The narrow supersession of D-022 for `synthesize`: with `--library DIR` the monitor builds
-    # ONE `SynthesisRegistry` here: the launch model, an `FSMLibrary` at `DIR/synthesis`, the
-    # default policy with `max_synthesis_seconds` under the 120 s route cap, no reviewer (a
-    # compile that needs approval fails closed), no simulator. Do NOT take a reviewer, a policy, a
-    # registry, a path or a model for the compile from a request, do NOT give it an approver, and
-    # do NOT build it without `--library`: the refusal stays then.
+    # Only with `--library`: one `SynthesisRegistry` built here with no reviewer or approver; nothing of the compile (policy, registry, path, model) comes from a request.
     if library is None or not _states_with(fsm_data, "synthesize"):
         return None
     # lazy: the monitor loads the synthesis package when it first needs it
@@ -189,11 +171,7 @@ def _build_api(
         except MissingExecutorError as e:
             if "targets" not in options and e.kind == "call" and registry is not None:
                 options["targets"] = registry()
-                # DECISION plan-2026-12-17T131134-6790f902/D-005
-                # An unresolved `call` target is refused HERE, by name, not left to end the first
-                # step `failed/unknown_target` with an empty reply. Only the operator-registry
-                # path is judged: a synthesis registry (a `synthesize` host) resolves its own
-                # targets, so do NOT judge it and do NOT move this check ahead of the attach.
+                # Refuse an unresolved `call` target here by name, after the attach, and only for the operator registry (a synthesis registry resolves its own targets).
                 refusal = _unresolved_refusal(fsm_data, options["targets"])
                 if refusal is not None:
                     raise ValueError(refusal) from e
@@ -369,13 +347,7 @@ class FsmMixin(_InstanceSurface):
         so the conversation remains visible in the UI. An id already ended is a
         no-op; one being ended by another caller is refused (409).
 
-        # DECISION plan-2026-11-27T201735-9283c1fd/D-005
-        # The check (ended? being ended?) and the claim are ONE ``_lock`` scope: in two
-        # scopes both callers pass the check and the loser fails inside the core with
-        # a plain ``FSMError`` (a 500). The end itself runs OUTSIDE ``_lock`` (it fires
-        # END handlers) and the claim is dropped in a ``finally`` (a refused end must
-        # stay retryable). Do NOT hold ``_lock`` across ``api.end_conversation``, go
-        # back to check-then-act, or answer the loser with a silent success.
+        The check and the claim are one ``_lock`` scope and the end runs outside it (it fires END handlers) with the claim dropped in a ``finally``; never check-then-act or answer the loser with a silent success.
         """
         with self._lock:
             if conversation_id in inst.ended_conversation_ids:

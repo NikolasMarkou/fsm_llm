@@ -756,7 +756,7 @@ class TestNestedContextCleaning:
         assert result == {"user": {}}
 
     def test_json_scalars_pass_through_and_other_leaves_are_redacted(self):
-        """Re-baselined by plan-2026-09-21T203800-8a03483a/D-010 (audit D2):
+        """Re-baselined (audit D2):
         JSON-native scalars still pass through unchanged, but a non-JSON leaf
         (whose ``str()`` would print its fields past every key filter) is
         replaced by a type-name placeholder instead of passed through."""
@@ -1930,21 +1930,7 @@ def wilson_interval(successes: int, n: int) -> tuple[float, float]:
     return (100.0 * max(0.0, center - half), 100.0 * min(1.0, center + half))
 
 
-# DECISION plan-2026-07-20T144233-47e8c662/D-012 [STALE]
-# The SHAPE rate is the PRIMARY REPORTED figure; the ROW rate remains the GATE.
-# DO NOT "finish the job" by re-denominating the two bounds tests
-# (`test_the_shipped_corpus_scores_inside_both_bounds_on_both_arms` and
-# `test_the_burned_holdout_scores_inside_both_bounds_on_both_arms`) in shapes.
-# It looks like the obvious completion of this change and it is not: those two
-# bounds are SHIPPED criteria, and swapping their denominator moves cells across
-# their thresholds. Concretely, measured here: the shipped token fail-open arm is
-# 1.4% (1/69 rows) but 7.1% (1/14 shapes) -- re-denominating flips it from inside
-# the 5% bound to outside it, and the shipped `xfail(strict=True)` would start
-# failing for a NEW reason while appearing to fail for the old one. Changing a
-# threshold's denominator in the same edit that improves its disclosure is
-# threshold tuning under cover of a reporting change (`plans/LESSONS.md` [I:4]).
-# If the bounds should be shape-denominated, that is a separate, pre-registered,
-# separately-measured change. See decisions.md D-012.
+# The shape rate is the reported figure, the row rate stays the gate: never re-denominate the two bounds tests in shapes (it moves cells across shipped thresholds).
 def distinct_shape_count(entries) -> int:
     """Count distinct ``(value, ground_truth)`` SHAPES in an iterable of pairs.
 
@@ -2983,8 +2969,7 @@ class TestStep08_1:
     ``save_session`` and ``clean_context_keys`` (which commits extracted data)
     return the whole value; aliasing is bounded by memoising each container per
     depth instead. D5 completion: ``cvc``, digit-suffixed terms, acronym
-    camelCase, and credential-shaped values under a policy-suffix name
-    (plan-2026-09-21T203800-8a03483a/D-045, D-046)."""
+    camelCase, and credential-shaped values under a policy-suffix name."""
 
     # -- D3 --------------------------------------------------------------
 
@@ -3054,7 +3039,7 @@ class TestStep08_2:
     container that can reach no cycle is memoised wherever it sits. D5: under
     a policy-suffix credential name a container is recursed into, a number is
     kept only under a count/duration suffix, a string only from a closed set
-    of state words or an ISO date (plan-2026-09-21T203800-8a03483a/D-052)."""
+    of state words or an ISO date."""
 
     # -- D3 --------------------------------------------------------------
 

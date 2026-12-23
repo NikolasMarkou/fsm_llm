@@ -111,10 +111,7 @@ def _flag_condition(key: str, description: str) -> dict[str, Any]:
     Strict ``===``: core's ``==`` also passes ``1``, ``1.0``, ``"true"`` and
     ``"True"`` against ``True``.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-022: the meta gates compare
-    # with `===`. Do NOT relax them to `==`: core's `==` treats "true", "True",
-    # 1 and 1.0 as True, so any non-bool value that reached a gate key would
-    # start a build or a type switch. See decisions.md D-022.
+    # The meta gates compare with `===`, never `==`: core's `==` treats "true", "True", 1 and 1.0 as True, so a non-bool value would start a build.
     return {
         "description": description,
         "requires_context_keys": [key],
@@ -152,22 +149,7 @@ def build_meta_builder_fsm() -> dict[str, Any]:
     ``review_presentation`` from ``build_reply``. All of those are
     ``handler_only_keys`` (``META_HANDLER_ONLY_KEYS``). Never raises.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-011: five states with the
-    # artifact type in context, and the build as a core llm state.
-    # Do NOT split this into per-artifact-type states (three copies of the
-    # same transitions), do NOT make the build an LLM call inside a handler
-    # (a second call path beside Pass 1, outside rollback and the meter), and
-    # do NOT replace the driver-computed gate key (build_requested)
-    # with a per-turn classifier: JsonLogic has no phrase
-    # predicate and a classifier per turn adds the calls A-ISSUE-011 removed.
-    # The gate key and the build verdict stay handler-only so the model
-    # cannot forge them. See decisions.md D-011.
-    # DECISION plan-2026-12-15T161217-156336e1/D-017
-    # The artifact type is the caller's (`start(artifact_type=)`, `--type`): there is no `classify`
-    # state and no type switch. Do NOT bring a classification back (the type of a build is the
-    # operator's choice, a keyword or a model guess flipped a session to another type), and do NOT
-    # make `start` a speaking state: a speaking initial state makes `start_conversation` call the
-    # model for a greeting, which the silent initial state of the old `classify` never did.
+    # Five states with the artifact type in context and the build as a core llm state: no per-type states, no LLM call in a handler, no per-turn classifier; gate key and verdict stay handler-only.
     states_ = MetaBuilderStates
     keys = MetaContextKeys
     build_requested = _flag_condition(

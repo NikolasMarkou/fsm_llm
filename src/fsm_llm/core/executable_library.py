@@ -100,13 +100,7 @@ def load_executable_doc(root: str | os.PathLike[str], name: str) -> dict[str, An
     return _read_object(executable_path(root, name), _NOUN)
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-037
-# A save is origin "model" and runs the whole check BEFORE the file exists: the directory
-# registry that later loads the file is operator origin (`engine/executables/directory.py`) and
-# never applies V7. The id is taken from the NAME by code, never from the document (a document
-# that named a built-in id or another file's id would shadow it), and a name that equals a
-# built-in id in any case is refused. Do NOT save as operator origin, do NOT keep the model's
-# `id`, do NOT compare names case-sensitively, do NOT skip `executable_path` (confinement).
+# A save is origin "model" and checked before the file exists; the id comes from the name, never the document, and a built-in id is refused.
 def save_executable(
     root: str | os.PathLike[str],
     name: str,

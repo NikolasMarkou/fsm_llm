@@ -146,7 +146,7 @@ Exit 0 ok, 1 failure, 2 usage error, 130 Ctrl-C. A stopped load prints `OKF_INCO
 - A new public name goes in `__init__.py` `__all__`; the public API snapshot `tests/fixtures/api_snapshot.txt` must then be regenerated with `make api-snapshot`.
 - A new loader problem needs an entry in `loader._LOAD_PROBLEMS`. A new load-stopping code also belongs in `models.INCOMPLETE_CODES`.
 - A new known frontmatter key goes in `parser._KNOWN_KEYS`, `OKFConcept` and `writer._render_concept` together.
-- Read the `# DECISION` anchors in `editing.py`, `writer.py`, `loader.py`, `links.py`, `models.py` and `memory_export.py` before editing nearby code.
+- Read the comments beside the code in `editing.py`, `writer.py`, `loader.py`, `links.py`, `models.py` and `memory_export.py` before editing nearby code.
 - Tests patch the module that performs the lookup (for example `parser._load_yaml`); do not aim a patch at the package `__init__`.
 - Tests: `tests/test_fsm_llm/test_okf.py`, `tests/test_fsm_llm/test_okf_cli.py`, `tests/test_fsm_llm/test_okf_editing.py`, and for the agent side `tests/test_fsm_llm_agents/test_okf.py`. Fixtures under `tests/fixtures/knowledge/okf`.
 

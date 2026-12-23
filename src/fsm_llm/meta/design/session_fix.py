@@ -155,12 +155,7 @@ class FixMixin(_SessionSurface):
                 f"The last test run ended {report.status}: there is nothing to fix.",
                 ReplyKind.REFUSED,
             )
-        # DECISION plan-2026-11-30T235344-030aea07/D-046
-        # A run that ended because the TRY'S OWN bound was spent (a typed try that hit its
-        # seconds, a workflow or agent whose child spent its budget) says nothing about the draft:
-        # sending it to the model as "change the draft so this does not happen" spends an edit and
-        # may damage a good draft over a budget. Refuse it plainly, with no model call. Do NOT fix
-        # a ``timeout`` or ``budget_spent`` run, and do NOT call it a defect "to be safe".
+        # A run that ended on the try's own bound (timeout, budget_spent) says nothing about the draft: refuse the fix with no model call.
         if _is_own_bound(report):
             return self._reply(
                 f"The last test run was stopped by the try's own time bound "

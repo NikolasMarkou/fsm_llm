@@ -38,17 +38,7 @@ from typing import Any, NamedTuple, Protocol
 
 from fsm_llm.logging import logger
 
-# DECISION plan-2026-11-17T100529-21e6f00d/D-002: the observer gets an ALLOW-LIST of the
-# provider request, never the whole ``call_params`` and never a deny-list. The dict carries
-# ``api_key``, ``api_base``, extra headers, ``timeout``, ``max_retries`` and any caller
-# kwarg, and a key added to the builder tomorrow must not reach a log by default. Do NOT
-# replace the allow-list with "copy everything but the secrets". The observer is a
-# ContextVar and a callback, not a counter: the usage meter stays fed in ``_send`` alone
-# (plan 944e2692 D-004; plan 5a6a1f80 D-014 only changed what a reset does to it) and
-# nothing here counts. ``begin_send`` runs BEFORE the provider
-# call and fails closed; ``end_send`` and ``fail_send`` must never break the call. Do NOT
-# attach an observer to an interface instance (the classifier and agents build their own).
-# See decisions.md D-002.
+# The observer gets an allow-list of the request, never the whole `call_params` or a deny-list; it is not a counter and is never attached to an interface.
 OBSERVED_CALL_KEYS: tuple[str, ...] = (
     "model",
     "messages",

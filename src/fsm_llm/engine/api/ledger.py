@@ -18,14 +18,7 @@ from fsm_llm.core.definitions import FSMDefinition
 from .surface import _ApiSurface
 
 
-# DECISION plan-2026-11-28T050702-8525c797/D-006
-# The frames-are-gone bookkeeping lives HERE and nowhere else. Do NOT re-inline it at a fourth exit
-# (the three copies drifted: a failing END handler after the teardown skipped it in `pop_fsm`, a
-# busy lower frame skipped the cleanup in `end_conversation`, a hand pop never forgot the marks), and
-# do NOT call it for a frame whose end was REFUSED (its instance is alive: the frame and its marks
-# stay, D-050 and D-053 of plan 8a03483a). The marks are forgotten under `_stack_lock`, which no
-# manager call may sit behind. Do NOT touch the surviving root: the cleanup is for the given frame
-# ids only.
+# The frames-are-gone bookkeeping lives only here (inline copies drifted); never call it for a frame whose end was refused, and never touch the surviving root.
 def release_dropped_frames(api: _ApiSurface, frame_ids: Iterable[str]) -> None:
     """Forget what settle kept for *frame_ids* and release the temp definitions no live frame
     references any more.
@@ -42,14 +35,7 @@ def release_dropped_frames(api: _ApiSurface, frame_ids: Iterable[str]) -> None:
     api._release_unreferenced_temp_definitions()
 
 
-# DECISION plan-2026-11-28T050702-8525c797/D-006
-# `_pending_push_ids` is a COUNT of pushes in flight per content-hash id, never a set. Two pushes of
-# one definition share one id, so a set let the first to finish discard the guard of the second
-# (a cleanup then evicted the definition mid-greeting and the second child failed with
-# `FSMDefinitionNotFoundError`). Do NOT go back to `add` and `discard`, and do NOT uncount an id this
-# call did not count: a caller keeps the id it registered in a local (None before the register and
-# after the release) and hands only that to `_rollback_push`; an unconditional decrement removes
-# another push's guard. A count that reaches zero is deleted, so `in` and the cleanup read it as a set.
+# `_pending_push_ids` is a count per id, never a set (two pushes of one definition share an id); uncount only an id this call counted.
 def register_pending_push(
     api: _ApiSurface, fsm_id: str, definition: FSMDefinition
 ) -> None:

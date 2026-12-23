@@ -296,10 +296,7 @@ class GraphExecutable:
     ) -> RunResult:
         """The default instance's run (variables are not filled: see ``instantiate``); it is
         resumable when the context holds an event log and names no parent (``FsmInstance.arun``)."""
-        # DECISION plan-2026-12-11T071623-9ee64bbc/D-042
-        # Only a TOP-LEVEL run keeps a continuation: a child run (a derived context,
-        # `parent` set) has no caller that could resume it, so its suspension is ended and
-        # no open run is left in the log. Do NOT make a child resumable (a zombie no one reads).
+        # Only a top-level run keeps a continuation; never make a child run resumable (no caller could resume it).
         resumable = (
             context is not None
             and context.event_log is not None
@@ -319,15 +316,7 @@ class GraphExecutable:
         """The sync name of ``aresume``, driven with no event loop."""
         return run_sync(self.aresume(handle, context=context, message=message))
 
-    # DECISION plan-2026-12-11T071623-9ee64bbc/D-026
-    # A leg changes its run in the log only once it HOLDS it (`API.resume` took the writer lock).
-    # Before that a refusal raises `ExecutableError` and a stop of the leg's own context (a set
-    # token, a spent ledger) returns `aborted/...`, both writing nothing: the run stays open. The
-    # one exception is a changed BODY (the rebuilt instance identity, D-038): the run can never
-    # continue here, so `close_lost` writes its `run/end` under its lock. Do NOT trust the first
-    # read alone (a `run/end` found under the lock gives the run back with `detach`), do NOT go
-    # on when the folded `fsm_id` is not the rebuilt one (`failed/run_lost`), and do NOT send the
-    # message under any source but `user`, take it from a notice or count it as a step.
+    # A leg changes its run in the log only once it holds the writer lock; before that a refusal or a stop writes nothing, except a changed body, which `close_lost` ends.
     async def aresume(
         self,
         handle: str,
@@ -489,13 +478,7 @@ class FsmInstance(RunOutcomeMixin):
             definition=self.definition,
             declared_inputs=owner.contract.inputs,
         )
-        # DECISION plan-2026-12-09T152531-f2de25c6/D-019
-        # The three seams (`seed`, `setup`, `finish`) widen THIS body; nothing forks it. The seed is
-        # filtered by the one filter on the host's own side and merged UNDER the inputs, after the
-        # `missing` check below reads the filtered inputs alone (a seed never satisfies an input).
-        # `finish` runs inside the `try` and before `_release`. Do NOT add a fourth seam, do NOT
-        # give the seed `owned` names the engine does not know (an agent filters its caller's keys
-        # itself), do NOT call `finish` for a stopped run, do NOT make `setup` a post-start hook.
+        # The three seams (`seed`, `setup`, `finish`) widen this one body; never add a fourth, never call `finish` for a stopped run, and a seed never satisfies an input.
         seeded = (
             filter_caller_inputs(
                 seed,
@@ -538,28 +521,9 @@ class FsmInstance(RunOutcomeMixin):
             **(context.api_settings or {}),
         )
 
-    # DECISION plan-2026-11-20T055240-ace7a8c8/D-059
-    # The run owns its API and its conversation: the conversation is ended and the API closed
-    # exactly once in the `finally` (`_release`), a cancel (`CancelledError`) is never swallowed
-    # and rolls back whole, and an error in cleanup never replaces the outcome. Do NOT end the
-    # conversation outside `finally`, do NOT catch `BaseException` or `CancelledError` here, and
-    # do NOT let `_release` raise.
-    # DECISION plan-2026-12-11T071623-9ee64bbc/D-024
-    # The one exception to D-059: a HELD run (resumable, its `run/start` in the log) whose loop
-    # suspended while its log stores values is DETACHED in the `finally` (`API.detach`: no END
-    # handler, no `stack/pop`, the writer released) and returns `running` with its handle; every
-    # other way a held run ends writes `run/end` (the outcome, else `aborted/cancelled` for a
-    # cancel or an interrupt in flight and `failed` for an error) before `_release` ends it. Do
-    # NOT detach with no log or a `shape` log (nothing could resume it), do NOT write `run/end` for
-    # a detached run (it stays open: `run_marks`), and do NOT await in the `finally` (a cancel
-    # point) or let a failed `run/end` or detach raise. See decisions.md D-024.
-    # DECISION plan-2026-12-11T071623-9ee64bbc/D-039
-    # A STOP of a held run (the token, a spent leg budget, a provider failure) stops the LEG, not the
-    # run: the engine rolled the turn back, so the log holds a consistent continuation and a later
-    # leg resumes it. It is detached too, `aborted/<reason>` with its handle. Do NOT write `run/end`
-    # for it (a host shutdown or one transient error would destroy runs that wait for days), and do
-    # NOT call it `failed`; an `asyncio` cancel, an interrupt and an error in flight still end it, and
-    # so does a prompt over the cap (every leg would meet it again: `failed/prompt_too_large`, D-052).
+    # The run owns its API and conversation: both are released exactly once in the `finally`; never catch BaseException or CancelledError here or let `_release` raise.
+    # The exception: a held run that suspended on a values log is detached in the `finally` and returns `running`; never write `run/end` for it or await in the `finally`.
+    # A stop of a held run (the token, a leg budget, a provider failure) stops the leg, not the run: detached as `aborted/<reason>`, never `run/end` and never `failed`.
     async def _drive(
         self,
         context: RunContext,

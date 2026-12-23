@@ -57,12 +57,7 @@ class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
     # Why a run was forced to stop (a ``StopReason`` value), written only by
     # the handler that forced it (stall, forced pass); unset on a forced stop
     # means ``StopReason.MAX_ITERATIONS``.
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-027: public, NOT
-    # internal-prefixed. Do NOT rename it to `_forced_stop_reason`:
-    # `API.get_data` drops internal keys, so the result seam never saw it and a
-    # forced pass read as success=True. Only a `FORCED_STOP_REASONS` value counts
-    # and it can only lower `success`; caller context never supplies it
-    # (`RUN_OUTPUT_KEYS`).
+    # Public, never internal-prefixed: `API.get_data` drops internal keys, so a forced pass read as success; only a `FORCED_STOP_REASONS` value counts and callers never supply it.
     FORCED_STOP_REASON = "forced_stop_reason"
     # Why the last loop turn did nothing (an executor warning, a HITL denial),
     # for the next think turn's prompt. Not a transient key: the compactor
@@ -72,12 +67,7 @@ class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
     # list of sentences (tool, key names of the call, "was refused ... and was
     # not performed"), written by the `denied` states of a graph. Kept to the
     # end of the run and read by the conclude prompt.
-    # DECISION plan-2026-09-30T062855-07ad3f8c/D-034: do NOT report a denial to conclude through
-    # `agent_feedback` (cleared on think exit, so the answer then claimed the
-    # refused action happened) and do NOT record it as an observation (it
-    # would count as tool evidence, LOOP-06). Each entry states a final fact;
-    # do NOT word it as a skipped or pending item, the model reads those as
-    # work to retry (06a5ec0a/D-049). See decisions.md D-034.
+    # Never report a denial through `agent_feedback` (cleared on think exit) or as an observation (it counts as evidence); word each entry as a final fact, not a pending item.
     REFUSED_ACTIONS = "refused_actions"
 
     # Internal run keys: the executor seeds them with its own limits and a

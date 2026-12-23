@@ -7,13 +7,7 @@ them), so every bound is applied before the walk it protects, a refusal is one
 ``JsonPatchError`` with a code, and the caller's dict is never touched. It does not
 validate the document: the caller re-runs its own gates.
 
-# DECISION plan-2026-11-20T055240-ace7a8c8/D-043
-# This is the engine of plan 2cefeb61 D-051 (its scope hook and the synthesis scope
-# wrapper were deleted with the repair stack, plan 156336e1 step 10): nothing touches an op value before `_measure` has bounded its size
-# and depth (no `json.dumps`, `repr`, `==` or `copy.deepcopy` on unchecked text),
-# `~1` is unescaped before `~0`, and the walk is iterative. Do NOT add `move` or
-# `copy`, do NOT validate the document here (the caller's gates are the one
-# judge) and do NOT import `fsm_llm.synthesis` (core is below it).
+Nothing touches an op value before ``_measure`` has bounded it and the walk is iterative; no ``move`` or ``copy``, no document validation and no synthesis import here.
 """
 
 from __future__ import annotations

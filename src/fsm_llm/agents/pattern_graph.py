@@ -276,11 +276,7 @@ def refuse_unsupported(agent: Agent) -> None:
         )
 
 
-# DECISION plan-2026-12-08T081741-86494fb1/D-013
-# `refused_actions` says an action "was not performed", so an entry must not outlive a run of that
-# call (same tool, same argument values). The graph cannot judge this: it records key names only. Do
-# NOT keep the calls in context to compare there (a second copy of the values), do NOT compare key
-# names alone (other values are another call) and do NOT let this touch a grant or an ask.
+# A `refused_actions` entry must not outlive a run of that call (same tool, same argument values): never keep the calls in context, compare key names alone or touch a grant here.
 def refusal_keeper(api: Any, conversation_id: str) -> Callable[[], None]:
     """The before-step upkeep of ``refused_actions`` for one conversation (see the module text)."""
     # (the entry prefix, a digest of the arguments) of each call; held here, never in context

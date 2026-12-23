@@ -49,19 +49,7 @@ class PruneReport:
     bytes_freed: int = 0
 
 
-# DECISION plan-2026-11-18T071726-5a6a1f80/D-018
-# Retention is an explicit call and its default deletes NOTHING. Do NOT add a thread or a call
-# from close or release (a resumable crashed log is old by mtime), a sidecar reference count
-# (a crash desyncs it: mark and sweep is stateless, logs go first, orphans next pass), an age
-# from ``ts``, an unlink or a read of a ``.lock`` file (it races a new writer on POSIX and is
-# refused on Windows), a delete of a log without the non-blocking writer lock, or a sweep that
-# marks only the logs and not the live blobs (a blob may name blobs), ignores the grace (a
-# writer puts a blob BEFORE the event naming it) or ignores a file it cannot read (fail
-# closed). Empty ``<aa>`` directories stay (a writer may sit between mkdir and temp file).
-# The sweep stats a candidate TWICE, the second time right before the unlink, and keeps it when a
-# re-put moved its mtime into the grace in between. A window of microseconds stays between that
-# re-stat and the unlink: prune is for a root with NO active writer on the same blobs, and it is
-# not made safe under a racing one. Do NOT loop or retry to close it (D-011 of plan 21e6f00d).
+# Retention is an explicit call whose default deletes nothing: no background thread, reference count, `ts` age, `.lock` unlink or delete without the writer lock.
 def prune_root(
     root: str | os.PathLike[str],
     *,

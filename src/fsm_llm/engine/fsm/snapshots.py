@@ -1,7 +1,7 @@
 """Reads, snapshots and the restore seed of ``FSMManager`` (``SnapshotsMixin``).
 
 ``_read_under_lock`` and ``_acquire_or_refuse`` are the one place a read takes ``conv_lock``
-(the anchors below say why ``_lock`` is released first).
+(the comments below say why ``_lock`` is released first).
 """
 
 from __future__ import annotations
@@ -68,10 +68,7 @@ def snapshot_from_instance(inst: FSMInstance) -> dict[str, Any]:
         "working_memory": working_memory,
         "hidden_buffers": hidden_buffers,
         "provenance": dict(inst.context.metadata.get(PROVENANCE_METADATA_KEY) or {}),
-        # DECISION plan-2026-09-21T203800-8a03483a/D-007 (A6): the
-        # summary is read in this SAME hold as the history it
-        # complements (a trim moves exchanges from one to the other).
-        # Do NOT read it through a separate call in save_session.
+        # The summary is read in the same hold as the history it complements; never through a separate call in `save_session`.
         "conversation_summary": inst.context.conversation.summary,
     }
     # The visit counter (internal, so not in `context_data`): present only for a conversation
@@ -160,14 +157,7 @@ class SnapshotsMixin:
         that takes ``self._lock`` (a lock-order inversion). Resolve state OUTSIDE
         this call, after it returns.
         """
-        # DECISION plan-2026-07-21T045419-9925aa3a/D-005
-        # The write path acquires conv_lock while holding _lock (non-blocking), so
-        # blocking on _lock while holding conv_lock would close a circular wait ->
-        # deadlock. Therefore: take _lock ONLY for the dict lookup, RELEASE it, THEN
-        # acquire conv_lock (blocking) for the snapshot. Do NOT move any
-        # resolve_state_definition / get_fsm_definition call into snapshot_fn: it no
-        # longer takes _lock (leaf _fsm_cache_lock, D-036 of 8b258a25), but a cache
-        # miss runs fsm_loader (arbitrary code) under conv_lock. See D-005.
+        # Take `_lock` only for the dict lookup, release it, then take `conv_lock`; never resolve a definition inside `snapshot_fn` (a cache miss runs `fsm_loader`).
         with self._lock:
             instance, conv_lock = _conversation_entry(
                 self, conversation_id, missing_lock="raise"
@@ -199,12 +189,7 @@ class SnapshotsMixin:
             holds the lock past ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS`` (the
             same refusal ``end_conversation`` raises).
         """
-        # DECISION plan-2026-09-21T203800-8a03483a/D-050
-        # The end path's cache read is BOUNDED like the end itself. Do NOT
-        # switch API.end_conversation back to get_conversation_data/state/
-        # history: those wait for the turn indefinitely, so the documented
-        # 30 s refusal was never what an API caller saw (review W2). Do NOT
-        # bound the ordinary getters: a read during a long turn must wait.
+        # The end path's read is bounded like the end itself; never switch `API.end_conversation` to the waiting getters and never bound the ordinary getters.
         return self._read_under_lock(
             conversation_id,
             lambda inst: {
@@ -222,7 +207,6 @@ class SnapshotsMixin:
 
         # State resolution may run fsm_loader on a cache miss, so it happens
         # OUTSIDE conv_lock (the _read_under_lock snapshot has already returned).
-        # See D-005.
         current_state = self.resolve_state_definition(instance, conversation_id)
 
         is_ended = not current_state.transitions
@@ -267,18 +251,7 @@ class SnapshotsMixin:
         Used by session restore to reinstate the saved `current_state` after the
         conversation has been (re)created at `initial_state`.
         """
-        # DECISION plan-2026-07-21T045419-9925aa3a/D-004
-        # A validated, locked setter belongs in the manager (which owns FSM-def
-        # access), NOT as a raw `instance.current_state = ...` poke in engine/api/:
-        # the FSM-def membership check is the invariant that turns a corrupted or
-        # foreign session naming a nonexistent state into a loud FSMError instead
-        # of silent corruption. Do NOT inline this back into restore_session, and
-        # do NOT invert the lock order: `_lock` MUST be released before resolving
-        # the def / acquiring `conv_lock`. `get_fsm_definition` takes only its leaf
-        # `_fsm_cache_lock` now (D-036 of 8b258a25), but a cache miss runs
-        # `fsm_loader` (arbitrary code), which must not run under `_lock`.
-        # Acquiring `conv_lock` only AFTER `_lock` is released preserves the
-        # canonical `_lock -> conv_lock` order. See decisions.md D-004.
+        # The validated, locked setter lives in the manager (the membership check stops a foreign state id); release `_lock` before resolving the definition or taking `conv_lock`.
         with self._lock:
             instance, conv_lock = _conversation_entry(
                 self, conversation_id, missing_lock="unlocked"
@@ -304,7 +277,7 @@ class SnapshotsMixin:
             lambda inst: inst.context.conversation.get_recent(),
         )
 
-    # DECISION plan-2026-09-20T114608-a8e47b88/D-005
+    # Read everything under one `conv_lock` hold; never split this into separate getter calls (the parts would disagree).
     def get_conversation_snapshot(self, conversation_id: str) -> dict[str, Any]:
         """Everything ``save_session`` needs, read under ONE ``conv_lock`` hold.
 
@@ -373,12 +346,7 @@ class SnapshotsMixin:
 
         def _seed(inst: FSMInstance) -> None:
             conversation = inst.context.conversation
-            # DECISION plan-2026-09-21T203800-8a03483a/D-007 (A6, order per
-            # D-029): seed the saved summary BEFORE replaying history, not
-            # after. If this API keeps fewer exchanges than the saver did, the
-            # replay trims and `_append_to_summary` appends the trimmed
-            # exchanges after the saved digest, in order; setting it after the
-            # replay would overwrite those.
+            # Seed the saved summary before replaying history: a replay that trims appends to it, and setting it afterwards would overwrite that.
             if summary is not None:
                 conversation.summary = summary
             for exchange in history:
@@ -467,7 +435,7 @@ class SnapshotsMixin:
         )
 
         # State resolution may run fsm_loader on a cache miss, so it happens
-        # OUTSIDE conv_lock (the snapshot has already returned). See D-005. Resolve the State from the
+        # OUTSIDE conv_lock (the snapshot has already returned). Resolve the State from the
         # fsm_id + state_id CAPTURED in the snapshot -- NOT via
         # resolve_state_definition(instance), which re-reads inst.current_state fresh: a
         # concurrent transition between the snapshot and that re-read would yield a

@@ -103,17 +103,7 @@ def _frame_internal(
     definition: FSMDefinition, carried: Mapping[str, Any]
 ) -> dict[str, Any]:
     """The internal context entries a rebuilt frame above the root may be seeded with."""
-    # DECISION plan-2026-11-18T071726-5a6a1f80/D-009
-    # A frame above the root is rebuilt from a definition that came out of the LOG, which is a
-    # file and not trusted. Its own declarations are therefore NOT an allow-list: a forged
-    # definition can declare `messages_key="_approval_granted"` (or the same as
-    # `response_format_key`) and `declared_internal_keys(definition)` would then admit a forged
-    # driver grant. Only the DEFAULT transcript name `_completion_messages` is restored, and only
-    # when the definition declares it; no `response_format_key` value is restored at all. Do NOT
-    # seed `declared_internal_keys(definition)`, do NOT widen this to a deny-list of known grants
-    # (the grant names belong to agents, and the list would go stale), and do NOT read the keys
-    # from a delta or a blob of the root here (the root uses the CALLER's own definition).
-    # See decisions.md D-009.
+    # A definition from the log is untrusted: restore only the default transcript key when declared, never `declared_internal_keys` (a forged definition could admit a grant).
     declared = declared_internal_keys(definition)
     internal: dict[str, Any] = {}
     key = DEFAULT_COMPLETION_MESSAGES_KEY
@@ -387,12 +377,7 @@ class ForkMixin(_ApiSurface):
             raise
         finally:
             if pending is not None:
-                # DECISION plan-2026-12-01T194323-0bcc06f1/D-010
-                # An interrupt or a cancel in the rebuild cleans the half-built child WITHOUT
-                # its END handlers (as `_restore_conversation` does for the root); an ordinary
-                # Exception ends it through `end_conversation`, as a failed push does. Do NOT
-                # pass `run_end_handlers=False` for an Exception, and do NOT change the default
-                # of `_rollback_push`: `push_fsm` keeps running END handlers on its own failure.
+                # An interrupt or cancel cleans the half-built child without END handlers; an ordinary Exception still ends it through `end_conversation`.
                 self._rollback_push(pending, child_id, run_end_handlers=not interrupted)
         # the ambient role is derived AGAIN from the call state below the frame, never read from
         # the log (a frame is never rebuilt wider than the role that pushed it), and the bound of

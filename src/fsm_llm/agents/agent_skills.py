@@ -100,7 +100,7 @@ SKILL_TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
     },
 }
 
-_FOOTER_RESERVE = 40  # room for the "next offset: N" line (own value, see D-031)
+_FOOTER_RESERVE = 40  # room for the "next offset: N" line (own value)
 _MIN_PAGE = 200  # text a page keeps before the claims and files give way
 _FILES_CHARS = 400  # first-page file list of skill_load
 _MORE_LINE = 60  # the "... N more" line closing a cut file list
@@ -108,12 +108,7 @@ _LINE_DESC_CHARS = 120  # skill_list: one description per line
 _CLAIM_CHARS = 120
 
 
-# DECISION plan-2026-10-23T043147-4c2042f3/D-030
-# The label is the FIRST line of every reply and the tool descriptions are the
-# constants above. Do NOT build a description, a parameter description or an
-# instruction from a skill, do NOT drop the label or the incomplete note to
-# save reply budget, and add NO tool that runs a script (D-005). A skill's
-# `allowed-tools` is only ever shown, as a claim. See decisions.md D-030.
+# The untrusted label is the first line of every reply and tool descriptions are constants; never build a description or instruction from a skill, and add no tool that runs a script.
 def _label(catalog: SkillCatalog) -> str:
     """The untrusted label, plus the fixed incomplete-catalog note if any."""
     return labelled(SKILL_UNTRUSTED_LABEL, incomplete_note(catalog))

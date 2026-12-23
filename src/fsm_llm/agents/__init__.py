@@ -140,26 +140,14 @@ def create_agent(
         agent = create_agent("react", [search], instructions="Cite sources.")
         result = agent("What is the capital of France?")
     """
-    # DECISION plan-2026-09-30T062855-07ad3f8c/D-041 [supersedes
-    # plan-2026-09-29T103145-06a5ec0a/D-012]: the first argument is a pattern
-    # name and nothing else. Do NOT guess that a long or spaced first argument
-    # is a system prompt (the removed shim): it raises below, and the caller
-    # passes ``instructions=``. Keep the normalisation: "debate " and " React"
-    # name a pattern. See decisions.md D-041.
+    # The first argument is a pattern name only (normalised by strip and lower); never guess that a long or spaced one is a system prompt, the caller passes `instructions=`.
     from .pattern_files import PATTERN_ORDER
 
     builtin = (*PATTERN_ORDER, "reasoning_react")
     if isinstance(pattern, str) and pattern.strip().lower() in builtin:
         pattern = pattern.strip().lower()
 
-    # DECISION plan-2026-12-15T161217-156336e1/D-003 [supersedes plan-2026-11-24T043150-a555dcfe/D-030]
-    # One rule, no class table and no name registry: an id of
-    # `PATTERN_ORDER` or `reasoning_react` builds `Agent(id)`, and any other id is a pattern FILE of
-    # `registry`. A built-in id never consults the registry. Do NOT keep a second table of ids beside
-    # `PATTERN_ORDER` (a registry of one class was a shallow module), do NOT let a registry entry
-    # replace a built-in id (override is a collision, never a feature), do NOT add a rule here for a
-    # user file: its refusals are those of `Agent` (flagged tool with no gate, a gate with nobody to
-    # approve) at creation.
+    # One rule: a built-in id builds `Agent(id)` and never consults the registry, any other id is a pattern file of it; no second id table, no override of a built-in.
     build: Any = None
     envelope = None
     if isinstance(pattern, str) and pattern in builtin:
@@ -179,9 +167,7 @@ def create_agent(
     elif tools is not None:
         tool_registry = registry_from(tools)
 
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-003: route tools by what the pattern takes. Do NOT
-    # inject `tools` into every pattern: a tool-less pattern (debate, self_consistency, ...)
-    # forwarded it to litellm (PAT-12).
+    # Route tools by what the pattern takes; never inject `tools` into a tool-less pattern (it forwarded them to litellm).
     if tool_registry is not None and "tools" not in settings:
         if _takes_tools(pattern, envelope):
             settings["tools"] = tool_registry

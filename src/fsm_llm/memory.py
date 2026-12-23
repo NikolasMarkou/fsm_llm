@@ -36,7 +36,7 @@ DEFAULT_HIDDEN_BUFFERS = frozenset({BUFFER_METADATA})
 # `search` may coerce them while holding the lock. Membership is tested with
 # `type(value) in`, never `isinstance` — a subclass can override `__str__`.
 # Containers (`list`/`dict`/`tuple`/`set`) are deliberately ABSENT: their `str()`
-# recurses into elements of arbitrary type. See `search` and decisions.md D-011.
+# recurses into elements of arbitrary type. See `search`.
 _LOCK_SAFE_STR_TYPES = frozenset(
     {int, float, bool, complex, bytes, bytearray, type(None)}
 )
@@ -128,11 +128,7 @@ class WorkingMemory:
             ValueError: If the reserved name ``"_hidden_buffers"`` appears in
                 *buffers*.
         """
-        # DECISION plan-2026-09-20T165703-0d9c218e/D-001: an explicit empty
-        # sequence (`[]` / `()`) means NO buffers. Do NOT "simplify" this to
-        # `buffers or DEFAULT_BUFFERS` -- that silently coerced `[]` back to
-        # the defaults (finding memory #8) and made `from_dict({})` lie.
-        # Callers that want "no signal -> defaults" pass None (engine/api/sessions.py N8).
+        # An explicit empty sequence means NO buffers: do NOT write `buffers or DEFAULT_BUFFERS`; a caller that wants the defaults passes None.
         buffer_names = buffers if buffers is not None else DEFAULT_BUFFERS
         if self._HIDDEN_BUFFERS_DICT_KEY in buffer_names:
             raise ValueError(
@@ -140,13 +136,7 @@ class WorkingMemory:
                 "key (used by to_dict()/from_dict() to carry the hidden-buffer "
                 "set) and cannot be passed as a buffer name"
             )
-        # DECISION plan-2026-07-19T191147-4b664252/D-007 [STALE]: single NON-REENTRANT lock guarding
-        # every read and write of `_buffers`. Acquisitions must NEVER nest: a public
-        # method that needs another's body calls the lock-free `_*_locked()` twin
-        # (`_get_all_data_locked`), mirroring
-        # `fsm_llm/agents/semantic_memory.py`'s `_save_locked` pattern. Do NOT
-        # "simplify" this to an RLock to allow nesting — the shell/`_locked()` split
-        # is what makes the lock scope auditable at each call site.
+        # One NON-REENTRANT lock for every read and write of `_buffers`: never nest it or make it an RLock, call the lock-free `_*_locked()` twin.
         self._lock = threading.Lock()
         self._buffers: dict[str, dict[str, Any]] = {name: {} for name in buffer_names}
         self._hidden_buffers: frozenset[str] = frozenset(
@@ -169,10 +159,7 @@ class WorkingMemory:
 
         Returns the instance's own ``frozenset``, which is already immutable.
         """
-        # DECISION plan-2026-09-22T080837-8b258a25/D-015
-        # Do NOT add a setter: every write must go through the frozenset
-        # re-wrap in __init__/__setstate__ (D-032). No copy is needed either,
-        # because a frozenset cannot be mutated in place.
+        # Do NOT add a setter: every write goes through the frozenset re-wrap in __init__ and __setstate__.
         return self._hidden_buffers
 
     # ------------------------------------------------------------------
@@ -294,25 +281,7 @@ class WorkingMemory:
         with self._lock:
             return name in self._buffers
 
-    # DECISION plan-2026-09-20T114608-a8e47b88/D-026
-    # Single buffer-creation chokepoint for `set()` (it was also the one of
-    # two buffer methods, deleted as unused) -- those call
-    # sites each used to inline their own
-    # `if name not in self._buffers: self._buffers[name] = {}` copy. Centralizing
-    # means the D-026 reserved-name guard below is written and tested ONCE,
-    # not kept in lockstep across near-duplicate sites (review-iter-3
-    # WARNING 1: `to_dict()` unconditionally overwrites
-    # `result["_hidden_buffers"]`, so a buffer literally named that --
-    # reachable from LLM-chosen input via `fsm_llm/agents/memory_tools.py`'s
-    # `remember(buffer=...)`, which calls `WorkingMemory.set()` with a
-    # free-form string -- had its entire contents silently destroyed on the
-    # next serialization). Rejecting the name HERE, at every buffer-creation
-    # boundary, closes the hole at its root instead of warning-after-the-fact
-    # at `to_dict()` time (the data would already be gone by then). This is
-    # the WRITE boundary only -- `from_dict()`'s read-side interpretation of
-    # an embedded `"_hidden_buffers"` key in a pre-D-021 persisted dict is a
-    # SEPARATE, intentional design point (D-021) and is not touched here.
-    # See decisions.md D-026.
+    # The one buffer-creation check: the reserved name is refused HERE, because `to_dict()` overwrites that key and would destroy such a buffer.
     def _check_buffer_name(self, name: str) -> None:
         """``ValueError`` for the reserved name; touches no state."""
         if name == self._HIDDEN_BUFFERS_DICT_KEY:
@@ -404,39 +373,7 @@ class WorkingMemory:
         query_lower = query.lower()
         results: list[tuple[str, str, Any]] = []
 
-        # DECISION plan-2026-07-20T040150-876e7164/D-011 [STALE]
-        # `str(value)` must NOT run while `self._lock` is held. It calls
-        # arbitrary third-party `__str__`, and an object that re-enters this
-        # same WorkingMemory from its `__str__` (e.g. an agent object that
-        # summarises the memory it holds a reference to) DEADLOCKS on the
-        # non-reentrant lock — measured as a HANG, not an exception, so nothing
-        # reports it. Values whose coercion cannot be decided under the lock are
-        # collected as `already_matched=False` and resolved in pass 2, after the
-        # release. Do NOT move that coercion back inside the `with` block.
-        #
-        # Do NOT "fix" the self-deadlock by making `_lock` an `RLock` either.
-        # D-007 chose a non-reentrant lock deliberately so lock scope stays
-        # answerable by inspection; the sanctioned escape when a critical
-        # section needs another method's body is the shell/`_locked()` split
-        # (`_get_all_data_locked`). Here even that
-        # would not help — the callee is not ours, so the only correct answer is
-        # to not be holding the lock when it runs.
-        #
-        # Do NOT go further and snapshot every entry to match entirely outside
-        # the lock. That is the obvious-looking shape and it is WRONG: holding
-        # the lock across the scan is what backpressures a concurrent writer,
-        # and dropping it makes the deferred pass a lock-free window
-        # proportional to the number of deferred values, which a hot writer
-        # exploits. Measured on
-        # `test_concurrent_set_during_search_and_get_all_data`: the full-snapshot
-        # shape went superlinear (807k-1.25M keys after 20 reads vs. 82k for the
-        # pre-hoist code) and never finished. `_LOCK_SAFE_STR_TYPES` is what
-        # keeps that window near-zero for ordinary payloads.
-        #
-        # The early cutoff counts DECIDED matches only, so the scanned range is
-        # a superset of the pre-hoist one and pass 2 re-applies the true `limit`
-        # in scan order — the returned list is identical, entry for entry.
-        # See decisions.md D-011.
+        # `str(value)` must NOT run under `self._lock` (a re-entrant `__str__` deadlocks): defer it to pass 2, keep the scan locked, and no RLock.
         with self._lock:
             # Search core first, then other buffers in order (skip hidden)
             search_order = []
@@ -458,27 +395,13 @@ class WorkingMemory:
                     if decided >= limit:
                         break
 
-                    # DECISION plan-2026-07-20T040150-876e7164/D-016 [STALE]
-                    # `str.lower(key)`, NOT `key.lower()`: the unbound builtin
-                    # cannot be overridden by a `str` SUBCLASS, so no consumer
-                    # type can run code here while `self._lock` is held. Do NOT
-                    # "simplify" this back to `key.lower()`.
+                    # `str.lower(key)`, NOT `key.lower()`: a `str` subclass cannot override the unbound builtin, so no consumer code runs under the lock.
                     if query_lower in str.lower(key):
                         pending.append((buffer_name, key, value, True))
                         decided += 1
                         continue
 
-                    # DECISION plan-2026-07-20T040150-876e7164/D-016 [STALE]
-                    # EXACT type, not `isinstance`. D-011 stated this rule
-                    # correctly one arm below and then failed to apply it here,
-                    # leaving a live deadlock: a `str` subclass overriding
-                    # `.lower()` re-enters `search()` under `self._lock` and
-                    # hangs the conversation (demonstrated, hung a 5s watchdog).
-                    # A `str` subclass now falls through to the deferred pass
-                    # below, where the lock is NOT held. Do NOT widen this to
-                    # `isinstance(value, str)`. I-6: the lock stays a plain
-                    # `Lock`, never an `RLock` -- an `RLock` would convert this
-                    # deadlock into silent unbounded re-entrancy, which is worse.
+                    # EXACT type, not `isinstance(value, str)`: a `str` subclass falls through to the deferred pass, where the lock is not held.
                     if type(value) is str:
                         if query_lower in str.lower(value):
                             pending.append((buffer_name, key, value, True))
@@ -522,7 +445,7 @@ class WorkingMemory:
     # ------------------------------------------------------------------
 
     # The one key in `to_dict()`'s return that is NOT a buffer name. Reused by
-    # both `to_dict`/`from_dict` below -- keep the two in lockstep (D-021).
+    # both `to_dict`/`from_dict` below -- keep the two in lockstep.
     _HIDDEN_BUFFERS_DICT_KEY = "_hidden_buffers"
 
     def to_dict(self) -> dict[str, Any]:
@@ -544,28 +467,7 @@ class WorkingMemory:
             which raises ``ValueError`` for it (a buffer of that name would be
             overwritten here, contents and all).
         """
-        # DECISION plan-2026-09-20T114608-a8e47b88/D-021
-        # `to_dict()` used to return ONLY the buffer dict; `from_dict()`
-        # accepted `hidden_buffers` as a caller-supplied kwarg, defaulting to
-        # `DEFAULT_HIDDEN_BUFFERS` when omitted -- so a caller that round-tripped
-        # through `to_dict()`/`from_dict()` (or a file, see
-        # `fsm_llm/agents/memory_persistence.py`'s `save_working_memory`/
-        # `load_working_memory`, which call these two with NO `hidden_buffers`
-        # kwarg at all) silently lost a custom hidden-buffer set and fell back
-        # to the default on every reload. The extra `"_hidden_buffers"` key
-        # is deliberately embedded IN the same flat dict (not a
-        # `{"buffers": ..., "hidden_buffers": ...}` wrapper) so this widened
-        # `dict[str, Any]` return type is still assignable everywhere the OLD
-        # `dict[str, dict[str, Any]]`-typed return was used positionally (no
-        # existing caller unpacks a nested "buffers" key). `from_dict()` MUST
-        # pop this key out before treating the rest of `data` as buffer names
-        # -- see its own comment below. `engine/api/sessions.py`'s `save_session`/
-        # `restore_session` already hand-carry `hidden_buffers` as a SIBLING
-        # `SessionState.working_memory["hidden_buffers"]` key (engine/fsm/snapshots.py's
-        # `get_conversation_snapshot`) and pass it explicitly to `from_dict`,
-        # so the explicit kwarg there always wins over this embedded default
-        # (see decisions.md D-021 for why that path is left unchanged rather
-        # than migrated to lean on the fold-in).
+        # The hidden-buffer set is embedded in the same flat dict under `"_hidden_buffers"` so a round trip keeps it; `from_dict()` MUST pop it first.
         with self._lock:
             result: dict[str, Any] = {
                 name: dict(data) for name, data in self._buffers.items()
@@ -610,12 +512,7 @@ class WorkingMemory:
         """
         data = dict(data)  # shallow copy: never mutate the caller's dict
         embedded_hidden = data.pop(cls._HIDDEN_BUFFERS_DICT_KEY, None)
-        # DECISION plan-2026-09-20T165703-0d9c218e/D-001
-        # Validate every shape BEFORE constructing the instance (memory #10,
-        # #11). Do NOT coerce: `None` -> `{}` would turn a corrupted session
-        # file into a silently empty buffer, and `frozenset("metadata")` would
-        # iterate the string into single characters. Construction still goes
-        # through `cls(...)` so the D-026 reserved-name guard applies unchanged.
+        # Validate every shape BEFORE constructing and do NOT coerce (`None` to `{}` would hide a corrupt session); build through `cls(...)`.
         if embedded_hidden is not None:
             if not isinstance(
                 embedded_hidden, (list, tuple, builtins.set, frozenset)
@@ -639,52 +536,8 @@ class WorkingMemory:
             memory._buffers[name] = dict(contents)
         return memory
 
-    # DECISION plan-2026-07-19T191147-4b664252/D-018 [STALE]
-    # `threading.Lock` is not picklable, so introducing `self._lock` in D-007
-    # silently made `WorkingMemory` un-`deepcopy`-able and un-`pickle`-able
-    # (`TypeError: cannot pickle '_thread.lock' object`). Nothing in-tree hit it
-    # -- the live sites copy `context.data`, not `context` -- but
-    # `FSMContext.working_memory` is a sibling of `data`, so any caller doing
-    # `deepcopy(instance.context)`, `FSMContext.model_copy(deep=True)`, or
-    # putting a `WorkingMemory` into `context.data` would have broken.
-    # These two hooks serve `copy.copy`, `copy.deepcopy` AND `pickle` at once,
-    # which is why they are preferred over a bare `__deepcopy__`: a
-    # `__deepcopy__` alone would have left `pickle` (hence session persistence)
-    # still failing. The lock is EXCLUDED from the state and rebuilt fresh in
-    # `__setstate__` -- a copy must never share the original's lock, or two
-    # independent objects would serialize against each other. Do NOT add
-    # `_lock` back into the returned state.
-    # See decisions.md D-018.
-    #
-    # DECISION plan-2026-07-19T191147-4b664252/D-027 [STALE] (CORRECTS D-018)
-    # D-018's first version held the lock but returned LIVE references:
-    #     with self._lock:
-    #         return {"_buffers": self._buffers, ...}
-    # Holding the lock there buys NOTHING. `__getstate__` returns before the
-    # copier walks the dict, so the lock is already released by the time
-    # `deepcopy`/`pickle` iterates -- and a concurrent `set()` then raises
-    # `RuntimeError: dictionary changed size during iteration`. That is SC-7's
-    # exact failure class, reintroduced inside the fix for a different concern
-    # (measured: 48/1200 deepcopies raised, and 1200/1200 under the reviewer's
-    # heavier writer). The copy must therefore be taken INSIDE the lock, not
-    # merely started inside it.
-    # Second defect, same cause: because `_buffers` was a live reference,
-    # `copy.copy` produced an object SHARING the buffers while `__setstate__`
-    # gave it a DIFFERENT lock -- two objects mutating one dict under two locks,
-    # i.e. no mutual exclusion at all, which falsified D-018's own "shallow-copy
-    # semantics are unchanged" claim.
-    # RESOLUTION -- `copy.copy` is defined as a SNAPSHOT, and the docstrings say
-    # so. The buffer MAPPINGS are rebuilt (so no writer can mutate a copy's
-    # structure, and no copy can mutate the original's); the buffered VALUES are
-    # still shared by reference, which is what makes this a shallow copy rather
-    # than a deep one. `deepcopy` layers its own value-copying on top of this
-    # snapshot and is therefore safe by construction.
-    # The alternative -- sharing the lock alongside the buffers so `copy.copy`
-    # stays a true alias -- was rejected: `__getstate__` also serves `pickle`,
-    # where a shared lock is impossible, so that route would need two divergent
-    # code paths and would still leave `deepcopy` racing.
-    # Do NOT "optimise" the dict rebuild below back into a bare reference.
-    # See decisions.md D-027.
+    # These hooks serve copy, deepcopy and pickle: the unpicklable lock is EXCLUDED from the state and rebuilt, never shared with a copy.
+    # Copy the buffer mappings INSIDE the lock (a live reference raced a concurrent `set()`); do NOT turn the rebuild back into a bare reference.
     def __getstate__(self) -> dict[str, Any]:
         """Return a picklable SNAPSHOT: everything except the unpicklable lock.
 
@@ -704,19 +557,7 @@ class WorkingMemory:
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Restore state and give the copy its OWN fresh lock."""
         self._buffers = state["_buffers"]
-        # DECISION plan-2026-07-19T191147-4b664252/D-032 [STALE]
-        # `frozenset(...)`, NOT a bare assignment, and NOT `set(...)`.
-        # `_hidden_buffers` is declared `frozenset[str]` (see the attribute above)
-        # because it gates `get_all_data`/`search` -- i.e. what
-        # reaches an LLM prompt -- so its immutability is a deliberate control,
-        # not an incidental choice. D-027 rebuilt it as a mutable `set` while
-        # fixing the live-reference race, and EVERY copy/deepcopy/pickle then
-        # silently downgraded the type: a copy's prompt-visibility set became
-        # mutable in place. mypy cannot see this, because `state` is `dict[str,
-        # Any]`; only an explicit type assertion in the copy-semantics tests can.
-        # The re-wrap here (rather than trusting `__getstate__` alone) also
-        # normalises pickles written by the D-027 build, which carry a `set`.
-        # See decisions.md D-032.
+        # `frozenset(...)`, NOT a bare assignment or `set(...)`: the set gates what reaches a prompt and must stay immutable in every copy.
         self._hidden_buffers = frozenset(state["_hidden_buffers"])
         self._lock = threading.Lock()
 

@@ -21,38 +21,8 @@ if TYPE_CHECKING:
 # --------------------------------------------------------------
 
 
-# DECISION plan-2026-07-20T040150-876e7164/D-010 [STALE]
-# This filter DROPS an internal-prefixed key. It does NOT replace the value
-# with "<redacted>" -- do NOT "harmonize" it into a redactor. `plans/SYSTEM.md`
-# claims this site redacts "by original design"; that claim is FALSE at HEAD
-# and was false before this change too (the pre-change body was a single
-# `{k: v ... if not has_internal_prefix(k)}` comprehension). The redact-don't-
-# drop site is `context.filtering.redact_context` (D-015/D-014), whose job is to show a
-# CLI operator WHICH keys exist. This one feeds `API.get_data()`, whose return
-# value is application DATA: injecting the literal string "<redacted>" into it
-# would make a filtered key indistinguishable from a real value.
-#
-# Do NOT remove the depth bound and do NOT return an unfiltered sub-tree at it.
-# Behaviour AT the bound is fail-CLOSED (drop), the same as
-# `context.clean_context_keys` (D-010) and
-# `context.layout.base.BasePromptBuilder._filter_context_for_security` (D-011) -- three
-# filters, one bound, one disposition here. The bound is also what makes a
-# self-referential dict (`d["self"] = d`) terminate.
-#
-# Do NOT "reuse" `clean_context_keys` here instead: it also drops None values
-# and empty-string keys (a behaviour change for `get_data`) and logs a
-# forbidden-pattern WARNING, which on a per-turn read accessor is log spam.
-# What IS shared, and must stay shared, is `has_internal_prefix` and
-# `MAX_CONTEXT_FILTER_DEPTH` -- never re-declare either here.
-# See decisions.md D-010.
-#
-# DECISION plan-2026-09-12T135914-45a654de/D-016
-# The depth-bounded dict/list/tuple recursion itself (the part that was
-# byte-identical to `context/compactor.py`'s walker) now lives in ONE shared place,
-# `context.filtering.filter_context_tree`. This call site supplies ONLY the bare
-# predicate the D-010 comment above describes, plus a no-op `on_drop` -- it
-# does not, and must never, reference `None`, `remove_none_values`, or
-# `is_forbidden_context_entry`. See decisions.md D-016.
+# This filter drops internal-prefixed keys at every depth (never redacts: `get_data` returns application data) and fails closed at the depth bound; do not reuse `clean_context_keys`.
+# The recursion is the shared `context.filtering.filter_context_tree`; this site supplies only the prefix predicate, never None or forbidden-entry handling.
 def _strip_internal_mapping(source: dict[Any, Any]) -> dict[Any, Any]:
     """Apply the internal-prefix drop at every level via the shared walker."""
 
@@ -64,11 +34,9 @@ def _strip_internal_mapping(source: dict[Any, Any]) -> dict[Any, Any]:
             return "internal key prefix"
         return None
 
-    # No `leaf` hook here (D-010 of plan-2026-09-21T203800-8a03483a): a
+    # No `leaf` hook here: a
     # handler-stored object is application data for `get_data`, not a leak.
-    # DECISION plan-2026-09-21T203800-8a03483a/D-045
-    # No node budget either: this feeds `get_data` and `save_session`, which
-    # must return the whole value or raise, never a truncated one. See D-045.
+    # No node budget either: `get_data` and `save_session` must return the whole value or raise, never a truncated one.
     return filter_context_tree(source, MAX_CONTEXT_FILTER_DEPTH, _should_drop)
 
 

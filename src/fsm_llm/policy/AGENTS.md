@@ -39,7 +39,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `__init__.py` | Import surface | Static `__all__` of six names |
 | `approval.py` | Vocabulary | `ApprovalRequest` (pydantic), `ApprovalCallback`, `ApprovalPolicy`, `ApprovalDeniedError` |
-| `hitl.py` | Manager | `HumanInTheLoop`, `EscalationCallback`; holds `# DECISION` anchors; read them before editing |
+| `hitl.py` | Manager | `HumanInTheLoop`, `EscalationCallback`; read its comments before editing |
 | `constants.py` | Constants | `Defaults.CONFIDENCE_THRESHOLD = 0.3`; `LogMessages.APPROVAL_REQUESTED`, `APPROVAL_RESULT`, `ESCALATION`; both classes use the `MirroredConstants` metaclass |
 
 ## Public interface
@@ -125,7 +125,7 @@ class HumanInTheLoop:
 
 - Add a public name to the defining module and to `__all__` in `__init__.py`, then regenerate the public API snapshot with `make api-snapshot` and review the diff.
 - Constants in `constants.py` are mirrored into `Defaults` and `LogMessages` of `fsm_llm/agents/constants/core.py`. Add or rename a constant on both sides; `tests/test_fsm_llm_agents/test_constants_mirror.py` pins the link.
-- Read the `# DECISION` anchors in `hitl.py` before editing `request_approval`. Keep their tokens; `tests/test_fsm_llm_regression/test_decision_anchor_multiset.py` counts them.
+- Read the comments in `hitl.py` before editing `request_approval`.
 - Check import rules with `make lint-imports`. The contracts for this package are `layers-section-5-2`, `l3-layers-import-no-llm` and `policy-imports-no-sibling-layer`.
 - Tests, run from the repository root with the project venv:
   - `.venv/bin/python -m pytest tests/test_fsm_llm_agents/test_policy_layer.py tests/test_fsm_llm_agents/test_hitl.py tests/test_fsm_llm_agents/test_hitl_security.py`

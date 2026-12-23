@@ -10,16 +10,10 @@ a hostile compile.
 The text rules are one generic walk over the whole document on purpose: a
 per-field list would miss the next field.
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-032
-# G5 judges the RAW compile, so it must not accept what a lax load coerces and
-# it must not name a setting it forgot. A classification entry is judged by an
-# ALLOW-LIST of keys (`model` and `prompt_config` are refused: a private
-# interface would send the child's calls to any provider the environment has
-# credentials for). A priority must be a real int (a lax load turns 0.0, "0",
-# False into 0). `validation_rules.pattern` is refused (a
-# model-written regex runs on user text: ReDoS). Do NOT turn the allow-list into
-# a deny-list, do NOT accept a "safe subset" of patterns, and do NOT read only
-# the name positions the first review found: `_key_names` is the one table.
+G5 judges the RAW compile, so a classification entry is judged by an allow-list of keys
+(`model` and `prompt_config` refused), a priority must be a real int and
+`validation_rules.pattern` is refused (ReDoS); never a deny-list or a safe subset of patterns,
+and `_key_names` is the one table of name positions.
 """
 
 from __future__ import annotations
@@ -474,14 +468,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                 )
         if "synthesize" in state:
             add("nested-synthesize", sid, "a compile may not write a synthesize state")
-        # DECISION plan-2026-11-28T050702-8525c797/D-003 [SUPERSEDED by the review of
-        # docs/2026_one_graph.md, 2026-12-18: a compile may call an executable the policy lists]
-        # A compile may name an executable only through a `call` state, and only one the policy
-        # lists (`allowed_executables`, empty by default): V7 judges the same rule on an envelope
-        # (`executable_model`, which also owns the predicates below). Do NOT admit `parallel`,
-        # `wait` or a `call` that evaluates, spawns, hands over history or reads its inputs as a
-        # string: they stay refused by presence, as in V7. Do NOT add the check to the resolver (no
-        # origin there): the host's resolver serves any registered id.
+        # A compile names an executable only through a `call` state and only one the policy lists; `parallel`, `wait` and a `call` that evaluates, spawns or hands over history stay refused, and the resolver is not checked.
         unwritable = [f for f in unwritable_forms() if f != "synthesize" and f in state]
         names = declared_names(state, "raw_declared_targets")
         if unwritable or any(

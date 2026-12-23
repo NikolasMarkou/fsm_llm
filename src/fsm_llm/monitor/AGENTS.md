@@ -51,7 +51,7 @@ How the parts connect:
 | `eventlog.py` | `list_logs`, `timeline`, `runs` | Never appends, forks, resumes or prunes; shows shape fields, names and counts only |
 | `exceptions.py` | `MonitorError(FSMError)` and subclasses | `ConversationEndingError` subclasses core `ConversationBusyError`; it and `LibraryNotConfiguredError` are not in the package `__all__` |
 | `knowledge.py` | Replies of the Knowledge routes: list, view, validate, save, create, delete | Delegates file rules and writes to `fsm_llm.okf` / `fsm_llm.skills`; makes a missing configured root on the first create; bounded diff with `difflib` |
-| `pipeline.py` | The Steps mode of the Builder, pure over the registry: `TOOL_AGENTS`, `load_tools`, `catalog`, `compile_pipeline`, `read_pipeline`, `tool_preset`, `preset_policy`, `check_preset`, `pipeline_targets`, `unresolved_targets` | Interface contract in its module docstring. The one place operator tools meet a model, under the anchors of D-003 of plan 6790f902; `load_tools` EXECUTES the files of `--tools` |
+| `pipeline.py` | The Steps mode of the Builder, pure over the registry: `TOOL_AGENTS`, `load_tools`, `catalog`, `compile_pipeline`, `read_pipeline`, `tool_preset`, `preset_policy`, `check_preset`, `pipeline_targets`, `unresolved_targets` | Interface contract in its module docstring. The one place operator tools meet a model, under the comments beside `check_preset` and `pipeline_targets`; `load_tools` EXECUTES the files of `--tools` |
 | `otel.py` | `OTELExporter` | Own `TracerProvider`, never registered globally; fixed span names, ids in attributes |
 | `__version__.py` | Re-export of `fsm_llm.__version__` | |
 | `server/` | `app`, `configure`, `get_manager`, middleware, routes, `/ws`, builder sessions | Route modules: `routes_monitoring`, `routes_fsm`, `routes_agent`, `routes_visualize`, `routes_builder`, `routes_knowledge`, then `websocket`; import order is route match order |
@@ -143,7 +143,7 @@ A command that cannot apply is a 200 with `reply_kind` `refused`. A refused repl
 - Agents have no mid-run cancellation: cancel sets a flag, `end_instance` joins for 1.5 s. A Steps run is cancelled the same way: the flag is read between steps (`before_step` of `run_until_terminal`), a model call, tool call or orchestrator round in flight finishes, and a tool with no timeout holds its step until the per-step clock.
 - Launchable agent ids come from the executable registry by one rule in `instance_manager/agent.py` and are matched exactly. Do not add a table of agent classes or ids.
 - Stub tools are built only for an agent row that takes tools and has tools named by its file or supplied by the launch form. A row served from the library's `executables` folder never takes tools and is launchable only when it needs none. Not every tool of a launched agent is a stub: `reasoning_react` adds a real `reason` tool (`fsm_llm/agents/reasoning_tool.py`) that runs `reasoning.solve` with model calls, unless its tools already hold one named `reason`.
-- Read the `# DECISION` (Python) and `// DECISION` (JS) anchors before editing next to them.
+- Read the comments beside the code (Python and JS) before editing next to them.
 
 ## Dependencies
 

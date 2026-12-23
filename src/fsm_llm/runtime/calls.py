@@ -204,19 +204,7 @@ class LlmCall:
             if close is not None:
                 close()
 
-    # DECISION plan-2026-11-26T213359-77e5fef9/D-007
-    # [PARTLY SUPERSEDES clause 6 of D-017 of plan 3f4530d3: the joined reply is no longer
-    # written on the loop.] In async mode the blob and the `llm/response` line are ONE job
-    # queued behind the jobs already queued for the tree (`lane_after`, FIFO: after the
-    # `llm/request`, before the `turn/end` the manager queues once the generator closes). Every
-    # flag and the link are decided HERE, on the loop, before the job exists. Do NOT await a
-    # lane call in this `finally` (a new cancel point in a generator whose cancel, `athrow`
-    # and abandonment rules are pinned), read `_done`, `_exhausted` or the request link inside
-    # the job (the loop moves on), split the blob from the line, skip the write on abandonment
-    # or cancel (an `llm/request` without its end), run it inline outside `SYNC` mode, or add a
-    # public name. A reader inside the turn may not see the line until the lane drains
-    # (`release`, `close`, the next awaited write); a consumer cannot, `turn/end` is behind it.
-    # See decisions.md D-007.
+    # In async mode the blob and the `llm/response` line are one lane job, queued and never awaited, with every flag read here on the loop; never skip or split it.
     def stream_done(self, text: str, *, abandoned: bool | None = None) -> None:
         """Record the joined reply of a streamed call (once), and whether the reader gave up.
 
@@ -373,11 +361,7 @@ def _recorded(
     try:
         yield call
     except (Exception, asyncio.CancelledError) as exc:
-        # DECISION plan-2026-11-19T025425-51fde95b/D-008: the same rule as `_asend`. A cancelled
-        # call was already requested (and may be billed), so the log gets its `provider/error`
-        # and the cancel goes on unchanged. Do NOT narrow this to `Exception` (a dangling
-        # `llm/request`). A stream whose pass already ran `stream_done` (its `finally`) stays
-        # `llm/response` with `abandoned`: `_failed` writes once. See decisions.md D-046.
+        # The cancel is caught too: a cancelled call was already requested, so the log gets its `provider/error` and the cancel goes on; never narrow to `Exception`.
         if call._replying:
             scope.log.lane_after(scope.root_id, partial(call._failed, exc))
         else:

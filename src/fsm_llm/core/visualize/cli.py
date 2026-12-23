@@ -48,13 +48,7 @@ def visualize_fsm_from_file(
 
 
 def main(fsm_path, style: str = "full", *, output_format: str = "ascii"):
-    # DECISION plan-2026-07-19T191147-4b664252/D-014 [STALE]
-    # NOT redundant: do not delete. See the twin anchor in `core/verify/cli.py:main`.
-    # `logging.py`'s import-time `logger.disable("fsm_llm")` is deliberate library
-    # hygiene; this function is the APPLICATION (the `fsm-llm-visualize` console
-    # script and `fsm-llm --mode visualize`) and must opt back in, or the diagram
-    # it exists to print never reaches the user. See decisions.md D-014. The
-    # enable goes through the one `enable_library_logging`.
+    # Not redundant: this function is the application, so it opts back in to library logging or the diagram never prints.
     enable_library_logging()
     # The default diagram is box drawing, which a redirected Windows stdout
     # (cp1252) cannot encode: write it as \uXXXX through the shared helper
@@ -70,9 +64,7 @@ def main(fsm_path, style: str = "full", *, output_format: str = "ascii"):
         logger.error(diagram)
         return CLI_EXIT_FAILURE
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-037
-    # The diagram is the primary output and goes to stdout (pipeable);
-    # errors stay on the logger (stderr). Do NOT move it back to `logger`.
+    # The diagram is the primary output and goes to stdout (pipeable); errors stay on the logger.
     print(diagram)
     return CLI_EXIT_OK
 

@@ -42,16 +42,7 @@ class LifecycleMixin(_InstanceSurface):
         """End every live conversation of a manager-owned FSM API, then detach
         the global collector's handlers.
 
-        # DECISION plan-2026-11-05T134105-5ed71cf2/D-015
-        # Close BEFORE unregistering: ``api.close()`` fires END_CONVERSATION,
-        # and an inactive handler records nothing, so the conversation stayed
-        # "active" on the global collector and its OTEL span was never ended.
-        # Do NOT swap the two calls back. The unregister stays in a
-        # ``finally`` so a failing close cannot leave the handlers on. Live
-        # conversations are cached first so the Conversations view keeps
-        # them, as for a conversation ended through ``end_conversation``.
-        # ``attach_api`` (a caller-owned API) is left alone on purpose:
-        # closing a caller's API is a policy choice.
+        Close before unregistering (``api.close()`` fires END_CONVERSATION and an inactive handler records nothing), with the unregister in a ``finally``; a caller-owned API (``attach_api``) is left alone.
         """
         api = inst.api
         try:
@@ -73,23 +64,8 @@ class LifecycleMixin(_InstanceSurface):
         """Make room for ``managed``, add it with its collector and announce
         the launch.
 
-        # DECISION plan-2026-11-05T185903-5980fbb7/D-005
-        # Callers build and validate everything that can fail BEFORE this.
-        # Do NOT move ``_make_room`` back to the top of a ``launch_*``: a
-        # request that then failed validation had already destroyed the oldest
-        # finished instance and its history.
-
-        # DECISION plan-2026-11-27T102400-1f0925d2/D-005
-        # [EXTENDS the D-005 of plan 5980fbb7 above, which stays]
-        # The capacity checks and the insert are ONE ``_lock`` hold: launches run in
-        # worker threads, so a check in an earlier scope lets two launches pass and
-        # both register. Eviction stays OUTSIDE (``_make_room``: a join and an API
-        # close never run under ``_lock``). Do NOT split the scope, take
-        # ``_catalog_lock`` or log here. Two launches can pick the SAME victim: the one
-        # that finds the room taken leaves the scope and makes room again (at most
-        # ``MAX_ROOM_ATTEMPTS`` tries; ``_make_room`` refuses when nothing finished is
-        # left), so a 429 never hides an evictable instance. Do NOT retry inside the
-        # scope or without bound.
+        Callers build and validate everything that can fail before this, so a refused request never evicts the oldest finished instance.
+        The capacity checks and the insert are one ``_lock`` hold while eviction (``_make_room``) stays outside it; a launch that finds its room taken makes room again, at most ``MAX_ROOM_ATTEMPTS`` times.
         """
         instance_id = managed.instance_id
         for attempt in range(1, MAX_ROOM_ATTEMPTS + 1):
@@ -182,16 +158,7 @@ class LifecycleMixin(_InstanceSurface):
             self._close_fsm_api(inst, inst.instance_id)
         else:
             inst.cancel_event.set()
-            # DECISION plan-2026-09-12T065608-089d0ec7/D-007
-            # `agent.run()` has no cancellation hook (see `Agent.run`'s signature in
-            # agents/agent.py) so setting cancel_event cannot interrupt
-            # in-flight work — do NOT assume the background thread stops
-            # here. Bound our OWN wait instead: join with a short timeout so
-            # end_instance (called synchronously from an async FastAPI
-            # route) never blocks indefinitely, and log a warning if the
-            # thread is still alive after the timeout so the leak stays
-            # observable. True mid-run cancellation remains OUT OF SCOPE —
-            # see decisions.md D-007.
+            # `agent.run()` has no cancel hook, so the thread may keep running: bound our own wait with a short join and warn when it is still alive.
             if join_agent and inst.thread is not None and inst.thread.is_alive():
                 inst.thread.join(timeout=1.5)
                 if inst.thread.is_alive():

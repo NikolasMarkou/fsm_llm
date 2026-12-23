@@ -100,10 +100,7 @@ def _read_payload(path: str) -> Any | None:
         ) from e
     if not raw.strip():
         return None
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-026
-    # Do NOT degrade a corrupt file to "log a WARNING and start empty": the
-    # first add() auto-persists and would overwrite the unreadable file,
-    # silently losing every stored memory. Raise and leave the file alone.
+    # A corrupt file raises and is left alone: never start empty with a WARNING (the first add() auto-persists and would overwrite every stored memory).
     try:
         return json.loads(raw)
     except json.JSONDecodeError as e:
@@ -163,14 +160,7 @@ class SemanticMemoryStore:
         max_entries: int | None = None,
     ) -> None:
         self._persist_path = os.path.expanduser(persist_path) if persist_path else None
-        # DECISION plan-2026-11-06T093029-0068b055/D-018: the persisted file is
-        # read BEFORE the embedding backend is built, so an omitted
-        # ``embedding_model`` can adopt the model the file recorded (its vectors
-        # only compare against that model's queries). Do NOT default the
-        # parameter to ``DEFAULT_EMBEDDING_MODEL`` again: a store saved under
-        # model A then searched under the new default scores 0.0 everywhere,
-        # with only a WARNING that library logging hides. Read the file once;
-        # ``_apply_data`` takes the same payload.
+        # The persisted file is read BEFORE the embedding backend is built, so an omitted ``embedding_model`` adopts the recorded one: never default it to ``DEFAULT_EMBEDDING_MODEL`` again.
         data = None
         if self._persist_path and os.path.exists(self._persist_path):
             data = _read_payload(self._persist_path)
@@ -227,11 +217,7 @@ class SemanticMemoryStore:
                 embedding=self._embed(text),
             )
             self._entries.append(entry)
-            # DECISION plan_2026-05-31_f08da86d/D-003 [STALE]: max_entries is a deliberate
-            # single-use config knob (charged to the Complexity Budget), NOT a new
-            # eviction-policy abstraction. Do NOT generalize this into a pluggable
-            # LRU/TTL strategy — default None keeps growth unbounded (prior behavior
-            # byte-identical); only FIFO-by-insertion eviction is in scope.
+            # max_entries is one FIFO-by-insertion knob (default None, unbounded): never generalize it into a pluggable LRU/TTL eviction strategy.
             if self._max_entries is not None:
                 while len(self._entries) > self._max_entries:
                     self._entries.pop(0)
@@ -383,14 +369,7 @@ class SemanticMemoryStore:
         target = os.path.expanduser(path) if path else self._persist_path
         if not target:
             raise ValueError("no path provided and persist_path is unset")
-        # DECISION plan-2026-07-20T040150-876e7164/D-004 [STALE]
-        # Do NOT write through a fixed `f"{target}.tmp"` name. `self._lock` is
-        # PER-INSTANCE, so two stores sharing one persist_path (two processes,
-        # or two stores loaded from one file) have zero mutual exclusion: both
-        # would open the same temp path and the first replace consumes it out
-        # from under the second. `fileio.atomic_write` gives each save its own.
-        # A missing parent is created here (the temp file needs it, and
-        # auto-persist would only log the failure).
+        # Save through `fileio.atomic_write`, never a fixed `f"{target}.tmp"` name (two stores sharing one path collide on it); a missing parent is created here.
         parent = os.path.dirname(target)
         if parent:
             os.makedirs(parent, exist_ok=True)

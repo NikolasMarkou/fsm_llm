@@ -98,26 +98,11 @@ class TransitionsMixin(_PipelineSurface):
 
         previous_state_id = instance.current_state
 
-        # DECISION plan-2026-11-05T134105-5ed71cf2/D-005
-        # The gate reads the COMMITTED context only. Everything extracted this
-        # turn was committed by `_aexecute_extraction_and_transition_pass`
-        # (None and empty values dropped first), and the CONTEXT_UPDATE
-        # handlers have run on it, so `instance.context` is the one source of
-        # truth. Do NOT pass `extraction_response.extracted_data` as a third
-        # argument: the evaluator would re-apply the model's value over a
-        # handler's overwrite or delete, and the gate would decide on a value
-        # the store no longer holds (a validator or veto could not guard the
-        # transition it exists for). The evaluator keeps the parameter for
-        # direct callers; the pipeline does not use it.
+        # The gate reads the committed context only; never pass `extracted_data` as a third argument, it would re-apply the model's value over a handler's overwrite.
         evaluation = self.transition_evaluator.evaluate_transitions(
             current_state, instance.context
         )
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-020
-        # The outcome travels on the per-turn record. Do NOT widen this
-        # method's or the Pass-1 method's return tuple to carry it: regression
-        # tests replace and unpack both with the (bool, previous_state) and
-        # 3-tuple shapes. Do NOT store it on ``FSMInstance`` or the pipeline
-        # (a public model field, or state shared between conversations).
+        # The outcome travels on the per-turn record; never widen the return tuples for it or store it on `FSMInstance` or the pipeline.
         if turn is not None:
             turn.transition_outcome = evaluation.result_type
 
@@ -182,26 +167,7 @@ class TransitionsMixin(_PipelineSurface):
         ``test_eviction_race_two_threads``). Construction is pure CPU, so holding the lock across it
         is cheap and also prevents a double construction on a shared miss.
         """
-        # DECISION plan-2026-10-01T093600-944e2692/D-006 (supersedes
-        # 21cd7f8e/D-008 and the identity rule of 0d9c218e/D-001): the
-        # classifier sends through the conversation's own `llm_interface`
-        # unless the entry names a different model. Do NOT rebuild a private
-        # interface from the conversation interface's kwargs (that bypassed a
-        # custom `llm_interface` and its meter), and do NOT pass that
-        # interface's api_key/api_base/timeout to a classifier for another
-        # model (credentials would reach another provider). The key is the
-        # content (schema, prompt config, override model) plus `id()` of the
-        # injected interface: the cached Classifier holds that interface, so
-        # its id cannot be reused by another object while the entry lives,
-        # and rebinding `self.llm_interface` misses the cache instead of
-        # returning a classifier over the old interface. Do NOT put per-call
-        # prompt or context in the key (8a03483a/D-004) or key on the
-        # state/field names, and do NOT put connection settings in it (none
-        # reach the classifier, and secrets must stay out of keys and logs).
-        # The check/construct/evict/insert sequence is ONE critical section
-        # under `_classifier_cache_lock`: do NOT narrow the lock to the dict
-        # writes, the FIFO `next(iter())` eviction is what raced (review W2).
-        # See decisions.md D-006.
+        # Classify through the conversation's own interface unless the entry names another model (no inherited credentials); cache by content plus `id(interface)` under one lock.
         # Not `llm_for`: a role's model serves extraction and reply calls only, never the
         # classifier or the tie-break (plan 32019baf, step 10: the rule above stands).
         llm = self.llm_interface
@@ -212,12 +178,7 @@ class TransitionsMixin(_PipelineSurface):
         own_model = (
             model if model and model.strip() and model != interface_model else None
         )
-        # DECISION plan-2026-10-01T093600-944e2692/D-046: an interface without
-        # `complete` cannot classify, which is an outage of this turn's
-        # classification, not a bug: ClassificationError (a tie stays, a field
-        # is skipped, WARNING). Do NOT let Classifier's ValueError escape (a
-        # tie state became a dead end, review pass 11 W1) and do NOT widen the
-        # soft-fail tuple (D-039: a bug inside a real `complete` propagates).
+        # An interface without `complete` is a ClassificationError (the turn stays, WARNING); never let Classifier's ValueError escape or widen the soft-fail tuple.
         payload = json.dumps(
             {
                 "schema": schema.model_dump(),
@@ -289,8 +250,7 @@ class TransitionsMixin(_PipelineSurface):
             # Inside the try, as at the extraction site: a construction
             # failure degrades to "stay" like a classify() failure (review W2).
             # The schema build is in it too: a tie set the schema cannot hold
-            # arrives as ClassificationError (plan-2026-11-05T134105-5ed71cf2/
-            # D-006).
+            # arrives as ClassificationError.
             schema = self._build_transition_classification_schema(
                 current_state,
                 evaluation.available_options,
@@ -312,13 +272,7 @@ class TransitionsMixin(_PipelineSurface):
                     ),
                 )
         except _CLASSIFICATION_SOFT_FAIL_EXCEPTIONS as e:
-            # DECISION plan-2026-09-20T165703-0d9c218e/D-001: "stay" is the
-            # degrade ONLY for the classes the shared tuple names (the D-004
-            # set of plan-2026-07-19T191147-4b664252, reused unchanged).
-            # A programming error (AttributeError etc.) propagates out of the
-            # turn; it is not a classifier outage. Do not widen this back to
-            # `except Exception` -- the old broad catch predated D-004 and no
-            # test pinned it. See decisions.md D-001.
+            # Stay only for the classes of the shared soft-fail tuple; a programming error propagates, never widen this to `except Exception`.
             log.warning(
                 f"Classification failed during ambiguous transition resolution: {e}"
             )
@@ -326,12 +280,7 @@ class TransitionsMixin(_PipelineSurface):
             _record_transition_classification(
                 instance, {"error": str(e), "fallback": True}
             )
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-007: "stay" is None,
-            # not instance.current_state. Returning the current state made the
-            # caller run PRE/POST_TRANSITION handlers and tell Pass 2 a
-            # transition occurred. Do NOT "fix" this with a
-            # `target != current_state` guard at the caller: declared explicit
-            # self-loops are design and must keep firing.
+            # "Stay" is None, not the current state (that ran the transition handlers); never guard with `target != current_state`, declared self-loops must fire.
             return None
 
         log.debug(
@@ -339,18 +288,11 @@ class TransitionsMixin(_PipelineSurface):
             f"confidence={result.confidence:.2f}"
         )
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-002: a result below
-        # schema.confidence_threshold means "stay" (A1). Compare against the
-        # schema built above, the same `<` rule as Classifier.is_low_confidence
-        # and the extraction site; do NOT call classifier.is_low_confidence()
-        # here, because a patched Classifier returns a truthy mock and would
-        # silently turn every mocked transition into a stay. Do NOT route this
-        # through an exception: the soft-fail tuple above stays closed.
+        # Below `confidence_threshold` means stay; compare against the schema here, never call `classifier.is_low_confidence()` (a patched Classifier returns a truthy mock).
         record = _classification_record(result, schema.confidence_threshold)
         low_confidence = "low_confidence" in record
 
-        # Store the classification record in metadata
-        # (plan-2026-09-21T203800-8a03483a/D-005).
+        # Store the classification record in metadata.
         _record_transition_classification(instance, record)
 
         # Store as transition decision for debugging
@@ -363,7 +305,7 @@ class TransitionsMixin(_PipelineSurface):
                 f"confidence={result.confidence:.2f}, "
                 f"threshold={schema.confidence_threshold} -- staying in state"
             )
-            # D-007 of plan-2026-09-19T175721-21cd7f8e: stay is None.
+            # Stay is None, as for a classifier failure above.
             return None
 
         # Handle fallback intent (low confidence or unknown) — stay in current state
@@ -371,8 +313,7 @@ class TransitionsMixin(_PipelineSurface):
             log.info(
                 "Classification returned fallback intent — staying in current state"
             )
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-007: None, not the
-            # current state (see the classifier-failure return above).
+            # None, not the current state, as for a classifier failure above.
             return None
 
         # Validate the classified intent is a valid target state
@@ -411,18 +352,11 @@ class TransitionsMixin(_PipelineSurface):
         sanitization and the per-line history cap happen where it is rendered
         (``context.layout.classification.build_classification_context_block``).
         """
-        # DECISION plan-2026-09-21T203800-8a03483a/D-004: one builder for
-        # both classifier call sites (extraction and ambiguous transition).
-        # Do NOT pass raw instance.context.data or skip the scope: read_keys
-        # must hide from the classifier what it hides from Pass 2, and the
-        # result is per-call input to classify(), never a cache-key input.
+        # One builder for both classifier call sites; never pass raw context data or skip the scope, and the result is never a cache-key input.
         history = instance.context.conversation.get_recent(CLASSIFIER_HISTORY_EXCHANGES)
         if user_message is not None and history and "user" in history[-1]:
             history = history[:-1]
-        # DECISION plan-2026-09-21T203800-8a03483a/D-047: read_keys ALWAYS
-        # applies first; context_keys only narrows it. Do NOT return to
-        # "context_keys replaces read_keys" (it sent a read_keys-hidden salary
-        # to the classifier). See decisions.md D-047.
+        # `read_keys` always applies first and `context_keys` only narrows it; never let `context_keys` replace `read_keys`.
         data = self._apply_context_scope(
             instance.context.get_user_visible_data(),
             state,
@@ -473,13 +407,7 @@ class TransitionsMixin(_PipelineSurface):
             )
         )
 
-        # DECISION plan-2026-11-05T134105-5ed71cf2/D-006: a tie set the schema
-        # cannot hold (a target named like the fallback intent, 15 or more
-        # distinct tied targets) is a ClassificationError, so the turn stays
-        # with a WARNING instead of failing. Do NOT truncate to 14 candidates
-        # (it picks winners by definition order) and do NOT add ValidationError
-        # to _CLASSIFICATION_SOFT_FAIL_EXCEPTIONS (0d9c218e/D-001: the tuple
-        # stays closed; a programming error must still propagate).
+        # A tie set the schema cannot hold is a ClassificationError (stay, WARNING); never truncate the candidates or add ValidationError to the soft-fail tuple.
         try:
             return ClassificationSchema(
                 intents=intents,
@@ -506,22 +434,7 @@ class TransitionsMixin(_PipelineSurface):
         )
 
         # Deep-copy full context for rollback if POST_TRANSITION handlers fail.
-        #
-        # DECISION plan-2026-09-20T114608-a8e47b88/D-024
-        # Snapshot AND restore instance.context.metadata alongside
-        # instance.context.data, mirroring the turn-atomicity rollback pattern
-        # already used correctly at the turn-level sites (search
-        # `_TurnSnapshot` in `records.py`: its `restore` clear()+update()s data
-        # AND metadata together from one pre-captured deepcopy pair). Before D-018, `merge_delta` never
-        # touched `metadata`, so a data-only snapshot here was safe -- D-018
-        # made `merge_delta` ALSO pop a deleted key's provenance digest out of
-        # `context.metadata[PROVENANCE_METADATA_KEY]` on a None-delta deletion. So a
-        # POST_TRANSITION handler chain where an earlier handler deletes a
-        # provenanced key (clearing its digest) and a LATER handler at the
-        # same timing raises left the plaintext key restored on rollback but
-        # its digest permanently gone -- data and metadata desynced. Do NOT
-        # snapshot `data` only "because metadata isn't touched here" -- that
-        # premise is no longer true. See decisions.md D-024.
+        # Snapshot and restore metadata with data: a None-delta deletion also pops the provenance digest, so a data-only rollback would desync them.
         snapshot = _TurnSnapshot.capture(instance, whole_turn=False)
 
         instance.current_state = target_state

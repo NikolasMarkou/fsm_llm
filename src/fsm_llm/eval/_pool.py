@@ -230,13 +230,6 @@ def run_interruptible(
         finally:
             pool.shutdown(wait=finished, cancel_futures=not finished)
             if not finished:
-                # DECISION plan-2026-11-06T093029-0068b055/D-028 (12.34): end
-                # the running example subprocesses here, after the queue was
-                # cancelled. Do NOT leave them to finish: the pool threads are
-                # non-daemon and joined at interpreter exit, so the process
-                # lingered up to the 360 s harness timeout after SIGTERM. Do
-                # NOT signal only the child pid (its own subprocesses survive)
-                # or track children in a module global (a pool-scoped registry
-                # lets two runs, or a direct run_example, never see each other).
+                # End the running example subprocesses (whole process groups, tracked in a pool-scoped registry) once the queue is cancelled, or the process lingers until the harness timeout.
                 scope.terminate_all()
         return False

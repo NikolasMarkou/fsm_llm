@@ -1,4 +1,4 @@
-.PHONY: help test lint format type-check lint-imports build clean install-dev coverage audit api-snapshot decision-index decision-check changelog-check gate-step gate-push monitor eval-examples docs docs-serve docs-clean
+.PHONY: help test lint format type-check lint-imports build clean install-dev coverage audit api-snapshot changelog-check gate-step gate-push monitor eval-examples docs docs-serve docs-clean
 
 # Default target
 help: ## Show this help message
@@ -48,12 +48,6 @@ audit: ## Audit site-packages for suspicious .pth files
 
 api-snapshot: ## Regenerate tests/fixtures/api_snapshot.txt, the public API snapshot
 	python scripts/api_snapshot.py --write tests/fixtures/api_snapshot.txt
-
-decision-index: ## Write a decision report to build/decision-index.md (on demand, gitignored, never committed)
-	python scripts/decision_index.py --write build/decision-index.md
-
-decision-check: ## Fail when a decision anchor has no line in plans/ANCHORS.md or names no plan id
-	python scripts/decision_index.py --check
 
 # Green on the real CHANGELOG.md: the form of every heading and BREAKING bullet. CI runs the same
 # command in the lint job, scripts/gate.sh push runs it and test_changelog_check.py runs it on every pytest run.

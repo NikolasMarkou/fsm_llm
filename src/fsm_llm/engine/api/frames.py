@@ -152,13 +152,7 @@ def approvers_of(
     return tuple(found)
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-028
-# A role's approver is asked inside a program frame too, whether or not the program has an
-# approver of its own. Do NOT return no approver for a program without one (a tool the role's
-# policy gates would run unasked), do NOT let a role's yes grant a flagged tool of such a program
-# (only the program's own approver may: D-034 for the compile), and do NOT run a step that
-# dispatches host tools by itself under a role policy (the policy would be shown the step's name
-# and never the tools). See decisions.md D-028.
+# A role's approver is asked inside a program frame too; its yes never grants a flagged tool of a program with no approver, and a self-dispatching step is refused under a role policy.
 def ungrantable(
     api: _ApiSurface, conversation_id: str, target: str, flagged: bool
 ) -> bool:
@@ -308,12 +302,7 @@ def frame_status(
     opened = api.fsm_manager._bindings.frames.get(top.conversation_id)
     if opened is not None:
         return True, opened.failed is not None, False
-    # DECISION plan-2026-12-14T132332-2a69a4ad/D-004
-    # A frame whose program is gone (a restart, a resume, a fork, a detach) is popped
-    # `run_lost`, never run on. The mark is on the caller's record, which the log keeps. Do
-    # NOT decide it by resolving the target again (a target the new host does not serve would
-    # run on with the host's tools and approver) and do NOT rebuild the program: its per-run
-    # state is gone. See decisions.md D-004.
+    # A frame whose program is gone is popped `run_lost` by the mark on the caller's record; never resolve the target again or rebuild the program.
     return False, False, isinstance(record, dict) and record.get("program") is True
 
 

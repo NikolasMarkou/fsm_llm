@@ -68,32 +68,11 @@ def soft_equals(a: Any, b: Any) -> bool:
     # Example: {"==": [{"var": "intent"}, "Purchase"]} matches "purchase" and "PURCHASE".
     # String comparison — case-insensitive when BOTH are strings
     # (LLMs often return "Yes"/"yes", "Buy"/"buy" inconsistently)
-    # DECISION plan-2026-09-21T203800-8a03483a/D-013 (supersedes
-    # plan-2026-07-19T191147-4b664252/D-023 "soft_equals is deliberately
-    # untouched"): rules 3-4 below accept numerically equal operands so `==`
-    # agrees with `<=`/`>=` on a number against a numeric string
-    # (`1.0 == "1"`). Do NOT move this coercion above the
-    # bool branch (`true == "1"` must stay False), do NOT apply it to two
-    # strings (`"01" == "1"` must stay False: zip codes, ids), and do NOT let
-    # it reach a None operand (`_numeric_equal` is False for None, D-017).
+    # Numerically equal operands are equal (`1.0 == "1"`), but never above the bool branch, never for two strings (`"01" != "1"`), never for None.
     if isinstance(a, str) and isinstance(b, str):
         return a.lower() == b.lower()
     if isinstance(a, str) or isinstance(b, str):
-        # DECISION plan-2026-07-18T051819-80b0bd4d/D-017 [STALE]
-        # Do NOT delete this guard and do NOT "simplify" it back to a bare
-        # `str(a) == str(b)`. `get_var` resolves a MISSING context key to None
-        # (default `not_found=None`), so without this guard `str(None) == "None"`
-        # made an unset variable compare EQUAL to the literal string "None" — every
-        # JsonLogic `==` condition in the framework could fire on a variable that was
-        # never extracted, and an FSM author could not distinguish "unset" from "the
-        # LLM literally said None". Returning False here (rather than raising, or
-        # returning a tri-state) keeps `==` total, and `!=` inherits the fix for free
-        # since it is defined as `not soft_equals(...)`.
-        # This guard is deliberately scoped to the MIXED str/non-str branch only:
-        # `soft_equals(None, None)` must stay True (it falls through to the standard
-        # equality below), and the bool branch above already guards None itself.
-        # Every other coercion here is intentional JsonLogic leniency and unchanged:
-        # `soft_equals("5", 5)` is still True. See decisions.md D-017.
+        # Keep this guard: without it a missing variable (None) compares equal to the string "None"; `None == None` stays True below.
         if a is None or b is None:
             return False
         return str(a) == str(b) or _numeric_equal(a, b)
@@ -167,14 +146,7 @@ def less(a: Any, b: Any, *args: Any) -> bool:
           from the native comparison) give False, and an ``int`` past float
           range is compared as the exact ``int`` (``as_float``)
     """
-    # DECISION plan-2026-11-28T050702-8525c797/D-007: the chain is a LOOP with
-    # an early exit, never a recursion: one frame per argument turned a TRUE
-    # chain of 1000+ operands into a RecursionError that the evaluator logged
-    # and read as False. Do NOT write it recursively again, do NOT copy the
-    # tail (`args[1:]`, `(b, *args)`) per pair, and do NOT drop the early
-    # return (a late violation must not cost a full pass of coercions). The
-    # coerced right side is carried into the next pair, as the old recursion
-    # did (`less(b, *args)` with the rebound `b`).
+    # A loop with an early exit, never a recursion (1000+ operands raised RecursionError); the coerced right side carries to the next pair.
     previous, current = a, b
     for position in range(len(args) + 1):
         previous, current = _coerce_for_order(previous, current)
@@ -219,9 +191,7 @@ def _holds_pairwise(
     walk stops at the first pair that fails and copies nothing, so a chain of
     any length costs one pass and no recursion depth.
     """
-    # DECISION plan-2026-11-28T050702-8525c797/D-007: loop with an early exit,
-    # same rule as `less` (see the anchor there). Do NOT turn it back into a
-    # recursive call per pair.
+    # A loop with an early exit, as in `less`; never a recursive call per pair.
     if not pair(a, b):
         return False
     previous = b
@@ -246,10 +216,7 @@ def _numeric_equal(a: Any, b: Any) -> bool:
     (``True <= "1"``), all of which ``==`` rejects. ``<`` and ``>`` never use this helper, but
     gate their own string operands the same way (padding trimmed).
     """
-    # DECISION plan-2026-09-21T203800-8a03483a/D-048: a string operand must
-    # be a PLAIN decimal/scientific literal. Do NOT go back to bare `float()`
-    # on strings: it accepts "1_000", " 1 ", "inf" and "nan", so `"1_000" ==
-    # 1000` became True. See decisions.md D-048.
+    # A string operand must be a plain decimal or scientific literal; never bare `float()` (it accepts "1_000", " 1 ", "inf" and "nan").
     for side in (a, b):
         if isinstance(side, str) and not _PLAIN_NUMBER_RE.fullmatch(side):
             return False
@@ -296,13 +263,7 @@ def _number(value: Any) -> float:
     names no value. Every other type goes through ``float()``, so ``None`` and containers raise
     ``TypeError``. The caller is ``evaluate_logic``, which reads either error as UNDEFINED.
     """
-    # DECISION plan-2026-11-28T050702-8525c797/D-008: ONE numeric-string rule
-    # for every JsonLogic operand. Do NOT go back to bare `float()` in `+ - * /
-    # % min max` ("inf" and "nan" became numbers, `{">": [{"+": ["inf", 1]},
-    # 5]}` was True), do NOT put the offending value in the error text (the
-    # evaluator logs the exception class only, and a message would leak it),
-    # and do NOT reuse `core/coerce.py` here: that layer coerces an EXTRACTED
-    # field value and accepts "1_000" on purpose.
+    # One numeric-string rule for every operand: never bare `float()`, never the offending value in the error text, never `core/coerce.py`.
     if isinstance(value, str):
         text = value.strip()
         if not _PLAIN_NUMBER_RE.fullmatch(text):
@@ -343,11 +304,7 @@ def less_or_equal(a: Any, b: Any, *args: Any) -> bool:
 
 def _less_or_equal_pair(a: Any, b: Any) -> bool:
     """One ``a <= b`` pair: ``<``, ``==`` or numeric equality."""
-    # DECISION plan-2026-11-06T093029-0068b055/D-005: the third term is kept on
-    # purpose and is why `"01" <= "1"` is True while `"01" == "1"` is False.
-    # Do NOT drop it as "redundant with soft_equals": a numeric-string gate such
-    # as `>= "50"` on an extracted "50.0" would flip to False, silently. Do NOT
-    # add it to `==` either (ids rule, D-013 of plan-2026-09-21T203800-8a03483a).
+    # The third term is kept on purpose (`"01" <= "1"` is True while `"01" == "1"` is False); never drop it and never add it to `==`.
     return less(a, b) or soft_equals(a, b) or _numeric_equal(a, b)
 
 
@@ -358,8 +315,7 @@ def _greater_pair(a: Any, b: Any) -> bool:
 
 def _greater_or_equal_pair(a: Any, b: Any) -> bool:
     """One ``a >= b`` pair: ``>``, ``==`` or numeric equality."""
-    # DECISION plan-2026-11-06T093029-0068b055/D-005: same kept third term as
-    # `_less_or_equal_pair`; see the anchor there before touching it.
+    # The same kept third term as `_less_or_equal_pair`.
     return less(b, a) or soft_equals(a, b) or _numeric_equal(a, b)
 
 

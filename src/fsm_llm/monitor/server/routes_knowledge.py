@@ -41,12 +41,7 @@ from .application import app, get_manager
 from .support import _GATED, _bounded
 
 
-# DECISION plan-2026-12-03T061049-f6945fe6/D-005
-# The roots come ONLY from the CLI flags (`InstanceManager.okf_root`, `skills_root`). A request
-# names a bundle, a concept id, a skill folder or a path relative to that folder, never a
-# file-system path: do NOT read a root, a directory or a path from a query, a body or a header,
-# and do NOT join a request value onto a root here. The package readers (`okf.bundle_path`,
-# `okf.read_concept_file`, `skills.read_skill_file`) check every name before a file is touched.
+# The roots come only from the CLI flags; a request names a bundle, concept id, skill folder or relative path, never a file-system path, and nothing is joined onto a root here.
 def _okf_root() -> Path:
     """The ``--okf`` root, or a 404 ``okf not configured``."""
     root = get_manager().okf_root
@@ -138,12 +133,7 @@ async def api_skill_file(
 # --- Writes: validate, save, create and delete (step 5) ---
 
 
-# DECISION plan-2026-12-03T061049-f6945fe6/D-021
-# A save the format check refuses (`OKFError`/`SkillError` code `invalid`) answers 400 with the
-# check's issues beside the fixed detail: `{detail, issues}`, read from the refusal `_raise_http`
-# chained (`__cause__`). Do NOT widen `_raise_http` to put `details` in every refusal (a loader
-# refusal's details may name a path), do NOT answer issues for another code (every other refusal
-# stays `{detail}`), and do NOT copy the status table here: this branch only adds the issues.
+# Only a save refused with code `invalid` answers 400 `{detail, issues}`; never widen `_raise_http` to put `details` in every refusal (they may name a path).
 def _invalid_reply(refused: HTTPException) -> JSONResponse | None:
     """The 400 ``{detail, issues}`` of a refused save whose cause is a check refusal with
     code ``invalid`` (its ``details["issues"]``, at most ``MAX_KNOWLEDGE_ROWS``), else

@@ -52,13 +52,7 @@ from .transition import (
 class ContextScope(BaseModel):
     """Which context keys a state's prompts see.
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-015
-    # A typed model with `extra="forbid"`, not a free-form dict. Do NOT loosen
-    # it back to `dict[str, Any]` or to `extra="ignore"`: a bare-string
-    # `read_keys` made scoping a substring test (`"u" in "username"`), and a
-    # misspelt key (`read_key`) silently disabled scoping. `State.context_scope`
-    # still accepts a plain dict, which pydantic validates into this model.
-    # See decisions.md D-015.
+    A typed model with ``extra="forbid"``, never a free-form dict: a bare-string ``read_keys`` became a substring test and a misspelt key silently disabled scoping.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -158,11 +152,7 @@ def checked_public_names(
     return names
 
 
-# DECISION plan-2026-12-08T081741-86494fb1/D-008
-# The ONE internal key a `returns` may name is the transcript an llm state of the SAME definition
-# declares. Do NOT widen it to other internal keys, to `set`, to a reserved name or to a value that
-# is no list (the flags a prefix protects, the approval grant among them, are not lists), do NOT let
-# a child FRAME write it (`engine/api/pop_outcome.py`) and do NOT allow it at model origin (V7).
+# The one internal key a `returns` may name is the list transcript of an llm state of the same definition; never another internal key, a child frame or model origin.
 def transcript_return_problem(states: Mapping[str, Any]) -> str | None:
     """The first ``call.returns`` key that is internal and no llm transcript of *states*, as a
     message; else ``None``. *states* are loaded ``State`` objects by id."""
@@ -331,11 +321,7 @@ class CallApplication(BaseModel):
                 f"call inputs may hold at most {ARRIVAL_MAX_KEYS} parameters, "
                 f"got {len(value)}"
             )
-        # Plan 791517ca D-004 (prose, no anchor token). Do NOT refuse a secret-looking PARAMETER
-        # name here: `remember(key, value)` and a `password` parameter are real tool schemas, and
-        # an expression can read any key under another name, so the test protected nothing. Do
-        # NOT drop it for the list form (those names are host context keys) or at model origin
-        # (G5 `secret-key`, V7), and keep the value out of the request record (`engine/kinds/call.py`).
+        # Do NOT refuse a secret-looking PARAMETER name here (real tool schemas use them); keep the refusal for the list form and model origin, and the value out of the request record.
         checked_public_names(list(value), argument="call inputs", secret_ok=True)
         for name, expression in value.items():
             try:

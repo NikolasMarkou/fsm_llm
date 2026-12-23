@@ -39,8 +39,8 @@ Internal import graph: `names` imports `patterns`, `shapes`, `shape_data`; `shap
 | --- | --- | --- |
 | `__init__.py` | Static `__all__` of the public names | Private helpers are imported from their defining module, not re-exported |
 | `names.py` | `INTERNAL_KEY_PREFIXES`, `has_internal_prefix`, `is_forbidden_context_entry`, `has_credential_prefix` | Holds credential-name terms (`pin`, `otp`, `cvv`, `cookie`, `jwt`, ...), policy-tail value rule, container walker |
-| `patterns.py` | Layer 1: `FORBIDDEN_CONTEXT_PATTERNS`, `COMPILED_FORBIDDEN_CONTEXT_PATTERNS` and regex fragments | Compiled with `re.IGNORECASE`, applied with `.match()`; heavy `# DECISION` commentary |
-| `shapes.py` | Layer 2 detectors: `_looks_like_credential_value`, `_generic_shape_is_credential`, `_is_path_shaped`, `_is_output_credential` | Accepted gaps G1 to G9 are listed in the comment block above `_normalise_credential_value` |
+| `patterns.py` | Layer 1: `FORBIDDEN_CONTEXT_PATTERNS`, `COMPILED_FORBIDDEN_CONTEXT_PATTERNS` and regex fragments | Compiled with `re.IGNORECASE`, applied with `.match()`; each fragment has a one-line rule comment above it |
+| `shapes.py` | Layer 2 detectors: `_looks_like_credential_value`, `_generic_shape_is_credential`, `_is_path_shaped`, `_is_output_credential` | Accepted gaps are listed under Failure modes below |
 | `shape_data.py` | Layer 2 tables and limits | Also read by `fsm_llm/core/verify/role_file.py` (`_CREDENTIAL_VALUE_PREFIXES`) |
 | `paths.py` | `resolve_within` | Resolve first, then compare path components |
 | `api_keys.py` | `checked_api_key`, `presented_api_key`, `api_key_matches` | Used by `fsm_llm/monitor/server/application.py` and `fsm_llm/agents/remote.py` |
@@ -112,13 +112,12 @@ Limits and thresholds:
 - `resolve_within` raises `ValueError` for an embedded NUL byte, and `RuntimeError` or `OSError` for a symlink loop (on 3.13+ a second strict resolve restores the raise). Other `Path.resolve()` errors propagate. An unresolved `root` yields `None` for every input.
 - `checked_api_key` raises `ValueError` on a blank key.
 - The container walk catches any exception and answers True (strip).
-- Known over-strip: hex digests and UUIDs under unlisted `*_key` names, dotted identifiers under `*_key` (gap G8), `password_url`-style names.
+- Known over-strip: hex digests and UUIDs under unlisted `*_key` names, dotted identifiers under `*_key`, `password_url`-style names.
 - Known fail-open: short or low-entropy values under ambiguous names, values outside the credential charset, deeper transport wrapping, `<label>:<hex>` values, UUID credentials under listed identifier nouns, crypto words more than 192 characters before `key`, names like `dbpassword` and `mysecret`.
 
 ## Working here
 
-- Read the `# DECISION` comment blocks next to the code you touch. Several changes that look like simplifications were measured and rejected (the 24-character floor, `_AUTH_SCHEME_WORDS`, `_IDENTIFIER_NOUN_VOCABULARY`, a digest qualifier for `*_key`). `[STALE]` means the plan directory is retired; the rule may still bind.
-- Anchor tokens `plan-<id>/D-NNN` in `src/` are pinned as a multiset by `tests/fixtures/anchor_multiset.json`; do not drop or add one silently.
+- Read the comments next to the code you touch. Several changes that look like simplifications were measured and rejected (the 24-character floor, `_AUTH_SCHEME_WORDS`, `_IDENTIFIER_NOUN_VOCABULARY`, a digest qualifier for `*_key`).
 - A new regex term needs adversarial negatives (names maximally similar to the positive) as well as positives, in `tests/test_fsm_llm/test_context_unit.py`. Corpora are in `tests/test_fsm_llm/fixtures/` (`context_key_corpus.py`, `holdout_key_corpus.py`, `census_key_corpus.py`).
 - A new public name goes in `__init__.py` `__all__`; the public API snapshot is regenerated with `make api-snapshot`.
 - A private helper is imported (and patched in tests) from its defining module.

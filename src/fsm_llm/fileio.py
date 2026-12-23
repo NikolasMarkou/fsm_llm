@@ -37,12 +37,7 @@ _TEMP_FLAGS = (
 _RETRY_DELAYS_SECONDS = (0.001, 0.002, 0.004, 0.008, 0.016, 0.032) + (0.05,) * 5
 
 
-# DECISION plan-2026-12-03T061049-f6945fe6/D-011
-# `regular_only` is opt-in: do NOT make it the default (the loaders read a FIFO as empty and
-# skip nothing more, a pinned behaviour), and do NOT replace the `fstat` of the open handle by an
-# `is_file()` test before the open (a check, then a use). An editor reads with it, because a
-# FIFO read as empty would be REPLACED by a regular file on the next save, and a store reads
-# with it, because a plain `open` of a FIFO blocks until a writer comes.
+# `regular_only` is opt-in (loaders read a FIFO as empty); keep the `fstat` of the open handle, never an `is_file()` test before the open.
 def open_bytes(
     path: _AnyPath, *, regular_only: bool = False, follow_symlinks: bool = False
 ) -> BinaryIO:
@@ -119,14 +114,7 @@ def replace_with_retry(src: _AnyPath, dst: _AnyPath) -> None:
             time.sleep(delay)
 
 
-# DECISION plan-2026-12-16T173330-d2ba974a/D-007
-# The one temp-file, fsync and publish body of `src` (the maintainer decision the earlier
-# copies asked for, D-006). Do NOT write a local copy or a local retry loop at a save site:
-# three copies had drifted without the Windows retry. Do NOT unify what the sites differ in
-# (`mode`, `chmod`, `exclusive`, the temp name, `newline`): a create with `exclusive` is
-# `os.link`, never `os.replace` after an `exists()` check, and `mkstemp` (0600) is wrong for
-# a file that follows the umask. Do NOT move the blob writer of the event log here
-# (write-if-absent with a winner check, 21e6f00d/D-011).
+# The one temp-file, fsync and publish body of `src`: no local copy or retry loop at a save site, and do NOT unify what the sites differ in.
 def atomic_write(
     path: _AnyPath,
     data: str | bytes | Callable[[IO[Any]], object],
@@ -183,10 +171,7 @@ def atomic_write(
         else:
             replace_with_retry(tmp, path)
     finally:
-        # DECISION plan-2026-07-18T162030-a02151fe/D-011 [STALE]
-        # Do NOT "simplify" this to `except OSError: ... raise`: that leaks the temp file on
-        # every other exit (a TypeError out of `json.dump`, KeyboardInterrupt). Do NOT use
-        # `except BaseException:` either.
+        # Do NOT narrow this to `except OSError: ... raise` (it leaks the temp file on every other exit) and do NOT use `except BaseException:`.
         with suppress(OSError):  # gone after a successful replace
             os.unlink(tmp)
 

@@ -111,42 +111,7 @@ class Pass2Mixin(_PipelineSurface):
         # Accumulate chunks to store in conversation history
         chunks: list[str] = []
         persist = True
-        # [SUPERSEDED BY plan-2026-11-19T193704-f150ec28/D-002 on the cancel clause: the paragraph
-        # on a KeyboardInterrupt below stands for interrupts; a CancelledError now has the arms
-        # of the driver and of `turns.py` (the whole turn is rolled back, no partial reply).]
-        # DECISION plan-2026-07-18T051819-80b0bd4d/D-015 [STALE]: client abandonment and a backend
-        # stream error MUST diverge here, and the ORDER of these except clauses is
-        # the whole mechanism.
-        #   * GeneratorExit (the consumer stopped iterating / the generator was
-        #     closed or GC'd) keeps `persist = True`, so the partial reply the user
-        #     ACTUALLY SAW is written to history.  engine/fsm/turns.py (`_open_locked_stream`) documents that
-        #     contract and depends on it: its _rollback_user_message call then sees
-        #     a trailing {"system": partial} entry and correctly no-ops, leaving the
-        #     user turn in place.  Do NOT "simplify" this clause away.
-        #   * Any other exception (a backend error mid-stream) clears `persist`, so
-        #     no truncated assistant turn is stored.  That leaves a bare
-        #     {"user": ...} as the last exchange, which is what
-        #     _rollback_user_message needs in order to pop it.
-        # BaseException, not Exception: KeyboardInterrupt/SystemExit must not
-        # silently persist a truncated turn either.  Both clauses bare-`raise`, so
-        # nothing is swallowed.  Writing `except BaseException` FIRST would swallow
-        # the abandonment semantics and silently flip the engine/fsm/turns.py contract.
-        #
-        # SCOPE OF THE PARITY CLAIM: full parity with the synchronous path
-        # (_execute_response_generation_pass, which never calls add_system_message
-        # when generate_response raises) holds for every failure.  For a true
-        # BaseException (KeyboardInterrupt / SystemExit) this clause suppresses the
-        # partial reply, the manager (engine/fsm/turns.py, `_open_locked_stream`)
-        # pops the user turn for it (a02151fe/D-014, pinned by
-        # TestBaseExceptionRollsBackUserMessage), and the driver's outer arm
-        # restores the pre-turn state, data and records (D-002 of plan 8525c797),
-        # so a retry repeats the turn.  A consumer that abandons the stream
-        # (GeneratorExit) is the one exit that keeps the partial reply.
-        #
-        # .throw() vs .close(): only GeneratorExit is the documented abandonment
-        # signal, so a thrown Exception is deliberately treated as an ERROR (partial
-        # dropped, user turn rolled back) even though the consumer may already have
-        # seen chunks.  That asymmetry is intended, not an oversight.
+        # Clause order is the mechanism: GeneratorExit keeps the partial reply the user saw, any other BaseException drops it; never put BaseException first.
         # The state's role model when it names one, else the conversation's interface itself
         # (plan 32019baf, step 10). The role scope is a label and is NEVER held across the
         # `yield` below (the rule of `purpose_scope`): it wraps the one await that opens the
@@ -177,20 +142,8 @@ class Pass2Mixin(_PipelineSurface):
                 persist = False
                 raise
             finally:
-                # Store the accumulated response when the stream completed OR the
-                # consumer abandoned it — but never when it errored (see D-015).
-                #
-                # DECISION plan-2026-07-19T191147-4b664252/D-003 [STALE]
-                # TWO DISTINCT suppression conditions, deliberately not merged:
-                #   * `persist` is False only for a mid-stream ERROR (D-015 above).
-                #   * `full_message` is empty when the provider produced no real text
-                #     (e.g. every delta.content was ""), which `if chunks` could not
-                #     see — ['', ''] is a truthy list, so a blank assistant turn was
-                #     persisted permanently. Test on the JOINED content, never on the
-                #     chunk list.
-                # Do NOT collapse these into one flag: a GeneratorExit carrying a
-                # GENUINE partial must still persist (that is the engine/fsm/turns.py contract),
-                # and only the empty-content case is suppressed here.
+                # Store the reply when the stream completed or was abandoned, never when it errored (`persist` is False).
+                # Two separate conditions, never one flag: `persist` is False only for an error, and an empty JOINED text (never the chunk list) is not stored.
                 full_message = "".join(chunks)
                 call.stream_done(full_message)
                 if full_message and persist:
@@ -302,15 +255,7 @@ class Pass2Mixin(_PipelineSurface):
             return self._say_reply(instance, llm_say)
 
         if _is_silent(current_state):
-            # DECISION plan-2026-09-30T062855-07ad3f8c/D-037
-            # A silent state (empty `response_instructions`) says nothing on
-            # every entry: no LLM interface call, no text, nothing appended to
-            # the history. Do NOT bring back a skip request (`system_prompt="."`
-            # or a `skip_generation` flag: a provider-less call with no
-            # product), and do NOT return or record a `[state]` placeholder:
-            # every later prompt rendered it as assistant text. Supersedes
-            # 0d9c218e/D-006 and 8b258a25/D-034. The same rule holds at the
-            # stream site and the greeting. See decisions.md D-037, D-029.
+            # A silent state makes no LLM call, returns no text and adds nothing to history; never bring back a skip request or a `[state]` placeholder.
             log.debug("Silent state: no response")
             return None
 
@@ -388,15 +333,8 @@ class Pass2Mixin(_PipelineSurface):
             extracted_data = extraction_response.extracted_data
             extraction_failed = extraction_response.extraction_failed
 
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-005: scope the
-        # PROMPT, the only context channel (request.context is gone). Do NOT
-        # revert to full instance.context.data: read_keys would then
-        # promise scoping the prompt never delivered (hidden values leaked).
-        # DECISION plan-2026-09-21T203800-8a03483a/D-008: the prompt gets
-        # WorkingMemory under data (get_merged_data), scoped the same way,
-        # at all three Pass-2 sites (sync, stream, greeting; now this one
-        # builder). Do NOT feed WM through a request field only, and do NOT
-        # merge hidden buffers.
+        # Scope the prompt, the only context channel; never revert to the full `instance.context.data`, hidden values would leak.
+        # The prompt gets WorkingMemory under data, scoped the same way; never feed it through a request field only or merge hidden buffers.
         # The role of the state in ITS definition (a pushed child reads its own table): its
         # persona and instructions reach the reply prompt (plan 32019baf, step 11) and its
         # `context_scope` narrows the scope of both channels below (step 12).
@@ -409,10 +347,7 @@ class Pass2Mixin(_PipelineSurface):
         )
         rejected_corrections = None
         if extraction_response is not None and extraction_response.rejected_corrections:
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-032
-            # read_keys scopes THIS channel too: a refused value is a context
-            # value. Do NOT pass the raw dict (final review concern 3): the key
-            # the state hides from <current_context> then leaks here.
+            # `read_keys` scopes this channel too: never pass the raw dict, a key the state hides would leak here.
             rejected_corrections = self._apply_context_scope(
                 extraction_response.rejected_corrections,
                 current_state,
@@ -420,10 +355,7 @@ class Pass2Mixin(_PipelineSurface):
                 role=role,
             )
 
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-003: stream plain text
-        # unless the terminal state carries a structured output format.  The
-        # sync prompt (JSON envelope) is unchanged; the stream yields and
-        # persists raw deltas, so the envelope must never be requested here.
+        # Stream plain text unless the terminal state carries a structured output format; the JSON envelope is never requested here.
         system_prompt = self.response_generation_prompt_builder.build_response_prompt(
             instance=instance,
             state=current_state,
@@ -487,7 +419,7 @@ class Pass2Mixin(_PipelineSurface):
         """
         # The one scoping rule of the classifier call sites and of the field
         # extraction (read_keys first, context_keys narrows; D-047 of plan
-        # 8a03483a, anchored at ``_build_classifier_context``): do not copy it
+        # 8a03483a, stated at ``_build_classifier_context``): do not copy it
         # into a caller.
         # The data-flow and liveness analyses (`core/verify/flow.py`) do not model read scope
         # at all, and a role scope only narrows what the prompts see, so they stay sound and

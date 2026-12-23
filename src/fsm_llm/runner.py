@@ -153,11 +153,7 @@ def _open_api(
     try:
         return API.from_file(fsm_path, **settings)
     except MissingExecutorError as e:
-        # DECISION plan-2026-11-28T175224-276ef57a/D-034
-        # `fsm-llm` registers no executor, and no target resolver unless the user named where
-        # the targets are: without one, say so in one line, with what to run instead. Do NOT
-        # wire `targets=` without `finish_calls` (`_chat`, `_turns`: a frame left to `converse`
-        # alone takes the chat over: one step of a strategy per message).
+        # `fsm-llm` has no target resolver unless the user named one: say so in one line; do NOT wire `targets=` without `finish_calls`.
         targets = _targets(executables, library) if e.kind == "call" else None
         if targets is None:
             raise
@@ -193,14 +189,7 @@ def _turns(fsm: API, conversation_id: str) -> int | None:
             )
             _say(finish_calls(fsm, conversation_id, response))
 
-            # DECISION plan-2026-09-20T114608-a8e47b88/D-014
-            # `default=redacting_json_default`, NEVER `default=str`: a
-            # handler-stored non-JSON-native value (datetime, set, ...)
-            # must not crash the CLI's debug/dump path, and `str(obj)`
-            # falls back to `repr(obj)`, which would write a secret field
-            # of a custom object (`Creds(api_key='sk-...')`) verbatim into
-            # `logs/`. The shared hook returns only the type name.
-            # Lazy (D-016): no redaction or dump runs unless DEBUG is on.
+            # `default=redacting_json_default`, NEVER `default=str` (it would write a secret field of a custom object into `logs/`); lazy, so DEBUG only.
             logger.opt(lazy=True).debug(
                 "Context data: {}",
                 lambda: json.dumps(
@@ -220,16 +209,7 @@ def _turns(fsm: API, conversation_id: str) -> int | None:
 
 def _chat(fsm: API) -> int:
     """Hold one conversation with *fsm* on the terminal and return the exit code."""
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-018
-    # The terminal gets the CLI's product (reply, hint, data dump, failure)
-    # through print(), NOT the logger: setup_file_logging() swaps loguru's
-    # default sink for one that skips fsm_llm records (93d78536/D-011) and
-    # every record of this module is an fsm_llm record. Do NOT "fix" this by
-    # adding a console sink (it fights D-011's host-record dedup) or by
-    # touching replace_default_handler. The logger calls stay for the file log.
-    # A reply the terminal cannot encode (lone surrogate, cp1252/ascii stdout)
-    # is written as \uXXXX through the shared cli_support helper; do NOT add a
-    # second escape routine here, and do NOT let a print end the session.
+    # The terminal gets the CLI's product through print(), NOT the logger: add no console sink and no second escape routine, and no print ends the session.
     escape_unencodable_output()
     print("Type 'exit' to end the conversation.")
 
@@ -288,11 +268,7 @@ def main(
     unreadable or non-UTF-8 *env_file*. Returns the exit code.
     """
 
-    # DECISION plan-2026-11-12T073150-d454fd62/D-005
-    # A .env file is read only when the caller asks (--env-file), through the
-    # one loader ``fsm_llm.env.load_env``; the process environment still wins.
-    # Do NOT search for a .env here and do NOT call python-dotenv directly: a
-    # stale file silently supplied the model and keys before this change.
+    # A .env file is read only on --env-file, through ``fsm_llm.env.load_env``; do NOT search for one here or call python-dotenv directly.
     if env_file is not None:
         load_env_file(env_file)
 
@@ -300,10 +276,7 @@ def main(
     # logging enables the library loggers itself.
     setup_file_logging()
 
-    # DECISION plan-2026-11-12T073150-d454fd62/D-005
-    # No model is a configuration failure with the one shared message (it names
-    # the ways to set one), reported by ``__main__`` as one stderr line. Do NOT
-    # fall back to a built-in model here.
+    # No model is a configuration failure with the one shared message; do NOT fall back to a built-in model here.
     llm_model = resolve_model(model)
 
     # The one error boundary of startup: a setting or a definition that is refused.

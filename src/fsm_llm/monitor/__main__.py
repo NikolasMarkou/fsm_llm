@@ -212,14 +212,7 @@ def _preflight(
             if root and os.path.exists(root) and not os.path.isdir(root):
                 raise FileNotFoundError(f"{flag} {root}: not a directory")
         if args.library or args.executables:
-            # DECISION plan-2026-11-28T175224-276ef57a/D-058
-            # One registry serves the agent rows and the library routes: the built-ins (the one
-            # default registry, as `fsm-llm-run`, with or without `--library`, so a reserved id
-            # does not depend on the flag), then `--executables DIR`, then `<library>/executables`,
-            # a directory the first save may still have to create (`lazy=`). It is built by
-            # `instance_manager.registry`, which an `InstanceManager` with a library and no
-            # attached registry calls too. Do NOT build a second registry for the library or a
-            # second list of the built-ins.
+            # One registry (built-ins, then `--executables DIR`, then `<library>/executables`) serves the agent rows and the library routes; never build a second one.
             from .instance_manager.registry import build_executable_registry
 
             registry = build_executable_registry(
@@ -358,12 +351,7 @@ def main_cli() -> None:
         )
         sys.exit(CLI_EXIT_FAILURE)
 
-    # DECISION plan-2026-09-29T044048-3a032517/D-008
-    # The single library-wide loguru disable of "fsm_llm" also silences this
-    # subpackage and every other one, so the dashboard Logs page would stay
-    # empty. The CLI entry point owns logging config (like runner/validator/
-    # visualizer), so enable it here. Do NOT move this into InstanceManager or
-    # server import: a library object must not flip global loguru state.
+    # The CLI entry point enables library logging (the library-wide disable would leave the Logs page empty); never do it in InstanceManager or at server import.
     from fsm_llm.logging import enable_library_logging
 
     enable_library_logging()

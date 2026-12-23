@@ -25,7 +25,7 @@ from fsm_llm.core.kind_call import (
 # is bound by `initial_state in states`). ASCII-only, letter-or-underscore first. Two spellings
 # because pydantic's `Field(pattern=)` wants the source string while
 # `IntentDefinition.validate_name_format` needs a compiled object -- see the
-# D-025 anchor there for why that field must NOT migrate to `pattern=`.
+# comment there for why that field must NOT migrate to `pattern=`.
 ASCII_IDENTIFIER_PATTERN = r"^[a-zA-Z_][a-zA-Z0-9_]*$"
 _ASCII_IDENTIFIER = re.compile(ASCII_IDENTIFIER_PATTERN)
 

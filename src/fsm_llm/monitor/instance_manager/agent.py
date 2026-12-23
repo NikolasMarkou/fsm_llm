@@ -58,18 +58,8 @@ from .registry import build_executable_registry
 from .roles import first_catalog_need, missing_catalog_text
 from .surface import _InstanceSurface
 
-# DECISION plan-2026-11-19T025425-51fde95b/D-058
-# The `orchestrator` pattern is NOT launchable: without a `worker_factory` (a Python
-# callable) every subtask is a placeholder with success False, so a dashboard run
-# always ends `failed`. Do NOT re-add it without a monitor worker factory that
-# runs a real sub-agent and a scripted end-to-end row that asserts `success`.
-# The set names the BUILT-IN id only: a user copy of orchestrator under another id is operator
-# input and launches or fails by its own contract (review of plan 659c07c3, concern 6).
-# DECISION plan-2026-11-25T145435-659c07c3/D-006
-# The launchable agents are rows of the executable registry chosen by ONE rule (kind `pattern`,
-# inputs `["task"]`, callables a subset of {tools}, not CONVERSATIONAL, not in the deny set; D-058
-# above). Do NOT use `registry.list(launchable=True)` (it drops every tools pattern), add a table of
-# classes or ids, or put text of a user directory (a description) in a row: flags and names only.
+# The built-in `orchestrator` is not launchable: with no `worker_factory` every subtask is a placeholder and the run always ends `failed`.
+# Launchable agents are registry rows chosen by one rule; never `registry.list(launchable=True)`, a class or id table, or directory text in a row.
 _NOT_LAUNCHABLE = frozenset({"orchestrator"})
 
 
@@ -128,14 +118,7 @@ def _tool_name_ok(name: str) -> bool:
     return True
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-058
-# A document served from the library's `executables` directory is launchable only when it needs no
-# tool, and its row never `takes_tools` (the form's tools are ignored, as for any row that takes none):
-# a stub tool answers every call with a canned text, so a model-written agent over a tool-using base
-# would "succeed" on invented tool results. Do NOT give a library row the stub registry, do NOT
-# decide it from the id or the name (a hand-placed file may carry any id: the registry's source
-# file is the one fact), and do NOT widen it to `--executables` files (operator pattern files keep
-# their stubs, plan 659c07c3).
+# A library document launches only when it needs no tool and never gets the stub registry (canned tool results fake success); decide by the registry's source file, not the id.
 def _agent_row(executable: Any, library: bool = False) -> dict[str, Any]:
     """One row of ``agent_types``: flags and tool names, never a text of the document.
 
@@ -168,12 +151,7 @@ def _agent_row(executable: Any, library: bool = False) -> dict[str, Any]:
     }
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-058
-# The form's text goes through `contract.input_templates` (the one rendering rule, `render_inputs`)
-# when the `task` template has exactly one placeholder: it is DATA inside the template and never
-# a placeholder, an instruction or a variable of its own. Do NOT render a template of several
-# placeholders from one text (the other values would be made up), do NOT fill a placeholder the
-# template lacks, and do NOT replace `ManagedAgent.task` (the status shows what the user typed).
+# The form's text fills the `task` template only when it has exactly one placeholder, as data; never invent other values or replace `ManagedAgent.task`.
 def _rendered_task(executable: Any, task: str) -> str:
     """*task* put into the one placeholder of the ``task`` input template of *executable*, else *task*.
 
@@ -213,11 +191,7 @@ def _tools_used(tool_calls: Any) -> list[dict[str, Any]]:
     ]
 
 
-# DECISION plan-2026-12-09T152531-f2de25c6/D-031
-# The result of an agent is a core `RunResult`: its facts are `answer`, `success`, `outputs` (the public
-# context) and `detail` (`trace` with the tool calls, `iterations_used`). Do NOT read them through
-# `getattr(result, "final_context" / "trace", ...)` with a default: a `RunResult` has neither, so the
-# default would hide the loss (an empty context, no tool events, no iteration count) with no error.
+# Read the `RunResult` facts directly (`answer`, `success`, `outputs`, `detail`); a `getattr` with a default would hide a missing field with no error.
 def _agent_result_fields(result: RunResult) -> dict[str, Any]:
     """Answer and success of a ``RunResult``, why it ended (``reason`` and the ``stop_reason`` of its
     ``detail``: a budget, timeout or cancel stop is a value, not an error text) and, when its ``detail``
@@ -287,24 +261,14 @@ def _stub_registry(tools_config: list[StubToolConfig]) -> ToolRegistry:
 class AgentsMixin(_InstanceSurface):
     """Launching agents in background threads and reading their runs."""
 
-    # DECISION plan-2026-11-25T145435-659c07c3/D-007
-    # The registry loads ONCE, lazily, off the loop (callers run this in a worker thread), under the
-    # leaf `_catalog_lock` that is never held with `_lock`; a load that raises assigns nothing, so
-    # the next call retries. Do NOT load in `__init__`, on the loop thread or under `_lock`.
-    # The rows and the registry they came from are returned from ONE scope, so a caller that needs
-    # both (a preview, a launch) never pairs the rows of one registry with another.
+    # Load the registry once, lazily, off the loop under the leaf `_catalog_lock` (never in `__init__` or under `_lock`); rows and registry are returned from one scope.
     def _agent_catalog(self) -> tuple[list[dict[str, Any]], ExecutableRegistry]:
         """The rows (a copy) and the registry they were built from, read in one scope."""
         with self._catalog_lock:
             registry = self._executables
             if self._agent_rows is None or registry is None:
                 if registry is None:
-                    # DECISION plan-2026-12-01T144430-bae35b90/D-008
-                    # No attached registry: build the one `__main__` builds (the shared
-                    # `build_executable_registry`), WITH the library's `executables` directory
-                    # when a library is set, so `attach_library` alone serves a saved
-                    # agent. It is self-built (`_executables_attached` False): a later
-                    # `attach_library` drops it. Do NOT build a bare `ExecutableRegistry()` here.
+                    # No attached registry: build the shared `build_executable_registry` with the library's executables, never a bare `ExecutableRegistry()`.
                     try:
                         registry = build_executable_registry(library=self._library)
                     except (
@@ -359,11 +323,7 @@ class AgentsMixin(_InstanceSurface):
             raise KeyError(agent_type)
         return _preview(registry.get(agent_type))
 
-    # DECISION plan-2026-11-25T145435-659c07c3/D-009
-    # The id is matched EXACTLY against the launchable rows (`create_agent` strips and lowercases, so a
-    # raw id is never forwarded) and `create_agent` gets only the three settings, handlers, registry and, when due,
-    # tools: no hitl, no initial_context, no llm_interface (no approver, no flagged stub, no grant).
-    # Do NOT keep a class table or an alias for a class name, or echo the id outside `capped_line`.
+    # Match the id exactly against the launchable rows and give `create_agent` only settings, handlers, registry and tools: no hitl, context, interface, class table or alias.
     def launch_agent(
         self,
         agent_type: str = "react",
@@ -442,12 +402,7 @@ class AgentsMixin(_InstanceSurface):
             name=f"agent-{instance_id}",
             daemon=True,
         )
-        # DECISION plan-2026-12-01T144430-bae35b90/D-007
-        # Start the thread BEFORE publishing it as `managed.thread`: `get_agent_status` and
-        # `cancel_agent` read a published thread that is not alive as a dead one and mark a
-        # launching agent failed. A start that raises (no thread left) removes the instance
-        # registered above and re-raises, so no ghost "running" agent stays. Do NOT assign the
-        # thread first, and do NOT make `_run_agent` read `managed.thread`.
+        # Start the thread before publishing it as `managed.thread` (a published thread that is not alive reads as dead); a failed start removes the instance.
         try:
             thread.start()
         except BaseException:
@@ -599,7 +554,7 @@ class AgentsMixin(_InstanceSurface):
         """``(status, result, error)`` of an agent, read under one lock so they agree.
 
         A thread that died while "running" or "cancelling" is resolved here so it never stays
-        stuck (DECISION plan_2026-05-29_0c00a594/D-003 [STALE]). The one rule of
+        stuck. The one rule of
         ``get_agent_status`` and ``agent_progress``.
         """
         with self._lock:
@@ -670,9 +625,7 @@ class AgentsMixin(_InstanceSurface):
     def get_agent_result(self, instance_id: str) -> dict[str, Any]:
         """Get the final agent result (if complete)."""
         inst = self._get_agent(instance_id)
-        # Snapshot under one lock so status/result/error agree, and distinguish
-        # "not finished yet" from "finished with no result / failed"
-        # (DECISION plan_2026-05-29_0c00a594/D-003 [STALE]).
+        # Snapshot under one lock so status, result and error agree, and tell "not finished yet" from "finished with no result or failed".
         with self._lock:
             inst_result = inst.result
             inst_status = inst.status

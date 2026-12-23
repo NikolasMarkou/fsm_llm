@@ -118,7 +118,7 @@ Members of `_PipelineServices` this package reads: `get_state`, `fsm_resolver`, 
 
 ## Working here
 
-- Read the `# DECISION` anchors beside the code before editing it. Keep anchor tokens with their code when moving it; `tests/test_fsm_llm_regression/test_decision_anchor_multiset.py` counts them.
+- Read the comments beside the code before editing it; they state what not to do. Keep them with their code when moving it.
 - A method one mixin calls on another must be declared in `surface.py` for mypy.
 - Do not call the Pass-1 methods from the kind-agnostic pipeline code; `tests/test_fsm_llm/test_executors.py` pins who reads them and which modules this package holds.
 - Change which keys get minted in `KindSpec.minted_keys`, not in `_build_field_configs_from_state`; the flow analyses read the same hook.

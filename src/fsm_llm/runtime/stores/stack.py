@@ -236,14 +236,7 @@ def _frame_projection(
     return_ref = event_ref(push, "return_context_ref")
     if return_ref is None:
         raise LogCorruptError(f"{where} has no recorded return context")
-    # DECISION plan-2026-11-18T071726-5a6a1f80/D-009
-    # The return context and the shared key NAMES of a frame come out of the log, which is a
-    # file, and `pop_fsm` merges them into the parent through a writer that DOES write internal
-    # keys. The writer filters them at push time (`filter_context`), so a log that has one is
-    # forged: drop every internal-prefixed key here, at the one reader both `fork` and `resume`
-    # use, and never merge a log-sourced `_approval_granted` or `_run_output_keys` into a parent.
-    # Do NOT move this to the two callers (a third would forget), and do NOT test only the
-    # context blob (the shared key names are the second route). See decisions.md D-009.
+    # The return context and shared key names come from a file: drop every internal-prefixed key here, at the one reader `fork` and `resume` use, never in the callers.
     return_context = public_context(load_blob(return_ref))
     shared = push.get("shared_context_keys")
     if isinstance(shared, list):
@@ -278,20 +271,7 @@ def fold_stack(
     events: Iterable[Mapping[str, Any]], load_blob: Callable[[str], Any]
 ) -> StackProjection | None:
     """Return the stack a log holds (see the module docstring)."""
-    # DECISION plan-2026-11-18T071726-5a6a1f80/D-004
-    # The fold is DEPTH-INDEXED and replays events in `seq` order. A frame's state is the last
-    # state-carrying event of that frame (`turn/start`, `turn/end`, `context/record`, the
-    # creating `stack/push`, and for the parent the `stack/pop`). `stack/push` of depth d
-    # replaces frame d-1 and drops deeper ones and is the ONLY commit of a frame (a state event
-    # of an uncovered frame is `LogCorruptError`; its greeting events are ignored); `stack/pop`
-    # of depth d truncates to d; an event at a lower frame infers a lost pop (events occur only
-    # at the top frame); an open turn contributes its pre-turn state; unresolved tool calls of
-    # any frame are `unknown`; an unrecorded or unreadable definition is `LogCorruptError`.
-    # A duplicate or replayed push or pop is a no-op. Do NOT count pushes and pops (one lost or
-    # doubled record would shift every later frame silently), do NOT guess a lost push from a
-    # child's own data (its definition is gone with it), and do NOT make this read frames for
-    # `fold_session` (it stays root-only). The crash sweep of step 6 asserts this rule against
-    # a golden view observed from the live API. See decisions.md D-004.
+    # The fold is depth-indexed in `seq` order and a `stack/push` is the only commit of a frame: never count pushes and pops or guess a lost push from a child's data.
     frames: list[ReplayFrame] = []
     tools: list[Mapping[str, Any]] = []
     conversation_id: Any = None

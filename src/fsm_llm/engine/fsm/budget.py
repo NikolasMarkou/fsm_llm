@@ -89,19 +89,7 @@ def check_turn_limits(max_steps: int | None, max_seconds: float | None) -> None:
         _check_run_budgets(1, max_seconds)
 
 
-# DECISION plan-2026-11-18T071726-5a6a1f80/D-010
-# The lifetime budget is ONE private record per manager conversation id, owned by
-# `FSMManager._turn_budgets` and charged in `_enter_turn` only. Do NOT keep the count in
-# `context.data`, `metadata`, a handler or `_TurnSnapshot`: a model-extractable key that a driver
-# trusts as a gate is forgeable, a handler counter misses a null-extraction turn, and a snapshot
-# is rolled back (a failed turn would be refunded). Do NOT count in `run.py` (its counters are
-# locals of one call and restart, the reason the deleted synthesis runner kept its own). Do NOT share one
-# record between a parent and a pushed frame (each frame is its own manager conversation and its
-# own budget), do NOT make a spent frame "ended" (`has_conversation_ended` stays as it is and the
-# engine pops no frame of its own accord, with ONE exception: `settle` pops the frame a call state
-# pushed when its child ended or its budget is spent, plan baa37f40 decision D-023) and do NOT
-# put the record or its count in a session snapshot (a restore, a fork and a resume start a
-# FRESH budget from the API defaults).
+# One private budget record per manager conversation id, charged in `_enter_turn` only; never keep the count in context, a snapshot, a session or a record shared with a parent.
 @dataclass
 class TurnBudget:
     """The limits and the count of one conversation (see the module docstring)."""

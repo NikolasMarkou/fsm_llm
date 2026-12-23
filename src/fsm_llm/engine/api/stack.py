@@ -3,7 +3,7 @@ the top-of-stack resolver, and the two public stack types ``FSMStackFrame`` and
 ``ContextMergeStrategy``.
 
 ``_stack_lock`` is a plain non-reentrant ``Lock``, never held across an ``FSMManager`` call or
-an await (the anchors below). ``apush_fsm`` is the one push body and ``push_fsm`` its
+an await (the comments below). ``apush_fsm`` is the one push body and ``push_fsm`` its
 ``run_sync`` wrapper. The depth check, the child's initial context and the cleanup of a failed
 push are ``PushSupportMixin`` (``push_support.py``), which ``StackMixin`` inherits.
 """
@@ -50,13 +50,7 @@ class FSMStackFrame(BaseModel):
     return_context: dict[str, Any] = Field(default_factory=dict)
     shared_context_keys: list[str] = Field(default_factory=list)
     preserve_history: bool = False
-    # DECISION plan-2026-07-21T045419-9925aa3a/D-011
-    # The content-hash id of this frame's FSM definition. OPTIONAL with a safe
-    # default so serialized frames / restore_session predating this field still
-    # load. `_release_unreferenced_temp_definitions` counts refs across all live
-    # frames by this id: a frame that leaves it None UNDER-COUNTS and can let
-    # cleanup evict a def another frame still needs. Every construction site (the root in
-    # turn_entries.py, `apush_fsm`, forks.py) sets it; a NEW site MUST too. See D-011.
+    # Content-hash id of this frame's definition; every construction site must set it, or the temp-definition cleanup under-counts and evicts a definition in use.
     fsm_id: str | None = None
 
     model_config = {"arbitrary_types_allowed": True}
@@ -134,16 +128,7 @@ class StackMixin(PushSupportMixin):
             )
         )
 
-    # DECISION plan-2026-11-23T122249-baa37f40/D-020
-    # `apush_fsm` is the ONE push body and `push_fsm` the thin `run_sync` wrapper over it (supersedes
-    # plan f150ec28 D-014/D-015, which cut the async twin by a size rule). Do NOT write a second sync
-    # body, and do NOT hop the sync name to a worker thread: a greeting inside a push awaits its model
-    # call on the loop like `astart_conversation`. Do NOT hold `_stack_lock` across the manager await
-    # (a plain thread lock held by a suspended task blocks every sibling that needs the stack, and
-    # the loop thread with it). Do NOT catch `BaseException` or `CancelledError` here: no await sits
-    # between the manager returning and the frame append, so a cancel can only land in the greeting,
-    # where the manager's own arm ends the half-started child and the `finally` below clears the
-    # in-flight id and the temp definition; the cancel must reach the caller. See D-020.
+    # `apush_fsm` is the one push body and `push_fsm` its `run_sync` wrapper; never hold `_stack_lock` across the manager await or catch a cancel here.
     async def apush_fsm(
         self,
         conversation_id: str,
@@ -210,11 +195,7 @@ class StackMixin(PushSupportMixin):
             _require_target_resolver(processed_fsm_def, self._targets)
             _require_roles(processed_fsm_def, self._roles, self._targets)
             with self._stack_lock:
-                # DECISION plan-2026-07-21T045419-9925aa3a/D-011
-                # Mark this id in-flight BEFORE releasing the lock for
-                # start_conversation. Cleared atomically with frame append below;
-                # this closes the register→append window where a concurrent
-                # cleanup would otherwise evict the still-unreferenced def.
+                # Mark the id in flight before releasing the lock for `start_conversation`, so a concurrent cleanup cannot evict the still-unreferenced definition.
                 register_pending_push(self, processed_fsm_id, processed_fsm_def)
                 pending_id = processed_fsm_id
 
@@ -242,17 +223,7 @@ class StackMixin(PushSupportMixin):
                     **budget,
                 )
             with self._stack_lock:
-                # DECISION plan-2026-07-21T045419-9925aa3a/D-011
-                # Do NOT re-add `_temp_fsm_definitions.pop(processed_fsm_id, None)`
-                # here. The pushed def used to survive only in the LRU `fsm_cache`;
-                # once ~65 distinct FSM ids loaded it was evicted and the loader
-                # fell through to `load_fsm_definition`, which raises
-                # `FSMDefinitionNotFoundError` (a `ValueError`) for a content-hash
-                # id — bricking the
-                # sub-conversation. The def must stay registered for the frame's
-                # LIFETIME; `_release_unreferenced_temp_definitions` (called on
-                # pop_fsm / end_conversation / _rollback_push) drops it once the
-                # last referencing frame is gone. See D-011.
+                # Never pop the temp definition here: it stays registered for the frame's lifetime (the LRU cache evicts it and a reload of a content-hash id fails).
                 # Re-validate depth atomically with frame addition
                 self._validate_stack_depth(conversation_id)
 
@@ -279,7 +250,7 @@ class StackMixin(PushSupportMixin):
                 # hold: a second push between two holds made the first one log the other's.
                 stack_depth = len(stack)
                 # Frame now references the def; clear the in-flight guard
-                # atomically with the append (same _stack_lock hold). See D-011.
+                # atomically with the append (same _stack_lock hold).
                 release_pending_push(self, processed_fsm_id)
                 pending_id = None
                 push_succeeded = True
@@ -330,13 +301,7 @@ class StackMixin(PushSupportMixin):
         AFTER the teardown (an END handler raised) drops the frame, logs the pop and releases its
         call marks and temp definitions, then raises that error.
         """
-        # DECISION plan_2026-05-29_d9092060/D-001 [STALE]
-        # Narrow lock scope: snapshot frame references under _stack_lock, then release
-        # the lock before calling fsm_manager methods (which acquire per-conversation
-        # ``TurnGate``s and can block). Re-acquire _stack_lock only to pop the stack entry.
-        # Do NOT revert to a single wide `with self._stack_lock:` covering the whole
-        # method — that blocks list_active_conversations/push_fsm on other conversations
-        # for the full duration of FSM teardown I/O.
+        # Snapshot the frames under `_stack_lock`, release it for the manager calls, retake it only to pop; a wide hold blocks other conversations for the whole teardown.
         expected = claim_pop(conversation_id)
         with self._stack_lock:
             if conversation_id not in self.conversation_stacks:
@@ -383,7 +348,7 @@ class StackMixin(PushSupportMixin):
                 # A REFUSED end (`ConversationBusyError`: a turn holds the child's lock past the
                 # timeout) or an interrupt before the teardown tears nothing down, so the child
                 # instance is still registered: keep its frame, as `API.end_conversation` does
-                # (D-050 and D-053 of plan 8a03483a, anchored in lifecycle.py). Dropping it
+                # (the rule is stated in lifecycle.py). Dropping it
                 # orphans a live child that no stack entry reaches. `has_instance` is read HERE,
                 # outside `_stack_lock` (never held across a manager call). An end that failed
                 # AFTER the teardown (an END handler raised) left no instance: the frame is
@@ -403,17 +368,7 @@ class StackMixin(PushSupportMixin):
                     f"absent from stack {conversation_id}; nothing to remove"
                 )
                 if end_error is not None:
-                    # DECISION plan-2026-12-01T194323-0bcc06f1/D-012
-                    # Another pop took this frame off the stack and tore it down (the end
-                    # above found no instance): its pop already released the frame and wrote
-                    # the `stack/pop`. Do NOT count this frame as
-                    # this call's pop: no second `stack/pop` (it would fold as a phantom
-                    # pop), no `release_dropped_frames`. Never hold
-                    # `_stack_lock` across a manager call to close the race (D-001 of plan
-                    # d9092060, anchored above). The merge into the parent above already
-                    # happened and is not undone: claiming the frame before the merge is
-                    # the full fix (it would reorder D-056 of baa37f40 and D-006 of
-                    # 8525c797), out of scope.
+                    # Another pop already took and released this frame: write no second stack/pop and release nothing; never hold `_stack_lock` across a manager call to close the race.
                     raise end_error
             # the frame is gone: its call marks and temp definitions go (D-006 of plan 8525c797)
             release_dropped_frames(self, [current_frame.conversation_id])

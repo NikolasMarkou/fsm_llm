@@ -41,7 +41,7 @@ LLM isolation methods used:
 | File | Role |
 | --- | --- |
 | `conftest.py` | Fixtures: `fsm_builder`, `workflow_builder`, `agent_builder`, `populated_fsm_builder`, `meta_config`, `offline_llm` |
-| `test_agent.py` | `MetaBuilderAgent` behavior; carries DECISION references |
+| `test_agent.py` | `MetaBuilderAgent` behavior |
 | `test_builder_contracts.py` | Coverage of the two `fsm_llm.meta` `.importlinter` contracts that list modules by hand (`meta-builder-mixins-do-not-import-the-shell`, `meta-builders-modules-are-independent`): every module on disk is in the contract source list |
 | `test_builders.py` | Builder core behavior |
 | `test_builders_elaborate.py` | Builder edge cases, exceptions, config validators |
@@ -117,10 +117,10 @@ Agent:
 - `send` before `start` raises "not been started"; second `start` raises "already been started"; `send` after completion raises "already completed"; reaching `max_turns` raises "Maximum turns"; `get_result` before completion raises "not complete".
 - The artifact type is the caller's (`start(artifact_type=)`, `run(artifact_type=)`), `fsm` when none is given; no keyword or model call picks or switches it.
 - `_is_build_trigger` accepts "build it", "go", "done", "approve", "yes", "lgtm"; build phrases match on word boundaries and a governing negation ("don't build it yet") blocks them; a switch word changes nothing; `start(msg)` never builds.
-- `_is_schema_echo` flags JSON-schema-shaped specs; `run` raises `MetaValidationError` matching "JSON schema" on an echo (DECISION plan_2026-05-30_26c9510a/D-001, marked STALE); any wrong-typed or null field of a build reply is a `MALFORMED` build (`send`: failed-build reply with one error per field; `run`: `MetaValidationError(errors=...)`).
-- A build-call outage raises `BuilderError` from `run`, chained from core's `LLMResponseError`, which chains the provider exception; an empty model answer is an invalid build, not an error (DECISION plan-2026-07-20T040150-876e7164/D-006, marked STALE). From `send` the outage keeps the session open with the failed-build reply. A collect-reply outage returns the canned reply ending with `META_BUILD_PROMPT`.
+- `_is_schema_echo` flags JSON-schema-shaped specs; `run` raises `MetaValidationError` matching "JSON schema" on an echo; any wrong-typed or null field of a build reply is a `MALFORMED` build (`send`: failed-build reply with one error per field; `run`: `MetaValidationError(errors=...)`).
+- A build-call outage raises `BuilderError` from `run`, chained from core's `LLMResponseError`, which chains the provider exception; an empty model answer is an invalid build, not an error. From `send` the outage keeps the session open with the failed-build reply. A collect-reply outage returns the canned reply ending with `META_BUILD_PROMPT`.
 - Every collect reply `start`/`send` return ends with "Say 'build it' when you're ready." exactly once (appended when the model drops it; quote and case variants count as present).
-- Workflow and agent request: `build_response_format(type, targets)` puts the ids of the allow-list in the enum of `run` (workflow) or `extends` (agent), and the enum survives into `response_format` and litellm's Ollama `format` (DECISION plan-2026-09-24T091842-c1d5bfbc/D-010); the prompt lists each target with its input.
+- Workflow and agent request: `build_response_format(type, targets)` puts the ids of the allow-list in the enum of `run` (workflow) or `extends` (agent), and the enum survives into `response_format` and litellm's Ollama `format`; the prompt lists each target with its input.
 - `_result_from(data)` with no build gives `success is False`, `is_valid is False`; with a valid build, `final_context` has `artifact_json` and `artifact_type` ("fsm").
 - `get_internal_state()` keys the monitor reads (`phase`, `turn_count`, `is_complete`, `started`, `message_count`, `artifact_type`, `builder_progress`, `builder_summary`, `artifact_preview`, `validation_errors`, `is_valid`) come from the conversation context.
 - `save_artifact` writes to the resolved path (`..` segments collapsed); it does not confine the path.
@@ -143,5 +143,5 @@ Agent:
 - Run: `.venv/bin/python -m pytest tests/test_fsm_llm_meta/ -q` from the repo root.
 - Use the conftest fixtures instead of building builders inline.
 - Inject `ScriptedMetaLLM` with `llm_interface=` (or patch `fsm_llm.llm.providers.litellm.completion`); do not add tests that need a live provider (`test_live_build.py` is the one opt-in exception: `real_llm`, skipped unless `FSM_LLM_LIVE_BUILD_MODEL` is set).
-- Read the DECISION notes in `TestSchemaEchoRejection`, `TestLlmCallProviderFailure`, `TestWorkflowStepTypeEnum` and the D-0xx references of plan 944e2692 in `test_meta_fsm.py`, `test_meta_conversation.py` before changing the behavior they pin.
+- Read the docstrings of `TestSchemaEchoRejection`, `TestLlmCallProviderFailure`, `TestWorkflowStepTypeEnum` and the D-0xx references of plan 944e2692 in `test_meta_fsm.py`, `test_meta_conversation.py` before changing the behavior they pin.
 - No document states this suite's test count; measure it with `.venv/bin/python -m pytest tests/test_fsm_llm_meta --collect-only -q | tail -1`.

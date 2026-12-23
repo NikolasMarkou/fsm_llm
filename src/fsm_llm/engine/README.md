@@ -143,4 +143,4 @@ with API.from_definition(
 - `FileSessionStore` saves the root FSM of a conversation only. `fork` and `resume` rebuild the whole stack and need `event_log=`.
 - Session files hold the full context, including values that are hidden from prompts. Keep the session directory and the event log directory private.
 - `RunContext`, `EventLogSessionStore`, the executables and `create_okf_handler` are imported by module name, for example `from fsm_llm.engine.context import RunContext`.
-- The code has many `# DECISION` comments. They record what not to do. Read the ones near a line before you change it.
+- The code has many comments that record what not to do. Read the ones near a line before you change it.

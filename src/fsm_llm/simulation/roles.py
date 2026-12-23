@@ -34,14 +34,7 @@ def _form(name: str | None) -> str:
     return plain.rpartition("/")[2].strip().casefold()
 
 
-# DECISION plan-2026-11-25T074601-c720601d/D-009
-# A guard against the default (judge is executor), not a proof: it compares names (case,
-# provider prefix and zero width characters aside), so a deeper alias or two servers
-# behind one name pass. It fails closed: an unnamed model
-# cannot be shown distinct. A compiler equal to the executor is allowed. Roles ride
-# the report, the compile result and the receipt, NEVER ``LibraryRecord.provenance``;
-# the refusal is raised before a compile frame exists only,
-# never from ``reason_of``. Do NOT add a ``Reason`` or a policy field for it.
+# A name-based guard against judge == executor, not a proof; it fails closed on an unnamed model, and roles never enter ``LibraryRecord.provenance`` or a ``Reason``.
 def roles_of(
     compiler: LLMInterface | None,
     executor: LLMInterface,

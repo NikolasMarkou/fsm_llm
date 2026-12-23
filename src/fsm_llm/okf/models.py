@@ -80,11 +80,7 @@ _STRICT_TS_RE = re.compile(
 )
 
 
-# DECISION plan-2026-10-21T140931-095ea5f8/D-014
-# Do NOT replace this parser with `datetime.fromisoformat`: on Python 3.10 (the
-# old floor) it rejected a `Z` suffix and fractions that are not 3 or 6 digits,
-# and OKF stamps use both. The parser stays: it also reports a warning code per
-# input shape, which `fromisoformat` cannot. See decisions.md D-014.
+# Do NOT replace this parser with `datetime.fromisoformat`: it cannot report a warning code per input shape.
 def parse_okf_datetime(value: object) -> tuple[datetime | None, str | None]:
     """Parse an OKF timestamp: ``(aware datetime | None, warning code)``; the
     code is ``None`` (explicit offset: ``Z``, ``+HH``, ``+HH:MM``, ``+HHMM``),

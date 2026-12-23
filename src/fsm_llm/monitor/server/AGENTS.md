@@ -100,7 +100,7 @@ FastAPI also serves `/api/docs`, `/redoc`, `/openapi.json` and the static mount 
 
 ## Invariants and constraints
 
-Read the `# DECISION` anchors in the file before editing next to them.
+Read the comments beside the code before editing next to them.
 
 - Names that `configure()` rebinds (`_manager`, `_api_key`, `_CORS_ORIGIN_REGEX`) are read only in `application.py`. A `from .application import _api_key` elsewhere binds a stale copy.
 - `_api_key` is re-derived on every `configure()` call (argument, else env var, else `None`). Do not switch it to the "only overwrite if not None" rule that `_CORS_ORIGINS` uses.

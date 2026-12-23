@@ -98,19 +98,7 @@ class ModelToolCall(BaseModel):
 # signal that tells a cut fragment from a whole reply (plan 0068b055 D-024).
 FINISH_REASON_LENGTH = "length"
 
-# DECISION plan-2026-11-06T093029-0068b055/D-025
-# The turn's cut-off record: a `context.data` key (internal prefix, so it is in
-# no prompt, no `API.get_data` view and no handler-visible user data; handlers
-# and `fsm_manager.get_complete_conversation(...)["collected_data"]` do see it).
-# Value: a JSON-native dict `{"reply": True}` (Pass 2 reply cut by max_tokens)
-# and/or `{"fields": [names]}` (extractions cut, in call order); the key is
-# ABSENT when nothing was cut. The pipeline removes it at the start of every
-# turn and writes it only through `context.record_cut_off` (the pipeline and the
-# llm executor call it), so it describes the LAST turn only. Do NOT put
-# it in the llm-state result `{kind, text, calls}` (documented shape), do
-# NOT re-inline the literal, and do NOT add a second flag for the same fact. It
-# lives here, not in `constants.py` (a hash-pinned bench file). See decisions.md
-# D-025.
+# The cut-off record of the last turn only, written through `context.record_cut_off`: never in the llm-state result, never a re-inlined literal or a second flag.
 CONTEXT_KEY_CUT_OFF = "_cut_off"
 
 

@@ -116,11 +116,7 @@ class HumanInTheLoop:
         )
 
         callback = self._approval_callback
-        # DECISION plan-2026-11-24T193347-3f4530d3/D-007
-        # The ask is evidence only: `approval/request` BEFORE the callback is asked, `approval/outcome`
-        # after, both best effort (a failed write changes no verdict). Do NOT read an event or handle
-        # back into a decision, write a grant or the context into an event, or move the request
-        # after the callback. See decisions.md D-007.
+        # The ask is evidence only: `approval/request` before the callback, `approval/outcome` after, best effort; never read an event back into a decision.
         handle = begin_approval(
             tool_call.tool_name, tool_call.parameters, has_callback=callback is not None
         )
@@ -130,20 +126,14 @@ class HumanInTheLoop:
                 "No approval callback configured; cannot request approval"
             )
 
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-016
-        # `parameters` stays RAW: the approver must see the exact call it
-        # authorises. Do NOT redact it. The context summary is background, so
-        # secret-looking entries are dropped (top level) and redacted (nested).
+        # `parameters` stays raw: the approver must see the exact call, so never redact it; the context summary drops or redacts secret-looking entries.
         request = ApprovalRequest(
             tool_name=tool_call.tool_name,
             parameters=tool_call.parameters,
             reasoning=tool_call.reasoning,
             call_digest=getattr(tool_call, "call_digest", None),
             conversation_id=getattr(tool_call, "conversation_id", None),
-            # DECISION plan-2026-07-20T040150-876e7164/D-003 [STALE]
-            # This summary is handed to the approval callback (a human-facing
-            # surface). Do NOT re-inline `k.startswith("_")`: it misses
-            # `system_`/`internal_`/`__` and is case-sensitive. See D-003.
+            # This summary reaches a human-facing callback: never re-inline `k.startswith("_")` (it misses the other internal prefixes and is case-sensitive).
             context_summary=redact_secret_entries(
                 {
                     k: v

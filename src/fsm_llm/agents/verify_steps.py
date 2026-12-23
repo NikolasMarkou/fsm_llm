@@ -85,10 +85,7 @@ def _verdict(
     verifier: Callable[..., Any], answer: str, outputs: Mapping[str, Any]
 ) -> tuple[bool, str]:
     """``(ok, feedback)`` of the caller's verifier over an answer."""
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-011: a raising verifier
-    # is a rejection (fail closed). Do NOT treat it as a pass: a verifier
-    # that crashes on a malformed answer would ship exactly that answer as
-    # verified.
+    # A raising verifier is a rejection (fail closed), never a pass: a verifier that crashes on a malformed answer would ship that answer as verified.
     try:
         verdict = verifier(answer, outputs)
     except Exception as e:
@@ -111,14 +108,7 @@ def verify_step(
 ) -> dict[str, Any]:
     """The body of ``VERIFY_TOOL``: judge the answer of the run (see the module text)."""
     task = str(context.get(ContextKeys.TASK, ""))
-    # DECISION plan-2026-12-09T152531-f2de25c6/D-051
-    # A run the engine STOPPED before this step (a cancel, a spent clock or ledger, a provider failure) never
-    # reaches it, and it is never retried (a retry would start with a clock and a step ceiling the stop already
-    # spent) nor rewritten to `verification_failed`. A cancel on the turn that enters the step is read by
-    # `bind_verify` (D-191); a clock or step budget that runs out ON that turn is not, so the verifier can still be
-    # called for a run that ends `aborted/budget_spent`. Do NOT move the verifier to after the run
-    # (`Agent.finish`), where a stop looks like an answer, and do NOT read a `max_iterations` forced stop as a
-    # stop: it ships an answer and the verifier judges it.
+    # A run the engine stopped before this step is never verified, retried or rewritten: never move the verifier to after the run, and a `max_iterations` forced stop is still judged.
     if verifier is None:
         return {"task": task, "verdict": {"ok": True, "retry": False}}
     try:

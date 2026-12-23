@@ -84,10 +84,10 @@ class SessionState(BaseModel):
     # same list explicitly, so the two are redundant on this specific path
     # (engine/api/sessions.py always passes hidden_buffers= explicitly to
     # WorkingMemory.from_dict on restore, so the embedded copy inside
-    # "buffers" is read but never relied on here) -- see decisions.md D-021
-    # for why the embedded key exists at all (a DIFFERENT caller,
+    # "buffers" is read but never relied on here). The embedded key exists
+    # because a DIFFERENT caller,
     # fsm_llm/agents/memory_persistence.py, has no sibling key and depends on
-    # it). The flat context_data does NOT carry WorkingMemory, so it is
+    # it. The flat context_data does NOT carry WorkingMemory, so it is
     # persisted here. Default None keeps old session files (written before
     # this field existed) loadable unchanged.
     working_memory: dict[str, Any] | None = None

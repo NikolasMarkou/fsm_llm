@@ -160,12 +160,7 @@ def _why(exc: OSError) -> str:
     return exc.strerror or type(exc).__name__
 
 
-# DECISION plan-2026-11-30T235344-030aea07/D-041
-# A stored file is read with ``regular_only``: ``open(path, "rb")`` on a FIFO named ``X.json``
-# blocks until a writer comes, so one hostile name would hold a worker thread of the monitor for
-# good (``resume_name`` start routes share the default executor). Do NOT go back to a plain
-# ``open``, do NOT pass ``follow_symlinks`` and do NOT test ``is_file()`` first (a check, then a
-# use: the fstat of the opened descriptor is the one that cannot race).
+# Read with ``regular_only`` (a plain ``open`` on a FIFO blocks a worker for good); never test ``is_file()`` first, that races.
 def _read_file(path: Path, noun: str, limit: int | None) -> bytes:
     """The bytes of the stored file ``path``: ``not_found``, ``io`` or ``invalid`` (``noun`` is
     the thing stored, for the messages; ``limit`` is the size in bytes past which a file is
@@ -208,11 +203,7 @@ def load_fsm(root: str | os.PathLike[str], name: str) -> dict[str, Any]:
     return _read_object(fsm_path(root, name))
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-018
-# A create publishes with `os.link` (it fails when the name exists, so exactly one of several
-# concurrent creators wins), NOT `os.replace` after an `exists()` check (a race: the last
-# writer silently replaced the first) and NOT `tempfile.mkstemp` (it forces mode 0600; the
-# file follows the umask like any file the user writes). Only `overwrite=True` replaces.
+# A create publishes with `os.link` (one concurrent creator wins), never `exists()` plus `os.replace`, never `mkstemp` (forces 0600).
 def _create(
     path: Path, text: str, overwrite: bool, what: str = "an FSM", mode: int = 0o666
 ) -> None:
@@ -259,13 +250,7 @@ def save_fsm(
     """Validate ``data`` and store it under ``name``; see the module contract."""
     path = fsm_path(root, name)
     report = check_fsm(data, inputs=inputs, catalog=catalog)
-    # DECISION plan-2026-11-28T175224-276ef57a/D-018
-    # Refuse ONLY what the loader or the validator calls an error; the flow errors and every
-    # warning of `check_fsm` are returned as `warnings`. Do NOT refuse on `report.is_valid`:
-    # the flow analysis flags 10 of the 14 shipped example FSMs (handler-written keys,
-    # designed classifier ties), and a hand-written FSM that runs must be storable.
-    # A ``role-*`` catalog error (only with ``catalog=``) is no flow code, so it is in
-    # ``load_errors`` too: an FSM the host cannot serve is not stored for that host.
+    # Refuse only `load_errors` (loader, validator, ``role-*`` catalog), never on `report.is_valid`: flow errors come back as warnings.
     hard = report.load_errors
     _create(path, _checked_text("the FSM", hard, data), overwrite)
     warnings = [m for m in report.errors if m not in hard] + report.warnings

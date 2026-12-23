@@ -207,7 +207,7 @@ Conversation package:
 
 ## Working here
 
-- Read the `# DECISION` anchors beside the code before editing. Keep anchor tokens with their code when moving it (`tests/test_fsm_llm_regression/test_decision_anchor_multiset.py`).
+- Read the comments beside the code before editing; they state what not to do. Keep them with their code when moving it.
 - New state kind: add its `KindSpec` in `src/fsm_llm/core/state_kinds.py`, add an executor here (a result-record kind subclasses `RecordExecutor` and defines `_field`, `_who`, `_decide`), register it in `registry.py`, and add the settle side in `engine/api/` if it has one. Do not test a kind's config fields in kind-agnostic pipeline code.
 - A helper needed by both an executor and `engine/turn/` goes here; a helper only the turn uses goes in `engine/turn/records.py`.
 - A new thing an executor needs from the pipeline is a new member of `_PipelineServices`.

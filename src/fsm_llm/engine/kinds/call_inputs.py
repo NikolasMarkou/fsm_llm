@@ -115,9 +115,7 @@ def call_inputs(
     return {name: copy.deepcopy(value) for name, value in values.items()}
 
 
-# Plan 791517ca D-005 (prose, no anchor token). A state rebuilt from the event log
-# (``fork``, ``resume``) holds the placeholder where the secret was: do NOT hand it
-# to a tool or an approver as if it were the value.
+# A state rebuilt from the event log (``fork``, ``resume``) holds the placeholder where the secret was: never hand it to a tool or an approver as the value.
 def _is_placeholder(name: str, value: Any) -> bool:
     return (
         isinstance(value, str)
@@ -156,35 +154,11 @@ class InputSide(str, Enum):
     REMOTE = "remote"
 
 
-# DECISION plan-2026-12-08T223831-e2f26d0e/D-012
-# One filter, three sides. Do NOT merge the sides into one union of refusals: an in-process host
-# hands its approval policy inputs such as `_sensitive` (or a secret-named flag) in the context it
-# seeds, and dropping them makes the policy answer "no approval needed" for a tool it gates today.
-# Do NOT give `side` a default, and do NOT build a second filter beside this one. See decisions.md
-# D-012.
-# DECISION plan-2026-09-29T103145-06a5ec0a/D-002
-# Caller context may not carry the driver-only approval grant or any run output (`owned`). A forged
-# `_approval_granted` plus `tool_name`/`tool_input` ran a gated tool with the callback never asked;
-# forged `observation_count`/`should_terminate`/`final_answer` gave success with zero tools. Do NOT
-# blanket-drop internal-prefix keys for in-process callers: only `AgentServer` is `REMOTE`. Do NOT
-# answer a forged remote key with 400 either: clients that echo context would break; the drop is
-# logged instead. See decisions.md D-002.
-# DECISION plan-2026-12-07T214800-102f5b4a/D-003
-# (FRAME side, as the two anchors below) A child graph skips its own model call or tool when its
-# result key is already set, and a value it was handed satisfies its declared output: so a caller's
-# entry under such a name is dropped. Do NOT apply this to `push_fsm(context_to_pass=)` (host
-# authority) or to the inputs of a tool (a tool takes a secret-named parameter). See decisions.md
-# D-003.
-# DECISION plan-2026-12-07T214800-102f5b4a/D-004
-# Do NOT drop every declared output: a name the callee declares as input AND output is a
-# pass-through that the loader and the synthesis gates accept, and dropping it fails the run. Do NOT
-# extend that exemption to a result key, an internal-prefixed or a secret-looking name. See
-# decisions.md D-004.
-# DECISION plan-2026-12-07T214800-102f5b4a/D-005
-# Do NOT judge secrecy by the value (an ordinary `sort_key` holding a hash was dropped), do NOT let a
-# caller hand a child a `handler_only_keys` name it does not declare as an input (a parent, also a
-# model-written one, would open the child's gate), and do NOT run a child that lost a required input:
-# the caller of this filter checks for missing inputs AFTER it. See decisions.md D-005.
+# One filter, three sides, and `side` has no default: one union of refusals would drop the approval-policy inputs an in-process host seeds.
+# Caller context never carries the approval grant or a run output; a forged remote key is dropped and logged, never a 400, and in-process internal keys stay.
+# FRAME side: a caller entry named like the child's result key or declared output is dropped (it would skip the child's call); not for `push_fsm` or tool inputs.
+# A name the callee declares as input AND output is a pass-through and is kept; never extend that to a result key, an internal-prefixed or a secret-looking name.
+# Secrecy is judged by the name, never the value; a `handler_only_keys` name the child does not declare as input is dropped; the caller checks missing inputs after.
 def filter_caller_inputs(
     inputs: Mapping[str, Any] | None,
     *,

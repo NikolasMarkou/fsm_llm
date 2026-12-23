@@ -17,28 +17,10 @@ import weakref
 from collections.abc import Iterable
 from typing import Any
 
-# DECISION plan-2026-11-12T073150-d454fd62/D-045: a shared constant is mirrored on the
-# classes that hold it and a change is written through to every one of them.
-# Do NOT make the agents classes subclasses of these (a subclass hides the names
-# from `vars()`, and three tests enumerate `vars(ContextKeys)` and `vars(Defaults)`);
-# do NOT replace the copies by properties or a read-through descriptor (a class
-# attribute that is not a plain value changes `vars()` and `repr` and breaks the
-# "assigned from the lower class" identity); do NOT document the lower classes as the
-# place to configure (BASE had one class: an override of the agents class reached every
-# reader, and `monkeypatch.setattr(agents Defaults, ...)` in tests relies on that).
-# The registry lives HERE, in a module dict, never as a class attribute (it would show
-# in `vars()`); a class registers its copies with the class keyword `mirrors=`.
-# Concurrent overrides are serialised by ONE module lock (D-053): the write to the class
-# and the loop over its peers are two steps, and two threads writing two classes of a
-# group could otherwise leave the copies permanently different. Do NOT drop the lock,
-# and do NOT replace it by a lock per group (groups join in `mirror()`, so two locks
-# could be taken in two orders).
+# A shared constant is mirrored on the classes that hold it under one module lock: no subclassing, no properties, no registry as a class attribute, no per-group lock.
 _LOCK = threading.RLock()
 _MIRRORS: dict[tuple[type, str], tuple[type, ...]] = {}
-# DECISION plan-2026-12-16T173330-d2ba974a/D-009: a copying class links the upper-case
-# names the lower class BODY declared, recorded here when that class is created. Do NOT
-# read them from `vars(owner)` when the link is made: a name a host set on the lower
-# class before `fsm_llm.agents` is imported would be linked, or would fail that import.
+# A copying class links the names the lower class body declared, recorded at class creation; never read them from `vars(owner)` when the link is made.
 _DECLARED: weakref.WeakKeyDictionary[type, tuple[str, ...]] = (
     weakref.WeakKeyDictionary()
 )

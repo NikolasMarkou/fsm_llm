@@ -37,15 +37,7 @@ __all__ = [
 # (`core/definitions/executable.py`); the envelope's own versions live in that module.
 EXECUTABLE_SCHEMA_ID = "fsm-llm/executable"
 
-# DECISION plan-2026-12-04T145454-32019baf/D-005
-# the default moved 4.3 to 4.4 WITH the role fields, in one commit.
-# `fsm_id` hashes the non-default fields, so an explicit `"version": "4.3"` now moves its id
-# (the remedy is `fsm-llm-validate --upgrade`, recorded as BREAKING in CHANGELOG.md). Do NOT
-# put the role fields at tier "4.3" (a field with no honest tier fails the registry test) and
-# do NOT add a tier above the default.
-# Plan 31d45e86 D-012 (appended): the default moved 4.4 to 5.0 WITH the `set`, `clear`, `say`,
-# `result` and `origin` fields of a state, in one commit, by the same rule: an explicit
-# `"version": "4.4"` now moves its id and an omitted version keeps it.
+# The default version moves together with the fields it introduces, in one commit: an explicit older version then moves `fsm_id`, and no tier sits above the default.
 # The version an omitted `FSMDefinition.version` takes.
 SCHEMA_VERSION_DEFAULT = "5.0"
 
@@ -260,9 +252,7 @@ def _models_in(value: Any) -> list[BaseModel]:
     data list (a JsonLogic ``in`` list is free-form data) must not raise ``RecursionError``.
     A container met twice is walked once, which also ends a cycle.
     """
-    # DECISION plan-2026-11-28T050702-8525c797/D-007: do NOT make this recursive again. A
-    # condition's data list is never depth-checked (D-014 of plan 8a03483a), so a list 500
-    # deep reached `FSMDefinition(**d)` and raised a raw `RecursionError` from here.
+    # Never recursive: a condition's data list is not depth-checked, so a deep one raised a raw `RecursionError` from here.
     found: list[BaseModel] = []
     seen: set[int] = set()
     stack = [value]

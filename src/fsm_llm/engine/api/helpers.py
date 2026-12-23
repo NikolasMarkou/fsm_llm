@@ -66,14 +66,9 @@ def _read_or_ended(
     ``cache_key`` (``default`` when absent) only when the conversation is gone
     and an entry exists; otherwise it re-raises. ``has_conversation_ended`` keeps
     its own ladder: it answers ``False``, not an error, for a gone conversation
-    with no entry. A module function, not a method (see the anchor on ``_turn_errors``).
+    with no entry. A module function, not a method (see the comment on ``_turn_errors``).
     """
-    # DECISION plan-2026-09-22T080837-8b258a25/D-004
-    # All four getters: busy re-raises first; any other error answers from
-    # the ended cache ONLY if `_conversation_gone` (stack or instance torn
-    # down). Do NOT fall back on a live conversation: a StateNotFoundError
-    # there is a real failure, not "ended". Do NOT drop the catch-all:
-    # teardown mid-read raises a not-found FSMError. See D-004, D-039.
+    # Busy re-raises first; any other error answers from the ended cache only when the conversation is gone, never for a live one.
     try:
         current_fsm_id = api._get_current_fsm_conversation_id(conversation_id)
         return read(api.fsm_manager, current_fsm_id)
@@ -135,11 +130,7 @@ def _require_classifier_interface(
     Checked once per definition (construction, push) instead of failing
     every turn.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-031: refuse here, once. Do
-    # NOT downgrade this to a logged ERROR (library logging is off by
-    # default, so it is silent) or rely on the per-turn catch (a missing
-    # `complete` raises NotImplementedError, a RuntimeError the pipeline's
-    # soft-fail tuple turns into a stay). See D-031.
+    # Refuse here, once: a logged ERROR is silent by default and the per-turn catch turns a missing `complete` into a stay.
     if implements_complete(llm_interface):
         return
     injected_model = getattr(llm_interface, "model", None)
@@ -338,12 +329,7 @@ def llm_settings_for(api_kwargs: Mapping[str, Any], **settings: Any) -> dict[str
           its model and sampling settings, and ``API`` refuses them beside it.
         - Never raises.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-038: a subpackage's own
-    # config defaults (the model/temperature/max_tokens of an agent's settings, which always
-    # carry a value) configure only the interface core builds. Do NOT pass
-    # them beside an injected interface (API refuses them, D-038), and do NOT
-    # copy this rule into each subpackage. A setting the CALLER passes beside
-    # its interface still reaches API and is refused there. See D-038.
+    # A subpackage's config defaults configure only the interface core builds; never pass them beside an injected interface or copy this rule into a subpackage.
     if api_kwargs.get("llm_interface") is not None:
         return {}
     return dict(settings)
@@ -352,11 +338,7 @@ def llm_settings_for(api_kwargs: Mapping[str, Any], **settings: Any) -> dict[str
 _CONTEXT_NAMES = "resolve_llm step_hook event_log registry cancel budget max_steps max_seconds".split()
 
 
-# DECISION plan-2026-11-26T022222-7efd5cb4/D-013
-# `API` reads a context ONLY by these names (the `check_targets` precedent) and imports nothing of
-# `engine.context`. A context beside a keyword naming the same thing is REFUSED, never merged. Do NOT
-# import `RunContext` at run time, read `callables` (no host object, no grant) or fold its limits
-# into the lifetime `TurnBudget` (they narrow each run-loop call).
+# API reads a run context only by these names and imports nothing of `engine.context`; a context beside a keyword naming the same thing is refused, never merged.
 def adopt_run_context(
     context: Any, *, llm_interface: Any, event_log: Any, targets: Any
 ) -> tuple[Any, ...]:

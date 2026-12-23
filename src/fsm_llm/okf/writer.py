@@ -124,7 +124,6 @@ def _render_concept(concept: OKFConcept) -> bytes:
     body = concept.body + ("\n" if concept.body and concept.body[-1] != "\n" else "")
     if lone or _fm.SURROGATE_RE.search(body):  # YAML would escape it
         raise OKFError(f"concept {concept.id!r}: holds a lone surrogate (not UTF-8)")
-    # DECISION plan-2026-10-21T140931-095ea5f8/D-018
     # The loader's bounds and measure: do NOT write what `load_bundle` rejects.
     data = f"---\n{dumped}---\n{body}".encode()
     if len(dumped.encode("utf-8", "replace")) > OKF_MAX_FRONTMATTER_BYTES:
@@ -182,9 +181,7 @@ def _target_problem(root: Path, rel: str) -> str | None:
         resolved = resolve_within(root, rel)
         if resolved is None:
             return "resolves outside the target directory"
-        # DECISION plan-2026-10-21T140931-095ea5f8/D-014
-        # Do NOT relax this to the plain `resolve_within` containment test: a
-        # symlinked directory INSIDE the root would then be written through.
+        # Do NOT relax this to the plain `resolve_within` containment test: a symlinked directory INSIDE the root would be written through.
         if resolved != lexical:
             return "passes through a symbolic link"
         if lexical.is_dir():
@@ -199,14 +196,8 @@ def _target_problem(root: Path, rel: str) -> str | None:
     return None
 
 
-# DECISION plan-2026-10-21T140931-095ea5f8/D-014
-# The write is `fileio.atomic_write` (the maintainer decision the private copy waited for is
-# D-006 of plan d2ba974a): do NOT write a local temp-file body here again.
-# DECISION plan-2026-12-03T061049-f6945fe6/D-012
-# A create publishes with `os.link` (an existing name fails it, so one of several
-# creators wins), NOT `os.replace` after an `exists()` check (two steps: the last
-# writer silently wins). Do NOT drop `mode` on a replace: `mkstemp` makes 0600,
-# which would strip a user's 0644 or an execute bit on every edit.
+# The write is `fileio.atomic_write`: do NOT write a local temp-file body here again.
+# A create publishes with `os.link`, never `os.replace` after an `exists()` check (the last writer silently wins); keep `mode` on a replace.
 def _atomic_write(
     path: Path, data: bytes, *, exclusive: bool = False, mode: int | None = None
 ) -> None:

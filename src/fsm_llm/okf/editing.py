@@ -62,12 +62,7 @@ _MESSAGES = {
 }
 _CREATE_MODE = 0o666  # the umask decides, as for any file the user writes
 
-# DECISION plan-2026-12-03T061049-f6945fe6/D-004
-# ONE module lock holds the digest check AND the write or unlink of every save and
-# delete. Do NOT check under one hold and act under another (the recurring monitor
-# defect), and do NOT add an overwrite flag: a create is exclusive and a replace or a
-# delete needs the digest of what was read. Another process can still write between
-# the check and the replace: the named residual.
+# ONE module lock holds the digest check AND the write or unlink; never check and act under separate holds, and add no overwrite flag.
 _LOCK = threading.Lock()
 
 
@@ -199,12 +194,7 @@ def create_bundle(root: str | os.PathLike[str], name: str) -> Path:
     return path
 
 
-# DECISION plan-2026-12-03T061049-f6945fe6/D-002
-# The editor's text is the STORED BYTES: do NOT read through `body_page`, `read_body`
-# or `strip_unsafe_text`, do NOT normalise line ends or drop a BOM, and do NOT save
-# through `write_bundle` or `_render_concept` (they re-dump the frontmatter). A save
-# writes exactly `text.encode("utf-8")`, so an open then a save with no edit leaves
-# the file byte-identical.
+# The editor's text is the STORED BYTES: no `body_page`, `read_body` or `strip_unsafe_text`, no line-end or BOM change, no save through `write_bundle`.
 def read_concept_file(
     bundle: str | os.PathLike[str], concept_id: str
 ) -> dict[str, Any]:

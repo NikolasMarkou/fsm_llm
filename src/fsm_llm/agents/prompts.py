@@ -68,7 +68,7 @@ def _get_tool_list(
         # SemanticToolRegistry here, whose `to_prompt_description` accepts `query`
         # and which defines `retrieve` (base ToolRegistry has neither). mypy types
         # the param as base ToolRegistry; cast follows the runtime narrowing.
-        # Type gap from duck-typing, not a bug — see D-007. Annotation-only.
+        # Type gap from duck-typing, not a bug — annotation-only.
         semantic = cast("SemanticToolRegistry", registry)
         tool_text = semantic.to_prompt_description(query=task_description)
         tools = semantic.retrieve(task_description)
@@ -207,14 +207,7 @@ def build_plan_steps_instructions(
         )
     else:
         ask = "Break the task into a list of concrete, actionable step descriptions"
-    # DECISION plan-2026-09-30T062855-07ad3f8c/D-055
-    # Without these two rules qwen3.5:4b added plan steps that need no tool
-    # ("Combine", "Compare", "Synthesize", "Draft") and steps that confirm or
-    # wait, each costing extra execute turns (compare task 30 calls vs 22 at
-    # d4b1626). Do NOT add "one tool call per step" (it split every item into
-    # its own step) or "plan exactly the task's listed steps" (the planner then
-    # copied the task and dropped work), and do NOT name a loop, a signal or a
-    # message to go on (D-031). See decisions.md D-055.
+    # These two rules stop small models adding plan steps that need no tool: never add "one tool call per step" or "plan exactly the task's listed steps", and never name a loop or a signal.
     no_tool_rule = ""
     if registry is not None and len(registry) > 0:
         no_tool_rule = (

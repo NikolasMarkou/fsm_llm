@@ -73,7 +73,7 @@ class TestADaPTFSM:
 
 
 class TestADaPTJSONLeakFix:
-    """Regression tests for the adapt JSON-leak bug (plan_2026-05-31_03830272/D-001):
+    """Regression tests for the adapt JSON-leak bug:
     (A) success no longer hard-coded True; (B) raw extraction-envelope responses
     must not surface as the final answer."""
 

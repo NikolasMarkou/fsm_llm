@@ -4,7 +4,7 @@ A logged async turn fsyncs many times (the log, the blobs and their directories)
 fsync stalls the event loop for milliseconds. ``Lanes`` runs one boundary write as ONE job on a
 lane thread and the caller awaits it: the job is the sync write function itself, run on another
 thread. Nothing is queued as data: a line is still written and fsynced by the job
-itself, never buffered (see the anchor).
+itself, never buffered (see the comment on ``Lanes``).
 
 Interface contract (callers: ``EventLog.lane_call``, ``EventLog.close`` and ``release``):
     - ``Lanes(count=LANE_COUNT)``: no thread starts until the first ``lane_call``; a sync-only
@@ -90,18 +90,7 @@ def _warn_on_failure(future: Future[Any]) -> None:
         logger.warning(f"event log lane job failed ({type(exc).__name__})")
 
 
-# DECISION plan-2026-11-24T193347-3f4530d3/D-013
-# The lanes carry whole boundary writes; they are NOT a queue of appends. Do NOT buffer a line
-# for a writer task (a SIGKILL once lost 10 to 22 acknowledged events, D-011 of plan 21e6f00d),
-# do NOT split a job so its blob and its line run on different threads or reorder them (blob
-# first, line next, fsync last), do NOT put a ``Lanes`` in a module global (the lanes belong
-# to one EventLog and end with its ``close``), do NOT use the default executor (sync-only model
-# calls fill it and would queue every checkpoint behind them), and do NOT cancel the future of
-# a job whose await was cancelled (the job must still run: a request line without its
-# ``provider/error`` is worse than a late write). A lane thread never takes a manager lock and
-# never WAITS for a lane (``settle`` answers at once there: a wait would deadlock on its own
-# queue). ``release`` and ``close`` wait for their lane job from any other thread, so a finished
-# conversation holds no writer or lock when they return (plan 3f4530d3 D-019).
+# The lanes carry whole boundary writes, not a queue of appends: no buffered line, no split job, no module-global lanes, no default executor, no cancelled job future.
 class Lanes:
     """At most ``count`` single-thread FIFO executors, started lazily (see the module doc)."""
 

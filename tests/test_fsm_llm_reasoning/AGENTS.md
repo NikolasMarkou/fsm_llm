@@ -82,6 +82,6 @@ Pinned `ContextKeys` strings include `problem_statement`, `problem_type`, `probl
 
 - Run: `.venv/bin/python -m pytest tests/test_fsm_llm_reasoning/`.
 - Conventions: files `test_<module>.py`, classes `Test<Feature>`, local helpers prefixed `_` (for example `_Solver`, `_PROBE`).
-- When changing a pinned constant, state name, or source string in `src/fsm_llm/reasoning/`, update the matching assertion here in the same change, and read any `# DECISION` anchors near the edited code first (D-009 fallback, D-016 verbose logging, D-004 logging off by default are referenced in these tests).
+- When changing a pinned constant, state name, or source string in `src/fsm_llm/reasoning/`, update the matching assertion here in the same change, and read the comments near the edited code first (the fallback, verbose logging and logging off by default are pinned by these tests).
 - Keep tests offline: pass `solve` a scripted `llm_interface`.
 - No document states this suite's test count; measure it with `.venv/bin/python -m pytest tests/test_fsm_llm_reasoning --collect-only -q | tail -1`.

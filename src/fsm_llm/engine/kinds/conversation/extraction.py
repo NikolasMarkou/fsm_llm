@@ -51,35 +51,18 @@ def _bulk_verdict(
     """
     if current is None:
         return "add"
-    # plan-2026-09-30T062855-07ad3f8c/D-023: a correction is something a user
-    # message asks for. With no message a set key is neither overwritten nor
-    # reported as a rejected correction.
+    # A correction is something a user message asks for: with no message a set key is neither overwritten nor reported as rejected.
     if (
         user_message is None
         or agent_managed
         or str(value).strip().lower() == str(current).strip().lower()
     ):
         return "skip"
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-052 (4): an instruction-only
-    # key (no config) is never corrected (skip-if-set) but IS reported below
-    # under the same grounding test. Do NOT correct it here. LV6-01: a back
-    # edge that then applies the value prunes the reported entry
-    # (post_transition.py, LV6-01).
+    # An instruction-only key (no config) is never corrected here (skip-if-set), but it is reported below under the same grounding test.
     if configured and recorded_digest == _value_digest(current):
         return "correct"
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-032: a refused overwrite
-    # (handler-set, update_context or unpersisted value, D-015) that the USER
-    # asked for is carried to Pass 2 so the reply does not claim a change the
-    # store never made (LV3-01). Do NOT report every differing bulk value: an
-    # ungrounded one ("navy" after "thanks") would put a phantom correction in
-    # the prompt.
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-049
-    # The value must be a WHOLE token of the message and at least 3 characters:
-    # a substring test let `red` ground on "bored now" and `500` on "1500
-    # items". Do NOT use plain `in` again, and do NOT use `\b` (a value like
-    # `c++` ends in a non-word character; lookarounds work for it). Cost: a real
-    # 1-2 character correction (`US`, `42`) never produces the block, the quiet
-    # pre-D-032 behaviour.
+    # A refused overwrite the user asked for is carried to Pass 2 so the reply claims no change; an ungrounded value is never reported (a phantom correction).
+    # Grounded means a whole token of the message of at least 3 characters, matched with lookarounds: never plain `in` (`red` in "bored") and never `\b` (`c++`).
     needle = str(value).strip().lower()
     if len(needle) >= 3 and re.search(
         rf"(?<!\w){re.escape(needle)}(?!\w)", user_message.lower()
@@ -137,8 +120,8 @@ class ConversationExtractionMixin(_ConversationSurface):
         ``result_key``, which only the executor of its state's kind writes. An author-listed
         ``handler_only_keys`` entry stays classifiable.
 
-        The ONE filter of Pass 1, its retry loop and the pass after a transition (the decision is
-        anchored in ``post_transition.py``). Returns a new list.
+        The ONE filter of Pass 1, its retry loop and the pass after a transition (the rule is
+        stated in ``post_transition.py``). Returns a new list.
         """
         closed = result_key_names(self._services.fsm_resolver(instance.fsm_id))
         return [
@@ -172,10 +155,7 @@ class ConversationExtractionMixin(_ConversationSurface):
 
         current_state = self._services.get_state(instance, conversation_id)
 
-        # Build unified field configs. DECISION
-        # plan-2026-09-19T175721-21cd7f8e/D-033: a `handler_only_keys` name
-        # gets no config even when a transition reads it; a key the LLM may
-        # not write must not be minted into a per-field extraction.
+        # Build unified field configs; a `handler_only_keys` name gets no config even when a transition reads it (the LLM may not write it).
         handler_only = self._handler_only_keys(instance)
         ps = _PassState(
             configs=[
@@ -291,23 +271,11 @@ class ConversationExtractionMixin(_ConversationSurface):
         # are captured first: the additive bulk pass needs the
         # config-covered set, not the filtered one (D-004, D-015).
         ps.cfg_by_name = {c.field_name: c for c in ps.configs}
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-035: identical null
-        # extractions are memoised ONLY on Ollama (temperature 0, so an
-        # identical prompt returns an identical result and a retry is
-        # pure waste). Elsewhere a retry is a deliberate resample: do NOT
-        # widen this to every provider, and do NOT memoise a success. The
-        # `isinstance(str)` test is load-bearing: a Mock interface's
-        # `.model` is truthy and must not enable it.
-        # The gate reads the interface the field calls below will use (a role model
-        # when the state names one), so a memo never keys on the wrong provider.
+        # Identical null extractions are memoised only on Ollama (temperature 0), keyed on the interface the calls use; never a success, and a Mock `.model` must not enable it.
         model = getattr(self._services.llm_for(instance, state), "model", None)
         ps.memo = {} if isinstance(model, str) and is_ollama_model(model) else None
         existing = instance.context.data
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-046: for an agent FSM an
-        # EMPTY list/dict counts as unset. A builder seeds `[]` so a
-        # has_context gate can pass (plan_execute `plan_steps`); without this
-        # the seed hides the key from extraction. Non-agent FSMs keep "empty
-        # is set": do NOT widen this to every FSM (D-036 rejected that).
+        # For an agent FSM an empty list or dict counts as unset (builders seed `[]` for has_context gates); other FSMs keep "empty is set".
         agent_managed = _is_agent_managed(existing)
         ps.configs = [
             c
@@ -427,33 +395,7 @@ class ConversationExtractionMixin(_ConversationSurface):
         them. Takes added and corrected values into ``ps.extracted`` and refused corrections the
         user asked for into ``ps.rejected``; a key this turn already extracted is left alone.
         """
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-015 [supersedes
-        # plan-2026-09-19T175721-21cd7f8e/D-004's overwrite condition and
-        # plan_2026-05-30_26c9510a/D-001 "merge ONLY keys still absent"]:
-        # fields named only in extraction_instructions never get a
-        # FieldExtractionConfig, so the per-field passes silently miss them
-        # (~50% extraction on multi-field states); this best-effort bulk pass
-        # adds them. It is also the only channel for a later-turn correction
-        # (LV-03), so a config-covered key may be overwritten, but ONLY while
-        # it still holds exactly what the pipeline extracted (digest recorded
-        # at the two commit sites; the rule is `_bulk_verdict`). Do NOT go back
-        # to D-004's `key in config_names` rule: it let one bulk turn flip a
-        # handler-seeded gate value (repro5). A config-covered bulk value is
-        # coerced/validated first (never a dict in a str key, never
-        # 24 -> "24"); instruction-only keys stay raw and skip-if-set. Agent
-        # FSMs (`agent_trace`) keep handler-set state in config-covered keys,
-        # so they never overwrite.
-        # Do NOT re-extract per field every turn (1+ LLM call per field per
-        # turn). Provenance is persisted by save_session and re-seeded by
-        # restore_session as JSON-native digests (D-031 supersedes clause (3)
-        # "not persisted"): a file without it restores an empty map and fails
-        # closed, and the digest is still compared to the stored value, so a
-        # handler-seeded or update_context value is never overwritten. Bulk
-        # values validate at a fixed confidence 1.0, a classification-owned key
-        # is not correctable, and the digest map is visible in
-        # get_complete_conversation()['metadata'] and the session file (same
-        # trust domain as context_data). See decisions.md D-015, D-031. The
-        # no-config fallback (`_abulk_only_pass`) keeps skip-if-set.
+        # This bulk pass adds instruction-only keys and may overwrite a config-covered key only while it still holds what the pipeline extracted (provenance digest); agents never.
         log = logger.bind(conversation_id=conversation_id)
         bulk_data = await self._abulk_extract_from_instructions(
             instance, user_message, state, conversation_id
@@ -464,12 +406,7 @@ class ConversationExtractionMixin(_ConversationSurface):
         existing = instance.context.data
         agent_managed = _is_agent_managed(existing)
         prov = instance.context.metadata.get(PROVENANCE_METADATA_KEY, {})
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-019: a
-        # classification-owned key absent because the classifier was
-        # below threshold must stay absent (ra02: bulk "buy" bypassed
-        # the 0.7 gate). Do NOT apply this to agent FSMs: with
-        # use_classification=True `tool_name` is classification-owned
-        # AND relies on this fill when the classifier declines.
+        # A classification-owned key the classifier left unset below threshold stays unset, except in agent FSMs, where `tool_name` relies on this fill.
         owned = (
             set()
             if agent_managed

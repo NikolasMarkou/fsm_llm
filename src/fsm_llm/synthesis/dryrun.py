@@ -9,16 +9,9 @@ model-free and bounded (``MAX_ASSIGNMENTS`` per state, and ``MAX_FALLBACK_ASSIGN
 for the whole best-effort witness search of one definition). Nothing here raises on a loaded definition,
 logs or does I/O.
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-042
-# A finding must never be a false reject, so the gate is coarse on purpose. An
-# edge is judged only inside a small fragment (plain key names, ``var`` against
-# a scalar, ordering only against a number, ``in`` only over a list literal);
-# anything else is unknown, silent, and counts as firing. A pool is narrowed to
-# a type only for a key no other state mentions. Priority, ties and target
-# collapse come from ``evaluate_transitions``. Do NOT widen the fragment to
-# arithmetic or string ordering, do NOT narrow ``str``, do NOT copy the
-# evaluator's priority rule, and do NOT add a finding the evaluator cannot
-# reproduce.
+A finding must never be a false reject, so the gate is coarse on purpose: an edge is judged
+only inside a small fragment (anything else is unknown and counts as firing), and priority,
+ties and target collapse come from ``evaluate_transitions``, never from a copy of its rule.
 """
 
 from __future__ import annotations
@@ -50,16 +43,10 @@ _ORDER = frozenset({">", ">=", "<", "<="})
 _EQUAL = frozenset({"==", "===", "!=", "!=="})
 _LOGICAL = frozenset({"!", "!!", "and", "or", "if"})
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-059
-# The pool of an untyped key holds every kind of value a model can extract:
-# the filler, each literal (also upper-cased), numbers and their string forms,
-# ``""``, ``"true"``, ``"false"``. A key no logic tests gets absent or the filler
-# only (presence is all that matters), which keeps three-key states under the
-# cap. Do NOT trim these kinds to shrink the search (a missing kind is a false
-# reject), and do NOT test the gate against a pool it shares with the oracle.
+# The pool of an untyped key holds every kind of value a model can extract; never trim the kinds (a missing kind is a false reject) or share the pool with the oracle.
 #: What an untyped key gets first: a value that equals no literal of any gate.
 FILLER = "sample"
-#: Strings a model can extract that no other pool value spells (D-059): the
+#: Strings a model can extract that no other pool value spells: the
 #: empty string is "missing" but not null, and the evaluator reads "true" and
 #: "false" apart from the booleans.
 POOL_STRINGS = ("", "true", "false")
@@ -314,14 +301,7 @@ def _search(
         _pool(narrow.get(k), lits) if k in tested else [_ABSENT, FILLER] for k in keys
     ]
     if math.prod(len(p) for p in pools) > MAX_ASSIGNMENTS:
-        # DECISION plan-2026-11-10T194139-2cefeb61/D-071
-        # Over the cap nothing is PROVEN dead (the verdict stays silent), but each
-        # judged edge still gets a witness: searched over only the keys it reads,
-        # the first MAX_ASSIGNMENTS assignments of its own product, and judged by
-        # the whole state, unknown edges included. Do NOT return no witnesses here
-        # (G6b then says the fixed samples and an honest three-key state fails),
-        # do NOT report a dead edge from a prefix, and do NOT judge against the
-        # probe that drops unknown competitors.
+        # Over the cap nothing is proven dead, but each judged edge still gets a witness from a prefix of its own product, judged by the whole state; never report a dead edge from a prefix.
         found: dict[int, dict[str, Any]] = {}
         for i, (own, reads, names) in judged.items():
             own_keys = sorted(reads)
@@ -371,14 +351,7 @@ def _states(
     }
 
 
-# DECISION plan-2026-11-19T025425-51fde95b/D-027
-# The fallback witness only gives the G6b happy path a value for an edge outside
-# the G6a fragment; it NEVER feeds the G6a verdict (the evaluator stays the oracle
-# of what is dead). Do NOT call it from ``analyze_dryrun`` or ``_states``, do NOT
-# turn a missing witness into a finding, do NOT widen the fragment with it
-# (D-042 of plan 2cefeb61), and keep its one assignment budget per definition
-# (``MAX_FALLBACK_ASSIGNMENTS``, D-050): a clock or a per-edge cap alone let a
-# hostile definition cost seconds before any trial.
+# The fallback witness only feeds the G6b happy path, never the G6a verdict, a finding or the fragment, under one assignment budget per definition (``MAX_FALLBACK_ASSIGNMENTS``).
 def fallback_witness(
     state: State,
     index: int,
@@ -462,7 +435,7 @@ def edge_witnesses(
         outside = frozenset(inputs) | handler_only_names(definition)
         mentions = _mentions(definition)
         evaluator = TransitionEvaluator()
-        spent = [0]  # one budget for the whole definition (D-050)
+        spent = [0]  # one budget for the whole definition
         for sid, edges in found.items():
             narrow = _narrowing(definition.states[sid], sid, mentions, outside)
             for i in [i for i, w in edges.items() if w is None]:

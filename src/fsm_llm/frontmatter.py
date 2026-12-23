@@ -42,11 +42,7 @@ class _FrontmatterLoader(yaml.SafeLoader):
     ``compose_node``, before any expansion); duplicate keys are recorded, the
     last wins. SECURITY: the resolver table is a COPY (below)."""
 
-    # DECISION plan-2026-10-21T140931-095ea5f8/D-014
-    # The timestamp resolver is left out of a COPY of the table. Do NOT call
-    # `.remove()` or `del` on `yaml.SafeLoader.yaml_implicit_resolvers`: that
-    # table is shared, so it would change `yaml.safe_load` for the whole
-    # process. See decisions.md D-014.
+    # Drop the timestamp resolver from a COPY of the table: mutating `yaml.SafeLoader.yaml_implicit_resolvers` changes `yaml.safe_load` process-wide.
     yaml_implicit_resolvers: ClassVar[dict[Any, Any]] = {
         first: [(tag, rx) for tag, rx in rules if tag != _TIMESTAMP_TAG]
         for first, rules in yaml.SafeLoader.yaml_implicit_resolvers.items()

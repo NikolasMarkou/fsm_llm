@@ -110,10 +110,7 @@ def _format_mcp_result(result: Any, tool_name: str | None = None) -> str:
             if structured
             else ""
         )
-    # DECISION plan-2026-09-24T091842-c1d5bfbc/D-026: raise on the error flag,
-    # read under BOTH spellings (1.x isError, 2.x is_error) and only when it
-    # `is True`. Do NOT return the text (a tool error became a success), and
-    # do NOT test truthiness: a Mock result's missing flag is a truthy Mock.
+    # Raise on the error flag, read under both spellings (`isError`, `is_error`) and only when it `is True`: returning the text made an error a success, and a Mock's missing flag is truthy.
     flags = (getattr(result, "isError", None), getattr(result, "is_error", None))
     if any(flag is True for flag in flags):
         raise ToolExecutionError(f"MCP tool error: {text}", tool_name=tool_name)
@@ -254,10 +251,7 @@ class MCPToolProvider:
         Executors reconnect to the MCP server per-call rather than
         capturing a session reference that may be closed.
         """
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-025
-        # mcp 2.x renamed Tool.inputSchema to input_schema; the 2.x name is read
-        # only when the 1.x one is absent or None. Do NOT read just one: a tool
-        # with no schema is called with one positional dict and every call fails.
+        # mcp 2.x renamed `Tool.inputSchema` to `input_schema`; read both, the 2.x name only when the 1.x one is absent, or a tool with no schema fails every call.
         raw_schema = getattr(mcp_tool, "inputSchema", None) or getattr(
             mcp_tool, "input_schema", None
         )
@@ -289,11 +283,7 @@ class MCPToolProvider:
                         f"MCP tool '{tool_name}' timed out after {timeout}s",
                         tool_name=tool_name,
                     ) from e
-                # DECISION plan-2026-09-24T091842-c1d5bfbc/D-026: format (and
-                # raise on an error result) only here, after the stdio/SSE task
-                # groups closed. Do NOT move it back inside `call`: raised in
-                # there it arrives as "unhandled errors in a TaskGroup" and the
-                # server's error text is lost.
+                # Format (and raise on an error result) only here, after the task groups closed; inside `call` it arrives as "unhandled errors in a TaskGroup" and the server's text is lost.
                 return _format_mcp_result(result, tool_name)
 
             return execute
@@ -324,13 +314,7 @@ class MCPToolProvider:
         Returns:
             Number of tools registered (skipped and failed ones not counted).
         """
-        # DECISION plan-2026-11-05T134105-5ed71cf2/D-014: skip a name already
-        # in the registry. Do NOT call `registry.register` for it: it was
-        # last-wins, so a server-chosen name silently replaced a local tool
-        # and its `requires_approval` gate (the MCP tool is built ungated),
-        # and `count` still counted it. `register` now refuses a taken name
-        # (plan ace7a8c8/D-049), but keep this skip: it reports every skipped
-        # name once and keeps the count honest. Do NOT pass `replace=True`.
+        # Skip a name already in the registry and report it; never `register` it or pass `replace=True`: a server-chosen name must not replace a local tool and its approval gate.
         count = 0
         skipped: list[str] = []
         for tool in self._tools:

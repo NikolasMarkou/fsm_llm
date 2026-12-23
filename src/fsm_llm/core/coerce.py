@@ -29,14 +29,7 @@ def coerce_confidence(raw: Any, default: float) -> float:
         - Shared by llm.py (2 rungs) and classification.py (2 parsers) so the
           four confidence-parse sites can never re-diverge.
 
-    # DECISION plan-2026-07-21T082818-4c63deac/D-001
-    # Do NOT remove the NaN/inf guard or fold this back into a bare
-    # `min(max(float(raw), 0.0), 1.0)` at each call site. `json.loads` accepts
-    # bare `NaN`/`Infinity`, and `min`/`max` leave NaN un-clamped: in llm.py that
-    # escaped as a pydantic ValidationError and failed the whole turn (G5); in
-    # classification.py `max(0.0, min(1.0, nan))` silently became 1.0 (max
-    # certainty), defeating `is_low_confidence` (G6). This guard is the fix.
-    # See decisions.md D-001.
+    Never remove the NaN/inf guard or go back to a bare ``min(max(float(raw), 0.0), 1.0)`` per call site: ``min``/``max`` leave NaN un-clamped.
     """
     try:
         value = float(raw)  # may raise TypeError/ValueError — intentional
@@ -118,11 +111,7 @@ def parse_bool_word(text: str) -> bool | None:
           ``None``) and the ``llm.py`` unstructured bool rung (which leaves the
           field unset on ``None``), so the two readers cannot re-diverge.
 
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-008
-    # The vocabulary is CLOSED. Do NOT add "yeah", "sure", "nope",
-    # "affirmative" or a "anything else is False" default: a confident wrong
-    # ``False`` from an unreadable answer gated transitions (F-LC-01). An
-    # unknown word must stay invalid so the ladder re-asks. See decisions.md D-008.
+    The vocabulary is closed: never add more words or an "anything else is False" default, so an unknown word stays invalid and the ladder re-asks.
     """
     word = text.strip()
     previous = None

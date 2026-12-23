@@ -677,7 +677,7 @@ def _a7_api(
 class TestStep07A7:
     """A7: non-hidden WorkingMemory data reaches the transition evaluator and
     the Pass-2 system prompt at all three sites, under ``context.data`` (data
-    wins) and through ``read_keys`` (plan-2026-09-21T203800-8a03483a/D-008)."""
+    wins) and through ``read_keys``."""
 
 
 def _module_source(module: Any) -> str:

@@ -14,7 +14,7 @@ Interface contract:
       ``conversation_history`` and ``conversation_summary`` as they are,
       ``working_memory`` (buffers through ``filter_context``) and ``hidden_buffers``,
       ``provenance``, and ``internal``: the values of ``declared_internal_keys`` and NOTHING
-      else (see the anchor there). The caller holds the instance's ``conv_lock`` or owns the
+      else (see the comment there). The caller holds the instance's ``conv_lock`` or owns the
       instance.
     - ``open_turn(manager, conversation_id, message) -> TurnHandle | None``, ``abegin_turn(handle)``
       and ``aend_turn(handle, error_type)``: ``open_turn`` runs with ``conv_lock`` held, BEFORE
@@ -149,15 +149,7 @@ def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
     names a kind config. Order is the definition's, duplicates dropped; empty for a definition
     with neither.
     """
-    # DECISION plan-2026-11-17T100529-21e6f00d/D-009
-    # The log carries internal keys ONLY by this allow-list, read from the running definition
-    # (an llm state's `messages_key` and `response_format_key`). Do NOT carry internal
-    # keys by prefix (`_`, `system_`, ...) or by a deny-list: the same namespace holds the
-    # driver-only grant `_approval_granted`, `RUN_OUTPUT_KEYS`, a pattern's `_run_output_keys`
-    # and counters, and a blob that carried them would be a forgery path into the HITL gate
-    # at restore. Do NOT persist the transcript in `FileSessionStore` snapshots either: D-029
-    # and D-039 of plan 944e2692 (anchors in `engine/kinds/llm.py`) still bind that
-    # path and two pinned tests hold it. Only a restore from the LOG carries a transcript.
+    # The log carries internal keys only by this allow-list read from the running definition, never by prefix or a deny-list (a blob could forge a grant at restore).
     names: list[str] = []
     for state in definition.states.values():
         field = kind_of(state).config_field
@@ -364,15 +356,7 @@ async def aend_turn(
         return
     with warn_on_failure(EventType.TURN_END):
         end_blob = state_blob(handle.instance, handle.definition)
-        # DECISION plan-2026-11-24T193347-3f4530d3/D-019
-        # [SUPERSEDES D-016 of this plan] A cancel that lands on this write RAISES, with or
-        # without a turn error: the turn stays committed, the `turn/end` job still completes
-        # (FIFO, shielded await) and the caller gets no reply, the rule of every cancel after
-        # the commit point (`_settle_after`, D-026 of plan baa37f40). Do NOT swallow it (the
-        # cancel was lost for the rest of a run: `cancelling()` stayed 1, a run loop took six
-        # more steps, a `TaskGroup` or `asyncio.timeout` never saw it, and the reply preceded
-        # the durable `turn/end`), do NOT absorb and re-raise it later (a cancel pending
-        # across a reply), and do NOT shield the whole `finally` (a hung disk pins the caller).
+        # A cancel that lands on this write raises with the turn committed; never swallow it, re-raise it later or shield the whole `finally`.
         await handle.scope.log.lane_call(
             handle.scope.root_id, _write_end, handle, end_blob, error
         )
@@ -391,14 +375,7 @@ def end_closed_turn(handle: TurnHandle | None) -> None:
     with warn_on_failure(EventType.TURN_END):
         end_blob = state_blob(handle.instance, handle.definition)
         handle.scope.close_requests()
-        # DECISION plan-2026-12-16T173330-d2ba974a/D-012
-        # Do NOT write this `turn/end` inline (`run_sync(aend_turn(...))`): the job the closed
-        # turn was awaiting is still queued or running, so its lines landed AFTER the end, and a
-        # close at the `turn/start` job found no start and wrote no end at all. Do NOT wait for
-        # the job either (a slow write froze the event loop for up to the lane bound):
-        # `ordered=True` is what makes a later inline append of the tree land behind it. Do
-        # NOT pass `GeneratorExit` as the error: that is the abandonment of a stream, and this
-        # turn was rolled back whole like a cancelled one. See decisions.md D-012.
+        # Queue this `turn/end` behind the turn's lane jobs with `ordered=True`, never inline and never waited for; `GeneratorExit` is not passed as the error.
         handle.scope.log.lane_after(
             handle.scope.root_id,
             partial(
@@ -439,7 +416,7 @@ def _read_state_blob(manager: FSMManager, conversation_id: str) -> dict[str, Any
     """The ``state_blob`` of *conversation_id*, read under ONE ``conv_lock`` hold.
 
     The definition is resolved BEFORE the hold (``_read_under_lock`` forbids resolving inside
-    it), as the anchors of ``engine/fsm/`` require.
+    it), as the comments of ``engine/fsm/`` require.
     """
     definition = manager.get_fsm_definition(
         _instance_of(manager, conversation_id).fsm_id

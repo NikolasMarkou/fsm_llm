@@ -124,18 +124,7 @@ def awaits_approval(record: Any, state_id: str) -> bool:
     )
 
 
-# Plan 31d45e86 D-019 (prose, no anchor token: the plan's anchors are not in the manifest yet).
-# A tool of a `call` state runs in `settle`, AFTER the turn committed, once, behind a durable
-# `started` marker. Do NOT run it in Pass 1 (a turn that rolls back, or is cancelled, would keep
-# the side effect with the state restored: the cost AGENTS.md already names for Pass 1 handlers),
-# do NOT take the target, the inputs or the approval flag from the record (a forged `call_result`
-# would run whatever it names: re-derive them from the parent's own definition and context), do NOT
-# re-run a record that carries `started` (a restart, a restore or a cancel leaves the outcome
-# unknown, and a second run of a side-effecting tool is worse than a `run_lost`), do NOT put an
-# `await` between the marker and the start of the tool, do NOT catch `BaseException` here (a cancel
-# leaves the record `running` and the next entry ends it `run_lost`), do NOT add a second event path
-# for the run (the tool seam of `ToolRegistry.execute` writes `tool/call` and `tool/result`) and do
-# NOT let the exception text of a tool reach the record. See decisions.md D-019.
+# A `call` state's tool runs in `settle`, after the commit, once, behind a durable `started` marker: never in Pass 1, never from the record's target or inputs, never twice, and no tool exception text reaches the record.
 async def settle_primitive(
     api: _ApiSurface,
     root_id: str,
@@ -227,10 +216,7 @@ async def settle_primitive(
         return False
     call = ToolCall(tool_name=target, parameters=inputs)
     with event_scope(api, root_id):
-        # DECISION plan-2026-10-01T093600-944e2692/D-008: a call an approver granted runs with
-        # `gated=True`, so a RetryingToolRegistry never re-runs it. Do NOT mark it through a context
-        # variable or a `ToolCall` field (`ToolCall` is built from model output), and do NOT pass
-        # `gated=True` for a call that was not granted on this turn.
+        # A granted call runs with `gated=True` so a retrying registry never re-runs it; never mark it through a ContextVar or a `ToolCall` field.
         if verdict.gated:
             outcome = await aoffload(source.execute, call, gated=True)
         else:
@@ -251,11 +237,7 @@ async def settle_primitive(
         logger.warning(
             f"Call state {state.id!r}: tool {target!r} failed ({reason.value})"
         )
-    # DECISION plan-2026-12-08T223831-e2f26d0e/D-033
-    # `update_context` writes to the TOP frame: a tool that pushed a frame on its own conversation
-    # (or ended it) must not receive the final record in the child. Do NOT write it then and do NOT
-    # search for the frame: the record stays `running` with its marker and the next entry ends it
-    # `run_lost`, as for a cancel. See decisions.md D-033.
+    # Never write the final record when the tool pushed a frame or ended the conversation: it stays running with its marker and the next entry ends it `run_lost`.
     final = final_record(
         state.id, status, reason, target, primitive.template_identity, None
     )
@@ -267,11 +249,7 @@ async def settle_primitive(
     return site.write_final(final, merged)
 
 
-# DECISION plan-2026-12-08T081741-86494fb1/D-003
-# A declared return takes the WHOLE value of a tool, as a compound call merges its child's values.
-# Do NOT merge `bounded_value` here (the record's 8000 character cut lost results silently and made
-# a tool and a graph behave differently), do NOT cut or mark a value over the hard cap (fail the
-# call and merge nothing), and do NOT raise the bound of the RECORD: prompts show it.
+# A declared return takes the whole tool value; over the hard cap the call fails and merges nothing; only the record's value is cut (prompts show it).
 def returned(
     state_id: str, target: str, returns: Mapping[str, str], result: Any
 ) -> dict[str, Any] | None:

@@ -67,16 +67,8 @@ class PushSupportMixin(_ApiSurface):
                 )
             except KeyError as e:
                 logger.warning(f"Could not inherit context (missing key): {e!s}")
-            # DECISION plan-2026-10-01T093600-944e2692/D-029: an inherited
-            # completion result made the child's llm state skip its
-            # call (skip-if-set) and "answer" with the parent's reply. Do NOT
-            # inherit a key a child llm state owns (D-021), and do NOT
-            # drop it from an explicit `context_to_pass`. See D-029.
-            # DECISION plan-2026-11-12T073150-d454fd62/D-022 [SUPERSEDED BY D-034 of plan b437dce8]
-            # `synthesize` is no kind now: the form writes its `synthesis_result` on arrival,
-            # before any edge reads it, so a stale inherited one routes nothing and nothing is
-            # dropped for it here. The loop drops what a KIND owns; do NOT add a second rule
-            # by state origin.
+            # Never inherit a result key a child llm state owns (the child would skip its call and answer with the parent's reply); an explicit `context_to_pass` still passes it.
+            # The loop drops what a kind owns; never add a second rule by state origin (a stale inherited `synthesis_result` routes nothing).
             for state in child_definition.states.values():
                 spec = kind_of(state)
                 if not spec.inherits_result_on_push:
@@ -113,12 +105,7 @@ class PushSupportMixin(_ApiSurface):
         the cleanup of the child is itself interrupted (the interrupt then propagates). Only an
         ``Exception`` of the end is swallowed.
         """
-        # DECISION plan-2026-07-21T045419-9925aa3a/D-011
-        # Do NOT unconditionally pop the temp definition of this push (`pending_id`)
-        # here. A failed push can share its content-hash id with a live frame in
-        # ANOTHER conversation (two conversations pushing the same sub-FSM); an
-        # unconditional pop would evict a def that conversation still needs. Release by reference
-        # instead — the helper drops the id iff no live frame references it.
+        # Release the temp definition by reference, never by an unconditional pop: a live frame of another conversation may share the content-hash id.
         try:
             if new_conversation_id and not run_end_handlers:
                 self.fsm_manager._cleanup_conversation_resources(new_conversation_id)
@@ -143,26 +130,15 @@ class PushSupportMixin(_ApiSurface):
     def _release_unreferenced_temp_definitions(self) -> None:
         """Drop temp FSM definitions no live stack frame still references.
 
-        DECISION plan-2026-07-21T045419-9925aa3a/D-011
-        Reference-aware cleanup: a content-hash FSM id is SHARED across
-        conversations on one API instance, so a single temp def may back
-        several live frames. Compute the set of ``fsm_id``s used by every frame
-        in every live stack under ``_stack_lock``, then drop only temp entries
-        absent from that set. Do NOT drop a temp entry merely because one
-        referencing conversation ended — that reintroduces
-        ``FSMDefinitionNotFoundError`` (a ``ValueError``) for the conversations
-        still using it.
+        A content-hash id is shared across conversations, so only temp entries no live frame
+        references are dropped; never drop one because a single referencing conversation ended.
 
         Contract: takes no args; acquires ``_stack_lock`` internally (callers
         must NOT already hold it); mutates ``_temp_fsm_definitions`` in place;
         returns None; never raises.
         """
         with self._stack_lock:
-            # DECISION plan-2026-07-21T045419-9925aa3a/D-011
-            # Treat in-flight pushes (registered temp def, frame not yet
-            # appended) as referenced. Without `| self._pending_push_ids` a
-            # cleanup racing a concurrent push evicts a def that push is about
-            # to reference — the exact register→append window H1 must survive.
+            # In-flight pushes (definition registered, frame not yet appended) count as referenced, or a racing cleanup evicts a definition about to be used.
             used = {
                 frame.fsm_id
                 for stack in self.conversation_stacks.values()

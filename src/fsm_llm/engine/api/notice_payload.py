@@ -27,15 +27,7 @@ _STATUS_VALUES = frozenset(member.value for member in Status)
 _REASON_VALUES = frozenset(member.value for member in Reason)
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-016
-# Text another run wrote is DATA: a notice whose source is `run` enters a context only through
-# `taken_payload` (the filters of the log, then every string leaf control-stripped, defanged, cut
-# and under `RUN_UNTRUSTED_LABEL`), and `anotify` refuses it while the conversation waits for an
-# approval. Do NOT track provenance per context key (a second system: label at entry, contain, do
-# not detect), do NOT label at `notice_entry` (the log and a resume hold the payload as accepted, so
-# a rebuilt entry would be labelled twice or never), do NOT let the source decide anything but this
-# label and the refusal (an approval is answered by its approver alone, D-033 of plan 9ee64bbc, and
-# a notice is never a user message), and do NOT read the message-source scope for it. See D-016.
+# A notice of source `run` is data: it enters a context only through `taken_payload`, labelled once when taken; the source decides only this label and the approval refusal.
 def taken_payload(entry: Mapping[str, Any]) -> Any:
     """The payload of a queued *entry* as a waiting state receives it (see the module docstring).
 

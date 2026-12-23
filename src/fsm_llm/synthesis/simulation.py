@@ -8,15 +8,10 @@ path to a terminal, saying the values that open each edge of the path. One
 writer call adds scenarios of four other kinds. Every
 verdict rule is code here: a scenario carries a kind and turns, nothing else.
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-047
-# Expectations belong to the gate. A trial passes by ``_passes`` over plain
-# ``Trial`` fields; a generated ``expect`` (or any field but kind and turns) is
-# never looked at and the trial carries no verdict of its own. The simulator
-# uses THE interface it is given, one object, metered once and never closed, and
-# refuses one without ``usage()`` (a bound it cannot read is no bound). Do NOT
-# gate on a Wilson lower bound (4 of 4 is 0.51), do NOT build an interface from a
-# model name, and do NOT put a scenario turn, a reply or a provider message into
-# a finding or an error.
+Expectations belong to the gate: a trial passes by ``_passes`` over plain ``Trial`` fields and a
+generated ``expect`` is never read; the simulator uses the one interface it is given (metered
+once, never closed, ``usage()`` required), never gates on a Wilson lower bound, and puts no
+scenario turn, reply or provider message into a finding or an error.
 """
 
 from __future__ import annotations
@@ -149,11 +144,7 @@ def _declared(state: State, outside: frozenset[str] = frozenset()) -> dict[str, 
     return names
 
 
-# DECISION plan-2026-11-19T025425-51fde95b/D-049
-# A witness int the interpreter cannot print says the key's sample; the G6a pool
-# is NOT capped. Do NOT cap the doubled value in ``dryrun._numbers`` (a satisfiable
-# edge would turn dead, a false reject against D-042) and do NOT wrap
-# ``run_g6b`` in ``except ValueError`` (it would hide a real bug).
+# A witness int the interpreter cannot print says the key's sample; never cap the G6a pool in ``dryrun._numbers`` (a false reject) or wrap ``run_g6b`` in ``except ValueError``.
 def _sayable(value: Any) -> Any:
     """``value``, or the pool filler when the interpreter cannot print it (an
     ``int`` over its integer text limit), so ``str`` never raises here.
@@ -189,14 +180,7 @@ def _pack(facts: list[str]) -> list[str]:
     return turns
 
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-057
-# The happy path is built FROM THE DEFINITION: the values are the assignments
-# the G6a search found under which the evaluator takes each edge of a path to
-# a terminal (``dryrun.edge_witnesses``). Do NOT go back to the fixed string
-# "sample" for every key (an edge on a label, a string or a number never
-# fires, so every honest route or branch compile failed G6b), do NOT copy the
-# search here, and do NOT cut a long script into a wrong one: a state's facts
-# are packed into several turns.
+# The happy path is built from the definition with the G6a witnesses (``dryrun.edge_witnesses``), never the fixed string "sample"; never copy the search here, and a long script is packed into several turns.
 def happy_path(
     definition: FSMDefinition, max_turns: int, inputs: Sequence[str] = ()
 ) -> tuple[list[str], dict[str, Any]]:
@@ -334,10 +318,7 @@ def run_g6b(
             continue
         break
     if ran and all(_error(t) is not None for _, _, t in ran):
-        # DECISION plan-2026-11-10T194139-2cefeb61/D-061
-        # An outage is chained from a fixed LLMResponseError so the executor
-        # reads `provider_error`; the provider's text is never copied. Do NOT
-        # chain any other trial error (a bug is a compile failure).
+        # An outage is chained from a fixed LLMResponseError so the executor reads `provider_error`; the provider's text is never copied and no other trial error is chained.
         outage = all(
             str(_error(t)).startswith(f"{LLMResponseError.__name__}:")
             for _, _, t in ran

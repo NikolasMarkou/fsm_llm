@@ -2,7 +2,7 @@
 ``advance`` and the two streams, their async twins, and the two helpers every entry shares.
 
 The module-level helpers stay module-level on purpose, and the streams stay lazy nested closures
-(the anchors below say why).
+(the comments below say why).
 """
 
 from __future__ import annotations
@@ -31,15 +31,7 @@ from .run import _stamped
 from .stack import FSMStackFrame
 from .surface import _ApiSurface
 
-# DECISION plan-2026-09-30T062855-07ad3f8c/D-021
-# The two helpers below are what every turn entry of ``API`` shares (sync and
-# stream). They are MODULE-LEVEL functions on purpose: do NOT turn them into
-# ``API`` methods called through ``self``. Under the ``Mock(spec=API)``
-# unbound-self tests a ``self._helper()`` call resolves to a Mock, so the error
-# mapping and the auto-save would silently not run (the same trap the
-# plan-2026-07-21T082818-4c63deac/D-002 anchor in ``converse_stream`` records).
-# Do NOT merge them into one wrapper either: the sync turn saves only after a
-# successful turn, the stream saves in a ``finally`` (also when abandoned).
+# The two helpers below are module-level functions, not API methods (a self call is a Mock under `Mock(spec=API)`), and stay two: the sync turn saves on success, the stream in a `finally`.
 
 
 @contextmanager
@@ -77,17 +69,7 @@ def _with_greetings(
     return "\n".join([*before, *([reply] if reply else []), *after])
 
 
-# DECISION plan-2026-11-23T122249-baa37f40/D-026
-# The settle AFTER a committed turn must never lose that turn: the reply is the caller's and the
-# turn is already in the history. Do NOT let an `Exception` of the END settle (a refused end, a
-# second driver, a push failure) escape this guard (the reply would be lost, the session never
-# saved, and a caller that retries would resend the message to the child), do NOT save the
-# session only after the settle (an error or a cancel there would skip it), and do NOT catch
-# `BaseException` or `CancelledError` here: a cancel after the commit leaves the turn committed
-# with the request `running`, which the next entry heals (D-023). A START settle is not guarded:
-# it runs before the turn, so a raise loses no turn of the user and a retry is safe. It can lose
-# the greeting of a child the START settle already pushed, when the turn after it raises (the
-# child stays pushed and its greeting is not returned: a carried limit, not a guarantee).
+# An Exception of the END settle never loses the committed turn: save the session before the settle, and never catch a cancel here.
 async def _settle_after(api: _ApiSurface, conversation_id: str) -> Settled:
     """The END settle of a turn entry, after the committed turn was saved.
 
@@ -138,21 +120,13 @@ def _open_stream(
     Contract: the id is resolved NOW (``ValueError`` if unknown), so a stream never iterated
     holds nothing. The generator streams ``fsm_manager.<manager_name>(id, *args)`` through
     ``acall_stream`` under the event log scope and saves the session in its ``finally``
-    (also when closed early). Module level on purpose: see the anchor below.
+    (also when closed early). Module level on purpose: see the comment below.
     """
     with _turn_errors(doing, do):
         # D-014: _get_current_fsm_conversation_id already refreshed _last_accessed.
         current_fsm_id = api._get_current_fsm_conversation_id(conversation_id)
 
-    # DECISION plan-2026-07-21T082818-4c63deac/D-002
-    # conv_lock acquisition stays LAZY inside the manager's stream (its first step), so an
-    # abandoned (never-iterated) stream cannot leak a lock and the ``_lock -> conv_lock`` order
-    # is preserved. This generator is a MODULE-LEVEL function taking the API (and the sync
-    # ``converse_stream`` is ``iterate_sync`` over it), deliberately NOT a ``self._..._inner``
-    # method and not ``self.aconverse_stream(...)``: a bound-method self-dispatch resolves to
-    # a Mock under ``Mock(spec=API)`` unbound-self tests and regressed the agents auto-save
-    # suite (D-003/CF1). Do NOT hoist conv_lock into the eager prologue and do NOT
-    # reintroduce a ``self.``-attribute inner generator.
+    # The conversation gate is taken lazily in the stream's first step (an abandoned stream leaks nothing); this stays a module-level generator, never a self-dispatched method.
     async def _stream() -> AsyncGenerator[str, None]:
         with _turn_errors(doing, do):
             try:
@@ -188,7 +162,7 @@ def _open_stream(
                         sent = True
                 # Only at the NORMAL end (never in the `finally`: an abandoned or cancelled
                 # stream defers to the next entry's settle). A pushed child's greeting is one
-                # more chunk. See the D-023 anchor of `calls.py`.
+                # more chunk. See the settle comment in `calls.py`.
                 for greeting in await _settle_after(api, conversation_id):
                     yield f"\n{greeting}" if sent else greeting
                     sent = True

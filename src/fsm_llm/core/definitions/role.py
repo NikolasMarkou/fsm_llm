@@ -85,12 +85,7 @@ ROLE_APPROVAL_MODE_NONE = "none"
 #: ``_TOOL_NAME_PATTERN``, the provider function-calling contract). Core may not import
 #: ``tools``, so the charset is spelled here once for the definition models; a role naming a
 #: tool no registry can hold is refused at load instead of at the first run.
-# DECISION plan-2026-12-04T145454-32019baf/D-024
-# the registered-tool charset is spelled HERE a second time on purpose:
-# core may not import `tools` (layer contract), and a role naming a tool no registry can hold
-# must fail at load. A test compares the two charsets so they cannot drift. Do NOT import it
-# from `tools.models` and do NOT loosen it to any string (a name with `/` or a space would
-# load and fail at run).
+# The tool charset is spelled here a second time on purpose (core may not import `tools`); a test compares the two, and it is never loosened to any string.
 ROLE_TOOL_NAME_PATTERN = r"^[a-zA-Z0-9_-]{1,64}$"
 _TOOL_NAME = re.compile(ROLE_TOOL_NAME_PATTERN)
 
@@ -176,11 +171,7 @@ class Role(BaseModel):
         return value
 
 
-# DECISION plan-2026-12-04T145454-32019baf/D-008
-# a role LABEL read back from a log (`llm/request` `role`, `usage_by_role`)
-# is judged by THIS rule, the one the loader applies to the keys of `roles`, never by
-# `ROLE_NAME_PATTERN`: that is the narrower CONNECTION name rule (64 characters, not 100), and
-# a valid role name would lose its label. Do NOT swap them.
+# A role label read back from a log is judged by this rule (the loader's rule for `roles` keys), never by the narrower connection rule `ROLE_NAME_PATTERN`.
 def is_role_name(value: object) -> bool:
     """True when *value* can be a role NAME: an ASCII identifier of at most
     ``ROLE_ID_MAX_LENGTH`` characters, the rule ``role_problem`` applies to the keys of
@@ -193,10 +184,7 @@ def is_role_name(value: object) -> bool:
     )
 
 
-# DECISION plan-2026-12-04T145454-32019baf/D-032
-# the order of what a role needs from a catalog (connection, approval,
-# then the first tool) is written ONCE, here; `engine/api/helpers.py` and the monitor read it.
-# Do NOT re-spell the order or its message in a consumer: the copies had drifted apart.
+# The order of what a role needs from a catalog (connection, approval, first tool) is written once, here; consumers read it and never re-spell it.
 def catalog_need(
     model: str | None, approval: str | None, tools: Sequence[str] | None
 ) -> tuple[str, str] | None:

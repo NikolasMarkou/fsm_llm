@@ -118,7 +118,7 @@ Rollback on failure:
 
 - The snapshot is taken before `_clear_turn_records`. The clear drops `_cut_off`, the transition classification record, `last_transition_decision`, `last_response_generation`.
 - The snapshot already contains the user message of a message turn; the manager pops it, not this package.
-- Partial commits inside Pass 1 have three different shapes: scoped key rollback for the extraction commit and its CONTEXT_UPDATE, full snapshot restore for arrival effects and POST_TRANSITION, no pipeline-level restore of an already executed transition. Do not align them (see the anchor in `pass1.py`).
+- Partial commits inside Pass 1 have three different shapes: scoped key rollback for the extraction commit and its CONTEXT_UPDATE, full snapshot restore for arrival effects and POST_TRANSITION, no pipeline-level restore of an already executed transition. Do not align them (see the comment in `pass1.py`).
 - The transition gate reads committed `instance.context` only; never pass `extracted_data` to `evaluate_transitions` (D-005 of plan 5ed71cf2).
 - "Stay" from the tie-break is `None`, never `instance.current_state`; a truthy return runs transition handlers. Explicit self-loops must keep firing.
 - Tie-break soft-fails only on `_CLASSIFICATION_SOFT_FAIL_EXCEPTIONS`. Programming errors propagate. A tie set the schema cannot hold becomes `ClassificationError`. A result below the schema's confidence threshold, or the fallback intent, is also a stay.
@@ -157,7 +157,7 @@ Rollback on failure:
 
 ## Working here
 
-- Read the `# DECISION plan-.../D-NNN` comments around any line before editing it. Keep them with the code they govern when moving code; `tests/test_fsm_llm_regression/test_decision_anchor_multiset.py` fails on a lost or added anchor token.
+- Read the comments around any line before editing it; they state what not to do. Keep them with the code they govern when moving code.
 - A change to rollback in `_run_turn` usually has a mirror in `_stream_turn` (except the `GeneratorExit` rule). Change and test both.
 - A change to Pass 2 usually touches three sites: `_execute_response_generation_pass`, `_stream_response_generation_pass`, `agenerate_initial_response`. Put shared logic in `_build_response_request`.
 - A new field a turn can mutate on the instance must be added to `_TurnSnapshot.capture` and `restore`.

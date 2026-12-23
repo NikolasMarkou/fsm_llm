@@ -40,7 +40,7 @@ States written per step kind:
 
 | File | Role | Notes |
 | --- | --- | --- |
-| `builder.py` | `Workflow`, `END`, `FAILED`, `_NoModel`, priorities, `STEP_TOOL_PREFIX` | Module docstring is the interface contract; read the `# DECISION` anchor before touching tool naming |
+| `builder.py` | `Workflow`, `END`, `FAILED`, `_NoModel`, priorities, `STEP_TOOL_PREFIX` | Module docstring is the interface contract; read the comment on `STEP_TOOL_PREFIX` before touching tool naming |
 | `exceptions.py` | `WorkflowError(FSMError)`, `WorkflowDefinitionError(WorkflowError)` | Message first, `details` from `FSMError` |
 | `__init__.py` | Static `__all__`: `END`, `FAILED`, `Workflow`, `WorkflowDefinitionError`, `WorkflowError`, `__version__` | |
 | `__version__.py` | Re-exports `fsm_llm.__version__.__version__` | |

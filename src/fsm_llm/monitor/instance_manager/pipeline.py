@@ -248,7 +248,7 @@ class PipelineMixin(_InstanceSurface):
             daemon=True,
         )
         # The thread starts BEFORE it is published as `run.thread`: the rule of the agent launch
-        # (anchor D-007 of plan bae35b90, `AgentsMixin.launch_agent`). A start that raises ends the
+        # (the comment in `AgentsMixin.launch_agent`). A start that raises ends the
         # instance registered above and re-raises, so no ghost "running" pipeline stays. Do NOT
         # assign the thread first.
         try:

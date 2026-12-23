@@ -24,7 +24,7 @@ from ..constants import (
 from .managed import ManagedAgent
 
 # The (current_state, target_state) the core passed to the last ``should_execute``
-# of this context; ``execute`` reads it back (D-003 below). A ContextVar, not a
+# of this context; ``execute`` reads it back. A ContextVar, not a
 # ``threading.local``: with ``handler_timeout`` the core runs ``execute`` on a
 # worker thread that starts from a copy of the caller's context.
 _HANDLER_STATES: contextvars.ContextVar[tuple[str | None, str | None]] = (
@@ -36,16 +36,7 @@ class _MonitorHandler(BaseHandler):
     """Observer handler that hands the core's state arguments to a monitor
     callback.
 
-    # DECISION plan-2026-09-28T090000-3c9e41d2/D-003
-    # The core passes ``current_state``/``target_state`` to ``should_execute``
-    # only; the handler context has no ``_target_state``. Do NOT go back to a
-    # ``create_handler(...).do(callback)`` lambda that reads the states from
-    # the context: every transition event then had an empty target. The
-    # states are kept in ``_HANDLER_STATES`` between ``should_execute`` and
-    # ``execute`` (the core calls them back to back). Do NOT go back to a
-    # ``threading.local``: with ``handler_timeout`` set ``execute`` runs on a
-    # worker thread and read ``None, None`` (plan-2026-11-05T185903-5980fbb7,
-    # F-HV-01); the worker starts from ``contextvars.copy_context()``.
+    The states come from ``should_execute`` (the handler context has no ``_target_state``) and are kept in the ``_HANDLER_STATES`` context variable, never a ``threading.local``: with ``handler_timeout`` set ``execute`` runs on a worker thread.
     """
 
     def __init__(

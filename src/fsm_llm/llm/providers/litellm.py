@@ -19,18 +19,7 @@ from collections.abc import AsyncGenerator, Iterator
 from contextlib import aclosing
 from typing import Any
 
-# DECISION plan-2026-11-12T073150-d454fd62/D-005: litellm loads a ``.env`` file
-# when it is imported (``load_dotenv()``) unless ``LITELLM_MODE`` is
-# ``PRODUCTION``; a stale ``.env`` then fills ``LLM_MODEL`` and keys behind the
-# host's back. ``fsm_llm`` reads a ``.env`` only on request
-# (``fsm_llm.load_env``, ``--env-file``). So the import below runs with the
-# mode set to ``PRODUCTION`` when the caller has not set one, and the
-# environment is restored right after. Do NOT move this handling out of the
-# single ``import litellm`` site of this module, and do NOT leave
-# ``LITELLM_MODE`` in ``os.environ`` afterwards (child processes such as eval
-# examples would inherit it). An explicit ``LITELLM_MODE`` of the caller is
-# respected (``DEV`` opts back in). If the host imports litellm before
-# ``fsm_llm`` the file was already loaded and that cannot be undone.
+# Import litellm with LITELLM_MODE=PRODUCTION (it loads a `.env` otherwise) and restore the environment after; keep this at the one import site.
 _LITELLM_MODE_PREVIOUS = os.environ.get("LITELLM_MODE")
 if _LITELLM_MODE_PREVIOUS is None:
     os.environ["LITELLM_MODE"] = "PRODUCTION"
@@ -95,10 +84,7 @@ from .reply import _completion_response, is_malformed_tool_call_error
 from .request import RequestMixin, _checked_model, _warn_reserved_kwargs
 from .send import SendMixin
 
-# DECISION plan-2026-09-22T080837-8b258a25/D-035: guards apology_retry_count.
-# Do NOT move it into __init__: tests build LiteLLMInterface via __new__, and the
-# D-020 branch would then raise AttributeError. Increments are rare, so one
-# process-wide lock costs nothing.
+# Guards apology_retry_count at module level, never in __init__: tests build LiteLLMInterface through __new__.
 _APOLOGY_COUNT_LOCK = threading.Lock()
 
 
@@ -108,15 +94,7 @@ _APOLOGY_COUNT_LOCK = threading.Lock()
 _BULK_ENVELOPE_KEYS = frozenset({"confidence", "reasoning"})
 
 
-# DECISION plan-2026-11-06T093029-0068b055/D-023: litellm prints a red "Give
-# Feedback / Get Help" banner to STDOUT on every mapped provider exception while
-# ``suppress_debug_info`` is False (its default). That is host-visible output from
-# a library whose logging is meant to be off, and in `fsm-llm-eval` logs it hid
-# the real error. Set it here, the one place litellm is configured, once at
-# import. Do NOT set it per call or in another module (one LLM layer), and do NOT
-# try to "respect" a False set earlier: False is litellm's default, so an
-# explicit False cannot be told from no setting. A host that wants the banner
-# sets ``litellm.suppress_debug_info = False`` AFTER importing fsm_llm.
+# Silence litellm's stdout banner once here, the one place litellm is configured; never per call or in another module.
 litellm.suppress_debug_info = True
 
 
@@ -272,11 +250,7 @@ class LiteLLMInterface(
                 ),
                 response,
             )
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-020: the apology means
-            # the model produced nothing usable (live: `{"message": ""}` on a
-            # greeting, 1/18). Retry ONCE and return that result whatever it is:
-            # no loop, and an error on the retry keeps the first apology instead
-            # of failing the turn. Do NOT retry on any other outcome.
+            # The apology means nothing usable came back: retry once and return that result, no loop, and never retry on any other outcome.
             if parsed.message == _GENERIC_FALLBACK_MESSAGE:
                 logger.warning(
                     "Response generation yielded no usable text; retrying once"
@@ -336,14 +310,7 @@ class LiteLLMInterface(
                 {"role": "user", "content": request.user_message},
             ]
 
-            # Build call params via the shared builder (DECISION
-            # plan-2026-09-12T135914-45a654de/D-015 — this used to be a
-            # second, independently-maintained ~40-line copy of
-            # _make_llm_call's builder; see _build_call_params's own D-015
-            # anchor for the full rationale and the D-007 max_retries
-            # constraint it still preserves). `stream=True` adds
-            # `"stream": True`; the forced-structured-output branch never
-            # fires here because `call_type="response_generation"`.
+            # Build the call params through the shared builder, never a second copy; `stream=True` only adds `"stream": True`.
             call_params = self._build_call_params(
                 messages,
                 "response_generation",
@@ -363,17 +330,7 @@ class LiteLLMInterface(
             shown = LeadingThinkStripper()
             async with aclosing(aiterate(response)) as chunks:
                 async for chunk in chunks:
-                    # DECISION plan-2026-09-20T114608-a8e47b88/D-022
-                    # `getattr(chunk, "choices", None)` replaces
-                    # `hasattr(chunk, "choices") and chunk.choices` -- a "not
-                    # falsy" check either way, so an ABSENT attribute (getattr's
-                    # None default) and a PRESENT-but-falsy one (`None`/`[]`)
-                    # both `continue` identically to before. Safe here because
-                    # nothing downstream distinguishes "attribute missing" from
-                    # "attribute present but falsy" -- see decisions.md D-022 for
-                    # the ONE flagged call site (the content check in this module) where that
-                    # distinction IS load-bearing and was deliberately left as
-                    # `hasattr()`.
+                    # `getattr(..., None)` is safe here: an absent and a present-but-falsy `choices` both skip the chunk.
                     choices = getattr(chunk, "choices", None)
                     if not choices:
                         continue
@@ -384,7 +341,7 @@ class LiteLLMInterface(
                     # provider may stream `reasoning_content` as one fragment per
                     # chunk. Reuse the shared resolver so a Delta is read via the
                     # same field precedence as a Message — never hand-roll the
-                    # `getattr(..., "thinking")` lookup here. See decisions.md D-002.
+                    # `getattr(..., "thinking")` lookup here.
                     frag = resolve_reasoning_trace(delta)
                     if frag:
                         reasoning_parts.append(frag)
@@ -544,11 +501,7 @@ class LiteLLMInterface(
                 # "the model found nothing", per the contract above.
                 return DataExtractionResponse(extracted_data={})
 
-            # DECISION plan-2026-09-21T203800-8a03483a/D-009 (D4): a flat reply
-            # (no `extracted_data` wrapper) carries the envelope's `confidence`
-            # and `reasoning` at top level; they are metadata, not user data,
-            # so they never enter context. A wrapped reply keeps whatever its
-            # `extracted_data` holds. Do NOT return the flat object verbatim.
+            # A flat reply's top-level `confidence` and `reasoning` are metadata and never enter context; never return the flat object verbatim.
             if "extracted_data" in data:
                 extracted = data["extracted_data"]
             else:
@@ -604,19 +557,7 @@ class LiteLLMInterface(
 
     async def acomplete(self, request: CompletionRequest) -> CompletionResponse:
         """The async twin of ``complete`` and the one body: ``complete`` is ``run_sync`` over it."""
-        # DECISION plan-2026-10-01T093600-944e2692/D-002 [SUPERSEDED BY
-        # plan-2026-11-19T025425-51fde95b/D-007 on "a second `completion` binding" and
-        # "_send": `acompletion` is this module's binding, built by the same builder and
-        # sent through the same send family]: one request primitive
-        # (supersedes 07ad3f8c/D-022's classifier-only method). Do NOT add a
-        # second builder, a second `completion` binding or a per-kind method
-        # (one for tools, one for text, one for schemas): every request
-        # rule (tools XOR response_format, the Ollama gate, seed absent unless
-        # set, user-turn filling) lives once in _build_call_params, and every
-        # send goes through _send. A malformed tool turn is data
-        # (kind="malformed", no calls), an outage raises. See decisions.md D-002.
-        # Building the request is inside the boundary too (D-029): a failing
-        # supported-params lookup is an LLMResponseError, never a raw error.
+        # One request primitive: no second builder, completion binding or per-kind method; building the request is inside the error boundary too.
         try:
             call_params = self._build_call_params(
                 request.messages,
@@ -684,21 +625,12 @@ class LiteLLMInterface(
         The meter and the observer are fed by the same three helpers as in ``_send``, in
         the same order, so a request counts once and is logged once on either transport.
         """
-        # DECISION plan-2026-11-19T025425-51fde95b/D-007: two transports, one send family.
-        # `acompletion` is a binding of this module beside `completion`, built by the same
-        # `_build_call_params` and fed through the same `_begin_send`, `_failed_send` and
-        # `_finished_send`. Do NOT write a second send path or count in a public method.
+        # Two transports, one send family: `acompletion` uses the same builder and send helpers; never write a second send path or count in a public method.
         kind, meter, token = await self._abegin_send(call_params, call_type)
         try:
             response = await acompletion(**call_params)
         except (Exception, asyncio.CancelledError) as exc:
-            # DECISION plan-2026-11-19T025425-51fde95b/D-008: unlike `_send`, this arm also
-            # catches the cancel. A cancelled request was already sent (and may be billed),
-            # so the observer must get `fail_send` and the meter an error before the
-            # CancelledError goes on unchanged. Do NOT narrow it to `Exception` (a cancelled
-            # request would stay a `llm/request` with no `provider/error`) and do NOT
-            # swallow the cancel. KeyboardInterrupt and SystemExit pass through as in
-            # `_send`. See decisions.md D-008.
+            # This arm also catches the cancel: a cancelled request was already sent, so it is recorded as failed before the cancel goes on; never narrow or swallow it.
             self._failed_send(meter, kind, token, exc)
             raise
         return await self._afinished_send(

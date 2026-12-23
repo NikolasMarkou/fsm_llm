@@ -54,12 +54,7 @@ __all__ = [
     "rules",
 ]
 
-# DECISION plan-2026-12-15T161217-156336e1/D-019
-# A workflow or agent edit is the op lane over three ops that set whole fields of the compact spec,
-# not a second lane and not an op per step. Do NOT bring back a whole-spec rewrite
-# (`MetaBuilderAgent.refine`) or an `adopt` that re-seeds an agent, do NOT add `add_step`,
-# `remove_step` or an op per option (the steps of a workflow are one short list the model repeats
-# whole and the check judges, as refine did), and do NOT let an FSM op or a role op into these tables.
+# Workflow and agent edits use the one op lane with three whole-field ops; no whole-spec rewrite, no per-step or per-option op, no FSM or role op here.
 _INFO = ((), ("name", "description"))
 _ARGS: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "workflow": {"set_info": _INFO, "set_steps": (("steps",), ())},

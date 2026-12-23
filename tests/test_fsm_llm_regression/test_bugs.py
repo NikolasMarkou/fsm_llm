@@ -224,7 +224,7 @@ class TestMissingCommasInPrompts:
         """Each instruction in the response format list should be a separate element.
 
         Retargeted to the live Pass-2 format: the Pass-1 builder this pinned
-        was dead code and was deleted (plan-2026-09-21T203800-8a03483a/D-041).
+        was dead code and was deleted.
         """
         from fsm_llm.context.layout import ResponseGenerationPromptBuilder
 

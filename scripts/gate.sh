@@ -243,7 +243,6 @@ common_checks() {
   check "no new em dash" em_dash_gain "$base"
   check "whitespace (git diff --check)" git --no-pager diff --check "$base" --
   check "import contracts" lint-imports
-  check "decision anchors resolve" "$PY" scripts/decision_index.py --check
   if [ "${ALWAYS_MYPY:-0}" = 1 ] || any_src_py; then check "mypy" "$PY" -m mypy -p fsm_llm; fi
   check "no pip install fsm-llm hint" no_wrong_install_hint
   if [ "$mode" = push ]; then

@@ -404,14 +404,7 @@ class EditLane:
         repair: str | None = None
         inherited: tuple[str, ...] = ()
         if kind == MetaBuildOutcome.INVALID and spec is not None:
-            # DECISION plan-2026-11-30T235344-030aea07/D-044
-            # An input that already has errors takes an edit that ADDS none: every error of the
-            # result must be one the input had (same text apart from the names, the names a
-            # subset), so an unrelated change and a partial fix are applied and the version is
-            # kept flagged invalid (``save`` still refuses it, D-020). Do NOT compare by
-            # (code, state) alone (the loader's one ``schema`` error holds a LIST of names, so a
-            # new orphan state would pass), do NOT accept any result "because the input was
-            # invalid", and do NOT ask the model to fix errors nobody asked about.
+            # An input with errors takes an edit that adds none (same text apart from names, names a subset); never compare by (code, state) alone or accept any result.
             errors = [str(e) for e in verdict.errors]
             old = baseline()
             if _inherits(errors, old.errors):

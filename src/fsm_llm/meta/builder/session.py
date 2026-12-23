@@ -146,13 +146,7 @@ class SessionMixin(_MetaBuilderSurface):
             logger.warning(f"Collect reply failed, using the canned reply: {e}")
             return self._collect_fallback()
         if state == _S.COLLECT:
-            # DECISION plan-2026-10-01T093600-944e2692/D-025: the build prompt
-            # is appended to the reply the user gets, not to core's stored
-            # reply. Do NOT rewrite `Conversation.exchanges` from here (no
-            # public core API does it; reaching into the instance would be a
-            # driver-side history editor) and do NOT add more prompt wording
-            # instead (the 4b model drops the sentence regardless, D-024).
-            # History keeps what the model wrote. See decisions.md D-025.
+            # The build prompt is appended to the reply the user gets, not to core's stored reply; never rewrite `Conversation.exchanges` or add prompt wording instead.
             return _with_build_prompt(reply)
         if state != _S.BUILD:
             return reply
@@ -166,12 +160,7 @@ class SessionMixin(_MetaBuilderSurface):
             logger.error(f"Build execution failed: {e}")
             self._record_failed_build(api, conversation_id, e)
         data = api.get_data(conversation_id)
-        # DECISION plan-2026-11-28T175224-276ef57a/D-076
-        # A repair round that broke a valid build leaves the earlier build's outputs written back
-        # (`_keep_build`) while the conversation sits in `build_failed`, not `done`. The session is
-        # complete for that build, as `run` already treats it: do NOT judge completion
-        # by the FSM state alone (the dashboard threw the valid build away and said "Build failed"),
-        # and do NOT re-run the build to reach `done`.
+        # A repair round that broke a valid build leaves the session complete for the kept build; never judge completion by the FSM state alone or re-run the build.
         if not self.is_complete() and data.get(_K.BUILD_OUTCOME) in _ACCEPTED:
             self._result = self._result_from(data)
         if self.is_complete():
@@ -200,12 +189,7 @@ class SessionMixin(_MetaBuilderSurface):
         the next step a no-call step that takes the ``build_failed`` edge, so
         the session continues like any failed build.
         """
-        # DECISION plan-2026-10-01T093600-944e2692/D-023: the failure is
-        # recorded as the build state's result so the FSM's own edge takes the
-        # session to `build_failed`. Do NOT leave the conversation in `build`
-        # (the next `converse` there would make a build call whatever the user
-        # said) and do NOT jump states with `set_conversation_state` (a
-        # transition outside the FSM's rules). See decisions.md D-023.
+        # The failure is recorded as the build state's result so the FSM's own edge goes to `build_failed`; never leave the conversation in `build` or jump with `set_conversation_state`.
         cause = error.__cause__
         message = (
             f"The build call failed: {error}"

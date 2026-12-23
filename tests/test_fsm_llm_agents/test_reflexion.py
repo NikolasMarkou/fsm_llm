@@ -232,7 +232,7 @@ class _ScriptedBehaviourLLM(LLMInterface):
 
 
 class TestForcedStopFromEvaluate:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-008 (review P2-W3): every
+    """Every
     budget ends cleanly. Pre-fix, ``max_iterations=1`` raised
     BudgetExhaustedError in 3 of these 5 behaviours: ``evaluate`` had no exit
     on the forced stop alone, so the run cycled evaluate -> reflect -> think

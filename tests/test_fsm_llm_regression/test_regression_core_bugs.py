@@ -104,7 +104,7 @@ class TestVB2EmptyMessageLeaksReasoning:
     def test_message_none_does_not_fall_back_to_reasoning(self):
         """When message is None/missing, reasoning is still never shown.
 
-        Re-baselined by plan-2026-09-21T203800-8a03483a/D-039 (audit D6): the
+        Re-baselined (audit D6): the
         reply degrades to the generic apology instead of internal reasoning.
         """
         from fsm_llm.llm import LiteLLMInterface

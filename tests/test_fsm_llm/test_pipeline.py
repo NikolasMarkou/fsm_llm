@@ -318,7 +318,7 @@ def _think_initial_fsm_dict(response_instructions) -> dict:
 
 
 class TestSilentGreetingLeavesHistoryEmpty:
-    """plan-2026-09-30T062855-07ad3f8c/D-028: the greeting of a silent initial
+    """The greeting of a silent initial
     state appends nothing to history and a spoken greeting is recorded. D-029
     and D-037 (step 16): a ``converse`` turn on a silent state records the
     user exchange only, returns no text and makes no Pass-2 call."""
@@ -846,7 +846,7 @@ class TestContextScopeInFSMDefinition:
 
 
 # ══════════════════════════════════════════════════════════════
-# Additive bulk extraction (DECISION plan_2026-05-30_26c9510a/D-001 [STALE])
+# Additive bulk extraction
 # ══════════════════════════════════════════════════════════════
 
 
@@ -961,7 +961,7 @@ class TestFieldTypeCoercionRejectsWrongTypes:
         assert resp.value is None
 
     def test_str_and_bool_reject_containers_but_stay_total_for_scalars(self):
-        """SUPERSEDED (plan-2026-09-19T175721-21cd7f8e/D-002): this used to pin
+        """SUPERSEDED: this used to pin
         that str()/bool() are total, so a dict/list "coerced" to a repr string or
         True and was stored (LV-01). Containers now fail like int/float; scalars
         still coerce."""
@@ -1292,10 +1292,6 @@ class TestPromptTooLargeError:
 class TestSeededTimestampFormats:
     """F-AF-23 (D-006): the formats of the seeded timestamp keys, as the docs
     state them. A pin: the stored values are kept, not changed."""
-
-
-class TestDecisionAnchorsArePlacedAndQualified:
-    _PLAN = "plan-2026-09-19T175721-21cd7f8e"
 
 
 class TestEmptyContainerIsSetForNonAgentFsms:

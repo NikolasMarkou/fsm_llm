@@ -43,8 +43,8 @@ flowchart TD
 | `__init__.py` | Static `__all__` of public names | Importing it imports litellm. `completion`, `embedding`, `get_supported_openai_params` are deliberately not names here |
 | `interface.py` | `LLMInterface`, `resolve_model`, `tool_exchange`, `check_tool_transcript`, `implements_complete`, `interface_model`, defaults | Imports no litellm |
 | `call_types.py` | `CallProfile` (frozen: `usage_kind`, `purpose`, `json_reply`, `free_text`, `schema`), `CALL_PROFILES`, `profile_of` | The one place a `call_type` string gets meaning |
-| `parsing.py` | `ParseMixin` (reply-generation and field-extraction parsers), `_finish_reason`, `_flag_cut_off`, `cut_off_note`, fallback messages | Degradation ladders: JSON, embedded JSON, raw text. Dense with `# DECISION` anchors |
-| `json_extraction.py` | `extract_json_from_text`, `recover_json_object`, `salvage_envelope`, `balanced_json_objects` | Linear brace matching; first-wins in `_recover`, last-wins in trace recovery (open divergence, anchor D-023 marked `[STALE]`: rule may still bind) |
+| `parsing.py` | `ParseMixin` (reply-generation and field-extraction parsers), `_finish_reason`, `_flag_cut_off`, `cut_off_note`, fallback messages | Degradation ladders: JSON, embedded JSON, raw text. Dense with comments that state what not to do |
+| `json_extraction.py` | `extract_json_from_text`, `recover_json_object`, `salvage_envelope`, `balanced_json_objects` | Linear brace matching; first-wins in `_recover`, last-wins in trace recovery (an open divergence, kept on purpose: see the comment at the loop) |
 | `text.py` | `resolve_reasoning_trace`, `remove_think_blocks`, `LeadingThinkStripper`, `strip_think_and_fences` | `resolve_reasoning_trace` is the single reader of the trace field |
 | `ollama.py` | `is_ollama_model`, `apply_ollama_params`, `prepare_ollama_messages`, `build_ollama_response_format`, extraction JSON schemas | `call_types` imports it at module level; it imports `profile_of` inside a function to avoid the cycle |
 | `usage.py` | `UsageRecord`, `fold`, `add_usage`, `usage_counts`, `usage_kind`, `ledger_mark`, `ledger_since`; private `_UsageMeter`, `_Metered` | Shared by the interface, the embedder and `fsm_llm.runtime.usage` |
@@ -164,7 +164,7 @@ A blank `model` raises `ValueError` in both constructors. `api_key` is stored in
 
 ## Working here
 
-- Read the `# DECISION` anchors in a file before editing near them, especially `parsing.py` and `json_extraction.py`.
+- Read the comments beside the code in a file before editing near them, especially `parsing.py` and `json_extraction.py`.
 - New call type or changed call-type behavior: edit `CALL_PROFILES` in `call_types.py`; usage kind, log purpose and forced schema all read it.
 - New request rule: `RequestMixin._build_call_params` in `providers/request.py`. A new key an event log may see must be added to `OBSERVED_CALL_KEYS` deliberately.
 - New public interface method: add the sync method and its `a` default to `LLMInterface`; on `LiteLLMInterface` write the async body first, make the sync name a `run_sync` wrapper, and add the sync name to `_SYNC_TWINS` in `providers/call.py`.

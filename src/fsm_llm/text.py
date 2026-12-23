@@ -142,12 +142,7 @@ def capped_lines(
     return kept
 
 
-# DECISION plan-2026-11-25T074601-c720601d/D-007
-# ONE defang function (this one) and ONE fence (``synthesis.prompts._fence``) for the text a
-# model sees from ``simulation`` and ``synthesis`` (``synthesis.compile_primitives`` and ``skills.catalog``
-# apply ``SKILL_DEFANG`` to other texts). Do NOT write a second defang function there, and
-# do NOT make ``simulation`` import the fence from ``synthesis`` (the layer forbids it): the
-# caller hands the writer its text READY-FENCED.
+# ONE defang function (this one) and ONE fence (``synthesis.prompts._fence``): no second defang, and ``simulation`` never imports the fence.
 def safe_text(text: str, cap: int = SAFE_TEXT_CHARS) -> str:
     """``text`` as one safe line: control-stripped, cut at ``cap`` characters and
     ``[ ] < >`` defanged. ``""`` for a non-string."""

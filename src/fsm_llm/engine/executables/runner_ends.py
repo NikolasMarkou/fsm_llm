@@ -80,13 +80,7 @@ class RunEnds:
 
     # ---- the end ------------------------------------------------------------------------------
 
-    # DECISION plan-2026-12-16T004830-b437dce8/D-001
-    # A spawned run never outlives its spawner's `run/end`, and the end is WRITTEN. Do NOT only set
-    # the child's token (a child that waits is hosted by nobody: it kept its `max_live` slot and
-    # `expire`, `notify` and the team tools drove it, model calls included), do NOT close a run a
-    # leg still holds (its holder closes it in `leg_over`: a `run/end` under a running leg would
-    # be followed by that leg's events), and do NOT mark a run for its end on a cancel token or a
-    # close of the Runner (those stops stay resumable). See decisions.md D-001.
+    # A spawned run never outlives its spawner's `run/end` and its end is written: never only set its token, and never close a run a leg still holds.
     def stop_run(self, handle: str) -> bool:
         with self._table.lock:
             self._table.ending.add(handle)

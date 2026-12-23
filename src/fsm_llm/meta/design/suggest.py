@@ -302,17 +302,7 @@ def suggestions_from(
         raise ValueError(f"cap must be an int of at least 1, got {cap!r}")
     groups: dict[tuple[str, str, str], list[DraftFinding]] = {}
     for finding in check.findings:
-        # DECISION plan-2026-11-30T235344-030aea07/D-022
-        # An agent's `contract` findings are the data-flow and liveness warnings of the BASE
-        # pattern it extends (plan_execute's own `check_result` and `execute_step` states, always
-        # the same for every agent built on it): no edit of the task text or an option can change
-        # them, so offering them as a fix sent a model call after a defect it cannot touch (first
-        # live agent build, step 13). They carry no `where` (the state is inside the message), so the
-        # rule reads the code. /check and save still show them. A workflow's `contract` findings are
-        # errors about keys the user's steps read and stay suggestions. Do NOT show them as info
-        # notes and do NOT hide them from /check (the verdict stays the checker's own).
-        # Plan 86494fb1 D-006: the same holds for the `body` warning of the base's two call states
-        # that share `call_result` (a preset adds no state). Every other `body` finding stays.
+        # An agent's `contract` findings and the base's shared-`call_result` `body` warning come from the base pattern and no edit can fix them: not offered as fixes, still shown by /check.
         if check.kind == "agent" and (
             finding.code == "contract"
             or (finding.code == "body" and "also writes" in finding.message)

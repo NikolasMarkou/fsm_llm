@@ -46,7 +46,7 @@ All three fail closed at `MAX_CONTEXT_FILTER_DEPTH` (16): a deeper container is 
 | `__init__.py` | Static `__all__`, re-exports from `commit` and `compactor` | `filtering` and `layout` names are not re-exported here; import those modules. Patch targets and private-name imports aim at the defining module |
 | `commit.py` | Context writes and the cut-off record | Imports only `core.definitions` from the package |
 | `compactor.py` | `ContextCompactor`, `clean_context_keys` | The only module at this level that imports `fsm_llm.llm` |
-| `filtering.py` | Tree walker, cycle pre-scan, leaf redaction, `ContextFilterError` | Read the `# DECISION` notes in `filter_context_tree` before touching memoisation or bounds |
+| `filtering.py` | Tree walker, cycle pre-scan, leaf redaction, `ContextFilterError` | Read the docstring and comments of `filter_context_tree` before touching memoisation or bounds |
 | `layout/` | Prompt builders: `base.py` (sanitizer, security filter, history limits), `extraction.py` (Pass 1 field prompt, bulk source sections), `classification.py` (classifier schema and prompt), `response.py` (Pass 2 prompt) | Import from `fsm_llm.context.layout`. Builds strings and one JSON Schema dict, never calls a model. Many prompt strings are pinned byte for byte by tests |
 
 ## Public interface
@@ -122,7 +122,7 @@ From `fsm_llm.context.layout`:
 
 ## Working here
 
-- Read the `# DECISION plan-.../D-NNN` comment beside any code you change. Anchor tokens are pinned by `tests/fixtures/anchor_multiset.json`.
+- Read the comment beside any code you change.
 - New shared walker behavior goes in `filter_context_tree`; new per-caller policy goes in the caller's `should_drop`, `on_drop` or `leaf`.
 - New prompt text from a user, a model or context data must be sanitized or go through the filtered JSON CDATA path in `layout/base.py`. Add new prompt content as a section that emits nothing by default.
 - A change to a public signature or `__all__` changes `tests/fixtures/api_snapshot.txt` (`make api-snapshot`, from the repo root).

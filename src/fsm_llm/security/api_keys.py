@@ -16,11 +16,7 @@ def checked_api_key(api_key: str | None) -> str | None:
     Interface contract: ``None`` means "no auth" and passes through; a ``str``
     that is empty or whitespace-only raises ``ValueError``.
     """
-    # DECISION plan-2026-09-24T091842-c1d5bfbc/D-006
-    # Reject an empty key. Do NOT accept it (compare_digest(b"", b"") is True,
-    # so an empty header would authenticate) and do NOT map it to None (an
-    # operator who passed os.getenv("KEY", "") would silently get an open
-    # server). An empty ENV VAR still means "unset", decided by the caller.
+    # Reject an empty key: accepting it authenticates an empty header (compare_digest(b"", b"") is True), mapping it to None opens the server.
     if api_key is not None and not api_key.strip():
         raise ValueError("api_key must be a non-empty string, or None for no auth")
     return api_key
@@ -48,18 +44,8 @@ def api_key_matches(token: str | None, expected: str) -> bool:
     absent header, a ``bytes`` value) is refused. Never raises for any ``str``,
     non-ASCII and lone-surrogate text included.
     """
-    # DECISION plan-2026-09-12T065608-089d0ec7/D-016
-    # hmac.compare_digest, never `!=`: a plain comparison short-circuits on the
-    # first differing byte and leaks the key through response timing. The
-    # `isinstance` check comes first because compare_digest(None, key) raises
-    # TypeError instead of returning False.
-    #
-    # DECISION plan-2026-09-12T065608-089d0ec7/D-020
-    # Do NOT pass `str` to compare_digest: its str overload raises TypeError
-    # unless BOTH sides are ASCII, which would turn an attacker-sent
-    # non-ASCII header into a 500. Encode both sides to bytes first, with
-    # `surrogateescape` so an undecodable header byte encodes losslessly
-    # instead of raising UnicodeEncodeError.
+    # hmac.compare_digest, never `!=` (a plain comparison leaks the key through timing); `isinstance` first, compare_digest(None, key) raises.
+    # Compare bytes, never `str`: the str overload raises on non-ASCII (an attacker header becomes a 500); `surrogateescape` encodes any header byte.
     return isinstance(token, str) and hmac.compare_digest(
         token.encode("utf-8", "surrogateescape"),
         expected.encode("utf-8", "surrogateescape"),

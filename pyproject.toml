@@ -40,13 +40,7 @@ dependencies = [
     "litellm>=1.109.0,<2.0",
     "pydantic>=2.11,<3",
     "python-dotenv>=1.0.0,<2",
-    # DECISION plan-2026-07-19T075908-70b6bdec/D-002
-    # Do NOT remove this as an "unused" dependency: nothing in src/ imports tenacity directly.
-    # It is required by litellm's sync retry paths (litellm/main.py, and litellm/utils.py dispatching
-    # to completion_with_retries), which open with an unconditional `import tenacity` and raise a
-    # BARE Exception on ImportError with no fallback. litellm does not declare it itself (verified via
-    # importlib.metadata.requires('litellm') on 1.82.6), so without this line `num_retries` is
-    # accepted through **kwargs but silently non-functional. See decisions.md D-002.
+    # Never remove as unused: litellm's sync retry path imports tenacity without declaring it, and `num_retries` silently does nothing without it.
     "tenacity>=9.0,<10",
     # fsm_llm.frontmatter (shared by okf and skills) parses YAML frontmatter
     # with a SafeLoader subclass. PyYAML was only installed transitively (litellm

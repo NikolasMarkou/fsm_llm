@@ -43,7 +43,7 @@ class HandlerExecutionError(HandlerSystemError):
         """
         self.handler_name = handler_name
         self.original_error = original_error
-        # Updates from handlers that succeeded *before* this failure (see D-006).
+        # Updates from handlers that succeeded *before* this failure.
         self.partial_context: dict[str, Any] = {}
         super().__init__(f"Error in handler {handler_name}: {original_error!s}")
 

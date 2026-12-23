@@ -146,12 +146,7 @@ def _with_editable(
         document = read_row(root, kind, row["name"])
     except Exception:  # a file that cannot be read is listed, and is not editable
         return {**row, "editable": False, "editable_reason": "the file cannot be read"}
-    # DECISION plan-2026-12-04T145454-32019baf/D-030
-    # the role check applies only to a row whose document HAS a `roles` table
-    # and only when a catalog is attached (C-01), so the list agrees with the open and validate
-    # routes and a monitor with no catalog answers what it always did. Do NOT judge a role-free row
-    # against a catalog and do NOT call `decompile` without the same `roles` facts: the list would
-    # contradict the routes that open the file.
+    # The role check applies only to a row whose document has a `roles` table and only with a catalog attached, with the same facts as the open and validate routes.
     if (
         kind == "fsm"
         and roles is not None
@@ -232,12 +227,7 @@ async def api_library_get(name: str, kind: str | None = None) -> dict[str, Any]:
     )
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-058
-# The allow-list and the bases of a model's document come from the SERVER's registry
-# (`save_policy` over it, as `fsm-llm-meta --library` does), never from a request
-# field: a document must not choose its own targets (invariant 3). Do NOT read `allow`, `bases` or
-# a path from the body, do NOT save at origin `operator`, and do NOT let the request `kind` stand
-# for the document's own (`_save_executable` refuses a document of another envelope kind).
+# The allow-list and bases of a model's document come from the server's registry, never a request field; never save at origin `operator` or trust the request `kind`.
 def _save_executable(root: Path, req: SaveLibraryRequest) -> Any:
     """``save_executable`` of ``req.document`` (origin ``model``); the registry is re-read after."""
     mgr = get_manager()
@@ -353,12 +343,7 @@ async def api_fsm_validate(req: ValidateFSMRequest) -> dict[str, Any]:
 # --- REST API: Steps pipelines (`fsm-llm-monitor --library DIR [--tools DIR]`, plan 6790f902) ---
 
 
-# DECISION plan-2026-12-17T131134-6790f902/D-003
-# A Steps request names a pipeline, cards, text and bounds, and the operator tools by NAME only.
-# The tool source, the targets, the allow-list and the library root are the SERVER's
-# (`mgr.tools`, `mgr.executable_registry()`, `library_root`), never a request field. Do NOT add a
-# path, `tools`, `targets`, `allow` or `catalog` field to a request model (a source-scan test
-# holds this), and do NOT call `attach_tools` from a route.
+# A Steps request names a pipeline, cards, text, bounds and operator tools by name only; the tool source, targets, allow-list and library root are the server's, never a request field.
 @app.get("/api/pipeline/catalog", dependencies=_GATED)
 async def api_pipeline_catalog() -> dict[str, Any]:
     """What a step may pick: ``{agents: [{id, label, group, takes_tools, description}], tools:

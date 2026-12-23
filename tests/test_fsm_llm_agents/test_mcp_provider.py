@@ -190,7 +190,7 @@ class TestMCPTimeouts:
 
 
 class TestMCPRegisterNameCollision:
-    """plan-2026-11-05T134105-5ed71cf2/D-014: skip, warn, count only registered."""
+    """Skip, warn, count only registered."""
 
     @staticmethod
     def _provider(*tools):

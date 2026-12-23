@@ -640,16 +640,8 @@ class TestIntentNameCharsetMatchesSiblingIdentifiers:
         and `API.from_file` agree on a non-conformant intent name. This test
         fails if someone "simplifies" the rule into a `Field(pattern=)`.
 
-        # DECISION plan-2026-07-20T040150-876e7164/D-001 [STALE]
-        The original rationale here was that `Field(pattern=)` emits
-        `string_pattern_mismatch`, "which validator.py's ALLOW-list (D-013)
-        deliberately excludes". That is NO LONGER TRUE: the D-013 carve-out was
-        measured to be a live false green and `string_pattern_mismatch` is now
-        promoted, so a `pattern=` rewrite would no longer break agreement. The
-        `model_validator` shape is still preferred -- it produces the specific,
-        actionable message this test asserts, rather than a raw regex dump -- but
-        the agreement argument no longer applies and has been removed rather than
-        left standing as a falsified comment.
+        A `Field(pattern=)` rewrite would no longer break agreement (`string_pattern_mismatch`
+        is promoted now); the `model_validator` shape is kept for its specific message.
         """
         import pydantic
 
@@ -951,8 +943,7 @@ class TestStep05A5:
     """A5: after a transition into a different state, each of that state's
     classification fields that is still unset (absent or None) is classified
     on the same message, one classifier call per field. Self-loops,
-    agent-managed FSMs and already-set fields cost no call
-    (plan-2026-09-21T203800-8a03483a/D-006); a framework ``result_key`` is
+    agent-managed FSMs and already-set fields cost no call; a framework ``result_key`` is
     never classified, a listed ``handler_only_keys`` entry is."""
 
 

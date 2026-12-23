@@ -30,24 +30,12 @@ from .surface import _ConversationSurface
 
 
 # --- Type coercion dispatch for field extraction validation ---
-# DECISION plan-2026-09-19T175721-21cd7f8e/D-002
-# `_coerce_str`/`_coerce_bool` DO raise `TypeError` on a dict or list. This supersedes
-# the last clause of plan-2026-07-18T051819-80b0bd4d/D-018 (below), which said they
-# "deliberately do NOT raise". Do NOT restore total `str(v)`/`bool(v)` on containers:
-# live (LV-01) qwen3.5:9b returned `{"blue": "blue"}` for a str field, `str()` turned
-# it into the "valid" value `"{'blue': 'blue'}"`, and `bool({...})` is True for any
-# non-empty object, so junk was stored and drove gated transitions. D-018's premise
-# ("coercion failed is not a reachable outcome") held for scalars only. The raise
-# reuses the already-wired `except (ValueError, TypeError, json.JSONDecodeError)` in
-# `_validate_field_extraction` (no sentinel, no new exception type). See decisions.md D-002.
+# `_coerce_str` and `_coerce_bool` raise `TypeError` on a dict or list: total `str(v)`/`bool(v)` stored model junk as a valid value that drove gated transitions.
 def _coerce_bool(v: Any) -> bool:
     if isinstance(v, bool):
         return v
     if isinstance(v, str):
-        # DECISION plan-2026-11-05T134105-5ed71cf2/D-008
-        # Closed yes/no vocabulary via the shared `parse_bool_word`; an unknown
-        # string RAISES (same except tuple as D-002) instead of becoming a valid
-        # `False`. Do NOT restore `v.lower() in (...)` with an else-False.
+        # Closed yes/no vocabulary through the shared `parse_bool_word`; an unknown string raises instead of becoming a valid `False`.
         parsed = parse_bool_word(v)
         if parsed is None:
             raise ValueError(f"expected a yes/no word, got {v!r}")
@@ -63,21 +51,7 @@ def _coerce_str(v: Any) -> str:
     return v if isinstance(v, str) else str(v)
 
 
-# DECISION plan-2026-07-18T051819-80b0bd4d/D-018 [STALE]
-# Each `raise TypeError` of the list and dict coercer below is LOAD-BEARING.
-# Do NOT "restore" a `return v` passthrough for wrong-typed input. Both functions used
-# to end in a bare `return v`, so an int or a dict handed to a `field_type="list"` field
-# sailed through unconverted, `_validate_field_extraction`'s
-# `except (ValueError, TypeError, json.JSONDecodeError)` (see the sole call site, further
-# down this file) never fired, and the field was recorded `is_valid=True` with a
-# wrong-typed value written straight into FSM context. Raising here reuses that
-# ALREADY-WIRED error protocol — do not invent a new exception type, a sentinel return,
-# or a second validation path. This makes `list`/`dict` behave like their 4 siblings.
-# [SUPERSEDED by plan-2026-09-19T175721-21cd7f8e/D-002, above, for dict/list input:]
-# `_coerce_str`/`_coerce_bool` deliberately do NOT raise: `str()`/`bool()` are TOTAL, so
-# "coercion failed" is not a reachable outcome for them, not a missing guard.
-# `None` never reaches any coercer (the call site returns early on a None value).
-# See decisions.md D-018.
+# Each `raise TypeError` of the list and dict coercer is load-bearing: a `return v` passthrough recorded a wrong-typed value as valid; no new exception type or sentinel.
 def _json_coercer(kind: type) -> Callable[[Any], Any]:
     def coerce(v: Any) -> Any:
         if isinstance(v, kind):
@@ -119,7 +93,7 @@ class ConversationFieldsMixin(_ConversationSurface):
         # The minting rule (which keys, in which order, minus classification-owned
         # keys, explicit field_extractions winning) lives in ONE place:
         # `KindSpec.minted_keys` in src/fsm_llm/core/state_kinds.py, which also carries the
-        # D-017 (item 7) anchor. The flow analyses read the same hook. Do NOT
+        # rule comment. The flow analyses read the same hook. Do NOT
         # re-spell the rule here.
         names = kind_of(state).minted_keys(state)
         if not names:
@@ -272,11 +246,7 @@ class ConversationFieldsMixin(_ConversationSurface):
             if was_cut_off(response):
                 record_cut_off(instance, field=field_config.field_name)
 
-            # DECISION plan-2026-12-08T223831-e2f26d0e/D-004
-            # Do NOT log `response.value` or `validation_error` raw: a rejection
-            # reason quotes the value. `redact_context` judges the entry and the
-            # ones nested in it by the secret rule of the prompts; when it hid
-            # anything, the reason is withheld too. See decisions.md D-004.
+            # Never log `response.value` or `validation_error` raw (a reason quotes the value): `redact_context` judges it, and a hidden value withholds the reason too.
             name = field_config.field_name
             shown = redact_context({name: response.value})[name]
             reason = response.validation_error
@@ -329,14 +299,8 @@ class ConversationFieldsMixin(_ConversationSurface):
         # A self-reported confidence of exactly 0.0 means the model could not
         # ground the value (LV-01: dict-wrapped junk came back with low/zero
         # confidence); treat it as "not extracted" regardless of the configured
-        # threshold (which defaults can leave at 0.0). decisions.md D-002.
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-016
-        # Do NOT make this threshold-driven (`confidence <= threshold`): with
-        # the default threshold 0.0 it is the same rule, and an author-set
-        # threshold above 0 already rejects 0.0 below. Do NOT delete it either:
-        # it is what rejects LV-01 dict junk that comes back at confidence 0.
-        # Known cliff: a correct value the model scored exactly 0 is dropped
-        # while 0.05 is kept. See decisions.md D-016.
+        # threshold (which defaults can leave at 0.0).
+        # Reject exactly 0.0 whatever the threshold: it is what drops dict junk the model scored 0; a threshold-driven test is the same rule at the default.
         if response.confidence == 0.0:
             return rejected("Model reported zero confidence in the value")
 

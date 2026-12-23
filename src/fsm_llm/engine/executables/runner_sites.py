@@ -270,17 +270,7 @@ class Spawns:
             self._driver._close_if_idle()
         return reason
 
-    # DECISION plan-2026-12-16T004830-b437dce8/D-001
-    # The Runner, a HOST object, owns the child's task or worker thread; the engine owns none, and
-    # no lock is held across a child's start, a log write or a model call (the lock of the
-    # `RunTable` is a leaf: the table and the counters only). Do NOT start the child as a pushed
-    # frame, do NOT hold that lock across `aspawn`'s awaits, do NOT start the child in the caller's Context (a turn scope of the
-    # PARENT would write the child's calls into the parent's log: start it in a fresh Context), do
-    # NOT charge the ledger before the cheap refusals or give a charge back, do NOT deliver
-    # `call_done` to a parent that waits for its approver or user (D-016) or hold the flush across
-    # a re-entrant delivery (`_flushing`: recursion is bounded by the flag, not by the stack), and do
-    # NOT make a child's own `run/start` parent-less (a root run names who asked). Children are root
-    # runs, so D-042 of plan 9ee64bbc stays as it is. See decisions.md D-001.
+    # The Runner owns the child's task or thread and holds no lock across a start, a log write or a model call; the child starts in a fresh Context, never as a pushed frame.
     async def aspawn(
         self,
         parent_handle: str,

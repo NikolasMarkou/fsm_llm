@@ -40,9 +40,7 @@ def _gather_tick(
     tick pool (:func:`_gather_tick_async`) and never on the event loop."""
     data: dict[str, Any] = {"type": "metrics", "data": mgr.get_metrics().model_dump()}
 
-    # DECISION plan-2026-09-28T090000-3c9e41d2/D-004
-    # Oldest-first slices from a cursor taken with the slice; sent
-    # newest-first as before. Bursts beyond 50 continue next cycle.
+    # Oldest-first slices from a cursor taken with the slice, sent newest-first; a burst beyond 50 continues next cycle.
     events, event_cursor = mgr.global_collector.events_after(event_cursor, limit=50)
     if events:
         data["events"] = [e.model_dump() for e in reversed(events)]
@@ -109,12 +107,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             if _cleanup_counter >= 60:
                 _cleanup_counter = 0
                 await _cleanup_stale_builder_sessions()
-            # DECISION plan-2026-12-01T144430-bae35b90/D-010
-            # The whole synchronous gather runs in one worker thread: on the loop it held the
-            # manager and collector locks, copied agent logs and scanned every event of every
-            # running agent each second, stalling every other route. Do NOT move any part of
-            # `_gather_tick` back onto the loop, and do NOT give each read its own thread hop.
-            # D-018 of plan bae35b90: the one hop is to the tick pool, never the default executor.
+            # The whole synchronous gather runs in one hop to the tick pool, never on the loop or the default executor (it held the manager and collector locks every second).
             data, event_cursor, log_cursor = await _gather_tick_async(
                 mgr, event_cursor, log_cursor
             )
@@ -124,10 +117,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 last_dashboard_config_version = mgr.dashboard_config_version
                 data["dashboard_config_version"] = last_dashboard_config_version
 
-            # DECISION plan-2026-09-22T080837-8b258a25/D-008
-            # `default=str` pushed an arbitrary object's `__str__` (a secret in
-            # a context value) to every dashboard browser. Share the core hook;
-            # do NOT re-implement the scalar keep-set here.
+            # Share the core redacting hook: `default=str` pushed an arbitrary object's `__str__` (a secret in a context value) to every dashboard browser.
             await websocket.send_text(json.dumps(data, default=redacting_json_default))
     except WebSocketDisconnect:
         pass

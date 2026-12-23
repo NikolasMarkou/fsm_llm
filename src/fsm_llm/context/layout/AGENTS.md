@@ -38,7 +38,7 @@ flowchart TD
 | File | Role | Notes |
 | --- | --- | --- |
 | `__init__.py` | Static `__all__`, re-exports only | Patch targets and private-name imports aim at the defining module, not here |
-| `base.py` | Sanitizer (`_SAFE_TAGS`, `_TAG_PATTERN`), security filter, history management, shared sections, `_history_messages`, `_cap_history_line` | Heavily anchored with `# DECISION` comments; read them before touching the regex or the filter |
+| `base.py` | Sanitizer (`_SAFE_TAGS`, `_TAG_PATTERN`), security filter, history management, shared sections, `_history_messages`, `_cap_history_line` | Read the comments before touching the regex or the filter |
 | `extraction.py` | Pass-1 builders; `_BOOL_FIELD_HINT` | The field prompt assembles its own context and history text, so caps and sanitization are applied there explicitly |
 | `response.py` | Pass-2 builder | Branches on `user_message is None`, `plain_text_response`, `terminal`, `nested_frame`, `role` |
 | `classification.py` | Classifier schema, system prompt, `<classification_context>` block, public sanitizer | Module-level `_CLASSIFICATION_CONTEXT_BUILDER = BasePromptBuilder()` supplies sanitizer and filter with the default config |
@@ -127,7 +127,7 @@ History input is `list[dict]` of `{role: message}` exchanges. `_history_messages
 
 ## Working here
 
-- Read the `# DECISION plan-.../D-NNN` comment next to any code you change. They record bypasses and regressions that have already happened. Anchor tokens are pinned by `tests/fixtures/anchor_multiset.json`.
+- Read the comment next to any code you change. They record bypasses and regressions that have already happened.
 - Prompt bytes are part of the contract: many branches are documented as byte-identical when an optional argument is absent. Add new content as a section that emits nothing by default.
 - New text from a user, a model or context data must pass `_sanitize_text_for_prompt` or go through `_json_cdata_block` after `_filter_context_for_security`.
 - A change to a public signature or to `__all__` changes `tests/fixtures/api_snapshot.txt` (`make api-snapshot`).

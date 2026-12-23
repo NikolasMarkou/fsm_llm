@@ -197,7 +197,7 @@ Direct modules:
 
 ## Working here
 
-- Read the `# DECISION plan-.../D-NNN` comments next to the code before editing. Keep them with their code when moving it (`tests/test_fsm_llm_regression/test_decision_anchor_multiset.py`).
+- Read the comments next to the code before editing; they state what not to do. Keep them with their code when moving it.
 - Modules in `src/fsm_llm` are capped at 800 physical lines (`test_module_size_guard.py`); split in a pure-move commit before adding code to one near the cap.
 - Import a private name from its defining module. A patch target aims at the module that performs the lookup, never at a package `__init__`.
 - New state kind: `KindSpec` in `fsm_llm/core/state_kinds.py`, executor in `kinds/` registered in `kinds/registry.py`, settle side in `api/`, stale-record reset in `turn/arrival.py`. Do not branch on a kind's config fields in kind-agnostic pipeline code.

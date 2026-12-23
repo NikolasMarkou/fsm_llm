@@ -156,13 +156,7 @@ class _Chat:
 
     def slow(self, call: Callable[[], DesignReply]) -> DesignReply:
         """``call()`` printed, with the elapsed time after a call that took a while."""
-        # DECISION plan-2026-11-30T235344-030aea07/D-031
-        # Stage lines go to the error channel ONLY when ``show_working`` is on (the CLI sets it when
-        # stdin is a terminal): a piped or scripted transcript, a test and ``--request`` mode stay
-        # byte for byte what they were, with no flag to forget. The seconds in a line come from the
-        # session's own clock, never from ``self.clock`` (a scripted clock counts its reads). Do NOT
-        # print stage lines for a pipe "so a log shows them", do NOT write them to stdout (it is the
-        # transcript) and do NOT add a second stage printer to ``meta.cli``.
+        # Stage lines go to stderr only when ``show_working`` is on, timed by the session clock; never to stdout, never for a pipe, no second printer in ``meta.cli``.
         stop = None
         if self.show_working:
             self.error(_WORKING)

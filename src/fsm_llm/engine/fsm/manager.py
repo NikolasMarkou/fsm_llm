@@ -116,13 +116,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         """
         if llm_interface is None:
             raise ValueError("llm_interface is required and cannot be None")
-        # DECISION plan-2026-09-22T080837-8b258a25/D-041
-        # Do NOT relax this to `>= 0` to mean "caching disabled": the eviction
-        # branch in `_load_fsm_definition` runs `self.fsm_cache.popitem()` once
-        # the size bound is reached, so a bound of 0 (or negative) pops an empty
-        # OrderedDict and every start_conversation dies with a cryptic
-        # "dictionary is empty" KeyError. Disabling the cache needs the eviction
-        # branch fixed first. See D-041.
+        # Never relax this to `>= 0` to mean "no cache": the eviction branch pops an empty OrderedDict at a bound of 0 and every start fails.
         if max_fsm_cache_size < 1:
             raise ValueError(
                 f"max_fsm_cache_size must be >= 1, got {max_fsm_cache_size}"
@@ -170,7 +164,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         # Cache and instance management
         self.fsm_cache: OrderedDict[str, FSMDefinition] = OrderedDict()
         self._max_fsm_cache_size = max_fsm_cache_size
-        # Leaf lock for ``fsm_cache`` only (see the anchor in get_fsm_definition).
+        # Leaf lock for ``fsm_cache`` only (see the comment in get_fsm_definition).
         self._fsm_cache_lock = threading.Lock()
         self.instances: dict[str, FSMInstance] = {}
 
@@ -194,18 +188,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         )
 
         # Prompt builders (stored for attribute access by tests/API)
-        # DECISION plan-2026-11-06T093029-0068b055/D-004
-        # The default builders show `max_history_size` messages: the number is
-        # passed UNCHANGED as `max_history_messages` (the unit of the default 5,
-        # so default prompts stay byte-identical). Do NOT pass `2 * max_history_size`
-        # (the honest exchange unit): it grows every default prompt from 5 to 10
-        # messages and moves the eval baselines (carried, needs a live run), and
-        # D-038 / test_bugs.py pin the unmultiplied number. Do NOT leave the
-        # defaults config-less either: then the knob only sizes storage and the
-        # model never sees a larger window. Pass the VALIDATED value (the one
-        # `Conversation` coerced above), never the raw argument: 2.0 or "5" would
-        # reach the slice or comparison in the prompt builder as a float or str.
-        # engine/api builds no builders of its own so this stays the one site.
+        # Pass the validated `max_history_size` unchanged as `max_history_messages`; never `2 *` it (default prompts would grow from 5 to 10 messages).
         self.data_extraction_prompt_builder = (
             data_extraction_prompt_builder
             or DataExtractionPromptBuilder(
@@ -267,11 +250,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         outside it. When two threads miss at once, both load and the first
         inserted definition wins; the second load is discarded.
         """
-        # DECISION plan-2026-09-22T080837-8b258a25/D-036
-        # _fsm_cache_lock is a LEAF lock: while holding it do NOT take `_lock`,
-        # a conv_lock, log, or call fsm_loader (a custom loader may do anything).
-        # Do NOT go back to `_lock` here: every turn resolves its def through this
-        # method, so that serialised all conversations on one lock. See D-036.
+        # `_fsm_cache_lock` is a leaf lock: while holding it never take `_lock` or a conv_lock, log or call `fsm_loader`; never go back to `_lock` here.
         with self._fsm_cache_lock:
             if fsm_id in self.fsm_cache:
                 self.fsm_cache.move_to_end(fsm_id)
@@ -315,14 +294,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             context=context,
         )
 
-    # DECISION plan-2026-09-12T135914-45a654de/D-019
-    # Do NOT rename this back to (or add a sibling method named)
-    # `get_current_state` on FSMManager. `API.get_current_state(conversation_id)
-    # -> str` already owns that name as a public, string-returning contract;
-    # this method returns the full `State` object. The two previously shared
-    # the same name with incompatible return types (finding 16) -- reusing
-    # `get_current_state` here would silently reintroduce that collision. See
-    # decisions.md D-019.
+    # Never rename this to `get_current_state`: `API.get_current_state` returns a str and this returns the `State` object.
     def resolve_state_definition(
         self, instance: FSMInstance, conversation_id: str | None = None
     ) -> State:
@@ -390,22 +362,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             if context_update:
                 log.info(f"Updating context with keys: {list(context_update.keys())}")
 
-                # DECISION plan-2026-07-20T040150-876e7164/D-009 [STALE]
-                # Scoped rollback - shape (c) of the turn pipeline's (`engine/turn/`) three different
-                # partial-commit contracts (D-005 of
-                # plan-2026-07-19T191147-4b664252). Snapshot EXACTLY the keys this
-                # call is about to write, commit, and restore only those keys if
-                # the CONTEXT_UPDATE pass raises. Without it a caller that catches
-                # the handler failure and reports "update rejected" was simply
-                # wrong: the update had already landed permanently.
-                # Do NOT "align" this with a full `context.data` deepcopy: that
-                # would also discard the deltas of CONTEXT_UPDATE handlers that
-                # already SUCCEEDED, which D-006 guarantees survive at this timing
-                # point. Precedence note: if a handler delta touched one of
-                # `context_update`'s own keys, the rollback wins.
-                # The snapshot is SHALLOW on purpose: see
-                # `commit_with_key_rollback` (context/commit.py), which holds the
-                # BOUNDARY note and does the commit.
+                # Roll back only the keys this call wrote if the CONTEXT_UPDATE pass raises; never a full `context.data` deep copy, the deltas of handlers that succeeded survive.
                 def dispatch_context_update() -> None:
                     # no turn is in flight here: the marker is what refuses a
                     # converse() from these handlers (see `_enter_turn`)
@@ -558,24 +515,10 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
 
         # Acquire per-conversation lock to ensure no concurrent process_message.
         # Use timeout to prevent indefinite blocking if a thread is stuck.
-        # DECISION plan-2026-09-21T203800-8a03483a/D-036
-        # On timeout, REFUSE: log and raise FSMError, leaving the instance and
-        # its lock untouched. Do NOT go back to "proceeding with cleanup": a
-        # turn still holds the lock, so END handlers and the instance teardown
-        # ran under a live turn (C12), and the `finally` then released a lock
-        # this thread never acquired. The caller may retry once the turn ends.
+        # On timeout refuse with FSMError and leave the instance and its lock untouched; never proceed with the cleanup under a live turn.
         if conv_lock is not None:
             self._acquire_or_refuse(conv_lock, conversation_id)
-            # DECISION plan-2026-12-01T194323-0bcc06f1/D-011
-            # The wait for the gate is where another end_conversation of this id may
-            # have ended it (or ended it and started the id again): re-check,
-            # lock-free, that `instances` still holds the very instance looked up
-            # above, like the readers (`_require_registered`). Do NOT skip it: a
-            # second end then ran the END handlers again and tore down a NEW
-            # conversation under a reused id. Do NOT take `_lock` here, under
-            # `conv_lock`: it inverts the `_lock -> conv_lock` order (D-005 of plan
-            # 9925aa3a, pinned by test_fsm_lock_order.py). Keep the identity read
-            # lock-free, as `_require_registered` does for the readers.
+            # Re-check lock-free after the wait that `instances` still holds this very instance (another end may have run); never take `_lock` under `conv_lock`.
             try:
                 _require_registered(self, conversation_id, instance)
             except FSMError:

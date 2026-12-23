@@ -89,7 +89,7 @@ The two modules do not import each other (contract `meta-builders-modules-are-in
 
 ## Invariants and constraints
 
-- `# DECISION` anchors in both files state what not to do. Read the one next to the code before editing it.
+- The comments in both files state what not to do. Read the one next to the code before editing it.
 - A state with keys (required keys, or failing that the `requires_context_keys` of its edges) carries `field_extractions` and no state-level `extraction_instructions` (D-044). `_apply_extraction` re-derives this after every mutation that can change keys or edges. A state written into `states` by hand, with no recorded text, is left untouched.
 - Mutators raise `BuilderError` at call time only for unusable arguments (D-005 of plan 89b03f61); other validation belongs in `validate_complete()` and `build()`.
 - `_warnings`, `_extraction_text` and `roles` are lazy per-instance properties stored in `__dict__`, so a subclass may skip `super().__init__()`. Do not make them class-level containers.

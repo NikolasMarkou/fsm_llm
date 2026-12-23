@@ -233,15 +233,7 @@ class API(
         if llm_interface is not None:
             if not isinstance(llm_interface, LLMInterface):
                 raise ValueError("llm_interface must be an instance of LLMInterface")
-            # DECISION plan-2026-10-01T093600-944e2692/D-029 (completed by
-            # D-038): every LLM setting beside an injected interface is
-            # refused: connection kwargs, `api_key`, `temperature`,
-            # `max_tokens`, and a `model` other than the interface's own `str`
-            # model (the rule `Classifier(llm_interface=...)` applies). Do NOT accept
-            # and ignore any of them: a `seed` (or `caching`, `timeout`, a
-            # per-sample `temperature`, ...) was dropped silently while the
-            # caller believed it applied. Subpackages omit their own config
-            # defaults when an interface is injected (`llm_settings_for`).
+            # Refuse every LLM setting beside an injected interface; never accept and ignore one (a dropped seed or temperature looks applied).
             given = sorted(llm_kwargs)
             given += [
                 name
@@ -297,11 +289,7 @@ class API(
         self._approver = check_approver(approver)
         _require_roles(self.fsm_definition, self._roles, self._targets)
 
-        # DECISION plan-2026-11-06T093029-0068b055/D-004
-        # No prompt builders are built here: FSMManager builds the defaults with
-        # `max_history_messages=max_history_size` (one site, see engine/fsm/manager.py). Do NOT
-        # construct config-less builders here again: they would pin the window
-        # to 5 messages and make `max_history_size` inert for the model.
+        # Build no prompt builders here: FSMManager builds them once with max_history_size; config-less ones pin the window to 5 messages.
 
         # Create transition evaluator
         evaluator_config = transition_config or TransitionEvaluatorConfig()
@@ -309,17 +297,7 @@ class API(
 
         # FSM stacking support (initialized before FSMManager so closure can access it)
         self._temp_fsm_definitions: dict[str, FSMDefinition] = {}
-        # DECISION plan-2026-07-21T045419-9925aa3a/D-011
-        # In-flight-push guard: ids registered in `_temp_fsm_definitions` but not
-        # yet referenced by a live FSMStackFrame. `push_fsm` releases `_stack_lock`
-        # between registering the temp def and appending the frame (to run
-        # `start_conversation`, which may make a greeting LLM call). Without this
-        # guard, a concurrent `pop_fsm`/`end_conversation` on ANOTHER conversation
-        # calls `_release_unreferenced_temp_definitions` in that window, sees the
-        # id as unreferenced (no frame yet), and evicts it — bricking the in-flight
-        # sub-conversation with `FSMDefinitionNotFoundError` (a `ValueError`,
-        # "Unknown FSM ID ..."). Cleanup treats
-        # pending ids as referenced. See D-011. A COUNT per id (ledger.py), not a set.
+        # Ids of pushes in flight (definition registered, frame not yet appended) count as referenced so a concurrent cleanup cannot evict them; a count per id, not a set.
         self._pending_push_ids: Counter[str] = Counter()
         # What `settle` keeps in memory (the one-driver mark per root, refused child ends).
         self._call_marks = CallMarks()
@@ -411,30 +389,7 @@ class API(
                 f"Must be FSMDefinition, dict, str or a path"
             )
 
-        # DECISION plan-2026-09-20T114608-a8e47b88/D-016 (its dumped form
-        # refined by D-030 of plan 944e2692, now in definition_canonical)
-        # ONE content hash, computed from fsm_def's model dump AFTER
-        # construction, shared by all three input shapes (dict/
-        # FSMDefinition/file path). Do NOT go back to a per-branch id
-        # (`fsm_def_`/`fsm_dict_`/`fsm_file_{path}`): the old file-path
-        # branch hashed the PATH STRING, not the file's content, so
-        # editing a loaded FSM file in place into a semantically
-        # different FSM kept the OLD fsm_id and restore_session's
-        # mismatch check (D-011) stayed silent -- the exact live-probe
-        # failure `findings/review-iter-2.md` CRITICAL 1 reproduced. The
-        # old dict/FSMDefinition branches also hashed different inputs
-        # (raw dict vs. model_dump()) under different prefixes, so the
-        # SAME FSM content loaded two different ways got two different
-        # ids -- a false-positive mismatch warning on every restore
-        # across construction paths (WARNING 2). Hashing the parsed
-        # model's own canonical model_dump() after the if/elif chain
-        # fixes both: identical content -> identical id, regardless of
-        # dict/object/file/relative-vs-absolute-path construction. A
-        # session saved under the OLD path-derived id will trigger a
-        # one-time mismatch WARNING against a NEW content-derived id on
-        # first restore post-upgrade -- an accepted, correct transition
-        # cost per D-011's own "WARNING, not hard-fail" philosophy, not
-        # a bug to work around. See decisions.md D-016.
+        # One content hash of the parsed model for every input shape; never a per-branch or path-derived id (an edited file kept its old id).
         fsm_id = fsm_id_of(fsm_def)
 
         return fsm_def, fsm_id

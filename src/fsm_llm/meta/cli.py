@@ -349,12 +349,7 @@ def _build(args: argparse.Namespace, agent: MetaBuilderAgent) -> MetaBuilderResu
     return agent.run(task, artifact_type=args.type)
 
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-054
-# A workflow or agent is saved against the registry the BUILD used (the built-ins, plus `--executables
-# DIR` when given), never against `DIR/executables`: a workflow names your own documents only when
-# `--executables DIR/executables` is given too, which is documented. Do NOT attach the library
-# directory to the build registry and do NOT narrow `reserved` to the user directory: a name equal
-# to a built-in id is refused in any case.
+# A workflow or agent is saved against the registry the build used (built-ins plus `--executables DIR`), never `DIR/executables`; a name equal to a built-in id is always refused.
 def _save(
     args: argparse.Namespace,
     result: MetaBuilderResult,

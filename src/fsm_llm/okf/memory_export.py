@@ -48,9 +48,7 @@ def _native(
     """JSON-native copy of *value* or ``_DROP``; secret-looking and internal
     keys are removed. Each real cut adds "depth", "items", "size" (node budget),
     "text" or "values" to *cuts*; a replaced lone surrogate adds "surrogates"."""
-    # DECISION plan-2026-10-21T140931-095ea5f8/D-018
-    # A quarter of the writer's node cap (it counts a mapping item twice), so one
-    # hostile entry never fails a whole export. Do NOT raise it or drop it.
+    # A quarter of the writer's node cap, so one hostile entry never fails a whole export; do NOT raise or drop it.
     left = [OKF_MAX_FRONTMATTER_BYTES // 4] if left is None else left
     left[0] -= 1
     if left[0] < 0:

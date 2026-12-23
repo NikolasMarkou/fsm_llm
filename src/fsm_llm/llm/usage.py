@@ -141,10 +141,7 @@ def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
     """
     if total is None:
         return more
-    # DECISION plan-2026-12-04T145454-32019baf/D-032
-    # this sums METERS only (the counters and `by_kind`) and resets `by_role`
-    # to `{}`. A per-role split is a projection of the event log (`runtime.usage.usage_by_role`),
-    # never a sum of snapshots: a meter holds no role label. Do NOT add a `by_role` sum here.
+    # Sums meters only and resets `by_role` to `{}`: a per-role split is a projection of the event log, never a sum of snapshots.
     names, zero = tuple(LLMCallCounts.model_fields), LLMCallCounts()
 
     def _sum(a: LLMCallCounts, b: LLMCallCounts) -> dict[str, int]:
@@ -167,14 +164,7 @@ def _minus(
     }
 
 
-# DECISION plan-2026-11-18T071726-5a6a1f80/D-014: the ledger only grows and ``reset_usage`` moves
-# a marker. This SUPERSEDES D-004 of plan 944e2692 on "a reset clears the counters": a reader
-# that holds a position (``mark`` and ``since``) must
-# outlive a ``reset_usage()`` another reader made. Do NOT clear ``_counts`` on reset, do NOT
-# share a ledger or a marker between interface instances (a per-instance marker keeps two
-# readers apart) and NEVER add the ledger to a projection of the event log (one outcome event
-# exists per call: a reader picks ONE source). The rest of D-004 stands: fed in ``_send`` only.
-# See decisions.md D-014 and D-027.
+# The ledger only grows and `reset_usage` moves a marker: never clear the counts on reset, share a ledger between instances or add it to a log projection.
 class _UsageMeter:
     """The provider-call ledger of one interface instance: counters by kind, plus a marker.
 

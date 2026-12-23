@@ -247,16 +247,7 @@ def _graph_codes(
     )
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-014
-# This is the ONE place a graph value becomes a definition that may run: the model-origin
-# predicates V7 and G5 share, the closed allow-list, then the loader, `FSMValidator` and the flow
-# analyses (`check_fsm`). Do NOT push a graph value that did not come back from here, do NOT judge
-# it after loading only (the raw keys a model wrote are gone by then), do NOT expand it (template
-# syntax is refused), do NOT put a value, a name or any other model text into a code (the codes
-# reach a public record), do NOT key the cache without the allow-list and the inputs (the verdict
-# depends on both), and do NOT merge this with G5 (G5 stays the stricter compile gate). The
-# allow-list given here is the static bound only: the engine narrows the frame's resolver and tool
-# source to it again at run time. See decisions.md D-014.
+# The ONE place a graph value becomes a runnable definition: never push one that did not pass here, expand it or merge this with G5.
 def judge_eval_graph(
     value: GraphValue, *, allow: Collection[str], inputs: Collection[str] = ()
 ) -> GraphVerdict:

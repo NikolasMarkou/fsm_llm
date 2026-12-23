@@ -18,29 +18,10 @@ from .security import (  # noqa: F401
     is_forbidden_context_entry,
 )
 
-# DECISION plan-2026-07-19T191147-4b664252/D-011 [STALE]
-# One bound for BOTH recursive context filters (`context.clean_context_keys`
-# and `context.layout.base.BasePromptBuilder._filter_context_for_security`). Do NOT
-# re-declare a local depth limit in either module: two hand-maintained copies
-# of a security bound is the same duplication that produced F-13, and a filter
-# that stops one level shallower than its sibling is a bypass. The behaviour AT
-# the bound is fail-CLOSED in both: a container nested deeper is DROPPED, never
-# passed through unfiltered (D-010). See decisions.md D-010, D-011.
+# One depth bound for BOTH recursive context filters, fail-CLOSED (a deeper container is dropped); do NOT re-declare a local limit in either.
 MAX_CONTEXT_FILTER_DEPTH = 16
 
-# DECISION plan-2026-09-21T203800-8a03483a/D-011
-# DECISION plan-2026-09-21T203800-8a03483a/D-045
-# Work bound for the PROMPT walker (`context.layout.base.BasePromptBuilder`): every value
-# visited costs one node, and past the budget the rest is DROPPED from the
-# prompt (fail-closed, like the depth bound). The depth bound does not bound
-# work on aliased input (3-way aliasing at 14 levels never finished). Do NOT
-# apply this truncating budget to `context.filtering.filter_context_tree` (`get_data`,
-# `save_session`, the extracted-data commit): truncating DATA silently cut a
-# 150,000-item list and dropped later keys. That walker memoises every
-# container that cannot reach a cycle (D-052) and raises
-# `ContextFilterError` when cycle-reaching containers unfold past
-# `MAX_CONTEXT_FILTER_NODES + CONTEXT_FILTER_CYCLIC_WORK_FACTOR * distinct
-# items`. See decisions.md D-011, D-045.
+# Work bound of the PROMPT walker only (the rest is dropped, fail-closed); do NOT apply it to `filter_context_tree`, which never truncates DATA.
 MAX_CONTEXT_FILTER_NODES = 100_000
 CONTEXT_FILTER_CYCLIC_WORK_FACTOR = 16
 
@@ -103,16 +84,7 @@ MALFORMED_TOOL_CALL_MARKERS: tuple[str, ...] = (
     "invalid tool call",
 )
 
-# DECISION plan-2026-09-30T062855-07ad3f8c/D-044: two provider user turns for
-# two different facts. ``NEUTRAL_USER_TURN`` stands for NO user message (a
-# request whose ``user_message`` is ``None``: a message-free step, the
-# greeting, a context-only classifier call). ``EMPTY_USER_MESSAGE_TURN`` stands
-# for a user message that is ``""`` or whitespace only. Do NOT merge them and do
-# NOT make the second one an instruction: sent for ``converse("")`` the
-# imperative sentence was read as the user saying "proceed" (live: a payment
-# transition fired 5/10 against 0/10). Do NOT send either outside
-# ``LiteLLMInterface._build_call_params``: neither may enter conversation
-# history or a prompt body. See decisions.md D-044.
+# Two provider user turns for two facts (no message, an empty message): do NOT merge them, make the second an instruction, or let either enter history.
 NEUTRAL_USER_TURN = "Proceed according to the instructions above."
 EMPTY_USER_MESSAGE_TURN = "(empty message)"
 
@@ -222,13 +194,7 @@ TRUNCATED_SALVAGE_CONFIDENCE = 0.3
 # `core.definitions.typed_field_extraction` names it in its instructions.
 FIELD_PROMPT_CONTEXT_LABEL = "Already extracted:"
 
-# DECISION plan-2026-09-29T103145-06a5ec0a/D-035
-# Keys of core's extraction reply envelopes (single-field
-# `{field_name, value, confidence, reasoning}`, bulk `{extracted_data, ...}`).
-# Do NOT name a typed field after one: the model answers the envelope key with
-# its own meta-commentary, which then fills the field (the step-15 `reasoning`
-# field fed that text into every later think prompt, D-034).
-# `definitions.typed_field_extraction` refuses these names.
+# Keys of core's extraction reply envelopes: do NOT name a typed field after one (the model fills it with its own meta-commentary).
 EXTRACTION_ENVELOPE_KEYS: frozenset[str] = frozenset(
     {"reasoning", "confidence", "value", "field_name", "extracted_data"}
 )
@@ -339,7 +305,7 @@ MAX_CLASSIFIER_CACHE_SIZE = 64
 DEFAULT_MAX_FSM_CACHE_SIZE = 64
 
 # How long FSMManager.end_conversation waits for a running turn to release the
-# conversation lock before refusing with FSMError (see the anchor in
+# conversation lock before refusing with FSMError (see the comment in
 # FSMManager.end_conversation).
 END_CONVERSATION_LOCK_TIMEOUT_SECONDS = 30.0
 
@@ -365,13 +331,7 @@ CLI_EXIT_FAILURE = 1
 # 128 + SIGINT, the shell convention for a Ctrl-C'd process.
 CLI_EXIT_INTERRUPTED = 130
 
-# DECISION plan-2026-11-28T175224-276ef57a/D-043
-# The default run budget of an executable run (`fsm-llm-run`) is
-# 900 s, measured: one strategy step takes 110 to 130 s on a 9b that nothing else uses and a
-# three-strategy workflow 330 s, so the 600 s of the first plan text would stop a healthy run as
-# `aborted/budget_spent` (a built workflow did so at 420 s on a shared server). The budget is read
-# between steps. Do NOT lower it to look strict and do NOT make it unbounded (a run is always
-# bounded); a 27b workflow of several strategies needs the budget raised by the user.
+# 900 s is measured (a three-strategy workflow takes 330 s on a 9b): do NOT lower it to look strict and do NOT make it unbounded.
 DEFAULT_RUN_MAX_SECONDS = 900.0
 
 # --------------------------------------------------------------
@@ -555,12 +515,7 @@ FILE_EDIT_CODES = (
     "io",
 )
 
-# DECISION plan-2026-10-23T043147-4c2042f3/D-041
-# Every fixed line of the catalog block (the label, the end line, the notes below,
-# the tags) is made of `[` `]` `<` `>` text, so skill text in `render_catalog()`
-# goes through this table. Do NOT go back to escaping `<` as `&lt;` and keeping
-# `[`: the agent sanitizer prints the real tags that way, so a forged closing tag
-# or end line in a description would look the same in the prompt. See D-041.
+# Skill text in `render_catalog()` goes through this table; do NOT go back to `&lt;` escapes that keep `[` (a forged tag or end line would look real).
 SKILL_DEFANG = str.maketrans("[]<>", "()\u2039\u203a")
 # The default cap of `text.safe_text` (one model-authored line in a finding or a prompt).
 SAFE_TEXT_CHARS = 300

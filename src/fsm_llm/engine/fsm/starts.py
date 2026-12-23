@@ -1,7 +1,7 @@
 """The start path of ``FSMManager`` (``StartsMixin``): ``start_conversation``, its async body
 ``astart_conversation`` and the cleanup of a failed start.
 
-The lock registration under ``_lock`` and the ``TurnGate`` anchor below are contracts of
+The lock registration under ``_lock`` and the ``TurnGate`` comment below are contracts of
 ``test_fsm_lock_order.py``.
 """
 
@@ -192,15 +192,7 @@ class StartsMixin:
             if explicit_id and conversation_id in self.instances:
                 raise FSMError(f"conversation id '{conversation_id}' is already live")
             self.instances[conversation_id] = instance
-            # DECISION plan-2026-11-19T193704-f150ec28/D-004
-            # The per-conversation lock is a ``TurnGate`` (``gate.py``), owned by a ticket
-            # in a ContextVar, not a ``threading.RLock`` owned by a thread. Do NOT go back
-            # to an RLock: under asyncio every task of a loop shares one thread, so an RLock
-            # lets a sibling task's reader or ``end_conversation`` run INSIDE a suspended
-            # turn (probed: it ended a conversation mid-turn). Do NOT add a waiting async
-            # acquire or a queue of async waiters: a second turn is refused (D-001) and a
-            # blocking reader on the loop thread fails fast with ``ConversationBusyError``.
-            # (Blocked THREADS queue inside the gate: see the hand-over in ``gate.py``.)
+            # The per-conversation lock is a `TurnGate` owned by a ContextVar ticket, never an RLock (a sibling task would run inside a suspended turn) and never a waiting async acquire.
             self._conversation_locks[conversation_id] = TurnGate(conversation_id)
             budget = open_budget(max_steps, max_seconds)
             if budget is not None:
@@ -257,9 +249,7 @@ class StartsMixin:
             self._cleanup_after_failed_start(conversation_id, instance, e, log)
             raise
         except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
-            # DECISION plan-2026-11-19T193704-f150ec28/D-002: a cancelled greeting cleans up and
-            # re-raises, like an interrupt (no END handler, never wrapped); do NOT leave the
-            # instance registered for an id nobody holds.
+            # A cancelled greeting cleans up and re-raises like an interrupt (no END handler, never wrapped); never leave the instance registered.
             self._cleanup_conversation_resources(conversation_id)
             raise
         except Exception as e:
@@ -303,20 +293,7 @@ class StartsMixin:
                     current_state=instance.current_state,
                 )
         except Exception as cleanup_err:
-            # DECISION plan-2026-07-19T191147-4b664252/D-006 [STALE]
-            # The CLEANUP exception wins; `original` becomes its `__cause__`.
-            # Do NOT "fix" this back to logging `cleanup_err` and re-raising
-            # `original`: that was the F-07 defect. A `critical=True` handler
-            # always raising is a package-wide contract, and this was the one
-            # firing site of eight where it did not hold.
-            # Do NOT narrow this to `getattr(handler, "critical", False)` either.
-            # Whatever escapes `_execute_handlers` has ALREADY been through the
-            # handler system's swallow decision (non-critical + "continue" never
-            # reaches here), so re-raising it unconditionally is the same rule
-            # every other firing site follows.
-            # `original` is logged, not just chained, because a traceback is not
-            # guaranteed to reach the operator; the two failures have different
-            # root causes and both are needed to diagnose.
+            # The cleanup exception wins and the original becomes its `__cause__` (and is logged); never go back to re-raising the original or gate on `handler.critical`.
             log.error(
                 "END_CONVERSATION handler failed while cleaning up a failed "
                 f"start_conversation: {cleanup_err} "

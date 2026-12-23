@@ -57,11 +57,7 @@ def snapshot_from_api(
 
     Returns ``None`` when the conversation is unknown or cannot be read.
     """
-    # DECISION plan-2026-09-12T135914-45a654de/D-017
-    # The default is fail-CLOSED (show_internal_keys=False) so a caller that
-    # forgets the parameter cannot leak internal context keys into the
-    # dashboard. Do NOT flip it to True "for convenience"; a caller that wants
-    # internal keys passes the config flag explicitly.
+    # Fail closed: internal keys stay hidden unless the caller passes the config flag explicitly; never flip the default to True.
     try:
         complete = api.fsm_manager.get_complete_conversation(conversation_id)
         if complete is None:
@@ -70,15 +66,7 @@ def snapshot_from_api(
         context_data = complete.get("collected_data", {})
         cut_off = _cut_off(context_data)
         metadata = complete.get("metadata") or {}
-        # DECISION plan-2026-07-20T040150-876e7164/D-003 [STALE]
-        # This is the CONFIRMED leak: `show_internal_keys=False` is the
-        # dashboard's "hide it" knob, and the old `k.startswith("_")` here
-        # hid only literal `_`-prefixed keys -- `system_password`,
-        # `internal_token` and every case variant were rendered anyway in
-        # `ConversationSnapshot.context_data` (F-13, measured end-to-end).
-        # Do NOT re-inline the startswith check. See decisions.md D-003.
-        # Secret-looking entries are dropped at every depth regardless of
-        # `show_internal_keys` (plan-2026-09-28T090000-3c9e41d2/D-002).
+        # One redaction call: never re-inline a literal underscore-prefix check here (it leaked `system_` and `internal_` keys); secret-looking entries are dropped at every depth whatever the flag.
         context_data = redact_context(
             context_data, drop_internal=not show_internal_keys
         )

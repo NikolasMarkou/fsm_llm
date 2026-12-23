@@ -36,15 +36,7 @@ from typing import Any, NamedTuple, Protocol
 
 from fsm_llm.logging import logger
 
-# DECISION plan-2026-11-24T193347-3f4530d3/D-005
-# The seam lives in `core`, not in `tools` or `runtime`: `tools` may not import `runtime` (the
-# layer contract `l3-layers-import-no-llm` turns BROKEN, measured), and a callback argument
-# threaded through every pattern would change every caller. Do NOT import `fsm_llm.runtime` (or
-# `fsm_llm.llm`) here or in `tools/`, do NOT let `begin_tool` swallow an observer error (a call
-# that cannot be logged must not run: the checkpoint is written before the body), do NOT let
-# `end_tool` raise (it runs after the tool's own outcome is known and must not hide it), and do
-# NOT hand the observer the live argument dict (an observer is evidence, never a way to change
-# what a tool receives). See decisions.md D-005.
+# The seam lives in core (tools may not import runtime): `begin_tool` never swallows an observer error and `end_tool` never raises.
 
 
 class ToolObserver(Protocol):
@@ -155,9 +147,7 @@ def end_tool(
         logger.warning(f"Tool observer end_tool failed: {type(e).__name__}")
 
 
-# DECISION plan-2026-11-24T193347-3f4530d3/D-007
-# Unlike `begin_tool`, these swallow every observer error: an approval event is evidence, never a
-# gate. Do NOT let them raise, return what a caller could branch on, or pass live arguments.
+# Unlike `begin_tool`, these swallow every observer error: an approval event is evidence, never a gate.
 def begin_approval(
     tool_name: str, arguments: Mapping[str, Any], *, has_callback: bool
 ) -> ToolHandle | None:

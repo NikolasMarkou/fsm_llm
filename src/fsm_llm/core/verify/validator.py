@@ -96,13 +96,7 @@ class FSMValidator(StructureMixin, GraphMixin):
         # Stage 0: Pydantic schema validation (catches type errors, missing fields)
         self._validate_pydantic_schema()
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-017 (B12): every later
-        # stage reads the RAW dicts with `.get()` / `in`, so a type-invalid
-        # shape (a state that is a string, `transitions: "x"`, a dict target)
-        # used to crash `validate()` instead of returning a result. Do NOT run
-        # them on such input and do NOT add an error here: stage 0 has already
-        # reported what the loader rejects, and an extra error for a shape the
-        # loader accepts would make this validator stricter than the loader.
+        # Later stages read the raw dicts, so stop on a type-invalid shape; add no error here (stage 0 already reported it).
         if not self._structure_is_well_typed():
             return self.result
 
@@ -146,60 +140,8 @@ class FSMValidator(StructureMixin, GraphMixin):
         try:
             self._definition = FSMDefinition(**self.fsm_data)
         except ValidationError as e:
-            # DECISION plan-2026-07-19T075908-70b6bdec/D-006 [STALE]: this ALLOW-list now
-            # promotes `missing` too, closing the OPEN FOLLOW-UP that
-            # plan-2026-07-18T051819-80b0bd4d/D-008 left here and that
-            # plan-2026-07-18T162030-a02151fe/D-018 deferred for lack of authority.
-            # Maintainer direction, verbatim:
-            #
-            #     "api from_file is the truth always, make sure fsm-llm-validate
-            #      aligns with it"
-            #
-            # So `API.from_file` is the reference implementation and this validator
-            # is a diagnostic that must AGREE with it. `missing`-class failures are
-            # exactly the class where they used to disagree: no entry path that
-            # builds an FSMDefinition from a dict (core/loaders.py, engine/api/,
-            # meta/builders/) backfills `description`/`id`, so `fsm-llm-validate`
-            # was reporting is_valid=True for files API.from_file hard-crashes on.
-            #
-            # Do NOT "tidy" `missing` back out — that reopens the lie, and the
-            # inverted test_agreement_property_across_fixtures will fail.
-            #
-            # DECISION plan-2026-07-20T040150-876e7164/D-001 [STALE]: the ALLOW-list below
-            # was widened from 5 names to the full MEASURED loader-raising class.
-            # A mechanical sweep of every `Field(pattern=/min_length=/max_length=/
-            # ge=/le=)` and every model_validator reachable from `FSMDefinition`
-            # measured 40 of 51 constraint violations as LIVE FALSE GREENS at the
-            # previous 5-name list: `fsm-llm-validate` exited 0 on files
-            # `API.from_file` hard-refuses. This supersedes D-013's "string bounds
-            # are deliberately NOT promoted" carve-out and D-029's disclosed-but-
-            # unfixed `string_pattern_mismatch` gap, both of which are now DELETED
-            # rather than left standing as falsified comments.
-            #
-            # It also supersedes the "type-coercion leniency is untouched" framing
-            # that carved out `int_parsing`. That framing was falsified by
-            # measurement, not by opinion: `API.from_file` hard-refuses
-            # `priority: "not-an-int"` exactly as it refuses `id: "café"`. Under
-            # "api from_file is the truth always" the carve-out was a false green,
-            # so `int_parsing` is promoted and the test that asserted the old
-            # behavior (`test_simplified_dict_leniency_preserved`) was INVERTED.
-            #
-            # Do NOT blanket-promote by deleting the membership test and erroring
-            # on every `e.errors()` entry. That is a real and tempting simplification
-            # — every error seen at THIS site is by construction one the loader also
-            # raised — but it destroys the `else: add_warning` fail-safe below, which
-            # is the HARD invariant (plans/SYSTEM.md): an unknown/future pydantic type
-            # string must keep falling through to WARNING so a new pydantic release
-            # can never silently make this validator STRICTER than the loader.
-            # Do NOT delete the `else` branch, and do NOT invert this into a
-            # deny-list ("promote everything except known-lenient types") for the
-            # same reason.
-            #
-            # The list is NOT the control. `test_constraint_sweep_validator_agrees_
-            # with_loader` in tests/test_fsm_llm/test_validator_unit.py enumerates
-            # the constraints mechanically from `core/definitions/` and asserts
-            # agreement as an IFF, so a future constraint that introduces an
-            # unlisted type name fails loudly there instead of rotting silently.
+            # `API.from_file` is the truth: this allow-list promotes every loader-raising error type (`missing`, `int_parsing` too) to an error.
+            # Never blanket-promote or invert it into a deny-list: an unknown pydantic type must keep falling through to the `else` warning.
             for error in e.errors():
                 loc = " → ".join(str(x) for x in error["loc"])
                 if error["type"] in (
@@ -262,13 +204,7 @@ class FSMValidator(StructureMixin, GraphMixin):
                         "warning", f"Schema: {loc}: {error['msg']}", code="schema"
                     )
         except Exception as e:
-            # DECISION plan-2026-09-21T203800-8a03483a/D-017 (B12): the loader
-            # (`FSMDefinition(**data)` in `API` and `load_fsm_definition`)
-            # raises this same exception, so it is an ERROR. Do NOT downgrade
-            # it to a warning: that reported is_valid=True for files
-            # `API.from_file` refuses. The `else: add_warning` fail-safe above
-            # is about unknown pydantic error TYPES inside a ValidationError,
-            # not about construction failing outright.
+            # The loader raises this same exception, so it is an error; never downgrade it to a warning.
             self.result._add(
                 "error",
                 f"Schema validation failed: {type(e).__name__}: {e!s}",

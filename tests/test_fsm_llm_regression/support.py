@@ -1,8 +1,7 @@
 """Shared by the layout safety nets: where the package lives and its modules.
 
 Imported by the regression tests that read the source tree (`test_module_path_map.py`,
-`test_module_size_guard.py`, `test_patch_targets.py`, `test_decision_anchor_multiset.py`,
-`test_em_dash_ratchet.py`), by
+`test_module_size_guard.py`, `test_patch_targets.py`, `test_em_dash_ratchet.py`), by
 `tests/test_examples/test_example_import_paths.py` and by `tests/test_packaging.py`. Not
 collected (no `test_` prefix).
 

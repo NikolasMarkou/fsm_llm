@@ -141,22 +141,7 @@ class State(BaseModel):
         ),
     )
 
-    # DECISION plan-2026-10-01T093600-944e2692/D-003: one optional, additive
-    # field (v4.1 unchanged: every existing definition loads as before). Its
-    # Pass-1 work is a `complete` call over a consumer-owned transcript in
-    # context, NEVER `Conversation.exchanges` (25 readers assume str pairs).
-    # Do NOT rename it `tool_calling` (it also carries the structured turn),
-    # do NOT make an LLM call inside a handler instead (a second call path
-    # beside Pass 1, outside rollback and the meter), and do NOT add a
-    # required companion field (STOP IF 9 of plan 944e2692). See D-003.
-    # Plan 9013b0e3 D-004 (appended): "v4.1 unchanged" was true for the 4.1
-    # default; the definition default is now 4.2, so an explicit "version":
-    # "4.1" is hashed into `fsm_id` and the library digest and differs from an
-    # omitted one (omitted-version ids did not move).
-    # Plan 31d45e86 D-021 (appended): the field was `completion` until definition version 5.0
-    # (kind `llm` since). `FSMDefinition` upgrades a 4.x dict before validation
-    # (`core/definitions/legacy.py`) and refuses `completion` at 5.0; a `State(completion=...)`
-    # is refused by `_refuse_removed_fields`. Do NOT keep `completion` as a second spelling.
+    # One optional field (`completion` until version 5.0, no second spelling): Pass 1 is one `complete` call over a consumer-owned transcript, never `Conversation.exchanges`.
     llm: LLMStateConfig | None = Field(
         default=None,
         description=(
@@ -357,20 +342,8 @@ class State(BaseModel):
     def _validate_extraction_configs(self) -> State:
         """Reject state configs that can never work (B10).
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-016
-        # A plain ValueError (pydantic `value_error`, promoted to ERROR by
-        # validator.py) so loader and `fsm-llm-validate` agree. Do NOT downgrade
-        # these to warnings: two configs of one channel writing one
-        # `field_name` race for the same context key, and an empty or
-        # internal-prefixed required key is never extracted (internal keys are
-        # filtered out of extraction), so the state can never be satisfied.
-        # DECISION plan-2026-09-21T203800-8a03483a/D-033: duplicates are checked
-        # per list. Do NOT extend the check ACROSS field_extractions and
-        # classification_extractions: one explicit extraction named like a
-        # classification field is the supported below-threshold fallback of
-        # plan-2026-09-19T175721-21cd7f8e/D-006 (now enforced in
-        # `_conversation_minted_keys`, src/fsm_llm/core/state_kinds.py). See decisions.md
-        # D-016, D-033.
+        A plain ValueError, never a warning, so the loader and ``fsm-llm-validate`` agree: such a state can never be satisfied.
+        Duplicates are checked per list, never across the two: an extraction named like a classification field is its below-threshold fallback (``_conversation_minted_keys``).
         """
         for channel, configs in (
             ("field_extractions", self.field_extractions),
@@ -445,12 +418,7 @@ class State(BaseModel):
             raise ValueError(f"State '{self.id}': {problem}")
         return self
 
-    # DECISION plan-2026-11-12T073150-d454fd62/D-015: `kind` is a plain
-    # property over the kind registry. Do NOT make it a field, a
-    # `computed_field` or a `PrivateAttr`: each would reach `model_dump`, which
-    # `API.process_fsm_definition` hashes with `exclude_defaults=True`, and move
-    # every `fsm_id` and library digest (a plain property is also absent from
-    # `model_fields` and the JSON schema; a test pins all three).
+    # `kind` is a plain property over the kind registry: a field, `computed_field` or `PrivateAttr` would reach `model_dump` and move every `fsm_id`.
     @property
     def kind(self) -> str:
         """The state's kind name: ``conversation``, ``llm``,

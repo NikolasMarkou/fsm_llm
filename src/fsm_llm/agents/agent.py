@@ -387,11 +387,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         """The refusals of the file's HITL shape (construction and every run start): a flagged tool
         that a private primitive runs with no approval path, or that nobody can decide on, and what
         a graph has no form for (``pattern_graph.refuse_unsupported``)."""
-        # DECISION plan-2026-11-24T043150-a555dcfe/D-035
-        # "This file runs tools" is decided by a `requires.tools` that is not "none" (a list of
-        # names or "some"), never by the claim "some" alone, and by what its private primitive does
-        # (`runs_tools`). A runner with no approval path refuses a flagged tool. Do NOT narrow this
-        # back to `== "some"`, and do NOT trust a claim over what the file applies.
+        # A file runs tools when `requires.tools` is not "none" or its private primitive runs them, never by the claim "some" alone; a runner with no approval path refuses a flagged tool.
         # a graph with a private primitive gets that registry alone: no tool of the agent can be named, so
         # a flagged one is refused only for a file that CLAIMS tools or a primitive that runs them
         primitives = applied_primitives(self.envelope)
@@ -415,10 +411,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         """Callable shorthand: ``agent("task")`` is ``agent.run("task")``."""
         return self.run(task, initial_context)
 
-    # DECISION plan-2026-09-12T065608-089d0ec7/D-014 (moved here from the deleted pattern class)
-    # No per-run state on `self` (the scope of a run lives on a copy, see below): an object shared
-    # across concurrent run() calls is the D-004/D-014 race. Each call builds its own call-LOCAL
-    # scope.
+    # No per-run state on `self`: an agent shared across concurrent run() calls would race, so each call builds its own call-local scope.
     def _for_attempt(self, scope: RunScope) -> Agent:
         """``self``, or for a file with a private primitive a shallow copy that holds this attempt's *scope*
         (the task, the caller's ``initial_context``, the instant the clock runs out, and where a primitive
@@ -432,11 +425,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     def _held_stop(self, run: RunResult | None) -> RunResult | None:
         """The value of the run-ending error a private primitive left in the attempt's holder, else ``None``
         (the holder lives in the scope, which only a file that applies a private primitive has)."""
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-042: a worker's AgentTimeoutError/BudgetExhaustedError is
-        # read HERE, after the run, from the holder of the attempt's scope, whatever the file binds. Do NOT
-        # look for it inside the delegation (the tool seam swallows it), do NOT gate it on a hook name (a file
-        # with no binding must still end with the stop) and do NOT keep the holder on self (shared across
-        # runs, D-014).
+        # A worker's timeout or budget error is read here, after the run, from the holder of the attempt's scope; never inside the delegation, by hook name, or from a holder on self.
         if self._scope is None:
             return None
         error = self._scope.holder.error

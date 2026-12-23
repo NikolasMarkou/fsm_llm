@@ -139,18 +139,8 @@ def executor_for(
           definition.
         - Raises nothing else; ``kind_of`` raises nothing for a state.
     """
-    # DECISION plan-2026-11-12T073150-d454fd62/D-026
-    # A passive kind falls back through the per-instance "conversation" entry.
-    # Do NOT register a kind in the module table as an alias of the built-in
-    # conversation executor: the alias bypasses an
-    # ``API(executors={"conversation": X})`` override for a state of that kind.
-    # A real executor registers under its own name and then wins.
-    # DECISION plan-2026-11-23T122249-baa37f40/D-041
-    # A kind whose spec says ``requires_executor`` takes NO conversation fallback: with no
-    # executor of its own name it raises ``MissingExecutorError``. Do NOT restore the fallback
-    # (a bare engine then BLOCKED forever and wrote nothing, with no word to the host) and do
-    # NOT make the loader or ``FSMValidator`` refuse the state (core only loads it; the
-    # validator is never stricter than the loader).
+    # A passive kind falls back through the per-instance "conversation" entry; a module-table alias would bypass an ``executors=`` override.
+    # A ``requires_executor`` kind takes no conversation fallback and raises ``MissingExecutorError``; the loader and the validator never refuse the state.
     spec = kind_of(state)
     name = spec.name
     for kind in (name,) if spec.requires_executor else (name, _CONVERSATION_KIND):

@@ -100,7 +100,7 @@ A blank `model` raises `ValueError` in both constructors. `api_key` is stored in
 - `_APOLOGY_COUNT_LOCK` is module level on purpose: tests build the interface with `__new__`.
 - `warn_bypassed_twins` only warns (sync override in `_SYNC_TWINS` without its `a` twin); it changes no dispatch and does not warn for an `a` twin overridden alone. `_SYNC_TWINS` is `generate_response`, `generate_response_stream`, `extract_field`, `extract_bulk_data`, `complete`, `_send`, `_make_llm_call`. `LiteLLMInterface.__init_subclass__` calls it.
 - A flat bulk-extraction reply (no `extracted_data` wrapper) loses its top-level `confidence` and `reasoning` keys (`_BULK_ENVELOPE_KEYS`); they are metadata, not user data.
-- Read the `# DECISION` anchors in a file before editing near them.
+- Read the comments beside the code in a file before editing near them.
 
 ## Dependencies
 

@@ -69,11 +69,7 @@ def substitute_evidence_refs(value: Any, evidence: dict[str, str]) -> Any:
     return value
 
 
-# DECISION plan-2026-11-06T093029-0068b055/D-025: a plan cut off at max_tokens runs
-# no tool. `patterns/rewoo.json` holds the rule: the edge out of `plan_all` on core's
-# cut-off record goes to `plan_cut`, which records `truncated` and never reaches this
-# function. Do NOT drop that edge and do NOT execute a salvaged prefix (half a plan
-# runs tools the full plan would have ordered or gated).
+# A plan cut off at max_tokens runs no tool (`patterns/rewoo.json` routes it to `plan_cut`): never drop that edge or execute a salvaged prefix.
 def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any]:
     """Execute all planned tool calls, substituting #EN variable references."""
     plan_blueprint = context.get(ContextKeys.PLAN_BLUEPRINT, [])
@@ -137,7 +133,7 @@ def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any
                 "thought": description,
                 "plan_id": plan_id,
                 "tool_name": tool_name,
-                # plan-2026-09-29T103145-06a5ec0a/D-016: redacted copy.
+                # Redacted copy.
                 "tool_input": redact_secret_entries(tool_input),
                 "description": description,
                 "result": result.summary,
@@ -153,10 +149,4 @@ def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any
     }
 
 
-# Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
-# DECISION plan_2026-05-31_cb91a9d5/D-001 [STALE]: require non-empty tool
-# evidence. DECISION plan-2026-09-29T103145-06a5ec0a/D-041: success reads
-# EVIDENCE_STATUS (the file's `evidence_keys`, a per-step success flag),
-# NOT the `evidence` mapping. Do NOT go back to `evidence`: failed calls
-# store their error text there, so a run whose every tool failed read as
-# success=True.
+# Success requires non-empty tool evidence read from EVIDENCE_STATUS, never from the `evidence` mapping (failed calls store their error text there).

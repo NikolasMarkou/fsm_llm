@@ -19,11 +19,7 @@ EmbedFn = Callable[[str], list[float]]
 """A custom embedding backend: one text in, its vector out."""
 
 
-# DECISION plan-2026-10-01T093600-944e2692/D-005: the default backend is core's
-# LiteLLMEmbedder; a custom backend plugs in as a callable ``embed_fn``. Do NOT
-# import the provider SDK or call an embedding API here, and do NOT add an Embedder ABC
-# or per-class embedding code: the memory store and the tool registry share
-# this one function. See D-005.
+# The default backend is core's LiteLLMEmbedder and a custom one is a callable ``embed_fn``: no provider SDK import, no Embedder ABC and no per-class embedding code here.
 def embedding_backend(
     embedding_model: str, embed_fn: EmbedFn | None
 ) -> similarity.EmbedTextsFn:
@@ -105,17 +101,7 @@ class SemanticToolRegistry(ToolRegistry):
         self._embed_texts = embedding_backend(embedding_model, embed_fn)
         self._default_top_k = top_k
         self._auto_embed = auto_embed
-        # DECISION plan-2026-07-20T040150-876e7164/D-005 [STALE]: `_embeddings` gets its OWN
-        # non-reentrant lock, separate from the registry's own lock (the `NameRegistry` of the base class), because the
-        # two dicts are mutated at different times and holding one across the other
-        # would create a lock-order dependency. Guard iteration as well as mutation:
-        # `retrieve`'s `for ... in self._embeddings.items()` racing `register`'s write
-        # is the 20/20 `RuntimeError: dictionary changed size during iteration`, and
-        # dropping the lock from the iteration side alone would leave the defect open.
-        # Do NOT convert either lock to `RLock` to resolve a deadlock — use the
-        # snapshot-then-operate shape below (`WorkingMemory`'s shell/`_locked()` split,
-        # D-007 of plan-2026-07-19T191147-4b664252). The lock is deliberately released
-        # before `_get_embedding`, which makes a network LLM call.
+        # `_embeddings` has its OWN non-reentrant lock guarding iteration and mutation, released before `_get_embedding` (a network call): never make either lock an `RLock`.
         self._embeddings_lock = threading.Lock()
         self._embeddings: dict[str, list[float]] = {}
 

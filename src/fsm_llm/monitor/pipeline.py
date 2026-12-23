@@ -199,12 +199,7 @@ def preset_policy(
     }
 
 
-# DECISION plan-2026-12-17T131134-6790f902/D-003
-# The allow-list of a tool preset is built by `preset_policy` from the operator's own source, by
-# code and for the Steps save route only. Do NOT build it from a request field or a document, do
-# NOT hand it to `POST /api/library` or to any model-origin path (they keep an empty tool
-# allow-list: a model must never name an operator tool), and do NOT widen it to a tool that needs
-# approval (the monitor builds no approver).
+# The allow-list of a tool preset is built by code from the operator's source, for the Steps save route only: never from a request or a model-origin path, never with a flagged tool.
 def check_preset(
     doc: Any, registry: ExecutableRegistry, tools: ToolRegistry | None
 ) -> CheckReport:
@@ -264,16 +259,7 @@ def _nested_targets(definition: Any) -> list[str]:
     return found
 
 
-# DECISION plan-2026-12-17T131134-6790f902/D-003
-# Operator tools reach a model only here: a configured `Agent` built for ONE Run, for a `call` state
-# of a pipeline the caller has already read back (step 3), holding exactly the tools its preset
-# lists, each in the operator source and not flagged. The registry is a NEW one per run and the
-# preset is wrapped HERE, never in the shared registry: there a tool preset resolves to no frame,
-# so `workflow_targets`, the chat launch, `/try` and the agent launch can never run it. Do NOT
-# register a tool-bearing agent in the shared registry, do NOT build one from a request field, and
-# do NOT skip the flagged-tool refusal (a flagged tool needs an approver and the monitor has none).
-# The orchestrator's workers are `reasoning_react` agents on the same interface (D-002): its own
-# `worker_factory` must never be the placeholder, which fails every subtask (D-058 of plan 51fde95b).
+# Operator tools reach a model only here: a per-Run `Agent` in a new registry (never the shared one) with its preset's unflagged tools; orchestrator workers are real agents, never the placeholder.
 def pipeline_targets(
     fsm_data: Any,
     registry: ExecutableRegistry,

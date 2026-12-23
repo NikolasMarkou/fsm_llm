@@ -956,7 +956,7 @@ def _torn_snapshot_fsm() -> dict:
 class TestSaveSessionTornSnapshot:
     """G2 -- ``API.save_session`` must not tear across a concurrent turn.
 
-    Post-fix (plan-2026-09-20T114608-a8e47b88/D-005), ``save_session`` reads
+    Post-fix, ``save_session`` reads
     state + data + history + working memory + provenance in ONE atomic
     ``FSMManager.get_conversation_snapshot`` call, so there is no longer a
     gap BETWEEN separate reads for a concurrent turn to land in. The barrier
@@ -1011,7 +1011,7 @@ def _old_shape_snapshot_reads(fsm_manager, conversation_id: str) -> dict:
             if instance is not None
             else {}
         )
-        # A6 (plan-2026-09-21T203800-8a03483a/D-007): save_session also
+        # A6: save_session also
         # expects the summary key; read in the same 4th block.
         conversation_summary = (
             instance.context.conversation.summary if instance is not None else None
@@ -1033,7 +1033,7 @@ def _old_shape_snapshot_reads(fsm_manager, conversation_id: str) -> dict:
     }
 
 
-# DECISION plan-2026-09-20T114608-a8e47b88/D-009
+# The snapshot test must tell one atomic read from several separate reads; an existence check is not enough.
 class TestSaveSessionSnapshotAtomicityDiscriminates:
     """Completion-fix for review-iter-1.md concerns 1-2 (D-005 substance).
 

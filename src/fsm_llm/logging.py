@@ -63,11 +63,7 @@ logger.disable("fsm_llm")
 #: (agents, reasoning, workflows, monitor, eval), so the one disable above
 #: silences all of them; `setup_logging()` / `enable_debug_logging()` re-enable
 #: every name listed here.
-# DECISION plan-2026-09-29T044048-3a032517/D-004
-# One name only. Do NOT add a subpackage here and do NOT call
-# logger.disable("fsm_llm.<sub>") in a subpackage: loguru keeps the more
-# specific rule, so enable("fsm_llm") would no longer re-enable that
-# subpackage. Tests that capture subpackage logs enable "fsm_llm" themselves.
+# One name only: no subpackage here and no logger.disable("fsm_llm.<sub>") anywhere (enable("fsm_llm") would no longer re-enable it).
 LIBRARY_LOGGER_NAMES: tuple[str, ...] = ("fsm_llm",)
 
 
@@ -155,12 +151,7 @@ def setup_cli_logging(default_level: str) -> int:
         - Mutates process-global loguru state. Never raises for a missing
           handler 0.
     """
-    # DECISION plan-2026-09-29T044048-3a032517/D-016
-    # Call this ONLY from a process entry point (console script, `-m` guard,
-    # a CLI flag), never from library code or from a function tests call
-    # in-process such as eval `main_cli`: it enables "fsm_llm" globally.
-    # Handler 0 is removed because, once "fsm_llm" is enabled, it would print
-    # every DEBUG record and duplicate each line the new handler prints.
+    # Call this ONLY from a process entry point, never from library code (it enables "fsm_llm" globally); handler 0 goes, or lines print twice.
     try:
         logger.remove(0)
     except ValueError:
@@ -198,11 +189,7 @@ def replace_default_handler() -> None:
 
     A no-op when id 0 is gone or ``LOGURU_AUTOINIT`` is off (it is the host's own).
     """
-    # DECISION plan-2026-10-23T113904-93d78536/D-011
-    # Do NOT replace id 0 without an equivalent sink (removing it silences the
-    # host) and do NOT copy loguru's default format (add() without format= is it).
-    # Do NOT hand it sys.stderr itself (D-036): it stays bound to a capture
-    # stream. The proxy resolves sys.stderr at write time.
+    # Do NOT replace id 0 without an equivalent sink, copy loguru's default format, or hand it sys.stderr itself (the proxy resolves it at write time).
     if os.environ.get("LOGURU_AUTOINIT", "true").lower() in _LOGURU_OFF:
         return
     try:
@@ -238,13 +225,7 @@ def _log_json_default(obj: object) -> str:
     Dates and times render as ISO-8601; every other non-JSON-native value
     renders as a type-name placeholder, never its ``str()``.
     """
-    # DECISION plan-2026-09-21T203800-8a03483a/D-038
-    # Do NOT go back to `default=str` here: a bound extra's `__str__` (a
-    # credentials object, a request) went verbatim into shipped JSON logs (C7).
-    # Do NOT make this log a WARNING (the CLI runner's former hook did): this
-    # runs inside a log sink, so it would re-enter the logger. It differs from
-    # `context.filtering.redacting_json_default` on purpose: dates render as ISO-8601
-    # and the placeholder spelling is the documented log-line one.
+    # Do NOT use `default=str` here (an extra's `__str__` went into shipped JSON logs) and do NOT log from this hook (it runs inside a log sink).
     if isinstance(obj, (datetime.datetime, datetime.date, datetime.time)):
         return obj.isoformat()
     return f"<non-serializable: {type(obj).__name__}>"
@@ -296,20 +277,8 @@ _FORMATS = (LOG_FORMAT_HUMAN, LOG_FORMAT_JSON)
 
 def _json_file_format(record) -> str:
     """loguru ``format`` callable of a JSON file sink: the JSONL line as a literal template."""
-    # DECISION plan-2026-09-21T203800-8a03483a/D-021
-    # Do NOT stash the rendered line in record["extra"] (the old
-    # "_jsonl" key): loguru hands every handler the SAME record dict,
-    # so a later JSON sink copied that key into its own line. The line
-    # is rendered in a callable format and returned as a literal
-    # template (braces escaped), so it never touches the record.
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-018
-    # loguru parses the RETURNED string as colour markup, so `<` is
-    # written as the JSON escape `\u003c` (valid JSON, decodes back to
-    # `<`, nothing for the markup parser to read). Do NOT use a
-    # backslash-before-`<` escape: a JSON-escaped backslash directly
-    # before `<` would be halved. Do NOT end the template with
-    # `{exception}`: it appends a multi-line traceback after the JSON
-    # line, and the JSON already has exception_type/exception_message.
+    # Do NOT stash the rendered line in record["extra"]: loguru hands every handler the SAME record, so a later JSON sink copied it.
+    # Write `<` as the JSON escape `\u003c` (loguru parses the result as markup), never a backslash escape, and do NOT end the template with `{exception}`.
     line = _record_to_json(record)
     escaped = line.replace("{", "{{").replace("}", "}}")
     return escaped.replace("<", "\\u003c") + "\n"
@@ -443,12 +412,7 @@ def setup_logging(
         )
 
     enable_library_logging()
-    # DECISION plan-2026-07-18T162030-a02151fe/D-012 [STALE]
-    # Liveness check, not a plain boolean: the guard must self-heal when a
-    # caller drops handlers via logger.remove()/_library_handler_ids.clear()
-    # (enable_debug_logging and the test fixtures both do exactly that).
-    # Do NOT reduce this to a module-level bool, for a stream or a file sink:
-    # it needs manual resetting and it cannot tell two sinks apart.
+    # A liveness check, not a module-level bool: it must self-heal when a caller removes handlers, and it must tell two sinks apart.
     sink_key = _sink_key(sink, resolved_format, context, log_dir)
     existing_id = _stream_handler_ids.get(sink_key)
     if existing_id is not None and existing_id in _library_handler_ids:
@@ -525,15 +489,7 @@ def enable_debug_logging() -> None:
     still registers as a distinct handler and still duplicates log lines, by
     design: those are legitimately different handler shapes.
     """
-    # DECISION plan-2026-09-20T114608-a8e47b88/D-013
-    # Register through setup_logging() itself, so the handler lands under
-    # setup_logging()'s own (sink, format, context) key. A hand-built
-    # logger.add() would leave that key empty and a later
-    # setup_logging(sink="stderr", format="human") would add a SECOND stderr
-    # handler, duplicating every subsequent log line. Do NOT re-inline a
-    # stream sink or its format string here (it drifted once: no date).
-    # Only library-registered handlers are removed (not the user's), which
-    # also lets setup_file_logging be called again.
+    # Register through setup_logging() so the handler lands under its own key (no duplicate stderr handler); do NOT re-inline a stream sink or format.
     reset_handlers()
     setup_logging(sink=LOG_SINK_STDERR, format=LOG_FORMAT_HUMAN, level="DEBUG")
 

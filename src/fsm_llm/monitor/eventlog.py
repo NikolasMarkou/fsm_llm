@@ -45,12 +45,7 @@ from .constants import (
     MAX_EVENTLOG_USAGE_CACHE,
 )
 
-# DECISION plan-2026-11-19T025425-51fde95b/D-056
-# The usage fold is cached by (root, id) and validated by the file's mtime and size,
-# and a damaged line ends the reading there (``skipped``, ``corrupt_after_seq``).
-# Do NOT fold the whole log on every page, do NOT list or ``lstat`` the directory
-# per request, and do NOT write a lenient reader of the log format here (the
-# runtime's ``seq`` rule refuses every line after a bad one).
+# The usage fold is cached by (root, id) and validated by mtime and size, and reading stops at a damaged line; never fold the whole log per page or write a lenient reader here.
 # (log root, conversation id) -> ((st_mtime_ns, st_size), what was read from that file)
 _Cache = OrderedDict[tuple[str, str], tuple[tuple[int, int], Any]]
 _USAGE_CACHE: _Cache = OrderedDict()
@@ -94,13 +89,7 @@ def _fold(log: EventLog, conversation_id: str) -> tuple[dict[str, Any], int | No
             damaged = True
 
     usage = usage_from_events(events())
-    # DECISION plan-2026-12-04T145454-32019baf/D-030
-    # `by_role` is filled HERE, from the labels of the log (C-02): the meters
-    # carry no role, so nothing else can fill it. It is set only when a call carries a role label,
-    # so a role-free log answers what it always did. Do NOT sum it from `usage_from_events` or
-    # `add_usage` (neither knows a role) and do NOT show an always-empty line.
-    # a second read of the log (the cache of `_usage` pays for it); the split shows only when a
-    # call carries a role label, so a role-free log answers what it always did
+    # `by_role` is filled here from the log's role labels (a second read, paid by the `_usage` cache) and only when a call carries one, so a role-free log answers as before.
     by_role = usage_by_role(events())
     if by_role.keys() - {USAGE_UNATTRIBUTED_ROLE}:
         usage = usage.model_copy(update={"by_role": by_role})

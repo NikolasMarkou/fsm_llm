@@ -153,12 +153,7 @@ class WaitStateConfig(BaseModel):
             checked_public_names([value], argument="wait correlation_key")
         return value
 
-    # DECISION plan-2026-12-11T071623-9ee64bbc/D-027
-    # A notice is data any caller of `notify` sends, so its payload reaches the context only
-    # through these declared names. Do NOT admit an internal parent key (the `call` form's
-    # transcript exception, `kinds.transcript_return_problem`: an internal key is where a
-    # framework flag such as the approval grant lives), do NOT accept an output other than
-    # `value` and `value.<field>`, and do NOT reuse the `call` validator to save lines.
+    # A notice payload reaches the context only through these declared public names: no internal parent key, only `value` and `value.<field>`, and its own validator.
     @field_validator("returns", mode="before")
     @classmethod
     def _validate_returns(cls, value: object) -> object:

@@ -14,12 +14,7 @@ say; a unicode name is skipped (``name-invalid``), never loaded as a lookalike.
 
 from __future__ import annotations
 
-# DECISION plan-2026-10-23T043147-4c2042f3/D-025
-# Nothing a skill folder holds is executed. Do NOT import subprocess, runpy,
-# importlib, shlex, ctypes, multiprocessing or pty in this module, do NOT call
-# exec, eval, compile, os.system, os.popen, os.exec* or os.spawn*, and do NOT add
-# a "run this script" helper. `scripts/` files are listed and readable as text;
-# `allowed-tools` is reported, never granted. See decisions.md D-025.
+# Nothing a skill folder holds is executed: no subprocess, runpy, importlib, shlex, ctypes, multiprocessing or pty import, no exec, eval or os.system.
 import html
 import os
 import re
@@ -126,12 +121,7 @@ def _clean(value: Any) -> Any:
     return value
 
 
-# DECISION plan-2026-10-23T043147-4c2042f3/D-022
-# Do NOT add a ``body`` (or ``text``) field here, and do NOT keep the body in a
-# cache next to the catalog to "save a disk read". Progressive disclosure is the
-# point of the format: the catalog holds metadata only, and ``read_body`` re-reads
-# the file, bounded and paged. A retained body costs memory per skill and puts
-# untrusted prose where no reader decided to read it. See decisions.md D-022.
+# Do NOT add a ``body`` field or cache the body: the catalog holds metadata only and ``read_body`` re-reads the file, bounded and paged.
 class AgentSkill(BaseModel):
     """The metadata of one skill: no body, only its length in lines.
 
@@ -340,11 +330,7 @@ class SkillLimits(BaseModel):
     max_seconds: float = Field(SKILL_MAX_LOAD_SECONDS, gt=0, allow_inf_nan=False)
 
 
-# DECISION plan-2026-10-23T043147-4c2042f3/D-024
-# Do NOT widen this allowlist to dot entries, and do NOT relax a segment rule
-# here: `.env`, `.git` and `.ssh` live in dot names, and a hostile skill author
-# chooses every name. Listing and reading share this one path predicate (size,
-# symlink and content checks are separate, at read time). See decisions.md D-024.
+# Do NOT widen this allowlist to dot entries or relax a segment rule: `.env`, `.git` and `.ssh` are dot names and a hostile author picks every name.
 def _path_parts(path: object) -> tuple[str, ...] | None:
     """The segments of a safe relative path (1 to 300 characters, unchanged by
     ``strip_unsafe_text``, no backslash, no empty, ``.``, ``..`` or dot segment),
@@ -357,13 +343,7 @@ def _path_parts(path: object) -> tuple[str, ...] | None:
     return None if any(not p or p.startswith(".") for p in parts) else parts
 
 
-# DECISION plan-2026-10-23T043147-4c2042f3/D-023
-# Do NOT follow a symlink inside a skill, for listing or for reading. Do NOT
-# relax the lexical-equality test below to the plain `resolve_within`
-# containment test (a link to `.env` or to a FIFO inside the same skill passes
-# it) and do NOT drop the `O_NOFOLLOW` of `read_bytes`. The skill author places
-# the links; skipping them is the defence. Only a skill DIRECTORY directly under
-# a root is followed (the caller named the root). See decisions.md D-023.
+# Do NOT follow a symlink inside a skill, relax the lexical-equality test to `resolve_within` containment, or drop the `O_NOFOLLOW` of `read_bytes`.
 def _confined(directory: Path, parts: tuple[str, ...]) -> Path | None:
     """*directory* joined with *parts* (already resolved), ``None`` when a symlink
     lies on the way or the path cannot be resolved. Never raises."""
@@ -619,8 +599,7 @@ class SkillCatalog:
         """Up to *n* skill names close to *name* (the not-found hint)."""
         return get_close_matches(str(name)[:SKILL_ECHO_CHARS], self._skills, n=n)
 
-    # DECISION plan-2026-10-23T113904-93d78536/D-003: the one prefix rule for "files
-    # under a directory"; do NOT re-inline it in a consumer (CLI, skill_read).
+    # The one prefix rule for "files under a directory"; do NOT re-inline it in a consumer (CLI, skill_read).
     def files_under(self, name: object, path: object) -> tuple[str, ...]:
         """Files under directory *path* (``""`` is all); ``()`` for none. Never raises."""
         skill = self.get(name)

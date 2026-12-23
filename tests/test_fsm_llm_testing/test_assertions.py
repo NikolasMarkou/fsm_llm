@@ -781,7 +781,6 @@ class TestPathRecorder:
         doc = inspect.getdoc(PathRecorder) or ""
 
         assert "deep-copies the context" in doc
-        assert "D-022" in doc
         assert "Interface contract" in doc
 
     def test_a_non_copyable_context_value_breaks_only_with_a_handler(self) -> None:

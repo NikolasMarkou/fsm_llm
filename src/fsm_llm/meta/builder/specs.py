@@ -37,14 +37,7 @@ class _FSMStateSpec(_ReplySpec):
     extraction_instructions: StrictStr | None = None
     response_instructions: StrictStr | None = None
     required_context_keys: list[StrictStr] = Field(default_factory=list)
-    # DECISION plan-2026-12-04T145454-32019baf/D-018
-    # `role` is untyped on purpose. Do NOT give it a type: a reply with a
-    # wrong-typed role would then be a ValidationError, so MALFORMED, with roles OFF, a changed
-    # outcome for a build that must stay byte-identical. The roles code judges the value when on.
-    # Read only when the operator enabled roles (`MetaBuilderAgent(roles=)`): typed `Any` on
-    # purpose, so a reply with a wrong-typed `role` is still ignored like any unknown key when
-    # roles are off (a typed field would make it a `ValidationError`, a changed outcome), and
-    # `meta/builder/roles.py` and `assembly.py` judge the value when they are on.
+    # `role` is typed `Any` on purpose: with roles off a wrong-typed role is ignored like any unknown key, not a ValidationError; the roles code judges it when on.
     role: Any = None
 
 

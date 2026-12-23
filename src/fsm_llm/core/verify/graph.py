@@ -112,14 +112,7 @@ class GraphMixin:
         """Return every looping SCC of reachable states that cannot reach a
         terminal state, members and components in state-definition order.
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-017 (B7)
-        # Do NOT go back to checking each simple cycle for an edge leaving
-        # it: two interlocking cycles (a<->b, b<->c) each "escape" into the
-        # other, so neither was flagged although {a, b, c} has no way out.
-        # The trap set is "reachable minus can-reach-a-terminal" (reverse
-        # BFS), grouped by SCC. Tarjan is iterative on purpose: do NOT make
-        # it recursive (long chained FSMs hit the Python recursion limit, the
-        # same reason `_find_cycles` is iterative). See decisions.md D-017.
+        The trap set is "reachable minus can-reach-a-terminal" grouped by SCC, never a per-cycle escape check; Tarjan stays iterative.
         """
         order = {state_id: i for i, state_id in enumerate(self.states)}
         adjacency: dict[str, list[str]] = {
@@ -232,14 +225,7 @@ class GraphMixin:
         cap, or the work cap of ``MAX_CYCLE_SEARCH_STEPS`` was spent). Never
         raises on a state with a missing or unknown target.
         """
-        # DECISION plan_2026-05-29_73c30922/D-002 [STALE] (RWM-002)
-        # Iterative everywhere (an explicit stack, never a recursive dfs()) so an
-        # FSM of ~1000+ chained states does not hit the Python recursion limit.
-        # Start-ordered search: each cycle is found once, from its member of
-        # smallest order, over the states of larger order only. Do NOT skip a
-        # target because it was visited before (the old `finished` set): that
-        # skip dropped real cycles (a second path into a finished state).
-        # Do NOT remove the two caps: a dense graph has factorially many cycles.
+        # Iterative (recursion limit); never skip a previously visited target (drops real cycles) and never remove the two caps.
         adjacency: dict[str, list[str]] = {}
         for state_id, state in self.states.items():
             targets: list[str] = []

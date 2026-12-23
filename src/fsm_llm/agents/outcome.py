@@ -87,12 +87,7 @@ class OutcomeMixin:
         2. Try responses in reverse order
         3. Return default message
         """
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-046: no ``final_answer``
-        # read here or in a pattern override. No pattern writes that key; the
-        # only writer was a model bulk reply (React `think` under
-        # use_classification=True), which then replaced the conclude reply and
-        # its refused-action report. Do NOT add a context key the model can
-        # fill ahead of the speaking state's reply. See decisions.md D-046.
+        # No ``final_answer`` read here or in a pattern override: a context key the model can fill ahead of the speaking state's reply replaced the real reply.
         # Primary: pattern-specific answer keys (artifacts written by a
         # typed field of the pattern's own states)
         for key in extra_keys or []:
@@ -170,12 +165,7 @@ class OutcomeMixin:
         only a cut of one of THOSE fields counts; an unused reply that was cut
         beside a whole answer does not. Never raises.
         """
-        # DECISION plan-2026-11-06T093029-0068b055/D-027: decide truncation
-        # where the answer source is known. Do NOT flag "the last reply was
-        # cut" for a pattern whose answer is a context key (EvalOpt,
-        # MakerChecker, ADaPT, PromptChain): the whole answer then read as
-        # success=False in 12.28. Do NOT copy this rule into a pattern: it
-        # overrides `_answer_source_keys` only. See decisions.md D-027.
+        # Decide truncation where the answer source is known; never flag "the last reply was cut" for a pattern whose answer is a context key.
         record = final_context.get(CONTEXT_KEY_CUT_OFF)
         if not isinstance(record, dict) or not record:
             return False
@@ -274,13 +264,7 @@ class OutcomeMixin:
 
         return trace
 
-    # DECISION plan-2026-07-20T040150-876e7164/D-003 [STALE]
-    # This filter's output feeds `RunResult.outputs`, which is returned
-    # straight to the agent's caller. Do NOT re-inline `k.startswith("_")` here:
-    # that check is case-SENSITIVE and only sees the literal `_` prefix, so
-    # `system_password`, `internal_token` and `__dunder` all leaked through it
-    # (F-13, measured). `has_internal_prefix` is the single canonical predicate
-    # over INTERNAL_KEY_PREFIXES and case-folds. See decisions.md D-003.
+    # Filter with `has_internal_prefix`, never an inline `k.startswith("_")`: that check is case-sensitive and leaked `system_`/`internal_` keys to the caller.
     @staticmethod
     def _filter_context(context: dict[str, Any]) -> dict[str, Any]:
         """Remove internal-prefixed keys from context.
@@ -309,12 +293,7 @@ class OutcomeMixin:
             return None
 
         # 1. The answer's own JSON.
-        # DECISION plan-2026-11-05T185903-5980fbb7/D-004: this comes BEFORE the
-        # context keys. A key that shares a schema field's name (a caller's
-        # initial_context hint, `task`, a handler key) used to build a valid
-        # object from defaults, so the model's JSON was never read and the hint
-        # shipped as structured_output under success=True. Do NOT put the
-        # context-key step first again. See decisions.md D-004.
+        # The answer's own JSON is read BEFORE the context keys: a key named like a schema field once built a valid object and hid the model's JSON.
         failure: str | None = None
         try:
             data = extract_json_from_text(answer)
@@ -327,9 +306,7 @@ class OutcomeMixin:
             failure = str(e)
 
         # 2. Context keys named like schema fields.
-        # DECISION plan_2026-05-30_26c9510a/D-001 [STALE]: emit a diagnostic instead of
-        # silently swallowing the validation error - a structured_output of None
-        # otherwise gives no clue which fields were missing/invalid.
+        # Log a diagnostic instead of swallowing the validation error: a structured_output of None otherwise gives no clue which fields failed.
         if context:
             fields = {
                 k: context[k]
@@ -392,17 +369,8 @@ class OutcomeMixin:
         5. Otherwise ``answered`` (success) when ``_completion_is_real`` (an answer key or an
            executed tool call), else ``no_result``.
         """
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-011: a forced stop, forced
-        # pass or stall reports success=False with its reason, and the caller
-        # still ships the last answer. Do NOT raise here (c1d5bfbc D-022: a
-        # forced budget stop ships its output), and do NOT let the answer key
-        # or a tool call override the forced flag (a forced EvalOpt/MakerChecker
-        # pass always has an answer key, which is how it read as success=True).
-        # Do NOT compute success per pattern: this is the one rule.
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-051: `judged` patterns
-        # (EvalOpt, MakerChecker) report forced only on the judge handler's
-        # recorded override. Do NOT read their bare limiter flag here: a
-        # genuine pass on the limiter's round read as forced_pass.
+        # A forced stop, forced pass or stall reports success=False with its reason and still ships the answer: never raise here, and this is the one success rule.
+        # `judged` patterns (EvalOpt, MakerChecker) report forced only on the judge's recorded override, never on their bare limiter flag.
         # A run whose answer no verification retry made acceptable records `verification_failed` (the terminal state
         # `failed_verification` of the verify variant). Like `no_result` below it is no forced stop (no warning, no
         # limiter reads it), but it outranks one: the answer was judged and shipped rejected, whatever budget was left.
@@ -416,26 +384,10 @@ class OutcomeMixin:
             return False, forced
         if answer_cut_off:
             return False, StopReason.TRUNCATED
-        # DECISION plan-2026-10-01T093600-944e2692/D-028: a pattern whose
-        # success rule is stricter than "an answer key or a tool call" (native
-        # function calling: the loop reached a tool-call-free final turn with
-        # a non-empty answer, bf7ffe24/D-005) states its verdict through a
-        # handler-recorded `no_result`, read HERE. Do NOT compute success in
-        # the pattern, add a per-pattern keyword or put NO_RESULT in
-        # FORCED_STOP_REASONS (it is not a forced stop: no warning, no limiter
-        # reads it). The key is handler-only and a run output, so a model or
-        # caller cannot write it. See decisions.md D-028.
+        # A pattern with a stricter success rule states it through a handler-recorded `no_result`, read HERE: never compute success in the pattern or put NO_RESULT in FORCED_STOP_REASONS.
         if final_context.get(ContextKeys.FORCED_STOP_REASON) == StopReason.NO_RESULT:
             return False, StopReason.NO_RESULT
-        # DECISION plan_2026-05-31_cb91a9d5/D-001 [STALE]: when
-        # ``execution_evidence_keys`` is supplied (planner patterns:
-        # orchestrator/rewoo/plan_execute), the answer-key/tool-call test is NOT
-        # sufficient. A planner can reach a synthesis state that writes an answer
-        # (and record a ``delegate`` control action that _build_trace turns into
-        # a fake ToolCall) while having executed ZERO real work, so success
-        # requires genuine EXECUTION EVIDENCE (a successful worker / non-empty
-        # tool evidence / executed steps). Do NOT run ``_completion_is_real``
-        # for a planner: filler must report success=False.
+        # Planner patterns need real EXECUTION EVIDENCE, not just an answer key or a tool call: a planner can write an answer having executed nothing.
         if execution_evidence_keys:
             if answered and OutcomeMixin._has_execution_evidence(
                 final_context, execution_evidence_keys
@@ -501,13 +453,7 @@ def _with_instructions(
           empty, so a silent state stays silent and no bulk call is added.
         - Never raises.
 
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-047
-    Do NOT put the instructions in the FSM ``persona`` (the plan's first
-    choice): core shows ``persona`` only to Pass 2 (capped at
-    ``MAX_PERSONA_LENGTH``, 4000 chars since D-048), never to the per-field
-    calls where agents choose tools and answers. Do NOT fill
-    an EMPTY instruction slot either: an empty ``response_instructions`` skips
-    Pass 2 and an empty state ``extraction_instructions`` skips the bulk call.
+    Do NOT put the instructions in the FSM ``persona`` (core shows it only to Pass 2) and do NOT fill an EMPTY instruction slot (an empty slot skips its model call).
     """
     text = (instructions or "").strip()
     if not text:
@@ -588,22 +534,7 @@ def _output_response_format(schema: Any) -> dict[str, Any] | None:
         ``response_format``, or ``None`` when *schema* is ``None`` or does not
         expose ``model_json_schema``.  Never raises.
     """
-    # DECISION plan-2026-07-21T191807-bf7ffe24/D-002 (call sites restated by
-    # plan-2026-10-01T093600-944e2692/D-033)
-    # This helper is the ONE builder of the `{"type": "json_schema", ...}`
-    # envelope in this package. It has ONE call site, `Agent._seed`,
-    # which writes the envelope under CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT; the
-    # native_fc repair turn (a core llm state, D-009 of plan 944e2692)
-    # reads it from there (`response_format_key`). The alternative -- native_fc
-    # building its own envelope -- is a second builder of the same provider
-    # contract, kept in lockstep by hand, which is drift this repo has paid for
-    # once already.
-    # Do NOT add a second caller by reflex: a call site that can set
-    # `output_schema` and goes through `Agent` gets this for free
-    # and should. Do NOT make it raise on a bad schema either -- the readers
-    # treat `None` as "no constrained decoding available", and an exception here
-    # would turn a missing capability into a failed run.
-    # See decisions.md D-002 (plan bf7ffe24), D-033 (plan 944e2692).
+    # The ONE builder of the `{"type": "json_schema", ...}` envelope, with one call site (`Agent._seed`): add no second builder and never raise on a bad schema (`None` means no constrained decoding).
     if schema is None or not hasattr(schema, "model_json_schema"):
         return None
     return {
@@ -691,12 +622,7 @@ def reject_misplaced_kwargs(pattern: str, api_kwargs: Mapping[str, Any]) -> None
     parameter. Agent constructors call this; *pattern* is the class name used in the message.
     Every other keyword passes through (``API`` and provider settings).
     """
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-003: a denylist, not a
-    # whitelist. `hitl=`/`tools=` on a pattern without them used to be forwarded
-    # to litellm with HITL silently ignored (SEC-02, PAT-12); `model=` crashed
-    # later with "multiple values" (API-02). Do NOT reject unknown kwargs in
-    # general: `seed`, `timeout`, `caching`, `handlers`, `llm_interface`, ... are
-    # legitimate API/litellm passthrough. See decisions.md D-003.
+    # A denylist, not a whitelist: refuse only misplaced agent keywords, because unknown kwargs (`seed`, `timeout`, `handlers`, ...) are legitimate API/litellm passthrough.
     misplaced = sorted(
         k for k in api_kwargs if k in MISPLACED_AGENT_KWARGS or k in _HITL_CTOR_KWARGS
     )
@@ -714,12 +640,7 @@ def reject_misplaced_kwargs(pattern: str, api_kwargs: Mapping[str, Any]) -> None
         )
 
 
-# DECISION plan-2026-11-26T022222-7efd5cb4/D-008 (moved here from the deleted base class, plan f2de25c6 step 7.2)
-# `context=` gives an agent the interface, log, cancel token, shared budget and `max_seconds`
-# of a `RunContext` and NOTHING else: never its `callables` (no `hitl` is inherited, no grant
-# exists), never a `max_steps` (the ceiling is `max_iterations`). An explicit `llm_interface=`
-# or `event_log=` wins; a factory is called once per agent. Do NOT read `context.callables`,
-# touch `_approval_granted`, count steps here, or keep the hook closure on the agent.
+# `context=` gives an agent the interface, log, cancel token, shared budget and `max_seconds` of a `RunContext` and NOTHING else: never its `callables`, a grant or a `max_steps`.
 def adopt_context(
     owner: Any, context: Any, api_kwargs: dict[str, Any]
 ) -> RunContext | None:

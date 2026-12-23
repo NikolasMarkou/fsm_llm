@@ -222,18 +222,7 @@ def _branch_roles(
     return Plan(plan.source, branches, plan.aggregate), approvers
 
 
-# DECISION plan-2026-12-08T223831-e2f26d0e/D-031
-# The branches of a `parallel` state run in `settle`, AFTER the turn committed, once, behind ONE
-# durable `started` marker for the whole fan-out, and ONE final record follows. Do NOT run them in
-# Pass 1 (a rolled back turn would keep the side effects), do NOT take a target, an input or an
-# approval flag from the record (re-derive them: `branch_plan`), do NOT re-run a record that carries
-# `started` (a restart leaves the outcome of every branch unknown), do NOT put an `await` between the
-# marker and the start of the branches, do NOT catch `BaseException` here (a cancel leaves the record
-# `running` and the next entry ends it `run_lost`), do NOT ask an approver for a branch (a flagged
-# tool or an approver with a policy refuses the state: the grant of `primitive_approval.py` is bound
-# to ONE call and a fan-out is not one), do NOT write when the frame is no longer the top of the
-# stack, and do NOT add a thread pool or a second event path (`aoffload_all` is the one runner and
-# the tool seam writes the events). See decisions.md D-031.
+# Branches run in settle after the commit, once, behind one `started` marker; derive them again (never from the record), never re-run a started record or catch a cancel.
 async def settle_parallel(
     api: _ApiSurface,
     root_id: str,

@@ -44,18 +44,7 @@ def normalize_tool_input(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
         return raw
     if isinstance(raw, str):
-        # DECISION plan-2026-09-19T175721-21cd7f8e/D-017: the core ``any`` union
-        # (string/number/boolean/array/null, no ``object``, D-001) is what the
-        # auto-minted ``tool_input`` field is held to on Ollama, so a JSON-object
-        # tool input can only arrive as a JSON-encoded string. Decode it here, at
-        # the single consumer seam. Do NOT add ``object`` back to the ``any``
-        # union in core (reopens LV-01 for every auto-minted key) and do NOT wrap
-        # the decoded text as ``{"input": raw}`` (kwargs tools then fail with
-        # ``unexpected keyword argument 'input'``). Non-object JSON and invalid
-        # JSON keep the ``{"input": raw}`` fallback. See decisions.md D-017.
-        # (A JSON-array *string* stays a string here; a real list value, which
-        # the ``array`` member of the union yields, is kept below: D-011 of
-        # plan-2026-09-24T091842-c1d5bfbc.)
+        # A JSON-object tool input can only arrive as a JSON-encoded string, so decode it here: never add ``object`` to core's ``any`` union or wrap the decoded text as ``{"input": raw}``.
         if raw.lstrip().startswith("{"):
             try:
                 parsed = json.loads(raw)
@@ -64,23 +53,13 @@ def normalize_tool_input(raw: Any) -> dict[str, Any]:
             if isinstance(parsed, dict):
                 return parsed
         return {"input": raw}
-    # DECISION plan-2026-09-24T091842-c1d5bfbc/D-011: the core ``any`` union
-    # includes ``array``, so a model can emit a list tool_input. Wrap the list
-    # itself. Do NOT let it fall to the ``str(raw)`` catch-all (a list-typed
-    # tool parameter then got the repr "['a', 'b']") and do NOT widen the
-    # union in core to reach this (D-017 above still holds).
+    # A list tool_input is wrapped as the list itself: never let it fall to the ``str(raw)`` catch-all (the tool got a repr) and never widen core's union for it.
     if isinstance(raw, list):
         return {"input": raw}
     return {"input": str(raw)}
 
 
-# DECISION plan-2026-12-01T144430-bae35b90/D-005
-# One recovery, applied BEFORE anything judges the call, so the policy, the human, the grant and the
-# tool all bind to the SAME call. A graph has it as the input expressions of its `call` state
-# (`pattern_tools.tool_options`), which the engine resolves before the ask; the step executor of
-# Plan-and-Execute takes it from `tool_call_from_context`. Do NOT judge, ask or grant on the raw
-# pre-recovery input (a policy that reads `parameters` then saw `{}` and the tool ran on the task),
-# and do NOT recover again after the ask (a later fill is a different call). See decisions.md D-005.
+# One recovery, applied BEFORE anything judges the call, so policy, human, grant and tool bind to the SAME call: never judge the raw input or recover again after the ask.
 def recover_tool_input(
     registry: Any,
     tool_name: Any,
@@ -129,8 +108,7 @@ def recover_tool_input(
         # Prose in a non-string param is a TypeError; the miss names the param.
         string_ok = ptype is None or ptype == "string"
         string_ok = string_ok or (isinstance(ptype, list) and "string" in ptype)
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-030: an array param
-        # gets [task]; do NOT drop it (list tools ran here pre-D-011).
+        # An array param gets [task]: never drop it.
         array_ok = ptype == "array"
         array_ok = array_ok or (isinstance(ptype, list) and "array" in ptype)
         if string_ok:
@@ -215,16 +193,7 @@ def refuse_execute_without_gated(tools: Any) -> None:
             naming the registry class). An ``execute`` whose signature
             cannot be read is not refused.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-033: refuse where `gated`
-    # is passed, when that component is built (before any model call). An
-    # override written against the old `execute(self, tool_call)` failed only
-    # at the first tool call, deep in a handler, with a bare TypeError that
-    # the run turned into a failed tool. Do NOT pass `gated` only when True to
-    # dodge the break: it would hide it until the first approved call. Do NOT
-    # move this into agent constructors or check agents that never pass
-    # `gated` (REWOO, native_fc): an agent built outside any
-    # dispatch error handling, or a registry spy on `execute` with the old
-    # signature, would break (STOP IF 2 of plan 944e2692).
+    # Refuse an `execute` without `gated` when the component is built, before any model call: never pass `gated` only when True, and never move this check into agent constructors.
     execute = getattr(tools, "execute", None)
     if execute is None:
         return

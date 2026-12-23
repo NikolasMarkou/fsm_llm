@@ -150,13 +150,7 @@ def swarm_upkeep(
     return upkeep
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-038
-# A member is its own `call` state (a role sits on a state), and only THIS template lets a failing
-# terminal be the status of the agent run. Do NOT fold the members into one `choose` state (they
-# could not wear different roles), do NOT make a terminal `result` outrank the stop reason for
-# every pattern (`react` and `debate` runs would change status) and do NOT move the two run facts
-# or the context filter into a private tool (it would replace the tools of the run's role
-# catalog). See decisions.md D-038.
+# A member is its own `call` state so each can wear a role: never fold the members into one `choose` state or let a terminal `result` outrank the stop reason for every pattern.
 def swarm_end(
     envelope: ExecutableEnvelope,
     api: Any,

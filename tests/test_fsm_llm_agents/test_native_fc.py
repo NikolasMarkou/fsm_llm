@@ -166,15 +166,14 @@ class TestOutputResponseFormatHelper:
 
 
 class TestSuccessSignal:
-    """DECISION plan-2026-07-21T191807-bf7ffe24/D-005 (carried by D-027 of plan
-    944e2692): ``success`` must distinguish a working run from a doomed one.
+    """``success`` must distinguish a working run from a doomed one.
     The old ``bool(answer) or bool(trace_calls)`` reported True on three live
     runs that wrote nothing and answered nothing.
     """
 
 
 class TestTerminalConstrainedDecoding:
-    """DECISION plan-2026-07-21T191807-bf7ffe24/D-002: after the loop, when a
+    """After the loop, when a
     schema is configured and the free-text answer does not validate, make
     EXACTLY ONE extra completion carrying ``response_format`` and NO tools.
     """
@@ -190,8 +189,7 @@ class TestTerminalConstrainedDecoding:
 
 
 class TestForcedFinalTool:
-    """DECISION plan-2026-07-23T073649-bb230f18/D-003 (carried by D-027 of plan
-    944e2692): when ``force_final_tool`` is set and the loop never called that
+    """When ``force_final_tool`` is set and the loop never called that
     tool, the agent makes EXACTLY ONE post-loop model turn with ``tool_choice``
     pinned to that function, so the MODEL itself emits the write, run through
     ``self.tools.execute``. Default ``None`` adds no turn.
@@ -199,8 +197,7 @@ class TestForcedFinalTool:
 
 
 class TestMalformedToolCallDegrades:
-    """DECISION plan-2026-07-21T191807-bf7ffe24/D-016 (carried by D-027 of plan
-    944e2692): a provider that garbles ONE tool-call turn (core returns
+    """A provider that garbles ONE tool-call turn (core returns
     ``kind="malformed"``) must not delete the run's trace and answer. A
     genuine outage (core raises) still ends the run.
     """

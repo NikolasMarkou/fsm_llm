@@ -1562,42 +1562,9 @@ class TestLeafModule:
         assert typing.get_type_hints(sk.KindSpec)
 
 
-_SRC = _PKG
-_D006 = "plan-2026-09-19T175721-21cd7f8e/D-006"
-_D022 = "plan-2026-11-12T073150-d454fd62/D-022"
-_SOURCES = {
-    "push_support.py": _SRC / "engine" / "api" / "push_support.py",
-    "state_kinds.py": _MODULE,
-}
-
-
-def _anchor_lines(path: Path, token: str) -> list[str]:
-    """The `# DECISION <token>` comment lines of one source file."""
-    prefix = f"# DECISION {token}"
-    return [
-        line.strip()
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip().startswith(prefix)
-    ]
-
-
-class TestMovedAnchorsStayAnchors:
-    """Review gate 1 (plan d454fd62 step 58.1, concerns 3 and 4): an anchor may
-    move with the code it governs, never vanish or turn into prose, and a comment
-    must give the verified reason."""
-
-    def test_the_classification_owned_filter_keeps_its_d006_anchor(self):
-        """Guards: the full D-006 anchor ("Do NOT gate this in the transition
-        evaluator") lived in the pipeline before the minting rule moved to the
-        registry; it survived only as prose, which no anchor grep finds."""
-        lines = _anchor_lines(_MODULE, _D006)
-        assert len(lines) == 1
-        text = _MODULE.read_text(encoding="utf-8")
-        assert "Do NOT gate this in the transition evaluator (wrong layer)" in text
-
+class TestMovedRuleKeepsItsPointer:
     def test_the_definitions_pointer_names_the_new_home_of_the_rule(self):
-        text = (_SRC / "core" / "definitions" / "state.py").read_text(encoding="utf-8")
-        assert "D-006 (pipeline.py)" not in text
+        text = (_PKG / "core" / "definitions" / "state.py").read_text(encoding="utf-8")
         assert "_conversation_minted_keys" in text
 
 

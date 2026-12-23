@@ -120,9 +120,7 @@ class AgentRunContext:
 
     def _refuse_prompt_cache_with_injected_interface(self) -> None:
         """``AgentError`` when ``enable_prompt_cache`` meets an injected ``llm_interface``."""
-        # DECISION plan-2026-10-01T093600-944e2692/D-038: refuse, never drop (moved here from the deleted
-        # base class, plan f2de25c6 step 7.2). Do NOT add `caching` only when no interface is injected (the flag would then be
-        # ignored silently), and do NOT let core's refusal name a `caching` kwarg the caller never passed. See D-038.
+        # Refuse, never drop: prompt caching beside an injected interface would be ignored silently, and core's refusal would name a kwarg the caller never passed.
         if self.config.enable_prompt_cache and self._interface is not None:
             raise AgentError(ErrorMessages.PROMPT_CACHE_WITH_INTERFACE)
         if self._host.seed is not None and self._interface is not None:
@@ -147,12 +145,7 @@ class AgentRunContext:
     def _run_context(self, ceiling: int, graph_kwargs: dict[str, Any]) -> RunContext:
         """The ``RunContext`` of one run: the agent's settings over the cancel token and the shared
         ledger of the context it was given."""
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-030 (moved here from the deleted run drivers, plan f2de25c6 step
-        # 7.2): the run loop, the step cap and the wall-clock budget are core's (`run_until_terminal`, through
-        # `FsmInstance.arun`); the ceiling and `max_seconds` below are only handed to it. Do NOT bring back a `while`
-        # loop, a step counter or a synthetic `converse` turn in this package, and do NOT filter `[state]` markers: a
-        # step has no user message and a silent state returns no text. If a pattern needs a budget or loop behaviour
-        # core cannot express, extend core's loop with a core test. See decisions.md D-030.
+        # The run loop, step cap and wall-clock budget are core's (`run_until_terminal`); never bring back a loop, a step counter or a synthetic `converse` turn in this package.
         host = self._context
         settings: dict[str, Any] = {}
         if self.config.max_history_size is not None:
@@ -231,8 +224,7 @@ class AgentRunContext:
         seed[ContextKeys.TASK] = task
         seed[ContextKeys.AGENT_TRACE] = []
         seed[ContextKeys.ITERATION_COUNT] = 0
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-007 (moved with the seed): the forced-stop flag
-        # starts False and only the limiter and stall states write True; the model never can.
+        # The forced-stop flag starts False and only the limiter and stall states write True; the model never can.
         seed[ContextKeys.MAX_ITERATIONS_REACHED] = False
         seed[ContextKeys.OBSERVATION_COUNT] = 0
         response_format = _output_response_format(self.config.output_schema)

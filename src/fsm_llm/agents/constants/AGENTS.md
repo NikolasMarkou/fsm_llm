@@ -34,7 +34,7 @@ flowchart TD
 | `__init__.py` | Single import surface, static `__all__` | Add every new public name to the import and to `__all__` |
 | `core.py` | `ContextKeys`, `Defaults`, `ErrorMessages`, `LogMessages` | All four use `MirroredConstants` with `mirrors=` |
 | `handler_names.py` | `HandlerNames`, `HandlerPriorities` | Plain classes; read by `agents/agent_context.py` |
-| `keys.py` | Key sets, kwarg sets, `ReasoningIntegrationKeys` | Trust-boundary sets; each carries a `# DECISION` anchor or feeds one |
+| `keys.py` | Key sets, kwarg sets, `ReasoningIntegrationKeys` | Trust-boundary sets; each carries a comment stating its rule or feeds one |
 | `outcomes.py` | `StopReason`, `FORCED_STOP_REASONS` | Values are wire strings |
 | `states.py` | State-id classes, native function-calling keys, states and loop-end values | Only patterns that need names in Python have a class |
 
@@ -80,17 +80,17 @@ Import from `fsm_llm.agents.constants`.
 ## Invariants and constraints
 
 - Mirroring: an attribute assigned from a lower layer's class of the same name must hold the very same object when the class is created (`mirror` raises `ValueError` otherwise). Set or delete on either class reaches the other. `ContextKeys` and `ErrorMessages` mirror the tools classes, `Defaults` and `LogMessages` mirror the tools and policy classes. Assign shared values from the lower class; do not re-type the literal.
-- `FORCED_STOP_REASON` is public on purpose. Do not rename it to `_forced_stop_reason`: `API.get_data` drops internal keys and a forced pass would read as success (anchor D-027 of plan 06a5ec0a).
-- A human denial is reported through `REFUSED_ACTIONS`, not through `agent_feedback` and not as an observation (anchor D-034 of plan 07ad3f8c).
+- `FORCED_STOP_REASON` is public on purpose. Do not rename it to `_forced_stop_reason`: `API.get_data` drops internal keys and a forced pass would read as success.
+- A human denial is reported through `REFUSED_ACTIONS`, not through `agent_feedback` and not as an observation.
 - `DRIVER_APPROVAL` and `APPROVALS_SPENT` are reserved: nothing writes or reads them as a grant. They stay in `RUN_OUTPUT_KEYS`.
 - `FINAL_ANSWER` is written and read by no pattern. It stays in `RUN_OUTPUT_KEYS` so a caller cannot seed an answer.
-- Add any new `previous_*` stash key to `RESULT_DROPPED_CONTEXT_KEYS`. Do not give stash keys an internal prefix: internal keys are hidden from prompts (anchor D-012 of plan c1d5bfbc).
-- Do not add the whole internal-prefix family to `RUN_OUTPUT_KEYS`: some internal policy inputs arrive through `initial_context` (anchor D-002 of plan 06a5ec0a).
-- Do not drop a key from `FRAMEWORK_ONLY_KEYS` to let a state extract it (anchor D-051 of plan 06a5ec0a).
-- `MISPLACED_AGENT_KWARGS` is a denylist. Do not turn it into a whitelist: litellm and `API` kwargs are open-ended (anchor D-003 of plan 06a5ec0a).
-- State ids used by a Python-built FSM, its prompt maps and its handler registrations are read from the classes in `states.py`, never written as literals (anchor D-047 of plan 07ad3f8c).
+- Add any new `previous_*` stash key to `RESULT_DROPPED_CONTEXT_KEYS`. Do not give stash keys an internal prefix: internal keys are hidden from prompts.
+- Do not add the whole internal-prefix family to `RUN_OUTPUT_KEYS`: some internal policy inputs arrive through `initial_context`.
+- Do not drop a key from `FRAMEWORK_ONLY_KEYS` to let a state extract it.
+- `MISPLACED_AGENT_KWARGS` is a denylist. Do not turn it into a whitelist: litellm and `API` kwargs are open-ended.
+- State ids used by a Python-built FSM, its prompt maps and its handler registrations are read from the classes in `states.py`, never written as literals.
 - `NativeFCStates.SECONDS_EXEMPT` excludes `CALL_MODEL`, so the wall clock is checked before every loop model turn.
-- `TRUNCATED` must not be reported as success (anchor D-025 of plan 0068b055).
+- `TRUNCATED` must not be reported as success.
 
 ## Dependencies
 
@@ -113,5 +113,5 @@ Import from `fsm_llm.agents.constants`.
 - New public name: export it from `__init__.py` and `__all__`, then run `make api-snapshot` if the public API snapshot changes.
 - Write `.value` for a `StopReason` in messages, context dicts and definitions.
 - Do not rename a key or enum value as part of an identifier rename; they are wire strings.
-- Read the `# DECISION` comments next to a set or key before editing it. `make decision-check` checks anchors against `plans/ANCHORS.md`.
+- Read the comments next to a set or key before editing it.
 - Tests: `.venv/bin/python -m pytest tests/test_fsm_llm_agents/test_constants.py tests/test_fsm_llm_agents/test_constants_mirror.py tests/test_fsm_llm_agents/test_stop_reason.py`. `tests/test_fsm_llm_agents/test_reasoning_react.py` pins `ReasoningIntegrationKeys` and holds `SOLVE_EXECUTABLE_ID` equal to `fsm_llm.reasoning.constants.SOLVE_ID`.

@@ -48,7 +48,7 @@ def strongly_connected_components(
     Raises: `KeyError` for a target that is not a node.
     """
     # Iterative on purpose, never recursive: a long chained FSM hits the Python
-    # recursion limit (the rule is the D-017 anchor in
+    # recursion limit (the rule is the comment in
     # `FSMValidator._find_trap_components`; a 5,000-node chain is pinned in
     # tests/test_fsm_llm/test_flow_analysis.py).
     # Work frames are (node, index of the next successor to visit).

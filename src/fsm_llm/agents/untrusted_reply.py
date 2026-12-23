@@ -40,18 +40,8 @@ __all__ = [
     "with_next_offset",
 ]
 
-# DECISION plan-2026-10-21T140931-095ea5f8/D-016
-# The agent loop stores a reply as "[Step n] Tool: <name> | Input: <input> |
-# Result: <reply>" and cuts that whole entry at MAX_OBSERVATION_LENGTH
-# (recording.py). Do NOT size a reply from a flat number (1,900 cut `okf_read`
-# pages mid-text and kept the `next offset` line): size it from `reply_budget`,
-# which counts the echoed arguments. See decisions.md D-016.
-# DECISION plan-2026-10-21T140931-095ea5f8/D-017
-# `<input>` is the model's WHOLE tool input (the loop echoes it before the
-# tool drops keys its schema does not name), so a model-added key such as
-# `reason` costs room the tool cannot see: `_ECHO_MARGIN` reserves it. Do NOT
-# drop the margin (an 80-character `reason` cut ten pages of one concept) and
-# do NOT change the shared executor to cap the echo. See decisions.md D-017.
+# Size a reply from `reply_budget`, which counts the echoed arguments, never from a flat number (it cut `okf_read` pages mid-text).
+# `_ECHO_MARGIN` reserves room for model-added input keys the loop echoes (a `reason`): never drop the margin or cap the echo in the shared executor.
 _WRAPPER_MARGIN = 24  # a step number past 3 digits, a redacted input
 _ECHO_MARGIN = 300  # model-added keys: a `reason` or `thought` of a sentence
 _MIN_BUDGET = 1_000  # when the echoed input alone nearly fills the cap

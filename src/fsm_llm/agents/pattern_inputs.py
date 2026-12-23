@@ -142,10 +142,7 @@ STRUCTURED_VARIANT = "structured"
 #: The variant a run with the ``reflect_every_n`` setting selects when the file declares it (the option of that
 #: name is the setting, filled by ``graph_options``): the ``set`` of ``think`` writes the reflection note to
 #: ``agent_feedback`` every that many think turns. Never a caller's option.
-# DECISION plan-2026-09-29T103145-06a5ec0a/D-046: the note goes to `agent_feedback`. Do NOT append it to
-# `observations`: the executor sets `observation_count` from that list, and the conclude edge's evidence
-# guard (c1d5bfbc D-008) must count real tool results only. Pending feedback is kept ahead of the note, and
-# a note that is still pending is NOT written again (the `reflect` patch of `react.json` holds both rules).
+# The reflection note goes to `agent_feedback`, never to `observations`: the conclude edge's evidence guard must count real tool results only.
 REFLECT_VARIANT = "reflect"
 
 #: The variant a run with no tools (``None`` or an empty registry) selects when the file declares it.

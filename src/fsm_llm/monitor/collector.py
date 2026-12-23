@@ -107,11 +107,7 @@ class EventCollector:
     ) -> tuple[list[MonitorEvent], int]:
         """Events recorded after ``cursor``, OLDEST first, and the next cursor.
 
-        # DECISION plan-2026-09-28T090000-3c9e41d2/D-004
-        # Stream from a cursor taken under the SAME lock as the slice. Do NOT
-        # go back to reading the total first and slicing "newest N" later:
-        # that re-sent the newest records every cycle and never delivered the
-        # middle of a burst.
+        The cursor is taken under the same lock as the slice; reading the total first and slicing "newest N" later re-sent records and lost the middle of a burst.
         """
         with self._lock:
             return self._slice_after(self._events, self._total_events, cursor, limit)
@@ -452,12 +448,7 @@ class EventCollector:
         ctx = redact_context(ctx)
         out: dict[str, str] = {}
         for k, v in ctx.items():
-            # DECISION plan-2026-07-20T040150-876e7164/D-003 [STALE]
-            # TWO layers: `has_internal_prefix` is the canonical security
-            # predicate (do NOT re-inline `k.startswith("_")` -- case-sensitive
-            # and blind to `system_`/`internal_`/`__`), and _CONTEXT_NOISE_KEYS
-            # is a separate display-only suppression list that must be kept
-            # alongside it, not folded into it. See decisions.md D-003.
+            # Two layers: `has_internal_prefix` is the security predicate (never a literal prefix check) and `_CONTEXT_NOISE_KEYS` is a separate display-only list, never folded into it.
             if has_internal_prefix(k) or k in EventCollector._CONTEXT_NOISE_KEYS:
                 continue
             s = _display_text(v)
@@ -599,11 +590,7 @@ def redact_context(data: Any, drop_internal: bool = True) -> Any:
     and non-JSON leaves become ``<redacted:Type>`` (their ``__str__`` is never
     called). Non-dict input is returned leaf-redacted.
 
-    # DECISION plan-2026-09-28T090000-3c9e41d2/D-002
-    # ONE redaction path for everything the monitor shows (conversation
-    # snapshots, agent logs and results). Do NOT re-inline
-    # a top-level key filter or call ``str(value)`` before this runs: a
-    # nested secret and an object's ``__str__`` both reached the dashboard.
+    This is the one redaction path for everything the monitor shows; never filter top-level keys or call ``str(value)`` before it runs.
     """
     if not isinstance(data, dict):
         if isinstance(data, list | tuple):

@@ -189,16 +189,7 @@ def _shrunk(node: Any, limit: int) -> Any | None:
     return node if _json_size(node) <= limit else None
 
 
-# DECISION plan-2026-12-08T223831-e2f26d0e/D-049
-# The cap of a merged return is SHARED by the branches of a `parallel` state and each branch value is
-# bounded BEFORE the join. Do NOT apply `MAX_PRIMITIVE_RETURN_CHARS` to the joined list (three results
-# of 400,000 characters made parallel_react and self_consistency lose the whole batch and run the
-# tools again), do NOT cut when the whole list fits (what fits is returned byte for byte: the caller
-# applies the share only over the cap), do NOT hide a cut (an entry and the record carry `truncated`),
-# do NOT cut a dict or list as text while its texts can still shrink (its readers expect the shape),
-# do NOT replace a value by a marker with no content (the last resort is the head and the end of its
-# JSON), do NOT measure a text by its length (escapes count in the JSON), and do NOT keep only the
-# head of a text (the last line of a sample is its answer). See decisions.md D-049 and D-053.
+# The return cap is shared by the branches and applied per branch before the join, only over the cap, flagged `truncated`, keeping shape and both ends of a text.
 def branch_value_limit(count: int) -> int:
     """The most characters of JSON one of *count* branch values may take: an equal share of
     ``MAX_PRIMITIVE_RETURN_CHARS``, less the room of the entry around it. Never negative."""
@@ -230,19 +221,7 @@ def fitted_value(value: Any, limit: int) -> tuple[Any, bool]:
     return _cut_text(text, limit), True
 
 
-# DECISION plan-2026-11-23T122249-baa37f40/D-025
-# A call record belongs to the state that wrote it (`state`, the id of the state whose `call`
-# config decided it), and the executor and settle share THIS one rule. Do NOT skip on any
-# non-None value of the result key (two call states share the default `call_result`: the second
-# would see the first's final `ok`, skip, and take its success edge with no child pushed), do NOT
-# read the stamp in one reader only (settle applying a record of another state pushes the wrong
-# target), and do NOT clear the key on arrival INSTEAD of the stamp (an initial call state has no
-# arrival, and a restore must not lose a record). A record with no stamp (a handler, a seed, an older
-# snapshot) keeps the skip-if-set of D-022. A STAMPED record of the same state left by an earlier visit does not
-# survive the next entry by a transition: the state transition blanks it in place (after its handlers) (`is_own_record`, plan
-# 2026-12-06T190023-b6b24aef D-012, a prose note: no new anchor token), so a loop through a call
-# state applies the call on every pass; a turn that BEGINS in the state still skips a record that
-# belongs.
+# A call record belongs to the state that stamped it, one rule for the executor and settle; an unstamped record keeps skip-if-set, and arrival never clears the key instead.
 def record_belongs(record: Any, state_id: str) -> bool:
     """Whether a value at a call state's result key is a record of ``state_id``.
 

@@ -88,14 +88,7 @@ def build_fsm_graph(fsm: FSMDefinition | dict[str, Any]) -> FSMGraph:
             ``target_state`` that is not one, or a field has the wrong type
             (pydantic's ``ValidationError`` is a ``ValueError``).
     """
-    # DECISION plan-2026-09-30T062855-07ad3f8c/D-018
-    # This is the ONE definition of an FSM's graph: the Mermaid and DOT
-    # exporters read it and so does the monitor's visualize endpoint. Do NOT
-    # build nodes and edges from a definition anywhere else, and do NOT derive
-    # them from `build_graph_representation`: its `(target, description,
-    # required_keys)` tuples carry no priority and its shape is pinned by the
-    # ASCII renderers and their tests. Layout and label length are the
-    # consumer's business, so nothing is truncated here.
+    # The ONE definition of an FSM's graph: never build nodes and edges elsewhere or from `build_graph_representation`, and truncate nothing here.
     data = fsm.model_dump() if isinstance(fsm, FSMDefinition) else fsm
     states: dict[str, Any] = data.get("states", {})
     initial_state = data.get("initial_state", "")

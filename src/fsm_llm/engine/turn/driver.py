@@ -41,14 +41,11 @@ def _logged_as(
 def _clear_turn_records(instance: FSMInstance) -> None:
     """Drop what belongs to the previous turn alone, in both turn bodies.
 
-    The cut-off record (D-025) and the two introspection records: a silent state runs no
+    The cut-off record and the two introspection records: a silent state runs no
     Pass 2, a stream has no response object and a BLOCKED or DETERMINISTIC turn runs no
     classifier, so an earlier reply or tie decision would otherwise show as this turn's.
     """
-    # DECISION plan-2026-09-21T203800-8a03483a/D-002 (A8): a transition classification
-    # record belongs to the turn that produced it. Called AFTER the snapshot, so a
-    # rolled-back turn restores the prior records; do NOT move the call before it. The
-    # record lives in metadata only (A4, plan-2026-09-21T203800-8a03483a/D-005).
+    # A transition classification record belongs to its turn: clear it AFTER the snapshot so a rolled-back turn restores the prior records.
     instance.context.metadata.pop(METADATA_KEY_TRANSITION_CLASSIFICATION, None)
     instance.context.data.pop(CONTEXT_KEY_CUT_OFF, None)
     instance.last_transition_decision = None
@@ -155,87 +152,19 @@ class DriverMixin(_PipelineSurface):
         ``Exception`` of Pass 1 keeps what Pass 1 committed and restores only the two introspection
         records.
         """
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-007
-        # One turn body for a message turn and a message-free step. Do NOT add
-        # a second method that repeats this snapshot / PRE_PROCESSING / Pass 1 /
-        # POST_PROCESSING / Pass 2 / restore sequence for the no-message case:
-        # every anchor below would then have to hold in two places.
+        # One turn body for a message turn and a message-free step; never add a second copy of this sequence for the no-message case.
         # Contextualize propagates conversation_id to all downstream logger
         # calls on this thread (llm/, core/transition_evaluator.py, etc.)
         with logger.contextualize(conversation_id=conversation_id, package="fsm_llm"):
-            # DECISION plan-2026-07-21T045419-9925aa3a/D-012
-            # Turn-level atomicity snapshot, taken BEFORE Pass 1. A Pass-2
-            # failure must not leave a committed Pass-1 transition + extraction
-            # visible to the caller: a retry would then evaluate against a state
-            # the LLM never responded from. This guard wraps AROUND the Pass-1
-            # partial-commit contracts (D-005 scoped rollback, D-006 handler
-            # re-raise, _execute_state_transition's POST_TRANSITION rollback) —
-            # do NOT push it INTO those helpers, and do NOT drop the deepcopy
-            # for a shallow copy: Pass 1 mutates context.data values in place.
-            # The deepcopy mirrors the per-transition snapshot already taken at
-            # _execute_state_transition (search `old_context_snapshot`), so it
-            # is not a new cost class. Snapshot ALL mutable instance state that
-            # a handler (CONTEXT_UPDATE/POST_TRANSITION/POST_PROCESSING) can
-            # touch — current_state, context.data, context.working_memory AND
-            # context.metadata — not just state+data: the latter two are
-            # separate fields, so restoring only data leaves the turn NON-atomic.
-            # working_memory may be None; deepcopy handles that (its
-            # __getstate__/__setstate__ drop the lock, so a WorkingMemory copies
-            # safely). Boundary (same as D-005): already-run handler EXTERNAL
-            # side effects (I/O) cannot be undone — only in-memory instance
-            # state (current_state, context.data, working_memory, metadata) is
-            # restored on Pass-2 failure. See D-012.
+            # Snapshot state, data, working memory and metadata by deep copy BEFORE Pass 1 (it mutates values in place); handler I/O is never undone.
             snapshot = _TurnSnapshot.capture(instance)
             turn = _TurnRecord(state_before=snapshot.state, state_after=snapshot.state)
 
             try:
                 _clear_turn_records(instance)
 
-                # DECISION plan-2026-09-12T065608-089d0ec7/D-002
-                # Widened turn-atomicity: PRE_PROCESSING and POST_PROCESSING handler
-                # calls are now EACH individually wrapped in their own restore-on-
-                # exception block (reusing the D-012 `_TurnSnapshot` of records.py, no
-                # new snapshot logic). Two SEPARATE try/except blocks, not one block
-                # spanning PRE_PROCESSING through Pass 2: Pass 1
-                # (_aexecute_extraction_and_transition_pass) deliberately stays
-                # OUTSIDE both — it owns its own internal partial-commit contracts
-                # (D-005 scoped CONTEXT_UPDATE rollback, D-006 handler re-raise,
-                # _execute_state_transition's POST_TRANSITION rollback), and folding
-                # it into this outer restore would wipe data Pass 1 legitimately
-                # committed before a later failure (see
-                # TestPostTransitionHandlerFailure /
-                # TestPreTransitionContextUpdateRollback in
-                # tests/test_fsm_llm/test_pipeline_handler_contract.py, which pin
-                # exactly that scoped behavior). This narrows D-006's documented
-                # "survives for PRE_PROCESSING / POST_PROCESSING" guarantee for the
-                # case where the SAME handler invocation that produced the partial
-                # merge is also what raises: process() now immediately restores the
-                # pre-turn snapshot in that case. See D-002 in decisions.md.
-                #
-                # DECISION plan-2026-09-12T065608-089d0ec7/D-017 [clarifies D-002]:
-                # the two try/except blocks below are NOT symmetric in scope. The
-                # PRE_PROCESSING block (immediately below) is its OWN, separate
-                # try/except -- Pass 1 runs AFTER it, unwrapped, so a PRE_PROCESSING
-                # failure can only ever roll back state PRE_PROCESSING itself
-                # touched (nothing yet, structurally, since Pass 1 hasn't run).
-                # The POST_PROCESSING block further down is DELIBERATELY FOLDED
-                # INTO THE SAME try as Pass 2 (_execute_response_generation_pass) --
-                # one shared restore-on-exception block, not two. Do NOT split it
-                # into its own try/except "to match PRE_PROCESSING's shape": Pass 1
-                # (extraction + transition evaluation + the state transition itself)
-                # has ALREADY run and committed by the time POST_PROCESSING starts,
-                # so a POST_PROCESSING handler failure intentionally rolls back
-                # BOTH its own partial merge AND Pass 1's already-committed
-                # transition + extracted data -- the whole pre-turn snapshot, the
-                # same as a Pass-2 failure would. This is turn atomicity applied
-                # consistently: a half-turn (new state kept, response never
-                # generated) is not a better outcome than a whole-turn rollback,
-                # exactly the same reasoning D-002 already applied to
-                # POST_TRANSITION and PRE_PROCESSING. Pinned by
-                # TestPostProcessingHandlerFailureRollsBackTransition in
-                # tests/test_fsm_llm/test_pipeline_handler_contract.py. See D-017
-                # in decisions.md (this entry does not edit or replace D-002 --
-                # D-002's own text under-described this scope; D-017 clarifies it).
+                # PRE_PROCESSING has its own restore-on-exception block and Pass 1 stays outside both blocks: it owns its scoped partial-commit rollbacks.
+                # POST_PROCESSING shares the try of Pass 2 on purpose, so its failure also rolls back the committed Pass 1; never split it into its own block.
                 try:
                     # Execute pre-processing handlers
                     self.execute_handlers(
@@ -245,7 +174,7 @@ class DriverMixin(_PipelineSurface):
                     )
                 except Exception:
                     # Restore the pre-turn in-memory state so the turn is atomic.
-                    # Covers all handler-mutable fields, not just state+data (D-012).
+                    # Covers all handler-mutable fields, not just state+data.
                     snapshot.restore(instance)
                     raise
 
@@ -259,7 +188,7 @@ class DriverMixin(_PipelineSurface):
                         instance, user_message, conversation_id, turn=turn
                     )
                 except Exception:
-                    # Pass 1 keeps what it committed (the D-002 note above), but the
+                    # Pass 1 keeps what it committed (the comment above), but the
                     # two records cleared at the turn start are introspection only:
                     # the failed turn leaves the previous ones.
                     snapshot.restore_turn_records(instance)
@@ -267,13 +196,7 @@ class DriverMixin(_PipelineSurface):
 
                 try:
                     # Execute post-processing handlers (after potential transition)
-                    #
-                    # DECISION plan-2026-09-12T065608-089d0ec7/D-017 [clarifies D-002]:
-                    # a failure here shares the except block below with Pass 2 --
-                    # see the D-017 note above this method's PRE_PROCESSING try for
-                    # the full rationale. A raise here rolls back Pass 1's
-                    # already-committed transition too, not just this call's own
-                    # partial merge.
+                    # A failure here shares the except block of Pass 2 and rolls back the committed Pass 1 transition too.
                     self.execute_handlers(
                         instance,
                         HandlerTiming.POST_PROCESSING,
@@ -293,10 +216,10 @@ class DriverMixin(_PipelineSurface):
                     return turn
                 except Exception:
                     # Restore the pre-turn in-memory state so the turn is atomic.
-                    # Covers all handler-mutable fields, not just state+data (D-012).
-                    # D-017: this ALSO undoes Pass 1's already-committed state
+                    # Covers all handler-mutable fields, not just state+data.
+                    # This ALSO undoes Pass 1's already-committed state
                     # transition + extracted data when the exception originated in
-                    # POST_PROCESSING (see the D-017 comment above), not only when
+                    # POST_PROCESSING (see the comment above), not only when
                     # it originated in Pass 2.
                     snapshot.restore(instance)
                     raise
@@ -306,31 +229,9 @@ class DriverMixin(_PipelineSurface):
                 KeyboardInterrupt,
                 SystemExit,
             ):
-                # DECISION plan-2026-11-19T193704-f150ec28/D-002
-                # [SUPERSEDES the "Pass 1 stays outside" shape of 9925aa3a/D-012,
-                # 089d0ec7/D-002 and D-017 for a cancel and an interrupt (D-002 of plan 8525c797)]
-                # A cancelled turn is rolled back WHOLE, Pass 1 included: this ONE arm wraps
-                # everything after the snapshot. Do NOT narrow it to the two `except
-                # Exception` blocks inside (Pass 1 sits outside them, so a cancel there kept
-                # its committed transition and extraction), do NOT merge it into them (their
-                # shapes stay as D-017 says) and never swallow or convert it: restore, then
-                # re-raise. The manager pops the user message and fires no ERROR handler.
-                #
-                # DECISION plan-2026-11-28T050702-8525c797/D-002
-                # An interrupt (KeyboardInterrupt, SystemExit) is a whole-turn failure like a
-                # cancel: the manager already pops the user message for it (a02151fe/D-014),
-                # so leaving Pass 1's transition and data committed made a retry step twice.
-                # Do NOT widen this to `BaseException`, do NOT touch the inner `except Exception` arms, do NOT swallow or wrap the
-                # interrupt (restore, then bare re-raise: a signal must stay uncatchable by an
-                # upstream `except Exception`). Handler side effects of Pass 1 already run
-                # (an email sent) are not undone, as for a cancel.
-                #
-                # DECISION plan-2026-12-16T173330-d2ba974a/D-008
-                # GeneratorExit is named HERE: this body yields nothing, so it can only be a
-                # `close()` of the suspended coroutine (garbage collection of an abandoned
-                # task), with no partial reply to keep. Do NOT drop it (the transition stayed
-                # committed with no reply) and do NOT add it to `_stream_turn`, where it is the
-                # abandonment of a stream and keeps the partial reply (e3131cc2/D-004 clause c).
+                # A cancelled turn is rolled back whole, Pass 1 included: this one arm wraps everything after the snapshot; restore, then re-raise, never swallow.
+                # An interrupt (KeyboardInterrupt, SystemExit) is rolled back the same way so a retry does not step twice; never widen this to BaseException or wrap it.
+                # GeneratorExit here is the close of a suspended coroutine with no partial reply to keep; never add it to `_stream_turn`, where it is abandonment.
                 snapshot.restore(instance)
                 raise
 
@@ -409,64 +310,15 @@ class DriverMixin(_PipelineSurface):
         Yields the reply chunks. The rollback rules are those of ``_run_turn``; ``GeneratorExit``
         (a consumer that stopped) restores nothing. The entries wrap it in ``_logged_as``.
         """
-        # DECISION plan-2026-09-30T062855-07ad3f8c/D-025
-        # One STREAM turn body for a message turn and a message-free step,
-        # the stream counterpart of `_run_turn` (D-007). Do NOT add a second
-        # generator that repeats this sequence for the no-message case, and do
-        # NOT fold this body into `_run_turn`: e3131cc2/D-004 below keeps the
-        # sync and the stream guards as two separate bodies.
-        # DECISION plan-2026-07-21T072826-e3131cc2/D-004
-        # Turn-level atomicity snapshot for the STREAMING path — the exact
-        # mirror of process()'s H2 guard (plan-2026-07-21T045419-9925aa3a/
-        # D-012/D-013). process_stream is a SEPARATE entry point; a Pass-2
-        # failure here must not leave a committed Pass-1 transition +
-        # extraction visible to a retry any more than it may in process().
-        # Snapshot ALL four handler-mutable fields before Pass 1 (deepcopy:
-        # Pass 1 mutates context.data values in place; working_memory may be
-        # None and deepcopy handles that).
-        #
-        # Why this generator try/except is NOT redundant:
-        #  (a) NOT redundant with process(): that guard lives in a different
-        #      method and never runs for the streaming caller. Do NOT delete
-        #      this as "already covered by process()".
-        #  (b) NOT redundant with _stream_response_generation_pass's
-        #      `persist=False` path: that flag ONLY suppresses appending the
-        #      accumulated assistant message to conversation history — it
-        #      never restores current_state / context.data / working_memory /
-        #      metadata. Those four survive a mid-stream failure uncorrupted
-        #      without this block.
-        #  (c) The inner `except Exception` is deliberate (NOT BaseException),
-        #      matching process() and the D-015 streaming-abandonment contract:
-        #      GeneratorExit from a consumer that stopped iterating must NOT
-        #      trigger rollback: the partial reply the user already saw is kept
-        #      (documented boundary; a yielded chunk cannot be un-yielded, same
-        #      as H2's "external side effects not undone"). A KeyboardInterrupt
-        #      or SystemExit raised inside the turn is NOT abandonment: the OUTER
-        #      arm below restores the snapshot for it (D-002 of plan 8525c797), as for a
-        #      cancel.
+        # One stream turn body for a message turn and a message-free step; never add a second generator or fold this body into `_run_turn`.
+        # Snapshot before Pass 1 here too (the guard of `_run_turn` never runs for a stream); the inner arms catch Exception only, so GeneratorExit keeps the partial reply.
         snapshot = _TurnSnapshot.capture(instance)
 
         try:
-            # DECISION plan-2026-09-21T203800-8a03483a/D-002 (A8): the same clear as in
-            # `_run_turn`, after the snapshot. Do NOT drop it from the stream body.
+            # The same clear as in `_run_turn`, after the snapshot; never drop it from the stream body.
             _clear_turn_records(instance)
 
-            # DECISION plan-2026-09-12T065608-089d0ec7/D-002
-            # Widened turn-atomicity, streaming mirror of process()'s guard
-            # above (same D-002 rationale: two separate try/except blocks,
-            # Pass 1 stays unwrapped). See the comment in process() for the
-            # full explanation; not repeated here to avoid drift between the
-            # two copies.
-            #
-            # DECISION plan-2026-09-12T065608-089d0ec7/D-017 [clarifies D-002]:
-            # the two blocks below are NOT symmetric in scope -- see the D-017
-            # comment in process() (same file, above) for the full rationale.
-            # In short: PRE_PROCESSING (immediately below) is its own separate
-            # try/except; POST_PROCESSING (further down) is deliberately
-            # folded into the SAME try as Pass 2's streaming call
-            # (_stream_response_generation_pass), so a POST_PROCESSING
-            # handler failure here also rolls back Pass 1's already-committed
-            # transition + extracted data, not just its own partial merge.
+            # As in `_run_turn`: PRE_PROCESSING has its own restore block, Pass 1 stays unwrapped and POST_PROCESSING shares the try of the stream Pass 2.
             try:
                 # Execute pre-processing handlers
                 self.execute_handlers(
@@ -476,8 +328,8 @@ class DriverMixin(_PipelineSurface):
                 )
             except Exception:
                 # Restore the pre-turn in-memory state so the streaming turn is
-                # atomic. Covers all handler-mutable fields (D-004, mirrors D-012/
-                # D-013). GeneratorExit deliberately does NOT reach here.
+                # atomic. Covers all handler-mutable fields. GeneratorExit deliberately
+                # does NOT reach here.
                 snapshot.restore(instance)
                 raise
 
@@ -498,8 +350,8 @@ class DriverMixin(_PipelineSurface):
             try:
                 # Execute post-processing handlers
                 #
-                # D-017: a failure here shares the except block below with
-                # Pass 2's streaming call -- see the D-017 note above this
+                # A failure here shares the except block below with
+                # Pass 2's streaming call -- see the comment above this
                 # method's PRE_PROCESSING try.
                 self.execute_handlers(
                     instance,
@@ -522,15 +374,11 @@ class DriverMixin(_PipelineSurface):
                         yield chunk
             except Exception:
                 # Restore the pre-turn in-memory state so the streaming turn is
-                # atomic. Covers all handler-mutable fields (D-004, mirrors D-012/
-                # D-013). GeneratorExit deliberately does NOT reach here.
+                # atomic. Covers all handler-mutable fields. GeneratorExit deliberately
+                # does NOT reach here.
                 snapshot.restore(instance)
                 raise
         except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
-            # DECISION plan-2026-11-19T193704-f150ec28/D-002
-            # The stream mirror of the arm in `_run_turn` (read it there, with the interrupt
-            # rule of D-002 of plan 8525c797): a cancel or an interrupt rolls the whole turn back and
-            # no partial reply is kept (`pass2` drops it for any BaseException but
-            # GeneratorExit); `aclose` stays the abandonment rule and never reaches this arm.
+            # As in `_run_turn`: a cancel or an interrupt rolls the whole turn back and keeps no partial reply; `aclose` is abandonment and never reaches this arm.
             snapshot.restore(instance)
             raise

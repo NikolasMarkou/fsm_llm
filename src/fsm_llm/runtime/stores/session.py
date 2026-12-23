@@ -125,13 +125,7 @@ def public_context(context_data: Any) -> Any:
 
 def _migrate_1_to_2(payload: Mapping[str, Any]) -> dict[str, Any]:
     """The one adjacent migration: an old ``SessionState`` dict to the v2 field names."""
-    # DECISION plan-2026-11-17T100529-21e6f00d/D-009
-    # An old file is NOT trusted to hold only public keys: `context_data` is filtered by
-    # `public_context` here, exactly as `build_projection` filters the fold, so a forged `_approval_granted` (or
-    # any internal key) in a legacy file never reaches a restore. Do NOT copy `context_data`
-    # through unfiltered, and do NOT carry internal keys by prefix or deny-list: the only
-    # internal keys a restore takes are a definition's own transcript keys (`completion_context`,
-    # checked against the current definition by the restore). See decisions.md D-009.
+    # An old file is not trusted to hold only public keys: filter `context_data` through `public_context`, never copy it through or keep internal keys by prefix.
     metadata = payload.get("metadata")
     provenance = (
         metadata.get(_LEGACY_PROVENANCE_KEY) if isinstance(metadata, dict) else None
@@ -293,11 +287,7 @@ def fold_session(
         if event.get("frame") != 0:
             continue
         conversation_id = event.get("conversation_id")
-        # DECISION plan-2026-12-16T173330-d2ba974a/D-007
-        # A `stack/pop` at frame 0 carries the ROOT's state with what the child returned: without
-        # it a restore lost the merge until the root's next turn. Do NOT take the `state_ref` of
-        # a `stack/push` (that is the child's state) and do NOT take a pop with no push open (a
-        # replayed record would put the root back to an older state). See decisions.md D-007.
+        # A `stack/pop` at frame 0 carries the root's state with what the child returned; never take the `state_ref` of a push or a pop with no push open.
         if kind == EventType.STACK_PUSH.value:
             child_open = True
         elif kind == EventType.STACK_POP.value:
@@ -359,12 +349,7 @@ def build_projection(
     The one builder of a state projection: ``fold_session`` calls it for the root and
     ``stores.stack.fold_stack`` for every frame (*conversation_id* is then the frame's own id).
     """
-    # DECISION plan-2026-11-17T100529-21e6f00d/D-009
-    # The fold drops internal-prefixed keys of `context_data` WHATEVER a blob says (`public_context`),
-    # and a delta writes internal keys only into `completion_context`, never into the context.
-    # Do NOT "simplify" this to trust the blob: a log is a file, and a forged blob or delta
-    # carrying `_approval_granted` would otherwise be a forgery path into the HITL gate at
-    # restore. The same rule guards the migration (`_migrate_1_to_2`). See decisions.md D-009.
+    # The fold drops internal-prefixed keys of `context_data` whatever a blob says: a forged `_approval_granted` would otherwise reach the HITL gate at restore.
     blob = load_blob(ref)
     if not isinstance(blob, dict):
         raise LogCorruptError("a state blob is not a JSON object")

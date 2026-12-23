@@ -40,11 +40,7 @@ def _fill_empty_user_turns(
 
     Failure mode: none, never raises for a list of dicts.
     """
-    # DECISION plan-2026-09-30T062855-07ad3f8c/D-044: ``None`` and an empty
-    # string are different facts. Do NOT collapse them (`content or ""`, one
-    # constant for both): an instruction-shaped turn sent for a real empty
-    # message is read by the model as the user's utterance. See decisions.md
-    # D-044.
+    # `None` and an empty string are different facts: never collapse them, a filler turn sent for a real empty message reads as the user's utterance.
     filled: list[dict[str, Any]] = []
     for message in messages:
         copy = dict(message)
@@ -103,15 +99,7 @@ def _connection_params(
     if timeout is not None:
         params["timeout"] = timeout
 
-    # DECISION plan-2026-07-19T075908-70b6bdec/D-007 [STALE]
-    # Retries are delegated to the provider SDK's own retry layer via
-    # `max_retries`. Do NOT change this to `num_retries`: that key routes to
-    # litellm's tenacity layer, which sits ON TOP of the SDK layer (giving
-    # 2N+1 requests, not N+1) and retries EVERYTHING, including 400/401 —
-    # deterministic failures that can never succeed. `max_retries` is one
-    # layer with correct error classification. Do NOT hand-roll a retry loop
-    # here either. Now shared by every request builder via this one helper.
-    # See decisions.md D-007 (historical) / D-015 (this plan's extraction).
+    # Retries go to the provider SDK through `max_retries`, never `num_retries` (a second layer that also retries 400/401) and never a hand-rolled loop.
     if retries > 0:
         params["max_retries"] = retries
     return params
@@ -155,26 +143,10 @@ class RequestMixin:
         string: the empty-message placeholder); no other message is touched
         and the caller's list is not mutated.
 
-        # DECISION plan-2026-09-12T135914-45a654de/D-015
-        # Extracted from two independently-maintained ~40-line builders
-        # (_make_llm_call and generate_response_stream) that the codebase's
-        # own D-007 comments (plan-2026-07-19T075908-70b6bdec, now [STALE] but
-        # NOT resolved — see findings/core-reasoning-harness-fixes.md item 3)
-        # already flagged as duplicated and asked to be kept in sync by hand.
-        # Do NOT re-split this back into two builders "for clarity" — that is
-        # exactly the shape that was drifting. Do NOT change `max_retries` to
-        # `num_retries`: see the retry-layer rationale at _connection_params: this
-        # is the SAME constraint D-007 documented, now enforced in one place
-        # instead of two. See decisions.md D-015 (this plan) and D-007 (prior
-        # plan, historical context only — not re-litigated here).
-        #
-        # The two deltas between callers are parameters, not hardcoded
-        # branches: (a) the structured-output/response_format branch below is
-        # gated on a call type whose profile has a `schema` (`llm/call_types.py`:
-        # data and field extraction), which is NEVER true for a streaming call (streaming call_type is
-        # always "response_generation") — so passing `stream=True` alone does
-        # not need its own extra guard on that branch; (b) `stream=True`
-        # literally adds `"stream": True` to the dict, nothing else.
+        This is the one request builder: do not split it per caller, do not change
+        ``max_retries`` to ``num_retries``, and ``stream=True`` only adds
+        ``"stream": True``.
+
         Args:
             messages: Message list for LLM
             call_type: Type of call for optimization
@@ -219,21 +191,8 @@ class RequestMixin:
         )
         if stream:
             call_params["stream"] = True
-        # DECISION plan-2026-10-01T093600-944e2692/D-027: native_fc's measured
-        # request rules live HERE now (its private litellm call is gone):
-        # `tools`+`tool_choice` are sent only with tools and never beside a
-        # `response_format` (bf7ffe24/D-002; CompletionRequest refuses both),
-        # never as a present-but-None key; Ollama preparation runs below
-        # gated by `is_ollama_model`, a tool turn keeping the caller's
-        # temperature (bf7ffe24/D-003, measured 0/3 -> 3/3 tool calls on 4b);
-        # `seed` is sent only when the interface was built with one
-        # (879d04a0/D-008). Do NOT re-home any of them in an agent. D-027.
-        # DECISION plan-2026-10-01T093600-944e2692/D-029: both tool rules are
-        # held HERE, whatever the free-string `call_type` says: a tool turn
-        # never gets a `response_format` (neither the caller's, refused, nor
-        # the forced extraction format) and never the structured temperature
-        # 0. Do NOT gate them on `call_type` alone (`data_extraction` or
-        # `classification` with tools broke both, review area 1 concern 1).
+        # The tool request rules live here, not in an agent: `tools` and `tool_choice` only with tools, never beside a `response_format`, `seed` only when set.
+        # Both tool rules hold whatever `call_type` says: a tool turn never gets a `response_format` and never the structured temperature 0.
         if tools is not None:
             if response_format is not None:
                 raise ValueError(
@@ -249,7 +208,7 @@ class RequestMixin:
         # schema-enforced agent output). This branch never fires for a
         # streaming call: streaming's call_type is always
         # "response_generation", never "data_extraction"/"field_extraction".
-        # It never fires for a tool turn either (D-029 above).
+        # It never fires for a tool turn either (see the tool rules above).
         if (
             tools is None
             and supported_params
@@ -324,12 +283,7 @@ class RequestMixin:
         2 keeps the user's temperature with an ``output_schema``). A tool
         turn (``tool_turn``) is never structured, whatever its call type.
         """
-        # DECISION plan-2026-10-01T093600-944e2692/D-019: on Ollama a
-        # response_format call runs at temperature 0 unless its call type is
-        # free text, and a tool turn keeps the caller's temperature
-        # (bf7ffe24/D-003, D-029). Do NOT drop the response_format arm (the
-        # classifier and structured completion turns rely on it) and do NOT
-        # key the tool rule on call_type. See D-019, D-029.
+        # On Ollama a response_format call runs at temperature 0 unless its call type is free text, and a tool turn keeps the caller's temperature.
         # Ollama: disable thinking mode and force deterministic output
         # for structured calls (data extraction, classification, a
         # response_format completion).

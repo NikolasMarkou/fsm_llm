@@ -43,15 +43,7 @@ class ConversationExecutor(StateExecutor):
 
     kind = "conversation"
 
-    # DECISION plan-2026-11-12T073150-d454fd62/D-030
-    # The conversation Pass 1 is owned here and bound to ONE pipeline's services per call
-    # (``ConversationPass1(pipeline)``). Do NOT keep the pipeline on this executor or cache the
-    # machinery between calls: the executor is a singleton shared by every pipeline of the
-    # process and by every thread, so a stored pipeline would run another API's turn on the
-    # first one's ``llm_interface``. Do NOT import ``engine/turn`` (not even under
-    # ``TYPE_CHECKING``, which the import contract does not see) to type ``pipeline``, and do
-    # NOT move the methods back onto ``MessagePipeline`` as mixins: the kinds sit below the
-    # turn and ``_PipelineServices`` is the whole contract. See D-030.
+    # Pass 1 is bound to one pipeline's services per call: this executor is a process-wide singleton, so it stores no pipeline and never imports ``engine/turn``.
     def extract(
         self,
         pipeline: _PipelineServices,
@@ -84,14 +76,7 @@ class ConversationExecutor(StateExecutor):
             new_state,
         )
 
-    # DECISION plan-2026-11-19T193704-f150ec28/D-012
-    # ``extract`` and ``after_transition`` above stay the SYNC route and keep their direct reads
-    # of ``_execute_data_extraction`` and ``_extract_after_transition``; these two twins are the
-    # async route and await the async bodies. Do NOT fold ``extract`` into
-    # ``run_sync(self.aextract(...))``: in sync mode the pipeline reaches the executor through
-    # ``acall(executor, "extract", ...)``, so a patch of ``extract`` must stay the thing that is
-    # called (``test_regression_transition_eval``), and ``test_executors`` pins which names this
-    # module reads.
+    # The sync ``extract`` and ``after_transition`` stay direct bodies, never ``run_sync`` over the twins: a patch of the sync name must stay what is called.
     async def aextract(
         self,
         pipeline: _PipelineServices,

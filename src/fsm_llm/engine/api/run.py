@@ -2,7 +2,7 @@
 budgets, the ``before_step`` hook rounds, the dwell rule (``dwell_steps``) and the exempt-state
 check.
 
-The anchors below say why the one round sequence lives here and where the dwell rule sits in it.
+The comments below say why the one round sequence lives here and where the dwell rule sits in it.
 """
 
 from __future__ import annotations
@@ -77,20 +77,7 @@ def _seconds_exempt_set(states: Collection[str]) -> frozenset[str]:
     return frozenset(checked_key_names(states, argument="seconds_exempt_states"))
 
 
-# DECISION plan-2026-09-30T062855-07ad3f8c/D-027
-# The ONE bounded-run sequence, shared by ``API.run_until_terminal`` and
-# ``API.run_until_terminal_stream``: "has it ended", both budgets, the hook,
-# then the caller runs exactly one step (``advance`` / ``advance_stream``) per
-# yielded number. Do NOT write this sequence a second time in either method or
-# in a subpackage (agents and reasoning pass their limits and
-# their hook in). Do NOT move a budget check after the step: a spent budget
-# must never start a step, so the seconds budget and "has it ended" are asked
-# again after ``before_step`` returns (the hook may wait, or end the
-# conversation). Do NOT decide "ended" from ``AdvanceResult.ended``:
-# the stream step has no result (D-025), and a handler may push or pop an FSM
-# during a step, so the top of the stack is asked again every round. Do NOT
-# hold a lock or an open turn across the ``yield``: every step takes and
-# releases the conversation itself. See decisions.md D-027.
+# The one bounded-run sequence of both run loops: ended check and budgets before every step, asked again after the hook; never hold a lock across the yield or copy it in a subpackage.
 async def _run_rounds(
     api: _ApiSurface,
     conversation_id: str,
@@ -136,13 +123,7 @@ async def _run_rounds(
     steps_done = 0
     dwell = None if dwell_steps is None else _DwellWatch(dwell_steps)
 
-    # DECISION plan-2026-10-01T093600-944e2692/D-032: the seconds budget is
-    # waived only in the states the caller names (a run's wind-down: a
-    # post-loop write or repair after its answer is in hand), so a finished
-    # answer is never lost to the clock between its last steps. Do NOT waive
-    # the steps budget there (it still bounds the run), do NOT decide the
-    # exemption in a subpackage (an agent-side clock or loop is the parallel
-    # path D-027 forbids), and do NOT read the state when no state is exempt.
+    # The seconds budget is waived only in the states the caller names, never the steps budget, and never decided in a subpackage.
     def check_seconds() -> None:
         if max_seconds is None or time.monotonic() - started < max_seconds:
             return
@@ -153,15 +134,7 @@ async def _run_rounds(
         raise RunBudgetExceededError("seconds", max_seconds, steps_done)
 
     while True:
-        # DECISION plan-2026-10-01T093600-944e2692/D-052: an ended PUSHED
-        # frame is offered to ``before_step`` once (same number as the next
-        # step) so the hook can pop it; the run goes on only when the top is
-        # no longer ended or the stack got shallower, so a hook that does not
-        # pop (or pops and re-pushes an ended frame) ends the run as before.
-        # Do NOT count this call as a step or gate it on the budgets (it runs
-        # no step; the budgets are checked right after, on the new top). Do
-        # NOT add this loop in a subpackage (the reasoning engine's outer
-        # pop-and-rerun loop is what D-013 replaced). See D-052.
+        # An ended pushed frame is offered to `before_step` once so the hook can pop it; the offer is no step and is not gated on the budgets.
         if api.has_conversation_ended(conversation_id):
             if await _settle_ended_call_child(api, conversation_id):
                 continue
@@ -170,17 +143,7 @@ async def _run_rounds(
             ):
                 return
             continue
-        # DECISION plan-2026-12-11T071623-9ee64bbc/D-029
-        # A top that waits on a record of its own (a wait state's running record, or a call
-        # state's pending approval, D-033) is asked HERE, every round, BEFORE both budgets: a
-        # waiting run spends nothing. It gets ONE settle that only applies that record
-        # (`settled_suspension`: a queued notice is taken or the approver asked again, nothing is
-        # pushed, so no greeting is lost) and the run returns if it still waits, after the cancel
-        # token of the API's run context. Do NOT decide it from `AdvanceResult` (D-027 above), do
-        # NOT ask it after the budgets (a waiting run would raise RunBudgetExceededError), do NOT
-        # run a hook, count a step or charge a ledger for it, and do NOT give it the general settle
-        # (a push there would drop the child's greeting). A yes at its ask runs the tool in a round
-        # whose budget may be spent (the loop raises right after: review R13). See decisions.md D-029.
+        # A top waiting on its own record is asked here, before both budgets, with one waiting-only settle: no hook, no step, no charge, never the general settle.
         waiting = await settled_suspension(api, conversation_id)
         if waiting is not None:
             if outcome is not None:
@@ -189,26 +152,12 @@ async def _run_rounds(
         check_seconds()
         if steps_done >= max_steps:
             raise RunBudgetExceededError("steps", max_steps, steps_done)
-        # DECISION plan-2026-12-11T071623-9ee64bbc/D-017
-        # The dwell rule is asked HERE, once per round, after both budget checks and before the
-        # hooks. Do NOT decide it from `AdvanceResult` (the stream step has none: D-027 above), do
-        # NOT ask it before the budgets (a budget spent in the same round still raises), and do NOT
-        # run a hook, count a step or charge the ledger for the stopping round. Do NOT return while
-        # another stop is pending (`_stop_pending`: the context's cancel token or ledger, the top's
-        # lifetime budget): that round goes on and that stop wins. Do NOT read through `get_data` or
-        # `get_current_state` (they wait for a turn and refresh the idle timer), and do NOT drop the
-        # restart at a budgeted child that settle pops (the engine moves it with no outside input,
-        # the owner's scope of D-015). The view holds the visit counter only when the top's
-        # definition reads `visits` (`_top_view`, D-019): do NOT compare a counter nothing reads (a
-        # self-loop that only bumps it would never stall), and do NOT drop it where a gate or an
-        # expression reads it (a visit-bounded loop moves). See decisions.md D-017 and D-019.
+        # The dwell rule is asked once per round, after the budgets and before the hooks; another pending stop wins, and the visit counter counts only when the definition reads it.
         if dwell is not None and dwell.stalled(api, conversation_id):
             if outcome is not None:
                 outcome.suspended = Reason.NEEDS_USER_INPUT
             return
-        # DECISION plan-2026-11-26T022222-7efd5cb4/D-013: the context hook runs BEFORE the caller's
-        # at each STEP, not at the ended-frame offer above (a charge there counts a step that never
-        # runs). Do NOT fold it into `before_step`.
+        # The context hook runs before the caller's at each step, never at the ended-frame offer (a charge there counts a step that never runs).
         hooks = [h for h in (context_hook, before_step) if h is not None]
         for hook in hooks:
             await _call_hook(hook, steps_done + 1)
@@ -228,14 +177,7 @@ def _stack_depth(api: _ApiSurface, conversation_id: str) -> int:
     return frame_stacks(api).depth(conversation_id)
 
 
-# DECISION plan-2026-11-23T122249-baa37f40/D-024
-# An ended CALL child on the stack is the engine's to pop (D-023), and `settle` runs only inside
-# the turn entries, so a run loop that returns at once on an ended top leaves a call that never
-# finishes (a resume after a death between the child's end and its pop, or a pop whose end the
-# manager refused) while the conversation reads as ended. Do NOT drop this call so that "an ended
-# frame is the hook's" (944e2692/D-052 holds for every frame that is not a call child), do NOT pop
-# here by hand or write a second pop path (settle owns the single merge), do NOT count it as a
-# step or gate it on the budgets, and do NOT make `has_conversation_ended` false for the frame.
+# An ended call child is popped by settle from the run loop too (else the call never finishes); no pop by hand, no step counted, no budget gate.
 async def _settle_ended_call_child(api: _ApiSurface, conversation_id: str) -> bool:
     """Let ``settle`` pop an ended call child; True when the stack got shallower.
 
@@ -590,8 +532,7 @@ class RunMixin(_ApiSurface):
             conversation_id, seconds_exempt_states, before_step
         )
 
-        # Lazy nested closure, as in ``converse_stream`` (anchor
-        # plan-2026-07-21T082818-4c63deac/D-002 there).
+        # Lazy nested closure, as in ``converse_stream`` (see the comment there).
         rounds_args = (self, conversation_id, max_steps, max_seconds, before_step)
 
         async def _stream() -> AsyncGenerator[str, None]:

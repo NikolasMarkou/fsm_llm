@@ -89,7 +89,7 @@ def _capture_warnings(fn):
 
 
 class TestPythonToolLoaderToolAliasDedupe:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-012: the @tool scan dedupes on
+    """The @tool scan dedupes on
     the tool name against PYTHON_TOOLS and against @tool tools it already loaded."""
 
 
@@ -276,7 +276,7 @@ _MODULE_TOOL_FIELDS = textwrap.dedent(
 
 
 class TestPythonToolCarriesToolFields:
-    """plan-2026-11-05T134105-5ed71cf2/D-014: timeout_seconds, annotations, args_model
+    """timeout_seconds, annotations, args_model
     of a @tool function survive every conversion path."""
 
     @staticmethod

@@ -742,7 +742,7 @@ class _ForgedRequiredLLM(_ForgingLLM):
     ids=["react_on_agent", "reflexion_on_agent", "rr_on_agent"],
 )
 class TestAsksOnlyAboutARealGatedTool:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review W4b): a
+    """A
     model-written ``approval_required`` with no real gated tool is not a
     question for the human (pre-fix: the human was asked to approve ``none``).
     """
@@ -754,7 +754,7 @@ class TestAsksOnlyAboutARealGatedTool:
     ids=["react_on_agent", "reflexion_on_agent", "rr_on_agent"],
 )
 class TestPolicySeesTheFullContext:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review P2-W1): the
+    """The
     approval policy is evaluated on the full context, internal keys included. A
     policy read on ``get_data`` (internal keys stripped) judges a ``_``-key-gated
     call ungated."""

@@ -147,12 +147,7 @@ def agent_bases(
     found = []
     for e in registry.list(kind="pattern"):
         envelope = getattr(e, "envelope", None)
-        # DECISION plan-2026-11-28T175224-276ef57a/D-040
-        # A preset runs as a standalone `Agent`, which fills only DERIVED_VARIABLES: a base
-        # that declares any other variable (`debate`: six texts only a `debate` agent fills) built
-        # valid, saved, loaded and then raised `InstantiationError` on every run (9b, 3 of 3).
-        # Do NOT offer a base on the strength of V1 to V7 alone (they cannot see it) and do NOT
-        # fill the variables here (the agents engine is not this plan's to change).
+        # Offer a base only when it declares no variable outside DERIVED_VARIABLES (a standalone `Agent` fills only those); V1 to V7 cannot see this, and never fill the variables here.
         if (
             envelope is not None
             and e.id not in _NOT_BASES
@@ -225,20 +220,7 @@ def compile_workflow(
     source); the keys they name are the ones code writes (``answer_key``), so no step reads a key
     nobody writes.
     """
-    # DECISION plan-2026-11-28T175224-276ef57a/D-039
-    # Code, not the model, writes every key, id and requirement of the document: a 9b named the
-    # key after the TARGET in 3 of 3 whole-document builds (valid, loaded, failed at run time).
-    # Do NOT let the model write `inputs`, `contract` or `requires` (the compact spec is the
-    # whole point), do NOT take the document id from the model (the library name is the id),
-    # and do NOT drop a step the model wrote: a bad one is a finding the repair loop reads.
-    # DECISION plan-2026-11-28T175224-276ef57a/D-071
-    # A step read ONE earlier answer and so lost the request (a 27b draft step read the one-word
-    # urgency and replied "Thank you for your message"; the new-user chain answered "Friday"; a 9b
-    # verdict read one view). The model now lists every source a step needs and CODE joins them
-    # into the one input of the allowed target, with labels that are code's words. Do NOT write
-    # instruction text into a label, do NOT take a label from the model, do NOT add a template or a
-    # callable to join (V4 and V7 refuse both), and do NOT turn a single source into parts: a step
-    # that reads one key reads it as it stands.
+    # Code, not the model, writes every key, id and requirement of the document; a bad step the model wrote is a finding for the repair loop, never dropped.
     chain = []
     for step in steps:
         reads = step["reads"]
@@ -287,13 +269,7 @@ def compile_agent(
     refused) and the one input is ``task``, rendered from ``task_template`` followed by
     ``AGENT_CLOSING`` (once, and only when it fits ``MAX_TEMPLATE_CHARS``).
     """
-    # DECISION plan-2026-11-28T175224-276ef57a/D-042
-    # The closing sentence is code's, appended after the model's text: a built planner answered "the
-    # plan is complete, the steps were executed" in 4 of 5 9b runs (the pattern's reply reports
-    # results), and with the sentence 0 of 5 (notes and pros-and-cons unchanged). Do NOT ask the
-    # model to write it (it never did), do NOT put it before the model's text, do NOT append it twice
-    # (a compile of an already closed template again) and do NOT let it push a valid text over
-    # the 2000-character cap of the schema.
+    # The closing sentence is code's, appended once after the model's text and only when it fits the cap; never ask the model for it or put it first.
     text = task_template.rstrip()
     if (
         text
@@ -359,12 +335,7 @@ def _step(
     states) are reserved. Raises ``BuilderError`` for an empty, repeated, reserved or
     ungrammatical id, an empty ``run`` or a source that is neither ``input`` nor an earlier step.
     """
-    # DECISION plan-2026-11-28T175224-276ef57a/D-077
-    # A step id reaches the label `Result of step <id>` of a LATER step's input (D-071), so it
-    # is a validated identifier, never model text: the `safe_name` grammar, here and nowhere
-    # else (a bracket, an angle or a sentence in an id was only defanged and capped before).
-    # Do NOT accept free text as an id, do NOT normalize some ids and not others (a source is
-    # read through the same rule), and do NOT label a step with the model's words.
+    # A step id is a validated identifier (the `safe_name` grammar, sources too), never model text, because it reaches the label of a later step's input.
     raw, run = step_id.strip(), run.strip()
     sources = reads.split(",") if isinstance(reads, str) else reads
     reads = list(dict.fromkeys(_step_name(r) for r in sources if r.strip())) or [

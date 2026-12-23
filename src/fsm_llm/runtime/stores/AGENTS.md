@@ -137,7 +137,7 @@ Trust (a log is a file and may be forged):
 
 ## Working here
 
-- Read the `# DECISION` comment above any code you change; each states what not to do.
+- Read the comment above any code you change; each states what not to do.
 - Validation errors name failing fields and do not echo payload values (`_validated`, `_frame_projection`); keep that.
 - A rule that changes how a state-carrying event is applied belongs in `session.apply_state`, shared by both folds. Push and pop handling is separate in each fold; check both.
 - `fold_session` stays root-only; `fold_stack` is the reader of frames above the root.

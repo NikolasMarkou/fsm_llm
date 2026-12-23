@@ -70,17 +70,8 @@ def applies_position_tool(envelope: ExecutableEnvelope) -> bool:
     )
 
 
-# DECISION plan-2026-12-08T020008-45124f77/D-002
-# `debate_position` goes into a registry of the run's own `API` only. Do NOT register it on a
-# registry a caller gave or a model picks tools from (hence `requires.tools` must be "none"), do NOT
-# return the proposition text from it (a call record cuts a value at 8,000 characters), and do NOT route its
-# `on_failure` back into the debate: a lost restore must end the run failed, never ok. See
-# decisions.md D-002.
-# DECISION plan-2026-12-08T020008-45124f77/D-003
-# Keyed on the call target, not on the id or the class: a host's own copy of the graph with its texts
-# written in, run by an `Agent`, needs the tool too (the shipped file runs through `Agent("debate")`,
-# which fills its variables). The given registry is copied: do NOT register into it.
-# See decisions.md D-003.
+# `debate_position` lives in a registry of the run's own `API` only, never one a model picks from; it never returns the proposition text, and its `on_failure` never re-enters the debate.
+# Keyed on the call target, not the id or class (a host's own copy of the graph needs the tool too); the given registry is copied, never registered into.
 def with_position_tool(
     envelope: ExecutableEnvelope, registry: ToolRegistry | None
 ) -> ToolRegistry | None:

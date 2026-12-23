@@ -2,7 +2,7 @@
 #
 # Four jobs run in parallel on every push and pull request to main:
 #   * `lint` runs once (Linux, Python 3.12): ruff, the format check, mypy, the `.pth` audit,
-#     the import contracts, the decision-anchor gate, the changelog check and the two workflow
+#     the import contracts, the changelog check and the two workflow
 #     linters (`actionlint`, `zizmor`, installed at the pins of constraints.txt);
 #   * `test` is the matrix, seven legs: Linux on Python 3.11 to 3.15, Windows on 3.11 and 3.15
 #     (the two ends of the supported range). macOS is not tested (the owner's choice, D-001 of
@@ -107,24 +107,10 @@ jobs:
       - name: Check the import contracts
         # The `.importlinter` contracts run as one test (`make lint-imports` is the same command).
         run: python -m pytest tests/test_fsm_llm_regression/test_import_contract.py -q
-      - name: Check the decision anchors
-        # `make decision-check`. The gate reads the committed `plans/ANCHORS.md`: a decision
-        # anchor with no manifest line fails it on purpose.
-        run: python scripts/decision_index.py --check
       - name: Check the changelog
         # `make changelog-check`: the Keep a Changelog form of `[Unreleased]` and the spelling of
         # the `**BREAKING:**` marker (read-only, standard library only).
         run: python scripts/changelog_check.py check
-      - name: Summarise the decision anchors
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          {
-            echo '### Decision anchors'
-            echo '```text'
-            python scripts/decision_index.py --report
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
 
   test:
     # An explicit name: the default would append the `coverage` flag of the canonical leg

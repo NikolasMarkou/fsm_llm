@@ -81,14 +81,14 @@ Output conventions:
 
 ## Invariants and constraints
 
-- `build_fsm_graph` is the one definition of an FSM's graph for exporters and the monitor (`# DECISION .../D-018` in `graph.py`). Do not build nodes and edges from a definition elsewhere, do not derive them from `build_graph_representation`, and do not truncate text in it.
+- `build_fsm_graph` is the one definition of an FSM's graph for exporters and the monitor (see the comment in `graph.py`). Do not build nodes and edges from a definition elsewhere, do not derive them from `build_graph_representation`, and do not truncate text in it.
 - Terminal means no transitions (`shapes._is_terminal`). `"transitions": null` reads as none; a falsy non-list such as `{}` or `""` is refused.
 - Input checks run before any graph walk: `_require_definition_shapes`, `_require_initial_state`, `_require_valid_transition_targets` (every state, reachable or not). The ASCII renderer also runs `_require_text_fields`. Do not move these into a section builder: `calculate_depths` runs first for every style and would raise a bare `KeyError`.
-- Do not wire `FSMValidator` into the renderers (anchor in `shapes._require_valid_transition_targets`).
+- Do not wire `FSMValidator` into the renderers (comment in `shapes._require_valid_transition_targets`).
 - Content rows that pad variable text go through `_section_box_row` (section boxes and the compact persona row), `_states_box_row` (STATES mini boxes) or `_box_row` (most rows of a STATE DIAGRAM state box). All three shorten over-long text with `_fit` (middle elision, keeps the tail). Do not add per-row `.ljust(N)` literals for such a row and do not replace `_fit` with a head slice.
 - End shortening with `[...]` (`textwrap.shorten`) is separate from `_fit`: the compact persona text is shortened that way before it reaches `_section_box_row`, and so are purposes and transition descriptions in `generate_compact_ascii_diagram` (unboxed lines).
 - Not every bordered row uses those helpers. Built inline: all top, bottom and `├` border lines; the two header rows of `build_fancy_header` (the name is passed through `_fit` first), the METADATA, PERSONA, STATES, TRANSITIONS and STATE DIAGRAM title rows and the persona label rows (`"│" + text.center(...) + "│"`, and `.center` never shortens); the separator row under the id row in `ascii_layout.build_state_boxes`. A new inline row must get its width right by itself.
-- The header box stays 60 wide inside; a long name is elided, the box never grows (anchor in `build_fancy_header`).
+- The header box stays 60 wide inside; a long name is elided, the box never grows (comment in `build_fancy_header`).
 - Terminal states are sorted with `sorted()` in `sort_states_logically`; iterating the set would make output depend on `PYTHONHASHSEED`.
 - A state with no role adds no byte to any output.
 - `find_longest_path` is exact on acyclic graphs and a lower bound with loops. It is iterative.
@@ -115,7 +115,7 @@ Output conventions:
 - New ASCII style: add the name to `ASCII_STYLES`, a generator in `ascii_styles.py` and a branch in `visualize_fsm_ascii`. `--style` choices in `cli.py` and `src/fsm_llm/__main__.py` read `ASCII_STYLES`.
 - A new public name goes in `__init__.py` `__all__`; the public API snapshot is checked by `tests/test_fsm_llm_regression/test_api_snapshot.py` (regenerate with `make api-snapshot`).
 - Output of all three ASCII styles, Mermaid and DOT is pinned by sha256 in `tests/test_fsm_llm/test_visualizer_golden.py`. Update a hash only for a deliberate output change and record it in `CHANGELOG.md`.
-- Read the `# DECISION` anchors in a function before editing it. Tokens of the form `plan-<id>/D-NNN` in `src/` are counted by a regression test, so do not drop or duplicate one in a move.
+- Read the comments in a function before editing it; they state what not to do.
 - Tests, from the repository root:
 
 ```bash

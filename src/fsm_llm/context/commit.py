@@ -13,12 +13,7 @@ from fsm_llm.core.definitions import (
 )
 
 
-# DECISION plan-2026-10-01T093600-944e2692/D-051
-# Do NOT put a key that is already unset (absent or None) in the delta: a round
-# with nothing to clear must return an empty delta, which the agents'
-# fresh-keys handlers rely on (an older stash survives a round that
-# produced nothing). Do NOT add a "keep" predicate here: the forced-verdict
-# rule is agent semantics and stays in agents.
+# Leave an already unset key out of the delta (nothing to clear must give `{}`; the agents' fresh-keys handlers rely on it), and add no "keep" predicate here: that is agent semantics.
 def clear_keys_delta(keys: Iterable[str], context: Mapping[str, Any]) -> dict[str, Any]:
     """The handler delta that clears ``keys`` from ``context``.
 
@@ -102,10 +97,7 @@ def record_cut_off(
     the llm executor in ``engine/kinds/llm.py`` (it lives here so the
     executors need no import of the pipeline).
     """
-    # DECISION plan-2026-11-06T093029-0068b055/D-025: ONE key, set by the
-    # pipeline from the `truncated` flag the LLM layer puts on a response. Do
-    # NOT re-derive the cut in an agent from text (D-022 forbids a text-shape
-    # guess) and do NOT add a second key per kind of reply. See decisions.md D-025.
+    # ONE cut-off key, set from the `truncated` flag of the LLM layer: do NOT re-derive the cut from text in an agent or add a second key per kind of reply.
     data = instance.context.data
     record = dict(data.get(CONTEXT_KEY_CUT_OFF) or {})
     if reply:

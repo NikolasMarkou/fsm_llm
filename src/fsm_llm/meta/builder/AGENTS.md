@@ -53,16 +53,16 @@ flowchart TD
 | File | Role | Notes |
 | --- | --- | --- |
 | `__init__.py` | re-exports `MetaBuilderAgent`, `MetaBuilderConfig` | static `__all__` |
-| `agent.py` | constructor, keyword refusals, session attributes | anchor D-035 of plan f2de25c6 (`_CONFIG_OWNED`, `_UNREAD`) |
-| `session.py` | `SessionMixin`: `start`, `send`, `_turn`, `_build_turn`, `_record_failed_build`, `_collect_fallback`; `_with_build_prompt` | anchors D-025, D-023 (plan 944e2692), D-076 (plan 276ef57a) |
-| `runs.py` | `RunMixin`: `run`, `arun`, `_build_loop`, `_advance_build`, `_keep_build`, `_repair_text` | anchor D-016 (plan 276ef57a); `_clock` is a module name so a test can replace it |
+| `agent.py` | constructor, keyword refusals, session attributes | `_CONFIG_OWNED`, `_UNREAD` |
+| `session.py` | `SessionMixin`: `start`, `send`, `_turn`, `_build_turn`, `_record_failed_build`, `_collect_fallback`; `_with_build_prompt` | rule comments beside the code |
+| `runs.py` | `RunMixin`: `run`, `arun`, `_build_loop`, `_advance_build`, `_keep_build`, `_repair_text` | `_clock` is a module name so a test can replace it |
 | `results.py` | `ResultsMixin`: `is_complete`, `get_result`, `get_draft`, `get_internal_state`, `run_interactive`, `_result_from` | `_ACCEPTED` = `VALID` and `REPAIR` |
-| `handlers.py` | `HandlersMixin`: `_create_api`, `_targets_for`, `_lookup`, `_write_build_request`, `_judge_build_reply` | anchor D-035 (plan 944e2692); loads the default registry lazily |
-| `hints.py` | `HintsMixin`: `_is_build_trigger`, `_turn_hints`; module `_normalize_message` | anchor D-044 (plan 944e2692) |
-| `assembly.py` | `assemble_reply`, `_draft`, `_assemble_fsm`, `_assemble_roles`, `_state_role`, `_is_schema_echo` | anchors D-003 (plan 276ef57a), D-018 (plan 32019baf), stale D-001 |
-| `judge.py` | `Verdict` (frozen dataclass: `outcome`, `errors`, `warnings`, `draft`, property `artifact`), `judge_reply`, `repair_text` | anchor D-004 (plan 276ef57a); no mixin; also called by `fsm_llm.meta.design` |
-| `conditions.py` | `compile_when`, `ConditionError(BuilderError)` | anchor D-002 (plan 276ef57a) |
-| `roles.py` | `compile_role`, `compile_roles`, `ROLE_SPEC_FIELDS`; re-exports `check_role_name` | pure functions; anchor D-018 (plan 32019baf) |
+| `handlers.py` | `HandlersMixin`: `_create_api`, `_targets_for`, `_lookup`, `_write_build_request`, `_judge_build_reply` | loads the default registry lazily |
+| `hints.py` | `HintsMixin`: `_is_build_trigger`, `_turn_hints`; module `_normalize_message` | rule comment at `_is_build_trigger` |
+| `assembly.py` | `assemble_reply`, `_draft`, `_assemble_fsm`, `_assemble_roles`, `_state_role`, `_is_schema_echo` | rule comments beside the code |
+| `judge.py` | `Verdict` (frozen dataclass: `outcome`, `errors`, `warnings`, `draft`, property `artifact`), `judge_reply`, `repair_text` | no mixin; also called by `fsm_llm.meta.design` |
+| `conditions.py` | `compile_when`, `ConditionError(BuilderError)` | the model writes `key`, `op`, `value`; code writes the logic |
+| `roles.py` | `compile_role`, `compile_roles`, `ROLE_SPEC_FIELDS`; re-exports `check_role_name` | pure functions |
 | `specs.py` | `_FSMSpec`, `_WorkflowSpec`, `_AgentSpec`, `_SPEC_MODELS`, `_given`, `_shape_errors` | `StrictStr`, `extra="ignore"` |
 | `names.py` | `_S` states, `_K` context keys, `_TYPE_VALUES` | |
 | `surface.py` | `_MetaBuilderSurface` | mypy only, runtime no-op |
@@ -129,7 +129,7 @@ flowchart TD
 
 ## Working here
 
-- Read the `# DECISION` anchors next to the code before changing it.
+- Read the comments next to the code before changing it.
 - A private name is imported from its defining module (`fsm_llm.meta.builder.hints._normalize_message`). A patch aims at the module that performs the lookup (`fsm_llm.meta.builder.handlers.API`), never the package. Loguru records are named after the module.
 - A method one mixin calls on another is declared in `surface.py`.
 - `_turn_hints` resets `repair_history` to `[]` on every user turn, so a repair history never outlives the turn that began it.

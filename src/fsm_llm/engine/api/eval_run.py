@@ -97,10 +97,7 @@ def lost_frame(api: _ApiSurface, conversation_id: str) -> bool:
     return bound is not None and bound.lost
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-014
-# A frame the HOST pushes on top of an evaluated frame (or of a role frame) takes the same bound
-# live that a resume derives for it (`restore_scope`, `restore_ambient`). Do NOT start such a child
-# unbound: it would resolve every tool the host offers, and a restart would change what it may do.
+# A frame the host pushes on an evaluated or role frame takes the same bound a resume derives; never start it unbound (it would resolve every host tool).
 def bind_pushed(api: _ApiSurface, parent_id: str) -> str | None:
     """The bound id of a frame pushed on top of *parent_id* (see the module docstring)."""
     outer = api.fsm_manager._bindings.eval_scopes.get(parent_id)
@@ -138,12 +135,7 @@ def _read(config: CallStateConfig, data: Mapping[str, Any]) -> GraphValue | str:
     return read_graph_value(value)
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-034
-# The run state of a `synthesize` form evaluates a PUBLIC context value, and an approval was given
-# for one graph. Whether this value may run is asked of the resolver that served the compile: it
-# holds what it issued and whether its policy needs an approval. Do NOT decide it from a key, a
-# record or the value itself (a handler or `update_context` writes all three), and do NOT treat a
-# resolver that cannot answer as a yes. See decisions.md D-034.
+# Ask the resolver that served the compile whether this graph value may run; never decide from a key, a record or the value, and no answer is a no.
 def _admitted(
     api: _ApiSurface,
     state: State,
@@ -347,14 +339,7 @@ def popped_eval(
     return merged
 
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-014
-# The bound of an evaluated frame is derived again at a restore, from the call state BELOW the
-# frame and the value in that frame's restored context, and compared with the digest on the record
-# and with the frame's own `fsm_id`. Do NOT read the allow-list or the depth from the record or the
-# log (they would choose their own bound), do NOT leave a frame above an evaluating call state
-# without a scope when anything cannot be read (an unbound frame resolves everything the host
-# offers), and do NOT re-run a frame the value no longer proves: it is lost and popped. See
-# decisions.md D-014.
+# Re-derive an evaluated frame's bound at restore from the call state below and its restored value, never from the record or log; a frame the value no longer proves is lost.
 def restore_scope(api: _ApiSurface, root_id: str, child_id: str) -> None:
     """Re-derive the bound of the rebuilt frame *child_id* (see the module docstring)."""
     stack = frame_stacks(api).snapshot(root_id)

@@ -186,7 +186,7 @@ Other:
 
 ## Working here
 
-- Read the `# DECISION` anchors next to the code before editing it. They state what not to do, and their `plan-<id>/D-NNN` tokens are pinned by `tests/test_fsm_llm_regression/test_decision_anchor_multiset.py`.
+- Read the comments next to the code before editing it. They state what not to do.
 - New turn kind: pass a new pipeline entry into `_run_locked_turn` or `_open_locked_stream`; do not copy the claim, the error arms or the event-log boundary.
 - New read: go through `_read_under_lock` with a fast in-memory `snapshot_fn`, and resolve state definitions after it returns.
 - Only the start, turn and stream methods have `a` twins. `start_conversation`, `process_message` and `advance` are `run_sync` wrappers, `process_message_stream` and `advance_stream` are `iterate_sync` wrappers: change their logic in the async body (`astart_conversation`, `_run_locked_turn`, `_open_locked_stream`), never in the sync name. Their pipeline calls go through `acall` / `acall_stream` so patches of the sync names still intercept in sync mode.

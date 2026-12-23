@@ -4,8 +4,8 @@ mixin so that ``agent.py`` stays under its size ceiling).
 ``_hitl_active`` selects the ``approval`` variant of a graph pattern; the two refusals keep a
 flagged tool out of a run nobody can decide on. The ask and the grant are the ENGINE's, once,
 inside the ``call`` form (``engine/api/primitive_approval.py``, ``API(approver=)``): an agent holds
-no grant and writes no approval key. This is a security boundary: read the ``# DECISION`` anchors
-below before editing.
+no grant and writes no approval key. This is a security boundary: read the comments below
+before editing.
 """
 
 from __future__ import annotations
@@ -24,17 +24,8 @@ class HitlGateMixin:
         # Single source of truth for "this run needs HITL approval gating": it
         # selects the ``approval`` variant of a graph, whose call states carry
         # ``approval_required``; the engine asks for them.
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-005
-        # React, Reflexion and ReasoningReact share ONE predicate. Do NOT
-        # re-add a per-agent copy, and do NOT AND it with "some tool is
-        # flagged": a policy may gate any tool.
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-004
-        # With a policy, the policy alone decides (unchanged). With a callback
-        # and NO policy, requires_approval=True tools are the default policy:
-        # active iff some registered tool is flagged. Do NOT go back to
-        # "no policy means no gating" (the flag was a no-op, SEC-03), and do
-        # NOT gate a policy-less run with no flagged tool (callback-only HITL
-        # with no flagged tool must keep running). See decisions.md D-004.
+        # React, Reflexion and ReasoningReact share one predicate; no per-agent copy, and never AND it with "some tool is flagged" (a policy may gate any tool).
+        # A policy decides alone; a callback with no policy gates the flagged tools only, and "no policy means no gating" (the flag was a no-op) must not come back.
         hitl: HumanInTheLoop | None = getattr(self, "hitl", None)
         if hitl is None:
             return False
@@ -56,12 +47,7 @@ class HitlGateMixin:
         only WARNS: the policy owns the decision, and a call it gates raises
         ``ApprovalDeniedError``. No-op without a flagged tool.
         """
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-052: fail closed, as D-005
-        # does for the patterns without HITL. With `hitl=None` or an empty
-        # HumanInTheLoop() a requires_approval tool ran unasked (a construction
-        # WARNING only). Do NOT downgrade this back to a warning, and do NOT
-        # raise when a policy is set: an explicit policy owns its decision
-        # (D-004 never ANDs it with the flag).
+        # Fail closed: a requires_approval tool with nobody to approve raises, never a warning; an explicit policy owns its decision and never raises here.
         flagged = flagged_tool_names(getattr(self, "tools", None))
         if not flagged:
             return
@@ -89,10 +75,7 @@ class HitlGateMixin:
         the start of ``run()``, before any LLM call: a registry can gain a
         flagged tool after construction. No-op without a registry.
         """
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-005: fail closed. Do NOT
-        # downgrade this to a warning, and do NOT drop the run() re-check: these
-        # patterns execute tools with no approval gate, so a flagged tool would
-        # run unapproved. Lift it only when the pattern gains real HITL (Track B).
+        # Fail closed, never a warning, and keep the run() re-check: these patterns run tools with no approval gate, so a flagged tool would run unapproved.
         flagged = flagged_tool_names(getattr(self, "tools", None))
         if flagged:
             raise AgentError(

@@ -180,16 +180,7 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         self._kinds = EXECUTABLE_KINDS if kinds is None else kinds
         self._sources = EXECUTABLE_SOURCES if sources is None else sources
         self._bound = max_retained_templates
-        # DECISION plan-2026-11-20T055240-ace7a8c8/D-059
-        # `_lock` is a LEAF lock: it guards dict and counter operations only. No file read, no
-        # loader, no validation, no logger and no callback runs under it (copy of the
-        # `_fsm_cache_lock` rule); `reload` reads and validates every source first and swaps the
-        # new immutable snapshot in one step, so a reader sees a wholly old or a wholly new view.
-        # The registry retains TEMPLATES (the snapshot plus a bounded LRU, pinned ones exempt) and
-        # NEVER an instance: instances are rebuilt from the template and the logged record. Do NOT
-        # keep every identity served (a server running millions of distinct tasks would grow
-        # without bound: the iter-2 rule is void), do NOT call a loader or log under `_lock`, do
-        # NOT cache an `Instance` in any field.
+        # `_lock` is a leaf lock over dicts and counters only (no file read, loader, log or callback under it); the registry retains templates, never an instance.
         self._lock = threading.Lock()
         self._snapshot = _Snapshot({})
         self._retained: OrderedDict[str, Any] = OrderedDict()

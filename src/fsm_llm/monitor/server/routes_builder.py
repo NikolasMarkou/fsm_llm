@@ -114,25 +114,13 @@ def _build_start_agent(req: BuilderStartRequest) -> Any:
     kwargs: dict[str, Any] = {}
     if mgr.library is not None and mgr.executables is not None:
         kwargs["registry"] = mgr.executables
-    # DECISION plan-2026-12-04T145454-32019baf/D-018
-    # roles are offered to the builder only with the catalog the operator
-    # attached at start-up (`--roles FILE`, names only); without one the builder is roles-off and
-    # its prompts are byte-identical. Do NOT read roles, facts or a catalog from the request body,
-    # a header or a reply: a request field that enables roles is the D-058 class hole.
+    # Roles reach the builder only from the catalog the operator attached at start-up (`--roles FILE`, names only), never from a request body, a header or a reply.
     if (facts := role_facts()) is not None:
         kwargs["roles"] = facts
     return MetaAgent(config=config, **kwargs)
 
 
-# DECISION plan-2026-11-30T235344-030aea07/D-023
-# A builder session is a DesignSession when its agent is a real MetaBuilderAgent: the session
-# wraps THAT agent (built by `_build_start_agent`, so the config, the registry and every existing
-# patch of the builder class are untouched) and is the object stored in `BuilderSessions`. Any
-# other object (a double, a MagicMock) is stored as it is and keeps the older behaviour, with no
-# `design` in its replies. Do NOT build a second agent inside the session (it would not see the
-# route's config or a test's patch), do NOT keep a side table of sessions beside
-# `BuilderSessions` (two tables could disagree about which sessions exist or are busy), and
-# do NOT let a route read the agent of a design session: it is read through the session.
+# A real MetaBuilderAgent is wrapped in a DesignSession stored in `BuilderSessions` (one agent, one table); any other object is stored as it is, and routes read the agent through the session.
 def _design_of(agent: Any, mgr: Any) -> Any:
     """The session a start stores: a ``DesignSession`` around a real meta-agent, else the object."""
     if not isinstance(agent, _RealMetaBuilderAgent):
@@ -423,14 +411,7 @@ async def api_builder_progress(session_id: str) -> dict[str, Any]:
     vocabulary of ``meta.design.progress.STAGES``, a detail of the form ``round 1 of 2`` (or empty) and the seconds the call and the stage have run. Nothing in it
     is model text. 404 for an unknown session, as the other builder routes answer.
     """
-    # DECISION plan-2026-11-30T235344-030aea07/D-032
-    # This route reads the ``Progress`` holder of a design session and nothing else: it does not
-    # claim the busy slot (a send or a command holds it for the whole call, and the stage is
-    # wanted exactly then), does not call the agent (not re-entrant, mutated by the worker) and
-    # does not wait for the session. The builder lock is held for one dict lookup, never across
-    # an await. Do NOT take the slot or ``_claim_session`` here (it would answer 409 while the
-    # call runs, the one moment it is asked), and do NOT read ``agent.get_internal_state()``
-    # for a stage (it is the LAST finished build, and the agent is being mutated).
+    # Reads only the ``Progress`` holder of a design session: never claim the busy slot, call the agent or hold the builder lock across an await (the stage is wanted while a call runs).
     found = await builder_sessions._builder_store.lookup(session_id)
     if found is None:
         raise HTTPException(status_code=404, detail=_NO_SESSION)
@@ -445,13 +426,7 @@ async def api_builder_sessions() -> dict[str, Any]:
     saved_at}]}`` (``saved_at`` is ``YYYY-MM-DDTHH:MM:SSZ``). A file the format refuses is not listed.
     404 ``library not configured`` without ``--library``. No model call; read in a worker thread
     under the library bound, one confined read of at most 100 small files."""
-    # DECISION plan-2026-11-30T235344-030aea07/D-038
-    # The design sessions of a library are listed and resumed by NAME only, through the confined
-    # readers of ``core.design_library`` (``list_saved_sessions``, ``find_design``); the lookup of a
-    # resume runs BEFORE the one session slot is taken, so a missing or refused file is a 404 or a
-    # 400 and never an empty session, and a request names no path. A file the format refuses is
-    # not listed. Do NOT list from the page's own path, do NOT read the folder on the loop thread,
-    # and do NOT create a session for a resume the file refused.
+    # Design sessions are listed and resumed by name only through the confined readers of ``core.design_library``, off the loop; a resume finds its file before a session slot is taken.
     root = library_root("list design sessions")
     rows = await _bounded(
         asyncio.to_thread(list_saved_sessions, root),

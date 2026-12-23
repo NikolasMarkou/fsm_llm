@@ -92,7 +92,7 @@ General:
 - No handler is needed by any file. Fixed steps are `set`, `clear` and `call` in the JSON.
 - State `id` equals its key. Prompts tell the model not to ask the user questions; runs are message-free.
 - File text must equal `json.dumps(json.loads(text), indent=2, ensure_ascii=True) + "\n"` (ASCII, LF). All eleven files do today.
-- Comments cannot live in JSON. The `# DECISION` anchors that bind these files are in `../strategy_files.py`; read them before editing.
+- Comments cannot live in JSON. The comments that state the rules of these files are in `../strategy_files.py`; read them before editing.
 
 Orchestrator:
 

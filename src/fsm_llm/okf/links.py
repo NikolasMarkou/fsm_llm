@@ -76,9 +76,7 @@ def _body_links(body: str) -> Iterator[str]:
     yield from dict.fromkeys(m.group(1) or m.group(2) for m in found)
 
 
-# DECISION plan-2026-10-21T140931-095ea5f8/D-019
-# Do NOT memoize this (a module-level lru_cache): it held 121 MiB after the
-# bundle was dropped and was no faster, the per-body dedupe does the work.
+# Do NOT memoize this with a module-level lru_cache: it held 121 MiB after the bundle was dropped and was no faster.
 def _link_candidates(target: object, from_id: str) -> _Ids:
     """Concept ids a link or path-valued key may name, best first:
     ``/``-prefixed is root relative; else file-relative (spec 6.2), then root

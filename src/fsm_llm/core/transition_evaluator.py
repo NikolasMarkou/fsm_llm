@@ -78,20 +78,9 @@ from .expressions import evaluate_logic, is_missing
 class TransitionEvaluatorConfig:
     """Configuration for transition evaluation behavior."""
 
-    # DECISION plan-2026-09-30T062855-07ad3f8c/D-038: the no-op fields
-    # ``ambiguity_threshold``, ``minimum_confidence`` and
-    # ``evidence_conditions_normalizer`` are removed (passing one is a
-    # TypeError). Ranking is by ``priority`` alone. Do NOT add them back as
-    # accepted-and-ignored fields or behind a warning. Supersedes the "do NOT
-    # delete" notes of plan-2026-09-21T203800-8a03483a/D-003 and
-    # plan-2026-09-22T080837-8b258a25/D-013.
+    # Ranking is by ``priority`` alone; the removed no-op fields are never added back as accepted-and-ignored.
 
-    # DECISION plan-2026-09-21T203800-8a03483a/D-018 (B13): diagnostics only.
-    # A transition passes only if ALL its conditions pass, whatever this flag
-    # says; it never changes the outcome. True stops at the first failing
-    # condition, False evaluates the rest so ``failed_conditions`` and the
-    # notes list every failure. Do NOT invent a "non-strict" outcome (some
-    # conditions may fail) and do NOT delete the field: callers pass it.
+    # Diagnostics only: a transition passes only if ALL its conditions pass whatever this flag says; never delete the field (callers pass it).
     strict_condition_matching: bool = True
 
     # Debugging
@@ -166,9 +155,7 @@ class TransitionEvaluator:
         wins), overlaid by newly extracted data (an extracted ``None`` never
         overwrites a stored value).
         """
-        # DECISION plan-2026-09-21T203800-8a03483a/D-008: start from
-        # context.get_merged_data(), NOT context.data.copy(): a WorkingMemory
-        # value may gate a transition, but never override context.data.
+        # Start from `context.get_merged_data()`, not `context.data.copy()`: a WorkingMemory value may gate a transition, never override data.
         working_context = context.get_merged_data()
         # The visit counter (schema 5.0): `visits.<state_id>` reads the count kept under the
         # internal key `_visits`, 0 for a state never entered. The overlay always wins over a
@@ -180,11 +167,7 @@ class TransitionEvaluator:
             if self.config.detailed_logging:
                 logger.debug(f"Merging extracted data: {list(extracted_data.keys())}")
 
-            # DECISION plan-2026-09-21T203800-8a03483a/D-013: an extracted None
-            # means "the model said nothing about this key this turn", not
-            # "delete it". Do NOT let it overwrite a stored value (the commit
-            # path, clean_context_keys, drops None too, so the gate and the
-            # stored context would otherwise disagree).
+            # An extracted None means "nothing said this turn": it never overwrites a stored value, as on the commit path.
             working_context.update(
                 {
                     key: value
@@ -411,23 +394,14 @@ class TransitionEvaluator:
         if not passing_transitions:
             return []
 
-        # DECISION plan-2026-09-21T203800-8a03483a/D-003: priority is decisive.
-        # Do NOT rank by confidence, compare confidence gaps against a
-        # threshold, or offer higher-priority-value transitions
-        # to the classifier: condition count and priority gaps once inverted
-        # or blurred the documented "lower priority wins" rule (audit A2).
+        # Priority is decisive: never rank by confidence or offer higher-priority-value transitions to the classifier.
         lowest = min(entry["transition"].priority for entry in passing_transitions)
         tied = [
             entry
             for entry in passing_transitions
             if entry["transition"].priority == lowest
         ]
-        # DECISION plan-2026-11-05T134105-5ed71cf2/D-006: tied transitions to
-        # the SAME target are one candidate ("go to done if A or if B"), not
-        # an ambiguity. Collapse by target in definition order (the first of
-        # a group speaks for it); priority and ranking are untouched. Do NOT
-        # hand the duplicates to the classifier: its schema needs unique
-        # intent names and raised before the soft-fail `try`.
+        # Tied transitions to the same target are one candidate, collapsed by target in definition order; never hand the duplicates to the classifier.
         first_per_target: dict[str, dict[str, Any]] = {}
         for entry in tied:
             first_per_target.setdefault(entry["transition"].target_state, entry)

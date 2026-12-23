@@ -36,11 +36,11 @@ The states from `problem_analysis` on are `strategies/orchestrator.json`. There 
 | File | Role | Notes |
 | --- | --- | --- |
 | `solving.py` | `asolve`, `solve`, `solve_graph`, `SolveGraph`, `failed_record`, `final_solution`, `reasoning_summary` | One `API` per solve, closed in a `finally`. `_Targets` serves the fitted classifier under `reasoning.classifier` and delegates other ids to the registry. |
-| `selection.py` | `StrategyChoice`, `strategy_choices`, `eligible_choices`, `classification_intents`, `find_choice`, `builtin_choices`, `choices_for`, `ANALYTICAL`, `PROBLEM_KEYS` | The one eligibility rule (anchor D-033 of plan baa37f40). Targets, classifier intents, spelling table, CLI types and solution keys all derive from it. |
+| `selection.py` | `StrategyChoice`, `strategy_choices`, `eligible_choices`, `classification_intents`, `find_choice`, `builtin_choices`, `choices_for`, `ANALYTICAL`, `PROBLEM_KEYS` | The one eligibility rule. Targets, classifier intents, spelling table, CLI types and solution keys all derive from it. |
 | `primitives.py` | `private_primitives`, `strategy_for`, `validate_solution`, `execute_calculation`, `is_solution` | Tools `reasoning_calculate` (always) and, when `choices` is given, `reasoning_select`, `reasoning_validate`. |
 | `calculator.py` | `evaluate_expression`, `calculate` | Standard library only; imports nothing of `fsm_llm`. Input is untrusted model text. |
 | `executables.py` | `builtin_executables`, `strategy_builtins`, `strategy_registry`, `strategy_id`, `SOLVE_ID` | Nine `GraphExecutable` strategies plus `reasoning.solve` (`_SolveDocument`, run through `asolve`, not resumable). |
-| `strategy_files.py` | `FSM_NAMES`, `STRATEGY_ORDER`, `load_document`, `load_fsm`, `strategy_facts`, `solution_keys`, `strategy_id` | Imports nothing else of the package. Holds the `# DECISION` anchors that bind the JSON files. |
+| `strategy_files.py` | `FSM_NAMES`, `STRATEGY_ORDER`, `load_document`, `load_fsm`, `strategy_facts`, `solution_keys`, `strategy_id` | Imports nothing else of the package. Holds the comments that state the rules of the JSON files. |
 | `constants.py` | `ReasoningType`, `OrchestratorStates`, `ContextKeys`, `Defaults`, `ErrorMessages`, `ORCHESTRATOR_HANDLER_ONLY_KEYS`, `SOLVE_DRIVER_KEYS`, tool and executable ids, `solve_step_budget` | State-name constants must match `strategies/orchestrator.json`; `select`, `record_selection`, `validate` have no constant. |
 | `utilities.py` | `lookup_reasoning_type`, `map_reasoning_type`, `get_available_reasoning_types` | Built per call from `selection.choices_for`. |
 | `exceptions.py` | `ReasoningError`, `ReasoningExecutionError`, `ReasoningRegistryError` | |
@@ -151,7 +151,7 @@ Strategy files:
 - `hybrid` is the only strategy with a loop: `critical_evaluation` returns to `identify_components` while `needs_refinement == true` and `visits.critical_evaluation < 3`, else goes to `integrate_solution`. `identify_components` clears the body keys and `needs_refinement` on every entry; without the clear the loop is a no-op. Do not replace the `visits` bound with a model-counted value.
 - The eight chat strategies (all but `simple_calculator`) give every state `context_scope.read_keys`: the four problem keys plus keys of earlier states, never the state's own declared keys; `hybrid` has its own windows and its first state also reads `evaluation_results`. Do not strip or widen these: unscoped prompts exceed the prompt size cap.
 - File text must equal `json.dumps(json.loads(text), indent=2, ensure_ascii=True) + "\n"` (ASCII, LF).
-- Comments cannot live in JSON; the `# DECISION` anchors that bind these files are in `strategy_files.py`.
+- Comments cannot live in JSON; the comments that state the rules of these files are in `strategy_files.py`.
 
 Runtime:
 
@@ -179,7 +179,7 @@ Runtime:
 
 ## Working here
 
-- Read the `# DECISION` anchors first: `solving.py`, `selection.py`, `calculator.py`, `constants.py`, `__main__.py`, and `strategy_files.py` for every rule about the JSON files.
+- Read the comments beside the code first: `solving.py`, `selection.py`, `calculator.py`, `constants.py`, `__main__.py`, and `strategy_files.py` for every rule about the JSON files.
 - After editing a `body.fsm`, regenerate fixtures in `tests/fixtures/executables/reasoning/` with `.venv/bin/python -m tests.executables_corpus --write` and review the hash pins in `tests/test_fsm_llm_reasoning/test_golden_tables.py`.
 - The `recommend_strategy` state of `strategies/classifier.json` is generated from `selection.py`: `.venv/bin/python -m tests.test_fsm_llm_reasoning.classifier_file --write`. Do not edit it by hand.
 - New built-in strategy: add `strategies/<name>.json` with the envelope shape above, add the name to `FSM_NAMES` and `STRATEGY_ORDER`, add the `ReasoningType` member, add `reasoning.<name>` to `execute_reasoning.call.choose.targets`, regenerate the classifier file and the fixtures. CLI `--type` and `--list-types` need no edit.

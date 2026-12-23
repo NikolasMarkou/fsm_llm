@@ -69,10 +69,7 @@ def _shown_call(call: ToolCall) -> ToolCall:
     The tool ran with ``call``; the returned trace (read by the monitor)
     gets this copy.
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-027 (carries
-    # 06a5ec0a/D-016): the trace, `agent_trace` and logs hold this redacted
-    # copy; the tool gets the real arguments. Do NOT trace `call` itself and
-    # do NOT add a second matcher: `redact_secret_entries` is the one rule.
+    # The trace, `agent_trace` and logs hold this redacted copy while the tool gets the real arguments; never trace `call` itself, and `redact_secret_entries` is the one matcher.
     return call.model_copy(
         update={"parameters": redact_secret_entries(call.parameters)}
     )
@@ -85,12 +82,7 @@ def _turn_calls(reply: Any) -> list[dict[str, Any]] | None:
     ``arguments`` (core's normaliser guarantees it for a ``calls`` reply; a
     result planted or damaged in context is refused here, whole turn).
     """
-    # DECISION plan-2026-10-01T093600-944e2692/D-033: a call with an empty
-    # tool name is malformed, like one with non-object arguments: the whole
-    # turn runs nothing and the loop ends `malformed` (core's normaliser
-    # already makes a provider turn with a nameless call `kind="malformed"`,
-    # D-027). Do NOT run it as an unknown tool and continue the loop (the
-    # e1f63a9 behaviour): a nameless call is a garbled turn, not a choice.
+    # A call with an empty tool name is malformed: the whole turn runs nothing and the loop ends `malformed`; never run it as an unknown tool and continue.
     calls = reply.get("calls") if isinstance(reply, dict) else None
     if not isinstance(calls, list) or not calls:
         return None
@@ -149,13 +141,7 @@ def _execute(tools: ToolRegistry, entry: dict[str, Any], trace: list[Any]) -> st
 
 def _stop_reason(how: str, answer: str) -> str:
     """The ``forced_stop_reason`` of a loop that ended *how* with *answer*, ``""`` for success."""
-    # DECISION plan-2026-10-01T093600-944e2692/D-027 (carries
-    # bf7ffe24/D-005): success = the loop reached a tool-call-free final
-    # turn AND the answer (after any repair) is not blank. Do NOT count
-    # "a tool ran" as success (three live runs that wrote nothing read as
-    # success) and do NOT let a repair relabel an exhausted or malformed
-    # loop a success. The verdict reaches `success` only through the one
-    # seam (`_run_outcome`, D-028). See decisions.md D-027.
+    # Success is a tool-call-free final turn with a non-blank answer; never count "a tool ran" as success, and a repair never relabels an exhausted or malformed loop.
     if how == NativeLoopEnd.EXHAUSTED:
         return StopReason.MAX_ITERATIONS.value
     if how != NativeLoopEnd.FINAL or not answer.strip():
@@ -172,13 +158,7 @@ def run_turn(
     parse_structured: _Parse | None,
 ) -> dict[str, Any]:
     """The reply of one loop turn: run its calls or end the loop (see the module text)."""
-    # DECISION plan-2026-10-01T093600-944e2692/D-027 (carries
-    # bf7ffe24/D-016): a malformed tool turn ends the LOOP, not the run:
-    # the trace and answer gathered so far survive and the post-loop
-    # turns still run. Do NOT route it back to `call_model` (the same
-    # tools against the same history garbled again on the one measured
-    # occurrence) and do NOT raise. A provider outage is not a malformed
-    # turn: core raises it and the run fails. See decisions.md D-027.
+    # A malformed tool turn ends the loop, not the run: the trace and answer so far survive and the post-loop turns still run; never route it back to `call_model`, never raise.
     reply: Any = context.get(_K.MODEL_REPLY)
     kind = reply.get("kind") if isinstance(reply, dict) else None
     transcript = list(context.get(_K.TRANSCRIPT) or [])
@@ -206,8 +186,7 @@ def run_turn(
     repair = bool(how) and (
         parse_structured is not None and parse_structured(answer) is None
     )
-    # DECISION plan-2026-10-01T093600-944e2692/D-009: each post-loop turn sends its OWN copy
-    # of the transcript plus one nudge. Do NOT append a nudge to the shared transcript.
+    # Each post-loop turn sends its own copy of the transcript plus one nudge; never append a nudge to the shared transcript.
     return {
         _K.TRANSCRIPT: transcript,
         _K.FORCE_MESSAGES: [
@@ -231,13 +210,7 @@ def run_turn(
 
 def run_forced(context: dict[str, Any], *, tools: ToolRegistry) -> dict[str, Any]:
     """The forced reply: run its calls. A malformed one runs nothing and keeps the rest."""
-    # DECISION plan-2026-10-01T093600-944e2692/D-027 (carries
-    # bb230f18/D-003): the forced write is the MODEL's call (named
-    # `tool_choice`, tools only, never `response_format`), made at most
-    # once after the loop, run through `tools.execute` like every
-    # other tool call, never around the registry. Do NOT synthesise the call
-    # in the driver, do NOT loop, and do NOT let a malformed forced turn
-    # touch the answer or success. See decisions.md D-027.
+    # The forced write is the model's call, made at most once after the loop and run through `tools.execute`; never synthesise it or loop, and a malformed forced turn never touches the answer.
     reply = context.get(_K.FORCED_REPLY)
     kind = reply.get("kind") if isinstance(reply, dict) else None
     calls = _turn_calls(reply) if kind == "calls" else None

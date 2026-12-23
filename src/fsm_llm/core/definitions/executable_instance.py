@@ -86,12 +86,7 @@ __all__ = [
     "variable_problems",
 ]
 
-# DECISION plan-2026-12-16T004830-b437dce8/D-040
-# The ``fsm_llm`` entry of a tool's and a code-backed executable's template-identity payload. A call
-# record shows that identity to the model, so do NOT hash ``__version__`` here or in either recipe:
-# a release alone would change request bytes. Bump it only when the identity rule itself changes,
-# never at a release. The value is the release the rule dates from, so recorded identities hold.
-# See decisions.md D-040.
+# The identity format reaches the model through call records, so it never hashes ``__version__``: bump it only when the identity rule itself changes.
 IDENTITY_FORMAT = "0.15.0"
 
 
@@ -173,11 +168,7 @@ def identity_of(
     is hashed as written (``canonical_digest``). The instance identity is ``None`` when no instance is given. Raises
     ``ExecutableDocumentError`` only for a tree nested past ``MAX_DOCUMENT_DEPTH``.
     """
-    # DECISION plan-2026-11-20T055240-ace7a8c8/D-056: pydantic dumps only the shallow header;
-    # `metadata` and `body.fsm` (free-form `dict[str, Any]`) go through `_json_tree`. Do NOT dump
-    # them with `model_dump`: its recursion guard is a per-platform constant (Windows refuses
-    # what Linux dumps, and a small stack crashes the process), so an identity would depend on
-    # the machine. The result is byte equal to the old whole-model dump.
+    # Only the shallow header goes through `model_dump`; `metadata` and `body.fsm` go through `_json_tree`, because pydantic's recursion guard differs per platform.
     dump = template.model_dump(
         mode="json",
         by_alias=True,
@@ -211,14 +202,7 @@ def substitute_variables(node: Any, values: Mapping[str, str]) -> Any:
     ``RecursionError``); the caller still bounds the depth (``MAX_DOCUMENT_DEPTH``). Raises
     ``ValueError`` (no value in the text) for a cyclic structure: it has no finite copy.
     """
-    # DECISION plan-2026-11-28T050702-8525c797/D-007: do NOT make this recursive again: a
-    # document under the depth cap raised `RecursionError` when its caller stood deep in the stack.
-    # Do NOT walk a container once and share its copy (the `seen` rule of the sibling walks that
-    # only READ): this one BUILDS, and a shared container must be filled in every place. A cycle
-    # is told from a shared container by the containers of the CURRENT path (`active`), left by an
-    # exit marker pushed under the children. The marker HOLDS the container: a Mapping that builds
-    # its values on access makes temporaries whose id a later container would reuse and be refused
-    # as a cycle. Do NOT keep only `id(item)` there.
+    # Iterative (no `RecursionError`) and it builds: a shared container is filled in every place, and a cycle is told by the current path, whose markers hold the container.
     holder: list[Any] = [None]
     stack: list[tuple[Any, Any, Any]] = [(node, holder, 0)]
     rebuilt: list[tuple[Any, Any, list[Any], type]] = []  # list or tuple subclasses
@@ -259,13 +243,7 @@ def substitute_variables(node: Any, values: Mapping[str, str]) -> Any:
     return holder[0]
 
 
-# DECISION plan-2026-11-24T043150-a555dcfe/D-033
-# The ONE place where a caller's arguments become an input VALUE. Do NOT render into the body, a
-# variable, a persona or an instruction (V4 refuses a body that uses a placeholder of a template),
-# do NOT rescan a rendered value, do NOT pass an argument on as an input (the placeholders are
-# consumed), do NOT accept an argument that is neither a declared (or optional) input nor a
-# placeholder of a template: an internal-prefixed name is never either, so a caller cannot
-# smuggle a driver key through the arguments. A new input channel belongs in the contract.
+# The one place a caller's arguments become an input value: never rendered into the body or rescanned, and an undeclared or internal-prefixed argument is refused.
 def render_inputs(
     contract: Contract, inputs: Mapping[str, Any], *, optional: Collection[str] = ()
 ) -> Mapping[str, Any]:
@@ -383,10 +361,7 @@ def _pattern_instance(
             raise InstantiationError(
                 f"the body nests deeper than {MAX_DOCUMENT_DEPTH} levels"
             )
-        # DECISION plan-2026-12-12T001207-8c77cf9e/D-100
-        # Variables are filled BEFORE the expansion. Do NOT substitute after it: an option value
-        # would then be rescanned for `{{name}}` markers. Its being inert rests on this order and
-        # on the expander never walking an expression result again. See decisions.md D-100.
+        # Variables are filled before the expansion, so an option value is never rescanned for `{{name}}` markers.
         filled = substitute_variables(patched, values)
         if "template" in patched:
             filled = expand_with_options(filled, resolved)

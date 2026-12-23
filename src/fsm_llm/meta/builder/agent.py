@@ -24,14 +24,7 @@ from .results import ResultsMixin
 from .runs import RunMixin
 from .session import SessionMixin
 
-# DECISION plan-2026-12-09T152531-f2de25c6/D-035
-# A keyword of an ``Agent`` that the meta-builder does not read is refused BY NAME, at the
-# constructor: it would otherwise land in
-# ``api_kwargs`` and reach the provider as an unknown request setting, a silent no-op or a provider
-# error far from the cause. ``_CONFIG_OWNED`` belong on ``MetaBuilderConfig``; ``_UNREAD`` are the
-# settings of an ``Agent`` the meta-builder never uses (the removed spellings of
-# ``MetaBuilderConfig``). Do NOT let either through to ``api_kwargs`` and do NOT turn the lists
-# into a whitelist: ``seed``, ``caching``, ``handlers``, ``llm_interface`` are real passthrough.
+# An ``Agent`` keyword the meta-builder does not read is refused by name at the constructor, never passed to ``api_kwargs``; the lists are no whitelist (``seed``, ``caching``, ``handlers``, ``llm_interface`` pass).
 _CONFIG_OWNED = ("model", "temperature", "max_tokens", "timeout_seconds")
 _UNREAD = (
     "max_iterations",
@@ -48,7 +41,7 @@ _UNREAD = (
 
 
 def _refuse_keywords(name: str, api_kwargs: dict[str, Any]) -> None:
-    """Raise ``TypeError`` naming a keyword the meta-builder cannot take (see the anchor above).
+    """Raise ``TypeError`` naming a keyword the meta-builder cannot take (see the comment above).
 
     Contract: *api_kwargs* is what the constructor received beyond its named keywords; returns
     ``None`` when no name is refused. The misplaced HITL and tool keywords are refused by the

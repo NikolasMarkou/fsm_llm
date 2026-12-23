@@ -169,7 +169,7 @@ All errors subclass `EventLogError(FSMError)`.
 
 ## Working here
 
-- Read the `# DECISION` comment above code before changing it; each states what not to do.
+- Read the comment above code before changing it; each states what not to do.
 - New event type: add it to `EventType`, to `PRODUCED_TYPES` once a product path writes it, to `privacy.SHAPE_FIELDS` (an unlisted type keeps no fields at `shape`), to `checkpoint.CHECKPOINT_TYPES` if it announces an act, and to `stores.stack.NON_MOVING_TYPES` if it can arrive below the top frame without implying a pop.
 - New field on a produced event: it is dropped at `shape` unless added to `SHAPE_FIELDS`. Never add a `*_ref` or free text there.
 - A new async write path goes through `EventLog.lane_call` or `lane_after`; keep the sync path inline.

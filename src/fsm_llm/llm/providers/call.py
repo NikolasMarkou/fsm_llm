@@ -54,13 +54,7 @@ def warn_bypassed_twins(cls: type, twins: Iterable[str] = _SYNC_TWINS) -> None:
     outside this package, ``abc`` and any ``__init_subclass__`` (the class statement, also
     through an intermediate class with its own hook); nothing else is read or changed.
     """
-    # DECISION plan-2026-11-19T025425-51fde95b/D-009: this only WARNS and changes no dispatch.
-    # An async caller reaches the inherited native twin, so an override of the sync name alone
-    # is bypassed; do NOT make `acall` MRO-aware to fix that here (a second rule inside the
-    # hot helper that the engine part of the async core would have to carry and test).
-    # The reverse (an `a` twin overridden alone) is NOT warned (D-045): it is the normal way to
-    # wrap a twin with `await super()`, and a body that really suspends is a documented rule.
-    # See decisions.md D-009.
+    # This only warns and changes no dispatch: never make `acall` MRO-aware, and an `a` twin overridden alone is supported and not warned.
     for name in twins:
         twin = async_name(name)
         if name in vars(cls) and twin not in vars(cls):
@@ -144,37 +138,22 @@ class CallMixin:
         # Make the API call
         response = await acall(self, "_send", call_params, call_type=call_type)
 
-        # Validate response structure. D-022: `getattr(response, "choices", None)`
+        # Validate response structure. `getattr(response, "choices", None)`
         # replaces `hasattr(response, "choices") and response.choices` -- see the
-        # D-022 comment of ``LiteLLMInterface.agenerate_response_stream`` for why this
+        # comment of ``LiteLLMInterface.agenerate_response_stream`` for why this
         # "not falsy" shape is safe to convert.
         choices = getattr(response, "choices", None) if response else None
         if not choices:
             raise LLMResponseError("Invalid response structure from LLM")
 
         choice = choices[0]
-        # D-022: `getattr(choice, "message", None) is not None` replaces
+        # `getattr(choice, "message", None) is not None` replaces
         # `hasattr(choice, "message")` -- safe, since a `message` attribute
         # present-but-`None` falls through to the SAME raise via the `content`
         # check below either way (`hasattr(None, "content")` is `False`).
         #
         # The SECOND check is deliberately LEFT as `hasattr()`, not converted.
-        # DECISION plan-2026-09-20T114608-a8e47b88/D-022
-        # `hasattr(choice.message, "content")` checks only that the `content`
-        # ATTRIBUTE EXISTS, regardless of its value -- and a real litellm
-        # `Message` legitimately carries `content=None` for an Ollama
-        # reasoning-only reply (H3, `test_make_llm_call_recovers_from_none_content`).
-        # `getattr(choice.message, "content", None) is not None` CANNOT
-        # replicate this: it cannot distinguish "attribute absent" from
-        # "attribute present, value None" (both collapse to the same `None`),
-        # so it would raise "Response missing message content" for that
-        # legitimate None-content case, before `_extract_content_from_thinking`
-        # ever runs -- a real regression, not a style nit. Confirmed empirically
-        # (not just reasoned): temporarily forcing this conversion during EXECUTE
-        # made `test_make_llm_call_recovers_from_none_content` fail. This is the
-        # `hasattr()` call D-003 already reserved: "falls back to a documented
-        # exception... only if that test cannot be made to pass." See decisions.md
-        # D-022 (this call site) and D-003 (the original judgment call).
+        # `hasattr` is required: a real Message may carry `content=None` (a reasoning-only reply), which `getattr(..., None)` cannot tell from an absent attribute.
         message = getattr(choice, "message", None)
         if message is None or not hasattr(message, "content"):
             raise LLMResponseError("Response missing message content")
@@ -205,17 +184,7 @@ class CallMixin:
         Returns the extracted content string, or ``None`` if no reasoning
         trace is present.
         """
-        # DECISION plan-2026-07-21T045419-9925aa3a/D-002
-        # The reasoning-trace field-name resolution (reasoning_content ->
-        # legacy thinking -> thinking_blocks) now lives in the SINGLE shared
-        # `resolve_reasoning_trace` (llm/text.py) so this reader and
-        # engine/classification.py::_extract_response can never re-diverge. Do NOT
-        # revert to a `hasattr(message, "thinking")`/`.thinking`-only read:
-        # installed litellm RENAMES `thinking` to `reasoning_content` and
-        # DELETES `thinking` before building the Message/Delta object, making a
-        # `.thinking`-only read dead code for the project's own
-        # former default model. Rationale + anti-simplification note live at the
-        # resolver's D-002 anchor. See decisions.md D-001/D-002.
+        # The trace field is resolved by the one shared `resolve_reasoning_trace`; never read `.thinking` alone here (litellm renames it).
         trace = resolve_reasoning_trace(message)
         if not trace:
             return None

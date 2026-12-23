@@ -841,8 +841,7 @@ def _c12_pathological_graph() -> list[Any]:
 class TestStep14_2:
     """Review pass 2 concern 1 (API half): only the lock-timeout refusal
     (``ConversationBusyError``) blocks ``API.end_conversation``; any other
-    failure of the ended-cache snapshot is logged and the end proceeds
-    (plan-2026-09-21T203800-8a03483a/D-053)."""
+    failure of the ended-cache snapshot is logged and the end proceeds."""
 
     @pytest.mark.usefixtures("_c12_short_lock_timeout")
     def test_c12_refusal_is_conversation_busy_error(self):
@@ -907,12 +906,11 @@ class _MeetOnEvict(dict):
 
 class TestStep2EndedCacheRace:
     """P0-1: ``_ended_conversations`` is written, evicted and read only under
-    ``API._stack_lock`` (plan-2026-09-22T080837-8b258a25/D-003)."""
+    ``API._stack_lock``."""
 
 
 class TestStep2GetterFallbacks:
-    """P1-4 / P1-5: all four conversation getters share one fallback rule
-    (plan-2026-09-22T080837-8b258a25/D-004)."""
+    """P1-4 / P1-5: all four conversation getters share one fallback rule."""
 
     def test_p1_4_has_conversation_ended_unknown_id_is_false(self):
         assert _a2026_09_22_api().has_conversation_ended("never-started") is False

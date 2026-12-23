@@ -240,12 +240,7 @@ class FSMLibrary:
                 return None
             raise LibraryError(str(exc)) from exc
 
-    # DECISION plan-2026-12-16T004830-b437dce8/D-035
-    # Confinement and the atomic write are the ones of `core.fsm_library`, the store every library
-    # shares (this supersedes the separate copy of plan 2cefeb61 D-008). Do NOT write a record or
-    # definition in place (a crash would leave a torn trust file, refused as corrupt forever), do
-    # NOT drop the 0600 mode and do NOT let the core error class out: this library raises its
-    # own `LibraryError`. See decisions.md D-035.
+    # Confinement and the atomic write are those of `core.fsm_library`: never write in place (a torn trust file), keep the 0600 mode, and raise this library's own `LibraryError`.
     def _write(self, path: Path, text: str) -> None:
         try:
             store._create(path, text, overwrite=True, what="a procedure", mode=0o600)
@@ -481,9 +476,7 @@ class FSMLibrary:
                 "successes": record.stats["successes"] + success,
             }
             record = record.model_copy(update={"stats": stats})
-            # DECISION plan-2026-11-10T194139-2cefeb61/D-062
-            # A repaired child is never trusted by a run count: only `approve`
-            # (a human) moves it. Do NOT test the parent field or the lifecycle.
+            # A repaired child is never trusted by a run count, only by `approve` (a human); never test the parent field or the lifecycle.
             if (
                 trust_after_successes is not None
                 and record.lifecycle == LIFECYCLE_VERIFIED

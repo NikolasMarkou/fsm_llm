@@ -37,16 +37,7 @@ class LiteLLMEmbedder(_Metered):
         vectors = embedder.embed(["first text", "second text"])
     """
 
-    # DECISION plan-2026-10-01T093600-944e2692/D-005 [SUPERSEDED BY
-    # plan-2026-11-19T025425-51fde95b/D-007 on "the one ``embedding`` binding":
-    # ``aembedding`` is a second binding of the same module, sent by ``_asend``
-    # through the same ``aembed`` body]: one concrete embedder
-    # owns the one ``embedding`` binding. Do NOT add an ``embed`` method to
-    # ``LLMInterface``/``LiteLLMInterface`` (the embedding model differs from
-    # the chat model and would inherit the chat model's credentials), do NOT
-    # add an Embedder ABC (one implementation; consumers plug custom backends
-    # in through a callable ``embed_fn``), and do NOT call
-    # ``litellm.embedding`` anywhere else. See D-005.
+    # One concrete embedder owns the embedding bindings: no `embed` on LLMInterface, no Embedder ABC, no `litellm.embedding` call anywhere else.
     def __init__(
         self,
         model: str,
@@ -117,11 +108,7 @@ class LiteLLMEmbedder(_Metered):
         )
         params["input"] = batch
         meter = _meter_of(self)
-        # DECISION plan-2026-11-19T025425-51fde95b/D-008: in async mode a cancelled request
-        # was already sent (and may be billed), so it counts as an error and the cancel goes
-        # on unchanged; in sync mode only `Exception` counts, as in `_send` (a CancelledError
-        # out of the sync `embedding` is no cancel of ours). Do NOT widen the sync arm.
-        # See decisions.md D-046.
+        # In async mode a cancelled request was already sent, so it counts as an error and the cancel goes on; the sync arm stays `Exception` only.
         counted = Exception if SYNC.get() else (Exception, asyncio.CancelledError)
         try:
             response = await acall(self, "_send", params)

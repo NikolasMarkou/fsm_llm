@@ -86,11 +86,7 @@ def save_design(
             f"the design session is {size} bytes; a file holds at most {MAX_DESIGN_BYTES}",
             code="invalid",
         )
-    # DECISION plan-2026-11-30T235344-030aea07/D-041
-    # A design file holds what the user typed (change requests, in full) and every draft, so it is
-    # created owner-only (0600), not with the umask like a library entry. Do NOT drop the mode
-    # "to match the other folders", and do NOT promise that a secret typed into a request is
-    # filtered: nothing here can tell free text from a secret, the file is private instead.
+    # A design file holds what the user typed, so it is created owner-only (0600); nothing here filters a secret typed into a request.
     _create(path, text, overwrite, "a design session", _DESIGN_MODE)
     return path
 

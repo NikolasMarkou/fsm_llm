@@ -6,7 +6,7 @@ The whole pytest test tree of the FSM-LLM repository, at `tests/`. It holds one 
 
 FSM-LLM is a Python framework that runs conversations as JSON-defined finite state machines (FSMs) driven by an LLM. The code ships as one package, `fsm_llm`, with the subpackages `agents`, `reasoning`, `workflows`, `monitor`, `eval`, `synthesis` and `testing`. This tree checks all of it.
 
-Almost every test replaces the LLM with a scripted fake, so the default run needs no network, no API key and no running model. A small number of live tests talk to a local Ollama server and skip themselves when it is not there. Many tests pin bugs found in past audits; their names and docstrings cite the audit id or a `DECISION plan-.../D-NNN` note that explains why the behaviour is the way it is.
+Almost every test replaces the LLM with a scripted fake, so the default run needs no network, no API key and no running model. A small number of live tests talk to a local Ollama server and skip themselves when it is not there. Many tests pin bugs found in past audits; their names and docstrings say why the behaviour is the way it is.
 
 ## How it works
 
@@ -47,7 +47,7 @@ flowchart TD
 | `test_fsm_llm_eval/` | `fsm_llm.eval` and the `fsm-llm-eval` CLI: example scoring, case datasets, config, statistics, result files |
 | `test_fsm_llm_synthesis/` | `fsm_llm.synthesis`: the gates, the library, the executor, the concierge end to end. `reference_tasks.py` holds the 16 reference tasks of the retired synthesis bench with their `hand_fsm`, `host_definition` and the user-turn loop `drive_fsm` (the live blocks s0 to s2, all INCONCLUSIVE, are recorded in `docs/synthesis.md`). |
 | `test_fsm_llm_testing/` | `fsm_llm.testing`, the public test-helper subpackage: its layering (imported by name, loaded by no library module, no `pytest`, `litellm` or other subpackage) |
-| `test_fsm_llm_regression/` | One class per fixed bug across core, reasoning, workflows, CLI and packaging text, plus the layout safety nets (module path map, anchor multiset, 800-line guard) |
+| `test_fsm_llm_regression/` | One class per fixed bug across core, reasoning, workflows, CLI and packaging text, plus the layout safety nets (module path map, 800-line guard) |
 | `test_examples/` | Every JSON file under `examples/` loads, parses as an `FSMDefinition` and passes `FSMValidator`, and every call into `fsm_llm` in the `examples/**/*.py` scripts still binds to the live signature, checked with `ast` and `inspect.signature` without running an example; `test_example_scripted_paths.py` drives shipped example FSMs offline with the public `fsm_llm.testing` doubles, scripted user and assertions, reading them as they are; `test_example_import_paths.py` resolves every `fsm_llm` import of the example scripts (module and name) without editing one; `test_example_roles.py` runs the host code of the three role examples with scripted models |
 
 ## Files at this level
@@ -59,7 +59,7 @@ flowchart TD
 - `test_integration_ollama.py` - all marked `integration`, `real_llm` and `slow`. Most run a real conversation on `ollama_chat/qwen3.5:9b-q8_0` and skip without it; the classes `TestWorkflowUTCConsistency` and `TestParallelStepIsolation` check workflow timestamps and parallel-step context isolation with no model.
 - `fixtures/test_fsm_definitions/minimal_fsm.json` - a one-state FSM loaded by the `sample_fsm_definition` fixture (the fixture writes it if missing).
 - `fixtures/api_snapshot.txt` - the public API snapshot written by `scripts/api_snapshot.py` (`make api-snapshot`) and compared by `test_fsm_llm_regression/test_api_snapshot.py`; a test fixture, not documentation, regenerated and reviewed in the same commit as an API change.
-- `fixtures/module_path_map.json` and `fixtures/anchor_multiset.json` - the layout plan's module path map and the baseline multiset of `plan-<id>/D-NNN` tokens of `src/`; read by `test_fsm_llm_regression/test_module_path_map.py` and `test_decision_anchor_multiset.py`.
+- `fixtures/module_path_map.json` - the layout plan's module path map; read by `test_fsm_llm_regression/test_module_path_map.py`.
 
 ## How to use it
 

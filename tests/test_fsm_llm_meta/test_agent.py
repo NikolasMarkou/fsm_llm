@@ -38,7 +38,7 @@ class TestOfflineNetworkGuard:
 
 
 class TestSchemaEchoRejection:
-    """DECISION plan_2026-05-30_26c9510a/D-001 [STALE] — a JSON-schema echo must be
+    """A JSON-schema echo must be
     rejected, not silently assembled into an empty 'Unnamed FSM' stub."""
 
     def test_run_raises_on_schema_echo(self):
@@ -117,8 +117,6 @@ class TestLlmCallProviderFailure:
     answered with nothing. It must raise ``BuilderError`` (an ``AgentError``
     subclass) chained from core's ``LLMResponseError`` (which chains the
     provider exception).
-
-    DECISION plan-2026-07-20T040150-876e7164/D-006 [STALE].
     """
 
     def test_provider_failure_raises_builder_error_chained(self, monkeypatch):
@@ -171,7 +169,7 @@ class TestLlmCallProviderFailure:
 
 
 class TestWorkflowRunEnum:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-010: the response format constrains ``run`` to the
+    """The response format constrains ``run`` to the
     ids of the allow-list (the grammar that steers a small model off an id that is not allowed),
     and the enum survives into the ``response_format`` that is actually sent (and into Ollama's
     ``format`` grammar)."""
@@ -266,25 +264,6 @@ _METHODS_OF = {
 class TestMetaBuilderAgentPackageLayout:
     """``meta/builder.py`` is a package at the same dotted path (step 90 of
     plan d454fd62): ``MetaBuilderAgent`` is a shell over five mixins."""
-
-    def test_every_decision_anchor_sits_with_the_code_it_constrains(self):
-        from pathlib import Path
-
-        import fsm_llm.meta.builder as facade
-
-        root = Path(facade.__file__).parent
-        for module, token in (
-            ("hints", "944e2692/D-044"),
-            ("handlers", "944e2692/D-035"),
-            ("assembly", "26c9510a/D-001"),
-            ("runs", "876e7164/D-006"),
-            ("session", "944e2692/D-025"),
-            ("session", "944e2692/D-023"),
-        ):
-            assert token in (root / f"{module}.py").read_text(encoding="utf-8"), (
-                module,
-                token,
-            )
 
     def test_a_log_record_is_named_after_its_module(self):
         from loguru import logger

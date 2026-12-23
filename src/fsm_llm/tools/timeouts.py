@@ -21,10 +21,7 @@ class ToolTimedOut(ToolExecutionError):
     """``call_with_timeout`` stopped waiting: the call's outcome is unknown."""
 
 
-# DECISION plan-2026-12-08T081741-86494fb1/D-015
-# A looping body learns from the CALLER that nobody waits. Do NOT have it measure a deadline of its
-# own (it starts before or after the caller's wait: a round would end early and look complete, or
-# start work after the timeout). The events chain, so a nested timed call sees an outer expiry.
+# A looping body learns from the caller that nobody waits; it never measures a deadline of its own, and the events chain through nested timed calls.
 # one event per timed call this thread runs inside, set once its caller stopped waiting
 _GIVEN_UP: contextvars.ContextVar[tuple[threading.Event, ...]] = contextvars.ContextVar(
     "fsm_llm_tool_given_up", default=()
@@ -42,18 +39,8 @@ def call_abandoned() -> bool:
     return any(event.is_set() for event in _GIVEN_UP.get())
 
 
-# DECISION plan-2026-10-01T093600-944e2692/D-008: `timeout_seconds` is enforced
-# here, in the one execute path, with a daemon worker thread (supersedes D-026
-# of plan 65baa765, whose runtime enforcement point no longer exists). Do NOT
-# hold the registry's lock while waiting, do NOT run a tool without `timeout_seconds` in a
-# thread (every call would pay one), and do NOT claim the tool was stopped: a
-# Python thread cannot be killed, so a timed-out tool keeps running (one more
-# live thread per timed-out call; a tool that keeps hanging accumulates them).
-# DECISION plan-2026-10-01T093600-944e2692/D-033: every step that can fail
-# runs BEFORE `thread.start()`; do NOT add one after it (a tool that ran must
-# never be reported as a plain failure, and a retry-safe one would be re-run),
-# and do NOT report a timeout as a failure: its outcome is unknown
-# (`ToolResult.timed_out`).
+# `timeout_seconds` is enforced here with a daemon worker thread: never hold the registry lock while waiting, thread an untimed tool or claim the tool was stopped.
+# Every step that can fail runs before `thread.start()`, and a timeout is reported as outcome unknown, never as a plain failure.
 def check_timeout(tool_name: str, timeout_seconds: Any) -> None:
     """Raise ``ToolExecutionError`` (``TOOL_BAD_TIMEOUT``) unless *timeout_seconds* is
     a finite number in ``(0, Defaults.MAX_TOOL_TIMEOUT_S]`` (a bool is not one).

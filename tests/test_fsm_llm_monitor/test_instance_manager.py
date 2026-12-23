@@ -368,7 +368,7 @@ class TestAgentConcurrencyHardening:
 
 
 class TestStubToolExecution:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-024 (review W5): the stub
+    """The stub
     tools a launched agent gets (``stub_fn(**kwargs)``, no schema) must run."""
 
 
@@ -912,27 +912,6 @@ class TestInstanceManagerPackageLayout:
     """``monitor/instance_manager.py`` is a package at the same dotted path:
     ``InstanceManager`` is a shell over five mixins, the ``Managed*`` classes
     sit in one module, a private name lives in its defining module."""
-
-    def test_every_decision_anchor_sits_with_the_code_it_constrains(self):
-        # token -> module -> count
-        expected = {
-            "plan-2026-11-25T145435-659c07c3/D-009": {"agent": 1},
-            "plan_2026-05-29_0c00a594/D-003": {"agent": 2, "manager": 1},
-            "plan-2026-07-20T040150-876e7164/D-003": {"snapshots": 1},
-            "plan-2026-09-12T065608-089d0ec7/D-007": {"lifecycle": 1},
-            "plan-2026-09-12T135914-45a654de/D-017": {"snapshots": 1},
-            "plan-2026-09-28T090000-3c9e41d2/D-002": {"snapshots": 1},
-            "plan-2026-09-28T090000-3c9e41d2/D-003": {"handlers": 1},
-            "plan-2026-11-05T134105-5ed71cf2/D-015": {"lifecycle": 1},
-            "plan-2026-11-05T185903-5980fbb7/D-005": {"lifecycle": 1},
-        }
-        texts = {
-            path.stem: path.read_text(encoding="utf-8")
-            for path in _package_dir().glob("*.py")
-        }
-        for token, where in expected.items():
-            found = {stem: text.count(token) for stem, text in texts.items()}
-            assert {s: n for s, n in found.items() if n} == where, token
 
     def test_a_log_record_is_named_after_the_module_that_logs_it(self):
         from loguru import logger

@@ -26,7 +26,7 @@ Interface contract:
   seen through ``_PipelineServices``: the executor reads the members listed there and nothing
   else. ``state`` is the instance's current state. Must set
   ``instance.last_extraction_response`` to what it returns and take no snapshot of its own
-  (Pass 1 runs outside the atomicity blocks of the turn; the anchors in
+  (Pass 1 runs outside the atomicity blocks of the turn; the comments in
   ``engine/turn/driver.py`` hold the rule). May raise ``LLMResponseError``.
 - ``cleans_extracted``: whether the extracted data goes through ``clean_context_keys`` before
   it is committed.

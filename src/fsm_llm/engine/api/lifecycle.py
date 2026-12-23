@@ -3,7 +3,7 @@ ended-conversation cache, the getters, ``end_conversation``, ``list_active_conve
 ``cleanup_stale_conversations``.
 
 The order in ``end_conversation`` (cache read, then the frames, then the bookkeeping drop under
-one ``_stack_lock`` hold) is the contract of the anchors below.
+one ``_stack_lock`` hold) is the contract of the comments below.
 """
 
 from __future__ import annotations
@@ -154,15 +154,7 @@ class LifecycleMixin(_ApiSurface):
         held by another API on a shared event log) raises its error at once, before the
         writer release, so it never closes a writer this API did not open.
         """
-        # DECISION plan-2026-09-21T203800-8a03483a/D-050
-        # Read the cache, then end the frames, and only THEN drop the API
-        # bookkeeping. Do NOT pop conversation_stacks /
-        # _last_accessed first: a refused end (C12) then vanished from the API
-        # while its FSMManager instance stayed allocated, and no sweep could
-        # find it again (review W2). Do NOT swallow a refusal: a frame whose
-        # end raised while its instance is still present was refused and
-        # nothing was torn down, so the caller must see the FSMError. Do NOT
-        # use the unbounded getters for the cache: they waited forever.
+        # Read the cache, end the frames, then drop the API bookkeeping; dropping first loses a refused end, and a refusal must reach the caller.
         try:
             current_fsm_id: str | None = self._get_current_fsm_conversation_id(
                 conversation_id
@@ -171,12 +163,7 @@ class LifecycleMixin(_ApiSurface):
             current_fsm_id = None
         ended_cache: dict[str, Any] | None = None
         if current_fsm_id is not None:
-            # DECISION plan-2026-09-21T203800-8a03483a/D-053
-            # Only the lock-timeout refusal blocks the end. Do NOT re-raise
-            # every snapshot error while the instance is present: a context the
-            # data walker refuses (`ContextFilterError`) or any other read
-            # failure then made the conversation impossible to end or sweep
-            # (review pass 2). The ended cache is best-effort. See D-053.
+            # Only the lock-timeout refusal blocks the end; any other snapshot error is skipped (the ended cache is best effort), or the conversation could never be ended.
             try:
                 ended_cache = self.fsm_manager.get_end_snapshot(current_fsm_id)
             except ConversationBusyError:
@@ -227,12 +214,7 @@ class LifecycleMixin(_ApiSurface):
                 else:
                     logger.warning(f"Error ending FSM {frame_id}: {e!s}")
 
-        # DECISION plan-2026-09-22T080837-8b258a25/D-003
-        # The cache write and FIFO eviction share the bookkeeping drop's hold.
-        # Do NOT move them after this block: a reader in between saw neither
-        # the live conversation nor its cache entry, and two ends evicting at
-        # once popped the same key (KeyError). Only dict ops here: never call
-        # FSMManager under _stack_lock (the snapshot was taken above). D-003.
+        # The cache write and eviction share this lock hold with the bookkeeping drop (a reader in between saw neither); dict ops only, never call FSMManager here.
         with self._stack_lock:
             self.conversation_stacks.pop(conversation_id, None)
             self._last_accessed.pop(conversation_id, None)
@@ -259,15 +241,7 @@ class LifecycleMixin(_ApiSurface):
         if end_error is not None:
             raise end_error
 
-    # DECISION plan-2026-12-11T071623-9ee64bbc/D-024
-    # A detach lets go of a conversation WITHOUT ending it: the event log keeps the whole stack and
-    # `API.resume` (any API, EventLog or process) continues it. Do NOT end it here (END handlers
-    # would run and the ended cache would answer "ended"), do NOT write a `stack/pop` or a
-    # `turn/end` (the fold must give back the stack the live API showed), do NOT keep the writer
-    # (another EventLog must take the lock at once), do NOT detach with no log or a `shape` log
-    # (nothing could continue it), and do NOT check a turn and then drop the records in two steps:
-    # the manager takes every gate without waiting and drops the frames in ONE `_lock` hold, and the
-    # settle mark is held for the whole detach. See decisions.md D-024.
+    # Detach lets go without ending: no END handlers, no stack/pop or turn/end, the writer released, refused with no log or a shape log, frames dropped in one lock hold.
     def detach(self, conversation_id: str) -> None:
         """Let go of a conversation without ending it: its event log keeps the continuation.
 

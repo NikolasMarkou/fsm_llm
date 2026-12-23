@@ -88,12 +88,7 @@ def get_timeout(
     category_timeouts: Mapping[str, int] = CATEGORY_TIMEOUTS,
 ) -> int:
     """Timeout for one example: per-example table, then category table, then default."""
-    # DECISION plan-2026-09-29T061903-581c2634/D-003
-    # Do NOT let `default` (the --timeout flag) win over the tables, and do not
-    # take min()/max() with it. This is the historical scripts/eval.py rule;
-    # changing it changes which examples time out, and new scores would stop
-    # being comparable with Run 001-006 in EVALUATE.md. To shorten or lengthen
-    # a tabled example, override the table entry from a --config file.
+    # The tables win over `default` (the --timeout flag), with no min() or max(): changing this breaks score comparability with the earlier runs in EVALUATE.md.
     if name in example_timeouts:
         return example_timeouts[name]
     if category in category_timeouts:

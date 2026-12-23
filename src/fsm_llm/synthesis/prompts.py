@@ -4,14 +4,9 @@ Synthesis prompts: the compile system prompt, the goal fence and the repair turn
 The goal is untrusted caller text. It reaches the strong model only through
 ``goal_block``; the system prompt is built from the policy alone.
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-005
-# Steering is prompt text, not a schema: a JSON-schema description is not
-# model-visible over ollama, and the meta-builder schema cannot express
-# conditions or priorities. Do NOT send a ``response_format`` for the compile,
-# do NOT put the goal (or a marker line) in the system message, and do NOT
-# build a marker from characters the goal can contain: ``goal_block`` defangs
-# ``[ ] < >`` so no goal can spell ``GOAL_BEGIN`` or ``GOAL_END``, and strips
-# control characters so it stays one line.
+Steering is prompt text, not a schema: never send a ``response_format`` for the compile or put
+the goal or a marker line in the system message, and ``goal_block`` defangs ``[ ] < >`` and
+strips control characters so no goal can spell ``GOAL_BEGIN`` or ``GOAL_END``.
 """
 
 from __future__ import annotations
@@ -121,15 +116,7 @@ def operator_line() -> str:
     return f"Operators in logic (any other name is rejected): {names}."
 
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-108
-# The `missing` sentence exists because a compile wrote {"and": [{"missing": ["k"]},
-# {">=": [{"var": "k"}, 1]}]} to mean "k is present and in range" (live, s2 y2): that
-# edge can never fire. Do NOT make G6a accept it and do NOT name a task here.
-# DECISION plan-2026-11-10T194139-2cefeb61/D-106
-# The LABELS rule exists because a compiled "the X the user gives" for a key the goal
-# says to decide read null at run time and, with no value gate on the edge, the
-# gate-owned happy path said the filler. Do NOT make the gates accept the filler,
-# do NOT name a task or a label here.
+# The `missing` sentence exists because a compile wrote `missing` AND a range test to mean "present and in range", an edge that never fires; G6a stays, and no task is named here.
 def system_prompt(policy: SynthesisPolicy) -> str:
     """The compile system prompt for ``policy``: format, gate rules, example.
 
@@ -216,13 +203,7 @@ def goal_block(goal: str) -> str:
     return _fence(GOAL_BEGIN, GOAL_END, goal, GOAL_CHARS)
 
 
-# DECISION plan-2026-11-19T025425-51fde95b/D-051
-# The near-miss record is shown as VALID compact JSON (``ensure_ascii``, one line)
-# in a code fence longer than any backtick run in it, NOT through ``_fence`` and
-# ``safe_text``: the bracket look-alikes made ``{"\u203a=": ...}`` which a strong
-# model copied into its reply (D-099 of plan 2cefeb61) and failed G1. Do NOT
-# defang or cut it (a record over ``REFERENCE_CHARS`` is not shown at all), and
-# do NOT put it in the system prompt.
+# The near-miss record is shown as valid compact JSON in a code fence longer than any backtick run in it, never defanged or cut (too long is not shown), never in the system prompt.
 def reference_block(record: dict[str, Any]) -> str | None:
     r"""The stored near miss ``record`` as VALID JSON in a code fence, between the
     ``REFERENCE_BEGIN`` and ``REFERENCE_END`` lines; ``None`` when its compact

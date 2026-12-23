@@ -32,12 +32,7 @@ FIELD_EXTRACTION_CLAUSE = (
     "Only if the user states it in this message; otherwise leave it unset."
 )
 _CLAUSE_TAIL = re.compile(r"otherwise leave (?:it|them) unset", re.IGNORECASE)
-# DECISION plan-2026-11-28T175224-276ef57a/D-069
-# Every per-key entry also says that a message answering another question gives null: the engine asks
-# the next state's key what the SAME message holds, and a 9b stored the day sentence as the reason
-# (6 of 6 runs with the clause alone, 0 of 6 with this sentence added). Do NOT rely on the clause
-# alone (the model copies it into its own text, so the code adds it only when it is missing), and do
-# NOT soften the engine's extraction boilerplate for this: it serves every hand-written FSM.
+# Every per-key entry also says a message answering another question gives null; code adds it only when missing, and the engine's extraction boilerplate stays as is.
 FIELD_NULL_SENTENCE = "If the message answers a different question, the value is null."
 _FIELD_TEXT_CHARS = (
     4000  # an entry holds at most 5000 characters (FieldExtractionConfig)
@@ -80,11 +75,7 @@ def check_context_key(key: object) -> str:
     return name
 
 
-# DECISION plan-2026-12-04T145454-32019baf/D-018
-# the role-name rule lives HERE beside `check_context_key`, and
-# `meta/builder/roles.py` re-exports it. `roles.py` imports this module, so `set_role` importing
-# the rule from `roles.py` would be an import cycle. Do NOT move it there and do NOT copy the
-# rule: it is the loader's own `is_role_name`.
+# The role-name rule lives here beside `check_context_key` and `meta/builder/roles.py` re-exports it (the reverse is an import cycle); never copy the rule.
 def check_role_name(name: object) -> str:
     """Return ``name`` stripped when it is a role name a model may use, else raise.
 
@@ -175,10 +166,7 @@ class FSMArtifactBuilder:
         self.initial_state: str | None = None
         self.states: dict[str, dict[str, Any]] = {}
 
-    # DECISION plan-2026-10-02T105536-042b086f/D-012
-    # Do NOT make this a class-level list (all instances would share it) and do NOT
-    # drop the property to require super().__init__() (the tools must work for
-    # subclasses that skip it). See decisions.md D-012.
+    # Never a class-level list (shared by all instances) and never drop the property: subclasses that skip super().__init__() must work.
     @property
     def _warnings(self) -> list[str]:
         # Lazy so a subclass that skips ``super().__init__()`` still works. Kept
@@ -255,12 +243,7 @@ class FSMArtifactBuilder:
         state_id = state_id.strip()
 
         if not state_id:
-            # DECISION plan-2026-10-02T052921-89b03f61/D-005
-            # Call-time BuilderError refusals (here and in every mutator below)
-            # are the one carve-out from "validate only in build()". Do NOT
-            # move them into build(): the LLM tools and _assemble_* need
-            # per-call feedback, and a bad model reply must skip one item, not
-            # abort the whole artifact.
+            # Call-time BuilderError refusals are the one carve-out from validating in build(): a bad model reply must skip one item, not abort the whole artifact.
             raise BuilderError("State ID cannot be empty", action="add_state")
         keys = _context_keys(required_context_keys or [])
         if role is not None:
@@ -304,16 +287,9 @@ class FSMArtifactBuilder:
     def _apply_extraction(self, state_id: str) -> None:
         """Write the extraction text of ``state_id`` where it belongs.
 
-        # DECISION plan-2026-11-28T175224-276ef57a/D-044
-        # A state with required keys carries its text as one ``field_extractions`` entry per
-        # key and NO state-level ``extraction_instructions``: the state-level text is what
-        # starts the engine's additive bulk pass, which minted keys no state declares (15 of
-        # 15 builds) and a second copy of each value (12 of 15). Do NOT put the text back at
-        # state level, do NOT restrict the engine pass instead (D-033: the engine is not
-        # changed), and do NOT drop the clause from the entries (the extraction after a
-        # transition filled the next key from the previous answer, D-020). A state with no
-        # key takes the keys its gated edges read (D-046: the gate is the one key it must
-        # collect for the edge to pass); with no gate either it keeps the text at state level.
+        A state with keys (its required keys, else the keys its gated edges read) carries its text as one
+        ``field_extractions`` entry per key and no state-level ``extraction_instructions``, which would
+        start the engine's additive bulk pass; with no key and no gate the text stays at state level.
         """
         if state_id not in self._extraction_text:
             return  # a state written into ``states`` by hand has no recorded text: untouched
@@ -332,10 +308,8 @@ class FSMArtifactBuilder:
     def _bool_gate_keys(state: dict[str, Any]) -> set[str]:
         """Keys an edge of ``state`` compares ``==`` or ``!=`` with the word true or false.
 
-        # DECISION plan-2026-11-28T175224-276ef57a/D-067
-        # A yes/no key is a ``bool`` extraction: as ``str`` the model wrote "yes please" and
-        # the gate ``== "true"`` never passed. Do NOT widen the evaluator or
-        # ``parse_bool_word`` to read "yes" as true.
+        A yes/no key is a ``bool`` extraction (as ``str`` the gate ``== "true"`` never passed); never
+        widen the evaluator or ``parse_bool_word`` to read "yes" as true.
         """
         logic = [
             c.get("logic") or {}

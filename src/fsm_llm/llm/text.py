@@ -26,21 +26,7 @@ def resolve_reasoning_trace(message: Any) -> str | None:
         - Never raises for any input (uses ``getattr(..., None)``, never
           ``hasattr``/attribute access that could fail on a stripped object).
     """
-    # DECISION plan-2026-07-21T072826-e3131cc2/D-002
-    # Do NOT revert this to `hasattr(message, "thinking")` or a `.thinking`-only
-    # read. The installed litellm range RENAMES the raw `thinking` field to
-    # `reasoning_content` and DELETES `thinking` before building the
-    # Message/Delta object, so a `.thinking`-only read is DEAD CODE for the
-    # project's former default model (ollama_chat/qwen3.5:4b, measured).
-    # `reasoning_content` is read FIRST; the legacy `thinking` string is kept so the D-023 divergence
-    # tests stay green; `thinking_blocks` is a last-resort join of the provider's
-    # typed reasoning segments. This is the SINGLE resolver shared by
-    # llm/providers/call.py::_extract_content_from_thinking and llm/providers/reply.py::_completion_response
-    # (the reply reader of `complete`, which the classifier uses) so the
-    # readers can never re-diverge (the NL1 bug was engine/classification.py holding
-    # its own stale copy).
-    # Mirrors the original C2 anchor plan-2026-07-21T045419-9925aa3a/D-002.
-    # See decisions.md D-002.
+    # Read `reasoning_content` first, never `.thinking` alone (litellm renames the field); this is the single resolver every reply reader shares.
     trace = getattr(message, "reasoning_content", None) or getattr(
         message, "thinking", None
     )
@@ -70,13 +56,8 @@ def remove_think_blocks(content: str) -> str:
     An opening tag with no closing tag after it is left in place, as are all
     later opening tags (none of them can have a closer either). Never raises.
 
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-010
-    # Do NOT restore ``re.sub(r"<think>.*?</think>", "", ..., re.DOTALL)``:
-    # on ``"<think>a" * n`` every opening tag scans to the end of the string
-    # looking for a closer that does not exist, so it is O(n^2) (50,000 tags
-    # took minutes) on text that arrives straight from the provider while the
-    # caller holds the per-conversation lock. Once ONE opener has no closer no
-    # later opener can have one, so the scan stops there. See decisions.md D-010.
+    Do not restore the lazy ``<think>.*?</think>`` regex: with unclosed opening tags
+    it is O(n^2) on provider text, so the scan stops at the first opener with no closer.
     """
     open_tag, close_tag = "<think>", "</think>"
     parts: list[str] = []
@@ -172,17 +153,8 @@ def strip_think_and_fences(content: str) -> str:
         - Never raises for any ``str`` input.
     """
     content = remove_think_blocks(content).strip()
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-030
-    # No re.MULTILINE: only a fence that STARTS the reply is a wrapper. With
-    # `^` matching at every line, an inline code fence in prose
-    # ('Use:\n```python\nprint(1)\n```') lost its markers. Do NOT re-add it (LS-09).
-    # DECISION plan-2026-09-19T175721-21cd7f8e/D-048
-    # The CLOSING fence is stripped only after a leading fence was stripped: a
-    # reply that does not start with a fence is not a fenced wrapper, so a
-    # trailing fence is content ('Here:\n```py\nx\n```' keeps both). Do NOT
-    # strip it unconditionally, and do NOT count fences to decide (a heuristic
-    # where the start-of-reply test is structural). Trade-off: a stray closing
-    # fence alone ('{"a": 1}\n```') is kept here; extract_json_from_text recovers.
+    # No re.MULTILINE: only a fence that starts the reply is a wrapper; with it an inline code fence in prose lost its markers.
+    # Strip the closing fence only after a leading fence was stripped; never unconditionally and never by counting fences.
     stripped = re.sub(r"^```(?:json)?\s*\n?", "", content)
     if stripped != content:
         stripped = re.sub(r"\n?```\s*$", "", stripped)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-"""Regression tests for the plan_execute honesty hole (DECISION
-plan_2026-05-31_f08da86d/D-001 [STALE]).
+"""Regression tests for the plan_execute honesty hole.
 
 The plan_execute step tracker appends entries to ``step_results`` that carry a
 ``success`` flag, so they hit the ``_has_execution_evidence`` "list of dicts all
@@ -72,7 +71,7 @@ class _StepToolLLM(LLMInterface):
 
 
 class TestPlanExecuteRecordsTheRealToolOutcome:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-024: each step's tool runs
+    """Each step's tool runs
     with the tool selection extracted for THAT step, and ``check_result``
     records that call's outcome. At 37b38f0 the executor ran on execute_step
     entry (before the step's selection was extracted, so step 1 never called a

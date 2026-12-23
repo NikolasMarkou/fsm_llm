@@ -46,15 +46,7 @@ def _parser_detail(text: str) -> str:
     return ""
 
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-097
-# The strong model's habit (live: 8 first-trial compiles) is to close the
-# `states` object with `]`. The slip is named exactly, so it is repaired here,
-# once, instead of asked again at about 70 s a round. ONLY the kind of a wrong
-# closer changes: a missing closer is NOT appended and a stray one is not
-# dropped (no invented content), and the repaired text goes through every gate
-# like any reply. Do NOT repair a reply that already parses or one that was cut
-# off, do NOT skip G1 for a repaired reply, and do NOT make the scan ignore
-# strings (a `]` inside a string would flip the stack).
+# Only the kind of a wrong closer is repaired, once (the model closes `states` with `]`): nothing appended or dropped, never for a parsing or cut reply, G1 still runs, and the scan stays string-aware.
 _CLOSERS = {"{": "}", "[": "]"}
 _MAX_NESTING = 100
 
@@ -100,16 +92,7 @@ def _repair_brackets(text: str) -> str | None:
     return fixed
 
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-096
-# The bulk pass is the only channel for a later-turn correction (per-field
-# extraction is skip-if-set) and answers under the name its instructions give:
-# a compile that gates on a key it extracts, without naming that key at state
-# level, can never correct a refused value (live: `group_size` for `party_size`).
-# So the sentence is added HERE, on the parsed reply before `run_gates`, and the
-# stored definition is the normalised one. Do NOT change `logic`, do NOT add a
-# field extraction, do NOT run this after the gates, do NOT replace the model's
-# text, do NOT test "mentions" as a substring, and do NOT exceed the policy's text
-# cap (G5 `text-too-long` would reject a compile that passed before).
+# The bulk-extraction sentence naming a gated key is added here on the parsed reply before `run_gates`, within the policy's text cap; never change `logic`, add a field extraction or replace the model's text.
 _INSTRUCTION_CAP = next(
     m.max_length
     for m in State.model_fields["extraction_instructions"].metadata

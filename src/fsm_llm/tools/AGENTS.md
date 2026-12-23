@@ -146,7 +146,7 @@ Imported by module name:
 
 ## Working here
 
-- Read the `# DECISION` anchors next to the code you change; they list approaches that were tried and must not return. The repo checks that anchors are not lost.
+- Read the comments next to the code you change; they list approaches that were tried and must not return.
 - A new public name goes into `__init__.py` `__all__`; then run `make api-snapshot` and review the diff.
 - A change to `subset` semantics or a new `ToolRegistry` subclass needs a row in the wrapper policy table of `ToolRegistry.subset` and usually an `_empty_like` override.
 - A new constant shared with the agents or policy constants classes must stay linked through `mirrors=`; do not copy the value by hand.

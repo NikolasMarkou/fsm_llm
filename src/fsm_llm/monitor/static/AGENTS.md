@@ -147,6 +147,6 @@ Layering:
 - New JSON panel: write it with `jsonViewHtml` and call `highlightJsonIn` after assigning `innerHTML`.
 - A new launchable agent pattern needs no change here; the selects fill from `GET /api/agent/types`.
 - Styling: reuse the `:root` tokens in `style.css`. The Settings page is built to fit one screen; `TestSettingsPageFitsOneScreen` in `tests/test_fsm_llm_monitor/test_app.py` pins its structure.
-- Read `// DECISION plan-.../D-NNN` comments before editing next to them.
+- Read the comments beside the code before editing next to them.
 - New files ship automatically; `tests/test_packaging.py` checks package data coverage. `test_app.py` holds lists of served and existing JS files; update them on a rename or removal.
 - Test from the repo root: `.venv/bin/python -m pytest tests/test_fsm_llm_monitor/`. `test_static_js.py` runs the node probes in `tests/test_fsm_llm_monitor/static_probes/` on a DOM stand-in (`stub.mjs`); without node 18 or newer they skip locally and fail on a Linux GitHub Actions leg. Add a probe for a behavior fix, and check UI changes in a browser with `fsm-llm-monitor` at `http://127.0.0.1:8420`.
