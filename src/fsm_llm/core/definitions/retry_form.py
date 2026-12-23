@@ -21,6 +21,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .call_chain import edge, status_in
+from .derived_forms import form_config, require_failure_edge, silent
 from .kinds import CallStateConfig
 from .limits import (
     DEFAULT_RETRY_MAX_ATTEMPTS,
@@ -28,17 +30,10 @@ from .limits import (
 )
 from .limits import RETRY_ORIGIN as ORIGIN
 
-__all__ = ["RetryConfig", "expand_retry_states", "holds_retry"]
+__all__ = ["RetryConfig", "expand"]
 
 #: The execution forms a retry state replaces with its wrapped call.
 _FORMS = ("llm", "call", "parallel", "wait", "synthesize")
-#: The extraction declarations a retry state may not also carry.
-_EXTRACTION = (
-    "extraction_instructions",
-    "required_context_keys",
-    "field_extractions",
-    "classification_extractions",
-)
 
 
 class RetryConfig(BaseModel):
@@ -60,82 +55,24 @@ class RetryConfig(BaseModel):
     )
 
 
-def holds_retry(data: object) -> bool:
-    """Whether *data* is a definition dict with at least one ``retry`` state."""
-    states = data.get("states") if isinstance(data, Mapping) else None
-    return isinstance(states, Mapping) and any(
-        isinstance(state, Mapping) and state.get("retry") is not None
-        for state in states.values()
-    )
+def expand(
+    state_id: str, state: Mapping[str, Any], data: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """The two or three states of one retry state, by id, the author's id first.
 
-
-def _plain_edge(
-    target: str, text: str, priority: int, logic: dict[str, Any]
-) -> dict[str, Any]:
-    return {
-        "target_state": target,
-        "description": text,
-        "priority": priority,
-        "conditions": [{"description": text, "logic": logic}],
-    }
-
-
-def _silent(sid: str, text: str) -> dict[str, Any]:
-    return {
-        "id": sid,
-        "description": text,
-        "purpose": text,
-        "origin": ORIGIN,
-        "response_instructions": "",
-    }
-
-
-def _config_of(state_id: str, state: Mapping[str, Any]) -> RetryConfig:
-    """The checked config of the raw *state*, or the refusal of the form."""
-    try:
-        config = RetryConfig.model_validate(state["retry"])
-    except ValueError as error:
-        raise ValueError(f"State '{state_id}': {error}") from error
-    if state.get("role") is not None:
-        raise ValueError(f"State '{state_id}': a retry state cannot wear a role")
-    for field in _FORMS:
-        if state.get(field) is not None:
-            raise ValueError(
-                f"State '{state_id}': a retry state cannot also declare {field}"
-            )
-    for field in _EXTRACTION:
-        if state.get(field):
-            raise ValueError(
-                f"State '{state_id}': a retry state cannot also declare {field}"
-            )
-    if not state.get("transitions"):
-        raise ValueError(f"State '{state_id}': a retry state cannot be terminal")
+    Raises ``ValueError`` naming the state for a field that is not a ``RetryConfig``, a
+    role, a terminal state, a spawn or a declared ``on_failure`` that is no transition target.
+    """
+    config = form_config(state_id, state, "retry", RetryConfig, _FORMS)
     if config.call.spawn:
         raise ValueError(
             f"State '{state_id}': a retry state cannot wrap a spawn call "
             "(a spawn returns immediately, so it has no failure to retry)"
         )
     failure = config.call.on_failure
-    targets = {
-        edge.get("target_state")
-        for edge in state["transitions"]
-        if isinstance(edge, Mapping)
-    }
-    if failure not in targets:
-        raise ValueError(
-            f"State '{state_id}': the retry call on_failure {failure!r} is not the "
-            "target of any of its transitions"
-        )
-    return config
-
-
-def _emitted(
-    state_id: str, state: Mapping[str, Any], config: RetryConfig
-) -> dict[str, dict[str, Any]]:
-    """The two or three states of one retry state, by id, the author's id first."""
+    require_failure_edge(state_id, state, "the retry call", failure)
     gate = f"{state_id}__gate"
     backoff = f"{state_id}__backoff"
-    failure = config.call.on_failure
     failure_target = backoff if config.backoff_seconds is not None else gate
     key = f"{state_id}__backoff_result"
     call = config.call.model_dump(mode="json", exclude_none=True, by_alias=True)
@@ -146,33 +83,29 @@ def _emitted(
         if name not in ("retry", "transitions")
     }
     edges = [
-        {**edge, "target_state": failure_target}
-        if isinstance(edge, Mapping) and edge.get("target_state") == failure
-        else edge
-        for edge in state["transitions"]
+        {**written, "target_state": failure_target}
+        if isinstance(written, Mapping) and written.get("target_state") == failure
+        else written
+        for written in state["transitions"]
     ]
     emitted: dict[str, dict[str, Any]] = {
         state_id: {**base, "origin": ORIGIN, "call": call, "transitions": edges},
         gate: {
-            **_silent(gate, "Decide whether to try the call again"),
+            **silent(gate, "Decide whether to try the call again", ORIGIN),
             "transitions": [
-                _plain_edge(
+                edge(
                     state_id,
-                    "Attempts remain",
                     1,
                     {"<": [{"var": f"visits.{state_id}"}, config.max_attempts]},
+                    text="Attempts remain",
                 ),
-                {
-                    "target_state": failure,
-                    "description": "The attempts are spent",
-                    "priority": 2,
-                },
+                edge(failure, 2, text="The attempts are spent"),
             ],
         },
     }
     if config.backoff_seconds is not None:
         emitted[backoff] = {
-            **_silent(backoff, "Wait before trying again"),
+            **silent(backoff, "Wait before trying again", ORIGIN),
             "wait": {
                 "timeout_seconds": config.backoff_seconds,
                 "on_timeout": gate,
@@ -180,43 +113,18 @@ def _emitted(
                 "result_key": key,
             },
             "transitions": [
-                _plain_edge(
+                edge(
                     gate,
-                    "The backoff is over",
                     1,
                     {"==": [{"var": f"{key}.reason"}, "budget_spent"]},
+                    text="The backoff is over",
                 ),
-                _plain_edge(
+                edge(
                     gate,
-                    "The wait failed",
                     2,
-                    {"in": [{"var": f"{key}.status"}, ["failed", "aborted"]]},
+                    status_in(key, "failed", "aborted"),
+                    text="The wait failed",
                 ),
             ],
         }
     return emitted
-
-
-def expand_retry_states(data: dict[str, Any]) -> dict[str, Any]:
-    """*data* with every ``retry`` state expanded; *data* itself when it holds none.
-
-    Never mutates *data*. Raises ``ValueError`` naming the state for a field that is not a
-    ``RetryConfig``, a role, a terminal state, a spawn, a declared ``on_failure`` that is no
-    transition target, or an emitted id the definition already uses.
-    """
-    if not holds_retry(data):
-        return data
-    states: dict[str, Any] = {}
-    for state_id, state in data["states"].items():
-        if not isinstance(state, Mapping) or state.get("retry") is None:
-            emitted = {state_id: state}
-        else:
-            emitted = _emitted(state_id, state, _config_of(state_id, state))
-        for new_id in emitted:
-            if new_id in states or (new_id != state_id and new_id in data["states"]):
-                raise ValueError(
-                    f"State '{state_id}': the retry form needs the state id {new_id!r}, "
-                    "which the definition already uses"
-                )
-        states.update(emitted)
-    return {**data, "states": states}

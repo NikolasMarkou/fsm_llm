@@ -61,16 +61,19 @@ def edge(
     logic: Any = None,
     *,
     requires: Sequence[str] = (),
+    text: str | None = None,
 ) -> dict[str, Any]:
-    """One transition to *target*: ``logic`` is a JsonLogic gate, ``requires`` the context
-    keys the data-flow check may take as written past it."""
+    """One transition to *target*, described by *text*: ``logic`` is a JsonLogic gate,
+    ``requires`` the context keys the data-flow check may take as written past it."""
+    if text is None:
+        text = f"to {target}"
     transition: dict[str, Any] = {
         "target_state": target,
-        "description": f"to {target}",
+        "description": text,
         "priority": priority,
     }
     if logic is not None:
-        condition: dict[str, Any] = {"description": f"to {target}", "logic": logic}
+        condition: dict[str, Any] = {"description": text, "logic": logic}
         if requires:  # tells the data-flow check that the keys exist past this edge
             condition["requires_context_keys"] = list(requires)
         transition["conditions"] = [condition]

@@ -22,6 +22,7 @@ from fsm_llm.constants import DEFAULT_COMPLETION_RESULT_KEY
 from fsm_llm.core.kind_call import EdgeRule, check_result_edges
 from fsm_llm.core.state_kinds import KINDS
 
+from .derived_forms import form_config, require_failure_edge, silent
 from .kinds import SynthesizeConfig
 from .limits import DEFAULT_SYNTHESIS_RESULT_KEY, DEFAULT_SYNTHESIZE_MAX_STEPS
 from .limits import SYNTHESIZE_ORIGIN as ORIGIN
@@ -53,15 +54,6 @@ _RESULT_DEFAULTS = {
 def procedure_id_key(run_result_key: str) -> str:
     """The key of the procedure digest beside the run record key *run_result_key*."""
     return run_result_key.removesuffix("_run") + "_id"
-
-
-def holds_synthesize(data: object) -> bool:
-    """Whether *data* is a definition dict with at least one ``synthesize`` state."""
-    states = data.get("states") if isinstance(data, Mapping) else None
-    return isinstance(states, Mapping) and any(
-        isinstance(state, Mapping) and state.get("synthesize") is not None
-        for state in states.values()
-    )
 
 
 def _edge(target: str, text: str, priority: int, key: str, statuses: list[str]) -> dict[str, Any]:  # fmt: skip
@@ -100,41 +92,6 @@ def _result_value(key: str) -> dict[str, Any]:
             {"if": [compiled, {"var": [f"{key}_run.reason", None]}, {"var": [f"{key}_compile.reason", None]}]},
         ]
     }  # fmt: skip
-
-
-def _config_of(state_id: str, state: Mapping[str, Any]) -> SynthesizeConfig:
-    """The checked config of the raw *state*, or the refusal of the form."""
-    try:
-        config = SynthesizeConfig.model_validate(state["synthesize"])
-    except ValueError as error:
-        raise ValueError(f"State '{state_id}': {error}") from error
-    if state.get("role") is not None:
-        raise ValueError(f"State '{state_id}': a synthesize state cannot wear a role")
-    for field in (spec.config_field for spec in KINDS if spec.config_field):
-        if state.get(field) is not None:
-            raise ValueError(
-                f"State '{state_id}': a synthesize state cannot also declare {field}"
-            )
-    for field in (
-        "extraction_instructions",
-        "required_context_keys",
-        "field_extractions",
-        "classification_extractions",
-    ):
-        if state.get(field):
-            raise ValueError(
-                f"State '{state_id}': a synthesize state cannot also declare {field}"
-            )
-    edges = state.get("transitions")
-    if not edges:
-        raise ValueError(f"State '{state_id}': a synthesize state cannot be terminal")
-    targets = {e.get("target_state") for e in edges if isinstance(e, Mapping)}
-    if config.on_failure not in targets:
-        raise ValueError(
-            f"State '{state_id}': synthesize on_failure {config.on_failure!r} is not the "
-            "target of any of its transitions"
-        )
-    return config
 
 
 def _owned_keys(data: Mapping[str, Any]) -> dict[str, str]:
@@ -182,10 +139,21 @@ def _edge_problem(
     )
 
 
-def _emitted(
-    state_id: str, state: Mapping[str, Any], config: SynthesizeConfig
+def expand(
+    state_id: str, state: Mapping[str, Any], data: Mapping[str, Any]
 ) -> dict[str, dict[str, Any]]:
-    """The four states of one synthesize state, by id, the author's id first."""
+    """The four states of one synthesize state, by id, the author's id first.
+
+    Raises ``ValueError`` naming the state for a field that is not a ``SynthesizeConfig``,
+    a role, a terminal state or edges that do not route the sample results
+    (``kind_call.check_result_edges``).
+    """
+    kinds = [spec.config_field for spec in KINDS if spec.config_field]
+    config = form_config(state_id, state, "synthesize", SynthesizeConfig, kinds)
+    require_failure_edge(state_id, state, "synthesize", config.on_failure)
+    problem = _edge_problem(data, state, config)
+    if problem is not None:
+        raise ValueError(f"State '{state_id}': {problem}")
     key = config.result_key
     run, count, done = (f"{state_id}__{part}" for part in ("run", "count", "done"))
     failed = ["failed", "aborted"]
@@ -194,15 +162,6 @@ def _emitted(
         for name, value in state.items()
         if name not in ("synthesize", "transitions")
     }
-
-    def silent(sid: str, text: str) -> dict[str, Any]:
-        return {
-            "id": sid,
-            "description": text,
-            "purpose": text,
-            "origin": ORIGIN,
-            "response_instructions": "",
-        }
 
     compile_key = f"{key}_compile"
     return {
@@ -233,7 +192,7 @@ def _emitted(
             ],
         },
         run: {
-            **silent(run, "Run the obtained procedure"),
+            **silent(run, "Run the obtained procedure", ORIGIN),
             "call": {
                 "eval": {"graph": {"var": f"{key}_graph"}},
                 "inputs": list(config.inputs),
@@ -245,7 +204,7 @@ def _emitted(
             "transitions": [_edge(count, "The run is over", 1, f"{key}_run", _ENDED)],
         },
         count: {
-            **silent(count, "Report and count the run of the procedure"),
+            **silent(count, "Report and count the run of the procedure", ORIGIN),
             "set": {key: _result_value(key)},
             "call": {
                 "target": RECORD_RUN_TOOL,
@@ -263,7 +222,7 @@ def _emitted(
             ],
         },
         done: {
-            **silent(done, "Report the outcome of the procedure"),
+            **silent(done, "Report the outcome of the procedure", ORIGIN),
             "clear": [
                 f"{key}_{part}"
                 for part in ("graph", "id", "version", "compile", "run", "count")
@@ -271,32 +230,3 @@ def _emitted(
             "transitions": list(state["transitions"]),
         },
     }
-
-
-def expand_synthesize_states(data: dict[str, Any]) -> dict[str, Any]:
-    """*data* with every ``synthesize`` state expanded; *data* itself when it holds none.
-
-    Never mutates *data*. Raises ``ValueError`` naming the state for a field that is not a
-    ``SynthesizeConfig``, a role, a terminal state, edges that do not route the sample
-    results (``kind_call.check_result_edges``) or an emitted id the definition already uses.
-    """
-    if not holds_synthesize(data):
-        return data
-    states: dict[str, Any] = {}
-    for state_id, state in data["states"].items():
-        if not isinstance(state, Mapping) or state.get("synthesize") is None:
-            emitted = {state_id: state}
-        else:
-            config = _config_of(state_id, state)
-            problem = _edge_problem(data, state, config)
-            if problem is not None:
-                raise ValueError(f"State '{state_id}': {problem}")
-            emitted = _emitted(state_id, state, config)
-        for new_id in emitted:
-            if new_id in states or (new_id != state_id and new_id in data["states"]):
-                raise ValueError(
-                    f"State '{state_id}': the synthesize form needs the state id "
-                    f"{new_id!r}, which the definition already uses"
-                )
-        states.update(emitted)
-    return {**data, "states": states}

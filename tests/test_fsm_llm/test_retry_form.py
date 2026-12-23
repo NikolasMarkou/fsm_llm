@@ -18,7 +18,7 @@ from pydantic import ValidationError
 
 from fsm_llm import API
 from fsm_llm.core.codes import Reason
-from fsm_llm.core.definitions import FSMDefinition, State
+from fsm_llm.core.definitions import FSMDefinition, State, derived_forms
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.executable_model import unwritable_forms
 from fsm_llm.testing import ScriptedLLM
@@ -206,6 +206,49 @@ class TestRetryLoads:
 
     def test_a_model_origin_gate_refuses_the_form(self):
         assert "retry" in unwritable_forms()
+
+    def test_every_derived_form_has_an_expander_and_a_model_gate(self):
+        assert list(derived_forms.DERIVED_FORMS) == ["synthesize", "retry"]
+        for form, expander in derived_forms.DERIVED_FORMS.items():
+            assert callable(expander())
+            assert form in unwritable_forms()
+
+    def test_a_third_form_is_one_table_entry_and_one_expander(self, monkeypatch):
+        def expand(state_id, state, data):
+            plain = {name: value for name, value in state.items() if name != "twice"}
+            return {state_id: plain, f"{state_id}__again": {**plain, "id": "b__again"}}
+
+        table = {**derived_forms.DERIVED_FORMS, "twice": lambda: expand}
+        monkeypatch.setattr(derived_forms, "DERIVED_FORMS", table)
+        raw = {
+            "name": "Plain",
+            "description": "d",
+            "initial_state": "a",
+            "states": {
+                "a": {
+                    "id": "a",
+                    "description": "x",
+                    "purpose": "p",
+                    "transitions": [
+                        {"target_state": "b", "description": "go", "priority": 1},
+                        {
+                            "target_state": "b__again",
+                            "description": "go",
+                            "priority": 2,
+                        },
+                    ],
+                },
+                "b": {"id": "b", "description": "y", "purpose": "q", "twice": True},
+            },
+        }
+        assert list(FSMDefinition(**raw).states) == ["a", "b", "b__again"]
+        raw["states"]["b__again"] = {
+            "id": "b__again",
+            "description": "z",
+            "purpose": "r",
+        }
+        with pytest.raises(ValidationError, match="the twice form needs the state id"):
+            FSMDefinition(**raw)
 
 
 class TestRetryRefusals:

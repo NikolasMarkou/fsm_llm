@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.core.definitions.call_chain import DONE, ChainStep, call_chain
+from fsm_llm.core.definitions.call_chain import DONE, ChainStep, call_chain, edge
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 
@@ -17,6 +17,19 @@ def _registry() -> ExecutableRegistry:
 
 def test_an_empty_chain_is_done_at_once() -> None:
     assert list(call_chain([])["states"]) == [DONE]
+
+
+def test_an_edge_is_described_by_its_target_or_by_its_own_text() -> None:
+    assert edge("b", 2, text="go") == {
+        "target_state": "b",
+        "description": "go",
+        "priority": 2,
+    }
+    gated = edge("b", 1, {"var": "x"}, requires=["x"])
+    assert gated["description"] == "to b"
+    assert gated["conditions"] == [
+        {"description": "to b", "logic": {"var": "x"}, "requires_context_keys": ["x"]}
+    ]
 
 
 def _workflow_document(second: dict[str, Any]) -> dict[str, Any]:

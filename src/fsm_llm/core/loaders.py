@@ -40,27 +40,10 @@ def expand_if_template(
         from fsm_llm.core.definitions.expand import expand_document
 
         data = expand_document(data, options)
-    return _expand_forms(data)
+    # never import this at module level: import fsm_llm must load no expander module
+    from fsm_llm.core.definitions.derived_forms import expand_derived_forms
 
-
-def _expand_forms(data: dict[str, Any]) -> dict[str, Any]:
-    states = data.get("states")
-    if not isinstance(states, dict):
-        return data
-    if any(
-        isinstance(state, dict) and "synthesize" in state for state in states.values()
-    ):
-        from fsm_llm.core.definitions.synthesize_form import expand_synthesize_states
-
-        data = expand_synthesize_states(data)
-        states = data.get("states")
-    if isinstance(states, dict) and any(
-        isinstance(state, dict) and "retry" in state for state in states.values()
-    ):
-        from fsm_llm.core.definitions.retry_form import expand_retry_states
-
-        data = expand_retry_states(data)
-    return data
+    return expand_derived_forms(data)
 
 
 def load_fsm_from_file(

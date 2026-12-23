@@ -169,26 +169,10 @@ class FSMDefinition(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _expand_derived_forms(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        states = data.get("states")
-        if isinstance(states, dict) and any(
-            isinstance(state, dict) and "synthesize" in state
-            for state in states.values()
-        ):
-            # the derived form: a synthesize state is call states before anything is validated
-            from .synthesize_form import expand_synthesize_states
+        # never import this at module level: import fsm_llm must load no expander module
+        from .derived_forms import expand_derived_forms
 
-            data = expand_synthesize_states(data)
-        states = data.get("states")
-        if isinstance(states, dict) and any(
-            isinstance(state, dict) and "retry" in state for state in states.values()
-        ):
-            # the derived form: a retry state is the wrapped call, a backoff and a visit gate
-            from .retry_form import expand_retry_states
-
-            data = expand_retry_states(data)
-        return data
+        return expand_derived_forms(data) if isinstance(data, dict) else data
 
     @model_validator(mode="after")
     def validate_fsm_structure(self) -> FSMDefinition:
