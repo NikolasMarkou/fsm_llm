@@ -82,6 +82,7 @@ async def _run_rounds(
     context_hook: _BeforeStep | None = None,
     dwell_steps: int | None = None,
     outcome: _RunOutcome | None = None,
+    stop_at_conversation: bool = False,
 ) -> AsyncGenerator[int, None]:
     """Yield 1, 2, ... once for each step a bounded run is allowed to take.
 
@@ -92,6 +93,7 @@ async def _run_rounds(
        the hook popped it. That offer is no step and is not gated by the budgets.
     2. A top that still waits on its own record after one waiting-only settle: return
        with ``outcome.suspended`` set (no hook, no charge).
+       So does, with ``stop_at_conversation``, a top in a ``conversation`` state.
     3. ``RunBudgetExceededError`` for spent seconds (waived while the current state is in
        ``seconds_exempt``), then for spent steps.
     4. With ``dwell_steps``, a top that stood still for that many steps: return with
@@ -130,6 +132,10 @@ async def _run_rounds(
             if outcome is not None:
                 outcome.suspended = waiting
             return
+        if stop_at_conversation and _at_conversation(api, conversation_id):
+            if outcome is not None:
+                outcome.suspended = Reason.NEEDS_USER_INPUT
+            return
         check_seconds()
         if steps_done >= max_steps:
             raise RunBudgetExceededError("steps", max_steps, steps_done)
@@ -148,6 +154,13 @@ async def _run_rounds(
             check_seconds()
         yield steps_done + 1
         steps_done += 1
+
+
+def _at_conversation(api: _ApiSurface, conversation_id: str) -> bool:
+    """Whether the state on top holds the ``conversation`` form: the one that needs a person."""
+    top, _ = frame_stacks(api).top_and_depth(conversation_id)
+    state = top.fsm_definition.states[api.get_current_state(conversation_id)]
+    return state.conversation is not None
 
 
 def _stack_depth(api: _ApiSurface, conversation_id: str) -> int:
@@ -247,6 +260,7 @@ class RunMixin(_ApiSurface):
         before_step: Callable[[int], None] | None = None,
         seconds_exempt_states: Collection[str] = (),
         dwell_steps: int | None = DEFAULT_DWELL_STEPS,
+        stop_at_conversation: bool = False,
     ) -> tuple[AdvanceResult, ...]:
         """Run message-free steps (``advance``) until the conversation ends.
 
@@ -275,13 +289,16 @@ class RunMixin(_ApiSurface):
                 definition reads ``visits``, the visit counter. A step at a
                 child that a ``call`` state pushed with a turn budget of its
                 own does not count.
+            stop_at_conversation: Return before a step on a ``conversation`` state: for
+                a host that answers a person, after each ``converse``. Leave it off for
+                a graph whose conversation states run with no person (an agent).
 
         Returns:
             The ``AdvanceResult`` of every step, in order; ``()`` when the
             conversation had already ended or already waited. A conversation
             closed during the run ends it normally. When the run stopped
             without ending, the last result carries ``suspended``:
-            ``Reason.NEEDS_USER_INPUT`` (the dwell rule),
+            ``Reason.NEEDS_USER_INPUT`` (the dwell rule, a conversation state),
             ``Reason.AWAITING_NOTICE`` or ``Reason.AWAITING_APPROVAL``;
             ``get_suspension`` answers the last two also after ``()``.
 
@@ -302,6 +319,7 @@ class RunMixin(_ApiSurface):
                 before_step=before_step,
                 seconds_exempt_states=seconds_exempt_states,
                 dwell_steps=dwell_steps,
+                stop_at_conversation=stop_at_conversation,
             )
         )
 
@@ -314,6 +332,7 @@ class RunMixin(_ApiSurface):
         before_step: Callable[[int], Awaitable[None] | None] | None = None,
         seconds_exempt_states: Collection[str] = (),
         dwell_steps: int | None = DEFAULT_DWELL_STEPS,
+        stop_at_conversation: bool = False,
     ) -> tuple[AdvanceResult, ...]:
         """The async twin of ``run_until_terminal``: each step awaits ``aadvance``, and an
         async ``before_step`` (one that returns an awaitable) is awaited."""
@@ -338,6 +357,7 @@ class RunMixin(_ApiSurface):
                 hook,
                 dwell_steps,
                 outcome,
+                stop_at_conversation,
             )
         ) as rounds:
             async for _ in rounds:
@@ -357,6 +377,7 @@ class RunMixin(_ApiSurface):
         before_step: Callable[[int], None] | None = None,
         seconds_exempt_states: Collection[str] = (),
         dwell_steps: int | None = DEFAULT_DWELL_STEPS,
+        stop_at_conversation: bool = False,
     ) -> Iterator[str]:
         """Run message-free steps until the conversation ends, streaming the
         replies.
@@ -382,6 +403,7 @@ class RunMixin(_ApiSurface):
                 before_step=before_step,
                 seconds_exempt_states=seconds_exempt_states,
                 dwell_steps=dwell_steps,
+                stop_at_conversation=stop_at_conversation,
             )
         )
 
@@ -394,6 +416,7 @@ class RunMixin(_ApiSurface):
         before_step: Callable[[int], Awaitable[None] | None] | None = None,
         seconds_exempt_states: Collection[str] = (),
         dwell_steps: int | None = DEFAULT_DWELL_STEPS,
+        stop_at_conversation: bool = False,
     ) -> AsyncGenerator[str, None]:
         """The async twin of ``run_until_terminal_stream``: a plain function (arguments and
         id are checked now) that returns a lazy async generator, each step an
@@ -416,7 +439,13 @@ class RunMixin(_ApiSurface):
         async def _stream() -> AsyncGenerator[str, None]:
             # a stop by the dwell rule just ends the rounds: the stream yields text only
             async with aclosing(
-                _run_rounds(*rounds_args, exempt, hook, dwell_steps)
+                _run_rounds(
+                    *rounds_args,
+                    exempt,
+                    hook,
+                    dwell_steps,
+                    stop_at_conversation=stop_at_conversation,
+                )
             ) as rounds:
                 async for _ in rounds:
                     with _closed_conversation_ends_run(self, conversation_id):

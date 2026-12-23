@@ -22,6 +22,8 @@ DEFAULT_FSM_TEMPERATURE = 0.5
 # The compile budget of a `synthesize` state, under the 120 s a route may take (the turn that
 # obtains also runs the child's greeting).
 SYNTHESIS_MAX_SECONDS = 90
+# Steps one user message may take before the chat gives the turn back (compile, procedure, routing).
+SYNTHESIS_CHAT_MAX_STEPS = 200
 
 # --- Config bounds (enforced by MonitorConfig) ---
 MIN_REFRESH_INTERVAL = 0.5  # seconds

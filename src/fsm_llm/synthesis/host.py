@@ -27,7 +27,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.expand import expand_document
 from fsm_llm.core.definitions.synthesize_form import (
     COMPILE_TARGET,
-    ORIGIN,
     RECORD_RUN_TOOL,
     procedure_id_key,
 )
@@ -214,21 +213,6 @@ class SynthesisRegistry:
     def api_options(self) -> dict[str, Any]:
         """The ``targets=`` and ``tools=`` of an ``API`` that runs synthesize states."""
         return {"targets": self, "tools": self.tools}
-
-    def drive(self, api: API, conversation_id: str) -> list[str]:
-        """Advance *conversation_id* while a synthesize state is at work and no
-        procedure waits for the user; the replies of those steps, empty ones left
-        out. For a host that answers one user message per turn: call it after each."""
-        replies: list[str] = []
-        for _ in range(4 * (20 + 6 * (1 + self.policy.max_repair_rounds))):
-            if api.has_conversation_ended(conversation_id):
-                break
-            frame = api.conversation_stacks[conversation_id][-1]
-            state = frame.fsm_definition.states[api.get_current_state(conversation_id)]
-            if state.origin != ORIGIN and frame.fsm_definition != self._document:
-                break
-            replies.append(api.advance(conversation_id).response or "")
-        return [reply for reply in replies if reply]
 
     def resolve_target(
         self, target_id: str, *, conversation_id: str | None = None

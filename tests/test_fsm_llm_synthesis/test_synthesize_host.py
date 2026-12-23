@@ -164,11 +164,14 @@ class TestAnOkRun:
         rig.run()
         assert rig.state == "booked" and len(rig.strong.requests) == 2
 
-    def test_drive_leaves_a_conversation_outside_a_synthesize_state_alone(
+    def test_a_run_that_stops_at_a_conversation_takes_no_step_outside_a_synthesize_state(
         self, valid_fsm
     ):
         rig = make_rig(valid_fsm)
-        assert rig.registry.drive(rig.api, rig.conv) == []
+        steps = rig.api.run_until_terminal(
+            rig.conv, max_steps=5, stop_at_conversation=True
+        )
+        assert steps == ()
         assert rig.state == "start"
 
 

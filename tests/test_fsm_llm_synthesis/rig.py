@@ -67,7 +67,10 @@ class Rig:
 
     def converse(self, message: str) -> str:
         replies = [self.api.converse(message, self.conv)]
-        replies += self.registry.drive(self.api, self.conv)
+        steps = self.api.run_until_terminal(
+            self.conv, max_steps=120, stop_at_conversation=True
+        )
+        replies += [step.response or "" for step in steps]
         return "\n".join(r for r in replies if r)
 
     def step_until(self, done: Callable[["Rig"], bool], max_steps: int = 120) -> None:

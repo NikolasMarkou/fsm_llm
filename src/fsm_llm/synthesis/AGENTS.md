@@ -15,7 +15,7 @@ Purpose: Runtime FSM synthesis: a model compiles a goal into an FSM, gates judge
 | Path | Holds |
 | --- | --- |
 | `__init__.py`, `__version__.py` | The import surface (static `__all__`); the package version |
-| `host.py` | `SynthesisRegistry` (`api_options`, `drive`, `obtain`/`aobtain`, `admits_graph_value`), `Obtained`: the target resolver of `synthesis.compile` and its frame program |
+| `host.py` | `SynthesisRegistry` (`api_options`, `obtain`/`aobtain`, `admits_graph_value`), `Obtained`: the target resolver of `synthesis.compile` and its frame program |
 | `documents/compile.json` | The compile as a `template` FSM document (reuse, prompt, write, judge, repair, simulate, review, approve, store) |
 | `compile_primitives.py` | The private tools of that document (`compile_reuse`, `compile_prompt`, `compile_judge`, `compile_repair`, `compile_simulate`, `compile_review`, `approve_procedure`, `compile_store`), `checked_request` |
 | `reply.py` | One model reply to one `GateReport`: bracket repair, `normalise_extraction`; no model call |

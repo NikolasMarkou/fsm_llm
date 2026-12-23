@@ -13,7 +13,7 @@ from typing import Any
 
 from fsm_llm import API, RoleCatalog
 from fsm_llm.core.codes import MessageSource, message_source
-from fsm_llm.core.definitions import MissingExecutorError
+from fsm_llm.core.definitions import MissingExecutorError, RunBudgetExceededError
 from fsm_llm.core.fsm_library import load_fsm
 from fsm_llm.engine.api.chat_calls import finish_calls
 from fsm_llm.llm import resolve_model
@@ -22,6 +22,7 @@ from fsm_llm.runtime import EventLog
 
 from ..constants import (
     DEFAULT_FSM_TEMPERATURE,
+    SYNTHESIS_CHAT_MAX_STEPS,
     SYNTHESIS_MAX_SECONDS,
 )
 from ..definitions import (
@@ -180,16 +181,24 @@ def _build_api(
 
 
 def _step_on(inst: ManagedFSM, conversation_id: str, response: str) -> str:
-    """*response* followed by the replies of the steps a synthesize state takes on its own.
+    """*response*, followed by what the states that need no person say.
 
-    The compile, the push of the procedure and the steps after it are turns of the conversation,
-    so one user message is followed by ``SynthesisRegistry.drive``. A host with no synthesize
-    state gets *response* back untouched.
+    The compile of a synthesize state, the push of the procedure and the steps after it are
+    turns of the conversation, so one user message is followed by a run to the next
+    ``conversation`` state. Any other host runs its call frames with ``finish_calls``.
     """
     if inst.synthesis is None:
+        return finish_calls(inst.api, conversation_id, response)
+    try:
+        steps = inst.api.run_until_terminal(
+            conversation_id,
+            max_steps=SYNTHESIS_CHAT_MAX_STEPS,
+            stop_at_conversation=True,
+        )
+    except RunBudgetExceededError as error:
+        logger.warning(f"a synthesize state spent its {error.budget} budget")
         return response
-    replies = inst.synthesis.drive(inst.api, conversation_id)
-    return "\n".join(r for r in (response, *replies) if r)
+    return "\n".join(r for r in (response, *(s.response for s in steps)) if r)
 
 
 def _pump(inst: ManagedFSM) -> None:
@@ -325,8 +334,6 @@ class FsmMixin(_InstanceSurface):
         with message_source(MessageSource.REMOTE_CLIENT):
             response = inst.api.converse(message, conversation_id)
             response = _step_on(inst, conversation_id, response)
-        if inst.synthesis is None:
-            response = finish_calls(inst.api, conversation_id, response)
         _pump(inst)
         current_state = inst.api.get_current_state(conversation_id)
         is_terminal = inst.api.has_conversation_ended(conversation_id)

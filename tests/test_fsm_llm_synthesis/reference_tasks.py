@@ -233,7 +233,15 @@ def drive_fsm(
     user, said, turns = User(task.users), OPENER, []
     try:
         for _ in range(MAX_USER_TURNS):
-            replies = [api.converse(said, conv), *registry.drive(api, conv)]
+            replies = [
+                api.converse(said, conv),
+                *(
+                    s.response
+                    for s in api.run_until_terminal(
+                        conv, max_steps=200, stop_at_conversation=True
+                    )
+                ),
+            ]
             reply = "\n".join(r for r in replies if r)
             turns.append([said[:300], reply[:300]])
             if api.has_conversation_ended(conv):

@@ -23,8 +23,10 @@ from fsm_llm import (
     RunBudgetExceededError,
     constants,
 )
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResponse
 from fsm_llm.llm import LiteLLMInterface
+from fsm_llm.testing import ScriptedLLM
 from tests.conftest import bind_api_clock
 from tests.test_fsm_llm.test_advance import (
     _CHUNKS,
@@ -1356,3 +1358,71 @@ class TestMaxSecondsType:
                 )
 
                 assert results[-1].ended is True
+
+
+class TestStopAtConversation:
+    """``stop_at_conversation``: the run of a host that answers a person stops where only a
+    person can go on, and passes the states with no form."""
+
+    @staticmethod
+    def _api() -> API:
+        def state(state_id: str, *targets: str, **extra: Any) -> dict[str, Any]:
+            edges = [{"target_state": t, "description": "go"} for t in targets]
+            return {
+                "id": state_id,
+                "description": state_id,
+                "transitions": edges,
+                **extra,
+            }
+
+        def talk(text: str) -> dict[str, Any]:
+            return {"purpose": "talk", "response_instructions": text}
+
+        states = [
+            state("ask", "bind", conversation=talk("Ask")),
+            state("bind", "route", set={"n": 1}),
+            state("route", "answer"),
+            state("answer", "end", conversation=talk("Answer")),
+            state("end"),
+        ]
+        definition = {
+            "name": "Stop",
+            "description": "chat, two states with no form, chat",
+            "initial_state": "ask",
+            "states": {s["id"]: s for s in states},
+        }
+        return API.from_definition(
+            definition, llm_interface=ScriptedLLM(default_response="said")
+        )
+
+    def test_it_passes_the_states_with_no_form_and_stops_at_the_next_one(self):
+        api = self._api()
+        cid, _ = api.start_conversation()
+        assert api.converse("hi", cid) == ""  # lands in `bind`, which says nothing
+        steps = api.run_until_terminal(cid, max_steps=9, stop_at_conversation=True)
+        assert [s.state_after for s in steps] == ["route", "answer"]
+        assert steps[-1].response == "said"
+        assert steps[-1].suspended is Reason.NEEDS_USER_INPUT
+        assert not api.has_conversation_ended(cid)
+
+    def test_a_conversation_on_top_takes_no_step_and_no_budget(self):
+        api = self._api()
+        cid, _ = api.start_conversation()
+        assert api.run_until_terminal(cid, max_steps=1, stop_at_conversation=True) == ()
+        assert api.get_current_state(cid) == "ask"
+
+    def test_the_stream_stops_at_the_same_state(self):
+        api = self._api()
+        cid, _ = api.start_conversation()
+        api.converse("hi", cid)
+        text = api.run_until_terminal_stream(
+            cid, max_steps=9, stop_at_conversation=True
+        )
+        assert "".join(text) == "said"
+        assert api.get_current_state(cid) == "answer"
+
+    def test_it_is_off_by_default(self):
+        api = self._api()
+        cid, _ = api.start_conversation()
+        api.run_until_terminal(cid, max_steps=9)
+        assert api.has_conversation_ended(cid)
