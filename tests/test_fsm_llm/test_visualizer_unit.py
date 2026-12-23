@@ -2,7 +2,7 @@
 Unit tests for the fsm_llm.core.visualize package (the old fsm_llm.visualizer).
 
 Tests cover:
-- visualize_fsm_ascii: basic FSM, multi-state FSM, different styles
+- visualize_fsm_ascii: basic FSM, multi-state FSM
 - generate_enhanced_ascii_diagram: diagram generation
 - sort_states_logically: ordering guarantees
 - build_state_boxes: box generation
@@ -12,8 +12,6 @@ Tests cover:
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -161,61 +159,6 @@ def _reproducer_fsm_data():
         "initial_state": "s1",
         "states": {"s1": {"id": "s1", "purpose": "p", "transitions": []}},
     }
-
-
-class TestVisualizeFSMAsciiEmptyTextFields:
-    """`visualize_fsm_ascii` must never raise out of the public API.
-
-    These call the exported `visualize_fsm_ascii` directly, NOT the CLI wrapper
-    `visualize_fsm_from_file` -- the wrapper is shielded by its own
-    try/except, so asserting through it would be verification theatre.
-
-    `style="full"` is the default and the only style that renders the metadata
-    section; compact/minimal skip it entirely.
-    """
-
-
-# ==================================================================
-# PYTHONHASHSEED determinism (B7 / SC-03)
-# ==================================================================
-
-# Rendered in a SUBPROCESS on purpose: PYTHONHASHSEED is read once at interpreter
-# startup, so set iteration order cannot be perturbed in-process. The probe imports the
-# fixture helper from this very module rather than restating it, so the two can't drift.
-_RENDER_PROBE = """
-import json, sys
-sys.path.insert(0, sys.argv[1])
-from test_visualizer_unit import _unsorted_terminal_fsm_data
-from fsm_llm.core.visualize import visualize_fsm_ascii
-
-data = _unsorted_terminal_fsm_data()
-sys.stdout.write(
-    json.dumps({s: visualize_fsm_ascii(data, style=s) for s in ("full", "compact")})
-)
-"""
-
-
-def _render_under_hashseed(seed):
-    """Render the unsorted-terminal FSM in a fresh interpreter at a given hash seed."""
-    env = dict(os.environ, PYTHONHASHSEED=seed)
-    proc = subprocess.run(
-        [sys.executable, "-c", _RENDER_PROBE, str(Path(__file__).parent)],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return json.loads(proc.stdout)
-
-
-class TestVisualizationIsHashSeedIndependent:
-    """Regression: terminal states were ordered by set iteration order (unstable).
-
-    Seeds 0 and 1 were empirically confirmed to produce DIFFERENT output for both
-    affected styles before the `sorted()` fix, so this pair is pinned deliberately.
-    `style="minimal"` is not covered: it routes through `sort_states_by_depth` and was
-    never exposed.
-    """
 
 
 # ------------------------------------------------------------------
@@ -395,9 +338,7 @@ class TestMissingInitialStateIsDiagnosable:
 
     def test_a_well_formed_fsm_is_unaffected(self):
         """Over-correction guard: the new check must not reject valid input."""
-        for style in ("full", "compact", "minimal"):
-            output = visualize_fsm_ascii(_multi_state_fsm_data(), style=style)
-            assert "init" in output
+        assert "init" in visualize_fsm_ascii(_multi_state_fsm_data())
 
 
 # ------------------------------------------------------------------
@@ -442,8 +383,7 @@ class TestDanglingTransitionTargetIsDiagnosable:
             _linear_fsm_data,
             _unsorted_terminal_fsm_data,
         ):
-            for style in ("full", "compact", "minimal"):
-                assert visualize_fsm_ascii(fixture(), style=style)
+            assert visualize_fsm_ascii(fixture())
 
 
 class TestTruncationIsVisibleAndUnambiguous:
@@ -486,43 +426,17 @@ class TestTruncationIsVisibleAndUnambiguous:
             },
         }
 
-    def test_two_same_prefix_states_do_not_render_identically(self, subtests):
-        """The defect, stated directly. Under a head-only slice both ids became
-        `...pending_manual_review` and the diagram showed one node where the FSM
-        has two."""
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                output = visualize_fsm_ascii(self._same_prefix_fsm(), style=style)
+    def test_two_same_prefix_states_do_not_render_identically(self):
+        """Two long ids that share a prefix stay two different rows."""
+        output = visualize_fsm_ascii(self._same_prefix_fsm())
+        rows = [line for line in output.splitlines() if "review" in line]
+        duplicates = {row for row in rows if rows.count(row) > 1}
+        assert not duplicates, "\n".join(sorted(duplicates))
 
-                rows = [
-                    line
-                    for line in output.splitlines()
-                    if line.startswith("│ ") and "review" in line
-                ]
-                duplicates = {row for row in rows if rows.count(row) > 1}
-                assert not duplicates, (
-                    f"style={style!r}: distinct states render as identical rows, so the "
-                    f"diagram is ambiguous:\n" + "\n".join(sorted(duplicates))
-                )
-
-    def test_both_distinguishing_suffixes_survive(self, subtests):
-        """Stronger than 'the rows differ': the part that actually tells the two
-        states apart must be present, not merely some incidental difference."""
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                output = visualize_fsm_ascii(self._same_prefix_fsm(), style=style)
-
-                for marker in ("ALPHA", "BRAVO"):
-                    assert marker in output, (
-                        f"style={style!r}: {marker} appears nowhere, so the reader "
-                        "cannot tell the two states apart at all"
-                    )
-
-    def test_shortening_leaves_a_visible_marker(self):
-        """A truncation the reader cannot see is a truncation the reader will
-        mistake for the whole id."""
-        output = visualize_fsm_ascii(self._same_prefix_fsm(), style="full")
-        assert "…" in output, "content was shortened with no ellipsis marker"
+    def test_both_distinguishing_suffixes_survive(self):
+        output = visualize_fsm_ascii(self._same_prefix_fsm())
+        for marker in ("ALPHA", "BRAVO"):
+            assert marker in output, marker
 
 
 # ==================================================================
@@ -591,161 +505,6 @@ def _state_diagram_rows(output):
         for line in output.splitlines()
         if line.startswith("┃ ") and "checkout_payment" in line
     ]
-
-
-class TestStateDiagramBoxTruncationIsVisibleAndUnambiguous:
-    """D-002 / fresh-audit-sweep.md finding #1. ``build_state_boxes`` (used
-    only by the STATE DIAGRAM section of ``--style full`` output, via
-    ``generate_enhanced_ascii_diagram``) never received D-033's ``_fit()``
-    truncation fix, even though the D-022 comment at ``visualizer.py:147``
-    names it as the mirror site. Drives the PUBLIC ``fsm-llm-visualize`` CLI
-    entry point (``main_cli``) end to end -- not a private helper -- per the
-    plan's requirement that this reproduce through the real console script.
-    """
-
-    def _render_full_style(self, tmp_path):
-        path = tmp_path / "prefix_collision.json"
-        path.write_text(
-            json.dumps(_state_diagram_prefix_collision_fsm_data()), encoding="utf-8"
-        )
-        with _cli_capture() as buffer:
-            with patch.object(
-                sys,
-                "argv",
-                ["fsm-llm-visualize", "--fsm", str(path), "--style", "full"],
-            ):
-                with pytest.raises(SystemExit) as exc_info:
-                    main_cli()
-        assert exc_info.value.code == 0
-        return buffer.getvalue()
-
-    def test_two_same_prefix_states_do_not_render_identically(self, tmp_path):
-        """The defect, stated directly. Under the old bare head slice both ids
-        became the identical row ``"┃ checkout_payment_...ow_stage_work┃"``
-        and the STATE DIAGRAM showed one node where the FSM has two."""
-        output = self._render_full_style(tmp_path)
-        rows = _state_diagram_rows(output)
-        assert len(rows) == 2, (
-            "expected exactly 2 state-id rows in the STATE DIAGRAM section, "
-            f"got {len(rows)}:\n" + "\n".join(output.splitlines())
-        )
-        assert rows[0] != rows[1], (
-            "the two states' STATE DIAGRAM rows are byte-identical -- the "
-            f"reader cannot tell them apart:\n{rows[0]!r}\n{rows[1]!r}"
-        )
-
-    def test_both_distinguishing_suffixes_survive(self, tmp_path):
-        """Stronger than 'the rows differ': the part that actually tells the
-        two states apart must be present IN THE ROW ITSELF, not merely
-        somewhere else in the document (e.g. the untruncated "Connections:"
-        list, which always carries the full id and would pass vacuously)."""
-        output = self._render_full_style(tmp_path)
-        rows = _state_diagram_rows(output)
-        assert len(rows) == 2
-        assert any("ALPHA" in row for row in rows), (
-            "ALPHA appears in neither STATE DIAGRAM row:\n" + "\n".join(rows)
-        )
-        assert any("BRAVO" in row for row in rows), (
-            "BRAVO appears in neither STATE DIAGRAM row:\n" + "\n".join(rows)
-        )
-
-    def test_shortening_leaves_a_visible_marker(self, tmp_path):
-        """A truncation the reader cannot see is a truncation the reader will
-        mistake for the whole id."""
-        output = self._render_full_style(tmp_path)
-        rows = _state_diagram_rows(output)
-        assert any("…" in row for row in rows), (
-            "content was shortened with no ellipsis marker in the STATE "
-            "DIAGRAM section:\n" + "\n".join(rows)
-        )
-
-
-# ==================================================================
-# D-007 / review-iter-1.md WARNING 4: build_states_section's icon-budget
-# branch (visualizer.py ~569) never got the D-033/D-002 _fit() fix either.
-# ==================================================================
-
-
-class TestStatesSectionIconBudgetTruncationIsVisible:
-    """The icon-budget branch of ``build_states_section`` pre-sliced
-    ``state_line`` with a bare ``state_line[:body]`` BEFORE ``_states_box_row``'s
-    own ``_fit()`` call ever saw it -- by the time ``_fit`` ran, the content was
-    already exactly ``width`` chars long, so ``_fit`` was a no-op. This branch
-    only fires when a state carries an icon (``required_context_keys`` triggers
-    the ``*`` input icon here), so ``TestTruncationIsVisibleAndUnambiguous``'s
-    icon-less fixture never exercised it, and Success Criterion 2 was not met
-    for every state shape.
-    """
-
-    _A = "checkout_payment_authorization_pending_manual_review_ALPHA"
-    _B = "checkout_payment_authorization_pending_manual_review_BRAVO"
-
-    def _same_prefix_fsm_with_icons(self):
-        return {
-            "name": "IconBudgetAmbiguityFSM",
-            "initial_state": "start",
-            "states": {
-                "start": {
-                    "id": "start",
-                    "description": "d",
-                    "purpose": "p",
-                    "transitions": [
-                        {"target_state": self._A, "description": "to alpha"},
-                        {"target_state": self._B, "description": "to bravo"},
-                    ],
-                },
-                self._A: {
-                    "id": self._A,
-                    "description": "d",
-                    "purpose": "p",
-                    "required_context_keys": ["some_key"],
-                    "transitions": [],
-                },
-                self._B: {
-                    "id": self._B,
-                    "description": "d",
-                    "purpose": "p",
-                    "required_context_keys": ["some_key"],
-                    "transitions": [],
-                },
-            },
-        }
-
-    def _states_section_rows(self, output):
-        """The STATES-section content rows for A/B. A/B have no outgoing
-        transitions, so they render as TERMINAL states whose box vertical
-        glyph is ``"┃"`` nested inside the section's own ``"│ "`` border --
-        distinct from the TRANSITIONS section's plain ``"│ "`` rows and from
-        ``build_state_boxes``' STATE DIAGRAM rows (which start with a bare
-        ``"┃ "``, no section border, and are a different renderer)."""
-        return [
-            line
-            for line in output.splitlines()
-            if line.startswith("│ ┃") and "review" in line
-        ]
-
-    def test_both_distinguishing_suffixes_survive(self):
-        """Stronger than 'the rows differ': the part that actually tells the
-        two states apart must be present in the row itself."""
-        output = visualize_fsm_ascii(self._same_prefix_fsm_with_icons(), style="full")
-        rows = self._states_section_rows(output)
-        assert len(rows) == 2
-        assert any("ALPHA" in row for row in rows), (
-            "ALPHA appears in neither STATES-section row:\n" + "\n".join(rows)
-        )
-        assert any("BRAVO" in row for row in rows), (
-            "BRAVO appears in neither STATES-section row:\n" + "\n".join(rows)
-        )
-
-    def test_shortening_leaves_a_visible_marker(self):
-        """A truncation the reader cannot see is a truncation the reader will
-        mistake for the whole id."""
-        output = visualize_fsm_ascii(self._same_prefix_fsm_with_icons(), style="full")
-        rows = self._states_section_rows(output)
-        assert any("…" in row for row in rows), (
-            "content was shortened with no ellipsis marker in the STATES "
-            "section icon-budget branch:\n" + "\n".join(rows)
-        )
 
 
 # ------------------------------------------------------------------
@@ -1016,7 +775,7 @@ class TestMaximumPathLength:
 
     @staticmethod
     def _row(fsm: dict) -> str:
-        out = visualize_fsm_ascii(fsm, "full")
+        out = visualize_fsm_ascii(fsm)
         (row,) = [ln for ln in out.splitlines() if "Maximum Path Length" in ln]
         return row.strip("│ ").strip()
 
@@ -1123,7 +882,7 @@ class TestTreeConnectorClosesTheLastDrawnEdge:
 
     @staticmethod
     def _compact_edges() -> list[str]:
-        lines = visualize_fsm_ascii(_three_state_fsm(), style="compact").splitlines()
+        lines = visualize_fsm_ascii(_three_state_fsm()).splitlines()
         return [
             line.strip().split(":")[0]
             for line in lines

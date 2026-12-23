@@ -1,37 +1,24 @@
-"""The ASCII renderer: ``visualize_fsm_ascii`` and its sections.
+"""The ASCII renderer: ``visualize_fsm_ascii``, its header and its legend.
 
-The header, metadata, persona, states and transitions sections and the legend. The geometry
-they use is in ``ascii_layout``; the full, compact and minimal diagram generators are in
-``ascii_styles``.
+The geometry is in ``ascii_layout``; the diagram generator is in ``ascii_styles``.
 """
 
 from __future__ import annotations
 
 import textwrap
-from collections import defaultdict
 from typing import Any
 
 from .ascii_layout import (
     _SECTION_BOX_INNER_WIDTH,
-    _STATES_BOX_INNER_WIDTH,
     ARROW_STYLES,
-    ASCII_STYLES,
     BOX_STYLES,
     ICONS,
-    _box_style_name,
     _fit,
     _section_box_row,
-    _state_icons,
-    _state_type_label,
-    _states_box_row,
     build_graph_representation,
-    find_longest_path,
-    sort_states_logically,
 )
 from .ascii_styles import (
     generate_compact_ascii_diagram,
-    generate_enhanced_ascii_diagram,
-    generate_minimal_ascii_diagram,
 )
 from .shapes import (
     _DEFAULT_NAME,
@@ -40,26 +27,17 @@ from .shapes import (
     _require_initial_state,
     _require_text_fields,
     _require_valid_transition_targets,
-    _role_tag,
 )
 
 
-def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
+def visualize_fsm_ascii(fsm_data: dict[str, Any]) -> str:
     """The ASCII diagram of the FSM definition dict ``fsm_data``, as one string.
 
-    ``style`` is one of ``ASCII_STYLES``: "full", "compact" or "minimal".
-
-    Raises ``ValueError`` when ``style`` is unknown, ``states``, a state or a
-    transition is not a mapping, a key list is not a list of strings, a
-    ``description``, ``purpose`` or ``persona`` is not text, ``initial_state`` is
-    not a key of ``states`` or a transition names a ``target_state`` that is not
-    one. Every style refuses the same input, so a renderer failure is never
-    hidden behind a half diagram.
+    Raises ``ValueError`` when ``states``, a state or a transition is not a mapping, a key
+    list is not a list of strings, a ``description``, ``purpose`` or ``persona`` is not text,
+    ``initial_state`` is not a key of ``states`` or a transition names a ``target_state``
+    that is not one: a renderer failure is never hidden behind a half diagram.
     """
-    if style not in ASCII_STYLES:
-        raise ValueError(
-            f"unknown style {style!r} (choose from {', '.join(ASCII_STYLES)})"
-        )
     states = fsm_data.get("states", {})
     initial_state = fsm_data.get("initial_state", "")
     persona = fsm_data.get("persona", None)
@@ -72,75 +50,38 @@ def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
     graph, state_metrics = build_graph_representation(states, initial_state)
     terminal_states = {s for s, m in state_metrics.items() if m["is_terminal"]}
 
-    lines = []
-
-    name = _one_line(fsm_data.get("name"), _DEFAULT_NAME)
-    if style != "minimal":
-        lines.extend(build_fancy_header(name))
-    else:
-        lines.append(f"FSM: {name}")
-        lines.append("")
-
-    if style == "full":
-        lines.extend(
-            build_metadata_section(fsm_data, initial_state, state_metrics, graph)
-        )
-
-        if persona:
-            lines.extend(build_persona_section(persona))
-
-        lines.extend(
-            build_states_section(states, initial_state, terminal_states, state_metrics)
-        )
-
-        lines.extend(build_transitions_section(graph))
-    elif style == "compact" and persona:
-        # In compact mode, just show a simplified persona section
+    lines = build_fancy_header(_one_line(fsm_data.get("name"), _DEFAULT_NAME))
+    if persona:
         lines.append("╭" + "─" * 60 + "╮")
         # The row goes through `_section_box_row`, never hand-padded: its width must
         # equal the border.
-        _compact_label = "PERSONA:  "
+        label = "PERSONA:  "
         lines.append(
             _section_box_row(
-                _compact_label
-                + textwrap.shorten(
-                    persona, width=_SECTION_BOX_INNER_WIDTH - len(_compact_label)
-                )
+                label
+                + textwrap.shorten(persona, width=_SECTION_BOX_INNER_WIDTH - len(label))
             )
         )
         lines.append("╰" + "─" * 60 + "╯")
         lines.append("")
-
-    if style != "minimal":
-        lines.append("")
-        lines.append("╭" + "─" * 60 + "╮")
-        lines.append("│" + " STATE DIAGRAM ".center(60) + "│")
-        lines.append("╰" + "─" * 60 + "╯")
-        lines.append("")
-
-        lines.extend(
-            build_legend(
-                initial_state in terminal_states,
-                any(len(m["required_keys"]) > 0 for m in state_metrics.values()),
-            )
-        )
 
     lines.append("")
-
-    if style == "minimal":
-        diagram_lines = generate_minimal_ascii_diagram(
+    lines.append("╭" + "─" * 60 + "╮")
+    lines.append("│" + " STATE DIAGRAM ".center(60) + "│")
+    lines.append("╰" + "─" * 60 + "╯")
+    lines.append("")
+    lines.extend(
+        build_legend(
+            initial_state in terminal_states,
+            any(len(m["required_keys"]) > 0 for m in state_metrics.values()),
+        )
+    )
+    lines.append("")
+    lines.extend(
+        generate_compact_ascii_diagram(
             graph, initial_state, terminal_states, states, state_metrics
         )
-    elif style == "compact":
-        diagram_lines = generate_compact_ascii_diagram(
-            graph, initial_state, terminal_states, states, state_metrics
-        )
-    else:  # full
-        diagram_lines = generate_enhanced_ascii_diagram(
-            graph, initial_state, terminal_states, states, state_metrics
-        )
-
-    lines.extend(diagram_lines)
+    )
     return "\n".join(lines)
 
 
@@ -156,270 +97,6 @@ def build_fancy_header(name: str) -> list[str]:
         "╰" + "─" * width + "╯",
         "",
     ]
-    return lines
-
-
-def build_metadata_section(
-    fsm_data: dict[str, Any],
-    initial_state: str,
-    state_metrics: dict[str, dict[str, Any]],
-    graph: dict[str, list],
-) -> list[str]:
-    """Create the metadata section of the visualization."""
-    lines = [
-        "┌" + "─" * 60 + "┐",
-        "│" + " METADATA ".center(60) + "│",
-        "├" + "─" * 60 + "┤",
-    ]
-
-    # Format description with word wrapping
-    # `or`, not `.get(k, default)`: an explicit null description, or one of only spaces, made `wrapped_desc[0]` raise.
-    description = fsm_data.get("description") or "No description"
-    # Wrap to the space left AFTER the "Description: " label, so a normal
-    # description never reaches `_section_box_row`'s truncation.
-    _desc_label = "Description: "
-    wrapped_desc = textwrap.wrap(
-        description, width=_SECTION_BOX_INNER_WIDTH - len(_desc_label)
-    ) or [""]
-
-    lines.append(_section_box_row(_desc_label + wrapped_desc[0]))
-    for line in wrapped_desc[1:]:
-        lines.append(_section_box_row(" " * len(_desc_label) + line))
-
-    version = fsm_data.get("version")
-    lines.append(_section_box_row(f"Version: {'N/A' if version is None else version}"))
-    lines.append(_section_box_row(f"Initial State: {initial_state}"))
-    lines.append(_section_box_row(f"Total States: {len(fsm_data.get('states', {}))}"))
-
-    # Add some statistics
-    terminal_count = sum(
-        1 for m in state_metrics.values() if m.get("is_terminal", False)
-    )
-    lines.append(_section_box_row(f"Terminal States: {terminal_count}"))
-
-    input_states = sum(1 for m in state_metrics.values() if m.get("required_keys"))
-    lines.append(_section_box_row(f"States With User Input: {input_states}"))
-
-    branching_states = sum(
-        1 for m in state_metrics.values() if m.get("outbound", 0) > 1
-    )
-    lines.append(_section_box_row(f"Branching States: {branching_states}"))
-
-    max_path = find_longest_path(graph, initial_state)
-    lines.append(_section_box_row(f"Maximum Path Length: {max_path}"))
-
-    lines.append("└" + "─" * 60 + "┘")
-    lines.append("")
-
-    return lines
-
-
-def build_persona_section(persona: str) -> list[str]:
-    """Create the persona section of the visualization."""
-    # Prepare a more decorative persona section
-    lines = [
-        "┌" + "─" * 60 + "┐",
-        "│" + " PERSONA ".center(60) + "│",
-        "├" + "─" * 60 + "┤",
-    ]
-
-    # Add personality type label based on persona content
-    if "pirate" in persona.lower():
-        lines.append("│" + " Captain's Personality ".center(60) + "│")
-    elif "story" in persona.lower() or "tale" in persona.lower():
-        lines.append("│" + " Storyteller's Personality ".center(60) + "│")
-    elif "teacher" in persona.lower() or "professor" in persona.lower():
-        lines.append("│" + " Educator's Personality ".center(60) + "│")
-    elif "customer" in persona.lower() or "service" in persona.lower():
-        lines.append("│" + " Service Professional Personality ".center(60) + "│")
-    else:
-        lines.append("│" + " Conversation Personality ".center(60) + "│")
-
-    # The spacer goes through the helper too, never a hand-typed run of spaces.
-    lines.append(_section_box_row(""))
-
-    # Format persona with word wrapping
-    wrapped_persona = textwrap.wrap(persona, width=_SECTION_BOX_INNER_WIDTH)
-    for line in wrapped_persona:
-        lines.append(_section_box_row(line))
-
-    lines.append("└" + "─" * 60 + "┘")
-    lines.append("")
-
-    return lines
-
-
-def build_states_section(
-    states: dict[str, Any],
-    initial_state: str,
-    terminal_states: set[str],
-    state_metrics: dict[str, dict[str, Any]],
-) -> list[str]:
-    """Create the states section of the visualization."""
-    lines = [
-        "┌" + "─" * 60 + "┐",
-        "│" + " STATES ".center(60) + "│",
-        "├" + "─" * 60 + "┤",
-    ]
-
-    # Sort states logically: initial first, then others in order of depth, then terminals
-    sorted_states = sort_states_logically(
-        states, initial_state, terminal_states, state_metrics
-    )
-
-    for state_id in sorted_states:
-        state = states[state_id]
-        is_initial = state_id == initial_state
-        is_terminal = state_id in terminal_states
-        state_type_str = _state_type_label(is_initial, is_terminal)
-        metrics = state_metrics.get(state_id, {})
-
-        # Create a mini box for each state with appropriate decoration
-        style = BOX_STYLES[_box_style_name(is_initial, is_terminal)]
-
-        width = _STATES_BOX_INNER_WIDTH
-        vertical = style["vertical"]
-
-        lines.append(
-            "│ "
-            + style["topleft"]
-            + style["horizontal"] * width
-            + style["topright"]
-            + " │"
-        )
-
-        # State ID with type and metrics.
-        # No leading "│ " here: `_states_box_row` supplies the border glyph, and baking one in doubled it.
-        state_line = f" {state_id}{state_type_str}"
-        if role_tag := _role_tag(state.get("role")):
-            state_line += f" {role_tag}"
-
-        # Add icons for state properties
-        icons = _state_icons(metrics)
-
-        if icons:
-            icon_str = " " + " ".join(icons)
-            # Make sure we don't exceed the box width
-            body = width - len(icon_str)
-            # Through `_fit`, never a bare `state_line[:body]`: a slice here made `_fit` a no-op for long same-prefix ids with an icon.
-            state_line = _fit(state_line, body).ljust(body) + icon_str
-
-        lines.append(_states_box_row(vertical, state_line))
-
-        # Add purpose with word wrapping
-        purpose = state.get("purpose", "")
-        if purpose:
-            label = " Purpose: "
-            # `if purpose:` admits whitespace-only, which wraps to []
-            wrapped_purpose = textwrap.wrap(purpose, width=width - len(label)) or [""]
-            lines.append(_states_box_row(vertical, label + wrapped_purpose[0]))
-            for line in wrapped_purpose[1:]:
-                lines.append(_states_box_row(vertical, " " * len(label) + line))
-
-        # Add required context keys if any
-        required_keys = state.get("required_context_keys") or []
-        if required_keys:
-            key_str = ", ".join(required_keys)
-            lines.append(
-                _states_box_row(vertical, "  " + ICONS["key"] + " Required: " + key_str)
-            )
-
-        lines.append(
-            "│ "
-            + style["bottomleft"]
-            + style["horizontal"] * width
-            + style["bottomright"]
-            + " │"
-        )
-
-    lines.append("└" + "─" * 60 + "┘")
-    lines.append("")
-
-    return lines
-
-
-def build_transitions_section(graph: dict[str, list]) -> list[str]:
-    """Create the transitions section of the visualization."""
-    lines = [
-        "┌" + "─" * 60 + "┐",
-        "│" + " TRANSITIONS ".center(60) + "│",
-        "├" + "─" * 60 + "┤",
-    ]
-
-    # First find states with incoming transitions to create better tree view
-    incoming_transitions = defaultdict(list)
-    for source, targets in graph.items():
-        for target, desc, required_keys in targets:
-            incoming_transitions[target].append((source, desc, required_keys))
-
-    # Process transitions in a more tree-like structure
-    for state_id, targets in graph.items():
-        # Add decorative elements based on state type
-        if len(targets) > 1:
-            # Branching state
-            branches = f" ({len(targets)} branches)"
-            lines.append(_section_box_row(f"From: {state_id}{branches}"))
-        elif len(incoming_transitions[state_id]) > 1:
-            # Merge state
-            merges = f" (merges {len(incoming_transitions[state_id])} paths)"
-            lines.append(_section_box_row(f"From: {state_id}{merges}"))
-        else:
-            lines.append(_section_box_row(f"From: {state_id}"))
-
-        if not targets:
-            lines.append(_section_box_row("  └─ (No outgoing transitions)"))
-            continue
-
-        for i, (target, desc, required_keys) in enumerate(targets):
-            if i == len(targets) - 1:
-                prefix = "  └─"
-                continuation = "     "
-            else:
-                prefix = "  ├─"
-                continuation = "  │  "
-
-            # Add special decorations for certain transition types
-            if target == state_id:
-                # Self-loop
-                lines.append(
-                    _section_box_row(
-                        f"{prefix} To: {target} {ARROW_STYLES['self']} (Self loop)"
-                    )
-                )
-            else:
-                # Normal transition
-                lines.append(_section_box_row(f"{prefix} To: {target}"))
-
-            # Add transition description. Wrap to the width left after the
-            # continuation indent and the "└─ Why: " lead-in, so ordinary text
-            # never reaches `_section_box_row`'s truncation.
-            if desc:
-                _why_lead = f"{continuation}└─ Why: "
-                # `if desc:` admits whitespace-only, which wraps to []
-                wrapped_desc = textwrap.wrap(
-                    desc, width=_SECTION_BOX_INNER_WIDTH - len(_why_lead)
-                ) or [""]
-                lines.append(_section_box_row(_why_lead + wrapped_desc[0]))
-                for line in wrapped_desc[1:]:
-                    lines.append(_section_box_row(f"{continuation}   {line}"))
-
-            # Add required keys with key icon
-            if required_keys:
-                key_str = ", ".join(required_keys)
-                _key_lead = f"{continuation}└─ {ICONS['key']} "
-                wrapped_keys = textwrap.wrap(
-                    f"Requires: {key_str}",
-                    width=_SECTION_BOX_INNER_WIDTH - len(_key_lead),
-                )
-                for j, line in enumerate(wrapped_keys):
-                    if j == 0:
-                        lines.append(_section_box_row(_key_lead + line))
-                    else:
-                        lines.append(_section_box_row(f"{continuation}   {line}"))
-
-    lines.append("└" + "─" * 60 + "┘")
-    lines.append("")
-
     return lines
 
 

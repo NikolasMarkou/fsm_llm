@@ -34,54 +34,6 @@ class TestAndEmptyArray:
 # ── VB2: Visualizer box lines not truncated ────
 
 
-class TestVisualizerBoxTruncation:
-    """VB2: State boxes should have consistent width even with long state IDs."""
-
-    def test_long_state_id_box_alignment(self):
-        """Box lines should all be the same width, even if state_id exceeds box_width."""
-        from fsm_llm.core.visualize.ascii_layout import build_state_boxes
-
-        long_id = "a_very_long_state_name_that_definitely_exceeds_the_box_width_limit"
-        states = {
-            long_id: {
-                "description": "A state",
-                "purpose": "Testing",
-            }
-        }
-        boxes = build_state_boxes(
-            ordered_states=[long_id],
-            initial_state=long_id,
-            terminal_states=set(),
-            states=states,
-        )
-
-        box_lines = boxes[long_id]
-        # All lines should have the same visible width
-        line_lengths = [len(line) for line in box_lines]
-        assert len(set(line_lengths)) == 1, (
-            f"Box lines have inconsistent widths: {line_lengths}"
-        )
-
-    def test_normal_state_id_box_alignment(self):
-        """Box lines for normal-length state IDs should also be consistent."""
-        from fsm_llm.core.visualize.ascii_layout import build_state_boxes
-
-        state_id = "greeting"
-        states = {state_id: {"description": "Say hello", "purpose": "Greet user"}}
-        boxes = build_state_boxes(
-            ordered_states=[state_id],
-            initial_state=state_id,
-            terminal_states=set(),
-            states=states,
-        )
-
-        box_lines = boxes[state_id]
-        line_lengths = [len(line) for line in box_lines]
-        assert len(set(line_lengths)) == 1, (
-            f"Box lines have inconsistent widths: {line_lengths}"
-        )
-
-
 # ── VB3: START_CONVERSATION handler failure leaks instance ────
 
 

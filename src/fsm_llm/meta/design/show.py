@@ -46,7 +46,7 @@ def _fsm(document: Any) -> str:
     try:
         # The diagram echoes state ids, purposes and edge text, so the document is defanged BEFORE
         # it is drawn: the output of the drawing is not a place text can be cleaned afterwards.
-        text = visualize_fsm_ascii(_defanged(_dict(document)), "compact")
+        text = visualize_fsm_ascii(_defanged(_dict(document)))
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError) as e:
         return f"The FSM cannot be drawn: {plain(str(e), _TEXT)}"
     return strip_unsafe_text(text, multiline=True)

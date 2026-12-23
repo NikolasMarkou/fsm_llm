@@ -5,7 +5,6 @@ block is imported from its defining module. The renderers read raw dicts: no loa
 no validator and no expansion runs here.
 """
 
-from .ascii_layout import ASCII_STYLES
 from .ascii_render import visualize_fsm_ascii
 from .cli import visualize_fsm_from_file
 from .graph import (
@@ -19,7 +18,6 @@ from .graph import (
 )
 
 __all__ = [
-    "ASCII_STYLES",
     "OUTPUT_FORMATS",
     "FSMGraph",
     "FSMGraphEdge",

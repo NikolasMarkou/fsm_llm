@@ -1,8 +1,4 @@
-"""The three ASCII diagram styles: full, compact and minimal.
-
-``visualize_fsm_ascii`` (``ascii_render``) picks one of these generators; the geometry they
-use is in ``ascii_layout``.
-"""
+"""The ASCII diagram generator of ``visualize_fsm_ascii``; its geometry is in ``ascii_layout``."""
 
 from __future__ import annotations
 
@@ -15,108 +11,9 @@ from .ascii_layout import (
     ICONS,
     _box_style_name,
     _state_icons,
-    build_state_boxes,
-    detect_loops,
-    sort_states_by_depth,
     sort_states_logically,
 )
 from .shapes import _role_tag
-
-
-def generate_enhanced_ascii_diagram(
-    graph: dict[str, list],
-    initial_state: str,
-    terminal_states: set[str],
-    states: dict[str, Any],
-    state_metrics: dict[str, dict[str, Any]],
-) -> list[str]:
-    """The lines of the full diagram: one box per state, stacked, with arrows.
-
-    ``graph`` maps a state id to a list of ``(target, description, keys)`` tuples.
-    """
-    ordered_states = sort_states_logically(
-        states, initial_state, terminal_states, state_metrics
-    )
-
-    state_boxes = build_state_boxes(
-        ordered_states, initial_state, terminal_states, states
-    )
-
-    diagram_lines = []
-
-    # First, stack states vertically
-    connections = []  # Store connection information for drawing arrows later
-
-    for i, state_id in enumerate(ordered_states):
-        box = state_boxes[state_id]
-
-        # Extend diagram with current state box
-        diagram_lines.extend(box)
-
-        # Process transitions
-        if state_id not in terminal_states:
-            targets = graph.get(state_id, [])
-            for target, desc, required_keys in targets:
-                # Skip self-loops for now (we'll handle them separately)
-                if target == state_id:
-                    # Add self-loop arrow
-                    self_loop_line = f"  {ARROW_STYLES['self']} Self loop: {desc}" + (
-                        f" [{ICONS['key']} {', '.join(required_keys)}]"
-                        if required_keys
-                        else ""
-                    )
-                    diagram_lines.append(self_loop_line)
-                    continue
-
-                # Store connection info for drawing later (every target is a
-                # state: `_require_valid_transition_targets`)
-                target_idx = ordered_states.index(target)
-                direction = "forward" if target_idx > i else "backward"
-                connections.append((i, target_idx, direction, desc, required_keys))
-
-            # Add spacing between states
-            diagram_lines.append("")
-
-    # Process connections to add transition arrows
-    diagram_lines.append("")
-    diagram_lines.append("Connections:")
-    for from_idx, to_idx, direction, desc, required_keys in connections:
-        from_state = ordered_states[from_idx]
-        to_state = ordered_states[to_idx]
-
-        arrow = (
-            ARROW_STYLES["forward"]
-            if direction == "forward"
-            else ARROW_STYLES["backward"]
-        )
-        req_str = (
-            f" [{ICONS['key']} {', '.join(required_keys)}]" if required_keys else ""
-        )
-
-        diagram_lines.append(
-            f"  {from_state} {arrow} {ARROW_STYLES['connector']} {to_state}: {desc}{req_str}"
-        )
-
-    # Add loop detection information
-    found_loops = detect_loops(graph, ordered_states)
-    if found_loops:
-        diagram_lines.append("")
-        diagram_lines.append("Loops:")
-        for loop in found_loops:
-            if len(loop) == 2:  # Self-loop
-                state_id, desc = loop
-                desc_str = f" ({desc})" if desc else ""
-                diagram_lines.append(
-                    f"  * {state_id} {ARROW_STYLES['self']} {state_id}{desc_str}"
-                )
-            else:  # Loop between states
-                from_state, to_state, desc = loop
-                desc_str = f" ({desc})" if desc else ""
-                diagram_lines.append(
-                    f"  * {from_state} {ARROW_STYLES['bidirectional']} {to_state}{desc_str}"
-                )
-
-    return diagram_lines
 
 
 def generate_compact_ascii_diagram(
@@ -195,68 +92,5 @@ def generate_compact_ascii_diagram(
 
             # Add spacing between states
             diagram_lines.append("")
-
-    return diagram_lines
-
-
-def generate_minimal_ascii_diagram(
-    graph: dict[str, list],
-    initial_state: str,
-    terminal_states: set[str],
-    states: dict[str, Any],
-    state_metrics: dict[str, dict[str, Any]],
-) -> list[str]:
-    """Generate a minimal ASCII diagram showing just the states and connections."""
-    diagram_lines: list[str] = []
-
-    # Sort states by depth for better layout
-    ordered_states = sort_states_by_depth(initial_state, state_metrics)
-
-    # Create a mapping of states to their line position in the diagram
-    state_positions = {}
-
-    # Draw the states as simple boxes with arrows
-    for _i, state_id in enumerate(ordered_states):
-        # Format the state label
-        if state_id == initial_state:
-            label = f"[{state_id}]* "  # Initial state indicator
-        elif state_id in terminal_states:
-            label = f"[{state_id}]# "  # Terminal state indicator
-        else:
-            label = f"[{state_id}] "
-        if role_tag := _role_tag(states.get(state_id, {}).get("role")):
-            label += f"{role_tag} "
-
-        # Add icons for required input
-        if state_metrics.get(state_id, {}).get("required_keys"):
-            label += f"{ICONS['input']} "
-
-        state_positions[state_id] = len(diagram_lines)
-        diagram_lines.append(label)
-
-        # Add immediate transitions with simple arrows
-        # Self-loops and backward references are left out for clarity, BEFORE the
-        # closing connector is chosen, so the last DRAWN edge gets it.
-        targets = [
-            t
-            for t in graph.get(state_id, [])
-            if t[0] != state_id and t[0] not in state_positions
-        ]
-        for j, (target, _desc, required_keys) in enumerate(targets):
-            prefix = "  ├→" if j < len(targets) - 1 else "  └→"
-            target_label = f"{prefix} {target}"
-
-            # Add minimal info about requirements
-            if required_keys:
-                target_label += f" {ICONS['key']}"
-
-            diagram_lines.append(target_label)
-
-    # Add a simple legend
-    diagram_lines.append("")
-    diagram_lines.append(
-        "Legend: [State]* = Initial, [State]# = Terminal, "
-        + f"{ICONS['input']} = User Input, {ICONS['key']} = Required Data"
-    )
 
     return diagram_lines

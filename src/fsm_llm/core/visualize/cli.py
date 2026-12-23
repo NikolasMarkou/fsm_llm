@@ -8,18 +8,14 @@ from fsm_llm.constants import CLI_EXIT_FAILURE, CLI_EXIT_OK
 from fsm_llm.core.loaders import read_json_object
 from fsm_llm.logging import enable_library_logging, logger, setup_cli_logging
 
-from .ascii_layout import ASCII_STYLES
 from .ascii_render import visualize_fsm_ascii
 from .graph import _GRAPH_EXPORTERS, OUTPUT_FORMATS, build_fsm_graph
 
 
-def visualize_fsm_from_file(
-    json_file: str, style: str = "full", *, output_format: str = "ascii"
-) -> str:
+def visualize_fsm_from_file(json_file: str, *, output_format: str = "ascii") -> str:
     """The diagram of the FSM definition in the JSON file *json_file*, as text.
 
-    ``style`` is one of ``ASCII_STYLES`` (ASCII only), ``output_format`` one of
-    ``OUTPUT_FORMATS``. Never raises: any failure (missing file, invalid JSON,
+    ``output_format`` is one of ``OUTPUT_FORMATS``. Never raises: any failure (missing file, invalid JSON,
     invalid definition, unknown format) is a returned line starting with
     ``Error:``.
     """
@@ -27,7 +23,7 @@ def visualize_fsm_from_file(
         fsm_data = read_json_object(json_file)
 
         if output_format == "ascii":
-            return visualize_fsm_ascii(fsm_data, style)
+            return visualize_fsm_ascii(fsm_data)
         if output_format not in _GRAPH_EXPORTERS:
             raise ValueError(
                 f"unknown output format {output_format!r} "
@@ -42,7 +38,7 @@ def visualize_fsm_from_file(
         return f"Error: {e}"
 
 
-def main(fsm_path, style: str = "full", *, output_format: str = "ascii"):
+def main(fsm_path, *, output_format: str = "ascii"):
     # Not redundant: this function is the application, so it opts back in to library logging or the diagram never prints.
     enable_library_logging()
     # The default diagram is box drawing, which a redirected Windows stdout
@@ -53,7 +49,7 @@ def main(fsm_path, style: str = "full", *, output_format: str = "ascii"):
 
     escape_unencodable_output()
 
-    diagram = visualize_fsm_from_file(fsm_path, style, output_format=output_format)
+    diagram = visualize_fsm_from_file(fsm_path, output_format=output_format)
 
     if diagram.startswith("Error:"):
         logger.error(diagram)
@@ -76,21 +72,12 @@ def main_cli():
         "--fsm", "-f", required=True, help="Path to FSM definition JSON file"
     )
     parser.add_argument(
-        "--style",
-        "-s",
-        default="full",
-        choices=ASCII_STYLES,
-        help="ASCII visualization style (default: full)",
-    )
-    parser.add_argument(
         "--format",
         default="ascii",
         choices=OUTPUT_FORMATS,
         dest="output_format",
-        help="Output format (default: ascii); --style applies to ascii only",
+        help="Output format (default: ascii)",
     )
     args = parser.parse_args()
     setup_cli_logging("INFO")
-    sys.exit(
-        main(fsm_path=args.fsm, style=args.style, output_format=args.output_format)
-    )
+    sys.exit(main(fsm_path=args.fsm, output_format=args.output_format))

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""The ``fsm-llm`` command (``python -m fsm_llm``): run, validate or visualize an FSM.
+"""The ``fsm-llm`` command (``python -m fsm_llm``): run an FSM as a chat.
 
 .. code-block:: text
 
-   usage: python -m fsm_llm [-h] [--mode {run,validate,visualize}]
+   usage: python -m fsm_llm [-h]
                             (--fsm FILE | --library DIR (--list | --name NAME))
-                            [--executables DIR] [--style {full,compact,minimal}]
+                            [--executables DIR]
                             [--history-size N] [--message-length L]
                             [--model NAME] [--env-file PATH] [--version]
 
 ``--library DIR --list`` prints the named FSMs of ``DIR/fsms`` as JSON; ``--name NAME`` runs
-one in the chosen mode. An FSM with a ``call`` state is refused unless ``--executables DIR``
+one. ``fsm-llm-validate`` and ``fsm-llm-visualize`` are the commands that check and draw one. An FSM with a ``call`` state is refused unless ``--executables DIR``
 or ``--library DIR --name`` says where its targets are. The model is ``--model``, else env
 ``LLM_MODEL``, else one stderr line and exit 1; no ``.env`` file is read without
 ``--env-file``.
@@ -43,7 +43,7 @@ from .core.definitions import ModelNotConfiguredError
 def _use_library(parser: argparse.ArgumentParser, args: argparse.Namespace):
     """Serve ``--library``: print the list and return an exit code, or set ``args.fsm``.
 
-    Returns ``None`` when the chosen mode should run on the named file. A combination
+    Returns ``None`` when the named file should run. A combination
     that makes no sense is a usage error (exit 2); a missing ``--library``, a wrong name
     or an FSM that does not load is one ``Error:`` line on stderr and exit 1.
     """
@@ -77,20 +77,10 @@ def _use_library(parser: argparse.ArgumentParser, args: argparse.Namespace):
 
 def main_cli():
     """Entry point of the ``fsm-llm`` command; returns the exit code."""
-    from .core.verify.cli import main as main_validator
-    from .core.visualize import ASCII_STYLES
-    from .core.visualize.cli import main as main_visualizer
-    from .logging import setup_cli_logging
     from .runner import main as main_runner
 
     parser = argparse.ArgumentParser(
-        description=f"Run / Evaluate / Visualize an FSM-based conversations v{__version__}"
-    )
-    parser.add_argument(
-        "--mode",
-        choices=["run", "validate", "visualize"],
-        default="run",
-        help="Mode in which to run the program: 'run', 'validate', or 'visualize' (default: 'run')",
+        description=f"Run an FSM as a chat (fsm_llm v{__version__})"
     )
     parser.add_argument(
         "--fsm", "-f", type=str, help="Path to FSM definition JSON file"
@@ -108,14 +98,6 @@ def main_cli():
         metavar="DIR",
         help="Directory of executable documents the FSM's call states may run",
     )
-    parser.add_argument(
-        "--style",
-        "-s",
-        default="full",
-        choices=ASCII_STYLES,
-        help="Visualization style (default: full)",
-    )
-
     parser.add_argument(
         "--history-size",
         "-n",
@@ -135,9 +117,9 @@ def main_cli():
         "-m",
         type=str,
         default=None,
-        help="Model name for --mode run (default: env LLM_MODEL; there is no built-in model)",
+        help="Model name (default: env LLM_MODEL; there is no built-in model)",
     )
-    add_env_file(parser)  # read only for --mode run
+    add_env_file(parser)
     parser.add_argument(
         "--version", "-v", action="version", version=f"fsm_llm v{__version__}"
     )
@@ -153,24 +135,15 @@ def main_cli():
     # Ctrl-C anywhere (model load, first turn, ...) exits with the shell's
     # SIGINT code, not a traceback.
     try:
-        if args.mode == "run":
-            return main_runner(
-                fsm_path=args.fsm,
-                max_history_size=args.history_size,
-                max_message_length=args.message_length,
-                model=args.model,
-                env_file=args.env_file,
-                executables=args.executables,
-                library=args.library,
-            )
-        elif args.mode == "validate":
-            setup_cli_logging("INFO")
-            return main_validator(fsm_path=args.fsm)
-        elif args.mode == "visualize":
-            setup_cli_logging("INFO")
-            return main_visualizer(fsm_path=args.fsm, style=args.style)
-        else:
-            raise ValueError(f"Invalid mode {args.mode}")
+        return main_runner(
+            fsm_path=args.fsm,
+            max_history_size=args.history_size,
+            max_message_length=args.message_length,
+            model=args.model,
+            env_file=args.env_file,
+            executables=args.executables,
+            library=args.library,
+        )
     except (ModelNotConfiguredError, FileNotFoundError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return CLI_EXIT_FAILURE

@@ -559,8 +559,8 @@ fsm_llm.to_mermaid def(graph: FSMGraph) -> str
 fsm_llm.tool_exchange def(content: str | None, calls: Sequence[ModelToolCall | Mapping[str, Any]], results: Sequence[str]) -> list[dict[str, Any]]
 fsm_llm.typed_field_extraction def(field_name: str, field_type: TypedFieldType, instructions: str, *, context_keys: Sequence[str], required: bool = True) -> dict[str, Any]
 fsm_llm.validate_fsm_from_file def(json_file: str) -> FSMValidationResult
-fsm_llm.visualize_fsm_ascii def(fsm_data: dict[str, Any], style: str = 'full') -> str
-fsm_llm.visualize_fsm_from_file def(json_file: str, style: str = 'full', *, output_format: str = 'ascii') -> str
+fsm_llm.visualize_fsm_ascii def(fsm_data: dict[str, Any]) -> str
+fsm_llm.visualize_fsm_from_file def(json_file: str, *, output_format: str = 'ascii') -> str
 # fsm_llm.skills
 fsm_llm.skills.AgentSkill class(BaseModel)
   field name: str required

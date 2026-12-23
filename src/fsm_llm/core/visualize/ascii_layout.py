@@ -6,11 +6,9 @@ the graph walks (depths, longest path, loops, ordering) and ``build_state_boxes`
 
 from __future__ import annotations
 
-import textwrap
-from collections import defaultdict
 from typing import Any
 
-from .shapes import _is_terminal, _key_list, _role_tag, _transitions_of
+from .shapes import _is_terminal, _key_list, _transitions_of
 
 # ASCII drawing characters for different box styles
 BOX_STYLES = {
@@ -72,10 +70,6 @@ ICONS = {
 }
 
 
-# The ASCII layouts of `visualize_fsm_ascii` (CLI `--style`).
-ASCII_STYLES: tuple[str, ...] = ("full", "compact", "minimal")
-
-
 # The compact diagram's per-state prefix, keyed like `BOX_STYLES`.
 _COMPACT_PREFIXES = {
     "both": "╔═╤═╝ ",
@@ -83,12 +77,6 @@ _COMPACT_PREFIXES = {
     "terminal": "┗━━━> ",
     "default": "────> ",
 }
-
-
-# Width, in characters, of the content area BETWEEN the two vertical glyphs of a
-# per-state mini box in the STATES section. Every content line must be padded (and
-# truncated) to exactly this, or the box's right border stops lining up.
-_STATES_BOX_INNER_WIDTH = 56
 
 
 # The marker left behind when a row is shortened. Exactly ONE character wide, so
@@ -109,17 +97,6 @@ def _fit(content: str, width: int) -> str:
     keep = width - 1
     head = (keep + 1) // 2
     return content[:head] + _ELLIPSIS + content[len(content) - (keep - head) :]
-
-
-def _states_box_row(vertical: str, content: str) -> str:
-    """One content row of a STATES-section mini box, of a fixed width.
-
-    ``vertical`` is the box style's vertical glyph. ``content`` is the row's text
-    WITHOUT border glyphs or padding: this function owns both.
-    """
-    # `_fit` before `.ljust(width)` is load-bearing (`ljust` never shortens, a long id pushed the border out); callers never pre-pad `content`.
-    width = _STATES_BOX_INNER_WIDTH
-    return "│ " + vertical + _fit(content, width).ljust(width) + vertical + " │"
 
 
 # Width, in characters, of the content area between the outer "│ " and " │" of any
@@ -146,12 +123,6 @@ def _box_style_name(is_initial: bool, is_terminal: bool) -> str:
     if is_initial:
         return "initial"
     return "terminal" if is_terminal else "default"
-
-
-def _state_type_label(is_initial: bool, is_terminal: bool) -> str:
-    """`` (INITIAL)``, `` (TERMINAL)``, `` (INITIAL, TERMINAL)`` or ``""``."""
-    kinds = [k for k, on in (("INITIAL", is_initial), ("TERMINAL", is_terminal)) if on]
-    return f" ({', '.join(kinds)})" if kinds else ""
 
 
 def _state_icons(metrics: dict[str, Any]) -> list[str]:
@@ -257,39 +228,6 @@ def calculate_depths(
         current_frontier = next_frontier
 
 
-def find_longest_path(graph: dict[str, list], initial_state: str) -> int:
-    """The number of states on the longest path from ``initial_state``.
-
-    A transition back to a state already on the current path (a loop) is not
-    followed. Exact for a graph without loops. With loops it is a LOWER BOUND of
-    the longest simple path, and it can depend on the order of the transitions:
-    the exact value is NP-hard, and a diagram label does not need it.
-    """
-    # best[s]: states on the longest path that starts at s (s included)
-    best: dict[str, int] = {}
-    on_path = {initial_state}
-    stack = [(initial_state, iter(graph.get(initial_state, [])), 0)]
-    while stack:
-        state_id, targets, below = stack.pop()
-        for target, _desc, _keys in targets:
-            if target in best:
-                below = max(below, best[target])
-            elif target not in on_path:
-                on_path.add(target)
-                stack.append((state_id, targets, below))
-                stack.append((target, iter(graph.get(target, [])), 0))
-                break
-        else:
-            on_path.discard(state_id)
-            best[state_id] = below + 1
-            if stack:
-                parent, parent_targets, parent_below = stack.pop()
-                stack.append(
-                    (parent, parent_targets, max(parent_below, best[state_id]))
-                )
-    return best[initial_state]
-
-
 def sort_states_logically(
     states: dict[str, Any],
     initial_state: str,
@@ -336,144 +274,3 @@ def sort_states_logically(
             visited.add(state_id)
 
     return sorted_states
-
-
-def sort_states_by_depth(
-    initial_state: str, state_metrics: dict[str, dict[str, Any]]
-) -> list[str]:
-    """Sort states by their depth from the initial state for better layout."""
-    depth_groups = defaultdict(list)
-
-    # Group states by depth
-    for state_id, metrics in state_metrics.items():
-        depth = metrics.get("depth", 0)
-        depth_groups[depth].append(state_id)
-
-    # Order by depth, with initial state first
-    ordered_states = []
-    for depth in sorted(depth_groups.keys()):
-        states_at_depth = depth_groups[depth]
-        # Make sure initial state comes first
-        if initial_state in states_at_depth:
-            ordered_states.append(initial_state)
-            states_at_depth.remove(initial_state)
-        # Add other states at this depth
-        ordered_states.extend(states_at_depth)
-
-    return ordered_states
-
-
-def _box_row(vertical: str, content: str, box_width: int) -> str:
-    """One row of a STATE DIAGRAM box, padded or elided to ``box_width`` columns.
-
-    ``content`` is the text without borders.
-    """
-    return _fit(f"{vertical} {content}", box_width - 1).ljust(box_width - 1) + vertical
-
-
-def build_state_boxes(
-    ordered_states: list[str],
-    initial_state: str,
-    terminal_states: set[str],
-    states: dict[str, Any],
-) -> dict[str, list[str]]:
-    """Create enhanced boxes for each state."""
-    state_boxes = {}
-
-    for state_id in ordered_states:
-        is_initial = state_id == initial_state
-        is_terminal = state_id in terminal_states
-
-        # Choose appropriate box style
-        style = BOX_STYLES[_box_style_name(is_initial, is_terminal)]
-        vertical = style["vertical"]
-
-        # Get state details
-        state_data = states.get(state_id, {})
-        description = state_data.get("description", "")
-        purpose = state_data.get("purpose", "")
-        role_tag = _role_tag(state_data.get("role"))
-        role_part = f" {role_tag}" if role_tag else ""
-
-        # Determine box width based on content
-        content_width = max(
-            len(state_id) + 8 + len(role_part),  # Allow for padding, state type, role
-            len(description) + 4 if description else 0,
-            len(purpose) + 10 if purpose else 0,
-            40,  # Minimum width for readability
-        )
-
-        # Limit width for readability
-        box_width = min(content_width, 60)
-
-        # Create the box
-        box = []
-
-        # Box header
-        box.append(
-            f"{style['topleft']}{style['horizontal'] * (box_width - 2)}{style['topright']}"
-        )
-
-        # State ID with state type (truncate to fit box width)
-        # Goes through `_fit` (in `_box_row`), never a bare slice: two states sharing a long prefix rendered identical rows.
-        box.append(
-            _box_row(
-                vertical,
-                f"{state_id}{_state_type_label(is_initial, is_terminal)}{role_part}",
-                box_width,
-            )
-        )
-
-        # Add state description
-        box.append(f"{vertical}{style['title_sep'] * (box_width - 2)}{vertical}")
-        if description:
-            for line in textwrap.wrap(description, width=box_width - 4):
-                box.append(_box_row(vertical, line, box_width))
-
-        # Add empty line for separation
-        box.append(_box_row(vertical, "", box_width))
-
-        # Add purpose
-        if purpose:
-            for line in textwrap.wrap(f"Purpose: {purpose}", width=box_width - 4):
-                box.append(_box_row(vertical, line, box_width))
-
-        # Add required context keys
-        required_keys = state_data.get("required_context_keys") or []
-        if required_keys:
-            box.append(_box_row(vertical, "", box_width))
-            key_str = ", ".join(required_keys)
-            for line in textwrap.wrap(f"Requires: {key_str}", width=box_width - 4):
-                box.append(_box_row(vertical, line, box_width))
-
-        # Box footer
-        box.append(
-            f"{style['bottomleft']}{style['horizontal'] * (box_width - 2)}{style['bottomright']}"
-        )
-
-        state_boxes[state_id] = box
-
-    return state_boxes
-
-
-def detect_loops(
-    graph: dict[str, list], ordered_states: list[str]
-) -> list[tuple[str, ...]]:
-    """Find all loops in the FSM using DFS."""
-    found_loops: list[tuple[str, ...]] = []
-
-    # Detect self-loops
-    for state_id, targets in graph.items():
-        for target, desc, _ in targets:
-            if target == state_id:
-                found_loops.append((state_id, desc))
-
-    # Detect loops between states
-    for i, state_id in enumerate(ordered_states):
-        for target, desc, _ in graph.get(state_id, []):
-            # Skip self-loops (already handled); every target is a state
-            # (`_require_valid_transition_targets`)
-            if target != state_id and ordered_states.index(target) < i:
-                found_loops.append((state_id, target, desc))  # a backward loop
-
-    return found_loops
