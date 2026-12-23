@@ -47,7 +47,7 @@ What a request may never supply or run:
 - A model reaches an operator tool only inside the per-run `Agent` that `pipeline.pipeline_targets` builds, in a new registry, for one step of a saved Steps pipeline that `read_pipeline` accepts exactly. Only the Steps save route writes a tool preset; `POST /api/library` and the chat Builder keep the empty tool allow-list. Do not add a path that runs a tool preset from the shared registry.
 - The monitor builds no approver: a tool with `requires_approval` is refused at save and at run, never asked about, and a role file may only name approvals of mode `none`. Launch-form tools are stubs that return canned text; a tool of a `--roles` file is an inert stub that never runs. `reasoning_react` still adds its own real `reason` tool.
 - A model-written library document is saved at origin `model` against the allow-list and bases of the server's registry (`routes_fsm.py`): never at origin `operator`, never trusting the request `kind`.
-- Launchable agent ids come from the executable registry by the one rule in `instance_manager/agent.py` and are matched exactly. Do not add a table of agent classes or ids. `create_agent` gets settings, handlers, the registry and tools only: no approver, no `initial_context`, no `llm_interface`.
+- Launchable agent ids come from the executable registry by the one rule in `instance_manager/agent.py` and are matched exactly. Do not add a table of agent classes or ids. `create_agent` gets settings, handlers, the registry, tools and a `RunContext` that holds only the cancel token: no approver, no `initial_context`, no `llm_interface`.
 
 What the dashboard shows and writes:
 
@@ -64,7 +64,7 @@ Runtime:
 - `InstanceManager._lock` is never held across a model call, `api.end_conversation`, an eviction or a thread join; a capacity check and its insert share one `_lock` scope; `_catalog_lock` is a leaf, never held with `_lock`.
 - No module of `instance_manager/` imports `server`, and no mixin, helper or `surface.py` imports the shell `manager.py` (two contracts of `.importlinter`): a new module there joins both contract source lists, and a name one mixin calls on another is declared in `surface.py`.
 - Blocking work of a route goes to `asyncio.to_thread`, under `support._bounded` when it needs a limit. A timed-out thread keeps running, so a builder slot stays busy until its worker really ends. The `/ws` gather runs on its own tick pool, never on the loop or the default executor.
-- Cancel is a flag: an agent run in flight is not interrupted, and a Steps run reads the flag between steps.
+- Cancel sets a `CancelToken` that both an agent run and a Steps run read between steps; a model or tool call in flight is not interrupted.
 - Path depth: `server/` finds `static/` and `templates/` one level above itself and `instance_manager/examples.py` finds `examples/` with `parents[4]`; a wrong depth is silent (no presets).
 
 Wire strings, never renamed with an identifier:

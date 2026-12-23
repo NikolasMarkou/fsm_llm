@@ -104,9 +104,10 @@ def unwritable_forms() -> tuple[str, ...]:
 
     The derived forms, then the config field of every kind that is not ``model_writable``.
     """
+    from fsm_llm.core.definitions.derived_forms import DERIVED_FORMS
+
     return (
-        "synthesize",
-        "retry",
+        *DERIVED_FORMS,
         *(s.config_field for s in KINDS if s.config_field and not s.model_writable),
     )
 
