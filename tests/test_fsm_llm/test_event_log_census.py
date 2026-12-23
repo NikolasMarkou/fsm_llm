@@ -632,7 +632,8 @@ class TestAStreamedTurn:
         assert asynchronous.durable() == synchronous.durable()
         types = _types(api)
         assert types == _types(other)
-        assert types[-2:] == ["llm/response", "turn/end"]
+        # the last line is the end record `close` writes for the conversation
+        assert types[-3:] == ["llm/response", "turn/end", "context/record"]
         assert _log_bytes(api) == _log_bytes(other)
 
     async def test_a_lane_after_that_runs_inline_turns_the_census_red(
@@ -794,7 +795,8 @@ class TestAnAsyncPush:
         assert synchronous.total["replace"] == 3 and synchronous.total["fsync"] >= 3
         assert asynchronous.durable() == synchronous.durable()
         assert _types(api) == _types(other)
-        assert _types(api)[-1] == "stack/push"
+        # the last line is the end record `close` writes for the conversation
+        assert _types(api)[-2:] == ["stack/push", "context/record"]
 
     async def test_a_lane_after_that_runs_inline_turns_the_census_red(
         self, tmp_path: Path

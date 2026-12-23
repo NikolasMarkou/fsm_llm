@@ -504,6 +504,23 @@ def record_notice_deliver(
         log.append(conversation_id, EventType.NOTICE_DELIVER, frame=frame, **fields)
 
 
+def record_ended(api: _ApiSurface, conversation_id: str, state: str | None) -> None:
+    """Append the ``end`` record of a root conversation that just ended, with the *state* its
+    top frame ended in (best effort). Nothing for the API's own log in memory, which forgets
+    the conversation in the same breath."""
+    log = api._event_log
+    if api._owns_event_log and log.root is None:
+        return
+    with warn_on_failure(EventType.CONTEXT_RECORD):
+        log.append(
+            conversation_id,
+            EventType.CONTEXT_RECORD,
+            frame=0,
+            source="end",
+            state=state,
+        )
+
+
 # The API's own log in memory forgets a conversation that ended, so a long-lived API does not grow; a host that reads one later passes its own EventLog() and drops it itself.
 def release_event_writer(
     api: _ApiSurface, conversation_id: str, *, ended: bool = True

@@ -35,6 +35,8 @@ class _ManagedBase:
         self.label = label
         self.status = "running"
         self.created_at = datetime.now(UTC)
+        # the ``LogFeed`` that reads this instance's event log, set at launch
+        self.feed: Any = None
 
     def _info(self, **extra: Any) -> InstanceInfo:
         return InstanceInfo(
@@ -122,7 +124,7 @@ class ManagedAgent(_ManagedBase):
         self.max_iterations = max_iterations
         self.result: Any = None  # RunResult
         self.error: str | None = None
-        # Live conversation log, filled by the context capture handlers
+        # Live conversation log, filled by the instance's ``LogFeed``
         self.conversation_log: list[dict[str, Any]] = []
         self._conv_lock = threading.Lock()
 

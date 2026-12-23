@@ -16,9 +16,9 @@ from fsm_llm.core.codes import MessageSource, message_source
 from fsm_llm.core.definitions import MissingExecutorError
 from fsm_llm.core.fsm_library import load_fsm
 from fsm_llm.engine.api.chat_calls import finish_calls
-from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
+from fsm_llm.runtime import EventLog
 
 from ..constants import (
     DEFAULT_FSM_TEMPERATURE,
@@ -34,7 +34,7 @@ from ..exceptions import (
 )
 from ..pipeline import unresolved_targets
 from .examples import load_preset_json
-from .handlers import register_monitor_handlers
+from .feed import LogFeed
 from .managed import ManagedFSM, PipelineRun, _new_instance_id
 from .roles import role_error_text
 from .surface import _InstanceSurface
@@ -161,7 +161,12 @@ def _build_api(
     while True:
         try:
             return API.from_definition(
-                fsm_data, model=model, temperature=temperature, roles=roles, **options
+                fsm_data,
+                model=model,
+                temperature=temperature,
+                roles=roles,
+                event_log=EventLog(),
+                **options,
             )
         except MissingExecutorError as e:
             if "targets" not in options and e.kind == "call" and registry is not None:
@@ -185,6 +190,12 @@ def _step_on(inst: ManagedFSM, conversation_id: str, response: str) -> str:
         return response
     replies = inst.synthesis.drive(inst.api, conversation_id)
     return "\n".join(r for r in (response, *replies) if r)
+
+
+def _pump(inst: ManagedFSM) -> None:
+    """Report what the conversation just did, without waiting for the next read."""
+    if inst.feed is not None:
+        inst.feed.pump()
 
 
 class FsmMixin(_InstanceSurface):
@@ -238,12 +249,14 @@ class FsmMixin(_InstanceSurface):
         synthesis: Any,
         run: PipelineRun | None = None,
     ) -> ManagedFSM:
-        """Wire the monitor handlers to *api*, wrap it in a ``ManagedFSM`` and register it.
+        """Wrap *api* in a ``ManagedFSM`` with a feed over its event log and register it.
 
-        *run* is a pipeline's, set before the capacity check reads it. ``MonitorCapacityError``
-        (the *api* closed, nothing registered) when there is no room.
+        The log of *api* is one the monitor made for it (``EventLog()``): the feed drops its
+        ended conversations and closes it with the instance. *run* is a pipeline's, set before
+        the capacity check reads it. ``MonitorCapacityError`` (the *api* closed, nothing
+        registered) when there is no room.
         """
-        # state id -> the NAME of the role it wears; the handlers below read this same dict, so
+        # state id -> the NAME of the role it wears; the feed below reads this same dict, so
         # the events of a role state carry its role
         state_roles = {
             sid: state["role"]
@@ -251,10 +264,16 @@ class FsmMixin(_InstanceSurface):
             if isinstance(state.get("role"), str)
         }
 
-        # Per-instance collector, wired next to the global one
+        # Per-instance collector, fed next to the global one
         collector = self._new_collector()
-        register_monitor_handlers(api, collector, state_roles)
-        register_monitor_handlers(api, self._global_collector, state_roles)
+        fsm_id = getattr(api, "fsm_id", None)
+        feed = LogFeed(
+            api.event_log,
+            [collector, self._global_collector],
+            owned=True,
+            state_roles=state_roles,
+            fsm_id=fsm_id if isinstance(fsm_id, str) else None,
+        )
 
         managed = ManagedFSM(
             instance_id=instance_id,
@@ -266,10 +285,12 @@ class FsmMixin(_InstanceSurface):
         managed.state_roles = state_roles
         managed.roles = catalog
         managed.run = run
+        managed.feed = feed
         try:
             self._register_instance(managed, collector, "FSM")
         except MonitorCapacityError:
             api.close()  # refused: nothing was registered, the API holds nothing else
+            feed.close()
             raise
         return managed
 
@@ -285,6 +306,7 @@ class FsmMixin(_InstanceSurface):
         conv_id, response = inst.api.start_conversation(initial_context or {})
         if inst.synthesis is None:  # a synthesize host is driven by its registry
             response = finish_calls(inst.api, conv_id, response)
+        _pump(inst)
         with self._lock:
             inst.conversation_ids.append(conv_id)
             if inst.status == "completed":
@@ -305,6 +327,7 @@ class FsmMixin(_InstanceSurface):
             response = _step_on(inst, conversation_id, response)
         if inst.synthesis is None:
             response = finish_calls(inst.api, conversation_id, response)
+        _pump(inst)
         current_state = inst.api.get_current_state(conversation_id)
         is_terminal = inst.api.has_conversation_ended(conversation_id)
 
@@ -339,7 +362,7 @@ class FsmMixin(_InstanceSurface):
         another caller is refused (``ConversationEndingError``).
 
         The check and the claim are one ``_lock`` scope and the end runs outside
-        it (it fires END handlers); never check-then-act or answer the loser with
+        it (it waits for a turn); never check-then-act or answer the loser with
         a silent success.
         """
         with self._lock:
@@ -353,14 +376,8 @@ class FsmMixin(_InstanceSurface):
             inst.ending_conversation_ids.add(conversation_id)
         try:
             self._cache_ended_conversation(inst.api, conversation_id, inst.instance_id)
-            try:
-                inst.api.end_conversation(conversation_id)
-            except HandlerExecutionError:
-                # An END handler failed AFTER the teardown: the conversation is gone, so it
-                # is recorded as ended and the error still reaches the caller.
-                if conversation_id not in inst.api.list_active_conversations():
-                    self._mark_conversation_ended(inst, conversation_id)
-                raise
+            inst.api.end_conversation(conversation_id)
+            _pump(inst)
             self._mark_conversation_ended(inst, conversation_id)
         finally:
             with self._lock:

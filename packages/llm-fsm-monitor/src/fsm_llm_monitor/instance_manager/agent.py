@@ -28,6 +28,7 @@ from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
+from fsm_llm.runtime import EventLog
 from fsm_llm.text import capped_line
 
 from ..collector import redact_context
@@ -50,7 +51,7 @@ from ..definitions import (
 from ..exceptions import (
     MonitorCapacityError,
 )
-from .handlers import _build_context_capture_handlers, _build_monitor_handlers
+from .feed import LogFeed
 from .managed import ManagedAgent, _new_instance_id, hosted_run
 from .registry import build_executable_registry
 from .roles import first_catalog_need, missing_catalog_text
@@ -314,7 +315,7 @@ class AgentsMixin(_InstanceSurface):
             raise KeyError(agent_type)
         return _preview(registry.get(agent_type))
 
-    # Match the id exactly against the launchable rows and give `create_agent` only settings, handlers, registry, tools and the cancel token: no hitl, seed context, interface, class table or alias.
+    # Match the id exactly against the launchable rows and give `create_agent` only settings, an event log, registry, tools and the cancel token: no hitl, seed context, interface, class table or alias.
     def launch_agent(
         self,
         agent_type: str = "react",
@@ -367,19 +368,18 @@ class AgentsMixin(_InstanceSurface):
             label=label or f"{agent_type}-{instance_id[:6]}",
             max_iterations=max_iterations,
         )
-        # Handlers injected into the agent's internal API: the instance's and
-        # the global collector's events, and the conversation capture.
-        handlers = (
-            _build_monitor_handlers(collector)
-            + _build_monitor_handlers(self._global_collector)
-            + _build_context_capture_handlers(collector, managed)
+        # The run writes a log of its own: the feed reads it into the instance's and the
+        # global collector's events and into the conversation log.
+        log = EventLog()
+        managed.feed = LogFeed(
+            log, [collector, self._global_collector], owned=True, capture=managed
         )
         # Never re-read the registry in the thread (an `attach_executables` in between must not change it), and put nothing but the cancel token in the context.
         kwargs: dict[str, Any] = {
             "model": resolve_model(model),
             "max_iterations": max_iterations,
             "timeout_seconds": timeout_seconds,
-            "handlers": handlers,
+            "event_log": log,
             "registry": executables,
             "context": RunContext(cancel=managed.cancel),
         }
@@ -388,7 +388,11 @@ class AgentsMixin(_InstanceSurface):
         if roles is not None:
             kwargs["roles"] = roles
 
-        self._register_instance(managed, collector, "Agent", agent_type=agent_type)
+        try:
+            self._register_instance(managed, collector, "Agent", agent_type=agent_type)
+        except MonitorCapacityError:
+            managed.feed.close()
+            raise
         self._emit_event(
             EVENT_AGENT_STARTED,
             message=f"Agent started: {task[:100]}",
@@ -423,6 +427,7 @@ class AgentsMixin(_InstanceSurface):
                 return
 
             result = create_agent(managed.agent_type, **kwargs).run(run_task)
+            managed.feed.pump()
 
             with self._lock:
                 # A cancel stops the run between steps (a model call in flight is not interrupted): keep what the run returned.
@@ -529,10 +534,12 @@ class AgentsMixin(_InstanceSurface):
             "max_iterations": inst.max_iterations,
         }
 
+        collector = self._collectors.get(instance_id)
+        if collector is not None:
+            collector.pull()  # the feed fills the conversation log read below
         with inst._conv_lock:
             conversation_log = list(inst.conversation_log)
 
-        collector = self._collectors.get(instance_id)
         if collector and status == "running":
             result.update(_live_progress(collector, _last_tool_name(conversation_log)))
 
@@ -542,7 +549,7 @@ class AgentsMixin(_InstanceSurface):
         if inst_error:
             result["error"] = inst_error
 
-        # Live conversation log (captured and redacted by the capture handlers)
+        # Live conversation log (captured and redacted by the instance's feed)
         result["conversation_log"] = conversation_log
 
         return result
@@ -555,6 +562,8 @@ class AgentsMixin(_InstanceSurface):
         inst = self._get_agent(instance_id)
         status, _result, _error = self._reconcile_agent(inst)
         collector = self._collectors.get(instance_id)
+        if collector is not None:
+            collector.pull()
         with inst._conv_lock:
             log = inst.conversation_log
             log_entries = len(log)

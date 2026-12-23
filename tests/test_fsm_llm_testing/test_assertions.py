@@ -13,6 +13,7 @@ import inspect
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from fsm_llm.core.codes import CompletionKind, Reason, Status
 from fsm_llm.core.definitions import CompletionResponse
 from fsm_llm.core.definitions.synthesize_form import _result_value
 from fsm_llm.core.expressions import evaluate_logic
-from fsm_llm.handlers import BaseHandler, HandlerTiming
+from fsm_llm.runtime import EventLog
 from fsm_llm.testing import (
     ConversationRun,
     PathRecorder,
@@ -64,9 +65,9 @@ def synthesis_result(status: str, reason: str | None = None) -> dict:
     return evaluate_logic(_result_value("k"), data)
 
 
-def _greeter(*, handlers: list[Any] | None = None) -> tuple[API, ScriptedLLM]:
+def _greeter(*, event_log: EventLog | None = None) -> tuple[API, ScriptedLLM]:
     llm = ScriptedLLM(extraction_data=dict(_GREETER_DATA), responses=_GREETER_REPLIES)
-    return API.from_file(str(_GREETER), llm_interface=llm, handlers=handlers), llm
+    return API.from_file(str(_GREETER), llm_interface=llm, event_log=event_log), llm
 
 
 def _driven() -> ConversationRun:
@@ -74,10 +75,10 @@ def _driven() -> ConversationRun:
     return ScriptedUser(["hello", "good, thanks"]).run(api)
 
 
-def _inline(definition: dict[str, Any], *, handlers: list[Any] | None = None) -> API:
+def _inline(definition: dict[str, Any], *, event_log: EventLog | None = None) -> API:
     """An API over an inline FSM; every state answers `ok` (nothing else is scripted)."""
     llm = ScriptedLLM(extraction_data={}, default_response="ok")
-    return API.from_definition(definition, llm_interface=llm, handlers=handlers)
+    return API.from_definition(definition, llm_interface=llm, event_log=event_log)
 
 
 def _fails(call: Any, *args: Any, **kwargs: Any) -> str:
@@ -631,21 +632,10 @@ class TestFailuresAreExplicit:
         ]
 
 
-class _CopyProbe:
-    """A context value that counts how many times the pipeline deep-copies it."""
-
-    def __init__(self) -> None:
-        self.copies = 0
-
-    def __deepcopy__(self, memo: dict[int, Any]) -> _CopyProbe:
-        self.copies += 1
-        return self
-
-
 class TestPathRecorder:
     def test_it_records_the_path_of_the_example_fsm(self) -> None:
         recorder = PathRecorder()
-        api, _ = _greeter(handlers=[recorder])
+        api, _ = _greeter(event_log=recorder.event_log)
 
         run = ScriptedUser(["hello", "good, thanks"]).run(api)
 
@@ -653,18 +643,20 @@ class TestPathRecorder:
         assert recorder.frames == (run.conversation_id,)
         assert_path(recorder.path(run.conversation_id), run.states)
 
-    def test_it_can_be_registered_after_the_api_was_built(self) -> None:
-        recorder = PathRecorder()
-        api, _ = _greeter()
-        api.register_handler(recorder)
+    def test_it_reads_a_log_the_host_already_has(self) -> None:
+        log = EventLog()
+        api, _ = _greeter(event_log=log)
 
         run = ScriptedUser(["hello"]).run(api)
 
-        assert recorder.path(run.conversation_id) == ("greeting", "conversation")
+        assert PathRecorder(log).path(run.conversation_id) == (
+            "greeting",
+            "conversation",
+        )
 
     def test_a_message_free_run_is_recorded_too(self) -> None:
         recorder = PathRecorder()
-        api = _inline(_chain(), handlers=[recorder])
+        api = _inline(_chain(), event_log=recorder.event_log)
 
         run = advance_until_terminal(api, max_steps=5)
 
@@ -672,7 +664,7 @@ class TestPathRecorder:
 
     def test_a_stay_is_not_a_transition_so_it_is_not_recorded(self) -> None:
         recorder = PathRecorder()
-        api = _inline(_stuck(), handlers=[recorder])
+        api = _inline(_stuck(), event_log=recorder.event_log)
 
         run = ScriptedUser(["x", "y"]).run(api)
 
@@ -681,18 +673,28 @@ class TestPathRecorder:
 
     def test_two_conversations_are_two_frames_in_first_seen_order(self) -> None:
         recorder = PathRecorder()
-        api, _ = _greeter(handlers=[recorder])
+        api, _ = _greeter(event_log=recorder.event_log)
 
         first = ScriptedUser(["hello"]).run(api)
+        time.sleep(0.002)  # the trees are ordered by the time of their first line
         second = ScriptedUser(["hello", "good, thanks"]).run(api)
 
         assert recorder.frames == (first.conversation_id, second.conversation_id)
         assert len(recorder.path(first.conversation_id)) == 2
         assert len(recorder.path(second.conversation_id)) == 3
 
+    def test_a_conversation_that_ended_is_still_recorded(self) -> None:
+        recorder = PathRecorder()
+        api, _ = _greeter(event_log=recorder.event_log)
+        run = ScriptedUser(["hello"]).run(api)
+
+        api.end_conversation(run.conversation_id)
+
+        assert recorder.path(run.conversation_id) == ("greeting", "conversation")
+
     def test_an_unknown_conversation_lists_what_was_recorded(self) -> None:
         recorder = PathRecorder()
-        api, _ = _greeter(handlers=[recorder])
+        api, _ = _greeter(event_log=recorder.event_log)
         run = ScriptedUser(["hello"]).run(api)
 
         with pytest.raises(ValueError) as raised:
@@ -701,9 +703,9 @@ class TestPathRecorder:
         assert "no path recorded for conversation 'typo'" in str(raised.value)
         assert run.conversation_id in str(raised.value)
 
-    def test_clear_forgets_everything(self) -> None:
+    def test_clear_forgets_everything_so_far_and_keeps_reading(self) -> None:
         recorder = PathRecorder()
-        api, _ = _greeter(handlers=[recorder])
+        api, _ = _greeter(event_log=recorder.event_log)
         run = ScriptedUser(["hello"]).run(api)
 
         recorder.clear()
@@ -711,10 +713,12 @@ class TestPathRecorder:
         assert recorder.frames == ()
         with pytest.raises(ValueError):
             recorder.path(run.conversation_id)
+        api.converse("good, thanks", run.conversation_id)
+        assert recorder.path(run.conversation_id) == ("farewell",)
 
     def test_it_changes_nothing_about_the_conversation(self) -> None:
         plain_api, plain_llm = _greeter()
-        recorded_api, recorded_llm = _greeter(handlers=[PathRecorder()])
+        recorded_api, recorded_llm = _greeter(event_log=PathRecorder().event_log)
         messages = ["hello", "good, thanks"]
 
         plain = ScriptedUser(messages).run(plain_api)
@@ -730,77 +734,16 @@ class TestPathRecorder:
         )
         assert len(recorded_llm.requests) == len(plain_llm.requests)
 
-    @pytest.mark.parametrize(
-        "timing", [HandlerTiming.START_CONVERSATION, HandlerTiming.POST_TRANSITION]
-    )
-    def test_it_never_asks_to_execute(self, timing: HandlerTiming) -> None:
+    def test_it_is_no_handler_and_takes_no_handler_keyword(self) -> None:
         recorder = PathRecorder()
 
-        assert recorder.should_execute(timing, "a", "b", {}) is False
-        assert recorder.execute({"k": 1}) == {}
-
-    def test_it_is_a_base_handler_that_runs_after_the_tests_own_handlers(self) -> None:
-        recorder = PathRecorder(name="mine", priority=5)
-
-        assert isinstance(recorder, BaseHandler)
-        assert recorder.name == "mine"
-        assert recorder.priority == 5
-        assert PathRecorder().priority == 10_000
-        assert PathRecorder().name == "PathRecorder"
-        assert PathRecorder().critical is False
-
-    def test_a_context_without_a_conversation_id_is_recorded_under_an_empty_id(
-        self,
-    ) -> None:
-        recorder = PathRecorder()
-
-        recorder.should_execute(HandlerTiming.START_CONVERSATION, "a", "a", {})
-        recorder.should_execute(HandlerTiming.POST_TRANSITION, "b", "b", {})
-
-        assert recorder.frames == ("",)
-        assert recorder.path("") == ("a", "b")
-
-    def test_registering_a_handler_deep_copies_the_context_more_often(self) -> None:
-        """The documented side effect: with zero handlers the pipeline skips the copy."""
-
-        def copies(handlers: list[Any] | None) -> int:
-            probe = _CopyProbe()
-            api, _ = _greeter(handlers=handlers)
-            run = ScriptedUser(["hello", "good, thanks"]).run(
-                api, initial_context={"probe": probe}
-            )
-            assert run.states == _GREETER_PATH  # same conversation either way
-            return probe.copies
-
-        without = copies(None)
-        with_recorder = copies([PathRecorder()])
-
-        assert with_recorder > without
-
-    def test_the_docstring_states_the_deep_copy_side_effect(self) -> None:
-        doc = inspect.getdoc(PathRecorder) or ""
-
-        assert "deep-copies the context" in doc
-        assert "Interface contract" in doc
-
-    def test_a_non_copyable_context_value_breaks_only_with_a_handler(self) -> None:
-        class Locked:
-            def __deepcopy__(self, memo: dict[int, Any]) -> Any:
-                raise TypeError("cannot copy")
-
-        api, _ = _greeter()
-        run = ScriptedUser([]).run(api, initial_context={"locked": Locked()})
-        assert run.states == ("greeting",)  # fine: no handler, no copy at the timings
-
-        recorded_api, _ = _greeter(handlers=[PathRecorder()])
-        # The first deep copy of the context happens at START_CONVERSATION.
-        with pytest.raises(Exception) as raised:
-            ScriptedUser([]).run(recorded_api, initial_context={"locked": Locked()})
-        assert "cannot copy" in str(raised.value) or "Locked" in repr(raised.value)
+        assert not hasattr(recorder, "should_execute")
+        with pytest.raises(TypeError):
+            PathRecorder(name="mine")  # type: ignore[call-arg]
 
     def test_a_pushed_fsm_is_its_own_frame(self) -> None:
         recorder = PathRecorder()
-        api = _inline(_stuck(), handlers=[recorder])
+        api = _inline(_stuck(), event_log=recorder.event_log)
         conversation_id, _ = api.start_conversation()
         api.push_fsm(conversation_id, _chain())
         child_id = api.get_sub_conversation_id(conversation_id)
@@ -811,6 +754,19 @@ class TestPathRecorder:
         assert recorder.frames == (conversation_id, child_id)
         assert recorder.path(conversation_id) == ("a",)
         assert recorder.path(child_id) == ("a", "b")
+
+    def test_a_frame_pushed_before_a_clear_keeps_its_own_path_after_it(self) -> None:
+        recorder = PathRecorder()
+        api = _inline(_stuck(), event_log=recorder.event_log)
+        conversation_id, _ = api.start_conversation()
+        api.push_fsm(conversation_id, _chain())
+        child_id = api.get_sub_conversation_id(conversation_id)
+        recorder.clear()
+
+        api.advance(conversation_id)
+
+        assert recorder.frames == (child_id,)
+        assert recorder.path(child_id) == ("b",)
 
 
 class TestExports:

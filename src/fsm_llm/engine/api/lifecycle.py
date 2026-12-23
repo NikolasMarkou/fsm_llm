@@ -15,7 +15,7 @@ from fsm_llm.core.definitions import ConversationBusyError, FSMError
 from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
 
-from .events import record_pop, release_event_writer
+from .events import record_ended, record_pop, release_event_writer
 from .frame_stacks import frame_stacks
 from .helpers import _read_or_ended, handle_conversation_errors
 from .ledger import release_dropped_frames
@@ -223,6 +223,7 @@ class LifecycleMixin(_ApiSurface):
         # so release any temp definition no OTHER live conversation still references.
         self._release_unreferenced_temp_definitions()
         # The event log: a finished root conversation holds no writer, file or lock.
+        record_ended(self, conversation_id, (ended_cache or {}).get("state"))
         release_event_writer(self, conversation_id)
         if end_error is not None:
             raise end_error

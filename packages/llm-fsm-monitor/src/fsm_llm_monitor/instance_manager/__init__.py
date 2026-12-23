@@ -13,26 +13,20 @@ from .examples import (
     read_json_file,
     validate_preset_id,
 )
-from .handlers import (
-    monitor_handlers_on,
-    register_monitor_handlers,
-    unregister_monitor_handlers,
-)
+from .feed import LogFeed
 from .managed import ManagedAgent, ManagedFSM, ManagedInstance
 from .manager import InstanceManager
 from .snapshots import snapshot_from_api
 
 __all__ = [
     "InstanceManager",
+    "LogFeed",
     "ManagedAgent",
     "ManagedFSM",
     "ManagedInstance",
     "find_examples_dir",
     "load_preset_json",
-    "monitor_handlers_on",
     "read_json_file",
-    "register_monitor_handlers",
     "snapshot_from_api",
-    "unregister_monitor_handlers",
     "validate_preset_id",
 ]

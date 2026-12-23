@@ -5,7 +5,7 @@ Purpose: Public test doubles, a scripted user and assertions for code built on `
 
 ## Scope
 
-- In: offline `LLMInterface` implementations, `CompletionResponse` builders, a fake embedder, a scripted user with its run record, assertion functions, an opt-in path-recording handler.
+- In: offline `LLMInterface` implementations, `CompletionResponse` builders, a fake embedder, a scripted user with its run record, assertion functions, a path recorder that reads the event log.
 - Out: anything that reaches a model or a network; `unittest.mock` helpers and the network-blocking fixtures (`tests/conftest.py`).
 - Imported by name (`from fsm_llm.testing import ...`): `import fsm_llm` never loads it and no library module imports it.
 
@@ -22,7 +22,7 @@ Purpose: Public test doubles, a scripted user and assertions for code built on `
 
 ## Rules
 
-- It imports the core install only (`core`, `llm`, `engine`, `handlers`, the kernel): never `pytest`, `litellm` or another subpackage. No library module imports it (`.importlinter` contract `testing-is-never-imported`, `tests/test_fsm_llm_testing/test_layering.py`).
+- It imports the core install only (`core`, `llm`, `runtime`, `engine`, the kernel): never `pytest`, `litellm` or another subpackage. No library module imports it (`.importlinter` contract `testing-is-never-imported`, `tests/test_fsm_llm_testing/test_layering.py`).
 - The only private names taken from outside the package are `_Metered` and `_meter_of` of `fsm_llm.llm.usage`, so `ScriptedLLM.usage()` is the real meter. Do not add another.
 - Importing the package has no side effect: no clock, no randomness, no socket.
 - The `a*` twins of the doubles call the sync method inline on the calling thread, never through `to_thread`: records, meter counts, errors and a subclass override of the sync method are the same in async code. A new double inherits `_AsyncMirror`.
@@ -30,8 +30,7 @@ Purpose: Public test doubles, a scripted user and assertions for code built on `
 - `ScriptedLLM` never invents a reply for an unscripted call: it records the call in `unexpected`, then raises `UnscriptedCallError`.
 - The pipeline swallows an exception raised inside a field or bulk extraction, so an unscripted extraction does not reach the test by itself: `ScriptedLLM.assert_exhausted()` is what fails it, and it also fails on unused replies.
 - `state_in_prompt` is the one reader of the `<current_state>` tag of a response prompt. Do not add a second regex.
-- `PathRecorder.should_execute` always returns `False`: it records and never changes a conversation. It records nothing for a stay and keeps a hop whose turn was rolled back later.
-- Registering any handler, `PathRecorder` included, makes the pipeline deep-copy the context at handler timings: a context value that cannot be copied then raises.
+- `PathRecorder` only reads the `EventLog` given to the `API` (`event_log=recorder.event_log`): the `start` record, `stack/push`, `stack/pop` and every executed `transition`. It records nothing for a stay and keeps a hop whose turn was rolled back later. Its `frames` order the trees by the `ts` of their first line, the one place a timestamp orders anything.
 - The default of `assert_result(reason=)` is the private `_UNSET`. Do not replace it with `None`, which asserts "no reason".
 - `ScriptedUser` holds no state between runs, and each of its turns runs under the message source `simulator`.
 - `ScriptedLLM(model=...)` that differs from the `model` a classification entry names makes the engine build a real interface: leave `model=None` unless a test needs it.

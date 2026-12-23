@@ -1,5 +1,5 @@
 """
-Assertions for conversations and run results, and an opt-in path recorder.
+Assertions for conversations and run results, and a path recorder over the event log.
 
 Each function says what a test expects of a driven conversation in one line and
 fails with the first divergence in the message. ``source`` is a
@@ -18,14 +18,13 @@ that could never pass.
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from fsm_llm.core.codes import CompletionKind, Reason, Status
 from fsm_llm.core.definitions import AdvanceResult, CompletionResponse, FSMError
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.handlers import BaseHandler, HandlerTiming
+from fsm_llm.runtime import EventLog
 
 from .user import ConversationRun
 
@@ -347,86 +346,87 @@ def assert_result(
         raise AssertionError(f"{name}: expected {wanted!r}, got {shown!r}{note}")
 
 
-class PathRecorder(BaseHandler):
-    """A read-only handler that records the states each conversation visits.
+class PathRecorder:
+    """Reads the states each conversation visited from an event log.
 
-    Register it on the ``API`` that code under test drives (an agent, a runner)
+    Give its log to the ``API`` that code under test drives (an agent, a runner)
     when no ``ConversationRun`` exists to ask for the path::
 
         recorder = PathRecorder()
-        api = API.from_definition(fsm, llm_interface=llm, handlers=[recorder])
+        api = API.from_definition(fsm, llm_interface=llm, event_log=recorder.event_log)
         ...                                   # code under test talks to api
         assert_path(recorder.path(conversation_id), ["start", "done"])
 
     Interface contract:
-        - A ``BaseHandler``; its high priority number makes it run after the
-          handlers a test registers beside it.
-        - Records the initial state (at ``START_CONVERSATION``) and the target
-          of every transition (at ``POST_TRANSITION``), per frame: a pushed FSM
-          is its own frame with its own id. A stay adds nothing
-          (``ConversationRun.states`` repeats the id, the recorder does not). A
-          conversation restored from a log records no initial state. A hop
-          whose turn was rolled back later stays recorded.
+        - ``event_log``: the ``EventLog`` it reads, its own in memory unless one
+          was given (``PathRecorder(log)`` reads a log the host already has). A
+          log given to the ``API`` keeps a conversation after it ended.
+        - The path of a frame is its initial state (the ``start`` record, or the
+          state a pushed frame began in) and the target of every executed
+          transition. A pushed FSM is its own frame with its own id. A stay adds
+          nothing (``ConversationRun.states`` repeats the id, the recorder does
+          not). A conversation restored from a log records no initial state.
+          A hop whose turn was rolled back later stays recorded.
         - ``path(conversation_id)``: ``ValueError`` for an id it never saw.
-          ``frames`` is the tuple of conversation ids seen, in order.
-        - Never changes a conversation: ``should_execute`` returns ``False``.
-          It is safe to read from another thread.
-        - SIDE EFFECT of registering ANY handler, this one included: the
-          pipeline deep-copies the context at every handler timing that has a
-          handler (with zero handlers it skips the copy), so each turn makes
-          more copies, and a context value that cannot be deep-copied raises on
-          a turn that ran without a handler. Use the recorder only where that
-          is acceptable, and prefer ``ConversationRun.states`` for a
-          conversation a ``ScriptedUser`` drives.
+          ``frames`` is the tuple of conversation ids seen: the trees by the
+          time of their first line, the frames of a tree in push order.
+        - ``clear()`` forgets what the log holds so far; later lines are read.
+        - It only reads: a conversation runs the same with and without it. At
+          privacy level ``shape`` a pushed frame has no initial state.
     """
 
-    def __init__(self, *, name: str = "PathRecorder", priority: int = 10_000) -> None:
-        super().__init__(name=name, priority=priority)
-        self._lock = threading.Lock()
-        self._paths: dict[str, list[str]] = {}
+    def __init__(self, event_log: EventLog | None = None) -> None:
+        self.event_log = EventLog() if event_log is None else event_log
+        self._cleared: dict[str, int] = {}  # root id -> the last seq ``clear`` saw
 
-    def should_execute(
-        self,
-        timing: HandlerTiming,
-        current_state: str,
-        target_state: str | None,
-        context: dict[str, Any],
-        updated_keys: set[str] | None = None,
-    ) -> bool:
-        """Record the visit for the two timings that carry one; never run ``execute``."""
-        if timing is HandlerTiming.START_CONVERSATION:
-            self._record(context, current_state)
-        elif timing is HandlerTiming.POST_TRANSITION:
-            self._record(context, target_state or current_state)
-        return False
-
-    def execute(self, context: dict[str, Any]) -> dict[str, Any]:
-        """Never called (``should_execute`` is always ``False``); returns no update."""
-        return {}
-
-    def _record(self, context: dict[str, Any], state: str) -> None:
-        frame = context.get("_conversation_id")
-        key = frame if isinstance(frame, str) else ""
-        with self._lock:
-            self._paths.setdefault(key, []).append(state)
+    def _paths(self) -> dict[str, list[str]]:
+        """The path of every frame the log holds past the cleared lines, in ``frames`` order."""
+        trees: list[tuple[str, str, dict[str, list[str]]]] = []
+        for root in self.event_log.conversation_ids():
+            first, ids, cleared = "", [root], self._cleared.get(root, 0)
+            paths: dict[str, list[str]] = {}
+            for event in self.event_log.read(root):
+                kind, frame, state = event.get("type"), event.get("frame"), None
+                owner = ids[min(frame, len(ids) - 1)] if frame else root
+                if kind == "context/record" and event.get("source") == "start":
+                    state = event.get("state")
+                elif kind == "stack/push" and isinstance(event.get("depth"), int):
+                    del ids[event["depth"] - 1 :]
+                    owner = str(event.get("child_conversation_id"))
+                    ids.append(owner)
+                    ref = event.get("state_ref")
+                    if not event.get("restored") and isinstance(ref, str):
+                        state = self.event_log.get_json(ref)["current_state"]
+                elif kind == "stack/pop" and isinstance(event.get("depth"), int):
+                    del ids[max(event["depth"], 1) :]
+                elif kind == "transition" and event.get("executed"):
+                    state = event.get("to_state")
+                if state is not None and event["seq"] > cleared:
+                    first = first or str(event.get("ts"))
+                    paths.setdefault(owner, []).append(str(state))
+            if paths:
+                trees.append((first, root, paths))
+        return {
+            cid: path for _, _, paths in sorted(trees) for cid, path in paths.items()
+        }
 
     def path(self, conversation_id: str) -> tuple[str, ...]:
         """The states recorded for ``conversation_id``; ``ValueError`` if it was never seen."""
-        with self._lock:
-            if conversation_id not in self._paths:
-                raise ValueError(
-                    f"no path recorded for conversation {conversation_id!r}; "
-                    f"recorded: {list(self._paths)}"
-                )
-            return tuple(self._paths[conversation_id])
+        paths = self._paths()
+        if conversation_id not in paths:
+            raise ValueError(
+                f"no path recorded for conversation {conversation_id!r}; "
+                f"recorded: {list(paths)}"
+            )
+        return tuple(paths[conversation_id])
 
     @property
     def frames(self) -> tuple[str, ...]:
         """The conversation ids recorded so far, in the order first seen."""
-        with self._lock:
-            return tuple(self._paths)
+        return tuple(self._paths())
 
     def clear(self) -> None:
-        """Forget every recorded path."""
-        with self._lock:
-            self._paths.clear()
+        """Forget every path recorded so far."""
+        for root in self.event_log.conversation_ids():
+            for event in self.event_log.read(root):
+                self._cleared[root] = event["seq"]

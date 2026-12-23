@@ -501,8 +501,8 @@ type = forbidden
 source_modules =
     fsm_llm_monitor.instance_manager.agent
     fsm_llm_monitor.instance_manager.examples
+    fsm_llm_monitor.instance_manager.feed
     fsm_llm_monitor.instance_manager.fsm
-    fsm_llm_monitor.instance_manager.handlers
     fsm_llm_monitor.instance_manager.lifecycle
     fsm_llm_monitor.instance_manager.managed
     fsm_llm_monitor.instance_manager.pipeline
@@ -519,8 +519,8 @@ type = forbidden
 source_modules =
     fsm_llm_monitor.instance_manager.agent
     fsm_llm_monitor.instance_manager.examples
+    fsm_llm_monitor.instance_manager.feed
     fsm_llm_monitor.instance_manager.fsm
-    fsm_llm_monitor.instance_manager.handlers
     fsm_llm_monitor.instance_manager.lifecycle
     fsm_llm_monitor.instance_manager.managed
     fsm_llm_monitor.instance_manager.pipeline

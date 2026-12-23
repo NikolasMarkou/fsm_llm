@@ -180,6 +180,10 @@ class AgentRunContext:
         if self._context:  # a cancelled context starts nothing, not even a greeting
             self._context.cancel.raise_if_cancelled()
         kwargs = {"llm_interface": self._interface, **self._host.api_kwargs()}
+        if (
+            self._event_log is not None
+        ):  # the host's log holds every conversation of the run
+            kwargs["event_log"] = self._event_log
         if self.config.transition_config is not None:
             kwargs["transition_config"] = self.config.transition_config
         if self.config.max_history_size is not None:

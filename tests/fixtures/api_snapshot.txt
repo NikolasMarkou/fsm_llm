@@ -1313,13 +1313,11 @@ fsm_llm.testing.MockLLM2Interface class(LLMInterface)
   def agenerate_response_stream(self, request: ResponseGenerationRequest) -> AsyncGenerator[str, None]
   def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def generate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
-fsm_llm.testing.PathRecorder class(BaseHandler)
-  def __init__(self, *, name: str = 'PathRecorder', priority: int = 10000) -> None
+fsm_llm.testing.PathRecorder class
+  def __init__(self, event_log: EventLog | None = None) -> None
   def clear(self) -> None
-  def execute(self, context: dict[str, Any]) -> dict[str, Any]
   property frames
   def path(self, conversation_id: str) -> tuple[str, ...]
-  def should_execute(self, timing: HandlerTiming, current_state: str, target_state: str | None, context: dict[str, Any], updated_keys: set[str] | None = None) -> bool
 fsm_llm.testing.PromptGroundedLLM class(LLMInterface)
   def __init__(self, facts: dict[str, tuple[object, str]] | None = None, responses: dict[str, str] | None = None, default_response: str = 'ok') -> None
   def acomplete(self, request: CompletionRequest) -> CompletionResponse
@@ -1591,10 +1589,9 @@ fsm_llm_monitor.EndConversationRequest class(BaseModel)
   field conversation_id: str required
 fsm_llm_monitor.EventCollector class
   def __init__(self, max_events: int = 1000, max_log_lines: int = 5000) -> None
+  def add_source(self, pull: Callable[[], None]) -> None
   def cleanup(self) -> None
   def clear(self) -> None
-  def create_context_capture_callbacks(self, sink: Any) -> dict[str, Any]
-  def create_handler_callbacks(self, state_roles: Mapping[str, str] | None = None, fsm_id: str | None = None) -> dict[str, Any]
   def create_loguru_sink(self) -> Any
   def events_after(self, cursor: int, limit: int = 50) -> tuple[list[MonitorEvent], int]
   def forget_conversations(self, conversation_ids: Iterable[str]) -> None
@@ -1602,8 +1599,10 @@ fsm_llm_monitor.EventCollector class
   def get_logs(self, limit: int = 0, level: str | None = None) -> list[LogRecord]
   def get_metrics(self) -> MetricSnapshot
   def logs_after(self, cursor: int, limit: int = 50) -> tuple[list[LogRecord], int]
+  def pull(self) -> None
   def record_event(self, event: MonitorEvent) -> None
   def record_log(self, record: LogRecord) -> None
+  def remove_source(self, pull: Callable[[], None]) -> None
   def resize(self, max_events: int, max_log_lines: int) -> None
   static def snapshot_context(ctx: dict[str, Any], max_value_len: int = 1500) -> dict[str, str]
   property total_logs
@@ -1703,8 +1702,6 @@ fsm_llm_monitor.LogRecord class(BaseModel)
   field function: str = ''
   field line: int = 0
   field conversation_id: str | None = None
-fsm_llm_monitor.MONITOR_HANDLER_NAME = 'fsm_llm.monitor'
-fsm_llm_monitor.MONITOR_HANDLER_PRIORITY = 9999
 fsm_llm_monitor.MetricCollectionError class(MonitorError)
 fsm_llm_monitor.MetricSnapshot class(BaseModel)
   field timestamp: datetime = factory

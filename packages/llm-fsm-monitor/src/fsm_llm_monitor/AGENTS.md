@@ -16,8 +16,8 @@ Purpose: The web dashboard of FSM-LLM (`fsm-llm-monitor`): a FastAPI server (RES
 | --- | --- |
 | `__main__.py` | `main_cli`: parse, `_preflight` (env file, directory flags, executable registry, role file, `--tools`), import the server, `enable_library_logging()`, `_configure`, `_attach`, `_serve` |
 | `server/` | The one HTTP layer. `application.py` (`app`, middleware, `configure`, `get_manager`, the key and `/ws` authorisation, `/`, `/health`, `/api/auth`), `support.py` (`_raise_http`, `_bounded`, `_GATED`, `library_root`, `role_facts`), `routes_monitoring.py`, `routes_fsm.py` (FSM, library, `/api/pipeline*`), `routes_agent.py`, `routes_visualize.py`, `routes_builder.py` with `builder_sessions.py` (the slot table) and `design_wire.py` (`COMMANDS`, `parse_command`, `design_body`), `routes_knowledge.py`, `websocket.py` |
-| `instance_manager/` | `InstanceManager`: the shell `manager.py` plus the mixins of `fsm.py`, `agent.py`, `pipeline.py`, `lifecycle.py`, `snapshots.py`; `managed.py` (`ManagedFSM`, `ManagedAgent`, `PipelineRun`), `handlers.py` (observer handlers), `registry.py` (`build_executable_registry`), `roles.py` (`build_role_catalog`), `examples.py` (presets), `surface.py` (type declarations of the names the mixins share) |
-| `collector.py` | `EventCollector` (bounded buffers, cursor readers for `/ws`) and `redact_context` |
+| `instance_manager/` | `InstanceManager`: the shell `manager.py` plus the mixins of `fsm.py`, `agent.py`, `pipeline.py`, `lifecycle.py`, `snapshots.py`; `managed.py` (`ManagedFSM`, `ManagedAgent`, `PipelineRun`), `feed.py` (`LogFeed`: the live events, read from an event log by `seq`), `registry.py` (`build_executable_registry`), `roles.py` (`build_role_catalog`), `examples.py` (presets), `surface.py` (type declarations of the names the mixins share) |
+| `collector.py` | `EventCollector` (bounded buffers, cursor readers for `/ws`, the sources it pulls before a read) and `redact_context` |
 | `eventlog.py` | Read-only functions over an `EventLog`: `list_logs`, `timeline`, `runs` |
 | `knowledge.py` | The replies of the Knowledge routes over `fsm_llm_okf` and `fsm_llm_skills`: list, view, validate, save, create, delete |
 | `pipeline.py` | Steps mode: `load_tools`, `catalog`, `compile_pipeline`, `read_pipeline`, `tool_preset`, `check_preset`, `pipeline_targets` |
@@ -47,7 +47,7 @@ What a request may never supply or run:
 - A model reaches an operator tool only inside the per-run `Agent` that `pipeline.pipeline_targets` builds, in a new registry, for one step of a saved Steps pipeline that `read_pipeline` accepts exactly. Only the Steps save route writes a tool preset; `POST /api/library` and the chat Builder keep the empty tool allow-list. Do not add a path that runs a tool preset from the shared registry.
 - The monitor builds no approver: a tool with `requires_approval` is refused at save and at run, never asked about, and a role file may only name approvals of mode `none`. Launch-form tools are stubs that return canned text; a tool of a `--roles` file is an inert stub that never runs. `reasoning_react` still adds its own real `reason` tool.
 - A model-written library document is saved at origin `model` against the allow-list and bases of the server's registry (`routes_fsm.py`): never at origin `operator`, never trusting the request `kind`.
-- Launchable agent ids come from the executable registry by the one rule in `instance_manager/agent.py` and are matched exactly. Do not add a table of agent classes or ids. `create_agent` gets settings, handlers, the registry, tools and a `RunContext` that holds only the cancel token: no approver, no `initial_context`, no `llm_interface`.
+- Launchable agent ids come from the executable registry by the one rule in `instance_manager/agent.py` and are matched exactly. Do not add a table of agent classes or ids. `create_agent` gets settings, an event log, the registry, tools and a `RunContext` that holds only the cancel token: no approver, no `initial_context`, no `llm_interface`.
 
 What the dashboard shows and writes:
 
@@ -59,7 +59,8 @@ What the dashboard shows and writes:
 
 Runtime:
 
-- Monitor handlers observe only: `execute` returns `{}` and never writes the conversation context.
+- The monitor hooks no turn. A launched FSM or agent writes an `EventLog()` the monitor made for it, and a `LogFeed` turns its new lines into `MonitorEvent` records when a collector is read (`EventCollector.pull`) and at the manager's own drive points. A feed only reads; its one write is the `drop` of an ended tree in a log the monitor owns.
+- An attached `API` is followed through `api.event_log` and `list_active_conversations()`: a conversation that starts and ends between two reads is not shown, and an `API` with its own log in memory loses the lines between the last read and the end. An error event carries the exception type name of the failed turn (`turn/end.error_type`), never its text; the text is in the log pane.
 - Only `__main__` calls `enable_library_logging()`. An `InstanceManager` or the server import never changes global loguru state, and `OTELExporter` never registers a global tracer provider.
 - `InstanceManager._lock` is never held across a model call, `api.end_conversation`, an eviction or a thread join; a capacity check and its insert share one `_lock` scope; `_catalog_lock` is a leaf, never held with `_lock`.
 - No module of `instance_manager/` imports `server`, and no mixin, helper or `surface.py` imports the shell `manager.py` (two contracts of `.importlinter`): a new module there joins both contract source lists, and a name one mixin calls on another is declared in `surface.py`.

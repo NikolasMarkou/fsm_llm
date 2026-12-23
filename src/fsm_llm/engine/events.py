@@ -395,12 +395,17 @@ def _write_end(
     log = handle.scope.log
     end_ref = _ref(log, end_blob)
     outcome = _outcome(error, end_ref == handle.start_ref)
+    # The type name of the exception that ended the turn, never its text; a cancel, an interrupt and a closed stream are told by `outcome` alone.
+    failed: dict[str, Any] = {}
+    if error is not None and issubclass(error, Exception):
+        failed["error_type"] = error.__name__
     log.append(
         handle.scope.root_id,
         EventType.TURN_END,
         frame=handle.scope.frame,
         outcome=outcome.value,
         state_ref=end_ref,
+        **failed,
     )
 
 

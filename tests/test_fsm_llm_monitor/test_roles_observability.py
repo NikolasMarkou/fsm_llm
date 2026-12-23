@@ -142,21 +142,22 @@ class TestAPushedChildIsNotLabelledWithTheParentsRole:
     """Step 39.14 (B-04): the map of state id to role is the launched definition's, so only the
     frames of that definition read it; a pushed child with a state of the same id wears nothing."""
 
-    def _events(self, push_child):
+    def _events(self, child):
+        from fsm_llm.runtime import EventLog
         from fsm_llm_monitor.collector import EventCollector
-        from fsm_llm_monitor.instance_manager.handlers import (
-            register_monitor_handlers,
-        )
+        from fsm_llm_monitor.instance_manager import LogFeed
 
         parent = _two_state_fsm("Parent", role=True)
         api = API.from_definition(
-            parent, llm_interface=ScriptedLLM([], default_response="ok")
+            parent,
+            llm_interface=ScriptedLLM([], default_response="ok"),
+            event_log=EventLog(),
         )
         collector = EventCollector()
-        register_monitor_handlers(api, collector, {"b": "r"})
+        LogFeed(api.event_log, [collector], state_roles={"b": "r"}, fsm_id=api.fsm_id)
         conversation_id, _ = api.start_conversation()
-        if push_child:
-            api.push_fsm(conversation_id, _two_state_fsm("Child", role=False))
+        if child is not None:
+            api.push_fsm(conversation_id, child)
         api.converse("go", conversation_id)
         return [
             e
@@ -165,19 +166,14 @@ class TestAPushedChildIsNotLabelledWithTheParentsRole:
         ]
 
     def test_a_child_frame_with_the_same_state_id_carries_none(self):
-        events = self._events(push_child=True)
+        events = self._events(_two_state_fsm("Child", role=False))
         assert events and all("role" not in e.data for e in events)
 
-    def test_with_a_definition_a_context_that_names_none_gets_no_role(self):
-        from fsm_llm_monitor.collector import EventCollector
-
-        collector = EventCollector()
-        callbacks = collector.create_handler_callbacks({"b": "r"}, "fsm_X")
-        context = {"_conversation_id": "c"}
-        callbacks["PRE_TRANSITION"](
-            context, "a", "b"
-        )  # no `_fsm_id`: it cannot be told
-        callbacks["PRE_TRANSITION"]({**context, "_fsm_id": "fsm_Y"}, "a", "b")
-        callbacks["PRE_TRANSITION"]({**context, "_fsm_id": "fsm_X"}, "a", "b")
-        by_age = list(reversed(collector.get_events()))
-        assert [e.data for e in by_age] == [{}, {}, {"role": "r"}]
+    def test_the_frames_of_the_launched_definition_carry_the_role(self):
+        own = [e for e in self._events(None) if e.event_type == "state_transition"]
+        assert [e.data for e in own] == [{"role": "r"}]
+        pushed = self._events(
+            _two_state_fsm("Parent", role=True)
+        )  # the same definition
+        moved = [e for e in pushed if e.event_type == "state_transition"]
+        assert [e.data for e in moved] == [{"role": "r"}]

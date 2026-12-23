@@ -33,8 +33,8 @@ from ..exceptions import (
     MonitorInitializationError,
 )
 from .agent import AgentsMixin
+from .feed import LogFeed
 from .fsm import FsmMixin
-from .handlers import register_monitor_handlers, unregister_monitor_handlers
 from .lifecycle import LifecycleMixin
 from .managed import (
     ManagedAgent,
@@ -80,6 +80,7 @@ class InstanceManager(
 
         # An API created by the caller and attached with attach_api()
         self._attached_api: API | None = None
+        self._attached_feed: LogFeed | None = None  # reads the log of the attached API
         # A directory of event logs given by the caller (the Event log page)
         self._event_log: EventLog | None = None
         # The FSM library root given by `--library DIR` (the files are `core.fsm_library`'s)
@@ -335,38 +336,34 @@ class InstanceManager(
     def attach_api(self, api: API) -> None:
         """Show an ``API`` the caller created: its events and conversations.
 
-        Registers the monitor handlers on ``api`` and lists its conversations next
-        to the launched ones. One API is attached at a time: attaching another
-        switches the handlers on the previous one off. ``MonitorConnectionError``
-        when the handlers could not be registered; the previous API stays attached.
+        Reads the event log of ``api`` from now on (what its live conversations did
+        before is not replayed) and lists its conversations next to the launched ones.
+        An ``API`` with its own log in memory forgets a conversation when it ends, so
+        the lines between the last read and the end are not shown: give the ``API`` an
+        ``EventLog()`` to see them. One API is attached at a time: attaching another
+        stops reading the previous one (it stays the caller's, never closed here).
+        ``MonitorConnectionError`` when ``api`` has no event log to read; the previous
+        API stays attached.
         """
+        with self._lock:
+            if api is self._attached_api:
+                return
         try:
-            register_monitor_handlers(api, self._global_collector)
+            feed = LogFeed(
+                api.event_log,
+                [self._global_collector],
+                roots=api.list_active_conversations,
+                skip_history=True,
+            )
         except Exception as e:
             raise MonitorConnectionError(
-                f"Failed to register monitor handlers: {e}"
+                f"Failed to read the event log of the API: {e}"
             ) from e
         with self._lock:
-            previous = self._attached_api
-            self._attached_api = api
-        if previous is not None and previous is not api:
-            unregister_monitor_handlers(previous, self._global_collector)
-            # Its handlers are off now, so its END events will never arrive:
-            # stop counting its live conversations (the API stays the
-            # caller's, never closed here).
-            try:
-                live = previous.list_active_conversations()
-                # a pushed frame has a conversation id of its own, and START
-                # counted it
-                live += [
-                    f.conversation_id
-                    for stack in list(previous.conversation_stacks.values())
-                    for f in list(stack)
-                ]
-            except Exception as e:
-                logger.debug(f"Failed to list previous API conversations: {e}")
-            else:
-                self._global_collector.forget_conversations(live)
+            previous = self._attached_feed
+            self._attached_api, self._attached_feed = api, feed
+        if previous is not None:
+            previous.close()
 
     def close(self) -> None:
         """Detach from every API, tear every instance down like
@@ -377,10 +374,10 @@ class InstanceManager(
             if self._closed:
                 return
             self._closed = True
-            attached_api = self._attached_api
+            attached_feed = self._attached_feed
             instances = list(self._instances.values())
-        if attached_api is not None:
-            unregister_monitor_handlers(attached_api, self._global_collector)
+        if attached_feed is not None:
+            attached_feed.close()
         for inst in instances:
             try:
                 self._teardown(inst, join_agent=False)

@@ -137,7 +137,7 @@ class TestAttachApi:
         mgr.attach_api(api)
         assert mgr.get_conversation_snapshot("c1") is None
 
-    def test_failed_registration_raises_and_keeps_the_previous_api(self):
+    def test_an_api_with_no_event_log_raises_and_keeps_the_previous_api(self):
         import pytest
 
         from fsm_llm_monitor.exceptions import MonitorConnectionError
@@ -146,9 +146,9 @@ class TestAttachApi:
         mgr.attach_api(_api_with_conversations())
         broken = _api_with_conversations()
         broken.list_active_conversations.return_value = ["other"]
-        broken.register_handler.side_effect = RuntimeError("no handlers here")
+        del broken.event_log  # a mock without the attribute: reading it raises
 
-        with pytest.raises(MonitorConnectionError, match="no handlers here"):
+        with pytest.raises(MonitorConnectionError, match="event_log"):
             mgr.attach_api(broken)
         assert mgr.get_active_conversations() == ["c1", "c2"]
 
@@ -740,35 +740,6 @@ class TestTerminalSendKeepsTheConversationOpenWhenEndFails:
         assert inst.ended_conversation_ids == set()
 
 
-class TestAnEndHandlerErrorAfterTheTeardownStillMarksTheConversationEnded:
-    """A2 caller verdict (plan d8354ea3): ``API.end_conversation`` raises an END handler error
-    AFTER the teardown. The conversation is gone, so the monitor records it as ended and
-    completes the instance; the error still reaches the caller."""
-
-    def _fsm(self, mgr: InstanceManager, *, still_active: bool) -> ManagedFSM:
-        from fsm_llm.handlers import HandlerExecutionError
-
-        inst = ManagedFSM(instance_id="f1", api=MagicMock())
-        inst.api.end_conversation.side_effect = HandlerExecutionError(
-            "end_boom", RuntimeError("boom")
-        )
-        inst.api.list_active_conversations.return_value = ["c1"] if still_active else []
-        inst.conversation_ids = ["c1"]
-        mgr._instances["f1"] = inst
-        return inst
-
-    def test_the_conversation_is_marked_ended_and_the_error_is_raised(self):
-        from fsm_llm.handlers import HandlerExecutionError
-
-        mgr = _manager()
-        inst = self._fsm(mgr, still_active=False)
-        with pytest.raises(HandlerExecutionError):
-            mgr.end_conversation("f1", "c1")
-        assert inst.ended_conversation_ids == {"c1"}
-        assert inst.status == "completed"
-        assert inst.ending_conversation_ids == set()
-
-
 class TestOtelReenableDoesNotExportTwice:
     """F-MI-09: a wrapper another exporter has superseded stays inert."""
 
@@ -801,13 +772,11 @@ _MODULE_OF = {
     "InstanceManager": "manager",
     "ManagedAgent": "managed",
     "ManagedFSM": "managed",
+    "LogFeed": "feed",
     "find_examples_dir": "examples",
     "load_preset_json": "examples",
-    "monitor_handlers_on": "handlers",
     "read_json_file": "examples",
-    "register_monitor_handlers": "handlers",
     "snapshot_from_api": "snapshots",
-    "unregister_monitor_handlers": "handlers",
     "validate_preset_id": "examples",
 }
 

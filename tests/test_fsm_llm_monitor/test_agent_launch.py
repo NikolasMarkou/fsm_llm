@@ -24,6 +24,7 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.executables import builtin_executables
 from fsm_llm.core.definitions import ModelNotConfiguredError
 from fsm_llm.engine.executables.directory import load_directory_registry
+from fsm_llm.runtime import EventLog
 from fsm_llm_monitor.definitions import LaunchAgentRequest, StubToolConfig
 from fsm_llm_monitor.instance_manager import InstanceManager
 from fsm_llm_monitor.instance_manager import agent as agent_mod
@@ -34,7 +35,7 @@ from tests.test_fsm_llm_regression.support import package_dirs
 
 _STUB = StubToolConfig(name="lookup", description="A stub.", stub_response="R")
 _SETTINGS = {"model", "max_iterations", "timeout_seconds"}
-_ALLOWED = {*_SETTINGS, "handlers", "registry", "tools", "context"}
+_ALLOWED = {*_SETTINGS, "event_log", "registry", "tools", "context"}
 _GOLDEN = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "agent_preview_golden.json").read_text(
         encoding="utf-8"
@@ -140,12 +141,14 @@ class TestTheKwargsOfCreateAgent:
         assert len(tools) == 3
         assert [t.requires_approval for t in tools] == [False] * 3
 
-    def test_the_monitor_handlers_reach_the_agent(self, monkeypatch):
+    def test_the_agent_writes_a_log_the_monitor_made_and_no_handler(self, monkeypatch):
         spy = _spy(monkeypatch)
-        _launch(_manager(), "react")
-        handlers = spy.calls[0][1]["handlers"]
-        assert len(handlers) >= 3
-        assert all(hasattr(h, "name") for h in handlers)
+        managed = _launch(_manager(), "react")
+        kwargs = spy.calls[0][1]
+        assert isinstance(kwargs["event_log"], EventLog)
+        assert kwargs["event_log"].root is None  # in memory, one per launch
+        assert managed.feed is not None
+        assert "handlers" not in kwargs
 
     def test_the_context_holds_the_cancel_token_of_the_instance_and_nothing_else(
         self, monkeypatch

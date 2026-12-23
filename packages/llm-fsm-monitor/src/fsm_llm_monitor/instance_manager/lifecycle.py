@@ -24,7 +24,6 @@ from ..constants import (
 from ..exceptions import (
     MonitorCapacityError,
 )
-from .handlers import unregister_monitor_handlers
 from .managed import (
     ManagedAgent,
     ManagedFSM,
@@ -40,12 +39,8 @@ class LifecycleMixin(_InstanceSurface):
     """Adding, ending and tearing down managed instances."""
 
     def _close_fsm_api(self, inst: ManagedFSM, instance_id: str) -> None:
-        """End every live conversation of a manager-owned FSM API, then detach
-        the global collector's handlers.
-
-        Close before unregistering: ``api.close()`` fires END_CONVERSATION and an
-        inactive handler records nothing.
-        """
+        """End every live conversation of a manager-owned FSM API (``api.close()``
+        writes their end records for the feed that ``_teardown`` closes after it)."""
         api = inst.api
         try:
             for conversation_id in api.list_active_conversations():
@@ -53,8 +48,6 @@ class LifecycleMixin(_InstanceSurface):
             api.close()
         except Exception as e:
             logger.debug(f"Failed to close FSM API of instance {instance_id}: {e}")
-        finally:
-            unregister_monitor_handlers(api, self._global_collector)
 
     def _register_instance(
         self,
@@ -181,9 +174,10 @@ class LifecycleMixin(_InstanceSurface):
                         "after cancellation; background thread still running"
                     )
         if isinstance(inst, ManagedFSM):
-            # End every conversation while the global handlers are still
-            # active, then detach them (see ``_close_fsm_api``).
             self._close_fsm_api(inst, inst.instance_id)
+        if inst.feed is not None:
+            # After the conversations ended: the last read reports their end records.
+            inst.feed.close()
 
     def _make_room(self) -> None:
         """Keep at most ``max_instances`` instances: evict the oldest

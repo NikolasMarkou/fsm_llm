@@ -63,8 +63,6 @@ MAX_STUB_DESCRIPTION_LENGTH = 1000
 MAX_ROLE_PERSONA_CHARS = 200  # a role's persona as the Roles view shows it
 MAX_STUB_RESPONSE_LENGTH = 10_000
 MAX_ARTIFACT_TYPE_LENGTH = 40  # "fsm", "workflow", "agent" or empty
-# The error text a handler record puts in a monitor event or a conversation log entry
-MAX_EVENT_ERROR_TEXT = 2000
 MAX_AGENT_TIMEOUT_SECONDS = 3600.0
 MAX_STUB_TOOLS = 50
 MAX_REQUEST_BODY_BYTES = 1_048_576  # 1 MiB
@@ -161,7 +159,3 @@ EVENT_AGENT_FAILED = "agent_failed"
 EVENT_AGENT_ITERATION = "agent_iteration"
 EVENT_AGENT_CANCELLED = "agent_cancelled"
 EVENT_AGENT_TOOL_CALL = "agent_tool_call"
-
-# --- Handler ---
-MONITOR_HANDLER_NAME = "fsm_llm.monitor"
-MONITOR_HANDLER_PRIORITY = 9999  # Lowest priority: observe only

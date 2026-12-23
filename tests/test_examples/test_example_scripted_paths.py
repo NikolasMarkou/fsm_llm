@@ -344,7 +344,7 @@ class TestClassifiedRouting:
         api = _api(
             "classification/classified_transitions/fsm.json",
             llm,
-            handlers=[recorder],
+            event_log=recorder.event_log,
         )
         run = ScriptedUser(["I was charged twice", "a refund please"]).run(api)
         assert_path(

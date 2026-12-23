@@ -13,16 +13,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
 from typing import Any
-from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from fsm_llm.runtime import EventLog
-from fsm_llm_monitor import constants as monitor_constants
 from fsm_llm_monitor.collector import EventCollector
 from fsm_llm_monitor.definitions import (
     BuilderStartRequest,
@@ -63,59 +60,6 @@ class TestRequestStringBounds:
                 build("x" * limit)
                 with pytest.raises(ValidationError):
                     build("x" * (limit + 1))
-
-
-# --- (b) the error text of a handler record -----------------------------------------------
-
-
-class _Boom:
-    """An object whose text would leak: ``str()`` must never be called on it."""
-
-    def __str__(self) -> str:
-        raise AssertionError("str() called on a non-str _error")
-
-
-class _Secret:
-    def __str__(self) -> str:
-        return "password=hunter2"
-
-
-class TestErrorTextIsCapped:
-    cap = monitor_constants.MAX_EVENT_ERROR_TEXT
-
-    def _collector_error(self, error: Any) -> MonitorEvent:
-        collector = EventCollector()
-        collector.create_handler_callbacks()["ERROR"](
-            {"_conversation_id": "c1", "_error": error}
-        )
-        (event,) = collector.get_events()
-        return event
-
-    def _capture_error(self, error: Any) -> dict[str, Any]:
-        sink = mock.Mock(conversation_log=[], _conv_lock=threading.Lock())
-        callbacks = EventCollector().create_context_capture_callbacks(sink)
-        callbacks["ERROR"]({"_error": error})
-        (entry,) = sink.conversation_log
-        return entry  # type: ignore[no-any-return]
-
-    def test_a_huge_error_is_capped_in_the_event(self):
-        event = self._collector_error("e" * 100_000)
-        assert len(event.data["error"]) <= self.cap
-        assert len(event.message) <= self.cap + 50
-
-    def test_a_huge_error_is_capped_in_the_capture_entry(self):
-        assert len(self._capture_error("e" * 100_000)["error"]) <= self.cap
-
-    def test_a_short_error_is_unchanged(self):
-        assert self._collector_error("Something broke").data["error"] == (
-            "Something broke"
-        )
-        assert self._capture_error("Something broke")["error"] == "Something broke"
-
-    def test_a_missing_error_keeps_the_default_text(self):
-        collector = EventCollector()
-        collector.create_handler_callbacks()["ERROR"]({"_conversation_id": "c1"})
-        assert collector.get_events()[0].data["error"] == "Unknown error"
 
 
 # --- (c) the timeline route validates its query -------------------------------------------

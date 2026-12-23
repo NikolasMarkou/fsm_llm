@@ -8,9 +8,8 @@ from __future__ import annotations
 import json
 import threading
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
-from functools import partial
 from typing import Any
 
 from fsm_llm.constants import (
@@ -24,29 +23,28 @@ from fsm_llm.context.filtering import (
     redacting_json_default,
 )
 from fsm_llm.logging import logger
-from fsm_llm.text import capped_line
 
 from .constants import (
     DEFAULT_MAX_EVENTS,
     DEFAULT_MAX_LOG_LINES,
     EVENT_AGENT_ITERATION,
     EVENT_AGENT_TOOL_CALL,
-    EVENT_CONTEXT_UPDATE,
     EVENT_CONVERSATION_END,
     EVENT_CONVERSATION_START,
     EVENT_ERROR,
-    EVENT_POST_PROCESSING,
-    EVENT_PRE_PROCESSING,
     EVENT_STATE_TRANSITION,
     LOG_LEVEL_RANK,
-    MAX_EVENT_ERROR_TEXT,
 )
 from .definitions import LogRecord, MetricSnapshot, MonitorEvent
 from .exceptions import MetricCollectionError
 
 
 class EventCollector:
-    """Collects FSM lifecycle events and log records in bounded deques. Thread-safe."""
+    """Collects FSM lifecycle events and log records in bounded deques. Thread-safe.
+
+    The events of a conversation come from its event log: a source added with ``add_source``
+    is called before every read of the events or the metrics, and records what is new.
+    """
 
     def __init__(
         self,
@@ -58,6 +56,7 @@ class EventCollector:
         self._events: deque[MonitorEvent] = deque(maxlen=max_events)
         self._logs: deque[LogRecord] = deque(maxlen=max_log_lines)
         self._lock = threading.Lock()
+        self._sources: list[Callable[[], None]] = []
         self._zero_counters()
 
         # Loguru sink ID for cleanup
@@ -97,6 +96,25 @@ class EventCollector:
         items = [buffer[first + i] for i in range(take)]
         return items, total - available + take
 
+    def add_source(self, pull: Callable[[], None]) -> None:
+        """Call *pull* before every read of the events or the metrics."""
+        with self._lock:
+            self._sources.append(pull)
+
+    def remove_source(self, pull: Callable[[], None]) -> None:
+        """Stop calling *pull* (a no-op for one that was never added)."""
+        with self._lock:
+            if pull in self._sources:
+                self._sources.remove(pull)
+
+    # Called with the lock free: a source records its events through `record_event`.
+    def pull(self) -> None:
+        """Let every source record what its log gained since the last read."""
+        with self._lock:
+            sources = list(self._sources)
+        for source in sources:
+            source()
+
     def events_after(
         self, cursor: int, limit: int = 50
     ) -> tuple[list[MonitorEvent], int]:
@@ -105,6 +123,7 @@ class EventCollector:
         The cursor is taken under the same lock as the slice, so no record is sent
         twice and none of a burst is lost.
         """
+        self.pull()
         with self._lock:
             return self._slice_after(self._events, self._total_events, cursor, limit)
 
@@ -143,8 +162,13 @@ class EventCollector:
                         self._states_visited.get(event.target_state, 0) + 1
                     )
 
-            if event.event_type == EVENT_CONVERSATION_START and event.conversation_id:
-                self._active_conversations.add(event.conversation_id)
+            if event.event_type == EVENT_CONVERSATION_START:
+                if event.conversation_id:
+                    self._active_conversations.add(event.conversation_id)
+                if event.target_state:  # the state a conversation starts in is a visit
+                    self._states_visited[event.target_state] = (
+                        self._states_visited.get(event.target_state, 0) + 1
+                    )
             elif event.event_type == EVENT_CONVERSATION_END and event.conversation_id:
                 self._active_conversations.discard(event.conversation_id)
 
@@ -166,6 +190,7 @@ class EventCollector:
 
     def get_events(self, limit: int = 0) -> list[MonitorEvent]:
         """Get recent events, newest first."""
+        self.pull()
         with self._lock:
             events = list(self._events)
         events.reverse()
@@ -191,6 +216,7 @@ class EventCollector:
     def get_metrics(self) -> MetricSnapshot:
         """The current metric snapshot (``MetricCollectionError`` if it cannot be built)."""
         try:
+            self.pull()
             with self._lock:
                 return MetricSnapshot(
                     timestamp=datetime.now(UTC),
@@ -214,8 +240,8 @@ class EventCollector:
             self._zero_counters()
 
     def forget_conversations(self, conversation_ids: Iterable[str]) -> None:
-        """Stop counting ``conversation_ids`` as active (for an API whose handlers
-        were switched off: its END events will never arrive)."""
+        """Stop counting ``conversation_ids`` as active (for a log no longer read: its
+        end records will never arrive)."""
         with self._lock:
             self._active_conversations.difference_update(conversation_ids)
 
@@ -251,154 +277,6 @@ class EventCollector:
 
         return _sink
 
-    def create_handler_callbacks(
-        self,
-        state_roles: Mapping[str, str] | None = None,
-        fsm_id: str | None = None,
-    ) -> dict[str, Any]:
-        """One callback per handler timing name, each taking ``(context,
-        current_state=None, target_state=None)``; without ``current_state`` a
-        callback reads the context's ``_current_state``.
-
-        ``state_roles`` (state id to role NAME, read live) lets the transition and the two
-        processing events carry ``data["role"]`` when their state wears one. ``fsm_id``
-        limits this to the frames of that definition (``_fsm_id`` of the handler context),
-        so a pushed child is not shown wearing a role of the parent.
-        """
-        return {
-            "START_CONVERSATION": self._on_start_conversation,
-            "PRE_PROCESSING": self._plain(
-                EVENT_PRE_PROCESSING, "Processing started", state_roles, fsm_id
-            ),
-            "POST_PROCESSING": self._plain(
-                EVENT_POST_PROCESSING, "Processing completed", state_roles, fsm_id
-            ),
-            "PRE_TRANSITION": partial(
-                self._on_pre_transition, state_roles=state_roles, fsm_id=fsm_id
-            ),
-            "CONTEXT_UPDATE": self._plain(EVENT_CONTEXT_UPDATE, "Context updated"),
-            "END_CONVERSATION": self._on_end_conversation,
-            "ERROR": self._on_error,
-        }
-
-    def _on_start_conversation(
-        self,
-        context: dict[str, Any],
-        current_state: str | None = None,
-        target_state: str | None = None,
-    ) -> dict[str, Any]:
-        conv_id = context.get("_conversation_id", "")
-        state = _state_of(context, current_state)
-        self.record_event(
-            MonitorEvent(
-                event_type=EVENT_CONVERSATION_START,
-                conversation_id=conv_id,
-                target_state=state or None,
-                message=f"Conversation started: {conv_id}",
-            )
-        )
-        if state:
-            with self._lock:
-                self._states_visited[state] = self._states_visited.get(state, 0) + 1
-        return {}
-
-    def _plain(
-        self,
-        event_type: str,
-        message: str,
-        state_roles: Mapping[str, str] | None = None,
-        fsm_id: str | None = None,
-    ) -> Any:
-        """A callback that records one ``event_type`` event for the conversation; with
-        ``state_roles`` the event carries the role of the current state (see
-        ``create_handler_callbacks``)."""
-
-        def _callback(
-            context: dict[str, Any],
-            current_state: str | None = None,
-            target_state: str | None = None,
-        ) -> dict[str, Any]:
-            self.record_event(
-                MonitorEvent(
-                    event_type=event_type,
-                    conversation_id=context.get("_conversation_id", ""),
-                    data=_role_data(
-                        state_roles, _state_of(context, current_state), context, fsm_id
-                    ),
-                    message=message,
-                )
-            )
-            return {}
-
-        return _callback
-
-    def _on_pre_transition(
-        self,
-        context: dict[str, Any],
-        current_state: str | None = None,
-        target_state: str | None = None,
-        state_roles: Mapping[str, str] | None = None,
-        fsm_id: str | None = None,
-    ) -> dict[str, Any]:
-        conv_id = context.get("_conversation_id", "")
-        source = _state_of(context, current_state)
-        target = target_state or ""
-        data = _role_data(state_roles, target, context, fsm_id)
-        # a graph react or reflexion applies every tool in the one state ``run_tool``: the
-        # timeline learns which from the context, as it did from the state name before
-        tool = context.get("tool_name")
-        if target == "run_tool" and isinstance(tool, str):
-            data["tool_name"] = tool
-        self.record_event(
-            MonitorEvent(
-                event_type=EVENT_STATE_TRANSITION,
-                conversation_id=conv_id,
-                source_state=source,
-                target_state=target,
-                data=data,
-                message=f"Transition: {source} -> {target}",
-                level="INFO",
-            )
-        )
-        return {}
-
-    def _on_end_conversation(
-        self,
-        context: dict[str, Any],
-        current_state: str | None = None,
-        target_state: str | None = None,
-    ) -> dict[str, Any]:
-        conv_id = context.get("_conversation_id", "")
-        state = _state_of(context, current_state)
-        self.record_event(
-            MonitorEvent(
-                event_type=EVENT_CONVERSATION_END,
-                conversation_id=conv_id,
-                message=f"Conversation ended: {conv_id}",
-                data={"state": state},
-            )
-        )
-        return {}
-
-    def _on_error(
-        self,
-        context: dict[str, Any],
-        current_state: str | None = None,
-        target_state: str | None = None,
-    ) -> dict[str, Any]:
-        conv_id = context.get("_conversation_id", "")
-        error = _error_text(context.get("_error", "Unknown error"))
-        self.record_event(
-            MonitorEvent(
-                event_type=EVENT_ERROR,
-                conversation_id=conv_id,
-                level="ERROR",
-                message=f"Error: {error}",
-                data={"error": error},
-            )
-        )
-        return {}
-
     # ------------------------------------------------------------------
     # Context-snapshot capture (for agent conversation views)
     # ------------------------------------------------------------------
@@ -428,109 +306,10 @@ class EventCollector:
             out[k] = s[:max_value_len]
         return out
 
-    def create_context_capture_callbacks(
-        self,
-        sink: Any,
-    ) -> dict[str, Any]:
-        """One callback per timing name (the ``create_handler_callbacks`` format) that
-        appends context snapshots to ``sink.conversation_log`` under ``sink._conv_lock``
-        (a ``ManagedAgent``).
-        """
-
-        def _capture(
-            entry_of: Callable[[dict[str, Any], str, str], dict[str, Any] | None],
-        ) -> Any:
-            """The callback of one timing: ``entry_of(context, state, target_state)``
-            builds the log entry (``None``: nothing), appended with its ``timestamp``."""
-
-            def _callback(
-                ctx: dict[str, Any],
-                current_state: str | None = None,
-                target_state: str | None = None,
-            ) -> dict[str, Any]:
-                entry = entry_of(ctx, _state_of(ctx, current_state), target_state or "")
-                if entry is not None:
-                    entry["timestamp"] = datetime.now(UTC).isoformat()
-                    with sink._conv_lock:
-                        sink.conversation_log.append(entry)
-                return {}
-
-            return _callback
-
-        def _on_start(ctx: dict[str, Any], state: str, target: str) -> dict[str, Any]:
-            return {
-                "type": "start",
-                "state": state,
-                "conversation_id": ctx.get("_conversation_id", ""),
-            }
-
-        def _on_context(
-            ctx: dict[str, Any], state: str, target: str
-        ) -> dict[str, Any] | None:
-            data = self.snapshot_context(ctx)
-            return {"type": "context", "state": state, "data": data} if data else None
-
-        def _on_pre_transition(
-            ctx: dict[str, Any], source: str, target: str
-        ) -> dict[str, Any] | None:
-            if not target or target == source:
-                return None
-            return {"type": "transition", "source": source, "target": target}
-
-        def _on_end(ctx: dict[str, Any], state: str, target: str) -> dict[str, Any]:
-            return {"type": "end", "state": state, "data": self.snapshot_context(ctx)}
-
-        def _on_error(ctx: dict[str, Any], state: str, target: str) -> dict[str, Any]:
-            error = _error_text(ctx.get("_error", "Unknown error"))
-            return {"type": "error", "state": state, "error": error}
-
-        context_entry = _capture(_on_context)
-        return {
-            "START_CONVERSATION": _capture(_on_start),
-            "POST_PROCESSING": context_entry,
-            "PRE_TRANSITION": _capture(_on_pre_transition),
-            "CONTEXT_UPDATE": context_entry,
-            "END_CONVERSATION": _capture(_on_end),
-            "ERROR": _capture(_on_error),
-        }
-
 
 # ------------------------------------------------------------------
 # Module helpers
 # ------------------------------------------------------------------
-
-
-def _error_text(error: Any) -> str:
-    """The text of a handler record's ``_error``, safe to store and to push to every client:
-    control-stripped and capped; an object is shown as ``<redacted:Type>`` and its
-    ``__str__`` is never called.
-    """
-    if not isinstance(error, str):
-        error = str(redact_non_json_leaf(error))
-    return capped_line(error, MAX_EVENT_ERROR_TEXT)
-
-
-def _state_of(context: dict[str, Any], state: str | None) -> str:
-    """The state the core passed to the handler, else the context's copy."""
-    if state:
-        return state
-    value = context.get("_current_state", "")
-    return value if isinstance(value, str) else ""
-
-
-def _role_data(
-    state_roles: Mapping[str, str] | None,
-    state: str,
-    context: Mapping[str, Any],
-    fsm_id: str | None,
-) -> dict[str, Any]:
-    """``{"role": NAME}`` when *state* wears a role in *state_roles*, else ``{}`` (the key is
-    absent, never ``None``, so an event of a role-free run keeps its bytes). With *fsm_id* the
-    map answers only for a frame of that definition (``_fsm_id`` of the context)."""
-    if fsm_id is not None and context.get("_fsm_id") != fsm_id:
-        return {}
-    role = state_roles.get(state) if state_roles else None
-    return {"role": role} if isinstance(role, str) and role else {}
 
 
 def _drop_for_display(

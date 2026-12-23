@@ -44,8 +44,6 @@ from .constants import (
     EVENT_POST_PROCESSING,
     EVENT_PRE_PROCESSING,
     EVENT_STATE_TRANSITION,
-    MONITOR_HANDLER_NAME,
-    MONITOR_HANDLER_PRIORITY,
 )
 
 # Definitions
@@ -136,8 +134,6 @@ __all__ = [
     "EVENT_AGENT_CANCELLED",
     "EVENT_AGENT_ITERATION",
     "EVENT_AGENT_TOOL_CALL",
-    "MONITOR_HANDLER_NAME",
-    "MONITOR_HANDLER_PRIORITY",
     # OTEL
     "OTELExporter",
     # Exceptions

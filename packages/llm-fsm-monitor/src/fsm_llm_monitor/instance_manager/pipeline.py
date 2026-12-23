@@ -21,6 +21,7 @@ from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 from fsm_llm.meta.builders.executables import answer_key
+from fsm_llm.runtime import EventLog
 
 from ..collector import redact_context
 from ..constants import (
@@ -204,7 +205,9 @@ class PipelineMixin(_InstanceSurface):
             seconds=seconds,
             max_iterations=DEFAULT_AGENT_MAX_ITERATIONS,
         )
-        api = API.from_definition(fsm_data, llm_interface=interface, targets=targets)
+        api = API.from_definition(
+            fsm_data, llm_interface=interface, targets=targets, event_log=EventLog()
+        )
         steps = [
             {"id": c["id"], "status": "pending", "reason": None, "answer": None}
             for c in cards
