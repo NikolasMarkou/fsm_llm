@@ -1,28 +1,8 @@
-"""The two steps of the memory preset and the helpers they call: the bodies of its private primitives (``pattern_primitives``).
+"""The two steps of the memory preset: the bodies of its private primitives.
 
-The preset ``auto_memory`` extends ``react`` and selects the ``memory`` variant of that file (``is_memory_file``): a
-``recall`` call state before the first think turn and a ``remember`` call state after ``conclude``, each applying one
-private primitive of this module. ``MemoryBackend`` is the structural type of a store; ``fsm_llm.agents`` re-exports
-``augment_task_with_memories`` and ``remember_interaction``.
-
-Interface contract:
-
-- ``is_memory_file(envelope) -> bool``: whether the file takes a host ``memory`` store (it declares the ``recall_k``
-  option and has the ``memory`` variant). Pure, never raises.
-- ``augment_task_with_memories(task, memory, recall_k=3, header=..., min_score=0.0) -> str``: *task* with the
-  recalled block before it; *task* unchanged when nothing relevant is found or the search raises. Best effort.
-- ``remember_interaction(memory, task, answer, metadata=None)``: store ``Q: <task>\nA: <answer>`` (nothing for a blank
-  answer); best effort, a failing backend logs a warning.
-- ``recall_step(context, *, memory, task, recall_k, min_score) -> {"task": str}``: the body of ``RECALL_TOOL``;
-  *task* is the caller's own task (``None``: the ``task`` of *context*), so a second entry of the state gives the
-  same text as the first.
-- ``remember_step(context, *, memory, task, answer, auto_remember, only_on_success) -> {}``: the body of
-  ``REMEMBER_TOOL``. Stores the interaction unless *auto_remember* is false, or *only_on_success* is set and
-  *context* holds a forced stop (``forced_stop_reason`` or ``max_iterations_reached``). *answer* is a zero argument
-  reader of the last reply of the run. It never raises.
-- ``bind_recall(agent)`` and ``bind_remember(agent)``: the two bodies bound to the agent of one run (its store, options
-  and attempt scope). The first keeps the task it made in the scope (``recalled_task``); the second does nothing once
-  the run is cancelled. ``AgentError`` when the agent holds no store.
+The ``memory`` variant of ``react`` has a ``recall`` call state before the first think
+turn and a ``remember`` call state after ``conclude``. Both steps are best effort: a
+failing store logs a warning and never fails the run.
 """
 
 from __future__ import annotations
@@ -75,7 +55,10 @@ DEFAULT_RECALL_MIN_SCORE = 0.25
 
 
 def is_memory_file(envelope: ExecutableEnvelope) -> bool:
-    """Whether *envelope* takes a host memory store (see the module text)."""
+    """True when *envelope* takes a host ``memory`` store.
+
+    It declares the ``recall_k`` option and has the ``memory`` variant.
+    """
     body = envelope.body
     return (
         MEMORY_VARIANT in body.variants
@@ -100,15 +83,11 @@ def augment_task_with_memories(
     header: str = "[Relevant things you remember]",
     min_score: float = 0.0,
 ) -> str:
-    """Return ``task`` with a block of recalled memories prepended-as-context.
+    """Return *task* with a block of recalled memories before it.
 
-    Returns the task unchanged when nothing relevant is found or recall fails.
-
-    ``min_score`` drops recalled memories whose similarity is below the cutoff
-    BEFORE injection. ``search`` returns the top-k by score regardless of how low
-    it is, so without a cutoff an unrelated stored fact (e.g. an old calculation)
-    leaks into every later turn and the agent repeats it. Substring-fallback
-    matches score 1.0 and always pass.
+    Unchanged when nothing relevant is found or the search raises. *min_score* drops
+    memories below the cutoff: without one an unrelated stored fact leaks into every
+    later turn.
     """
     try:
         results = memory.search(task, k=recall_k)
@@ -129,7 +108,10 @@ def remember_interaction(
     answer: str,
     metadata: dict[str, Any] | None = None,
 ) -> None:
-    """Persist a task/answer interaction to the memory backend (best-effort)."""
+    """Store ``Q: <task>`` and ``A: <answer>`` in the memory backend, best effort.
+
+    Nothing is stored for a blank answer; a failing backend logs a warning.
+    """
     if not answer or not answer.strip():
         return
     try:
@@ -152,7 +134,11 @@ def recall_step(
     recall_k: int,
     min_score: float,
 ) -> dict[str, Any]:
-    """The body of ``RECALL_TOOL``: the task with the recalled block before it (see the module text)."""
+    """The body of ``RECALL_TOOL``: ``{"task": <task with the recalled block>}``.
+
+    *task* is the caller's own task (``None``: the ``task`` of *context*), so a second
+    entry of the state gives the same text as the first.
+    """
     base = task if task is not None else str(context.get(ContextKeys.TASK, ""))
     return {
         ContextKeys.TASK: augment_task_with_memories(
@@ -170,7 +156,11 @@ def remember_step(
     auto_remember: bool,
     only_on_success: bool,
 ) -> dict[str, Any]:
-    """The body of ``REMEMBER_TOOL``: store the interaction of the run (see the module text)."""
+    """The body of ``REMEMBER_TOOL``: store the interaction of the run. Never raises.
+
+    Nothing is stored when *auto_remember* is false, or when *only_on_success* is set
+    and *context* holds a forced stop.
+    """
     if not auto_remember:
         return {}
     if only_on_success and (
@@ -189,7 +179,7 @@ def remember_step(
 
 
 def _store(agent: Any, name: str) -> Any:
-    """The host memory store of the run (``AgentError`` naming *name* when the agent holds none)."""
+    """The host memory store of the run; ``AgentError`` naming *name* without one."""
     memory = agent._callables.get(MEMORY_CALLABLE)
     if memory is None:
         raise AgentError(
@@ -199,7 +189,7 @@ def _store(agent: Any, name: str) -> Any:
 
 
 def bind_recall(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """``recall_step`` bound to *agent* (see the module text)."""
+    """``recall_step`` bound to *agent*; it keeps the task it made in the scope."""
     scope = scope_of(agent)
     step = partial(
         recall_step,
@@ -219,7 +209,7 @@ def bind_recall(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
 
 
 def bind_remember(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """``remember_step`` bound to *agent* (see the module text)."""
+    """``remember_step`` bound to *agent*; it does nothing once the run is cancelled."""
     scope = scope_of(agent)
     step = partial(
         remember_step,
@@ -234,8 +224,8 @@ def bind_remember(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
 
 
 # `respond` is a first-class answer-directly action for conversational and recall turns that need no tool; scoped to `auto_memory` so tool-only ReAct agents stay tool-first.
-# The description below holds one em dash, written as the escape \u2014 (the text a model reads is byte
-# equal to the one `auto_memory.py` held; the repository carries no new em dash character).
+# The description below holds one em dash, written as the escape \u2014: the text a model reads keeps
+# it and this file carries no em dash character.
 @tool(
     name="respond",
     description=(

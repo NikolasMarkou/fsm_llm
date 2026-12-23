@@ -1,16 +1,4 @@
-"""The delegation of the orchestrator pattern: the body of its private primitive (``pattern_primitives``).
-
-Interface contract: ``delegate_to_workers(context, worker_factory, max_workers, holder) -> dict`` runs
-``worker_factory`` once per subtask of ``context["subtasks"]``, one after another; with no factory it stores a
-placeholder per subtask for the model to fill. Subtasks beyond ``max_workers`` are not run: they go to
-``skipped_subtasks`` (never into ``worker_results``), with a WARNING and a trace count. A worker's run-ending
-error (``RUN_ENDING_ERRORS``), raised or returned as the value of a stopped ``Agent`` run (``run_guards.ending_error_of``), goes into ``holder`` and no further worker starts; any other worker exception is a
-failed result. Once the round is abandoned (its tool call outlived ``handler_timeout``, or the wait for it was
-interrupted: ``tools.timeouts.call_abandoned``) no further worker starts either; the worker already running
-cannot be interrupted and ends in its own time, its result dropped. Never raises for a worker. Returns ``worker_results`` (every round), ``skipped_subtasks``,
-and ``worker_delegation``: ``{"entry": <the new agent_trace entry>, "turns": <iteration_count, 3 more per round>}``,
-which the ``collect`` state spreads (``iteration_count`` is handler-only, so a ``call`` may not return it).
-"""
+"""The delegation of the orchestrator pattern: the body of its private primitive."""
 
 from __future__ import annotations
 
@@ -35,7 +23,13 @@ def delegate_to_workers(
     max_workers: int,
     holder: RunEndingErrorHolder,
 ) -> dict[str, Any]:
-    """Run the subtasks of *context* through *worker_factory*; see the module docstring."""
+    """Run the subtasks of *context* through *worker_factory*, one after another.
+
+    With no factory it stores a placeholder per subtask. Subtasks beyond *max_workers*
+    go to ``skipped_subtasks``, never into ``worker_results``. A worker's run-ending
+    error, raised or returned as a value, goes into *holder* and no further worker
+    starts; any other worker exception is a failed result. Never raises for a worker.
+    """
     subtasks = context.get(ContextKeys.SUBTASKS, [])
     if not isinstance(subtasks, list):
         subtasks = [str(subtasks)]

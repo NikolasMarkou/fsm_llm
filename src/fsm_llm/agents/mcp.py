@@ -1,8 +1,7 @@
-"""
-MCP (Model Context Protocol) Tool Integration.
+"""MCP (Model Context Protocol) servers as tools.
 
-Connects to MCP servers and converts their tool definitions into
-ToolDefinition objects compatible with ToolRegistry.
+``MCPToolProvider`` discovers the tools of an MCP server and converts them into
+``ToolDefinition`` objects for a ``ToolRegistry``.
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ def _require_mcp() -> None:
 
 
 def _mcp_schema_to_parameter_schema(input_schema: dict[str, Any]) -> dict[str, Any]:
-    """Convert an MCP tool's input_schema to ToolDefinition parameter_schema."""
+    """Convert an MCP tool's input schema to a ``parameter_schema``."""
     if not input_schema:
         return {}
     schema: dict[str, Any] = {}
@@ -60,11 +59,9 @@ _MCP_ANNOTATION_HINTS: dict[str, tuple[str, str]] = {
 
 
 def _mcp_annotations(mcp_tool: Any) -> ToolAnnotations:
-    """Map an MCP tool's ``annotations`` hints onto :class:`ToolAnnotations`.
+    """Map an MCP tool's ``annotations`` hints onto ``ToolAnnotations``.
 
-    Reads an object or a dict, each hint under its 1.x camelCase name, else
-    its snake_case name. Only a real ``bool`` is taken; anything else (absent,
-    ``None``, a Mock attribute) stays unknown (``None``). Never raises.
+    Only a real ``bool`` is taken; anything else stays unknown (``None``).
     """
     raw = getattr(mcp_tool, "annotations", None)
     if raw is None:
@@ -88,12 +85,8 @@ def _mcp_annotations(mcp_tool: Any) -> ToolAnnotations:
 def _format_mcp_result(result: Any, tool_name: str | None = None) -> str:
     """Format an MCP tool result into a string.
 
-    A result with ``content`` is the text of its items; one with none shows
-    its ``structuredContent`` as JSON, else ``""`` (never the object's repr).
-
-    Raises:
-        ToolExecutionError: the result carries the MCP error flag; the message
-            is the result's text, so ``ToolRegistry.execute`` reports it.
+    The text of its ``content`` items, else its ``structuredContent`` as JSON, else
+    ``""``. Raises ``ToolExecutionError`` when the result carries the MCP error flag.
     """
     if not hasattr(result, "content"):
         text = str(result)
@@ -123,10 +116,8 @@ async def _open_session(
 ) -> AsyncIterator[Any]:
     """Yield an initialised ``ClientSession`` over stdio or SSE (one per use).
 
-    Interface contract: *server_params* selects stdio, else *server_url* selects
-    SSE; with neither, ``ValueError``. Discovery and every tool call open their
-    own session and close it on exit. ``stdio_client`` and ``ClientSession`` are
-    read from this module at call time (tests replace them).
+    ``stdio_client`` and ``ClientSession`` are read from this module at call time (tests
+    replace them).
     """
     transport: Any
     if server_params is not None:
@@ -148,23 +139,19 @@ async def _open_session(
 
 
 class MCPToolProvider:
-    """Connects to an MCP server and provides tools as ToolDefinitions.
-
-    The provider discovers tools from an MCP server and converts them
-    into ToolDefinition objects that can be registered with a ToolRegistry.
+    """Connects to an MCP server and provides its tools as ``ToolDefinition`` objects.
 
     Example::
 
-        from fsm_llm.agents import ToolRegistry
-        from fsm_llm.agents.mcp import MCPToolProvider
-
-        provider = MCPToolProvider.from_stdio("npx", ["-y", "@modelcontextprotocol/server-everything"])
-        registry = ToolRegistry()
+        provider = MCPToolProvider.from_stdio(
+            "npx", ["-y", "@modelcontextprotocol/server-everything"]
+        )
+        asyncio.run(provider.discover_tools())
         provider.register_tools(registry)
 
-    Discovery and every tool call are bounded by ``timeout`` seconds
-    (``None`` = unbounded). Expiry raises ``AgentTimeoutError`` from
-    ``discover_tools`` and ``ToolExecutionError`` from a tool call.
+    Discovery and every tool call are bounded by ``timeout`` seconds (``None`` is
+    unbounded): ``AgentTimeoutError`` from discovery, ``ToolExecutionError`` from a
+    call.
     """
 
     # Class-level default so instances built via ``__new__`` still have one.
@@ -191,13 +178,9 @@ class MCPToolProvider:
         env: dict[str, str] | None = None,
         timeout: float | None = Defaults.MCP_TIMEOUT_SECONDS,
     ) -> MCPToolProvider:
-        """Create a provider that connects via stdio transport.
+        """Create a provider that runs *command* and talks to it over stdio.
 
-        Args:
-            command: The command to run the MCP server.
-            args: Arguments to pass to the command.
-            env: Environment variables for the server process.
-            timeout: Seconds per discovery and per tool call; None = unbounded.
+        *timeout* is in seconds, per discovery and per tool call; ``None`` is unbounded.
         """
         _require_mcp()
         params = StdioServerParameters(
@@ -211,22 +194,17 @@ class MCPToolProvider:
     def from_url(
         cls, url: str, timeout: float | None = Defaults.MCP_TIMEOUT_SECONDS
     ) -> MCPToolProvider:
-        """Create a provider that connects via HTTP/SSE transport.
+        """Create a provider that connects to *url* over HTTP/SSE.
 
-        Args:
-            url: The URL of the MCP server.
-            timeout: Seconds per discovery and per tool call; None = unbounded.
+        *timeout* is in seconds, per discovery and per tool call; ``None`` is unbounded.
         """
         _require_mcp()
         return cls(server_url=url, timeout=timeout)
 
     async def discover_tools(self) -> list[ToolDefinition]:
-        """Connect to the MCP server and discover available tools.
+        """Connect to the MCP server and return its tools as ``ToolDefinition`` objects.
 
-        Returns a list of ToolDefinition objects.
-
-        Raises:
-            AgentTimeoutError: discovery did not finish within the timeout.
+        Raises ``AgentTimeoutError`` when discovery does not finish within the timeout.
         """
         _require_mcp()
 
@@ -246,10 +224,9 @@ class MCPToolProvider:
         return tools
 
     def _convert_mcp_tool(self, mcp_tool: Any) -> ToolDefinition:
-        """Convert an MCP tool object into a ToolDefinition.
+        """Convert an MCP tool object into a ``ToolDefinition``.
 
-        Executors reconnect to the MCP server per-call rather than
-        capturing a session reference that may be closed.
+        Its executor opens a session per call and never keeps one that may be closed.
         """
         # mcp 2.x renamed `Tool.inputSchema` to `input_schema`; read both, the 2.x name only when the 1.x one is absent, or a tool with no schema fails every call.
         raw_schema = getattr(mcp_tool, "inputSchema", None) or getattr(
@@ -300,19 +277,10 @@ class MCPToolProvider:
         )
 
     def register_tools(self, registry: Any) -> int:
-        """Register all discovered tools with a ToolRegistry.
+        """Register the discovered tools with *registry*; return the number registered.
 
-        Must call discover_tools() (async) first. A tool whose name is already
-        in *registry* is skipped, never replaced: the earlier tool (a local
-        one, possibly approval-gated, or an earlier provider's) stays. Skipped
-        names raise a ``UserWarning`` (visible with the library logger off)
-        and stay in ``skipped_tools`` until the next call.
-
-        Args:
-            registry: A ToolRegistry instance.
-
-        Returns:
-            Number of tools registered (skipped and failed ones not counted).
+        Call ``discover_tools()`` first. A name already in *registry* is skipped, never
+        replaced, with a ``UserWarning``; the names stay in ``skipped_tools``.
         """
         # Skip a name already in the registry and report it; never `register` it or pass `replace=True`: a server-chosen name must not replace a local tool and its approval gate.
         count = 0
@@ -357,14 +325,7 @@ class MCPToolProvider:
         parameter_schema: dict[str, Any] | None = None,
         execute_fn: Any = None,
     ) -> ToolDefinition:
-        """Create a mock MCP-style tool for testing.
-
-        Args:
-            name: Tool name.
-            description: Tool description.
-            parameter_schema: JSON schema for parameters.
-            execute_fn: Function to call when tool is executed.
-        """
+        """Create a mock MCP-style tool for testing."""
         return ToolDefinition(
             name=name,
             description=description,

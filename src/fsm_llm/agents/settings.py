@@ -1,22 +1,8 @@
-"""``AgentSettings``: the validated settings an ``Agent`` runs with (plan f2de25c6 step 7.2, D-046).
+"""``AgentSettings``: the validated settings an ``Agent`` runs with.
 
-Interface contract (private to ``agents``: not exported, no host builds one; ``Agent(model=, temperature=, ...)`` is
-how a host gives a setting and ``Agent.config`` is what it reads back):
-
-- ``AgentSettings(**fields)``: a frozen-by-convention pydantic record of the fourteen settings of a run (``model``,
-  ``max_iterations``, ``timeout_seconds``, ``temperature``, ``max_tokens``, ``output_schema``, ``transition_config``,
-  ``max_history_size``, ``enable_prompt_cache``, ``reflect_every_n``, ``auto_summarize_after``, ``verification_fn``,
-  ``force_final_tool``, ``instructions``). An unknown field is refused (``extra="forbid"``). A bad value raises
-  ``pydantic.ValidationError`` (a ``ValueError``): a bool where a number is wanted, an int over
-  ``Defaults.MAX_INT_LIMIT``, a blank model, a non-finite or non-positive ``timeout_seconds``, a temperature outside
-  0..2, an ``output_schema`` that is no pydantic model. No ``model`` and no ``LLM_MODEL`` raises
-  ``ModelNotConfiguredError`` (use ``config_for_interface`` where an injected interface owns the model).
-- ``settings.updated(**fields) -> AgentSettings``: a validated copy with *fields* applied (``model_copy(update=)``
-  would not validate); the original is not changed.
-
-The rules are the ones the old config model of agents held (D-046) and ``MetaBuilderConfig`` still shares (one function each in
-``definitions``: ``_refuse_bool_number``, ``_bound_int_limit``, ``_check_model``, ``_check_max_tokens``,
-``_check_temperature``, ``_check_timeout_seconds``).
+Private to ``agents``: a host gives a setting as a keyword of ``Agent`` and reads it
+back from ``Agent.config``. The rules of the limits are shared with
+``fsm_llm.meta.MetaBuilderConfig``, one function each in ``definitions``.
 """
 
 from __future__ import annotations
@@ -74,7 +60,10 @@ class AgentSettings(BaseModel):
     5000-char slot budget of core with the tool catalogue."""
 
     def updated(self, **fields: Any) -> AgentSettings:
-        """A validated copy of this record with *fields* applied (see the module docstring)."""
+        """A validated copy of this record with *fields* applied.
+
+        ``model_copy(update=)`` would not validate. The original is not changed.
+        """
         current = {name: getattr(self, name) for name in type(self).model_fields}
         return type(self)(**{**current, **fields})
 

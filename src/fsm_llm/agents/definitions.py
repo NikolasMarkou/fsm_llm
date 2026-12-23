@@ -1,6 +1,4 @@
-"""
-Pydantic models for the agents package.
-"""
+"""Pydantic models and the model and setting rules of the agents package."""
 
 from __future__ import annotations
 
@@ -17,18 +15,10 @@ from fsm_llm.llm import PLACEHOLDER_MODEL, interface_model, resolve_model
 def resolve_agent_model(model: str | None = None) -> str:
     """The model an agent uses: *model*, else env ``LLM_MODEL``; never a default.
 
-    Interface contract (callers: the ``model`` default factory of ``AgentSettings`` and
-    ``MetaBuilderConfig`` and ``model_or_placeholder``):
-        - A non-empty *model* wins. Otherwise a non-blank ``LLM_MODEL`` (read
-          now, stripped). Always returns a non-empty string.
-        - Raises ``ModelNotConfiguredError`` (an ``FSMError`` and a
-          ``ValueError``) when both are unset; pydantic lets a
-          ``default_factory`` exception propagate, so ``AgentSettings()`` raises
-          it too. An agent that holds an injected ``llm_interface`` does not
-          come here: see ``config_for_interface``.
+    Raises ``ModelNotConfiguredError`` when both are unset or blank.
 
-    Do NOT make the ``model`` setting default to ``None`` and resolve later: ``config.model`` is
-    read directly at many sites and every one of them needs a concrete string.
+    Do NOT make the ``model`` setting default to ``None`` and resolve later:
+    ``config.model`` is read directly at many sites and each needs a concrete string.
     """
     return resolve_model(model)
 
@@ -43,12 +33,7 @@ def resolve_agent_model(model: str | None = None) -> str:
 def model_or_placeholder(model: str | None = None) -> str:
     """*model*, else env ``LLM_MODEL``, else ``PLACEHOLDER_MODEL``; never raises.
 
-    Interface contract (callers: ``config_for_interface``): for a config that must hold a model string although the
-    model is owned elsewhere (an injected interface) or is not
-    used at all (validating a template). Where an agent is really built from a
-    config, ``AgentSettings()`` and ``resolve_agent_model`` keep raising
-    ``ModelNotConfiguredError``. The placeholder names nothing and is never
-    sent to a provider.
+    The placeholder names nothing and is never sent to a provider.
     """
     try:
         return resolve_agent_model(model)
@@ -112,20 +97,12 @@ def config_for_interface(
     model_owned_elsewhere: bool = False,
     **fields: Any,
 ) -> _ModelConfigT:
-    """A *config_cls* for an agent that may hold an injected interface; *fields* are set on it.
+    """A *config_cls* for an agent that may hold an injected interface.
 
-    Interface contract (callers: ``Agent`` and ``MetaBuilderAgent``, the
-    meta-builder executable):
-        - ``config_cls``: a model with a ``model`` field (``AgentSettings``, ``MetaBuilderConfig``).
-        - ``llm_interface``: the interface injected into the agent, or ``None``.
-        - ``model_owned_elsewhere``: the caller holds an interface it has not
-          built yet (a ``RunContext.llm_factory``, which must not be called an
-          extra time); it counts as an interface for the model only.
-        - No interface and not owned elsewhere: ``config_cls(**fields)``, which raises
-          ``ModelNotConfiguredError`` when no ``LLM_MODEL`` is set and *fields* name no model.
-        - An interface: its own ``model`` string, else ``LLM_MODEL`` when set,
-          else ``PLACEHOLDER_MODEL``; never raises for the model, because the
-          interface, not this config, decides which model answers. A ``model`` in *fields* wins.
+    With an interface the model is its own ``model`` string, else ``LLM_MODEL``, else
+    ``PLACEHOLDER_MODEL``: the interface decides which model answers. Without one,
+    ``config_cls(**fields)``. *model_owned_elsewhere* counts as an interface: the caller
+    holds a factory it must not call an extra time.
     """
     # Never build `AgentSettings()` eagerly for an agent with an injected interface (with no model it would raise), and read a model from the interface only through `interface_model`.
     if llm_interface is None and not model_owned_elsewhere:

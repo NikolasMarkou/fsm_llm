@@ -1,4 +1,4 @@
-"""The typed-field helpers of the agent FSMs: ``loop_field_context_keys``, ``_field`` and ``_schema_field_names``."""
+"""The typed-field helpers of the agent FSMs."""
 
 from __future__ import annotations
 
@@ -20,18 +20,12 @@ _LOOP_FIELD_CONTEXT_KEYS: tuple[str, ...] = (ContextKeys.TASK, ContextKeys.OBSER
 
 
 def loop_field_context_keys(extra_context_keys: Sequence[str] = ()) -> list[str]:
-    """The ``context_keys`` of a loop field prompt: ``task``, ``observations``,
-    then ``extra_context_keys`` (order kept, duplicates dropped).
+    """The ``context_keys`` of a loop field prompt: ``task``, ``observations``, extras.
 
-    Every agent typed field (core ``typed_field_extraction``) and the think
-    builders' tool selection configs take their ``context_keys`` from here.
-    Raises ``ValueError`` for an extra key that is ``agent_trace`` or
-    internal-prefixed (core reads a listed key from raw context, with no
-    internal-key filter).
+    Raises ``ValueError`` for an extra key that is ``agent_trace`` or internal-prefixed.
 
-    Do NOT drop ``context_keys`` from an agent field (``None`` dumps all visible context, the
-    unbounded ``agent_trace`` included, into every per-field prompt), and do NOT cap or rename
-    ``agent_trace`` instead.
+    Do NOT drop ``context_keys`` from an agent field: ``None`` dumps all visible
+    context, the unbounded ``agent_trace`` included, into every per-field prompt.
     """
     bad = [
         key
@@ -51,8 +45,10 @@ def _field(
     *,
     required: bool = True,
 ) -> dict[str, Any]:
-    """One agent typed field: ``typed_field_extraction`` over
-    :func:`loop_field_context_keys` ``(extra)``. Raises ``ValueError`` like both."""
+    """One agent typed field: ``typed_field_extraction`` over the loop context keys.
+
+    Raises ``ValueError`` like ``loop_field_context_keys``.
+    """
     return typed_field_extraction(
         name,
         field_type,
@@ -63,8 +59,7 @@ def _field(
 
 
 def _schema_field_names(output_schema: type | None) -> list[str]:
-    """The field names of a pydantic ``output_schema`` (``[]`` for none or a
-    class without ``model_fields``)."""
+    """The field names of a pydantic ``output_schema``, ``[]`` when it has none."""
     if output_schema and hasattr(output_schema, "model_fields"):
         return list(output_schema.model_fields.keys())
     return []

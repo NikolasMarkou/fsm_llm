@@ -1,43 +1,12 @@
-"""Private primitives: a handler-shaped function applied by one ``call`` state of a graph pattern.
+"""Private primitives: handler-shaped tools applied by the ``call`` states of a pattern.
 
-A graph document holds no code. The private primitives are ``rewoo_execute`` (``rewoo_plan``),
-``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``), ``memory_recall`` and ``memory_remember``
-(``auto_memory_steps``), ``orchestrator_delegate``
-(``orchestrator_workers``), ``adapt_subtasks`` (``adapt_subtasks``), ``self_consistency_sample`` and
-``self_consistency_vote`` (``self_consistency_steps``), ``parallel_react_record`` (``parallel_react_steps``) and ``native_fc_turn``, ``native_fc_forced`` and
-``native_fc_repair`` (``native_fc_turns``). What a pattern did in a handler (read context keys, compute, write
-context keys) it does as a TOOL that one ``call`` or ``parallel`` state applies after the turn committed
-(``engine/api/primitive_run.py``, ``engine/api/parallel_run.py``). Such a tool is private: it lives in a registry of the run's own
-``API`` and nowhere a model picks tools from. ``fsm_llm.tools.models.handler_tool`` builds each one.
+A graph document holds no code. What a pattern cannot express as a graph it does as a
+TOOL that one ``call`` or ``parallel`` state applies after the turn committed. Such a
+tool is private: it lives in a new registry of the run's own ``API`` and nowhere a
+model picks tools from.
 
-Interface contract:
-
-- ``applied_primitives(envelope) -> tuple[str, ...]``: the private primitives a ``call`` or ``parallel``
-  state of the file names as a literal ``target`` (``()`` for every other file). Pure, never raises. None of them
-  asks an approval, so ``Agent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a
-  tool of the agent's registry (the run's ``API`` gets the private one alone).
-- ``with_private_steps_unasked(envelope, approver) -> approver``: the host's approver wrapped so that it is never asked
-  about the private steps of a variant of *envelope* (``approver`` itself for another file or ``None``).
-- ``runs_tools(names) -> bool``: whether one of those primitives runs the agent's tools, with NO approval
-  path (``Agent`` then refuses a flagged tool). The delegation does not: it runs the host's callable.
-- ``primitive_callables(envelope) -> frozenset[str]``: the ``callables=`` names their bodies read.
-- ``plan_step_ceiling(max_iterations, max_replans) -> (ceiling, formula)``: the core step ceiling of a
-  file that applies ``CHECK_TOOL``.
-- ``primitive_writes(envelope) -> frozenset[str]``: the context keys those primitives write. They are
-  run outputs a caller may not seed (the loader refuses them in ``handler_only_keys``, being ``returns``).
-- ``memory_primitives(envelope)``, ``verify_primitives(envelope)``, ``step_primitives(envelope)`` -> ``tuple[str, ...]``:
-  the two steps of the ``memory`` variant of a file that takes a store (``auto_memory_steps``), the step of the ``verify``
-  variant of a file that takes a verifier (``verify_steps``) and both together; ``()`` for any other file. Not in
-  ``applied_primitives``: they ask no approval and run no tool.
-- ``step_result_keys(envelope) -> frozenset[str]``: the keys those steps write for themselves (the record of
-  ``remember``, the record and the verdict of ``verify``); ``frozenset()`` for any other file.
-- ``primitive_registry(agent, *, timeout_seconds=None, base=None) -> ToolRegistry``: a NEW registry of exactly
-  those tools (the steps of a variant included), bound to the agent of one run, over a live view of the agent's own registry when a
-  primitive is ``beside_tools`` (the file applies them in a ``parallel`` state: ``parallel_react``). ``AgentError``
-  when a primitive needs the run's tools and the agent has none; ``NameCollisionError`` for an agent tool
-  named like a private one.
-
-What a run reads and cuts in the record of a finished call of one of them is ``pattern_primitive_records``.
+None of the primitives in ``applied_primitives`` asks an approval. The steps of a
+variant (memory, verify) are in ``step_primitives`` instead.
 """
 
 from __future__ import annotations
@@ -233,7 +202,7 @@ def _bind_vote(agent: Agent) -> _Body:
 
 
 def last_reply(api: Any) -> str:
-    """The last reply of the run on *api*, read from its one conversation (``""`` when there is none)."""
+    """The last reply of the run on *api*, ``""`` when it has not one conversation."""
     ids = api.list_active_conversations()
     if len(ids) != 1:
         return ""
@@ -244,7 +213,7 @@ def last_reply(api: Any) -> str:
 
 
 def _parser(agent: Agent) -> Callable[[str], Any] | None:
-    """The output schema parser of a run, ``None`` with no schema (no repair is then flagged)."""
+    """The output schema parser of a run, ``None`` with no schema."""
     if agent.config.output_schema is None:
         return None
     return agent._callables.get("parse_structured")
@@ -474,12 +443,7 @@ DISPATCHING_STEPS = frozenset(n for n, p in _PRIMITIVES.items() if p.dispatches)
 
 # Never replace this with an `agent.step_budget` of the file: a plan step and a replan are four graph steps each, and no per-iteration formula bounds both the run and its tool calls.
 def plan_step_ceiling(max_iterations: int, max_replans: int) -> tuple[int, str]:
-    """The core step ceiling of a graph that applies ``CHECK_TOOL``, and its formula.
-
-    ``max_iterations`` bounds the plan steps a run may take, about 1.5 per iteration: a plan step is
-    four graph steps, a plan or replan four more. Never below what the handler pattern finished in
-    ``3 * max_iterations`` steps, and at most one plan step above it for each replan allowed.
-    """
+    """The core step ceiling of a graph that applies ``CHECK_TOOL``, and its formula."""
     replans = max(0, min(max_replans, max_iterations - 1))
     return (
         6 * max_iterations + 2 + 2 * replans,
@@ -488,7 +452,7 @@ def plan_step_ceiling(max_iterations: int, max_replans: int) -> tuple[int, str]:
 
 
 def _call_targets(state: Mapping[str, Any]) -> Iterator[str]:
-    """The literal ``target`` of a ``call`` state and of the ``map`` and ``branches`` of a ``parallel`` state."""
+    """The literal targets of a ``call`` state and of the branches of a ``parallel``."""
     call = state.get("call")
     parallel = state.get("parallel")
     applications = [call] if isinstance(call, Mapping) else []
@@ -503,7 +467,7 @@ def _call_targets(state: Mapping[str, Any]) -> Iterator[str]:
 
 
 def applied_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
-    """The private primitives the file applies (see the module text)."""
+    """The private primitives a state of the file names as a literal ``target``."""
     body: Any = envelope.body.fsm
     states = body.get("states") if isinstance(body, Mapping) else None
     if not isinstance(states, Mapping):
@@ -518,26 +482,22 @@ def applied_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
 
 
 def memory_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
-    """The two memory steps of a file that takes a store (``()`` for any other file): the ``recall`` and
-    ``remember`` states of its ``memory`` variant apply them, so they are not in ``applied_primitives``
-    (the template holds no call to them) and ask no approval."""
+    """The two memory steps of a file that takes a store, ``()`` for any other file."""
     return (RECALL_TOOL, REMEMBER_TOOL) if is_memory_file(envelope) else ()
 
 
 def verify_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
-    """The verify step of a file that takes a verifier (``()`` for any other file): the ``verify`` state of its ``verify``
-    variant applies it, so it is not in ``applied_primitives`` and asks no approval."""
+    """The verify step of a file that takes a verifier, ``()`` for any other file."""
     return (VERIFY_TOOL,) if is_verify_file(envelope) else ()
 
 
 def step_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
-    """The private steps a variant of *envelope* adds (the memory steps and the verify step), none of them in
-    ``applied_primitives``."""
+    """The private steps a variant of *envelope* adds: memory and verify."""
     return (*memory_primitives(envelope), *verify_primitives(envelope))
 
 
 class _AsksNothingOfThePrivateSteps:
-    """The host's approver, never asked about a private step of the run (see ``with_private_steps_unasked``)."""
+    """The host's approver, never asked about a private step of the run."""
 
     def __init__(self, approver: Any, names: frozenset[str]) -> None:
         self._approver = approver
@@ -561,13 +521,11 @@ class _AsksNothingOfThePrivateSteps:
 
 
 def with_private_steps_unasked(envelope: ExecutableEnvelope, approver: Any) -> Any:
-    """*approver*, never asked about the private steps of *envelope* (``approver`` itself for any other file).
+    """*approver*, wrapped so it is never asked about the private steps of *envelope*.
 
-    An approver with a policy decides EVERY call a ``call`` state applies, flagged or not, so the policy would
-    be shown ``memory_recall``, ``memory_remember`` and ``verify_answer`` and a human would be asked to approve a
-    recall or a verification. The wrapper answers ``False`` to ``requires_approval`` for those names only and passes
-    every other call on (a step of a variant that runs the agent's tools would be asked like any call). They can never stand for a tool a model names: ``primitive_registry`` refuses a host tool of
-    the same name, and the tool a model selects is one of the closed list of the agent's own tools.
+    An approver with a policy decides EVERY call a ``call`` state applies, so without
+    the wrapper a human would be asked to approve a recall or a verification. The
+    wrapper answers ``False`` to ``requires_approval`` for those names only.
     """
     # The approver is the approval boundary of the run: only a private step that runs none of the host's tools is exempt, never one with `runs_tools` or a name a model selects.
     names = frozenset(
@@ -579,8 +537,7 @@ def with_private_steps_unasked(envelope: ExecutableEnvelope, approver: Any) -> A
 
 
 def step_result_keys(envelope: ExecutableEnvelope) -> frozenset[str]:
-    """The keys the private steps of a variant write for themselves (the record of ``remember``, and the record and
-    the verdict of ``verify``): run outputs a caller may not seed, ``frozenset()`` for a file with no such step."""
+    """The keys the private steps of a variant write for themselves (run outputs)."""
     return frozenset(
         ({REMEMBER_RESULT_KEY} if memory_primitives(envelope) else set())
         | (
@@ -592,12 +549,12 @@ def step_result_keys(envelope: ExecutableEnvelope) -> frozenset[str]:
 
 
 def runs_tools(names: Sequence[str]) -> bool:
-    """Whether one of the private primitives *names* runs the agent's tools."""
+    """True when one of the private primitives *names* runs the agent's tools."""
     return any(_PRIMITIVES[name].runs_tools for name in names)
 
 
 def primitive_callables(envelope: ExecutableEnvelope) -> frozenset[str]:
-    """The ``callables=`` names the private primitives of the file read (the steps of a variant included)."""
+    """The ``callables=`` names the private primitives and steps of the file read."""
     return frozenset(
         key
         for name in (*applied_primitives(envelope), *step_primitives(envelope))
@@ -606,7 +563,10 @@ def primitive_callables(envelope: ExecutableEnvelope) -> frozenset[str]:
 
 
 def primitive_writes(envelope: ExecutableEnvelope) -> frozenset[str]:
-    """The context keys the private primitives of the file write."""
+    """The context keys the private primitives of the file write.
+
+    They are run outputs a caller may not seed.
+    """
     return frozenset(
         key for name in applied_primitives(envelope) for key in _PRIMITIVES[name].writes
     )
@@ -619,11 +579,10 @@ def primitive_registry(
     timeout_seconds: float | None = None,
     base: ToolRegistry | None = None,
 ) -> ToolRegistry:
-    """A new registry of the private primitives of *agent*'s file (see the module text).
+    """A NEW registry of the private primitives and steps of *agent*'s file.
 
-    *base* is the registry a file that applies its primitives beside the agent's tools hands to its ``API``
-    (default: the agent's own ``tools``); a run with the steps of a variant passes the one it already built
-    (``ShownResults`` over the tools), so the tools keep what they showed.
+    ``AgentError`` when a primitive needs the run's tools and the agent has none;
+    ``NameCollisionError`` for an agent tool named like a private one.
     """
     names = (*applied_primitives(agent.envelope), *step_primitives(agent.envelope))
     tools = agent.tools if base is None else base
@@ -633,7 +592,7 @@ def primitive_registry(
     if tools is not None and any(_PRIMITIVES[n].beside_tools for n in names):
         # the view answers its own names (the private ones) first, so a tool of the host named like
         # a private one must be refused here: it would be hidden behind the private tool, never
-        # reached (D-052)
+        # reached
         if taken := sorted(n for n in names if n in tools):
             raise NameCollisionError(
                 f"the tool name {taken[0]!r} of the agent is taken by a private tool of the pattern"
@@ -658,7 +617,7 @@ def primitive_registry(
 
 
 def _keeping_error(body: _Body, scope: RunScope) -> _Body:
-    """*body*, with what it raises kept in the attempt's *scope* (a tool never raises)."""
+    """*body*, with what it raises kept in the attempt's *scope*."""
 
     def run(context: dict[str, Any]) -> dict[str, Any]:
         try:

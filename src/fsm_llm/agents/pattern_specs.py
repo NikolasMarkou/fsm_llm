@@ -1,10 +1,7 @@
 """What ``Agent`` knows of a pattern beyond its file: one ``PatternSpec`` per pattern.
 
-- ``spec_of(envelope) -> PatternSpec``: the spec of the pattern *envelope* runs. It is found by the
-  name of the file's template (``<name>_graph``, which a preset has from its base), and by the
-  document's id for a file with no such template; any other file gets the empty spec. Pure, never
-  raises. Do not look a fact of a pattern up by ``envelope.id``: a preset has an id of its own.
-- ``SPECS``: pattern name -> its spec.
+Read a fact of a pattern through ``spec_of(envelope)``, never by ``envelope.id``: a
+preset has an id of its own.
 """
 
 from __future__ import annotations
@@ -22,7 +19,7 @@ __all__ = ["SPECS", "PatternSpec", "spec_of"]
 
 @dataclass(frozen=True)
 class PatternSpec:
-    """The facts of one pattern; every field has the value of a pattern with nothing of its own."""
+    """The facts of one pattern; the defaults are those of a pattern with none."""
 
     #: the keys a run writes for itself, which a caller's ``initial_context`` may not seed
     run_outputs: frozenset[str] = frozenset()
@@ -196,7 +193,12 @@ _PLAIN = PatternSpec()
 
 
 def spec_of(envelope: ExecutableEnvelope) -> PatternSpec:
-    """The ``PatternSpec`` of the pattern *envelope* runs (see the module docstring)."""
+    """The ``PatternSpec`` of the pattern *envelope* runs. Pure, never raises.
+
+    Found by the name of the file's template (``<name>_graph``, which a preset has from
+    its base), and by the document's id for a file with no such template; any other file
+    gets the empty spec.
+    """
     fsm = envelope.body.fsm
     header = fsm.get("template") if isinstance(fsm, Mapping) else None
     name = header.get("id") if isinstance(header, Mapping) else None

@@ -1,54 +1,9 @@
 """The ``tools`` option of a graph pattern: one entry per tool of a run.
 
-A graph pattern that runs tools is a TEMPLATE with ONE ``call`` state whose ``choose`` list, key
-names and argument object are read from the option ``tools`` (``$each``). This module is the one
-reading of a ``ToolRegistry`` as that option, so the agent, the tests and the document all see the
-same shape.
-
-Interface contract:
-
-- ``tool_options(registry) -> list[dict]``: the value of the ``tools`` option, in registry order.
-  Each entry is ``{"name": str, "keys": [str, ...], "parameters": [<parameter>, ...], "args":
-  <JsonLogic or None>}``. ``keys`` are the parameter names the ``call`` state passes (every
-  ``source`` but ``"skip"``, in schema order; empty for a tool called with no input). ``args``
-  builds the argument object from the context when the call state is entered (``None`` for no
-  input): the passed parameters by ``source``, or the text ``"missing"`` when one of them has no
-  value, which ends the call ``inputs_missing``.
-  Each parameter is ``{"name", "required", "type", "source"}`` plus ``"default"`` when ``source`` is
-  ``"default"``. ``type`` is the JSON Schema type (``""`` when the schema has none or several).
-  ``required`` is ``fsm_llm.tools.schema.required_names``: a name listed in ``required``; with no
-  ``required`` key none for a schema inferred from a function (every parameter has a default) and
-  every property for one written by hand (``describe_tool`` reads that case as all optional; a graph
-  must pass the parameter). A parameter with a function default of its schema type takes that
-  default as its schema default. ``source``: ``"input"`` the model's ``tool_input.<name>``; ``"task"`` or
-  ``"task_list"`` the same, or the task text or a one-element list of it when the model gave no
-  input at all (the one required parameter, or the one parameter of the tool, of a string or array type); ``"default"`` an optional
-  parameter whose schema default is a plain JSON scalar (the model's value when it gave one, else
-  the default); ``"skip"`` an optional parameter with no usable default, never passed so the tool's
-  own default applies.
-- Raises ``AgentError`` (never a raw ``KeyError`` or ``TypeError``) for no or an empty registry, for
-  more tools than the expander takes (``MAX_EXPAND_ITEMS``), for a tool name that is not a ``call``
-  target (``[A-Za-z0-9][A-Za-z0-9_-]*``), for a parameter name that is not
-  ``[A-Za-z_][A-Za-z0-9_]*`` (it becomes a ``var`` path), for more than ``ARRIVAL_MAX_KEYS`` passed
-  parameters and for a passed parameter whose name is internal-prefixed or reserved. A
-  secret-looking name (``key``, ``password``) is passed, since it names a tool parameter and not a
-  context key, and a non-empty schema default of it is never taken (``"skip"``). Messages name the
-  tool, never a value.
-- Pure: reads the registry, writes nothing, returns fresh dicts.
-
-What a run of such a template is given as its tools:
-
-- ``tool_targets(registry) -> list[str]``: the names alone, for a file that runs its tools in a ``parallel``
-  state (``parallel_react``) and reads them as the option ``tool_targets``. Same refusals as ``tool_options``.
-- ``records_results(envelope) -> bool``: the file reads its tool calls from the ``tools`` option, so
-  the value of a call is only recorded as text (an observation, a trace entry). Pure, never raises.
-- ``ShownResults(registry)``: a view of *registry* as an engine tool source. Every lookup reads
-  *registry* live and *registry* is never changed. ``execute`` runs the call on *registry* itself
-  (validation, calling convention, timeout, cache, retry and event log apply, ``gated`` passed on)
-  and, for a successful call only, replaces the value with ``ToolResult.summary`` (``None`` reads
-  ``"None"``); a whole number of up to 64 bits stays a number. A failed or timed-out result is
-  returned unchanged. A value with no text (its ``__str__`` raises) reads ``UNSHOWABLE_RESULT``; the
-  call stays successful and is not run again. ``subset`` narrows *registry* and wraps the result.
+A graph pattern that runs tools has ONE ``call`` state whose ``choose`` list, key
+names and argument object are read from the option ``tools``. This module is the one
+reading of a ``ToolRegistry`` as that option. Its error messages name the tool, never
+a value.
 """
 
 from __future__ import annotations
@@ -100,9 +55,10 @@ def _types(spec: Any) -> list[str]:
 
 
 def _usable_default(name: str, spec: Any) -> bool:
-    """A default the template may write: a plain JSON scalar that is no template syntax and, for
-    a parameter whose name looks like a secret, an empty one (the default is written into the
-    definition text, which must hold no secret; the tool's own default applies instead)."""
+    """True for a default the template may write into the definition text.
+
+    A plain JSON scalar and, for a secret-looking parameter name, only an empty one.
+    """
     if not isinstance(spec, Mapping) or "default" not in spec:
         return False
     value = spec["default"]
@@ -114,7 +70,7 @@ def _usable_default(name: str, spec: Any) -> bool:
 
 
 def _with_default(spec: Any, types: list[str], default: Any) -> Any:
-    """*spec* with the function's *default*, when that is a value of the one type it declares."""
+    """*spec* with the function's *default*, when it has the one declared type."""
     fitting = _DEFAULT_TYPES.get(types[0], ()) if len(types) == 1 else ()
     if type(default) not in fitting or "default" in spec:
         return spec
@@ -173,7 +129,11 @@ def _parameters(tool: str, definition: ToolDefinition) -> list[dict[str, Any]]:
 
 # One call state serves every tool, so this expression builds the selected tool's arguments OVER `tool_input`: no context key of its own and no call state per tool.
 def _arguments(parameters: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The JsonLogic that builds the argument object of one tool (``args``, module docstring)."""
+    """The JsonLogic that builds the argument object of one tool, ``None`` for no input.
+
+    It gives the text ``"missing"`` when a passed parameter has no value, which ends the
+    call ``inputs_missing``.
+    """
     pairs: list[Any] = []
     absent: list[dict[str, Any]] = []
     for source in ("input", "task", "task_list", "default"):
@@ -216,9 +176,7 @@ def _target_name(name: Any) -> str:
 
 
 def tool_targets(registry: ToolRegistry | None) -> list[str]:
-    """The ``tool_targets`` option of *registry*: the tool names, in registry order, each a ``call``
-    target. ``AgentError`` for no or an empty registry, for more tools than the expander takes and
-    for a name that is no target. Pure."""
+    """The ``tool_targets`` option of *registry*: the tool names, in registry order."""
     if registry is None or len(registry) == 0:
         raise AgentError("a graph pattern needs at least one tool")
     return [_target_name(d.name) for d in _definitions(registry)]
@@ -227,11 +185,17 @@ def tool_targets(registry: ToolRegistry | None) -> list[str]:
 def tool_options(
     registry: ToolRegistry | None, *, allow_empty: bool = False
 ) -> list[dict[str, Any]]:
-    """The ``tools`` option of *registry* (see the module docstring).
+    """The ``tools`` option of *registry*, one entry per tool in registry order.
 
-    *allow_empty* is for a template that declares the ``without_tools`` variant (``pattern_inputs``): a
-    ``None`` or empty registry then gives ``[]`` (no ``$each`` entry), where any other document raises
-    ``AgentError("a graph pattern needs at least one tool")``.
+    An entry is ``{"name", "keys", "parameters", "args"}``. A parameter's ``source`` is
+    ``"input"`` (the model's ``tool_input.<name>``), ``"task"`` or ``"task_list"`` (the
+    same, or the task text when the model gave no input at all), ``"default"`` (an
+    optional parameter with a plain JSON scalar default) or ``"skip"`` (never passed, so
+    the tool's own default applies).
+
+    Raises ``AgentError`` for no or an empty registry (``[]`` with *allow_empty*), too
+    many tools, and a tool or parameter name the template cannot hold. A secret-looking
+    parameter name is passed, but its non-empty default is never taken.
     """
     if registry is None or len(registry) == 0:
         if allow_empty:
@@ -260,13 +224,22 @@ def tool_options(
 
 
 def records_results(envelope: ExecutableEnvelope) -> bool:
-    """True for a file whose tool calls come from the ``tools`` option (see the module docstring)."""
+    """True for a file whose tool calls come from the ``tools`` option.
+
+    The value of a call is then only recorded as text (an observation, a trace entry).
+    """
     return "tools" in envelope.body.options_schema.properties
 
 
 # The graph gets this view, never the caller's registry or the raw values (they overflow the record and the prompt): never wrap the tool functions or turn a failed result into a success.
 class ShownResults:
-    """A tool source that records each successful value as its ``summary`` (see the module docstring)."""
+    """A view of a registry as a tool source that records a value as its ``summary``.
+
+    Every lookup reads the registry live. ``execute`` runs the call on the registry
+    itself and, for a successful call only, replaces the value with its summary. A value
+    with no text reads ``UNSHOWABLE_RESULT``: the call stays successful and is not run
+    again.
+    """
 
     def __init__(self, registry: ToolRegistry) -> None:
         self._registry = registry

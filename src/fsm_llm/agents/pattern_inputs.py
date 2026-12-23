@@ -1,54 +1,8 @@
 """Turn a pattern envelope and an agent's state into one instantiated FSM.
 
-``Agent`` and the builder wrappers share ``pattern_fsm``, so the FSM a run uses and the FSM a
-builder returns cannot drift. The envelope is a template: the agent supplies the VARIANTS
-(``approval`` from its HITL predicate, never from an option), the caller's OPTIONS (a boolean option
-with the name of a variant selects it) and the DERIVED inputs, which are the agent's own and which
-a caller may not give.
-
-Interface contract: ``pattern_fsm(envelope, *, tools, task_description="", approval=False,
-options=None, output_schema=None, context_keys=(), variables=None, reflect_every_n=None) -> dict``: the instantiated FSM
-as a fresh dict (key order is the template's).
-
-- ``tools`` is the run's ``ToolRegistry`` (``None`` for a pattern with no tools),
-  ``task_description`` only the retrieval query of a semantic registry, ``approval`` selects the
-  ``approval`` variant, ``options`` are the caller's, ``output_schema`` the config's output model,
-  ``context_keys`` the caller's prompt keys (names only, ``caller_prompt_keys``) and ``variables``
-  the agent's own extra text variables, merged after the derived ones.
-- Five variants are derived, when the file declares them: ``without_tools`` for a run whose registry
-  is ``None`` or empty (a graph template that declares it is built so, with ``tools`` ``[]``; one
-  that does not raises ``AgentError``), ``structured`` for a run with an ``output_schema``,
-  ``reflect`` for a run with ``reflect_every_n`` (the setting, also the derived option of that name) and
-  ``memory`` for a file that takes a memory store (``auto_memory_steps.is_memory_file``) and ``verify`` for a file that
-  takes a verifier (``verify_steps.is_verify_file``).
-- Derived, filled for the names the envelope declares: the options ``context_keys`` (the file's lead
-  keys, then the caller's), ``schema_field_names``, ``tool_intents`` (with the ``classification``
-  variant), ``tool_targets`` (the tool names) and ``tools`` (a graph: ``pattern_tools.tool_options``); the text variables
-  ``think_instructions``, ``batch_instructions``, ``plan_instructions``, ``step_instructions``,
-  ``step_result_instructions``, ``plan_steps_instructions`` and ``replan_steps_instructions`` (the
-  tool sections of the ReAct, REWOO and Plan-and-Execute prompts) and ``context_names`` (the key
-  names, quoted, as the field prompts print them). A chain template (it declares ``chain_states``)
-  also gets ``chain_states``, ``chain_gates`` and ``chain_output`` from ``steps``, with the step
-  texts put in after the expansion (``pattern_chain``).
-- Raises ``AgentError`` for an option named ``approval`` or like a derived input, ``ValueError`` for
-  a context key that is ``agent_trace`` or internal-prefixed and ``InstantiationError`` for what the
-  envelope refuses.
-
-What a pattern has beyond its file (keywords, run outputs, verdict rules) is its ``pattern_specs.PatternSpec``;
-this module reads the keywords and options of an ``Agent`` by it:
-
-- ``pattern_keywords(envelope, keywords, given) -> (options, extras)``: the keywords an ``Agent``
-  was given besides its settings. A name the file declares as an option is an option (an integer
-  option with a ``minimum`` is checked with ``require_int_limit``, so a bool, a float and a huge int are
-  ``AgentError``); the others are the pattern's own (``extra_texts``, ``extra_callables``); an unknown
-  name is a ``TypeError``, a required one that is missing a ``TypeError``, a name given both as a
-  keyword and in ``options=`` an ``AgentError``.
-- ``memory_keywords(envelope)``: the keywords a file that takes a memory store asks of an ``Agent`` (``memory`` and
-  ``enable_respond``); ``extra_callables`` carries the store.
-- ``pattern_iterations(envelope, options, default) -> int``: the iterations the step ceiling of a run is
-  figured on: *default* (the config's ``max_iterations``) unless the spec names an option and the run has it.
-- ``extra_texts(envelope, extras, options) -> dict[str, str]`` and ``extra_callables(envelope,
-  extras) -> dict[str, Any]``: the text variables and the host callables the pattern's own keywords give.
+The envelope is a template: the agent supplies the VARIANTS (``approval`` from its
+HITL predicate, never from an option), the caller's OPTIONS and the DERIVED inputs,
+which are the agent's own and which a caller may not give.
 """
 
 from __future__ import annotations
@@ -136,7 +90,7 @@ DERIVED_OPTIONS = frozenset(
 
 #: The variant a run with an ``output_schema`` selects when the file declares it (a graph pattern: the
 #: engine enforces the structured response format only on a TERMINAL state, so the variant makes
-#: ``conclude`` terminal; plan b6b24aef step 4, D-013). Never a caller's option.
+#: ``conclude`` terminal). Never a caller's option.
 STRUCTURED_VARIANT = "structured"
 
 #: The variant a run with the ``reflect_every_n`` setting selects when the file declares it (the option of that
@@ -169,8 +123,7 @@ DERIVED_VARIABLES = frozenset({*_TOOL_TEXTS, _KEYS_TEXT})
 
 
 def takes_tools(envelope: ExecutableEnvelope) -> bool:
-    """Whether a file takes a ``tools`` registry: it claims tools, its pattern takes them
-    (``PatternSpec.takes_tools``) or it applies host tools by name."""
+    """True when a file takes a ``tools`` registry."""
     return (
         envelope.requires.tools != "none"
         or spec_of(envelope).takes_tools
@@ -179,20 +132,22 @@ def takes_tools(envelope: ExecutableEnvelope) -> bool:
 
 
 #: The keyword of ``Agent`` that registers the ``respond`` tool for a file that takes the memory steps (the
-#: preset ``auto_memory``): on by default, as the class it replaced did.
+#: preset ``auto_memory``): on by default.
 RESPOND_KEYWORD = "enable_respond"
 
 
 def memory_keywords(envelope: ExecutableEnvelope) -> tuple[str, ...]:
-    """The keywords of ``Agent`` a file that takes a memory store asks for: the store (``memory``) and
-    ``enable_respond`` (``()`` for any other file)."""
+    """The ``Agent`` keywords of a file that takes a memory store, ``()`` for any other.
+
+    They are the store (``memory``) and ``enable_respond``.
+    """
     return (MEMORY_CALLABLE, RESPOND_KEYWORD) if is_memory_file(envelope) else ()
 
 
 def refuse_reserved_options(
     envelope: ExecutableEnvelope, given: Mapping[str, Any]
 ) -> None:
-    """Raise ``AgentError`` for an option named ``approval`` (declared or given) or like a derived input."""
+    """Raise ``AgentError`` for an option named ``approval`` or like a derived input."""
     declared = envelope.body.options_schema.properties
     if APPROVAL_VARIANT in declared or APPROVAL_VARIANT in given:
         raise AgentError(
@@ -209,16 +164,11 @@ def resolved_options(
     *,
     config_named: Collection[str] = (),
 ) -> dict[str, Any]:
-    """The options of ONE agent: *given* checked against the schema, then the file's default of every
-    other declared option that has one.
+    """The options of ONE agent: *given*, then the file's defaults of the other options.
 
-    This is the one mapping the primitives and ``pattern_fsm`` read, so a default written in a file or a
-    preset is the value everywhere, not only in the FSM expressions. Left out: the derived options
-    (``DERIVED_OPTIONS``, filled per run by ``pattern_fsm``) and the defaults of the *config_named*
-    options, whose value lives in the agent's config, where the host's explicit field beats the file's
-    default. A given option is always kept; one with neither value nor default is absent (the
-    instantiation names it at run start). Raises ``AgentError`` naming the option, never its value, for
-    a name the file does not declare or a value its schema refuses.
+    The one mapping the primitives and ``pattern_fsm`` read. Left out: the derived
+    options and the defaults of the *config_named* options, whose value lives in the
+    agent's config. Raises ``AgentError`` naming the option, never its value.
     """
     properties = envelope.body.options_schema.properties
     if unknown := sorted(n for n in given if n not in properties):
@@ -243,9 +193,7 @@ def resolved_options(
 
 
 def file_callables(envelope: ExecutableEnvelope) -> tuple[str, ...]:
-    """The host callables a file names in its own ``requires.callables`` beyond ``tools`` and the keywords of
-    its pattern: a user file that needs a host object takes it by that name,
-    the way ``PatternExecutable`` hands the objects of a run (``()`` for a shipped file)."""
+    """The host callables a user file names in ``requires.callables`` for itself."""
     handled = {"tools", *spec_of(envelope).keywords}
     return tuple(n for n in envelope.requires.callables if n not in handled)
 
@@ -253,7 +201,11 @@ def file_callables(envelope: ExecutableEnvelope) -> tuple[str, ...]:
 def pattern_keywords(
     envelope: ExecutableEnvelope, keywords: Mapping[str, Any], given: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The ``(options, extras)`` of an ``Agent`` from its keywords and its ``options=`` (see the module text)."""
+    """The ``(options, extras)`` of an ``Agent`` from its keywords and its ``options=``.
+
+    ``TypeError`` for an unknown name and for a missing required one, ``AgentError`` for
+    a name given both as a keyword and in ``options=``.
+    """
     spec = spec_of(envelope)
     properties = envelope.body.options_schema.properties
     extras = {k: v for k, v in keywords.items() if k not in properties}
@@ -285,15 +237,17 @@ def pattern_keywords(
 def extra_texts(
     envelope: ExecutableEnvelope, extras: Mapping[str, Any], options: Mapping[str, Any]
 ) -> dict[str, str]:
-    """The text variables the pattern's own keywords build (``{}`` for a pattern with none)."""
+    """The text variables the pattern's own keywords build, ``{}`` when it has none."""
     return spec_of(envelope).texts(extras, options)
 
 
 def extra_callables(
     envelope: ExecutableEnvelope, extras: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """The host callables the pattern's own keywords carry (``{}`` for a pattern with none): the ones the file
-    wraps as a tool and the store a memory file reads (``memory``)."""
+    """The host callables the pattern's own keywords carry, ``{}`` when it has none.
+
+    They are the ones the file wraps as a tool and the store a memory file reads.
+    """
     names = (
         *spec_of(envelope).callables,
         *file_callables(envelope),
@@ -305,10 +259,11 @@ def extra_callables(
 def derived_options(
     envelope: ExecutableEnvelope, extras: Mapping[str, Any], given: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """The options a keyword of the pattern fixes: ``chain`` gives ``steps`` and ``max_iterations`` of
-    ``prompt_chain``, ``num_samples`` the ``temperatures`` of ``self_consistency`` (``{}`` for another
-    pattern). ``AgentError`` for an empty chain, a sample count outside its bounds, or an option the
-    keyword also fixes given by name."""
+    """The options a keyword of the pattern fixes, ``{}`` for a pattern with none.
+
+    ``AgentError`` for an empty chain, a sample count outside its bounds, or an option
+    the keyword fixes given by name too.
+    """
     out: dict[str, Any] = {}
     if "chain" in extras:
         if not extras["chain"]:
@@ -332,13 +287,13 @@ def derived_options(
 def pattern_iterations(
     envelope: ExecutableEnvelope, options: Mapping[str, Any], default: int
 ) -> int:
-    """The iterations a run's step ceiling is figured on (see the module text)."""
+    """The iterations a run's step ceiling is figured on: an option, else *default*."""
     name = spec_of(envelope).iterations
     return int(options[name]) if name is not None and name in options else default
 
 
 def step_variants(envelope: ExecutableEnvelope) -> tuple[str, ...]:
-    """The variants a file takes for the steps of its run, whatever the caller gave: a memory store's and a verifier's."""
+    """The variants a file always takes for its steps: memory and verify."""
     memory, verify = is_memory_file(envelope), is_verify_file(envelope)
     # each of the two ends `conclude` its own way: the third one chains conclude, verify, remember
     both = memory and verify and MEMORY_VERIFY_VARIANT in envelope.body.variants
@@ -361,7 +316,19 @@ def pattern_fsm(
     variables: Mapping[str, str] | None = None,
     reflect_every_n: int | None = None,
 ) -> dict[str, Any]:
-    """The instantiated FSM of *envelope* for one run (see the module docstring)."""
+    """The instantiated FSM of *envelope* for one run, as a fresh dict.
+
+    *task_description* is only the retrieval query of a semantic registry;
+    *context_keys* are the caller's prompt keys; *variables* are merged after the
+    derived ones. The variants a file declares are selected here: ``approval`` from
+    *approval*, ``without_tools`` for a run with no tools, ``structured`` with an
+    *output_schema*, ``reflect`` with *reflect_every_n*, and the memory and verify
+    steps.
+
+    Raises ``AgentError`` for an option named ``approval`` or like a derived input,
+    ``ValueError`` for a context key that is ``agent_trace`` or internal-prefixed and
+    ``InstantiationError`` for what the envelope refuses.
+    """
     given = dict(options or {})
     refuse_reserved_options(envelope, given)
     body = envelope.body
@@ -382,7 +349,7 @@ def pattern_fsm(
     texts: dict[str, str] = {}
     for name, build in _TOOL_TEXTS.items():
         if name in envelope.variables:
-            # first, as the builders did: an unusable registry fails before a bad key does
+            # first: an unusable registry fails before a bad key does
             texts[name] = build(tools, task_description=task_description)
     values = dict(given)
     if "context_keys" in declared:
@@ -411,7 +378,7 @@ def pattern_fsm(
     if reflect_every_n and REFLECT_VARIANT in body.variants:
         values["reflect_every_n"] = reflect_every_n
     if "tools" in declared:
-        # a graph pattern reads its tool calls from this option (plan b6b24aef): the option is the
+        # a graph pattern reads its tool calls from this option: the option is the
         # run's registry read by `pattern_tools.tool_options`, never a caller's value
         # ... except for a template that declares `without_tools`: it is built with none (its variant is selected above)
         values["tools"] = tool_options(

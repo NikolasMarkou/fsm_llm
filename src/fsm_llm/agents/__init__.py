@@ -1,23 +1,13 @@
-"""
-FSM-LLM Agents
-==============
+"""FSM-LLM agents: patterns, tools, human-in-the-loop approval, memory, MCP and A2A.
 
-Agent patterns (ReAct and the others, see ``create_agent``), tools,
-Human-in-the-Loop approval, memory and MCP/A2A integration, built on the
-FSM-LLM core.
+Usage::
 
-Basic Usage:
-    from fsm_llm.agents import Agent, ToolRegistry
+    from fsm_llm.agents import Agent, HumanInTheLoop, ToolRegistry
 
     registry = ToolRegistry()
     registry.register_function(my_tool, name="search", description="Search")
-
-    agent = Agent("react", registry)
-    result = agent.run("What is the population of France?")
+    result = Agent("react", registry).run("What is the population of France?")
     print(result.answer)
-
-With HITL:
-    from fsm_llm.agents import Agent, ToolRegistry, HumanInTheLoop
 
     hitl = HumanInTheLoop(
         approval_policy=lambda call, ctx: call.tool_name == "send_email",
@@ -103,30 +93,21 @@ def create_agent(
     """Create an agent in one line.
 
     Args:
-        pattern: Agent pattern: "react" (default), "debate", "rewoo", ... (the ids of
-            ``PATTERN_ORDER`` of ``fsm_llm.agents.pattern_files`` and ``reasoning_react``), or
-            the id of a pattern file held by ``registry``.
-        tools: A list of ``@tool`` functions, plain functions or
-            ``ToolDefinition`` objects, or a ToolRegistry.
-        registry: An ``ExecutableRegistry`` holding user pattern files. A built-in id never
-            consults it (a registry without ``react`` still builds ``react``, and a user file
-            named like a built-in does not replace it); any other id must name a pattern
-            executable of it and builds an ``Agent`` over its file, which refuses an
-            unapprovable flagged tool at creation like ``react`` does.
+        pattern: A built-in pattern id ("react" by default, "debate", "rewoo", ...: the
+            ids of ``pattern_files.PATTERN_ORDER`` and ``reasoning_react``, matched
+            after ``strip().lower()``) or the id of a pattern file held by *registry*.
+        tools: A list of ``@tool`` functions, plain functions or ``ToolDefinition``
+            objects, or a ``ToolRegistry``.
+        registry: An ``ExecutableRegistry`` holding user pattern files. A built-in id
+            never consults it, and a user file named like a built-in does not replace
+            it.
         **settings: The keywords of ``Agent`` (``hitl``, ``llm_interface``, ``model``,
-            ``max_iterations``, ``instructions``, the options of the file, ...). There is no
-            ``config=`` and no ``system_prompt=``: a keyword the pattern does not take is a
-            ``TypeError`` naming it.
+            ``max_iterations``, ``instructions``, the options of the file, ...). There
+            is no ``config=`` and no ``system_prompt=``.
 
-    Raises:
-        ValueError: Unknown pattern (the message lists the valid ones; built-in names
-            are matched after ``strip().lower()``, so ``"Debate "`` is the
-            debate pattern).
-        TypeError: ``tools`` given to a pattern that takes none, or a keyword it does not take.
-
-    Returns:
-        An ``Agent`` (``run`` returns a core ``RunResult``). The meta-builder is no agent pattern:
-        it is ``fsm_llm.meta.MetaBuilderAgent``.
+    Returns an ``Agent`` (``run`` returns a core ``RunResult``). Raises ``ValueError``
+    for an unknown pattern (the message lists the valid ones) and ``TypeError`` for
+    ``tools`` given to a pattern that takes none or a keyword it does not take.
 
     Example::
 
@@ -171,7 +152,7 @@ def create_agent(
     if tool_registry is not None and "tools" not in settings:
         if _takes_tools(pattern, envelope):
             settings["tools"] = tool_registry
-        elif len(tool_registry):  # an empty list is no tools given (F-AP-14)
+        elif len(tool_registry):  # an empty list is no tools given
             raise TypeError(
                 f"Pattern '{pattern}' (Agent) does not take tools; "
                 f"remove the tools argument"
@@ -181,8 +162,10 @@ def create_agent(
 
 
 def _takes_tools(pattern: object, envelope: ExecutableEnvelope | None) -> bool:
-    """Whether ``create_agent`` hands *pattern* the tools it was given: its file takes tools
-    (``pattern_inputs.takes_tools``); ``reasoning_react`` always."""
+    """True when ``create_agent`` hands *pattern* the tools it was given.
+
+    Its file takes tools (``pattern_inputs.takes_tools``); ``reasoning_react`` always.
+    """
     if pattern == "reasoning_react":
         return True
     from .pattern_files import load_envelope
@@ -194,8 +177,11 @@ def _takes_tools(pattern: object, envelope: ExecutableEnvelope | None) -> bool:
 def _pattern_file(
     name: object, registry: ExecutableRegistry | None
 ) -> ExecutableEnvelope | None:
-    """The envelope of the pattern file *name* held by *registry*, or ``None`` (no registry, no
-    such id, or an executable of another kind or with no file behind it)."""
+    """The envelope of the pattern file *name* held by *registry*, or ``None``.
+
+    ``None`` with no registry, for an unknown id and for an executable of another kind
+    or with no file behind it.
+    """
     if registry is None or not isinstance(name, str):
         return None
     try:
@@ -207,11 +193,10 @@ def _pattern_file(
 
 
 def _builtin_executables() -> list:
-    """The ``agents`` source of ``executable_sources``: one executable per built-in pattern.
+    """The ``agents`` source of ``executable_sources``: the built-in patterns.
 
-    Lazy on purpose: ``agents.executables`` is imported on the first call. Importing this package
-    loads ``fsm_llm.engine.executables`` (the namespaces live there) and must not load
-    ``agents.executables``.
+    Lazy on purpose: importing this package must not load ``agents.executables``, which
+    is imported on the first call.
     """
     from .executables import builtin_executables
 
@@ -219,8 +204,9 @@ def _builtin_executables() -> list:
 
 
 def _pattern_adapter(envelope, **options):
-    """The ``pattern`` kind of ``executable_kinds``, so a registry that loads a pattern file gets its
-    executable. Lazy like the sources: importing this package never imports ``agents.executables``.
+    """The ``pattern`` kind of ``executable_kinds``: a pattern file to its executable.
+
+    Lazy like the sources: importing this package never imports ``agents.executables``.
     """
     from .executables import pattern_adapter
 
@@ -240,7 +226,7 @@ __all__ = [
     "CachingToolRegistry",
     "RetryingToolRegistry",
     "HumanInTheLoop",
-    # Phase 2: MCP, Remote
+    # MCP, remote
     "MCPToolProvider",
     "AgentServer",
     "RemoteAgentTool",

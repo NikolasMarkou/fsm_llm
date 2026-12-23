@@ -1,38 +1,14 @@
 """The host tools a graph pattern applies by NAME.
 
-A graph document holds no callable: host code enters it as a TOOL of the agent's registry and the
-document names it: ``evaluator_optimizer`` applies the tool its option ``evaluator`` names (default
-``"evaluator"``), ``prompt_chain`` the tool the ``gate`` of each gated ``ChainStep`` names. A ``call``
-state targets the name literally, with named inputs. The run's ``API`` gets a NEW registry holding
-copies of those tools alone: a model that names a tool must not reach the host's evaluator or gate, and
-nothing else of the host's registry is reachable. A copy has the pattern's parameter schema (the host's is
-not consulted), the timeout of the tool, else the host's ``handler_timeout`` (``tool_timeout``: ``None``,
-``inf`` and a value from ``MAX_TOOL_TIMEOUT_S`` up are no limit, ``AgentError`` for anything else that is
-not a number above 0), and the function of the host, called with keywords only:
+A graph document holds no callable: host code enters it as a TOOL of the agent's
+registry and the document names it (the ``evaluator`` option, the ``gate`` of a
+``ChainStep``). The run's ``API`` gets a NEW registry holding copies of those tools
+alone: a model that names a tool must not reach the host's evaluator or gate.
 
-- the evaluator as ``fn(output=<text>, task=..., <extra key>=<value or None>)``, returning an
-  ``EvaluationResult`` or a mapping of its declared fields (typed strictly: only ``True`` passes); a
-  raise, a call that outlives the timeout (``failed/tool_timeout``) and any other return is a failed
-  verdict. The verdict is cut to ``MAX_RETURN_VALUE_CHARS`` characters (the feedback first), because the
-  document reads it from the call record, where the engine replaces a larger value by a marker;
-- a gate as ``fn(chain_step_result=<result or None>, task=..., <extra key>=<value or None>)``, returning
-  the verdict; the copy returns ``{"ok": bool(verdict), "passed": verdict}`` (``passed`` is what
-  ``gate_passed`` records: the verdict itself when it is JSON of at most 1,000 characters, a longer text
-  cut, else its truth value). A gate that raises is a failed call: the chain records nothing and goes on.
-
-The extra keys are the option ``evaluation_context_keys`` or ``validation_context_keys``; their values
-are cleaned of internal and secret-looking entries at every depth (``clean_context_keys``).
-
-Interface contract (callers: ``Agent``, ``pattern_graph``, ``pattern_inputs``):
-
-- ``applies_host_tools(envelope) -> bool``: the file declares the ``evaluator`` option or is a chain.
-- ``host_tools_of(envelope, options) -> HostTools | None``: the tools of one run (``None`` for none, such
-  as a chain with no gate). ``AgentError`` for an extra-keys option that is not a list of public names
-  (no internal prefix, no reserved or secret-looking name), names a fixed parameter or ``call_result``,
-  a dotted or ``$`` name, more names than a call state has parameters for, and for a bad ``evaluator``.
-- ``check_host_tools(envelope, options, tools) -> HostTools | None``: that, plus ``AgentError`` for a
-  file that also runs tools (``requires.tools`` is not ``"none"``) and for a name *tools* lacks.
-- ``host_tool_registry(found, tools, timeout_seconds) -> ToolRegistry``: the NEW registry of the run.
+A copy calls the host's function with keywords only. A raise, a timeout or a bad
+return of the evaluator is a failed verdict; a gate that raises is a failed call and
+the chain goes on. Extra key values are cleaned of internal and secret-looking
+entries at every depth.
 """
 
 from __future__ import annotations
@@ -90,7 +66,7 @@ class HostTools(NamedTuple):
 
 
 def applies_host_tools(envelope: ExecutableEnvelope) -> bool:
-    """Whether *envelope* may apply host tools by name (an ``evaluator`` option or a chain)."""
+    """True when *envelope* may apply host tools by name (an evaluator or a chain)."""
     return (
         EVALUATOR_OPTION in envelope.body.options_schema.properties
         or _CHAIN in envelope.requires.callables
@@ -121,7 +97,12 @@ def _extra_keys(
 def host_tools_of(
     envelope: ExecutableEnvelope, options: Mapping[str, Any]
 ) -> HostTools | None:
-    """The host tools *envelope* applies for *options* (see the module text)."""
+    """The host tools *envelope* applies for *options*, ``None`` for none.
+
+    ``AgentError`` for a bad ``evaluator`` and for an extra-keys option that is not a
+    list of public names, names a fixed parameter or ``call_result``, holds a dotted or
+    ``$`` name or has more names than a call state has parameters for.
+    """
     names: tuple[str, ...]
     if EVALUATOR_OPTION in envelope.body.options_schema.properties:
         name = options.get(EVALUATOR_OPTION)
@@ -152,7 +133,11 @@ def check_host_tools(
     options: Mapping[str, Any],
     tools: ToolRegistry | None,
 ) -> HostTools | None:
-    """``host_tools_of``, refused when the file also runs tools or the registry lacks a tool (module text)."""
+    """``host_tools_of``, plus two refusals of the registry.
+
+    ``AgentError`` for a file that also runs tools (``requires.tools`` is not
+    ``"none"``) and for a name *tools* lacks.
+    """
     if (found := host_tools_of(envelope, options)) is None:
         return None
     # Host tools live in a registry of their own; never on one the model picks from, and never in a pattern that also runs tools (a model could reach the evaluator or gate).
@@ -170,7 +155,11 @@ def check_host_tools(
 
 # The host's `handler_timeout` bounds the evaluator too, and a timed out evaluation is a failing verdict; never run it with no limit or leave no verdict.
 def tool_timeout(handler_timeout: object) -> float | None:
-    """The ``timeout_seconds`` of a tool for the host's ``handler_timeout`` (module text)."""
+    """The ``timeout_seconds`` of a tool for the host's ``handler_timeout``.
+
+    ``None``, ``inf`` and a value from ``MAX_TOOL_TIMEOUT_S`` up are no limit;
+    ``AgentError`` for anything else that is not a number above 0.
+    """
     if handler_timeout is None:
         return None
     if isinstance(handler_timeout, numbers.Real) and not isinstance(
@@ -190,8 +179,11 @@ def tool_timeout(handler_timeout: object) -> float | None:
 
 # A wrong-typed or failed evaluation is a failed verdict, never an unread one (an outage shipped an unverified answer as success) and never an abort: the loop refines on it.
 def _verdict(result: object) -> dict[str, Any]:
-    """The verdict of an evaluator's return as JSON data of at most ``MAX_RETURN_VALUE_CHARS``
-    characters (the feedback is shortened first); a failed verdict for any other return."""
+    """The verdict of an evaluator's return as JSON data; a failed one for a bad return.
+
+    Cut to ``MAX_RETURN_VALUE_CHARS`` characters, the feedback first: the document reads
+    it from the call record, where the engine replaces a larger value by a marker.
+    """
     try:
         data = result.model_dump() if isinstance(result, EvaluationResult) else result
         out = EvaluationResult.model_validate(data, strict=True).model_dump()
@@ -214,7 +206,11 @@ def _verdict(result: object) -> dict[str, Any]:
 
 
 def _gate_verdict(verdict: Any) -> dict[str, Any]:
-    """``{"ok": bool(verdict), "passed": <what gate_passed records>}`` (see the module text)."""
+    """``{"ok": bool(verdict), "passed": <what gate_passed records>}``.
+
+    ``passed`` is the verdict itself when it is short JSON, a longer text cut, else its
+    truth value.
+    """
     ok = bool(verdict)
     if isinstance(verdict, str):
         return {"ok": ok, "passed": verdict[:_MAX_VERDICT_CHARS]}
@@ -228,7 +224,7 @@ def _gate_verdict(verdict: Any) -> dict[str, Any]:
 def _applied(
     host: ToolDefinition, found: HostTools, timeout_seconds: float | None
 ) -> ToolDefinition:
-    """A copy of *host* the run applies: the pattern's schema, the cleaning and the verdict."""
+    """A copy of *host* the run applies: the pattern's schema, cleaning and verdict."""
     inner = host.execute_fn
     if inner is None:
         raise AgentError(f"tool {host.name!r} has no function to apply")
@@ -277,14 +273,13 @@ def _applied(
 def host_tool_registry(
     found: HostTools, tools: ToolRegistry, timeout_seconds: float | None
 ) -> ToolRegistry:
-    """The NEW registry of the host tools of one run (see the module text)."""
+    """The NEW registry of the host tools of one run."""
     registry = ToolRegistry()
     for name in found.names:
         registry.register(_applied(tools.get(name), found, timeout_seconds))
     return registry
 
 
-# Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
 # The rules of `patterns/evaluator_optimizer.json` (a JSON file holds no comment, so they live here):
 # A genuine pass is never forced: `forced_stop_reason` is written only in `judge`, and only when the verdict failed.
 # `judge` honours the turn budget itself and forces the output it just judged; never move the budget onto an edge of another state.

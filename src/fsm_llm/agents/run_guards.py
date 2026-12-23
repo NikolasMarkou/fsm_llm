@@ -1,9 +1,9 @@
-"""Run-level guards of the agent patterns: the holder that carries a budget or timeout error out of
-a handler or a private primitive.
+"""Run-level guards: the scope of one attempt and the holder of a run-ending error.
 
-A ``RunScope`` is the state of ONE attempt (``Agent.arun`` and a frame make one per run), kept on the
-attempt's copy of the agent; ``scope_of(agent)`` reads it. ``Agent._held_stop`` ends the run with the error
-its ``holder`` took, as a value (``stopped_result``)."""
+A ``RunScope`` is the state of ONE attempt (``Agent.arun`` and a frame make one per
+run), kept on the attempt's copy of the agent, never on the shared agent.
+``Agent._held_stop`` ends the run with the error its ``holder`` took, as a value.
+"""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
 
-# Errors that end a whole run even when a sub-agent raises them inside a handler (a cancelled
-# context included: D-008 of plan 7efd5cb4).
+# Errors that end a whole run even when a sub-agent raises them inside a tool (a cancelled
+# context included).
 RUN_ENDING_ERRORS: tuple[type[Exception], ...] = (
     AgentTimeoutError,
     BudgetExhaustedError,
@@ -28,23 +28,12 @@ RUN_ENDING_ERRORS: tuple[type[Exception], ...] = (
 
 
 class RunEndingErrorHolder:
-    """Carries a run-ending error (``RUN_ENDING_ERRORS``: budget, timeout, cancel) out of an FSM
-    handler or a tool to the driver.
+    """Carries a run-ending error (``RUN_ENDING_ERRORS``) out of a tool to the driver.
 
-    Core's default handler error mode (``continue``) swallows a handler's raise and a tool never
-    raises, so a sub-agent's error cannot propagate from inside the code that ran it. That code
-    stores it here and stops starting new work; the driver reads it after the run loop.
-
-    Interface contract (ADaPT subtasks and Orchestrator workers, through ``RunScope.holder``):
-        - One per ``run()`` call. Never store it on ``self``: agents are shared across threads and
-          recursive runs.
-        - ``capture(exc)``: True when ``exc`` is one of ``RUN_ENDING_ERRORS`` (the first one is
-          kept, later ones only logged), False otherwise, so the caller records any other exception
-          as an ordinary failure.
-        - ``capture_stop_of(result)``: the same for a sub-run that returned its stop as a value: the one
-          rule of a worker and of a subtask.
-        - ``is_set``: True once an error is held; stop starting new work.
-        - ``error``: the held error, ``None`` when empty.
+    A tool never raises, so the code that ran a sub-agent stores its error here and
+    stops starting new work; the driver reads it after the run loop. One per run: never
+    store it on ``self``. ``capture(exc)`` keeps the first such error and is False for
+    any other exception.
     """
 
     def __init__(self) -> None:
@@ -55,8 +44,10 @@ class RunEndingErrorHolder:
         return self.error is not None
 
     def capture_stop_of(self, result: Any) -> bool:
-        """``capture`` of the run-ending error a sub-run returned as its value (``ending_error_of``):
-        False for any other result, and for what is no ``RunResult``."""
+        """``capture`` of the run-ending error a sub-run returned as its value.
+
+        False for any other result and for what is no ``RunResult``.
+        """
         stop = ending_error_of(result) if isinstance(result, RunResult) else None
         return stop is not None and self.capture(stop)
 
@@ -72,8 +63,10 @@ class RunEndingErrorHolder:
 
 @dataclass
 class RunScope:
-    """What one attempt of an ``Agent`` run holds beside the agent's settings. Every field has the value of
-    an agent that is in no run."""
+    """What one attempt of an ``Agent`` run holds beside the agent's settings.
+
+    Every field defaults to the value of an agent that is in no run.
+    """
 
     #: the caller's task
     task: str | None = None
@@ -94,23 +87,23 @@ class RunScope:
 
 
 def scope_of(agent: Any) -> RunScope:
-    """The scope of the attempt *agent* is the copy of; a new empty one for an agent in no run."""
+    """The scope of the attempt *agent* is the copy of; a new one outside a run."""
     scope: RunScope | None = agent._scope
     return RunScope() if scope is None else scope
 
 
 # A private step that calls host code with an effect asks this first, because a cancel can land on the silent turn that enters the step: never drop the check.
 def run_cancelled(agent: Any) -> bool:
-    """Whether the cancel token of the context *agent* was given is set (``False`` with no context)."""
+    """True when the cancel token of *agent*'s context is set; False with no context."""
     context = agent._context
     return context is not None and context.cancel.cancelled
 
 
 def is_forced_stop(result: RunResult) -> bool:
-    """True for a ``max_iterations`` FORCED stop: the pattern's own verdict, which ships an answer and maps to
-    ``aborted/budget_spent`` like a spent budget (``status_of_stop_reason``). The tell is ``detail``: a spent
-    budget names the ``budget`` the engine stopped on, a forced stop has the ``stop_reason`` ``max_iterations``
-    and no ``budget``. Never raises."""
+    """True for a ``max_iterations`` FORCED stop, the pattern's own verdict.
+
+    Unlike a spent budget its ``detail`` names no ``budget``.
+    """
     detail = result.detail
     return (
         "budget" not in detail
@@ -120,13 +113,11 @@ def is_forced_stop(result: RunResult) -> bool:
 
 
 def ending_error_of(result: RunResult) -> Exception | None:
-    """The run-ending error that *result* (a sub-run of an ``Agent``) stands for: ``aborted/cancelled`` is
-    ``RunCancelledError``, ``aborted/budget_spent`` with the budget ``seconds`` an ``AgentTimeoutError`` and
-    any other spent budget a ``BudgetExhaustedError``; ``None`` for a result that ended any other way, a
-    ``max_iterations`` forced stop included (``is_forced_stop``: it ships an answer and the parent goes on), and a
-    suspension (``aborted/needs_user_input``: the sub-run stood still, which ends only that sub-run, so the
-    parent goes on as for a failed one, plan 9ee64bbc D-013). The inverse of ``stopped_result``, for a parent that
-    keeps the ``RunEndingErrorHolder`` rule. Never raises."""
+    """The run-ending error that *result* (a sub-run) stands for, else ``None``.
+
+    ``None`` also for a ``max_iterations`` forced stop and a suspension: those end only
+    the sub-run and the parent goes on. The inverse of ``stopped_result``.
+    """
     if result.status is not Status.ABORTED or is_forced_stop(result):
         return None
     if result.reason is Reason.CANCELLED:
@@ -144,12 +135,8 @@ def ending_error_of(result: RunResult) -> Exception | None:
 def stopped_result(error: Exception, run: RunResult | None = None) -> RunResult:
     """The engine's value for a run that *error* (one of ``RUN_ENDING_ERRORS``) stopped.
 
-    Interface contract (callers: ``agents.agent.Agent``, for the error a worker or sub-run left in a run's
-    holder, and ``adapt_subtasks.sub_run`` for a sub-run with no time left): a timeout or a budget is
-    ``aborted/budget_spent`` with ``detail["budget"]`` (``"seconds"`` or the budget the error names) and
-    ``detail["limit"]``, a cancel is ``aborted/cancelled``, exactly the values ``FsmInstance.arun`` returns
-    for the same stops. With *run* (a result the run still produced) its answer, outputs and detail stay and
-    only the status, the reason and the budget facts change. Never raises.
+    With *run* (a result the run still produced) its answer, outputs and detail stay and
+    only the status, the reason and the budget facts change.
     """
     detail: dict[str, Any]
     if isinstance(error, RunCancelledError):

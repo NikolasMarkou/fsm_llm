@@ -40,8 +40,8 @@ class NativeFCStates:
     CONCLUDE = "conclude"
     # States past the model loop's deadline check: a run that reached one
     # finishes even when the wall clock is spent (core's
-    # ``seconds_exempt_states``, D-032). Only ``call_model`` starts a loop
-    # model turn, so the clock is checked before each one, as before.
+    # ``seconds_exempt_states``). Only ``call_model`` starts a loop model turn,
+    # so the clock is checked before each one.
     SECONDS_EXEMPT = frozenset(
         {RUN_TOOLS, FORCE_FINAL, RUN_FORCED, REPAIR, CHECK_REPAIR, CONCLUDE}
     )

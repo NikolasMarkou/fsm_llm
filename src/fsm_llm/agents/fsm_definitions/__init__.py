@@ -1,8 +1,8 @@
-"""The code beside the pattern files: text variables, run inputs and the typed-field helper.
+"""The code beside the pattern files: text variables, run inputs, typed-field helpers.
 
-There is no FSM builder here:
-``pattern_inputs.pattern_fsm`` over ``pattern_files.load_envelope`` makes its FSM. The typed-field helpers live in ``_loop``; import a private helper from its defining module,
-never from here.
+There is no FSM builder here: ``pattern_inputs.pattern_fsm`` over
+``pattern_files.load_envelope`` makes the FSM. Import a private helper from its
+defining module, never from here.
 """
 
 from ._loop import loop_field_context_keys

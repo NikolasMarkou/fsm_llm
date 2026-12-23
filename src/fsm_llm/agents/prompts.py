@@ -1,10 +1,8 @@
-"""
-Prompt builders for agent tool awareness and observation formatting.
+"""Prompt builders for agent tool awareness and observation formatting.
 
-Trust boundary: builders that take constructor text (maker/checker
-instructions, debate personas) interpolate it unsanitized into static FSM
-definition text, the same class of content as an FSM's ``persona``. That text
-must be developer-authored; no builder here takes live end-user content.
+Builders that take constructor text (maker and checker instructions, debate personas)
+interpolate it unsanitized into FSM definition text, like an FSM's ``persona``. That
+text must be developer-authored; no builder here takes live end-user content.
 """
 
 from __future__ import annotations
@@ -22,10 +20,10 @@ if TYPE_CHECKING:
     from .semantic_tools import SemanticToolRegistry
 
 
-# Generated loop values (debate rounds, drafts, chain step outputs,
-# reflections, plan step results) are
-# written, not found: the field prompt frames every value as an extraction,
-# and live qwen3.5:4b returned null for text nothing in the prompt holds. Every generated text field opens with this sentence.
+# Generated loop values (debate rounds, drafts, chain step outputs, reflections,
+# plan step results) are written, not found: the field prompt frames every value
+# as an extraction, and a small model returns null for text nothing in the prompt
+# holds. Every generated text field opens with this sentence.
 _COMPOSE = (
     "This value does not exist yet: do not look for it in the messages or the "
     "context, compose it yourself now and never return null. "
@@ -66,9 +64,7 @@ def _get_tool_list(
     if task_description and hasattr(registry, "retrieve"):
         # The `hasattr(registry, "retrieve")` guard means registry is a
         # SemanticToolRegistry here, whose `to_prompt_description` accepts `query`
-        # and which defines `retrieve` (base ToolRegistry has neither). mypy types
-        # the param as base ToolRegistry; cast follows the runtime narrowing.
-        # Type gap from duck-typing, not a bug — annotation-only.
+        # (base ToolRegistry has neither); the cast follows that narrowing for mypy.
         semantic = cast("SemanticToolRegistry", registry)
         tool_text = semantic.to_prompt_description(query=task_description)
         tools = semantic.retrieve(task_description)
@@ -412,8 +408,8 @@ def build_debate_field_instructions(
     ``counter_argument`` (counter), ``judge_verdict`` and ``consensus_reached`` (judge). Each names
     the context values its prompt shows, so a round is argued against this round's text. The
     ``consensus_reached`` wording is permissive, since the pattern document caps the rounds. The
-    four text fields open with :data:`_COMPOSE`: a small model (qwen3.5:4b, live) answered them
-    null when asked only to extract.
+    four text fields open with :data:`_COMPOSE`: a small model answers them null when asked
+    only to extract.
     """
     return {
         ContextKeys.PROPOSITION: (

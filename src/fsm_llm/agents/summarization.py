@@ -1,18 +1,8 @@
-"""
-Observation summarization for long agent loops.
+"""Observation summarization for long agent loops.
 
-Agents accumulate observations turn over turn; the stock loop only hard-prunes
-to the most recent ``MAX_OBSERVATIONS`` (dropping older context entirely, so a
-list never grows past it and a threshold at or above it never fires). When
-``Agent(auto_summarize_after=...)`` is set, agents instead *condense* the
-oldest observations into a single summary entry once the list grows past the
-threshold — retaining the gist of earlier steps instead of discarding them.
-
-The summarizer is registered automatically by ``Agent`` when the setting
-is set (see ``_register_lifecycle_handlers``); this module just builds the
-handler. Default summarization is deterministic (structure-preserving
-truncation, no LLM call) so it is cheap and testable; pass a custom
-``summarize_fn`` for an LLM-backed summary.
+With ``Agent(auto_summarize_after=...)`` the oldest observations are condensed into
+one summary entry instead of being pruned. The default summary is deterministic
+truncation with no model call.
 """
 
 from __future__ import annotations
@@ -27,7 +17,7 @@ SummarizeFn = Callable[[list[str]], str]
 
 
 def _default_summary(entries: list[str]) -> str:
-    """Deterministic condensation: join + structure-aware truncate."""
+    """Deterministic condensation: join, then structure-aware truncation."""
     joined = " | ".join(entries)
     return smart_truncate(joined, Defaults.MAX_OBSERVATION_LENGTH)
 
@@ -39,20 +29,10 @@ def make_observation_summarizer(
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Build a PRE_PROCESSING handler that condenses old observations.
 
-    When ``len(observations) > threshold``, all but the most recent
-    ``keep_last`` entries are replaced by one summary entry.
-
-    Args:
-        threshold: Observation count above which summarization triggers.
-        keep_last: Recent entries to keep verbatim (default ``max(1,
-            threshold // 2)``, at most ``threshold - 1``). Must be below
-            ``threshold``, or the next turn would wrap the summary again.
-        summarize_fn: Optional ``(entries) -> str`` summarizer (e.g. LLM-backed).
-            Defaults to deterministic truncation.
-
-    Raises:
-        ValueError: ``threshold < 1``, ``keep_last < 0`` or
-            ``keep_last >= threshold``.
+    When ``len(observations) > threshold``, all but the most recent *keep_last* entries
+    (default ``max(1, threshold // 2)``) are replaced by one summary entry made by
+    *summarize_fn* (default: deterministic truncation). Raises ``ValueError`` for
+    ``threshold < 1``, ``keep_last < 0`` or ``keep_last >= threshold``.
     """
     if threshold < 1:
         raise ValueError("threshold must be >= 1")

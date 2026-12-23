@@ -1,24 +1,8 @@
-"""The answer and verdict rules two patterns add to the standard outcome (``prompt_chain`` and ``adapt``).
+"""The answer and verdict rules some patterns add to the standard outcome.
 
-The standard outcome rule is ``agents.outcome.OutcomeMixin`` (its ``_run_outcome`` is the one success rule). A pattern
-whose answer is not "the first answer key with text, else the last reply" says so here, once, and
-``agents.agent_verdict.AgentVerdict`` reads it by pattern id (plan f2de25c6 steps 3.3 and 3.4: the table is
-shared, never copied).
-
-Interface contract:
-
-- ``chain_answer(base, final_context, responses)``: the last chain step result with text, else *base* (the
-  standard rule). ``chain_source_keys(final_context)``: where that answer is read from (``[chain_step_result]``
-  or ``None`` for a reply).
-- ``subtask_entries(final_context)``, ``adapt_answer(final_context, responses)``,
-  ``adapt_source_keys(final_context)``, ``adapt_cut_off_applies(final_context)`` and ``adapt_outcome(...)``:
-  the answer, the answer source, whether a cut reply counts and the success rule of a decomposed run
-  (the ``adapt`` run and its sub-runs). ``COMBINE_SHIPPED`` is the internal key ``adapt_answer`` sets in the
-  final context when the COMBINE reply is the answer.
-- ``native_clean(final_context)`` and ``native_answer(final_context)``: the one pass over the final context of a
-  ``native_fc`` run before it is judged (the forced reply and a model reply that holds calls are removed, the carried
-  trace becomes ``agent_trace``, the carried cut-off record of the answering turn becomes the run's, and the graph's
-  own keys leave the result) and the answer it carries (``""`` if none: every state is silent).
+The standard rule is ``agents.outcome.OutcomeMixin``. A pattern whose answer is not
+"the first answer key with text, else the last reply" says so here, once, in
+``RULES``, and ``AgentVerdict`` reads it by the ``judge`` of the pattern's spec.
 """
 
 from __future__ import annotations
@@ -64,7 +48,7 @@ _Base = Callable[..., str]
 def chain_answer(
     base: _Base, final_context: dict[str, Any], responses: list[str]
 ) -> str:
-    """The last chain step result, else the last non-empty reply (*base* is the standard rule)."""
+    """The last chain step result, else the standard rule *base*."""
     # Any non-empty last result or reply is the answer: never re-add a minimum length (it dropped "Paris"/"42" and shipped the failure sentence as success).
     chain_results = final_context.get(ContextKeys.CHAIN_RESULTS, [])
     last = artifact_text(chain_results[-1]).strip() if chain_results else ""
@@ -72,7 +56,7 @@ def chain_answer(
 
 
 def chain_source_keys(final_context: dict[str, Any]) -> list[str] | None:
-    """Where ``chain_answer`` reads the answer: the step result key, or ``None`` for a reply."""
+    """Where ``chain_answer`` reads the answer: the step result key, or ``None``."""
     chain_results = final_context.get(ContextKeys.CHAIN_RESULTS, [])
     if chain_results and artifact_text(chain_results[-1]).strip():
         return [ContextKeys.CHAIN_STEP_RESULT]
@@ -80,7 +64,7 @@ def chain_source_keys(final_context: dict[str, Any]) -> list[str] | None:
 
 
 def subtask_entries(final_context: dict[str, Any]) -> list[dict[str, Any]]:
-    """The executed subtask entries of a decomposed run ([] if none ran)."""
+    """The executed subtask entries of a decomposed run, ``[]`` if none ran."""
     entries = final_context.get(ContextKeys.SUBTASK_RESULTS)
     if not isinstance(entries, list):
         return []
@@ -90,8 +74,8 @@ def subtask_entries(final_context: dict[str, Any]) -> list[dict[str, Any]]:
 def is_extraction_envelope(text: str) -> bool:
     """True if *text* is the raw bulk-extraction envelope (internal plumbing).
 
-    Matches only a JSON object carrying the internal ``extracted_data`` key: prose that merely mentions the
-    word is unaffected. Tolerates a single ```` ```json ```` code fence.
+    Matches only a JSON object carrying the internal ``extracted_data`` key, also inside
+    a single ``json`` code fence. Prose that merely mentions the word is unaffected.
     """
     # Skip a response that is the raw bulk-extraction envelope ({"extracted_data": ...}): on weak models it can be the last response and leaks plumbing as the answer.
     s = text.strip()
@@ -120,8 +104,12 @@ def last_reply(responses: list[str]) -> str | None:
 
 
 def adapt_answer(final_context: dict[str, Any], responses: list[str]) -> str:
-    """The answer of an ADaPT run: the COMBINE reply of a decomposed run, else the attempt, else the last
-    reply."""
+    """The answer of an ADaPT run.
+
+    For a decomposed run the COMBINE reply, else the joined subtask answers; else the
+    attempt, else the last reply. Sets ``COMBINE_SHIPPED`` in *final_context* when the
+    COMBINE reply is the answer.
+    """
     entries = subtask_entries(final_context)
     if entries:
         # A decomposed run ships the non-empty COMBINE reply, not the joined parts; when COMBINE never ran the joined parts ship, never an envelope or an earlier reply.
@@ -145,15 +133,18 @@ def adapt_answer(final_context: dict[str, Any], responses: list[str]) -> str:
 
 
 def adapt_cut_off_applies(final_context: dict[str, Any]) -> bool:
-    """False when a cut of the last reply does not count: a decomposed run whose COMBINE reply did not ship
-    (the joined subtask answers are whole)."""
+    """False when a cut of the last reply does not count.
+
+    That is a decomposed run whose COMBINE reply did not ship: the joined subtask
+    answers are whole.
+    """
     return not (
         subtask_entries(final_context) and not final_context.get(COMBINE_SHIPPED)
     )
 
 
 def adapt_source_keys(final_context: dict[str, Any]) -> list[str] | None:
-    """Where ``adapt_answer`` reads the run's answer (see ``OutcomeMixin._answer_source_keys``)."""
+    """Where ``adapt_answer`` reads the run's answer (``_answer_source_keys``)."""
     if subtask_entries(final_context):
         # A decomposed run's answer is the COMBINE reply; the sub-runs flag their own cut-offs.
         return None
@@ -166,10 +157,12 @@ def adapt_source_keys(final_context: dict[str, Any]) -> list[str] | None:
 def adapt_outcome(
     final_context: dict[str, Any], trace: RunTrace, answer_cut_off: bool = False
 ) -> tuple[bool, StopReason]:
-    """A decomposed run succeeds on its subtasks, never on the combine text: AND needs every executed
-    subtask, OR needs one (``StopReason.EVIDENCE``). A forced stop and a run with no executed subtask take
-    the base rule, which counts the attempt as the answer only when it was judged a success (a failed
-    attempt's text is partial)."""
+    """The success rule of a decomposed run: its subtasks, never the combine text.
+
+    AND needs every executed subtask, OR needs one (``StopReason.EVIDENCE``). A forced
+    stop and a run with no executed subtask take the base rule, which counts the attempt
+    as the answer only when it was judged a success.
+    """
     entries = subtask_entries(final_context)
     if entries and OutcomeMixin._forced_stop_reason(final_context) is None:
         oks = [bool(entry.get("success")) for entry in entries]
@@ -181,7 +174,7 @@ def adapt_outcome(
                 "subtasks succeeded); marking success=False."
             )
             return False, StopReason.NO_RESULT
-        # the shipped COMBINE reply was cut at max_tokens (D-004 of plan 0068b055)
+        # the shipped COMBINE reply was cut at max_tokens
         if answer_cut_off:
             return False, StopReason.TRUNCATED
         return True, StopReason.EVIDENCE
@@ -200,7 +193,12 @@ _N = NativeFCContextKeys
 
 
 def native_clean(final_context: dict[str, Any]) -> None:
-    """Clean the final context of a ``native_fc`` run in place before it is judged (see the module text)."""
+    """Clean the final context of a ``native_fc`` run in place before it is judged.
+
+    The forced reply and a model reply that holds calls are removed, the carried trace
+    becomes ``agent_trace``, the carried cut-off record of the answering turn becomes
+    the run's, and the graph's own keys leave the result.
+    """
     reply = final_context.get(_N.MODEL_REPLY)
     if isinstance(reply, dict) and reply.get("calls"):
         del final_context[_N.MODEL_REPLY]
@@ -218,7 +216,7 @@ def native_clean(final_context: dict[str, Any]) -> None:
 
 
 def native_answer(final_context: dict[str, Any]) -> str:
-    """The answer of a ``native_fc`` run exactly as its turns recorded it (``""`` if none)."""
+    """The answer of a ``native_fc`` run as its turns recorded it, ``""`` if none."""
     answer = final_context.get(_N.ANSWER)
     return answer if isinstance(answer, str) else ""
 

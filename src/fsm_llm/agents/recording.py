@@ -1,7 +1,4 @@
-"""How a tool step is written down: ``record_tool_step`` (with ``next_step_number``), the feedback
-delta ``with_feedback``, the one way a call is shown (``call_label``) and ``artifact_text``. Used by the
-step executor of Plan-and-Execute, ParallelReact's batch, the turns of ``native_fc`` and the answer
-extraction of the outcome rule (``agents.outcome``)."""
+"""How a tool step is written down: trace entry, observation and call label."""
 
 from __future__ import annotations
 
@@ -18,10 +15,7 @@ from fsm_llm.tools import redact_secret_entries, smart_truncate
 def trace_entry(
     iteration: int, *, thought: str = "", action: str = "", observation: str = ""
 ) -> dict[str, Any]:
-    """One ``agent_trace`` entry: ``iteration``, ``thought``, ``action``, ``observation`` and the UTC ``timestamp``
-    (ISO 8601, ``Z`` suffix) the entry has always carried (the dump of the removed step model;
-    ``final_context["agent_trace"]`` is public context). The one builder of the entry: ``record_tool_step`` and the
-    turns of ``native_fc`` add their own keys to it. Never raises."""
+    """One ``agent_trace`` entry, with a UTC ``timestamp``: the one builder of it."""
     return {
         "iteration": iteration,
         "thought": thought,
@@ -32,23 +26,14 @@ def trace_entry(
 
 
 def call_label(tool_name: Any, tool_input: Any) -> str:
-    """How one tool call is shown: ``<tool>(<redacted parameters>)``.
-
-    The parameters are the :func:`redact_secret_entries` copy of the
-    :func:`normalize_tool_input` form (secret-looking keys at any depth, in
-    nested mappings and in lists, show ``<redacted>``): the trace ``action`` of
-    an executed call. Never raises.
-    """
+    """How one tool call is shown: ``<tool>(<redacted parameters>)``."""
     return f"{tool_name}({redact_secret_entries(normalize_tool_input(tool_input))})"
 
 
 def next_step_number(trace: list[Any]) -> int:
-    """Step number for the next tool observation: one past the trace length.
+    """The step number of the next tool observation: one past the trace length.
 
-    Shared by every writer of a tool step. ``agent_trace`` is never pruned, so the
-    number keeps rising after ``observations`` is capped at
-    ``MAX_OBSERVATIONS`` (LOOP-16: counting observations repeated numbers).
-    Never raises.
+    Never count ``observations`` instead: that list is capped and would repeat numbers.
     """
     return len(trace) + 1
 
@@ -56,9 +41,8 @@ def next_step_number(trace: list[Any]) -> int:
 def with_feedback(message: str, delta: dict[str, Any]) -> dict[str, Any]:
     """An executor delta whose message also reaches the next think turn.
 
-    The message is stored as ``tool_result`` and as ``agent_feedback``: ``tool_result`` is
-    transient (the compactor deletes it at the next turn's PRE_PROCESSING, before think
-    extracts), ``agent_feedback`` stays until it has been read. A key of *delta* wins.
+    The message is stored as ``tool_result`` (transient) and as ``agent_feedback``,
+    which stays until it has been read. A key of *delta* wins.
     """
     return {
         ContextKeys.TOOL_RESULT: message,
@@ -79,22 +63,10 @@ def record_tool_step(
 ) -> dict[str, Any]:
     """Record one tool step; return the delta that carries it.
 
-    The one writer of Plan-and-Execute's step executor and ParallelReact's batch.
-
-    Args:
-        context: Read for ``observations`` and ``agent_trace`` (a missing or non-list value
-            is empty); the new trace step is appended to that list in place. For a batch,
-            pass ``{**context, **previous_delta}``.
-        shown_input: The REDACTED input, kept in the entry and as the trace step's
-            ``tool_input``, which ``OutcomeMixin._build_trace`` turns back into
-            ``ToolCall.parameters``.
-        observation: The model-facing text.
-        status: A ``ToolRunStatus``.
-
-    Returns:
-        ``observations`` (the new entry cut to ``Defaults.MAX_OBSERVATION_LENGTH``, the
-        list pruned to the last ``Defaults.MAX_OBSERVATIONS``), ``observation_count`` and
-        ``agent_trace``. Never raises.
+    The new trace step is appended to the ``agent_trace`` list of *context* in place;
+    for a batch pass ``{**context, **previous_delta}``. *shown_input* is the REDACTED
+    input. The delta holds ``observations`` (cut and pruned to their limits),
+    ``observation_count`` and ``agent_trace``.
     """
     observations = context.get(ContextKeys.OBSERVATIONS)
     trace = context.get(ContextKeys.AGENT_TRACE)
@@ -122,15 +94,10 @@ def record_tool_step(
 def artifact_text(value: Any) -> str:
     """The text form of a generated artifact read from context.
 
-    ``None`` and every falsy value that is not a ``str`` (``False``, ``0``, ``{}``, ``[]``)
-    give ``""``; a ``str`` is returned as is; a non-empty ``dict`` or ``list`` (an ``any``
-    artifact the model returned as native JSON) gives indented JSON, so ``RunResult.answer``
-    stays a string that ``output_schema`` validation can parse; anything else gives
-    ``str(value)``. Unserialisable leaves go through ``str``.
-
-    Answer extraction, the success rule and ``evaluation_fn`` rely on ``""`` meaning that
-    nothing was produced: an artifact the model filled with ``[]``, ``{}`` or ``false`` must
-    not count as an answer.
+    A non-empty ``dict`` or ``list`` gives indented JSON. Every falsy value that is not
+    a ``str`` gives ``""``: answer extraction and the success rule rely on ``""``
+    meaning that nothing was produced, so ``[]``, ``{}`` or ``false`` must not count as
+    an answer.
     """
     if value is None or (not isinstance(value, str) and not value):
         return ""

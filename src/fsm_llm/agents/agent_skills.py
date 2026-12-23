@@ -1,16 +1,8 @@
-"""
-Agent Skills for agents: three read-only tools over a loaded ``SkillCatalog``.
+"""Agent Skills for agents: three read-only tools over a loaded ``SkillCatalog``.
 
-The format itself (parser, loader, catalog, confined reads) is the layer package
-``fsm_llm.skills``; this module only adapts it to agents and imports that
-package, core and sibling agents modules, never litellm.
-
-Skill text is untrusted third-party prose. It reaches a model in exactly one
-way here: as the OUTPUT of a read-only tool, capped, control-stripped and under
-the fixed label ``SKILL_UNTRUSTED_LABEL``. It is NEVER a tool ``description``,
-a parameter description, an ``Agent`` ``instructions`` value, a persona or a
-state instruction: the descriptions below are module constants. A caller who
-wants the catalog in the task string uses ``SkillCatalog.render_catalog()``.
+Skill text is untrusted. It reaches a model only as the OUTPUT of a read-only tool,
+capped, control-stripped and under ``SKILL_UNTRUSTED_LABEL``, NEVER as a description
+or an instruction: the descriptions below are module constants.
 """
 
 from __future__ import annotations
@@ -134,9 +126,11 @@ def _claims(skill: AgentSkill) -> list[str]:
 
 
 def _first_page(skill: AgentSkill, spare: int) -> list[str]:
-    """Header lines of the first ``skill_load`` page that fit in *spare* characters:
-    the description, then the files (count, names that fit, the fixed read hint),
-    then the claims. Nothing is cut mid-line; what does not fit is left out."""
+    """Header lines of the first ``skill_load`` page that fit in *spare* characters.
+
+    The description, then the files, then the claims. Nothing is cut mid-line; what does
+    not fit is left out.
+    """
     desc = capped_line(skill.description, SKILL_CATALOG_DESCRIPTION_CHARS)
     out, _ = fit([f"description: {desc}"], spare)
     spare -= sum(len(line) + 1 for line in out)
@@ -152,11 +146,10 @@ def _first_page(skill: AgentSkill, spare: int) -> list[str]:
 
 
 def _tail(head: str, page: str, following: int | None) -> str:
-    """Control-stripped *head*, then *page* as is, then the ``next offset`` line
-    when more follows. A page is a slice of text the catalog already stripped, so
-    it is not stripped again (that would drop a joiner at its edge); the footer is
-    never cut: callers size *page* to leave it room (a page is at least one
-    character, so a reply always moves on)."""
+    """Control-stripped *head*, then *page* as is, then the ``next offset`` line.
+
+    A page is already stripped text and is not stripped again. The footer is never cut.
+    """
     return with_next_offset(strip_unsafe_text(head, multiline=True) + page, following)
 
 
@@ -170,22 +163,11 @@ def create_skill_tools(
 ) -> ToolRegistry:
     """Register three read-only tools over *catalog*; return the registry.
 
-    Interface contract:
-        - ``skill_list(offset=0)``, ``skill_load(name, offset=0)``,
-          ``skill_read(name, path, offset=0)``, annotated read-only and
-          idempotent, registered into *registry* (a new one when ``None``; a name
-          already there is replaced). Descriptions and parameter descriptions are
-          the module constants.
-        - Every reply starts with ``SKILL_UNTRUSTED_LABEL``, then the fixed
-          ``incomplete_note`` (codes only) for a partial catalog, is
-          control-stripped and sized with ``untrusted_reply.reply_budget``. ``skill_load``:
-          name, then on the first page the description, the claims (never
-          enforced) and the files; ``skill_read``: a file page, or the file list
-          of a directory (``""`` is all). Pages end with ``next offset: N``
-          while more follows and add up to the stripped text.
-        - Parameters are clamped, never raised on: a bool, non-int or negative
-          offset is 0; a wrong-typed or unknown name gives a short message.
-        - Nothing is executed; the tools only read the catalog's folders.
+    The tools are ``skill_list(offset=0)``, ``skill_load(name, offset=0)`` and
+    ``skill_read(name, path, offset=0)``; *registry* defaults to a new one, and a name
+    already there is replaced. Every reply starts with ``SKILL_UNTRUSTED_LABEL``, is
+    control-stripped and paged (``next offset: N``). Parameters are clamped, never
+    raised on. Nothing is executed: the tools only read the catalog's folders.
     """
     tools = registry if registry is not None else ToolRegistry()
 

@@ -1,26 +1,7 @@
 """The step bookkeeping of Plan-and-Execute: the bodies of its two private primitives.
 
-Interface contract (``patterns/plan_execute.json`` applies both through ``pattern_primitives``):
-
-- ``describe_step(context) -> {"plan_run": updates}`` (state ``describe_step``, after a plan or a
-  replan): bounds the plan and describes the current step.
-- ``check_step(context, runner, checker) -> {"plan_run": updates}`` (state ``check_result``): runs
-  the tool the step selected (``runner.execute_tool``; ``runner`` is the run's own ``StepTools``,
-  ``None`` for a run with no tool), records the step (``checker``) and describes the next one. Besides the
-  context keys it reads, *context* holds ``trace_length`` (entries of ``agent_trace``) and ``replans``.
-  ``AgentError``, before anything runs, when the registry holds a ``requires_approval`` tool. Never
-  raises for a tool.
-
-``updates`` are context updates in handler form (``None`` removes the key); ``agent_trace`` holds only
-the NEW entries and ``iteration_count`` counts the model turns of the run (1 per plan, 2 per step). The
-``recorded`` state of the file writes each of them with ``set``.
-
-``bounded_plan(value) -> list`` is the one rule for ``plan_steps``: a list is kept (cut to
-``Defaults.MAX_PLAN_STEPS`` with a WARNING); a non-blank string is ONE step, never a sequence of
-characters; any other value is an empty plan (a WARNING unless None). ``make_result_checker(max_replans,
-*, toolless=False)`` reads the ``ToolRunStatus`` of the step's tool call; with ``toolless=True`` (the run
-has no tool, ``agents.tools.has_tools``) a step that recorded a non-empty result counts as a success,
-because no tool status could ever prove it. Never raises.
+Each returns ``{"plan_run": updates}``: context updates in handler form (``None``
+removes the key), where ``agent_trace`` holds only the NEW entries.
 """
 
 from __future__ import annotations
@@ -67,7 +48,10 @@ _Body = Callable[[dict[str, Any]], dict[str, Any]]
 
 
 def bounded_plan(value: Any) -> list[Any]:
-    """``plan_steps`` as a list of at most ``Defaults.MAX_PLAN_STEPS`` steps (see the module docstring)."""
+    """``plan_steps`` as a list of at most ``Defaults.MAX_PLAN_STEPS`` steps.
+
+    A non-blank string is ONE step, never a sequence of characters.
+    """
     if isinstance(value, list):
         plan = value
     elif isinstance(value, str):
@@ -111,7 +95,10 @@ def track_step(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def make_result_checker(max_replans: int, *, toolless: bool = False) -> _Body:
-    """Record the step and decide ``step_failed`` from the tool status."""
+    """A body that records the step and decides ``step_failed`` from the tool status.
+
+    With *toolless* a step that recorded a non-empty result counts as a success.
+    """
 
     def check_result(context: dict[str, Any]) -> dict[str, Any]:
         plan_steps = bounded_plan(context.get(ContextKeys.PLAN_STEPS, []))
@@ -171,9 +158,7 @@ def make_result_checker(max_replans: int, *, toolless: bool = False) -> _Body:
 class StepTools:
     """Runs the tool one plan step selected; one per run (it holds the stall count).
 
-    Interface contract (caller: ``check_step``): ``execute_tool(context) -> updates`` reads
-    ``tool_name``, ``tool_input``, ``should_terminate``, the forced-stop keys and the trace; a ``None``
-    entry removes the key. It never raises for a tool. It has NO approval path: ``check_step`` refuses a
+    It never raises for a tool and has NO approval path: ``check_step`` refuses a
     ``requires_approval`` tool before it is called.
     """
 
@@ -287,7 +272,7 @@ def _applied(context: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]
 
 
 def describe_step(context: dict[str, Any]) -> dict[str, Any]:
-    """The primitive after a plan or a replan (see the module docstring)."""
+    """The primitive after a plan or a replan: bound the plan, describe the step."""
     updates = track_step(context)
     updates[ContextKeys.ITERATION_COUNT] = (
         context.get(ContextKeys.ITERATION_COUNT, 0) + 1
@@ -300,7 +285,11 @@ def describe_step(context: dict[str, Any]) -> dict[str, Any]:
 def check_step(
     context: dict[str, Any], runner: StepTools | None, checker: _Body
 ) -> dict[str, Any]:
-    """The primitive of ``check_result`` (see the module docstring)."""
+    """The primitive of ``check_result``: run the step's tool and record the step.
+
+    *runner* is ``None`` for a run with no tool. ``AgentError``, before anything runs,
+    when the registry holds a ``requires_approval`` tool. Never raises for a tool.
+    """
     if runner is not None:
         refuse_flagged_tools(runner.registry, "the plan executor")
     done = context.pop(TRACE_LENGTH, 0)

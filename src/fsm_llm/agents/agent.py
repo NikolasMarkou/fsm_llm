@@ -1,61 +1,8 @@
-"""``Agent``: a pattern file run through the one engine body, returning a core ``RunResult``.
+"""``Agent``: a pattern file run through the one engine body.
 
-``Agent`` is the object surface of ``agents`` over ``FsmInstance.arun`` (plan f2de25c6 D-002, D-003):
-it derives the FSM of a pattern file from the caller's settings (``pattern_graph``, ``pattern_inputs``),
-builds the ``RunContext`` of the run (interface, limits, tools, log, cancel token, ``api_settings``)
-and awaits ``FsmInstance.arun`` with its three seams: ``seed`` (the caller's ``initial_context`` and
-the run's own keys), ``setup`` (the lifecycle handlers of every agent run and the graph upkeep hook)
-and ``finish`` (the agent verdict: the one outcome rule of ``agents.outcome``). It loops over nothing and
+``Agent`` derives the FSM of a pattern file from the caller's settings, builds the
+``RunContext`` of the run and awaits ``FsmInstance.arun``. It loops over nothing and
 starts no thread: the engine body is the only runner.
-
-The patterns it runs: the GRAPH patterns of the files
-``react``, ``reflexion``, ``rewoo``, ``debate``, ``maker_checker``, ``evaluator_optimizer``,
-``plan_execute``, ``prompt_chain``, ``orchestrator``, ``adapt``, ``self_consistency`` and
-``parallel_react``, ``swarm``, ``native_fc`` (provider-native function calling: its three private primitives, the system
-message, the transcript seed), ``reasoning_react`` (the react file with a ``reason`` tool, the keywords
-``reasoning_model`` and ``reasoning_registry``) and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
-and ``data-extraction`` (and a user file that needs no more than they do): the private primitives
-of those files and the host tools they apply by name (``host_tools``: the ``evaluator`` of
-``evaluator_optimizer`` and the ``gate`` of a ``ChainStep``); any other file is an ``AgentError`` naming it. ``create_agent``
-returns an ``Agent`` for every file id (``meta_builder`` is the one code-backed id).
-
-Interface contract:
-
-- ``Agent(pattern, tools=None, *, hitl=None, llm_interface=None, context=None, event_log=None,
-  model=None, temperature=None, max_tokens=None, max_iterations=None, timeout_seconds=None,
-  max_history_size=None, enable_prompt_cache=False, transition_config=None, instructions=None,
-  output_schema=None, verification_fn=None, force_final_tool=None, reflect_every_n=None, seed=None,
-  auto_summarize_after=None, handler_timeout=None, handlers=None, roles=None, options=None, **pattern_kwargs)``: *pattern* is the id of a shipped file or a loaded ``ExecutableEnvelope``. The
-  settings are validated by ``AgentSettings`` and follow the precedence the pattern classes had:
-  a given option of the file, then a setting the host gave, then the file's default
-  (``max_iterations``). ``pattern_kwargs`` are the options of the file (``max_reflections=3``,
-  ``max_rounds=2``, ``max_revisions=3``) and the pattern's own keywords (``pattern_inputs``:
-  ``proposer_persona``, ``critic_persona`` and ``judge_persona`` of ``debate``, ``maker_instructions``
-  and ``checker_instructions`` of ``maker_checker``, ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``, ``num_samples`` and
-  ``aggregation_fn`` of ``self_consistency``, ``targets`` and ``memory`` of ``swarm`` (the registry of the
-  members and the ``WorkingMemory`` its two run facts go to, ``swarm_steps``), ``memory`` (a new ``SemanticMemoryStore`` when none is given)
-  and ``enable_respond`` of a file that takes the memory steps, ``system_policy`` of ``native_fc``);
-  ``verification_fn`` is read by the ``verify`` state of a file that takes a verifier (``verify_steps``), ``reflect_every_n`` selects the ``reflect``
-  variant of a file that has one (the ``react`` family: a reflection note every that many think turns),
-  ``force_final_tool`` by ``native_fc`` alone, ``seed`` is a setting of the
-  interface ``Agent`` builds (refused beside ``llm_interface=``) and ``auto_summarize_after`` registers the
-  observation summarizer; ``handlers`` are the host's handlers, registered on the run's ``API`` before the lifecycle ones,
-  and ``roles`` is the ``RoleCatalog`` the run's ``API`` is given; a file with ``requires.tools``
-  ``none`` takes no ``tools`` and no ``hitl`` (``TypeError``), except ``plan_execute``, ``orchestrator``
-  and ``adapt``, which take ``tools`` (``pattern_inputs.takes_tools``) and no ``hitl``. ``context=``
-  gives the agent the interface, log, cancel token, shared budget and ``max_seconds`` of a
-  ``RunContext`` and nothing else (never its ``tools``, ``callables`` or ``max_steps``: ``AgentError``
-  or ``ValueError``); an explicit ``llm_interface=`` or ``event_log=`` wins. Refusals at construction
-  are ``AgentError`` (``TypeError`` for a keyword it does not take, such as a ``config=``).
-- ``run(task, initial_context=None) -> RunResult`` is the sync name (``run_sync``) of ``arun``, the one
-  body; ``__call__`` is ``run``. ``status`` follows the outcome rule (``status_of_stop_reason``);
-  ``detail`` holds ``stop_reason``, ``iterations_used``, ``tools_used`` and ``trace`` (the dumped
-  ``RunTrace``); ``outputs`` is the public context. A spent step budget or ``timeout_seconds`` is the
-  value ``aborted/budget_spent`` and a set cancel token ``aborted/cancelled`` (the engine's values), and
-  so is a run-ending error a worker or sub-run left in the run's holder (``run_guards.stopped_result``, D-024); any other error of a run is an
-  ``AgentError`` chained from it.
-- ``parsed(result)``: the instance of ``output_schema`` read from the answer and the public context of
-  *result*, or ``None``.
 """
 
 from __future__ import annotations
@@ -178,7 +125,29 @@ class PreparedRun:
 
 
 class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
-    """Run a graph pattern file on ``FsmInstance.arun``; see the module docstring."""
+    """One agent pattern, run on the core engine; ``run`` returns a core ``RunResult``.
+
+    Args:
+        pattern: The id of a shipped pattern file (``react``, ``rewoo``, ...) or a
+            loaded ``ExecutableEnvelope`` of a graph pattern.
+        tools: The ``ToolRegistry`` of the run. A pattern that runs no tool takes none.
+        hitl: The ``HumanInTheLoop`` the engine asks before a gated tool call. A pattern
+            that asks no approval refuses it.
+        llm_interface, event_log: Win over the ones of *context*.
+        context: A ``RunContext``: only its interface, log, cancel token, shared budget
+            and ``max_seconds`` are used.
+        model, temperature, max_tokens, seed: For the interface ``Agent`` builds when
+            none is given.
+        max_iterations, timeout_seconds, instructions, output_schema, ...: The settings
+            of ``AgentSettings``. A given option of the file wins over a setting, and a
+            setting over the file's default.
+        handlers, roles: Host handlers and the ``RoleCatalog`` of the run's ``API``.
+        options, **pattern_kwargs: The options of the file (``max_reflections=3``) and
+            the pattern's own keywords (``chain``, ``worker_factory``, ``memory``, ...).
+
+    Raises ``AgentError`` for a construction refusal and ``TypeError`` for a keyword the
+    pattern does not take.
+    """
 
     #: The scope of the attempt a private primitive keeps its error and its seed in (``_for_attempt``).
     _scope: RunScope | None = None
@@ -234,8 +203,9 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         body = envelope.body
         wanted = envelope.requires.tools
         if wanted == "none":
-            # a file that runs no tool of its own: tools= and hitl= are named here, so say it (a file of
-            # a file that takes_tools takes a registry: its private step runs it, the host's workers read it, or it applies tools by name)
+            # a file that runs no tool of its own refuses tools= and hitl= by name; a file that
+            # takes_tools takes a registry: its private step runs it, the host's workers read it,
+            # or it applies tools by name
             named = (("tools", tools),) if not takes_tools(envelope) else ()
             reject_misplaced_kwargs(
                 "Agent",
@@ -375,7 +345,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
 
     @staticmethod
     def _refuse_unserved(envelope: ExecutableEnvelope) -> None:
-        """``AgentError`` for a file this class does not run yet (see the module docstring)."""
+        """``AgentError`` for a file that is no graph pattern."""
         if adapter_label(envelope) != "pattern" or not is_graph_pattern(envelope):
             raise AgentError(
                 f"pattern {envelope.id!r} is not served by Agent yet: it is no graph pattern"
@@ -384,9 +354,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     # -- the run ------------------------------------------------------------------------------
 
     def _refuse_run_start(self) -> None:
-        """The refusals of the file's HITL shape (construction and every run start): a flagged tool
-        that a private primitive runs with no approval path, or that nobody can decide on, and what
-        a graph has no form for (``pattern_graph.refuse_unsupported``)."""
+        """The refusals checked at construction and at every run start."""
         # A file runs tools when `requires.tools` is not "none" or its private primitive runs them, never by the claim "some" alone; a runner with no approval path refuses a flagged tool.
         # a graph with a private primitive gets that registry alone: no tool of the agent can be named, so
         # a flagged one is refused only for a file that CLAIMS tools or a primitive that runs them
@@ -402,7 +370,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     def run(
         self, task: str, initial_context: dict[str, Any] | None = None
     ) -> RunResult:
-        """The sync name of ``arun``, driven with no event loop."""
+        """Run the pattern on *task*: the sync name of ``arun``, with no event loop."""
         return run_sync(self.arun(task, initial_context))
 
     def __call__(
@@ -413,9 +381,11 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
 
     # No per-run state on `self`: an agent shared across concurrent run() calls would race, so each call builds its own call-local scope.
     def _for_attempt(self, scope: RunScope) -> Agent:
-        """``self``, or for a file with a private primitive a shallow copy that holds this attempt's *scope*
-        (the task, the caller's ``initial_context``, the instant the clock runs out, and where a primitive
-        keeps the error that ends the run): a copy per run, so a shared agent races nothing."""
+        """``self``, or a shallow copy that holds this attempt's *scope*.
+
+        A file with a private primitive gets a copy per run, so a shared agent races
+        nothing.
+        """
         if not applied_primitives(self.envelope) and not step_primitives(self.envelope):
             return self
         attempt = copy.copy(self)
@@ -423,8 +393,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         return attempt
 
     def _held_stop(self, run: RunResult | None) -> RunResult | None:
-        """The value of the run-ending error a private primitive left in the attempt's holder, else ``None``
-        (the holder lives in the scope, which only a file that applies a private primitive has)."""
+        """The value of the run-ending error in the attempt's holder, else ``None``."""
         # A worker's timeout or budget error is read here, after the run, from the holder of the attempt's scope; never inside the delegation, by hook name, or from a holder on self.
         if self._scope is None:
             return None
@@ -432,13 +401,12 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         return None if error is None else stopped_result(error, run)
 
     def _outputs_so_far(self, api: API) -> dict[str, Any]:
-        """The public context of the run so far (what ``RunResult.outputs`` would hold), ``{}`` with no one conversation."""
+        """The public context of the run so far; ``{}`` without one conversation."""
         ids = api.list_active_conversations()
         return self._public_outputs(api.get_data(ids[0])) if len(ids) == 1 else {}
 
     def _step_ceiling(self, iterations: int) -> int:
-        """The core step ceiling: the plan rule for a file that applies ``CHECK_TOOL``, the native rule for
-        ``native_fc``, else the graph's."""
+        """The core step ceiling: the native rule, the plan rule or the graph's."""
         if spec_of(self.envelope).native:
             return native_step_ceiling(iterations)[0]
         if CHECK_TOOL in applied_primitives(self.envelope):
@@ -451,7 +419,13 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     async def arun(
         self, task: str, initial_context: dict[str, Any] | None = None
     ) -> RunResult:
-        """Run the pattern on *task* (the one body; see the module docstring)."""
+        """Run the pattern on *task* and return its ``RunResult``.
+
+        *initial_context* seeds the run; keys the run owns are dropped from it. A spent
+        budget or timeout is the value ``aborted/budget_spent`` and a cancel
+        ``aborted/cancelled``; any other error of a run is an ``AgentError`` chained
+        from it.
+        """
         self._refuse_run_start()
         scope = RunScope(
             task=task,
@@ -463,8 +437,10 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     async def _arun_once(
         self, task: str, initial_context: dict[str, Any] | None, scope: RunScope
     ) -> RunResult:
-        """One attempt on *task*: ``_arun_attempt`` on the copy that holds the *scope*, and the value of
-        the run-ending error a worker left in the holder (it outranks the failure it caused, D-024)."""
+        """One attempt on *task*, on the copy that holds the *scope*.
+
+        A run-ending error a worker left in the holder outranks the failure it caused.
+        """
         attempt = self._for_attempt(scope)
         try:
             result = await attempt._arun_attempt(task, initial_context)
@@ -477,8 +453,10 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     def _prepare_run(
         self, task: str, initial_context: dict[str, Any] | None
     ) -> PreparedRun:
-        """What one run of the pattern on *task* is made of, on the copy that holds its scope: the one
-        builder of ``arun`` and of the run's frame twin (``agents.frames``). No model call, no I/O."""
+        """What one run of the pattern on *task* is made of. No model call, no I/O.
+
+        The one builder of ``arun`` and of the run's frame twin (``agents.frames``).
+        """
         envelope = self.envelope
         primitives = applied_primitives(envelope)
         caller = filter_caller_inputs(
@@ -563,9 +541,10 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     def _setup_run(
         self, api: Any, agent_type: str, *, register: bool = True
     ) -> Callable[[str, int], None]:
-        """Ready *api* for a run of this pattern: the readers of the private steps, the handlers
-        (*register*: a frame view takes none), and the upkeep hook to call before each step
-        (returned)."""
+        """Ready *api* for a run and return the upkeep hook to call before each step.
+
+        With *register* false (a frame view) no handler is registered.
+        """
         if self._scope is not None and step_primitives(self.envelope):
             # `memory_remember` and `verify_answer` read the last reply of the run, and the verifier the public
             # context so far: readers, never the conversation itself
@@ -583,7 +562,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     async def _arun_attempt(
         self, task: str, initial_context: dict[str, Any] | None
     ) -> RunResult:
-        """One run of the pattern on *task*, on the copy that holds its scope (``_for_attempt``)."""
+        """One run of the pattern on *task*, on the copy that holds its scope."""
         plan = self._prepare_run(task, initial_context)
         instance = FsmInstance(
             GraphExecutable(
@@ -622,9 +601,10 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             ) from error
 
     def as_executable(self, id: str) -> Any:
-        """This agent as a ``call`` target under *id*: register it in the registry of an
-        ``API(targets=)`` and its pattern runs as a frame there (see ``agents.frames``).
-        ``AgentError`` for a setting only a run of its own can honour."""
+        """This agent as a ``call`` target under *id*, for the registry of an ``API``.
+
+        ``AgentError`` for a setting only a run of its own can honour.
+        """
         from fsm_llm.agents.executables import PatternExecutable
 
         return PatternExecutable(id, agent=self)

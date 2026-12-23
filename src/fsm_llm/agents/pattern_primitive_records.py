@@ -1,17 +1,4 @@
-"""The call records of the private primitives of a graph pattern (``pattern_primitives``).
-
-Interface contract:
-
-- ``failed_critical_call(api, conversation_id, names, scope) -> Exception | None``: for a finished call of a
-  CRITICAL primitive of *names* that did not end ``ok``, the error the run ends with: the one its body
-  raised (kept in the attempt's scope) or an ``AgentError`` naming the target and the reason.
-- ``drop_record_value(api, conversation_id, names, key="call_result")``: removes ``value`` from the record under *key*
-  of a finished call of one of *names*. What the primitive returned is already in the context keys of
-  ``returns``; the record would hold a second copy in the result's final context. For ``RECORD_TOOL``
-  it also removes ``value`` from the ``parallel_result`` record of the batch the tool recorded: the
-  observations hold those results cut to their cap, and a conclude reply would otherwise carry every
-  result twice. Writes nothing else and nothing for another record.
-"""
+"""The call records of the private primitives of a graph pattern."""
 
 from __future__ import annotations
 
@@ -33,7 +20,7 @@ def _record(
     names: Sequence[str],
     key: str = DEFAULT_CALL_RESULT_KEY,
 ) -> dict[str, Any] | None:
-    """The record under *key* (``call_result``) of a call of one of *names*, else ``None``."""
+    """The record under *key* of a finished call of one of *names*, else ``None``."""
     record = raw_context(api, conversation_id).get(key)
     return (
         record if isinstance(record, dict) and record.get("target") in names else None
@@ -46,7 +33,11 @@ def failed_critical_call(
     names: Sequence[str],
     scope: RunScope | None,
 ) -> Exception | None:
-    """The error of a critical private call that did not end ``ok`` (see the module text)."""
+    """The error a failed call of a CRITICAL primitive ends the run with, else ``None``.
+
+    The error its body raised (kept in *scope*), else an ``AgentError`` naming the
+    target.
+    """
     critical = [name for name in names if _PRIMITIVES[name].critical]
     record = _record(api, conversation_id, critical)
     if record is None or record.get("status") not in ("failed", "aborted"):
@@ -63,7 +54,11 @@ def drop_record_value(
     names: Sequence[str],
     key: str = DEFAULT_CALL_RESULT_KEY,
 ) -> None:
-    """Remove the returned value from the record (under *key*) of a private call (see the module text)."""
+    """Remove ``value`` from the record (under *key*) of a finished private call.
+
+    What the primitive returned is already in the context keys of ``returns``. For
+    ``RECORD_TOOL`` the ``parallel_result`` record of the batch loses its ``value`` too.
+    """
     record = _record(api, conversation_id, names, key)
     if record is None:
         return

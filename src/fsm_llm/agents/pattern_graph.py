@@ -1,80 +1,11 @@
 """Graph mode of ``Agent``: a handler-free pattern run on the one engine body.
 
-A ``pattern`` document whose ``body.fsm`` is a TEMPLATE (a ``template`` header,
-``core.definitions.expand``) or that applies a private primitive is a GRAPH pattern: the whole loop
-is states, edges, ``set`` and ``call`` states of one graph. ``Agent`` runs it through ``FsmInstance.arun``
-(cancel token, ``initial_context``, the final context and the ``RunResult`` assembly are the standard
-ones) and this module holds what such a run adds:
+A pattern whose ``body.fsm`` is a template, or that applies a private primitive, is a
+graph pattern. This module holds what such a run adds: the tools and the approver of
+its ``API``, its definition, its step ceiling and the before-step upkeep.
 
-- Detection (``is_graph_pattern``). Any other pattern body is a plain FSM run as it stands: no tools
-  or approver reach its ``API``.
-- The ``API`` of a run gets the tools and the approver (``graph_api_kwargs``, the one construction
-  seam). The engine asks the approver ONCE per flagged call, after the turn committed, and mints the
-  digest-bound grant itself (``engine/api/primitive_approval.py``); no agent code asks, so the human
-  is never asked twice.
-- The FSM of a run (``graph_definition`` over ``graph_options``) is ``pattern_fsm`` over the options the agent derives: ``tools``
-  (``pattern_tools.tool_options``), ``max_iterations`` (the config's), ``max_reflections`` and
-  ``context_keys`` (the lead keys of the file, then the caller's); the ``approval`` variant is
-  chosen under the agent's one predicate (``HitlGateMixin._hitl_active``), never from an option.
-- Its own step ceiling (``graph_step_ceiling``), because the base ``max_iterations * 3`` is below
-  what a healthy graph costs.
-
-Interface contract:
-
-- ``is_graph_pattern(envelope) -> bool``: pure, never raises.
-- ``graph_step_ceiling(max_iterations, steps_per_iteration=None) -> (ceiling, formula)``:
-  ``steps_per_iteration * max_iterations + GRAPH_STEP_MARGIN``, at least 1.
-  ``steps_per_iteration`` is the document's ``agent.step_budget`` (for a graph the engine steps of its
-  dearest loop turn, never a total) and defaults to ``GRAPH_STEPS_PER_ITERATION``, the dearest think
-  turn of the shipped react and reflexion graphs; the margin covers the start, the conclusion, the
-  stall branch and a denied call. The tool count is not an input: one call state serves every tool.
-  The ceiling is a net under a graph that does not stop, never the stop of a healthy one (a forced
-  stop is the graph's own ``max_iterations`` rule, long before it).
-- ``graph_api_kwargs(agent) -> dict``: ``tools`` and ``approver`` for what the agent has. Which
-  ``tools``: for a file that applies a private primitive (``pattern_primitives``) a NEW registry of
-  the primitives alone, per ``API``, bounded by the host's ``handler_timeout``; for one that wraps a
-  host tool by name (``host_tools``) a NEW registry of those tools alone; else the agent's
-  registry, seen through ``ShownResults`` when the file records tool results
-  (``pattern_tools.records_results``). A file that applies ``debate_position`` gets that primitive
-  added (``debate_position.with_position_tool``). The engine takes one tool source, so a
-  ``roles=`` catalog is copied with the private or shown registry in place of its own.
-- ``graph_definition(...) -> dict``: the FSM of one run (the contract is at the function).
-- ``cut_observations(api, conversation_id)``: each recorded observation longer than
-  ``Defaults.MAX_OBSERVATION_LENGTH`` is cut with ``smart_truncate`` (a graph builds the entry by an
-  expression, which cannot cut) and only the last ``Defaults.MAX_OBSERVATIONS`` entries are kept. In
-  the ``recorded`` state a ``call_result.value`` text over ``_SHOWN_VALUE_MAX`` characters is then
-  dropped from the record (the record shows in the prompt and the text is already in the
-  observation). Called before each step of a run that records tool results; writes nothing when
-  nothing is over a limit.
-- ``refusal_keeper(api, conversation_id) -> Callable[[], None]``: called before each step of a run
-  with an approver. A ``refused_actions`` entry is dropped when the call it records (same tool, same
-  argument values) runs, and a refused repeat of a call that already ran keeps none. An entry names
-  key names only, so it stays while another call of the same names was refused and never ran. It
-  reads the states ``tool_ran`` and ``call_failed`` of the shipped graphs; a run without
-  ``Agent`` keeps every entry. No grant and no ask is read or written.
-- ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself (the
-  document's ``handler_only_keys``, the ``call_result`` and ``parallel_result`` records and what a private primitive writes).
-  A caller's ``initial_context`` may not seed them (dropped with a WARNING): a forged
-  ``call_result`` would stand for a tool result nobody ran, a forged ``forced_stop_reason`` or
-  ``refused_actions`` would write into the verdict and the closing prompt.
-- ``carry_cut_off(api, conversation_id, step)`` and ``carried_cut_off(api, conversation_id) ->
-  dict``: a graph answers in a speaking state and then takes silent steps to its terminal state, and
-  the engine clears the cut-off record at the start of every turn, so the last turn never carries
-  the cut of the reply. The before-step hook calls ``carry_cut_off`` first: when the state the
-  previous step ended in is a speaking one, its record (possibly empty) is kept under an internal
-  key; the first step of a run resets it. The run loop reads it back when its last turn has no record, so a cut reply
-  is judged as in any agent run and an earlier turn's cut never is.
-- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for:
-  a pattern that applies host tools and also runs tools, a tool the registry lacks or a bad extra-keys option (``check_host_tools``); a
-  catalog with tools beside ``debate_position``; a file that applies a
-  private primitive and also records the run's tool calls; and a host callable (``callables=``) that
-  is not read by a private primitive (``worker_factory``, the ``memory`` store): a graph holds no callable.
-
-Not refused: structured output
-(``config.output_schema`` is the response format of the context and its field names are the derived
-option ``schema_field_names``). The agent's text variables (``Agent._texts``) fill
-the instantiation after the derived ones. A run with no tools is refused at construction unless the
-template declares the ``without_tools`` variant.
+The engine asks the approver once per flagged call and mints the grant itself: no
+code here asks, reads or writes one.
 """
 
 from __future__ import annotations
@@ -161,8 +92,7 @@ _SHOWN_VALUE_MAX = 200
 
 
 def is_graph_pattern(envelope: ExecutableEnvelope) -> bool:
-    """True for a pattern whose ``body.fsm`` is a template or applies a private primitive (graph
-    mode)."""
+    """True when ``body.fsm`` is a template or applies a private primitive."""
     body = envelope.body
     return isinstance(body.fsm, Mapping) and (
         is_template(body.fsm) or bool(applied_primitives(envelope))
@@ -172,9 +102,11 @@ def is_graph_pattern(envelope: ExecutableEnvelope) -> bool:
 def graph_step_ceiling(
     max_iterations: int, steps_per_iteration: int | None = None
 ) -> tuple[int, str]:
-    """The core step ceiling of a graph run with *max_iterations*, and its formula (see the module text).
+    """The core step ceiling of a graph run and the formula text that explains it.
 
-    *steps_per_iteration* is the document's ``agent.step_budget`` (``None``: ``GRAPH_STEPS_PER_ITERATION``).
+    *steps_per_iteration* is the document's ``agent.step_budget`` (the engine steps of
+    its dearest loop turn); ``None`` is ``GRAPH_STEPS_PER_ITERATION``. The ceiling is a
+    net under a graph that does not stop, never the stop of a healthy one.
     """
     if steps_per_iteration is None:
         per, name = GRAPH_STEPS_PER_ITERATION, "GRAPH_STEPS_PER_ITERATION"
@@ -189,8 +121,10 @@ def graph_step_ceiling(
 def _serve_catalog(
     out: dict[str, Any], roles: Any, tools: Any, instead_of: Any = None
 ) -> None:
-    """Put a copy of the catalog *roles* that serves *tools* under ``out["roles"]``, when *roles* has
-    tools of its own (with *instead_of*: exactly that registry). The host's catalog is not changed."""
+    """Put a copy of the catalog *roles* that serves *tools* under ``out["roles"]``.
+
+    The engine takes one tool source; the host's catalog is not changed.
+    """
     held = getattr(roles, "tools", None)
     if held is None or (instead_of is not None and held is not instead_of):
         return
@@ -199,7 +133,12 @@ def _serve_catalog(
 
 
 def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
-    """The ``tools`` and ``approver`` a graph run hands to its ``API`` (see the module text)."""
+    """The ``tools`` and ``approver`` a graph run hands to its ``API``.
+
+    ``tools`` is a NEW registry of the private primitives alone, a NEW registry of the
+    named host tools alone, or the agent's registry (seen through ``ShownResults`` when
+    the file records tool results).
+    """
     out: dict[str, Any] = {}
     if applied_primitives(agent.envelope):
         # the primitives' own registry; the agent's tools are what they run, never what is named
@@ -253,7 +192,7 @@ def _refuse_beside_position_tool(agent: Agent) -> None:
 
 
 def refuse_unsupported(agent: Agent) -> None:
-    """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
+    """Raise ``AgentError`` for what a graph run has no form for."""
     # What a graph holds no form for is a host object nobody declared: the store of a memory file is
     # the exception (`primitive_callables`).
     found = check_host_tools(agent.envelope, agent._options, agent.tools)
@@ -278,7 +217,10 @@ def refuse_unsupported(agent: Agent) -> None:
 
 # A `refused_actions` entry must not outlive a run of that call (same tool, same argument values): never keep the calls in context, compare key names alone or touch a grant here.
 def refusal_keeper(api: Any, conversation_id: str) -> Callable[[], None]:
-    """The before-step upkeep of ``refused_actions`` for one conversation (see the module text)."""
+    """The before-step upkeep of ``refused_actions`` for one conversation.
+
+    An entry is dropped when the call it records (same tool, same argument values) runs.
+    """
     # (the entry prefix, a digest of the arguments) of each call; held here, never in context
     performed: set[tuple[str, str]] = set()
     refused: set[tuple[str, str]] = set()
@@ -313,7 +255,7 @@ def refusal_keeper(api: Any, conversation_id: str) -> Callable[[], None]:
 
 
 def graph_run_output_keys(envelope: ExecutableEnvelope) -> frozenset[str]:
-    """The keys a graph pattern writes for itself, which a caller's ``initial_context`` may not seed."""
+    """The keys a graph writes for itself, which ``initial_context`` may not seed."""
     fsm = envelope.body.fsm
     keys = fsm.get("handler_only_keys") if isinstance(fsm, Mapping) else None
     named = {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
@@ -330,7 +272,12 @@ def graph_run_output_keys(envelope: ExecutableEnvelope) -> frozenset[str]:
 
 
 def carry_cut_off(api: Any, conversation_id: str, step: int) -> None:
-    """Copy the cut-off record of a speaking previous step under ``CARRIED_CUT_OFF`` (see the module text)."""
+    """Keep the cut-off record of a speaking previous step under ``CARRIED_CUT_OFF``.
+
+    A graph answers in a speaking state and then takes silent steps, and the engine
+    clears the record at every turn, so the last turn never carries the cut of the
+    reply.
+    """
     raw = raw_context(api, conversation_id)
     held = raw.get(CARRIED_CUT_OFF)
     if step <= 1:
@@ -347,7 +294,7 @@ def carry_cut_off(api: Any, conversation_id: str, step: int) -> None:
 
 
 def carried_cut_off(api: Any, conversation_id: str) -> dict[str, Any]:
-    """The record ``carry_cut_off`` kept, or ``{}`` (never raises for a conversation that is gone)."""
+    """The record ``carry_cut_off`` kept, ``{}`` when there is none."""
     if conversation_id not in api.list_active_conversations():
         return {}
     record = raw_context(api, conversation_id).get(CARRIED_CUT_OFF)
@@ -355,15 +302,22 @@ def carried_cut_off(api: Any, conversation_id: str) -> dict[str, Any]:
 
 
 def answer_marked_cut(api: Any, conversation_id: str) -> bool:
-    """Whether the run's context says its answer holds a value the engine cut
-    (``ContextKeys.ANSWER_TRUNCATED`` is true; never raises for a conversation that is gone)."""
+    """True when ``ContextKeys.ANSWER_TRUNCATED`` is true in the run's context.
+
+    False for a conversation that is gone.
+    """
     if conversation_id not in api.list_active_conversations():
         return False
     return raw_context(api, conversation_id).get(ContextKeys.ANSWER_TRUNCATED) is True
 
 
 def cut_observations(api: Any, conversation_id: str) -> None:
-    """Keep the recorded tool results within the limits of ``record_tool_step`` (see the module text)."""
+    """Keep the recorded tool results within the observation limits.
+
+    A graph builds an observation by an expression, which cannot cut. In a recording
+    state a long ``call_result.value`` is dropped from the record: it is already in the
+    observation.
+    """
     raw = raw_context(api, conversation_id)
     update: dict[str, Any] = {}
     entries = raw.get(ContextKeys.OBSERVATIONS)
@@ -399,16 +353,9 @@ def graph_upkeep(
     hitl: Any = None,
     scope: RunScope | None = None,
 ) -> Callable[[str, int], None]:
-    """The before-step upkeep of one graph run of ``agents.agent.Agent``: one ``hook(conversation_id, step)``.
+    """The before-step hook of one graph run: ``hook(conversation_id, step)``.
 
-    Contract: the work the before-step hook of a graph run does, in its order, for the
-    parts a file asks for. A file that records tool results (``records_results``) gets
-    ``cut_observations``, and ``refusal_keeper`` when *hitl* is given; a file that applies private
-    primitives gets ``drop_record_value`` and the run-ending error of a critical primitive
-    (``failed_critical_call``, read from *scope*, raised after the rest); every run gets
-    ``carry_cut_off``, except a chain, which gets ``keep_gate_turn``
-    in its place (an ``Agent`` has no ``handler_error_mode``, so a gate that did not complete never raises
-    here). The hook holds the per-conversation keepers it makes and nothing else.
+    The error of a failed critical primitive is raised after the rest of the upkeep.
     """
     records = records_results(envelope)
     primitives = (*applied_primitives(envelope), *step_primitives(envelope))
@@ -443,11 +390,9 @@ def graph_upkeep(
 def graph_options(
     envelope: ExecutableEnvelope, options: Mapping[str, Any], max_iterations: int
 ) -> dict[str, Any]:
-    """The caller's resolved *options* plus the run's own ``max_iterations`` and ``max_reflections``.
+    """The resolved *options* plus the run's ``max_iterations`` and ``max_reflections``.
 
-    Contract (caller: ``agents.agent.Agent``): *envelope* is a graph pattern,
-    *options* its resolved options, *max_iterations* the run's limit; returns a new dict, raises
-    ``AgentError`` for a bad extra-keys option (``host_tools_of``).
+    Returns a new dict. Raises ``AgentError`` for a bad extra-keys option.
     """
     declared = envelope.body.options_schema.properties
     out = dict(options)
@@ -477,13 +422,10 @@ def graph_definition(
     text_variables: Mapping[str, str] | None = None,
     reflect_every_n: int | None = None,
 ) -> dict[str, Any]:
-    """The instantiated FSM of one graph run: ``pattern_fsm`` over the options a run derives.
+    """The instantiated FSM of one graph run: ``pattern_fsm`` over the derived options.
 
-    Contract (caller: ``agents.agent.Agent``): *options* are the output of
-    ``graph_options``; *approval* selects the ``approval`` variant (the caller's one HITL predicate);
-    *hidden* are the keys left out of the field prompt keys; *text_variables* are the agent's own
-    texts, merged after the derived ones; *reflect_every_n* is the setting of that name (it selects the
-    ``reflect`` variant of a file that has one). Returns the FSM dict; raises ``AgentError``.
+    *approval* selects the ``approval`` variant; *hidden* are the keys left out of the
+    field prompt keys; *text_variables* are merged after the derived ones.
     """
     variables: dict[str, str] = {}
     if "tool_names" in envelope.variables and tools is not None:

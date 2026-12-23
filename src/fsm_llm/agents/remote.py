@@ -1,8 +1,7 @@
-"""
-A2A (Agent-to-Agent) Protocol for Remote Agents.
+"""A2A (agent to agent) over HTTP.
 
-AgentServer wraps any FSM-LLM agent as an HTTP endpoint.
-RemoteAgentTool wraps a remote agent URL as a local tool.
+``AgentServer`` serves an agent as an HTTP endpoint; ``RemoteAgentTool`` wraps a remote
+agent URL as a local tool. A peer's request and reply are data, never trusted.
 """
 
 from __future__ import annotations
@@ -70,11 +69,9 @@ def _require_httpx() -> None:
 
 
 def _server_context(context: dict[str, Any] | None) -> dict[str, Any]:
-    """Remote request context as the agent may see it.
+    """The remote request context as the agent may see it.
 
-    ``AgentServer`` is a trust boundary: besides the run-owned keys every agent drops, a remote
-    client may not set ANY internal-prefix key (driver grants, policy inputs, pattern counters).
-    Dropped keys are logged, not rejected.
+    A remote client may not set ANY internal-prefixed key. Dropped keys are logged.
     """
     return filter_caller_inputs(
         context,
@@ -93,38 +90,22 @@ def _require_fastapi() -> None:
 
 
 class AgentServer:
-    """Wraps an FSM-LLM agent as an HTTP endpoint.
+    """Serves an FSM-LLM agent as an HTTP endpoint.
 
-    Exposes ``/invoke`` for the full result and ``/stream`` for a single
-    deferred SSE event, plus open ``/health`` and ``/info`` routes.
+    Routes: ``/invoke`` (the full result), ``/stream`` (one deferred SSE event) and the
+    open ``/health`` and ``/info``.
 
-    Security (opt-in):
-        ``api_key``: when set, ``/invoke`` and ``/stream`` require
-        ``Authorization: Bearer <key>`` or ``X-API-Key: <key>`` and return 401
-        otherwise. ``None`` (the default) leaves the server UNAUTHENTICATED;
-        bind it to localhost or put it behind an authenticating proxy. An
-        empty or whitespace-only key raises ``ValueError``.
-        ``max_input_chars``: requests whose ``len(task) + len(json.dumps(
-        context or {}, ensure_ascii=False))`` exceeds it get 413 before the agent
-        runs. Default 100,000; ``None`` disables the check. The HTTP body is
-        still parsed first, so a transport-level body cap belongs to a
-        reverse proxy.
-        ``max_concurrent``: agent runs allowed at once (default
-        ``Defaults.SERVER_MAX_CONCURRENT``). A request arriving while all
-        slots are taken gets 503. A slot is held until the agent's thread
-        finishes, including a run that already timed out (504). There is no
-        per-client rate limiting.
+    - ``api_key``: when set, ``/invoke`` and ``/stream`` require ``Authorization: Bearer
+      <key>`` or ``X-API-Key: <key>`` (401 otherwise). ``None`` (the default) leaves the
+      server UNAUTHENTICATED: bind it to localhost or put it behind a proxy. A blank key
+      raises ``ValueError``.
+    - ``max_input_chars``: a larger request gets 413 before the agent runs; ``None``
+      disables the check.
+    - ``max_concurrent``: agent runs allowed at once; one more request gets 503. A slot
+      is held until the agent's thread finishes, also after a timeout (504).
 
-    A run that raises returns 500 (``/invoke``) or an SSE ``error`` event
-    (``/stream``) with a generic message and an ``error_id``; the exception
-    is logged with that id and never sent to the client.
-
-    Example::
-
-        from fsm_llm.agents.remote import AgentServer
-
-        server = AgentServer(agent=my_react_agent, api_key="change-me")
-        server.run()  # Starts uvicorn
+    A run that raises returns 500 or an SSE ``error`` event with a generic message and
+    an ``error_id``; the exception is logged and never sent to the client.
     """
 
     def __init__(
@@ -160,7 +141,7 @@ class AgentServer:
     def _require_api_key(self, request: Request) -> None:
         """FastAPI dependency: 401 unless the request carries ``self._api_key``.
 
-        No-op when ``api_key`` is ``None``. Guards ``/invoke`` and ``/stream``.
+        A no-op when ``api_key`` is ``None``.
         """
         if self._api_key is None:
             return
@@ -171,8 +152,8 @@ class AgentServer:
     def _check_input_size(self, request: _InvokeRequest) -> None:
         """Raise 413 when the request exceeds ``max_input_chars``.
 
-        Called first in BOTH ``/invoke`` and ``/stream`` so the agent (and its
-        LLM calls) never starts on an oversize input.
+        Called first in both ``/invoke`` and ``/stream`` so the agent never starts on an
+        oversize input.
         """
         if self._max_input_chars is None:
             return
@@ -189,8 +170,7 @@ class AgentServer:
     async def _start_run(self, request: _InvokeRequest) -> asyncio.Future[Any]:
         """Take a run slot and start the agent in a worker thread.
 
-        Raises 503 when every slot is taken. The returned future is the run
-        itself; await it through :meth:`_await_run`.
+        Raises 503 when every slot is taken. The returned future is the run itself.
         """
         context = _server_context(request.context)
         # The slot is released by the RUN FUTURE's done callback, never scoped to the handler (timed-out runs would pile up): saturation is 503, never a wait.
@@ -236,7 +216,7 @@ class AgentServer:
         return error_id
 
     def _create_app(self) -> FastAPI:
-        """Create the FastAPI application with /invoke and /stream endpoints."""
+        """Create the FastAPI application and its routes."""
         app = FastAPI(title=f"FSM-LLM Agent: {self._name}")
         guarded = [Depends(self._require_api_key)]
 
@@ -338,22 +318,15 @@ class AgentServer:
 
 
 class RemoteAgentTool:
-    """Wraps a remote agent URL as a local ToolDefinition.
+    """Wraps a remote agent URL as a local ``ToolDefinition``.
 
-    The tool sends tasks to a remote AgentServer's /invoke endpoint
-    and returns the result as a string. ``api_key``, when set, is sent as
-    ``Authorization: Bearer <key>`` on every invoke; an empty or
-    whitespace-only key raises ``ValueError``.
+    The tool posts a task to the ``/invoke`` endpoint of a remote ``AgentServer`` and
+    returns the answer. ``api_key``, when set, is sent as a bearer token.
 
     Example::
 
-        from fsm_llm.agents.remote import RemoteAgentTool
-
-        tool = RemoteAgentTool(
-            url="http://localhost:8500",
-            name="billing_agent",
-            description="Handle billing queries",
-        )
+        tool = RemoteAgentTool(url="http://localhost:8500", name="billing_agent",
+                               description="Handle billing queries")
         registry.register(tool.to_tool_definition())
     """
 
@@ -373,16 +346,10 @@ class RemoteAgentTool:
         self._api_key = checked_api_key(api_key)
 
     def _run_result(self, data: Any) -> RunResult:
-        """The ``RunResult`` of an ``/invoke`` response body from a peer.
+        """The ``RunResult`` of an ``/invoke`` response body from a peer. Never raises.
 
-        Interface contract: ``data`` is whatever the peer sent. Status comes
-        from the peer's ``success`` flag (``failed`` only for ``false``; a body
-        without it, or one that is not a mapping, counts as successful). The
-        peer's ``stop_reason`` is kept as the text it arrived as in
-        ``detail["stop_reason"]``, never parsed into ``StopReason``: a peer of
-        another version may send a value this one has never seen. An
-        ``answer`` of null is ``""``; a body with no ``answer`` key is its own
-        text. Never raises.
+        The peer's ``stop_reason`` is kept as text, never parsed into ``StopReason``: a
+        peer of another version may send a value this one has never seen.
         """
         if not isinstance(data, dict):
             return RunResult(status=Status.OK, answer=str(data))
@@ -399,8 +366,7 @@ class RemoteAgentTool:
     def _answer(self, data: Any) -> str:
         """The answer in an ``/invoke`` response body.
 
-        Raises ``ToolExecutionError`` when the server reports
-        ``success: false``; a body without ``success`` counts as successful.
+        Raises ``ToolExecutionError`` when the server reports ``success: false``.
         """
         run = self._run_result(data)
         if not run.success:
@@ -421,17 +387,9 @@ class RemoteAgentTool:
         return {"json": payload, "headers": headers}
 
     def invoke(self, task: str, context: dict[str, Any] | None = None) -> str:
-        """Invoke the remote agent synchronously.
+        """Send *task* to the remote agent and return its answer.
 
-        Args:
-            task: The task to send to the remote agent.
-            context: Optional context dict.
-
-        Returns:
-            The agent's answer as a string.
-
-        Raises:
-            ToolExecutionError: the server reported ``success: false``.
+        Raises ``ToolExecutionError`` when the server reports ``success: false``.
         """
         _require_httpx()
         with httpx.Client(timeout=self._timeout) as client:
@@ -442,7 +400,7 @@ class RemoteAgentTool:
             return self._answer(response.json())
 
     async def ainvoke(self, task: str, context: dict[str, Any] | None = None) -> str:
-        """Invoke the remote agent asynchronously (same contract as ``invoke``)."""
+        """The async twin of ``invoke``."""
         _require_httpx()
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
@@ -452,10 +410,7 @@ class RemoteAgentTool:
             return self._answer(response.json())
 
     def to_tool_definition(self) -> ToolDefinition:
-        """Create a ToolDefinition that calls this remote agent.
-
-        The tool accepts a single ``task`` parameter.
-        """
+        """A ``ToolDefinition`` that calls this remote agent; it takes one ``task``."""
 
         def execute(task: str) -> str:
             return self.invoke(task)

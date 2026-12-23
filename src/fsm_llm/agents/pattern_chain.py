@@ -1,34 +1,9 @@
 """What the graph ``prompt_chain`` needs from the agent side.
 
-``patterns/prompt_chain.json`` is a template: one speaking state per step, one silent ``call`` state
-per GATED step (it applies the host tool its ``gate`` names, ``host_tools``) and ``output``.
 The template holds every expression; this module gives it strings and integers only.
-
-Interface contract (callers: ``pattern_inputs.pattern_fsm``, ``agents.agent.Agent``):
-
-- ``chain_options(chain) -> dict``: the options of the file for a list of ``ChainStep``: ``steps``
-  (``{name, extraction_instructions, response_instructions, gate}``; ``gate`` is the name of the
-  tool that judges the step, ``""`` for none) and ``max_iterations`` (the run's step budget,
-  ``FSM_BUDGET_MULTIPLIER`` per step).
-- ``chain_records(steps, text=...) -> dict``: the derived options ``chain_states`` (one record per
-  step), ``chain_gates`` (one per gated step) and ``chain_output`` (one). State ids and next ids are
-  computed here, in Python: ``+`` of the expression language yields floats and may build no id.
-  ``text(index, part, value)`` maps the operator text of step ``index`` (default: the value itself,
-  which is how the defaults of the file are written). ``InstantiationError`` for no step and for a
-  step that is no ``{name, extraction_instructions, response_instructions, gate}`` object.
-- ``chain_instance(steps) -> (derived, restore)``: the records with a placeholder for each operator
-  text, and the function that puts the texts into the expanded FSM and loads it. ``restore(fsm) ->
-  dict`` raises ``InstantiationError`` for texts the FSM definition refuses (too long, empty where a
-  text is required).
-- ``is_chain(envelope) -> bool``: the file is a chain (its constructor needs the ``chain``).
-- ``raw_context(api, conversation_id) -> dict``: a copy of the raw context data of the conversation (the one reader
-  of the agents' graph modules; ``{}`` when it holds none).
-- ``keep_gate_turn(api, conversation_id)`` (before every core step) and
-  ``chain_cut_off(api, conversation_id, last) -> dict`` (after the run): see the functions.
-
-Operator text (names, prompts) never passes through the expander: it is put in AFTER the expansion,
-in one pass that never rescans an inserted text, so a ``{{marker}}`` or a ``{"$": ...}``-like prompt
-stays the text it is.
+Operator text (names, prompts) never passes through the expander: it is put in AFTER
+the expansion, in one pass that never rescans an inserted text, so a ``{{marker}}``
+or a ``{"$": ...}``-like prompt stays the text it is.
 """
 
 from __future__ import annotations
@@ -71,7 +46,7 @@ _TEXT_PARTS = ("name", "extraction_instructions", "response_instructions")
 
 
 def chain_options(chain: Sequence[ChainStep]) -> dict[str, Any]:
-    """The options of ``patterns/prompt_chain.json`` for *chain* (see the module text)."""
+    """The options ``steps`` and ``max_iterations`` of the chain file for *chain*."""
     return {
         "steps": [
             {
@@ -87,7 +62,7 @@ def chain_options(chain: Sequence[ChainStep]) -> dict[str, Any]:
 
 
 def is_chain(envelope: ExecutableEnvelope) -> bool:
-    """Whether *envelope* is a chain: its constructor needs the ``chain`` object."""
+    """True when *envelope* is a chain: its constructor needs the ``chain`` object."""
     return "chain" in envelope.requires.callables
 
 
@@ -106,7 +81,11 @@ def chain_records(
     steps: object,
     text: Callable[[int, str, str], str] = lambda index, part, value: value,
 ) -> dict[str, list[dict[str, Any]]]:
-    """The derived options of the file for *steps* (see the module text)."""
+    """The derived options ``chain_states``, ``chain_gates`` and ``chain_output``.
+
+    State ids are computed here, in Python: ``+`` of the expression language yields
+    floats and may build no id. ``InstantiationError`` for no step or a bad step.
+    """
     chain = _checked(steps)
     count = len(chain)
     gated = [bool(step["gate"]) for step in chain]
@@ -168,7 +147,10 @@ def chain_records(
 def chain_instance(
     steps: object,
 ) -> tuple[dict[str, list[dict[str, Any]]], Callable[[dict[str, Any]], dict[str, Any]]]:
-    """The records with placeholders and the function that restores the texts (see the module text)."""
+    """The chain records with a placeholder per operator text, and their ``restore``.
+
+    ``restore(fsm)`` puts the texts into the expanded FSM and loads it.
+    """
     texts: dict[tuple[str, str], str] = {}
 
     def placeholder(index: int, part: str, value: str) -> str:
@@ -192,7 +174,7 @@ def chain_instance(
         try:
             FSMDefinition(**filled)
         except (ValueError, TypeError) as error:
-            # the type only: a step text must not reach an error (D-019 of plan a555dcfe)
+            # the type only: a step text must not reach an error
             raise InstantiationError(
                 f"the chain is not a valid FSM definition ({type(error).__name__})"
             ) from None
@@ -202,7 +184,7 @@ def chain_instance(
 
 
 def raw_context(api: Any, conversation_id: str) -> dict[str, Any]:
-    """The raw context data of a conversation of *api* (a copy), ``{}`` when it holds none."""
+    """A copy of the raw context data of a conversation, ``{}`` when it holds none."""
     raw = api.fsm_manager.copy_raw_context_data(
         api.get_sub_conversation_id(conversation_id)
     )
@@ -212,10 +194,9 @@ def raw_context(api: Any, conversation_id: str) -> dict[str, Any]:
 def keep_gate_turn(api: Any, conversation_id: str) -> None:
     """Before a core step: keep what the turn that entered a gate state recorded.
 
-    A gate splits what was one turn (the step's extraction, then the next state's reply) into several,
-    and the engine clears the cut-off record at the start of every turn, so the record of the entering
-    turn is kept under an internal key until a step begins outside a gate state. A gate takes two core
-    steps (one decides, one leaves): the second records nothing and must not erase it.
+    The engine clears the cut-off record at the start of every turn, so the record of
+    the entering turn is kept under an internal key until a step begins outside a gate
+    state. The second step of a gate records nothing and must not erase it.
     """
     state = api.fsm_definition.states.get(api.get_current_state(conversation_id))
     gate = state is not None and state.call is not None
@@ -229,8 +210,10 @@ def keep_gate_turn(api: Any, conversation_id: str) -> None:
 def chain_cut_off(
     api: Any, conversation_id: str, last: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """The cut-off record of the run: *last* (the last turn's) plus that of the gate-entering turn
-    before it. Never raises for a conversation that is gone (then *last* alone)."""
+    """The cut-off record of the run: *last* plus that of the gate-entering turn.
+
+    For a conversation that is gone, *last* alone.
+    """
     if conversation_id not in api.list_active_conversations():
         return dict(last)
     held = raw_context(api, conversation_id).get(_GATE_CUT_OFF)

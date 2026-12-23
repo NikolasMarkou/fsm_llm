@@ -1,25 +1,8 @@
-"""The step of the verify variant of ``react``: the body of the private primitive ``verify_answer`` (``pattern_primitives``).
+"""The step of the verify variant of ``react``: the body of ``verify_answer``.
 
-A file that declares the option ``max_verify_retries`` and has the ``verify`` variant (``is_verify_file``: the preset
-``verified_react`` and a preset over it) gets a ``verify`` call state after ``conclude``: it applies ``verify_answer``,
-which hands the answer to the host's ``verification_fn`` and decides, from the verdict and the number of the visit, whether
-the run is done, goes back to ``think`` with a corrected task, or ends as ``verification_failed``.
-
-Interface contract:
-
-- ``is_verify_file(envelope) -> bool``: whether the file takes a verifier. Pure, never raises.
-- ``rejection_note(feedback) -> str``: the text appended to the task of a retry.
-- ``verify_step(context, *, verifier, base_task, answer, outputs, max_retries) -> {"task": str, "verdict": {"ok", "retry"}}``:
-  the body of ``VERIFY_TOOL``. *context* holds ``task``, ``forced_stop_reason``, ``max_iterations_reached`` and ``attempt`` (the
-  number of the visit of the ``verify`` state, from 1); *verifier* is ``config.verification_fn`` (``None`` accepts);
-  *answer* and *outputs* are zero argument readers of the last reply and of the public context of the run. ``ok`` is the
-  verdict; ``retry`` is ``True`` only for a rejection that has a retry left and no forced stop behind it (a spent iteration
-  budget cannot be spent again); ``task`` is *base_task* (the caller's own, else the task of *context*) followed by the
-  rejection note on a retry, and the task of *context* as it was otherwise. It never raises: a verifier that raises is a
-  rejection.
-- ``bind_verify(agent)``: that body bound to the agent of one run (its ``verification_fn``, ``max_verify_retries`` and attempt
-  scope; the base task of a retry is the recalled one when ``memory_recall`` ran). Once the run is cancelled it calls
-  nothing and answers ``ok`` false with no retry. ``AgentError`` for a bad ``max_verify_retries``.
+A ``verify`` call state after ``conclude`` hands the answer to the host's
+``verification_fn`` and decides whether the run is done, goes back to ``think`` with
+a corrected task, or ends as ``verification_failed``.
 """
 
 from __future__ import annotations
@@ -65,7 +48,10 @@ DEFAULT_MAX_VERIFY_RETRIES = 1
 
 
 def is_verify_file(envelope: ExecutableEnvelope) -> bool:
-    """Whether *envelope* takes a host verifier (see the module text)."""
+    """True when *envelope* takes a host verifier.
+
+    It declares the option ``max_verify_retries`` and has the ``verify`` variant.
+    """
     body = envelope.body
     return (
         VERIFY_VARIANT in body.variants
@@ -106,7 +92,11 @@ def verify_step(
     outputs: Callable[[], dict[str, Any]],
     max_retries: int,
 ) -> dict[str, Any]:
-    """The body of ``VERIFY_TOOL``: judge the answer of the run (see the module text)."""
+    """The body of ``VERIFY_TOOL``: ``{"task": str, "verdict": {"ok", "retry"}}``.
+
+    ``retry`` is true only for a rejection that has a retry left and no forced stop
+    behind it. Never raises: a verifier that raises is a rejection.
+    """
     task = str(context.get(ContextKeys.TASK, ""))
     # A run the engine stopped before this step is never verified, retried or rewritten: never move the verifier to after the run, and a `max_iterations` forced stop is still judged.
     if verifier is None:
@@ -134,7 +124,10 @@ def verify_step(
 
 
 def bind_verify(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """``verify_step`` bound to *agent* (see the module text)."""
+    """``verify_step`` bound to *agent* and its attempt scope.
+
+    Once the run is cancelled it calls nothing and answers ``ok`` false with no retry.
+    """
     scope = scope_of(agent)
     step = partial(
         verify_step,

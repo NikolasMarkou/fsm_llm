@@ -1,22 +1,12 @@
-"""A configured ``Agent`` as a ``call`` target: its pattern runs as a frame of the caller's stack.
+"""A configured ``Agent`` as a ``call`` target: its pattern runs as a frame.
 
-Host code registers ``agent.as_executable(id)`` (a ``PatternExecutable``, ``agents/executables.py``) in
-the registry it gives ``API(targets=)``. A
-``call`` state naming the id pushes the pattern's FSM as a child frame with the agent's own
-private steps, host callables, approver, upkeep and verdict, so the call's status, reason and
-answer are those of ``agent.run(task)``. One builder serves both (``Agent._prepare_run``).
+A ``call`` state naming ``agent.as_executable(id)`` pushes the pattern's FSM as a
+child frame with the agent's own private steps, callables, approver, upkeep and
+verdict. One builder serves a run and a frame (``Agent._prepare_run``).
 
-Interface contract:
-
-- ``refuse_unframeable(agent)``: ``AgentError`` naming every setting of an agent a frame cannot
-  carry (``PatternExecutable(id, agent=agent)`` calls it at construction).
-- ``frame_program(agent)``: the ``FrameProgram`` a ``call`` pushes: ``preview()`` is the definition of a
-  run with an empty task and ``build(inputs, llm_interface=, approver=)`` one frame with the agent's own
-  private steps, callables, approver, upkeep and verdict. A call passes the pattern's declared inputs
-  and nothing else (no ``initial_context``). The program names objects of this process: it is never
-  saved, and a restart, resume or fork with its frame open ends the call ``failed/run_lost``.
-- A frame speaks on the root ``API``'s interface, so an agent built with another interface,
-  and a root ``API`` with an approver that is not the agent's own, are refused at the push.
+The program names objects of this process: it is never saved. A frame speaks on the
+root ``API``'s interface, so an agent built with another interface, and a root
+``API`` with an approver that is not the agent's own, are refused at the push.
 """
 
 from __future__ import annotations
@@ -63,7 +53,7 @@ _API_SETTINGS = (
 
 
 def refuse_unframeable(agent: Agent) -> None:
-    """``AgentError`` naming every setting of *agent* that only a run of its own can honour."""
+    """``AgentError`` naming every setting of *agent* a frame cannot carry."""
     # of the host's keywords for a run's `API`, a frame honours `handler_timeout` alone
     unframeable = sorted(set(agent._host.api_kwargs()) - {"handler_timeout"})
     unframeable += [name for name in _API_SETTINGS if getattr(agent.config, name)]
@@ -83,14 +73,12 @@ def refuse_unframeable(agent: Agent) -> None:
 
 
 def frame_program(agent: Agent) -> _AgentProgram:
-    """The ``FrameProgram`` of *agent* (``agent.as_executable`` and the built-in patterns that
-    need nothing)."""
+    """The ``FrameProgram`` of *agent*: what a ``call`` state pushes."""
     return _AgentProgram(agent)
 
 
 def _private_steps(agent: Agent) -> dict[str, frozenset[str]]:
-    """The ``private_steps`` of a frame of *agent*: its own steps, each with the host tool names
-    it runs by itself."""
+    """The private steps of a frame of *agent*, each with the host tools it runs."""
     envelope = agent.envelope
     held = agent.tools.list_tools() if agent.tools is not None else []
     host = frozenset(tool.name for tool in held)
@@ -117,7 +105,7 @@ class _AgentProgram:
         self.agent = agent
 
     def preview(self) -> FSMDefinition:
-        """The definition of a run with an empty task: what names the frame before a push."""
+        """The definition of a run with an empty task, which names the frame."""
         definition: FSMDefinition = self._prepare(
             "", self.agent._interface
         ).plan.definition

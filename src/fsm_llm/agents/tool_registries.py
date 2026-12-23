@@ -1,21 +1,7 @@
-"""
-Drop-in :class:`ToolRegistry` subclasses that add cross-cutting execution
-behavior (result caching, retry-on-failure) without changing the dispatch
-contract.
+"""``ToolRegistry`` subclasses that add caching, retry and an overlay view.
 
-Both classes override only :meth:`ToolRegistry.execute`,
-preserve its ``(ToolCall, *, gated=False) -> ToolResult`` signature, and inherit every other
-method (registration, schema generation, prompt description). Any agent that
-accepts a ``ToolRegistry`` accepts these unchanged.
-
-Example::
-
-    from fsm_llm.agents import create_agent
-    from fsm_llm.agents.tool_registries import CachingToolRegistry
-
-    registry = CachingToolRegistry()        # behaves like ToolRegistry
-    registry.register(search._tool_definition)
-    agent = create_agent("react", registry, model=model)
+Each overrides ``execute`` and keeps its ``(ToolCall, *, gated=False) -> ToolResult``
+signature, so any agent that accepts a ``ToolRegistry`` accepts these unchanged.
 """
 
 from __future__ import annotations
@@ -39,11 +25,9 @@ from .tools import refuse_execute_without_gated
 
 
 def _freeze(value: Any) -> Any:
-    """Return a hashable key of ``value``: order-stable for a dict or a set, and injective.
+    """Return a hashable, order-stable and injective key of *value*.
 
-    Every level carries its type: ``1``, ``True`` and ``1.0`` are equal in Python and a dict
-    can look like a list of pairs, but they are different calls of a tool. A float is keyed by
-    its ``repr``, which also tells ``0.0`` from ``-0.0``.
+    Every level carries its type: ``1``, ``True`` and ``1.0`` are different calls.
     """
     if isinstance(value, dict):
         return (dict, frozenset((_freeze(k), _freeze(v)) for k, v in value.items()))
@@ -57,19 +41,12 @@ def _freeze(value: Any) -> Any:
 
 
 class CachingToolRegistry(ToolRegistry):
-    """A :class:`ToolRegistry` that memoizes successful tool results.
+    """A ``ToolRegistry`` that memoizes successful tool results.
 
-    Identical ``(tool_name, parameters)`` calls return the cached
-    :class:`ToolResult` instead of re-invoking the tool; a granted (gated)
-    call is never served from or stored in the cache. Only *successful*
-    results are cached — failures always re-execute so transient errors are
-    retryable. This is a pure latency/cost optimization for idempotent tools
-    (search, lookups); do NOT use it for tools with side effects whose result
-    depends on external mutable state.
-
-    Args:
-        max_entries: Upper bound on cached entries (insertion-ordered eviction).
-            ``None`` means unbounded.
+    An identical ``(tool_name, parameters)`` call returns the cached ``ToolResult``.
+    Failures are never cached, and a granted (gated) call is never served from or stored
+    in the cache. For idempotent tools only, never for a tool with side effects.
+    ``max_entries`` bounds the cache (the oldest is evicted); ``None`` is unbounded.
     """
 
     def __init__(self, max_entries: int | None = 256) -> None:
@@ -95,8 +72,8 @@ class CachingToolRegistry(ToolRegistry):
     def execute(self, tool_call: ToolCall, *, gated: bool = False) -> ToolResult:
         """Return a cached success for an identical call, else run it.
 
-        A ``gated`` call (one an approver granted) always runs and is never
-        cached: one approval covers exactly one execution.
+        A ``gated`` call (one an approver granted) always runs and is never cached: one
+        approval covers exactly one execution.
         """
         # A granted call bypasses the cache both ways: never serve it from the cache (the approved execution would not happen) and never store its result.
         if gated:
@@ -130,24 +107,12 @@ class CachingToolRegistry(ToolRegistry):
 
 
 class RetryingToolRegistry(ToolRegistry):
-    """A :class:`ToolRegistry` that retries failed tool executions.
+    """A ``ToolRegistry`` that retries failed tool executions.
 
-    ``ToolRegistry.execute`` never raises — it returns
-    ``ToolResult(success=False)`` on error. This subclass re-invokes up to
-    ``max_retries`` additional times (with optional backoff) whenever a result
-    comes back unsuccessful, returning the first success or the last failure.
-
-    Args:
-        max_retries: Additional attempts after the first (total tries =
-            ``max_retries + 1``).
-        backoff_seconds: Base sleep between attempts; attempt *n* sleeps
-            ``backoff_seconds * n`` (linear). ``0`` disables sleeping.
-
-    Only a tool whose annotations say ``idempotent=True`` or
-    ``read_only=True`` (``ToolAnnotations.retry_safe``) is retried. A tool
-    registered with ``requires_approval=True``, and any execution an approver
-    granted (``execute(..., gated=True)``, which covers policy-gated tools), is
-    never retried: one approval covers exactly one execution.
+    A failed call runs up to ``max_retries`` more times; attempt *n* sleeps
+    ``backoff_seconds * n`` first. Only a tool whose annotations say ``idempotent=True``
+    or ``read_only=True`` is retried. A ``requires_approval`` tool and any granted
+    execution (``gated=True``) is never retried: one approval covers one execution.
     """
 
     def __init__(self, max_retries: int = 2, backoff_seconds: float = 0.0) -> None:
@@ -165,7 +130,7 @@ class RetryingToolRegistry(ToolRegistry):
         return type(self)(self._max_retries, self._backoff)
 
     def _retryable(self, tool_call: ToolCall, *, gated: bool) -> bool:
-        """True when a failed *tool_call* may be re-run. Never raises."""
+        """True when a failed *tool_call* may be re-run."""
         # One approval is one call: never retry a requires_approval tool or any granted execution, which would re-run an approved side effect with no second approval.
         if gated:
             return False
@@ -197,19 +162,12 @@ class RetryingToolRegistry(ToolRegistry):
 
 
 class OverlayToolRegistry(ToolRegistry):
-    """The caller's tools plus tools of the agent's own (the ``reason`` pseudo-tool, the private
-    primitives of a pattern file), without mutating the caller's registry.
+    """The caller's tools plus the agent's own, with the caller's registry unchanged.
 
-    Interface contract: built from the caller's registry ``base``; a LIVE view
-    of ``base`` (a tool registered on ``base`` later is listed, flagged and
-    executed with its current definition) plus the tools registered on this
-    object (the ``reason`` pseudo-tool, a pattern's private primitives). A name
-    registered on THIS object always resolves here, so a tool the caller
-    registers later under a private name never takes its place; every other
-    name ``base`` holds resolves to ``base``, and ``execute`` of it goes to
-    ``base.execute``, so a ``CachingToolRegistry``/``RetryingToolRegistry``
-    keeps its behaviour (REACT-05: a plain copy dropped it). Semantic prompt
-    filtering (``SemanticToolRegistry.retrieve``) is not carried over.
+    A LIVE view of the caller's registry ``base`` plus the tools registered on this
+    object. A name registered on THIS object always resolves here; every other name
+    resolves to ``base`` and runs through ``base.execute``, so a caching or retrying
+    registry keeps its behaviour.
     """
 
     # A live view of `base`, never a snapshot: a copy kept a tool's construction-time flag, so a tool later flagged requires_approval ran unasked.
@@ -247,10 +205,11 @@ class OverlayToolRegistry(ToolRegistry):
         return name in self._base or self._owns(name)
 
     def subset(self, names: Iterable[str]) -> OverlayToolRegistry:
-        """The named tools: the caller's registry narrowed by ITS ``subset`` (so its wrapper
-        policy is kept: a cache stays a fresh cache, a retry stays a retry) plus the
-        ``reason`` tool when it is named. This class needs no ``_empty_like``: it is built here,
-        from the narrowed base. See ``ToolRegistry.subset``."""
+        """The named tools: the caller's registry narrowed by ITS ``subset``.
+
+        The base keeps its wrapper policy (a cache stays a fresh cache, a retry stays a
+        retry) and the ``reason`` tool is kept when it is named.
+        """
         wanted = self._resolve_names(names)
         narrowed = OverlayToolRegistry(
             self._base.subset(

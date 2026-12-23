@@ -1,59 +1,8 @@
 """The agent patterns as executables a registry serves as kind ``pattern``.
 
-``builtin_executables()`` serves one executable per id of ``PATTERN_ORDER`` (the one id list: never
-copy it here) and ``reasoning_react`` (the ``react`` file with a ``reason`` tool). ``pattern_adapter`` is the
-``pattern`` kind of ``executable_kinds``, so a registry loads a user pattern file the same way.
-``fsm_llm.agents`` registers both, so ``ExecutableRegistry().load_sources()`` serves the
-patterns by id without the engine importing this package.
-
-The agent is built PER RUN through ``create_agent`` (never through the table directly) and
-no per-run state is kept on the executable.
-
-Interface contract:
-
-- ``PatternExecutable(pattern)``: lifecycle ``builtin``, contract input ``task`` (a ``str``) and the
-  optional input ``initial_context`` (a mapping; the agent strips caller grant and run-output keys
-  itself). ``requires.callables`` lists the host objects the constructor NEEDS, so a pattern that
-  needs one is not ``launchable`` and serve and the monitor refuse it. The optional objects of its
-  file (``hitl``, ``tools``, ``worker_factory``, ``memory``) are read from ``RunContext.callables``
-  when present. A name is the keyword of the pattern's constructor; ``tools`` reaches the
-  parameters of ``create_agent``. There is no ``config`` object (plan f2de25c6 step 5.1): the
-  limits of a run are the ``RunContext``'s.
-- ``PatternExecutable(id, agent=agent)`` (built by ``Agent.as_executable``): a configured agent as a
-  target of a ``call`` state. Its ``frame_program`` is what a ``call`` pushes; its run is refused
-  (``ExecutableError``, the agent itself is run with ``agent.run``). A call passes the pattern's
-  declared inputs and nothing else (no ``initial_context``). ``AgentError`` at construction for an
-  agent a frame cannot carry (``refuse_unframeable``). It names objects of this process: it is
-  never saved, and a restart, resume or fork with its frame open ends the call ``failed/run_lost``.
-- A pattern with a shipped file is served by that file: ``PatternExecutable(name)`` loads it
-  (``reasoning_react`` loads the ``react`` file and keeps its own id and identity).
-  ``PatternExecutable(id, envelope=...)`` takes any other loaded pattern file. Header, contract and
-  requires come from the envelope. ``template_identity`` is the digest of the document (stable
-  across releases, never of a task or an option) and there is no instance identity (the tool
-  text depends on the registry of the run). A run builds an ``Agent`` over the file (through
-  ``create_agent`` for a built-in id).
-- Budgets and cancel: the run is ``await agent.arun(...)``, the one native body of an ``Agent``
-  (no worker thread; a cancelled await rolls the turn back). The token is checked before the run and
-  between its steps; ``context.max_seconds`` narrows the agent's ``timeout_seconds`` (the agent takes
-  the context itself) and ``context.max_steps`` is a ``ValueError`` (build the agent with
-  ``max_iterations``). A spent budget ends ``aborted/budget_spent`` and a set token
-  ``aborted/cancelled``, as VALUES of the agent's result, with ``detail["shared_budget"]`` for a spent
-  ``RunContext.budget``; a ``RunCancelledError`` in the ``__cause__`` chain of an error the agent
-  raised is still a cancel. Any other error propagates.
-- What reaches the agent: an ``Agent`` is given the context itself (interface, event log, token,
-  shared ledger) and ``RunContext.instructions`` as its ``instructions``. ``tools`` and
-  ``hitl`` come from ``RunContext.callables``. The shared run steps (the checks of a task, the stop
-  to a value, the result) are the module functions ``checked_task`` and ``run_agent``, which
-  ``fsm_llm.meta.executable`` uses too.
-- ``RunContext.instructions`` (operator text) becomes the agent's ``instructions``. Over 2000 characters
-  raises ``ValidationError`` before any model call.
-- Result: the agent's ``RunResult`` with ``detail["pattern"]`` and the identity of the call
-  (a template digest and no instance identity, no handle); ``outputs`` is the public context of an
-  ``Agent`` run (D-006 of plan f2de25c6).
-- HITL: the executable never builds a ``HumanInTheLoop`` and never writes an approval grant. The
-  host's ``hitl`` passes through unchanged and the agent's own gate stays the only place a grant
-  is made. A ``requires_approval`` tool with no ``hitl`` raises ``AgentError`` at construction,
-  before any model call.
+The agent is built PER RUN and no per-run state is kept on the executable. It never
+builds a ``HumanInTheLoop`` and never writes a grant: the host's ``hitl`` passes
+through unchanged. ``PATTERN_ORDER`` is the one id list: never copy it here.
 """
 
 from __future__ import annotations
@@ -101,8 +50,11 @@ _BODY_ONLY_DETAIL = frozenset({"steps", "final_state", "trace"})
 
 
 def checked_task(inputs: Mapping[str, Any], context: RunContext) -> str:
-    """The ``task`` of a run, after the two refusals every agent executable shares: a ``max_steps``
-    on the context (not a budget of an agent) and a task that is not a ``str`` (``ValueError``)."""
+    """The ``task`` of a run, after the two refusals every agent executable shares.
+
+    ``ValueError`` for a ``max_steps`` on the context (no budget of an agent) and for a
+    task that is not a ``str``.
+    """
     if context.max_steps is not None:
         raise ValueError(
             "max_steps is not a budget of an agent pattern: build the agent with "
@@ -118,9 +70,10 @@ def checked_task(inputs: Mapping[str, Any], context: RunContext) -> str:
 async def run_agent(
     owner: CodeBackedExecutable, run: Awaitable[RunResult], identity: Identity
 ) -> RunResult:
-    """Await *run*, the ``arun`` of an agent, and shape its result as that of *owner* (``detail`` gains
-    the kind and the pattern id). A ``RunCancelledError`` in the ``__cause__`` chain of an error the
-    agent raised is a cancel (plan 7efd5cb4 D-005); any other error propagates."""
+    """Await *run*, the ``arun`` of an agent, and shape its result as that of *owner*.
+
+    A ``RunCancelledError`` in the ``__cause__`` chain of an error is a cancel.
+    """
     try:
         base = await run
     except Exception as error:
@@ -148,7 +101,15 @@ async def run_agent(
 
 
 class PatternExecutable(CodeBackedExecutable):
-    """One agent pattern file, or one configured agent as a frame target (``agent=``)."""
+    """One agent pattern file, or one configured agent as a frame target (``agent=``).
+
+    The inputs are ``task`` and the optional ``initial_context``; host objects are read
+    from ``RunContext.callables``. A spent budget and a set token come back as values.
+
+    With ``agent=`` (``Agent.as_executable``) it is a target of a ``call`` state: its
+    ``frame_program`` is what the call pushes and its own run is refused. It is never
+    saved, so a restart with its frame open ends the call ``failed/run_lost``.
+    """
 
     def __init__(
         self,
@@ -177,8 +138,7 @@ class PatternExecutable(CodeBackedExecutable):
         self.envelope = None if reasoning else file
 
     def _init_frame(self, agent: Agent) -> None:
-        """A configured agent as a target of a ``call`` state: the contract of its file, the one output
-        ``answer`` and the identity of the agent's document under this class."""
+        """A configured agent as a ``call`` target, with the one output ``answer``."""
         refuse_unframeable(agent)
         envelope = agent.envelope
         document = identity_of(envelope).template_identity
@@ -199,12 +159,8 @@ class PatternExecutable(CodeBackedExecutable):
     def _init_from_file(self, envelope: ExecutableEnvelope) -> None:
         """Header, contract and objects from a loaded pattern file.
 
-        ``template_identity`` is the digest of the document (never of a release or a caller),
-        the lifecycle is the document's, and the objects read are its ``requires.callables``
-        plus the optional ``tools`` (when the file may use some), ``hitl`` (a file that claims
-        the capability) and, for a built-in id, what its pattern serves and the store of a memory file; ``tools`` is
-        optional for a file that ``takes_tools``. ``reasoning_react`` keeps the digest of its code
-        row (id, claims and the agent class), because its document is the ``react`` file.
+        ``reasoning_react`` keeps a digest of its own row: its document is the ``react``
+        file.
         """
         required = tuple(envelope.requires.callables)
         optional = tuple(
@@ -216,7 +172,7 @@ class PatternExecutable(CodeBackedExecutable):
         )
         if self._builtin:
             # a pattern may name host objects it reads when present (orchestrator: worker_factory); a
-            # file's requires.callables are REQUIRED ones (D-018)
+            # file's requires.callables are REQUIRED ones
             memory = (MEMORY_CALLABLE,) if is_memory_file(envelope) else ()
             optional += (*spec_of(envelope).served, *memory)
         super().__init__(
@@ -236,9 +192,11 @@ class PatternExecutable(CodeBackedExecutable):
 
     @cached_property
     def frame_program(self) -> Any:
-        """A pattern that needs no tool and no host object runs as a frame of a ``call`` as it
-        is, on the caller's interface; a configured agent (``agent=``) is its own program; ``None`` for any other
-        (register a configured agent)."""
+        """The program a ``call`` state pushes for this target, or ``None``.
+
+        A pattern that needs no tool and no host object runs as a frame as it is; a
+        configured agent (``agent=``) is its own program.
+        """
         if self._agent is not None:
             return frame_program(self._agent)
         envelope = self.envelope
@@ -303,8 +261,10 @@ class PatternExecutable(CodeBackedExecutable):
         )
 
     def _build(self, objects: Mapping[str, Any], context: RunContext) -> Any:
-        """The agent of ONE run, built by ``create_agent`` (a built-in id) or ``Agent`` (any other
-        file) from the resolved host objects."""
+        """The agent of ONE run, built from the resolved host objects.
+
+        ``create_agent`` builds a built-in id, ``Agent`` any other file.
+        """
         kwargs = dict(objects)
         tools = kwargs.pop("tools", None)
         # an `Agent` takes the context itself (interface, log, token, ledger, `max_seconds`) and the
@@ -325,14 +285,14 @@ class PatternExecutable(CodeBackedExecutable):
 def pattern_adapter(
     envelope: ExecutableEnvelope, *, pins: Any = None
 ) -> PatternExecutable:
-    """The adapter of the ``pattern`` kind (``EXECUTABLE_KINDS``): a loaded envelope to an executable.
+    """The adapter of the ``pattern`` kind: a loaded envelope to an executable.
 
-    ``pins`` is accepted for the registry's call and unused: code runs no retained instance.
+    ``pins`` is accepted for the registry's call and unused: code runs no retained
+    instance.
     """
     return PatternExecutable(envelope.id, envelope=envelope)
 
 
 def builtin_executables() -> list[CodeBackedExecutable]:
-    """One executable per built-in pattern: the shipped files in ``PATTERN_ORDER`` (presets included)
-    and ``reasoning_react``."""
+    """One executable per id of ``PATTERN_ORDER``, and ``reasoning_react``."""
     return [PatternExecutable(name) for name in (*PATTERN_ORDER, _REASONING_REACT)]

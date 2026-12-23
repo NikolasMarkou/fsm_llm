@@ -1,32 +1,9 @@
-"""
-Long-term semantic memory for agents.
+"""Long-term semantic memory for agents.
 
-``SemanticMemoryStore`` is an embedding-backed fact store: text entries are
-embedded once (through core's ``LiteLLMEmbedder``, the same backend
-``SemanticToolRegistry`` uses — no new dependencies) and recalled by cosine similarity rather than
-substring match. Unlike :class:`fsm_llm.memory.WorkingMemory` (ephemeral,
-substring search), it is JSON-persistable so memories survive process restarts
-— the missing piece for "Claude-like" cross-session recall.
-
-It is fully additive: nothing in the framework imports it by default. Wire it
-into any agent via :func:`create_semantic_memory_tools`, which returns
-``remember`` / ``recall`` tools backed by the store.
-
-Example::
-
-    from fsm_llm.agents import create_agent, ToolRegistry
-    from fsm_llm.agents.semantic_memory import (
-        SemanticMemoryStore, create_semantic_memory_tools,
-    )
-
-    store = SemanticMemoryStore(persist_path="~/.agent_memory.json")
-    registry = ToolRegistry()
-    for t in create_semantic_memory_tools(store):
-        registry.register(t)
-    agent = create_agent("react", registry, model=model)
-    agent.run("Remember that my favorite language is Python.")
-    # ... later process ...
-    store2 = SemanticMemoryStore.load("~/.agent_memory.json")
+``SemanticMemoryStore`` embeds entries once through core's ``LiteLLMEmbedder`` and
+recalls them by cosine similarity. It can be saved as JSON, so memories survive a
+restart. ``create_semantic_memory_tools`` gives an agent ``remember`` and ``recall``
+tools over a store.
 """
 
 from __future__ import annotations
@@ -113,10 +90,8 @@ def _read_payload(path: str) -> Any | None:
 def _recorded_model(data: Any) -> str | None:
     """The embedding model a store payload records, or ``None``.
 
-    ``None`` for a payload that is not a dict, has no ``embedding_model`` key or
-    holds a blank or non-string value. Never raises. The one rule shared by the
-    constructor, :meth:`SemanticMemoryStore.load` and
-    :meth:`SemanticMemoryStore.from_dict`.
+    ``None`` for a payload that is not a dict or holds no non-blank string there. The
+    one rule shared by the constructor, ``load`` and ``from_dict``.
     """
     model = data.get("embedding_model") if isinstance(data, dict) else None
     return model if isinstance(model, str) and model else None
@@ -126,30 +101,14 @@ class SemanticMemoryStore:
     """Embedding-backed, persistable long-term memory.
 
     Args:
-        embedding_model: Embedding model id of the default
-            :class:`fsm_llm.llm.LiteLLMEmbedder`. Any LiteLLM embedding
-            provider works (OpenAI, Ollama, Cohere, ...). Default ``None``:
-            the model recorded in an existing ``persist_path`` file (as
-            :meth:`load` and :meth:`from_dict` do), else
-            ``DEFAULT_EMBEDDING_MODEL`` (a file with no recorded model, a
-            blank or a missing one). An explicit value always wins; when it
-            differs from the recorded one the cached vectors may not match and
-            a WARNING says so.
-        persist_path: If set, :meth:`add` / :meth:`forget` auto-save to this
-            JSON file. Also used as the default path for :meth:`save`. When the
-            file already exists it is loaded here (entries, cached embeddings
-            and id counter; no embedding call), so a new process continues the
-            previous session. A missing or blank file starts empty. A file
-            that is not a store written by :meth:`save` raises ``ValueError``
-            naming the path, and is left untouched.
-        embed_fn: Optional override ``(text) -> list[float]`` used instead of
-            the default embedder. Primarily for tests and custom embedding
-            backends.
-        max_entries: Optional cap on stored entries. When set, :meth:`add`
-            evicts the oldest entries (FIFO by insertion order) after appending
-            until ``len <= max_entries``. Default ``None`` → unbounded, or
-            the cap stored in an existing ``persist_path`` file. An explicit
-            value wins over the stored one.
+        embedding_model: Model of the default embedder. ``None`` takes the model
+            recorded in an existing ``persist_path`` file, else
+            ``DEFAULT_EMBEDDING_MODEL``.
+        persist_path: If set, ``add`` and ``forget`` save to this JSON file. An existing
+            file is loaded here; one that is no store raises ``ValueError`` and is left
+            untouched.
+        embed_fn: Optional ``(text) -> list[float]`` used instead of the embedder.
+        max_entries: Optional cap; ``add`` evicts the oldest entries down to it.
     """
 
     def __init__(
@@ -175,12 +134,10 @@ class SemanticMemoryStore:
         self._max_entries = max_entries
         self._entries: list[MemoryEntry] = []
         self._counter = 0
-        # Single non-reentrant lock guarding the _counter/_entries mutation +
-        # persistence in add/forget/clear/save. It deliberately spans the
-        # blocking embedding call inside add() (coarse but safe; documented
-        # latency trade-off per plan A6). Non-reentrant, so methods holding it
-        # MUST NOT re-acquire it — persistence runs via _save_locked() (the
-        # lock-free write body) while the lock is already held.
+        # One non-reentrant lock guards the _counter/_entries mutation and the
+        # persistence in add/forget/clear/save. It deliberately spans the blocking
+        # embedding call inside add(). Methods holding it MUST NOT re-acquire it:
+        # persistence runs via _save_locked() while the lock is already held.
         self._lock = threading.Lock()
         if data is not None:
             self._apply_data(data, repr(self._persist_path))
@@ -191,7 +148,7 @@ class SemanticMemoryStore:
     def _embed(self, text: str) -> list[float] | None:
         try:
             return self._embed_texts([text])[0]
-        except Exception as e:  # provider down / unsupported → graceful degrade
+        except Exception as e:  # provider down or unsupported: store unembedded
             logger.warning(f"Memory embedding failed (will store unembedded): {e}")
             return None
 
@@ -229,14 +186,10 @@ class SemanticMemoryStore:
         query: str,
         k: int = 5,
     ) -> list[tuple[str, float, dict[str, Any]]]:
-        """Return up to ``k`` most relevant memories as (text, score, metadata).
+        """Return up to ``k`` most relevant memories as ``(text, score, metadata)``.
 
-        ``k < 1`` returns ``[]`` and embeds nothing. Uses cosine similarity over embedded entries. Entries stored without an
-        embedding (the provider failed at :meth:`add`) are matched by
-        case-insensitive substring instead (score 1.0) and merged into the same
-        ranking. When the query itself cannot be embedded every entry uses the
-        substring match (so recall still works offline / when the provider is
-        down).
+        Entries stored without an embedding, and every entry when the query cannot be
+        embedded, are matched by case-insensitive substring instead (score 1.0).
         """
         # ``k < 1`` is no result (a slice ``[:-1]`` would give all but the last)
         entries = list(self._entries)
@@ -298,10 +251,10 @@ class SemanticMemoryStore:
         }
 
     def _apply_data(self, data: Any, source: str) -> None:
-        """Restore entries, id counter and an unset ``max_entries`` from a
-        :meth:`to_dict` payload; warn when its embedding model differs from
-        this store's. Raises ``ValueError`` naming ``source`` when ``data`` is
-        not such a payload. Makes no embedding call."""
+        """Restore entries, id counter and an unset ``max_entries`` from a payload.
+
+        ``ValueError`` naming *source* when *data* is no ``to_dict`` payload.
+        """
         try:
             if not isinstance(data, dict):
                 raise TypeError(f"expected a JSON object, got {type(data).__name__}")
@@ -317,9 +270,8 @@ class SemanticMemoryStore:
         self._counter = counter
         if self._max_entries is None:
             self._max_entries = cap
-        # Embedding-mismatch guard: stored vectors were produced by the saved
-        # model; comparing them against a different active model's query vectors
-        # mixes incompatible vector spaces. Warn (no behavior change on match).
+        # Stored vectors came from the saved model: comparing them with another
+        # model's query vectors mixes incompatible vector spaces, so warn.
         stored_model = data.get("embedding_model")
         if stored_model and stored_model != self._embedding_model:
             logger.warning(
@@ -336,16 +288,11 @@ class SemanticMemoryStore:
         embed_fn: EmbedFn | None = None,
         embedding_model: str | None = None,
     ) -> SemanticMemoryStore:
-        """Restore a store from a dict.
+        """Restore a store from a ``to_dict`` payload.
 
-        ``embedding_model``: optional ACTIVE model to use for future query
-        embeddings. When provided and it differs from the stored model, a
-        warning is emitted (the cached vectors came from the stored model and
-        are incompatible with a different model's query vectors). When omitted,
-        the stored model is reused (prior behavior, no warning).
-        ``max_entries`` is restored when present (files written before it was
-        stored load unbounded). ``persist_path`` is only the future save
-        target: the payload is ``data``, the file is not read.
+        *embedding_model* defaults to the stored model; a different one logs a warning,
+        because the cached vectors came from the stored model. *persist_path* is only
+        the future save target.
         """
         active_model = (
             embedding_model
@@ -363,9 +310,7 @@ class SemanticMemoryStore:
             self._save_locked(path)
 
     def _save_locked(self, path: str | None = None) -> None:
-        """Lock-free write body. Callers MUST already hold ``self._lock``
-        (non-reentrant): used by :meth:`save` and the locked CRUD paths via
-        :meth:`_maybe_persist_locked`."""
+        """The write body of ``save``. The caller MUST already hold ``self._lock``."""
         target = os.path.expanduser(path) if path else self._persist_path
         if not target:
             raise ValueError("no path provided and persist_path is unset")
@@ -390,12 +335,9 @@ class SemanticMemoryStore:
         path: str,
         embed_fn: EmbedFn | None = None,
     ) -> SemanticMemoryStore:
-        """Load a store from a JSON file (re-uses cached embeddings).
+        """Load a store from a JSON file, re-using its cached embeddings.
 
-        Same rules as ``SemanticMemoryStore(persist_path=...)`` on an existing
-        file (a blank file is an empty store, a corrupt or invalid one raises
-        ``ValueError`` naming the path), except that the stored embedding model
-        is adopted. A missing file raises ``FileNotFoundError``.
+        A missing file raises ``FileNotFoundError``.
         """
         expanded = os.path.expanduser(path)
         data = _read_payload(expanded)
@@ -409,8 +351,7 @@ class SemanticMemoryStore:
         return store
 
     def _maybe_persist_locked(self) -> None:
-        """Auto-persist from a locked CRUD path. Caller holds ``self._lock``;
-        uses :meth:`_save_locked` so the non-reentrant lock is not re-acquired."""
+        """Auto-persist from a locked CRUD path. The caller holds ``self._lock``."""
         if self._persist_path:
             try:
                 self._save_locked()
@@ -422,13 +363,10 @@ def create_semantic_memory_tools(
     store: SemanticMemoryStore,
     top_k: int = 5,
 ) -> list[ToolDefinition]:
-    """Create ``remember`` / ``recall`` tools bound to a SemanticMemoryStore.
+    """Create ``remember`` and ``recall`` tools bound to *store*.
 
-    Drop-in analogue of :func:`fsm_llm.agents.memory_tools.create_memory_tools`,
-    but backed by embedding-based recall and optional cross-session persistence.
-
-    Returns:
-        Two ``ToolDefinition`` objects: ``remember``, ``recall``.
+    ``recall`` returns up to *top_k* memories. The embedding-backed analogue of
+    ``create_memory_tools``.
     """
 
     @tool

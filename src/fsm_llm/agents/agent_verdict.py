@@ -1,13 +1,8 @@
-"""``AgentVerdict``: the agent verdict of a finished ``Agent`` run (plan f2de25c6 step 4.1: a pure move out of
-``agent.py``, which has to stay under its size ceiling).
+"""``AgentVerdict``: the verdict of a finished ``Agent`` run.
 
-Interface contract:
-
-- ``AgentVerdict._verdict(api, result, data, agent_type) -> RunResult``: the one outcome rule of ``agents.outcome`` on a
-  run that reached its end; ``result`` is the engine's ``RunResult``, ``data`` the public context. Never raises for a
-  well-formed run.
-- ``AgentVerdict._run_cut_off(api, conversation_id) -> dict``: the cut-off record the run is judged on.
-- The class is a mixin of ``Agent`` and reads its ``envelope`` and ``config`` (the answer and success rules of a pattern are those its ``pattern_specs.PatternSpec`` names in ``pattern_judges.RULES``).
+A mixin of ``Agent``. It applies the one outcome rule of ``agents.outcome``, with the
+answer and success rules a pattern's ``PatternSpec`` names in
+``pattern_judges.RULES``.
 """
 
 from __future__ import annotations
@@ -39,7 +34,7 @@ __all__ = ["AgentVerdict"]
 
 
 class AgentVerdict(OutcomeMixin):
-    """The verdict methods of ``Agent`` (see the module docstring)."""
+    """The verdict methods of ``Agent``."""
 
     def _verdict(
         self,
@@ -48,7 +43,10 @@ class AgentVerdict(OutcomeMixin):
         data: Mapping[str, Any],
         agent_type: str,
     ) -> RunResult:
-        """The agent verdict on a run that reached its end: the one outcome rule of ``agents.outcome``."""
+        """The verdict on a run that reached its end.
+
+        *result* is the engine's ``RunResult`` and *data* the public context.
+        """
         conversation_id = result.handle or ""
         final_state = str(result.detail.get("final_state", ""))
         steps = int(result.detail.get("steps", 0))
@@ -102,8 +100,11 @@ class AgentVerdict(OutcomeMixin):
         )
 
     def _public_outputs(self, context: Mapping[str, Any]) -> dict[str, Any]:
-        """The public context of a run (``RunResult.outputs``), a new dict; the verifier of the verify variant gets the
-        same view while the run is still open."""
+        """The public context of a run (``RunResult.outputs``), as a new dict.
+
+        The verifier of the verify variant gets the same view while the run is still
+        open.
+        """
         # The redo stash is dropped from the result here, never in `_filter_context` (shared with adapt) and never by an internal prefix (prompts need it).
         # `outputs` is the public context: internal-prefixed and secret-looking entries never leave the run (`fsm-llm-run` prints them); never re-inline a name test or drop this filter.
         return {
@@ -116,9 +117,11 @@ class AgentVerdict(OutcomeMixin):
     def _run_cut_off(
         self, api: API | FrameView, conversation_id: str
     ) -> dict[str, Any]:
-        """The cut-off record the run is judged on: the last turn's, else the carried one of a
-        graph (``pattern_graph.carry_cut_off``), else the marked cut of a vote (``answer_truncated``);
-        a chain with gates adds the turn that entered a gate (``pattern_chain.chain_cut_off``)."""
+        """The cut-off record the run is judged on.
+
+        The last turn's, else the one a graph carried, else the marked cut of a vote; a
+        chain with gates adds the turn that entered a gate.
+        """
         if conversation_id not in api.list_active_conversations():
             return {}
         record = raw_context(api, conversation_id).get(CONTEXT_KEY_CUT_OFF)
@@ -146,7 +149,7 @@ class AgentVerdict(OutcomeMixin):
         return rule(super()._extract_answer, final_context, responses)
 
     def _build_trace(self, final_context: dict[str, Any], iteration: int) -> RunTrace:
-        """The base trace, taken after the pattern cleaned the run's final context (``native_fc``)."""
+        """The base trace, taken after the pattern cleaned the run's final context."""
         if (clean := RULES[spec_of(self.envelope).judge].clean) is not None:
             clean(final_context)
         return super()._build_trace(final_context, iteration)
@@ -169,9 +172,11 @@ class AgentVerdict(OutcomeMixin):
     def _try_parse_structured_output(
         self, answer: str, context: dict[str, Any] | None = None
     ) -> Any:
-        """The schema is for the run's answer; a subtask of ADaPT (``depth`` above 0) gives its to its parent.
-        A ``native_fc`` run takes the answer alone: a context key named like a schema field (a caller's
-        ``initial_context`` entry) must never stand in for what the model answered."""
+        """The base parse, limited to the run's own answer.
+
+        A ``native_fc`` run takes the answer alone: a context key named like a schema
+        field must never stand in for what the model answered.
+        """
         spec = spec_of(self.envelope)
         if spec.unparsed and getattr(self, "_options", {}).get(spec.unparsed):
             return None
@@ -190,7 +195,7 @@ class AgentVerdict(OutcomeMixin):
         answer_cut_off: bool,
         answered: bool,
     ) -> tuple[bool, StopReason]:
-        """``(success, stop_reason)``: the rule of the pattern, else the one rule of ``OutcomeMixin``."""
+        """``(success, stop_reason)`` by the pattern's rule, else by the one rule."""
         if (rule := RULES[spec_of(self.envelope).judge].outcome) is not None:
             outcome: tuple[bool, StopReason] = rule(
                 final_context, trace, answer_cut_off

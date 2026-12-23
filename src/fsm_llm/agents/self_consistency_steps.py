@@ -1,28 +1,7 @@
-"""The two steps of the self-consistency pattern: the bodies of its private primitives (``pattern_primitives``).
+"""The two steps of the self-consistency pattern: the bodies of its private primitives.
 
-Interface contract:
-
-- ``SAMPLE_FSM``: the one-state FSM a sample runs. ``generate`` is a terminal initial state that speaks and
-  extracts nothing, so the greeting of the conversation is the sample; its reply ends with the ``Answer:``
-  line the vote compares. Never mutate it, hand a copy to ``API``.
-- ``take_sample(context, create_api, seed, deadline, timeout_seconds, holder) -> {"sample": str}``: one
-  greeting of ``SAMPLE_FSM`` at ``context["temperature"]`` on ``context["task"]`` (the temperature
-  travels on core's reply request, ``CONTEXT_KEY_RESPONSE_TEMPERATURE``), over the caller's *seed*. It
-  starts nothing once the run's clock *deadline* (a ``time.monotonic()`` reading) has passed: that is an
-  ``AgentTimeoutError``, kept in *holder* with any other run-ending error, and no later sample starts. The
-  sample is the reply stripped (``""`` when blank). Raises whatever the conversation raises.
-- ``tally(context, aggregate) -> {samples, aggregated_answer, confidence, iteration_count, answer_truncated}``: the vote over
-  the ``ok`` entries of ``context["sample_entries"]`` (the join record of the fan-out), in sample order.
-  *aggregate* maps the list of samples to the answer (``majority_vote`` by default); ``None`` is no answer
-  (``""``). ``confidence`` is the share of samples whose final answer matches the answer's.
-  ``answer_truncated`` is true when the answer holds a sample the engine cut at its share of the cap of a
-  merged return (its entry says ``truncated``): the run is then judged ``truncated``, never ``ok``.
-  ``AgentError`` when no sample came ("All samples failed") or *aggregate* raises or returns what is not
-  text.
-- ``sample_temperatures(num_samples) -> list[float]``: the temperature of each of *num_samples* samples, spread
-  over ``Defaults.SAMPLE_TEMPERATURE_RANGE`` (the middle of the range for one sample).
-- ``vote_key(sample) -> str``, ``majority_vote(samples) -> str``: the comparable form of a sample and the
-  default aggregation (see each).
+``SAMPLE_FSM`` is the one-state FSM a sample runs; its greeting is the sample. Never
+mutate it: hand a copy to ``API``.
 """
 
 from __future__ import annotations
@@ -73,8 +52,11 @@ SAMPLE_FSM: dict[str, Any] = {
 
 
 def sample_temperatures(num_samples: int) -> list[float]:
-    """The temperature of each of *num_samples* samples, spread over ``Defaults.SAMPLE_TEMPERATURE_RANGE``
-    (the middle of the range for one sample)."""
+    """The temperature of each of *num_samples* samples.
+
+    Spread over ``Defaults.SAMPLE_TEMPERATURE_RANGE``; the middle of the range for one
+    sample.
+    """
     low, high = Defaults.SAMPLE_TEMPERATURE_RANGE
     if num_samples == 1:
         return [(low + high) / 2]
@@ -87,9 +69,7 @@ _ANSWER_LINE = re.compile(
 
 
 def vote_key(sample: str) -> str:
-    """The comparable form of a sample: its last ``Answer:`` line value (the whole text when it has
-    none), casefolded, whitespace-collapsed, with surrounding markdown emphasis and trailing sentence
-    punctuation dropped. Never raises; a blank sample gives ``""``."""
+    """The comparable form of a sample: its last ``Answer:`` line value, normalized."""
     lines = [m.strip() for m in _ANSWER_LINE.findall(sample or "") if m.strip()]
     text = lines[-1] if lines else (sample or "")
     return " ".join(text.casefold().split()).strip(" *_.!")
@@ -99,9 +79,7 @@ def vote_key(sample: str) -> str:
 def majority_vote(samples: list[str]) -> str:
     """Default aggregation: the first sample of the most common final answer.
 
-    Contract: samples are compared by :func:`vote_key`; blank samples never vote; ties go to the answer
-    seen first. Returns that group's first sample stripped, or ``""`` when no sample has text. Never
-    raises.
+    Blank samples never vote; ties go to the answer seen first.
     """
     groups: dict[str, list[str]] = {}
     for sample in samples:
@@ -121,7 +99,11 @@ def take_sample(
     timeout_seconds: float,
     holder: RunEndingErrorHolder,
 ) -> dict[str, Any]:
-    """One sample at ``context["temperature"]``; see the module text."""
+    """One sample: ``{"sample": <the greeting of SAMPLE_FSM, stripped>}``.
+
+    It starts nothing once *deadline* (a ``time.monotonic()`` reading) has passed: that
+    is an ``AgentTimeoutError``, kept in *holder* with any other run-ending error.
+    """
     try:
         if holder.is_set:
             raise AgentError("the run is ending: no further sample starts")
@@ -148,7 +130,12 @@ def take_sample(
 def tally(
     context: dict[str, Any], aggregate: Callable[[list[str]], str] | None
 ) -> dict[str, Any]:
-    """The vote over the samples that came; see the module text."""
+    """The vote over the samples that came, in sample order.
+
+    ``answer_truncated`` is true when the answer holds a sample the engine cut: the run
+    is then judged ``truncated``, never ``ok``. ``AgentError`` when no sample came, or
+    *aggregate* raises or returns what is not text.
+    """
     entries = context.get(ContextKeys.SAMPLE_ENTRIES)
     arrived = [
         (value["sample"], entry.get("truncated") is True)
@@ -178,7 +165,7 @@ def tally(
     return {
         ContextKeys.SAMPLES: samples,
         ContextKeys.AGGREGATED_ANSWER: aggregated,
-        # the answer is, or holds, a sample the engine cut (D-053 of plan e2f26d0e)
+        # the answer is, or holds, a sample the engine cut
         ContextKeys.ANSWER_TRUNCATED: any(text in aggregated for text in cut_samples),
         ContextKeys.CONFIDENCE: votes / len(samples),
         ContextKeys.ITERATION_COUNT: len(samples),

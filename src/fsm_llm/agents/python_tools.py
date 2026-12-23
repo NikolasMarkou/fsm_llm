@@ -1,8 +1,6 @@
-"""
-Python tool loading for FSM-LLM agents.
+"""Tools for agents from Python files, directories or programmatic definitions.
 
-Enables loading external Python tool definitions as agent tools from
-Python files, directories, or programmatic definitions.
+``PythonToolLoader`` executes the files it loads: load from trusted folders only.
 """
 
 from __future__ import annotations
@@ -26,10 +24,7 @@ from fsm_llm.tools import ToolAnnotations, ToolDefinition, ToolRegistry, callabl
 
 @dataclass
 class PythonToolDefinition:
-    """A structured Python tool that can be loaded as an agent tool.
-
-    Python tools are a higher-level abstraction over tools, supporting
-    categorization, trigger patterns, and directory-based discovery.
+    """A Python tool with a category, loadable as an agent tool.
 
     Example::
 
@@ -38,10 +33,7 @@ class PythonToolDefinition:
             description="Search the web for information",
             category="research",
             execute=search_function,
-            parameter_schema={
-                "properties": {"query": {"type": "string"}},
-                "required": ["query"],
-            },
+            parameter_schema={"properties": {"query": {"type": "string"}}},
         )
     """
 
@@ -61,11 +53,9 @@ class PythonToolDefinition:
     def _from_tool_definition(
         cls, tool_def: ToolDefinition, category: str
     ) -> PythonToolDefinition:
-        """The one conversion from a ``@tool`` function's ``ToolDefinition``.
+        """The one conversion from the ``ToolDefinition`` of a ``@tool`` function.
 
-        Interface contract: *tool_def* needs ``execute_fn``; returns a
-        ``PythonToolDefinition`` carrying every ``ToolDefinition`` field the
-        registry uses. Never raises for a well-formed definition.
+        Carries every ``ToolDefinition`` field the registry uses.
         """
         return cls(
             name=tool_def.name,
@@ -95,22 +85,19 @@ class PythonToolDefinition:
 
 @dataclass(frozen=True)
 class PythonToolLoadReport:
-    """The tools ``load_directory`` found and one ``(file, message)`` pair per
-    file or directory it could not load (message: ``ExcType: text`` or a fixed
-    phrase)."""
+    """The tools ``load_directory`` found and a ``(file, message)`` pair per failure."""
 
     tools: tuple[PythonToolDefinition, ...] = ()
     errors: tuple[tuple[str, str], ...] = ()
 
 
 class PythonToolLoader:
-    """Load Python tools from various sources and convert to tool registries.
+    """Load Python tools from files or functions and convert them to a ``ToolRegistry``.
 
-    Example::
+    It EXECUTES the files it loads. Example::
 
         tools = PythonToolLoader.from_directory("./tools/")
         registry = PythonToolLoader.to_tool_registry(tools)
-        agent = create_agent("react", registry)
     """
 
     @staticmethod
@@ -119,19 +106,12 @@ class PythonToolLoader:
         pattern: str = "*.py",
         category: str | None = None,
     ) -> PythonToolLoadReport:
-        """Load Python tools from a directory, reporting each file it cannot.
+        """Load Python tools from a directory, reporting each file it cannot load.
 
-        Each file defines a ``PYTHON_TOOLS`` list of ``PythonToolDefinition``
-        objects (other entries of the list are ignored); a ``@tool`` function is
-        found by the scan of the module's attributes, not through that list.
-        Files starting with ``_`` and non-``.py`` files are ignored, not
-        errors; ``SystemExit`` and ``KeyboardInterrupt`` from a file propagate.
-        Never raises for a bad file.
-
-        Args:
-            path: Directory path containing Python tool files.
-            pattern: Glob pattern for Python tool files (default: ``*.py``).
-            category: Override category for all loaded Python tools.
+        A file gives its tools through a ``PYTHON_TOOLS`` list and through its ``@tool``
+        functions. Files starting with ``_`` are ignored. Never raises for a bad file;
+        ``SystemExit`` and ``KeyboardInterrupt`` from a file propagate. *category*
+        overrides the category of every loaded tool.
         """
         tool_dir = Path(path)
         if not tool_dir.is_dir():
@@ -165,12 +145,7 @@ class PythonToolLoader:
         pattern: str = "*.py",
         category: str | None = None,
     ) -> list[PythonToolDefinition]:
-        """``load_directory(...).tools`` as a list, with one warning per error.
-
-        Each failed file is also reported with ``warnings.warn`` (a
-        ``UserWarning`` attributed to the caller, so ``disable_warnings()``
-        cannot hide it). Arguments as for ``load_directory``.
-        """
+        """``load_directory(...).tools``, with one ``UserWarning`` per failed file."""
         report = PythonToolLoader.load_directory(path, pattern, category)
         for file, message in report.errors:
             warnings.warn(
@@ -185,18 +160,7 @@ class PythonToolLoader:
         *functions: Callable[..., Any],
         category: str = "general",
     ) -> list[PythonToolDefinition]:
-        """Create Python tools from ``@tool``-decorated functions.
-
-        Each function must have a ``_tool_definition`` attribute
-        (set by the ``@tool`` decorator).
-
-        Args:
-            functions: Decorated functions to convert.
-            category: Category to assign to all Python tools.
-
-        Returns:
-            List of PythonToolDefinition objects.
-        """
+        """Create Python tools from ``@tool``-decorated functions, all in *category*."""
         tools = []
         for fn in functions:
             tool_def = getattr(fn, "_tool_definition", None)
@@ -213,16 +177,7 @@ class PythonToolLoader:
         python_tools: list[PythonToolDefinition],
         registry: ToolRegistry | None = None,
     ) -> ToolRegistry:
-        """Convert Python tools to a ``ToolRegistry``.
-
-        Args:
-            python_tools: Python tools to register.
-            registry: Existing registry to add to.
-                If None, creates a new one.
-
-        Returns:
-            ToolRegistry with all Python tools registered.
-        """
+        """Register *python_tools* in *registry* (default: a new one) and return it."""
         reg = registry if registry is not None else ToolRegistry()
         for tool in python_tools:
             reg.register(tool.to_tool_definition())
@@ -232,14 +187,7 @@ class PythonToolLoader:
     def by_category(
         python_tools: list[PythonToolDefinition],
     ) -> dict[str, list[PythonToolDefinition]]:
-        """Group Python tools by category.
-
-        Useful for building hierarchical classification schemas
-        where categories map to domains.
-
-        Returns:
-            Dict mapping category names to Python tool lists.
-        """
+        """Group Python tools by category."""
         groups: dict[str, list[PythonToolDefinition]] = {}
         for tool in python_tools:
             groups.setdefault(tool.category, []).append(tool)
@@ -250,14 +198,9 @@ class PythonToolLoader:
         file_path: Path,
         category_override: str | None = None,
     ) -> list[PythonToolDefinition]:
-        """Load Python tools from a single Python file.
+        """Load Python tools from a single Python file; raises for one it cannot load.
 
-        Raises for a file it cannot load (``load_directory`` records it).
-
-        .. warning::
-
-           This method executes arbitrary Python code from *file_path* via
-           ``importlib``.  Only load Python tool files from **trusted sources**.
+        It executes arbitrary Python code from *file_path*: trusted sources only.
         """
         if file_path.suffix != ".py":
             logger.warning(f"Skipping non-Python tool file: {file_path}")
@@ -282,7 +225,6 @@ class PythonToolLoader:
 
             tools: list[PythonToolDefinition] = []
 
-            # Check for explicit PYTHON_TOOLS list
             if hasattr(module, "PYTHON_TOOLS"):
                 for tool in module.PYTHON_TOOLS:
                     if isinstance(tool, PythonToolDefinition):
@@ -290,12 +232,11 @@ class PythonToolLoader:
                             tool.category = category_override
                         tools.append(tool)
             # Names already provided via PYTHON_TOOLS win; the @tool scan skips them so
-            # one function listed in both places is not loaded twice (PT-07).
+            # one function listed in both places is not loaded twice.
             explicit_names = {tool.name for tool in tools}
             # Dedupe the @tool scan on the tool name against the @tool functions already loaded too (an alias loaded one twice): the first in dir() order wins, never last-wins.
             tool_attrs: dict[str, tuple[str, Any]] = {}
 
-            # Check for @tool decorated functions
             for attr_name in dir(module):
                 obj = getattr(module, attr_name)
                 if callable(obj) and hasattr(obj, "_tool_definition"):

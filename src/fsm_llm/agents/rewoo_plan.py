@@ -1,15 +1,7 @@
-"""The plan executor of the REWOO pattern: the body of the private primitive ``rewoo_execute``.
+"""The plan executor of the REWOO pattern: the body of ``rewoo_execute``.
 
-Interface contract: ``execute_plans(context, tools) -> dict`` (applied by the ``execute_plans`` state of
-``patterns/rewoo.json`` through ``pattern_primitives``) runs the ``plan_blueprint`` steps one after
-another with ``tools.execute`` (no model call), substituting ``#E<n>`` references, and returns the
-context update (``evidence``, ``evidence_status`` and the trace entries under ``rewoo_trace``, all three
-always, empty for a plan that is not a list). Never raises for a tool: a failed call stores its error text. ``AgentError``, before the
-next tool runs, when the registry holds a ``requires_approval`` tool. A plan cut off at ``max_tokens``
+It makes no model call and has no approval path. A plan cut off at ``max_tokens``
 never gets here (the graph takes ``plan_cut``).
-``substitute_evidence_refs(value, evidence)`` replaces ``#E<n>`` in a string, dict or list (an unknown
-reference becomes ``[unavailable]``); ``evidence_id(raw, position)`` is the ``E<n>`` key of a plan step
-(never raises).
 """
 
 from __future__ import annotations
@@ -29,12 +21,10 @@ _PLAN_ID = re.compile(r"#?E?(\d+)", re.IGNORECASE)
 
 
 def evidence_id(raw: Any, position: int) -> str:
-    """The ``E<n>`` evidence key of a plan step.
+    """The ``E<n>`` evidence key of a plan step. Never raises.
 
-    ``raw`` is the step's ``plan_id``: an integer (or integral float) or a
-    string ``"1"``/``"E1"``/``"#E1"`` gives ``E<n>``; anything else (missing,
-    bool, unparsable) gives ``E<position>``, the step's 1-based position among
-    the plan's dict steps, with a WARNING when a value was present. Never raises.
+    *raw* may be ``1``, ``"1"``, ``"E1"`` or ``"#E1"``; anything else gives the step's
+    1-based *position*.
     """
     if isinstance(raw, int) and not isinstance(raw, bool):
         return f"E{raw}"
@@ -50,7 +40,10 @@ def evidence_id(raw: Any, position: int) -> str:
 
 
 def substitute_evidence_refs(value: Any, evidence: dict[str, str]) -> Any:
-    """Recursively substitute #EN references with evidence values."""
+    """Replace ``#E<n>`` references in a string, dict or list with evidence values.
+
+    An unknown reference becomes ``[unavailable]``.
+    """
     if isinstance(value, str):
 
         def replace_ref(match: re.Match[str]) -> str:
@@ -71,7 +64,12 @@ def substitute_evidence_refs(value: Any, evidence: dict[str, str]) -> Any:
 
 # A plan cut off at max_tokens runs no tool (`patterns/rewoo.json` routes it to `plan_cut`): never drop that edge or execute a salvaged prefix.
 def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any]:
-    """Execute all planned tool calls, substituting #EN variable references."""
+    """Run the ``plan_blueprint`` steps in order with ``tools.execute``.
+
+    Returns ``evidence``, ``evidence_status`` and ``rewoo_trace``, always all three.
+    Never raises for a tool: a failed call stores its error text. ``AgentError`` when
+    the registry holds a ``requires_approval`` tool.
+    """
     plan_blueprint = context.get(ContextKeys.PLAN_BLUEPRINT, [])
     if not isinstance(plan_blueprint, list):
         logger.warning("plan_blueprint is not a list, skipping execution")
@@ -98,7 +96,6 @@ def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any
             )
         )
 
-        # Normalize tool_input to dict
         if isinstance(tool_input, str):
             tool_input = {"input": tool_input}
         elif not isinstance(tool_input, dict):
@@ -133,7 +130,7 @@ def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any
                 "thought": description,
                 "plan_id": plan_id,
                 "tool_name": tool_name,
-                # Redacted copy.
+                # the redacted copy: the tool got the real input
                 "tool_input": redact_secret_entries(tool_input),
                 "description": description,
                 "result": result.summary,

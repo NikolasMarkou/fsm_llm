@@ -1,29 +1,12 @@
-"""
-Open Knowledge Format (OKF) for agents: read tools, a memory backend, exporters.
+"""Open Knowledge Format (OKF) for agents: read tools, a memory backend, exporters.
 
-The format itself (models, parser, loader, links, search, writer) is core
-``fsm_llm.okf``; this module only adapts it to agents and imports core and
-sibling agents modules, never litellm.
+Bundle text is untrusted. It reaches a model only as the output of a read-only tool
+under ``OKF_UNTRUSTED_LABEL`` or as a one-line ``OKFMemoryBackend`` summary under
+``OKF_SUMMARY_LABEL``, both capped and control-stripped, NEVER as a description or an
+instruction: the descriptions below are module constants.
 
-Bundle text is untrusted third-party prose. It reaches a model in exactly two
-ways, both capped and control-character-stripped:
-
-- as the OUTPUT of a read-only tool (``create_okf_tools``), under a fixed
-  developer-authored label saying it is data, not instructions;
-- as one-line summaries from ``OKFMemoryBackend.search``, each starting with
-  ``OKF_SUMMARY_LABEL``, which ``augment_task_with_memories`` concatenates into
-  the task string (so they also pass ``sanitize_text_for_prompt``). Bodies are
-  never returned there.
-
-It is NEVER a tool ``description``, a parameter description, an
-``Agent`` ``instructions`` value, a persona or a state instruction. The
-descriptions below are module constants; the bundle cannot change them.
-
-The exporters (``export_semantic_memory``, ``export_agent_result``) are plain
-functions, not tools: a write tool would need ``requires_approval`` and HITL.
-Actor convention in written bundles: ``generated.by`` is ``fsm-llm/<version>``
-(a process), and no ``verified`` entry is ever written, so every export reads as
-``unverified``; a person who reviews a file adds ``verified: [{by: "human:..."}]``.
+The exporters are plain functions, not tools: a write tool would need approval. An
+export never writes a ``verified`` entry, so it reads as unverified.
 """
 
 from __future__ import annotations
@@ -232,41 +215,13 @@ def create_okf_tools(
 ) -> ToolRegistry:
     """Register four read-only tools over *bundle*; return the registry.
 
-    Interface contract:
-        - Tools: ``okf_list(type="", prefix="", offset=0)``,
-          ``okf_read(id, offset=0)``, ``okf_search(query, limit=5)``,
-          ``okf_links(id)``. Each is annotated ``read_only``, ``idempotent``,
-          not destructive, not open world. Registered into *registry* (a new
-          one when ``None``), which is returned; a name already there is
-          replaced (the registry warns).
-        - Descriptions and parameter descriptions are the module constants
-          ``OKF_TOOL_DESCRIPTIONS`` and ``OKF_TOOL_PARAMETERS``; nothing taken
-          from the bundle ever reaches them.
-        - Every reply starts with ``OKF_UNTRUSTED_LABEL``, then (when the
-          bundle was loaded incompletely, ``bundle.incomplete``) the fixed
-          ``okf.incomplete_note`` line: issue CODES only, never issue text. A
-          warning is logged once at construction. The reply passes
-          ``strip_unsafe_text`` and is sized so that the agent loop's whole
-          observation entry (``[Step n] Tool: .. | Input: .. | Result: ..``,
-          the call's echoed arguments and a margin for extra keys the model
-          adds included) stays within ``Defaults.MAX_OBSERVATION_LENGTH`` and
-          is not cut unless the echoed input is far larger than that margin
-          (then the loop's cut is visible; see ``untrusted_reply.reply_budget``). ``okf_read``
-          gives a header (id, type, title, trust as claimed by the bundle,
-          flags in capitals) then a body page of at most
-          ``OKF_READ_PAGE_CHARS`` (shorter when the header or the echoed input
-          is long) and a ``next offset: N`` line when more follows; the pages
-          of one concept add up to its control-stripped body. List and search
-          pages hold at most ``OKF_LIST_MAX_ITEMS`` concepts.
-        - ``include_deprecated`` (a developer choice, never a model parameter)
-          decides whether list and search show deprecated concepts. An explicit
-          ``okf_read`` or ``okf_links`` of a deprecated id always works and says
-          ``DEPRECATED``.
-        - Parameters from a small model are clamped, never raised on: a
-          non-int or negative ``offset`` is 0, ``limit`` is 1..10, a missing or
-          unknown ``id`` gives a short message and at most 5 close ids.
-        - The tools only read the in-memory bundle; two threads may call them
-          at once.
+    The tools are ``okf_list(type="", prefix="", offset=0)``, ``okf_read(id,
+    offset=0)``, ``okf_search(query, limit=5)`` and ``okf_links(id)``; *registry*
+    defaults to a new one, and a name already there is replaced. Every reply starts with
+    ``OKF_UNTRUSTED_LABEL`` (then a fixed note for an incomplete bundle), is
+    control-stripped and paged (``next offset: N``). *include_deprecated* decides
+    whether list and search show deprecated concepts; reading one by id always works.
+    Model parameters are clamped, never raised on.
     """
     tools = registry if registry is not None else ToolRegistry()
     _warn_incomplete(bundle, "create_okf_tools")
@@ -385,41 +340,15 @@ def create_okf_tools(
 class OKFMemoryBackend:
     """A read-only ``MemoryBackend`` over a bundle, for the ``auto_memory`` pattern.
 
-    Interface contract:
-        - ``search(query, k=5)`` -> ``[(summary_text, score, {"id", "type"})]``
-          best first, ``k`` clamped to 1..``OKF_SUMMARY_MAX_ITEMS``; ``[]`` for
-          a blank or non-string query. ``summary_text`` is ONE line starting
-          with ``OKF_SUMMARY_LABEL`` (id, title, description, trust as claimed
-          by the bundle, flags) passed through ``sanitize_text_for_prompt``
-          because ``augment_task_with_memories`` concatenates it into the task
-          string; a body is never returned. Both routes (lexical, store)
-          label. ``score`` is in 0..1; for the lexical path it is the bundle's
-          coverage score (on the query without common stop words) times 2,
-          capped at 1, so the default ``recall_min_score`` of 0.25 keeps a
-          concept matching about an eighth of the query and drops unrelated
-          ones.
-        - ``add(text, *args, **kwargs)`` is a documented NO-OP returning
-          ``None``: the bundle is read-only, so ``auto_remember=True`` persists
-          nothing here (use ``export_agent_result`` to write a run). It never
-          raises, so the ``auto_memory`` steps log nothing.
-        - With a ``store`` (``SemanticMemoryStore``), ``reindex()`` upserts one
-          entry per non-deprecated concept (entry id = concept id, text = the
-          summary, metadata ``{"id", "type"}``; use a store dedicated to the
-          bundle, a same-named entry is replaced) and returns the count, and
-          ``search`` ranks with the store (cosine scores clamped to 0..1). The
-          returned text is always re-built from the bundle concept named by the
-          hit's ``metadata["id"]`` (hits for ids not in the bundle, and for
-          deprecated ones, are dropped), never taken from the store. An empty
-          store, a store that raises and a store with no usable hit (its embedding
-          provider down) fall back to the lexical path.
-        - ``include_deprecated`` as in ``create_okf_tools``. A bundle loaded
-          incompletely is logged once at construction and shown by
-          ``incomplete``; the lines themselves stay as above.
-        - Recalled lines land in the TASK under the header of
-          ``augment_task_with_memories`` (default ``[Relevant things you
-          remember]``, which reads as trusted; the ``auto_memory`` steps have no
-          setting for it). A caller of that function should pass a ``header``
-          saying the lines are untrusted bundle content, as each label does.
+    ``search(query, k=5)`` returns ``[(summary_text, score, {"id", "type"})]`` best
+    first: one sanitized line per concept starting with ``OKF_SUMMARY_LABEL``, never a
+    body. ``add`` is a no-op: the bundle is read-only (use ``export_agent_result`` to
+    write a run).
+
+    With a ``store`` (a ``SemanticMemoryStore`` dedicated to the bundle), ``reindex()``
+    upserts one entry per non-deprecated concept and ``search`` ranks with the store.
+    The returned text is always rebuilt from the bundle, never taken from the store, and
+    a store with no usable hit falls back to the lexical path.
     """
 
     def __init__(
@@ -462,8 +391,8 @@ class OKFMemoryBackend:
     def _store_hits(self, query: str, k: int) -> list[tuple[OKFConcept, float]] | None:
         """Concept hits ranked by the store, or ``None`` for the lexical path.
 
-        ``None`` also for no usable hit: a store whose provider is down finds
-        nothing, which must not hide the lexical path.
+        ``None`` also for no usable hit: a store whose provider is down must not hide
+        the lexical path.
         """
         store = self._store
         if store is None or len(store) == 0:
@@ -524,17 +453,10 @@ def export_semantic_memory(
 ) -> list[Path]:
     """Write the entries of *store* as an OKF bundle under *directory*.
 
-    Interface contract:
-        - Each entry becomes one concept under ``memory/`` through core
-          ``engine.okf_bridge.bundle_from_memory_entries`` and ``okf.write_bundle`` (the
-          same two calls as ``fsm-llm-okf export``, so both routes write the
-          same files; only ``generated.at`` differs). Only ``id``, ``text`` and
-          ``metadata`` are read, embeddings are never exported, secret-looking
-          metadata is dropped by core, and every export reads as unverified.
-        - Returns the paths written (concepts and ``index.md``).
-        - Raises ``OKFError`` when no entry can be exported, or from
-          ``write_bundle`` (nothing is written when it refuses; an existing
-          file is replaced only with ``overwrite=True``).
+    Only ``id``, ``text`` and ``metadata`` are read: embeddings are never exported.
+    Returns the paths written. Raises ``OKFError`` when no entry can be exported or
+    ``write_bundle`` refuses (an existing file is replaced only with
+    ``overwrite=True``).
     """
     entries = [
         {"id": e.id, "text": e.text, "metadata": dict(e.metadata)}
@@ -572,22 +494,10 @@ def export_agent_result(
 ) -> Path:
     """Write one finished run as an OKF concept under ``runs/`` in *directory*.
 
-    Interface contract:
-        - One concept: ``type: Agent Run``, id ``runs/<UTC timestamp>-<8 hex>``
-          (two calls never collide), body = the task (when given), the answer
-          and the tool-call trace, each cut at 20,000 characters (at most 50
-          calls, 300 characters each). The trace is ``result.detail["trace"]``
-          (the dumped tool calls of an ``Agent`` run, with the already-redacted
-          tool inputs, re-redacted here through ``redact_secret_entries``);
-          ``result.outputs`` (the public context) is NEVER read.
-        - ``status: draft`` when ``result.success`` is False (a forced stop
-          keeps its answer but is not a verified one); ``generated`` is
-          ``{by: fsm-llm/<version>, at: now in UTC with an offset}``; there is
-          no ``verified``.
-        - Writes no ``index.md`` (``directory`` may be an existing bundle whose
-          index is not ours to replace) and returns the path of the concept
-          file. Raises ``OKFError`` from ``write_bundle`` (e.g. a symlinked
-          directory).
+    The body is the task (when given), the answer and the redacted tool-call trace of
+    ``result.detail["trace"]``; ``result.outputs`` is NEVER read. ``status`` is
+    ``draft`` when the run did not succeed. Writes no ``index.md`` and returns the path
+    of the concept file. Raises ``OKFError`` from ``write_bundle``.
     """
     now = datetime.now(UTC)
     # The result is a `RunResult` (`answer`, `success`, `detail`): never read its facts through a defaulted `getattr`, and never read `outputs` (public context stays out of a bundle).

@@ -1,9 +1,6 @@
-"""
-Semantic Tool Retrieval.
+"""Semantic tool retrieval: a ``ToolRegistry`` that picks tools by embedding.
 
-Extends ToolRegistry with embedding-based retrieval for scalable tool
-selection. Embeds through core's :class:`fsm_llm.llm.LiteLLMEmbedder` (no
-new dependencies) or a caller-supplied ``embed_fn``.
+Embeds through core's ``LiteLLMEmbedder`` or a caller-supplied ``embed_fn``.
 """
 
 from __future__ import annotations
@@ -25,22 +22,9 @@ def embedding_backend(
 ) -> similarity.EmbedTextsFn:
     """The batch embedding function of a semantic store or registry.
 
-    Shared by :class:`SemanticToolRegistry` and
-    :class:`fsm_llm.agents.semantic_memory.SemanticMemoryStore`.
-
-    Args:
-        embedding_model: Model of the default :class:`LiteLLMEmbedder`, used
-            when ``embed_fn`` is ``None``.
-        embed_fn: Optional custom backend, called once per text.
-
-    Returns:
-        ``texts -> vectors``, one vector per text, in order. The default
-        backend sends all texts in one provider request.
-
-    Raises:
-        ValueError: ``embed_fn`` is ``None`` and ``embedding_model`` is empty.
-        The returned function raises whatever the backend raises; callers
-        own the degrade path.
+    Returns ``texts -> vectors``, in order. Raises ``ValueError`` when *embed_fn* is
+    ``None`` and *embedding_model* is empty. The returned function raises whatever the
+    backend raises: callers own the degrade path.
     """
     if embed_fn is None:
         return LiteLLMEmbedder(embedding_model).embed
@@ -58,29 +42,17 @@ def _tool_text(tool: ToolDefinition) -> str:
 
 
 class SemanticToolRegistry(ToolRegistry):
-    """ToolRegistry with embedding-based semantic retrieval.
+    """A ``ToolRegistry`` with embedding-based semantic retrieval.
 
-    Embeds tool descriptions at registration time and retrieves the
-    top-K most relevant tools for a given query using cosine similarity.
-    Falls back to the full tool list for small registries (fewer than
-    ``FALLBACK_THRESHOLD`` tools, currently 10) or when embedding fails.
-
-    Embeds through a :class:`fsm_llm.llm.LiteLLMEmbedder` built from
-    ``embedding_model``, so any LiteLLM embedding provider works (OpenAI,
-    Ollama, Cohere, etc.), or through ``embed_fn`` when given (a custom
-    backend; ``embedding_model`` is then only a label).
+    Embeds tool descriptions at registration and retrieves the most relevant tools for a
+    query by cosine similarity, through a ``LiteLLMEmbedder`` of ``embedding_model`` or
+    through ``embed_fn``. Falls back to the full tool list for fewer than
+    ``FALLBACK_THRESHOLD`` tools or when embedding fails.
 
     Example::
 
-        from fsm_llm.agents.semantic_tools import SemanticToolRegistry
-
-        registry = SemanticToolRegistry(
-            embedding_model="ollama/embeddinggemma-2:740m",
-        )
-        registry.register_function(search_web, name="search", description="Search the web")
-        registry.register_function(calc, name="calculator", description="Do math")
-
-        # Retrieve top-3 tools relevant to query
+        registry = SemanticToolRegistry(embedding_model="ollama/embeddinggemma-2:740m")
+        registry.register_function(search_web, name="search", description="Search")
         tools = registry.retrieve("what is 2+2?", top_k=3)
     """
 
@@ -106,9 +78,7 @@ class SemanticToolRegistry(ToolRegistry):
         self._embeddings: dict[str, list[float]] = {}
 
     def _empty_like(self) -> SemanticToolRegistry:
-        """The ``subset`` hook: the same settings and the SAME embedding backend object, with
-        ``auto_embed`` off so registering the kept tools makes no embedding call (``subset``
-        copies their vectors and puts ``auto_embed`` back)."""
+        """The ``subset`` hook: the same settings and the SAME embedding backend."""
         clone = type(self)(
             self._embedding_model,
             self._default_top_k,
@@ -119,12 +89,7 @@ class SemanticToolRegistry(ToolRegistry):
         return clone
 
     def subset(self, names: Iterable[str]) -> SemanticToolRegistry:
-        """A semantic registry over the named tools only: the index is the subset's.
-
-        The vectors of the kept tools are copied from this registry, no backend call is made,
-        and a kept tool that has no vector is embedded by ``retrieve`` as for any registry. See
-        ``ToolRegistry.subset``.
-        """
+        """A semantic registry over the named tools only, with their vectors copied."""
         narrowed = super().subset(names)
         assert isinstance(narrowed, SemanticToolRegistry)
         with self._embeddings_lock:
@@ -141,7 +106,7 @@ class SemanticToolRegistry(ToolRegistry):
     def register(
         self, tool: ToolDefinition, *, replace: bool = False
     ) -> SemanticToolRegistry:
-        """Register a tool and optionally compute its embedding.
+        """Register a tool and, with ``auto_embed``, compute its embedding.
 
         A refused duplicate (``replace=False``) raises before anything is embedded.
         """
@@ -151,10 +116,10 @@ class SemanticToolRegistry(ToolRegistry):
         return self
 
     def _embed_tool(self, tool: ToolDefinition) -> None:
-        """Compute and cache embedding for a tool's description."""
+        """Compute and cache the embedding of a tool's description."""
         text = _tool_text(tool)
         try:
-            # `_get_embedding` is a network call — it runs OUTSIDE the lock; only
+            # `_get_embedding` is a network call: it runs OUTSIDE the lock; only
             # the dict write below is guarded.
             embedding = self._get_embedding(text)
         except Exception as e:
@@ -172,53 +137,35 @@ class SemanticToolRegistry(ToolRegistry):
         query: str,
         top_k: int | None = None,
     ) -> list[ToolDefinition]:
-        """Retrieve the top-K most relevant tools for a query.
+        """Return the *top_k* most relevant tools for *query*, most relevant first.
 
-        Falls back to full tool list if:
-        - Registry has fewer than FALLBACK_THRESHOLD tools
-        - No embeddings are available
-        - Embedding the query fails
-
-        Args:
-            query: The user query or task description.
-            top_k: Number of tools to return (at least 1). Defaults to
-                self._default_top_k.
-
-        Returns:
-            List of ToolDefinitions, most relevant first.
-
-        Raises:
-            ValueError: the number to return is below 1.
+        Falls back to the full tool list (see the class). ``ValueError`` for *top_k*
+        below 1.
         """
         k = self._default_top_k if top_k is None else top_k
         if k < 1:
             raise ValueError(f"top_k must be at least 1, got {k}")
         all_tools = self.list_tools()
 
-        # Fallback for small registries
         if len(all_tools) < self.FALLBACK_THRESHOLD:
             return all_tools
 
-        # Fallback if no embeddings
         with self._embeddings_lock:
             has_embeddings = bool(self._embeddings)
         if not has_embeddings:
             logger.debug("No tool embeddings available, returning all tools")
             return all_tools
 
-        # Embed the query
         try:
             query_embedding = self._get_embedding(query)
         except Exception as e:
             logger.warning(f"Query embedding failed, returning all tools: {e}")
             return all_tools
 
-        # Lazily (re-)embed any registered tool whose embedding is missing, e.g.
-        # a transient failure at register time. Without this, a tool that failed
-        # to embed while others succeeded is silently unreachable forever: it is
+        # Lazily embed any registered tool whose embedding is missing (a transient
+        # failure at register time). Without this such a tool is unreachable: it is
         # never scored below, and the all-tools fallback only fires when
-        # _embeddings is COMPLETELY empty (AI3-004). Persistent failures are
-        # logged by _embed_tool and simply remain unscored.
+        # _embeddings is COMPLETELY empty.
         with self._embeddings_lock:
             unembedded = [t for t in all_tools if t.name not in self._embeddings]
         for tool in unembedded:
@@ -232,16 +179,13 @@ class SemanticToolRegistry(ToolRegistry):
         with self._embeddings_lock:
             embedding_snapshot = list(self._embeddings.items())
 
-        # Score each tool
         scores: list[tuple[str, float]] = []
         for tool_name, tool_embedding in embedding_snapshot:
             score = similarity.cosine_similarity(query_embedding, tool_embedding)
             scores.append((tool_name, score))
 
-        # Sort by score descending
         scores.sort(key=lambda x: x[1], reverse=True)
 
-        # Return top-K
         result = []
         for tool_name, _score in scores[:k]:
             try:
@@ -256,11 +200,9 @@ class SemanticToolRegistry(ToolRegistry):
         return result
 
     def rebuild_embeddings(self) -> int:
-        """Rebuild all tool embeddings in one batch request.
+        """Rebuild all tool embeddings in one batch request; return the number embedded.
 
-        Returns the number of tools embedded: all of them, or 0 when there are
-        no tools (the backend is not called) or the batch fails (logged at WARNING; ``retrieve`` then re-embeds lazily or
-        falls back to the full list).
+        Returns 0 when there are no tools or the batch fails (logged at WARNING).
         """
         with self._embeddings_lock:
             self._embeddings.clear()
@@ -282,12 +224,7 @@ class SemanticToolRegistry(ToolRegistry):
     def to_prompt_description(
         self, query: str | None = None, top_k: int | None = None
     ) -> str:
-        """Generate prompt description, optionally filtered by semantic relevance.
-
-        Args:
-            query: If provided, only include semantically relevant tools.
-            top_k: Number of tools to include when filtering.
-        """
+        """The prompt description; with *query*, of the *top_k* relevant tools only."""
         if query is not None:
             tools = self.retrieve(query, top_k=top_k)
             if not tools:
@@ -300,11 +237,11 @@ class SemanticToolRegistry(ToolRegistry):
 
     @property
     def embedding_model(self) -> str:
-        """Return the configured embedding model."""
+        """The configured embedding model."""
         return self._embedding_model
 
     @property
     def embedded_tool_count(self) -> int:
-        """Return the number of tools with cached embeddings."""
+        """The number of tools with cached embeddings."""
         with self._embeddings_lock:
             return len(self._embeddings)

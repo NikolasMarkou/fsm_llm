@@ -1,18 +1,6 @@
-"""
-Persistence for agent WorkingMemory.
+"""Persistence for an agent's ``WorkingMemory``, which ``FileSessionStore`` leaves out.
 
-``fsm_llm.engine.session.FileSessionStore`` persists FSM conversation state but NOT an
-agent's :class:`~fsm_llm.memory.WorkingMemory` (only the flat ``context_data``
-dict is saved). So even when an agent correctly calls ``remember``, those facts
-are lost on process restart. This module closes that gap additively:
-
-- :func:`save_working_memory` / :func:`load_working_memory` — file helpers
-  (atomic JSON, lossless for JSON-native buffer values).
-- :class:`MemorySessionStore` — a ``SessionStore`` that wraps any base store and
-  co-persists a ``WorkingMemory`` per session, so FSM state and working memory
-  are saved/restored together through one object.
-
-Nothing imports this by default; it is opt-in.
+Opt-in: nothing imports this module by default.
 """
 
 from __future__ import annotations
@@ -41,12 +29,10 @@ def _check_id(session_id: str) -> None:
 
 
 def save_working_memory(memory: WorkingMemory, path: str) -> None:
-    """Atomically write a WorkingMemory snapshot to a JSON file.
+    """Atomically write a ``WorkingMemory`` snapshot to a JSON file.
 
-    Values are serialised through ``fsm_llm.context.filtering.redacting_json_default``:
-    a non-JSON value outside its exact stdlib scalar keep-set is written as
-    ``"<redacted:TypeName>"``, NOT as its ``str()`` (a ``set`` or a ``Path``
-    does not survive the round trip as usable text).
+    A value that is not JSON is written as ``"<redacted:TypeName>"``, NOT as its
+    ``str()``: a ``set`` or a ``Path`` does not survive the round trip.
     """
     target = os.path.expanduser(path)
     parent = os.path.dirname(target)
@@ -67,7 +53,7 @@ def save_working_memory(memory: WorkingMemory, path: str) -> None:
 
 
 def load_working_memory(path: str) -> WorkingMemory:
-    """Load a WorkingMemory snapshot previously written by save_working_memory.
+    """Load a ``WorkingMemory`` snapshot written by ``save_working_memory``.
 
     ``OSError`` for a missing file and for one that is not a regular file (a FIFO).
     """
@@ -80,21 +66,10 @@ def load_working_memory(path: str) -> WorkingMemory:
 class MemorySessionStore(SessionStore):
     """A ``SessionStore`` that co-persists a ``WorkingMemory`` per session.
 
-    Delegates all FSM session-state persistence to a wrapped base store
-    (default: a :class:`FileSessionStore`), and stores each session's
-    ``WorkingMemory`` as a sibling JSON file under ``<directory>/_memory/``.
-
-    Use :meth:`save_session_with_memory` / :meth:`load_session_with_memory` to
-    persist and restore both together.
-
-    Args:
-        base: Base store for ``SessionState``. Defaults to a
-            ``FileSessionStore(directory)``.
-        directory: Root directory. Required when ``base`` is omitted; also the
-            location of the ``_memory`` subdir for WorkingMemory snapshots.
-            When omitted beside a ``base`` that keeps its files in a directory
-            (a ``FileSessionStore``), that directory is used; a ``base`` with
-            none needs this argument (``ValueError`` otherwise).
+    Session state goes to *base* (default ``FileSessionStore(directory)``); each
+    session's ``WorkingMemory`` is a JSON file under ``<directory>/_memory/``.
+    *directory* defaults to that of a *base* that has one; a *base* with none needs it
+    (``ValueError`` otherwise).
     """
 
     def __init__(
@@ -138,11 +113,11 @@ class MemorySessionStore(SessionStore):
         return self._mem_dir / f"{session_id}.mem.json"
 
     def save_memory(self, session_id: str, memory: WorkingMemory) -> None:
-        """Persist a WorkingMemory for ``session_id``."""
+        """Persist a ``WorkingMemory`` for *session_id*."""
         save_working_memory(memory, str(self._mem_path(session_id)))
 
     def load_memory(self, session_id: str) -> WorkingMemory | None:
-        """Load the WorkingMemory for ``session_id`` (None if absent)."""
+        """Load the ``WorkingMemory`` of *session_id*, ``None`` if absent."""
         path = self._mem_path(session_id)
         if not path.exists():
             return None
@@ -154,12 +129,12 @@ class MemorySessionStore(SessionStore):
         state: SessionState,
         memory: WorkingMemory,
     ) -> None:
-        """Persist both FSM session state and working memory atomically-ish."""
+        """Persist the session state, then the working memory (two writes)."""
         self.save(session_id, state)
         self.save_memory(session_id, memory)
 
     def load_session_with_memory(
         self, session_id: str
     ) -> tuple[SessionState | None, WorkingMemory | None]:
-        """Restore both FSM session state and working memory."""
+        """Restore both the session state and the working memory."""
         return self.load(session_id), self.load_memory(session_id)

@@ -1,11 +1,7 @@
-"""The HITL side of ``Agent`` (``HitlGateMixin``): when a run needs approval and what is refused (a
-mixin so that ``agent.py`` stays under its size ceiling).
+"""``HitlGateMixin``: when a run of ``Agent`` needs approval and what is refused.
 
-``_hitl_active`` selects the ``approval`` variant of a graph pattern; the two refusals keep a
-flagged tool out of a run nobody can decide on. The ask and the grant are the ENGINE's, once,
-inside the ``call`` form (``engine/api/primitive_approval.py``, ``API(approver=)``): an agent holds
-no grant and writes no approval key. This is a security boundary: read the comments below
-before editing.
+The ask and the grant are the ENGINE's: an agent holds no grant and writes no
+approval key. This is a security boundary: read the comments below before editing.
 """
 
 from __future__ import annotations
@@ -38,14 +34,8 @@ class HitlGateMixin:
     def _refuse_unapprovable_flagged_tools(self) -> None:
         """Raise ``AgentError`` when flagged tools exist and nobody can decide on them.
 
-        For the files with an HITL path (``react``, ``reflexion``, ``reasoning_react``). Call it in
-        ``__init__`` after ``self.tools`` and ``self.hitl`` are set and at the
-        start of ``run()``/``arun()`` (a registry can gain a flagged tool
-        after construction). Raises when ``self.tools`` holds a
-        ``requires_approval`` tool and ``self.hitl`` is ``None`` or has neither
-        an approval callback nor a policy. With a policy and no callback it
-        only WARNS: the policy owns the decision, and a call it gates raises
-        ``ApprovalDeniedError``. No-op without a flagged tool.
+        For the files with an HITL path. With a policy and no callback it only WARNS:
+        the policy owns the decision. Called at construction and at every run start.
         """
         # Fail closed: a requires_approval tool with nobody to approve raises, never a warning; an explicit policy owns its decision and never raises here.
         flagged = flagged_tool_names(getattr(self, "tools", None))
@@ -70,10 +60,7 @@ class HitlGateMixin:
     def _refuse_flagged_tools(self) -> None:
         """Raise ``AgentError`` when ``self.tools`` holds a ``requires_approval`` tool.
 
-        For the files with no HITL path (``rewoo``, ``plan_execute``, ``parallel_react``,
-        ``native_fc``). Call it in ``__init__`` after ``self.tools`` is set and at
-        the start of ``run()``, before any LLM call: a registry can gain a
-        flagged tool after construction. No-op without a registry.
+        For the files with no HITL path. Called at construction and at every run start.
         """
         # Fail closed, never a warning, and keep the run() re-check: these patterns run tools with no approval gate, so a flagged tool would run unapproved.
         flagged = flagged_tool_names(getattr(self, "tools", None))

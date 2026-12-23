@@ -1,22 +1,7 @@
-"""The one private step of ``patterns/parallel_react.json``: write down what a batch of tools returned.
+"""The private step of ``patterns/parallel_react.json``: record a batch of tool results.
 
-The file's ``act`` state is a ``parallel`` state: the engine applies the agent's own tools, one branch per
-call of the batch, and writes one ``{status, reason, value}`` entry per branch, in order
-(``engine/api/parallel_run.py``). This module only turns those entries into the observations and the trace
-the loop reads, through the private tool ``parallel_react_record`` (``pattern_primitives``).
-
-Interface contract:
-
-- ``record_batch(context) -> dict``: *context* holds ``batch`` (the calls, each ``{tool_name, tool_input}``),
-  ``batch_results`` (the entries of the branches, same order), ``observations`` and ``trace`` (a copy of
-  ``agent_trace``, which a call may not name). Returns ``observations``, ``batch_steps`` (the trace steps
-  of this batch alone: the graph appends them to ``agent_trace``), ``observation_count`` and
-  ``tool_status`` (the batch status:
-  one timed-out call makes it ``unknown`` whatever else succeeded, else ``success`` when any call
-  succeeded, else ``failed``). Every returned value is set. A call whose entry is missing (a batch and a
-  result list of another length) is not recorded. The text of a result its entry marks ``truncated`` starts with
-  a note that it was cut, and shows the head of what is left. The text of a failed call names its reason code and
-  never the tool's own error. Never raises.
+The engine runs the tools of a batch in a ``parallel`` state; this module only turns
+its entries into the observations and the trace the loop reads.
 """
 
 from __future__ import annotations
@@ -50,7 +35,7 @@ def _shown(name: str, entry: Any) -> tuple[str, str]:
         shown = smart_truncate(str(entry.get("value")), Defaults.MAX_OBSERVATION_LENGTH)
         if (
             entry.get("truncated") is True
-        ):  # the engine cut it (D-053): say so, then show the head
+        ):  # the engine cut it: say so, then show the head
             shown = f"{_CUT_NOTE} {shown}"
         return shown, ToolRunStatus.SUCCESS
     if entry.get("reason") == Reason.TOOL_TIMEOUT.value:
@@ -61,7 +46,12 @@ def _shown(name: str, entry: Any) -> tuple[str, str]:
 
 
 def record_batch(context: dict[str, Any]) -> dict[str, Any]:
-    """Write down a batch (see the module text)."""
+    """Write down a batch: its observations, trace steps and status. Never raises.
+
+    ``tool_status`` is ``unknown`` when one call timed out, else ``success`` when any
+    call succeeded, else ``failed``. A call whose entry is missing is not recorded. The
+    text of a failed call names its reason code and never the tool's own error.
+    """
     calls = context.get("batch")
     entries = context.get("batch_results")
     calls = calls if isinstance(calls, list) else []

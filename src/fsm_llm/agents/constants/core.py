@@ -1,4 +1,4 @@
-"""The four classes every agent module reads: context keys, defaults, error and log message templates."""
+"""Context keys, defaults and the error and log message templates of the agents."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from fsm_llm.tools.constants import LogMessages as _ToolLogMessages
 from fsm_llm.tools.constants import MirroredConstants
 
 # Each class below assigns some attributes from a lower layer's class of the same name, and
-# `mirrors=` links them: an override of either class reaches every reader of both (D-045;
-# pinned against the assignments by `test_constants_mirror.py`).
+# `mirrors=` links them: an override of either class reaches every reader of both
+# (pinned against the assignments by `test_constants_mirror.py`).
 
 
 class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
@@ -44,7 +44,7 @@ class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
     OBSERVATIONS = "observations"
     OBSERVATION_COUNT = "observation_count"
 
-    # No pattern writes or reads it and no state extracts it (D-046): the
+    # No pattern writes or reads it and no state extracts it: the
     # answer is the speaking state's reply or a pattern answer key. Kept in
     # RUN_OUTPUT_KEYS, so a caller cannot put a ready-made answer into the
     # context the final state's prompt shows.
@@ -61,7 +61,7 @@ class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
     FORCED_STOP_REASON = "forced_stop_reason"
     # Why the last loop turn did nothing (an executor warning, a HITL denial),
     # for the next think turn's prompt. Not a transient key: the compactor
-    # would delete it before think reads it (LOOP-06, D-021 of plan 06a5ec0a).
+    # would delete it before think reads it.
     AGENT_FEEDBACK = "agent_feedback"
     # Gated calls a human approver refused in this run and that did not run: a
     # list of sentences (tool, key names of the call, "was refused ... and was
@@ -159,8 +159,7 @@ class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
     # Orchestrator-Workers
     SUBTASKS = "subtasks"
     WORKER_RESULTS = "worker_results"
-    # Subtasks over max_workers that never ran; kept out of worker_results
-    # (D-049 of plan 06a5ec0a).
+    # Subtasks over max_workers that never ran; kept out of worker_results.
     SKIPPED_SUBTASKS = "skipped_subtasks"
     WORKER_DELEGATION = "worker_delegation"  # what one round tells ``collect``
     ALL_COLLECTED = "all_collected"

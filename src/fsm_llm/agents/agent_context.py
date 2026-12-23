@@ -1,23 +1,7 @@
-"""``AgentRunContext``: the interface, the run context and the sample API of an ``Agent`` (plan f2de25c6 step 4.2: a
-pure move out of ``agent.py``, which has to stay under its size ceiling).
+"""``AgentRunContext``: the interface, the run context and the seed of an ``Agent`` run.
 
-Interface contract (a mixin of ``Agent``: it reads ``config``, ``tools``, ``envelope`` and the private ``_interface``,
-``_event_log``, ``_context`` and ``_host`` the class sets):
-
-- ``HostObjects``: what the host gave the agent for the ``API`` of its runs, beside its interface (``_interface``).
-- ``_make_interface(model=None) -> LiteLLMInterface``: the interface the agent builds when none was given (of one run,
-  and of the solve of a ``reason`` call), for *model* or ``config.model``.
-- ``_run_context(ceiling, graph_kwargs) -> RunContext``: the ``RunContext`` of one run: the agent's settings over the cancel token
-  and the shared ledger of the context it was given; *graph_kwargs* is the ONE ``graph_api_kwargs(agent)`` of the run (its
-  private registry and its catalog must be the same objects the run's ``API`` is given).
-- ``_create_api(fsm_def) -> API``: an ``API`` for a FSM a private primitive runs of its own.
-- ``_refuse_prompt_cache_with_injected_interface()``: ``AgentError`` when ``enable_prompt_cache`` meets an injected
-  ``llm_interface``.
-- ``_register_lifecycle_handlers(api, agent_type)``: the ERROR, context-compactor and (opt-in) observation-summarizer
-  handlers every run registers on its ``API`` (moved here from the deleted ``RegistrationMixin``, step 9.6).
-- ``_handler_seconds(value)``: the ``handler_timeout`` a run's ``API`` is given.
-- ``_seconds_exempt(states) -> frozenset[str]``: the state ids of one run's FSM in which a spent ``timeout_seconds``
-  does not end the run (the ``seconds_exempt_states`` of the run loop; plan f2de25c6 D-050).
+A mixin of ``Agent``: it reads ``config``, ``tools``, ``envelope`` and the private
+``_interface``, ``_event_log``, ``_context`` and ``_host`` the class sets.
 """
 
 from __future__ import annotations
@@ -68,9 +52,9 @@ __all__ = ["TRANSIENT_KEYS", "AgentRunContext", "HostObjects"]
 
 @dataclass(frozen=True)
 class HostObjects:
-    """The ``API`` keywords of an agent's runs that the host gave, beside the interface (``Agent._interface``).
+    """The ``API`` keywords the host gave for an agent's runs, beside the interface.
 
-    A field at its default was not given: ``api_kwargs()`` leaves it out.
+    ``api_kwargs()`` leaves out a field at its default.
     """
 
     handler_timeout: float | None = None
@@ -93,9 +77,10 @@ class HostObjects:
 
 
 def _handler_seconds(value: Any) -> Any:
-    """The ``handler_timeout`` a run's ``API`` is given: *value* itself, except that a number no wait can
-    reach (``inf``, or too large for a float) is no limit, so ``None``. A bool or a non-number stays as it is
-    (the context refuses it)."""
+    """The ``handler_timeout`` a run's ``API`` is given: *value*, or ``None``.
+
+    A number no wait can reach (``inf``, too large for a float) is no limit.
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return value
     try:
@@ -106,7 +91,7 @@ def _handler_seconds(value: Any) -> Any:
 
 
 class AgentRunContext:
-    """The run-context methods of ``Agent`` (see the module docstring)."""
+    """The run-context methods of ``Agent``."""
 
     config: AgentSettings
     tools: ToolRegistry | None
@@ -129,7 +114,10 @@ class AgentRunContext:
             )
 
     def _make_interface(self, model: str | None = None) -> LiteLLMInterface:
-        """The interface the agent builds when none was given: *model*, else the config's, and the config's sampling."""
+        """The interface the agent builds when none was given.
+
+        For *model*, else the config's, with the config's sampling settings.
+        """
         extra: dict[str, Any] = (
             {"caching": True} if self.config.enable_prompt_cache else {}
         )
@@ -143,8 +131,11 @@ class AgentRunContext:
         )
 
     def _run_context(self, ceiling: int, graph_kwargs: dict[str, Any]) -> RunContext:
-        """The ``RunContext`` of one run: the agent's settings over the cancel token and the shared
-        ledger of the context it was given."""
+        """The ``RunContext`` of one run.
+
+        *graph_kwargs* is the ONE ``graph_api_kwargs(agent)`` of the run: its registry
+        and catalog must be the same objects the run's ``API`` is given.
+        """
         # The run loop, step cap and wall-clock budget are core's (`run_until_terminal`); never bring back a loop, a step counter or a synthetic `converse` turn in this package.
         host = self._context
         settings: dict[str, Any] = {}
@@ -170,17 +161,21 @@ class AgentRunContext:
         )
 
     def _seconds_exempt(self, states: Collection[str]) -> frozenset[str]:
-        """The state ids among *states* (the built FSM's) in which a spent clock does not end the run:
-        for ``native_fc``, ``NativeFCStates.SECONDS_EXEMPT`` (once the model loop is done the run finishes,
-        so an answer in hand is never lost, D-032 of plan 944e2692). Ids the FSM does not have (a removal
-        variant dropped them) are left out, as the core run loop refuses an unknown id."""
+        """The ids among *states* in which a spent clock does not end the run.
+
+        Only ``native_fc`` has some: past its model loop a run finishes, so an answer in
+        hand is never lost. Ids the built FSM does not have are left out.
+        """
         if not spec_of(self.envelope).native:
             return frozenset()
         return frozenset(NativeFCStates.SECONDS_EXEMPT & set(states))
 
     def _create_api(self, fsm_def: dict[str, Any]) -> API:
-        """An ``API`` for a FSM a private primitive runs of its own (a sample): the agent's interface or
-        model settings, never the graph's tools and approver."""
+        """An ``API`` for a FSM a private primitive runs of its own (a sample).
+
+        It gets the agent's interface or model settings, never the graph's tools and
+        approver.
+        """
         self._refuse_prompt_cache_with_injected_interface()
         if self._context:  # a cancelled context starts nothing, not even a greeting
             self._context.cancel.raise_if_cancelled()
@@ -209,7 +204,10 @@ class AgentRunContext:
             raise error from exc
 
     def _seed(self, task: str, caller: Mapping[str, Any]) -> dict[str, Any]:
-        """The context a run starts with: the caller's keys, then the run's own (the keys a run seeds, in this order); the file's ``context_seed`` last."""
+        """The context a run starts with: the caller's keys, then the run's own.
+
+        The file's ``context_seed`` comes last.
+        """
         reserved = {
             ContextKeys.TASK,
             ContextKeys.AGENT_TRACE,
@@ -236,11 +234,7 @@ class AgentRunContext:
         return native_seed(seed, task) if spec_of(self.envelope).native else seed
 
     def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:
-        """Register the ERROR, context-compactor and summarizer handlers.
-
-        Shared by every run (``Agent`` registers them in ``setup``), so every run
-        path registers the exact same lifecycle handlers.
-        """
+        """Register the ERROR, context-compactor and summarizer handlers on *api*."""
 
         def _error_handler(ctx: dict[str, Any]) -> dict[str, Any]:
             logger.warning(

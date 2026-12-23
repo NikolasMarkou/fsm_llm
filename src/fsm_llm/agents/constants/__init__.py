@@ -1,11 +1,7 @@
 """Constants for the agents package: one import surface over the per-group modules.
 
-Every public name of the old single module is re-exported (P1), so
-``from fsm_llm.agents.constants import X`` keeps working.
-
 ``ToolRunStatus``, ``ToolObservationPrefix`` and ``OBSERVATION_ENTRY`` are defined in
-``fsm_llm.tools.constants`` (the tool models read the first two, the synthesis tools the
-third) and re-exported here.
+``fsm_llm.tools.constants`` and re-exported here.
 """
 
 from fsm_llm.tools.constants import (

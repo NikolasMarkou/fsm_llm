@@ -1,17 +1,7 @@
-"""``debate_position``, the one tool of the ``debate`` file: a primitive with no host callable.
+"""``debate_position``, the one tool of the ``debate`` file: a pure primitive.
 
-Interface contract (caller: ``pattern_graph``):
-
-- ``applies_position_tool(envelope) -> bool``: the file runs no tool of its own (``requires.tools``
-  ``none``) and a ``call`` state of it targets ``debate_position``. Pure, never raises for a loaded
-  file.
-- ``with_position_tool(envelope, registry) -> ToolRegistry | None``: for such a file a NEW registry
-  of *registry*'s tools (none for ``None``) plus ``debate_position``, *registry* itself never
-  changed; else *registry* as it is. The tool is pure and read-only:
-  ``(proposition={"v": text}, rounds=debate_rounds)`` gives ``0``, or, when the text is empty after
-  ``strip()``, the ``round_num`` of the last recorded round whose proposition is not. It returns a
-  number and not the text, because the value in a primitive's record is cut at
-  ``MAX_RETURN_VALUE_CHARS``.
+It returns the number of the round that holds the position, not the text: the value
+in a primitive's record is cut at ``MAX_RETURN_VALUE_CHARS``.
 """
 
 from __future__ import annotations
@@ -32,7 +22,7 @@ _VALUE = "v"
 
 
 def _position(proposition: Mapping[str, Any], rounds: list[Any]) -> int:
-    """The body of ``debate_position`` (see ``with_position_tool`` in the module text)."""
+    """The body of ``debate_position``: the round holding the position, else ``0``."""
     if artifact_text(proposition[_VALUE]).strip():
         return 0
     for entry in reversed(rounds):
@@ -60,7 +50,11 @@ def position_tool() -> ToolDefinition:
 
 
 def applies_position_tool(envelope: ExecutableEnvelope) -> bool:
-    """Whether a run of this file gets ``debate_position`` (see the module text)."""
+    """True when a run of this file gets ``debate_position``.
+
+    The file runs no tool of its own (``requires.tools`` is ``none``) and a ``call``
+    state of it targets ``debate_position``.
+    """
     body: Any = envelope.body.fsm
     return envelope.requires.tools == "none" and any(
         isinstance(state, Mapping)
@@ -75,8 +69,11 @@ def applies_position_tool(envelope: ExecutableEnvelope) -> bool:
 def with_position_tool(
     envelope: ExecutableEnvelope, registry: ToolRegistry | None
 ) -> ToolRegistry | None:
-    """A new registry of *registry*'s tools plus ``debate_position`` when the file applies it, else
-    *registry* itself (see the module text)."""
+    """A NEW registry of *registry*'s tools plus ``debate_position``, or *registry*.
+
+    The new registry is for a file that applies the tool; *registry* itself is never
+    changed and is returned as it is for any other file.
+    """
     if not applies_position_tool(envelope):
         return registry
     out = ToolRegistry()

@@ -1,23 +1,9 @@
-"""The turns of a native function-calling run: the bodies of its three private primitives.
+"""The turns of a native function-calling run: the bodies of its three primitives.
 
-``patterns/native_fc.json`` is the loop: three llm states (``call_model``, ``force_final``,
-``repair``), each followed by a ``call`` state that applies one function here through
-``pattern_primitives`` after the turn committed. No handler and no model call.
-
-Interface contract (each takes the reads that have a value and returns every key it writes, never
-``None``; a body that raises fails the call and ``Agent`` raises it to the caller):
-
-- ``run_turn(context, tools, max_tool_turns, force_final_tool, parse_structured)``: the reply of
-  ``call_model``. A ``calls`` reply runs every call through ``tools.execute`` and appends the paired
-  exchange to the transcript; ``turns`` (the model turns so far) at ``max_tool_turns`` ends the loop
-  ``exhausted``; a final reply ends it ``final``; anything else, or a turn with one unrunnable call,
-  ``malformed`` with nothing run. At the end it flags the forced turn (the tool has not run) and the
-  repair turn (``parse_structured`` is given and the answer does not parse), builds their
-  transcripts and the stop reason.
-- ``run_forced(context, tools)``: the calls of the forced reply, traced and not fed back.
-- ``check_repair(context, parse_structured)``: the repair text becomes the answer only if it parses.
-- ``tools``: ``AgentError`` before a call runs when the registry holds a ``requires_approval`` tool.
-- ``native_cut``: the cut-off record of the reply, when that reply can be the run's last word.
+Each of the three llm states of ``patterns/native_fc.json`` is followed by a ``call``
+state that applies one function here. A body returns every key it writes, never
+``None``, and makes no model call. There is no approval path: a registry holding a
+``requires_approval`` tool is an ``AgentError`` before a call runs.
 """
 
 from __future__ import annotations
@@ -43,7 +29,7 @@ __all__ = ["check_repair", "run_forced", "run_turn"]
 _K = NativeFCContextKeys
 _Parse = Callable[[str], Any]
 
-#: The user turn appended for the post-loop constrained-decoding repair (D-002).
+#: The user turn appended for the post-loop constrained-decoding repair.
 #:
 #: It is appended so the schema echo `prepare_ollama_messages` performs lands on
 #: the LAST message rather than on the original task, which by then is buried
@@ -54,7 +40,7 @@ _REPAIR_PROMPT = (
     "nothing else."
 )
 
-#: The user turn appended for the post-loop forced-write finalization (D-003).
+#: The user turn appended for the post-loop forced-write finalization.
 #: Appended LAST (like `_REPAIR_PROMPT`) so it is the freshest instruction after
 #: the read/tool round-trips: stop reading, commit findings via the forced call.
 _FORCE_WRITE_PROMPT = (
@@ -64,11 +50,7 @@ _FORCE_WRITE_PROMPT = (
 
 
 def _shown_call(call: ToolCall) -> ToolCall:
-    """The trace copy of an executed call, secret-looking arguments redacted.
-
-    The tool ran with ``call``; the returned trace (read by the monitor)
-    gets this copy.
-    """
+    """The trace copy of an executed call, secret-looking arguments redacted."""
     # The trace, `agent_trace` and logs hold this redacted copy while the tool gets the real arguments; never trace `call` itself, and `redact_secret_entries` is the one matcher.
     return call.model_copy(
         update={"parameters": redact_secret_entries(call.parameters)}
@@ -78,9 +60,7 @@ def _shown_call(call: ToolCall) -> ToolCall:
 def _turn_calls(reply: Any) -> list[dict[str, Any]] | None:
     """The calls of a completion result, or ``None`` when any is unrunnable.
 
-    A runnable call is a dict with a non-empty ``name`` and dict
-    ``arguments`` (core's normaliser guarantees it for a ``calls`` reply; a
-    result planted or damaged in context is refused here, whole turn).
+    A runnable call is a dict with a non-empty ``name`` and dict ``arguments``.
     """
     # A call with an empty tool name is malformed: the whole turn runs nothing and the loop ends `malformed`; never run it as an unknown tool and continue.
     calls = reply.get("calls") if isinstance(reply, dict) else None
@@ -98,12 +78,7 @@ def _turn_calls(reply: Any) -> list[dict[str, Any]] | None:
 
 
 def _trace_step(trace: list[Any], call: ToolCall, result: ToolResult) -> dict[str, Any]:
-    """The ``agent_trace`` entry of one executed call, parameters redacted.
-
-    Same shape as the ReAct executor's entry (``_build_trace`` reads ``action`` and ``tool_input``;
-    ``tool_status`` is ``result.status``): the tool ran with ``call``, the trace holds the redacted
-    ``_shown_call`` copy.
-    """
+    """The ``agent_trace`` entry of one executed call, parameters redacted."""
     step = trace_entry(
         next_step_number(trace),
         action=call_label(call.tool_name, call.parameters),
@@ -126,11 +101,7 @@ def _traced_tool_names(trace: Any) -> set[str]:
 
 
 def _execute(tools: ToolRegistry, entry: dict[str, Any], trace: list[Any]) -> str:
-    """Run one call through ``tools.execute``; trace it; return its text.
-
-    The text is ``ToolResult.observation`` (the summary, prefixed ``[TOOL FAILED]`` for a failed
-    call and ``[TOOL OUTCOME UNKNOWN]`` for a timed-out one).
-    """
+    """Run one call through ``tools.execute``; trace it; return its observation text."""
     # no approval path here: a flagged tool, also one registered since the run began
     refuse_flagged_tools(tools, "native function calling")
     call = ToolCall(tool_name=entry["name"], parameters=entry["arguments"])
@@ -140,7 +111,7 @@ def _execute(tools: ToolRegistry, entry: dict[str, Any], trace: list[Any]) -> st
 
 
 def _stop_reason(how: str, answer: str) -> str:
-    """The ``forced_stop_reason`` of a loop that ended *how* with *answer*, ``""`` for success."""
+    """The ``forced_stop_reason`` of a loop that ended *how*, ``""`` for success."""
     # Success is a tool-call-free final turn with a non-blank answer; never count "a tool ran" as success, and a repair never relabels an exhausted or malformed loop.
     if how == NativeLoopEnd.EXHAUSTED:
         return StopReason.MAX_ITERATIONS.value
@@ -157,7 +128,12 @@ def run_turn(
     force_final_tool: str | None,
     parse_structured: _Parse | None,
 ) -> dict[str, Any]:
-    """The reply of one loop turn: run its calls or end the loop (see the module text)."""
+    """The reply of ``call_model``: run its calls or end the loop.
+
+    The loop ends ``final`` on a final reply, ``exhausted`` at *max_tool_turns* and
+    ``malformed`` (nothing run) on anything else. At the end it flags the forced turn
+    and the repair turn and builds their transcripts and the stop reason.
+    """
     # A malformed tool turn ends the loop, not the run: the trace and answer so far survive and the post-loop turns still run; never route it back to `call_model`, never raise.
     reply: Any = context.get(_K.MODEL_REPLY)
     kind = reply.get("kind") if isinstance(reply, dict) else None
@@ -209,7 +185,10 @@ def run_turn(
 
 
 def run_forced(context: dict[str, Any], *, tools: ToolRegistry) -> dict[str, Any]:
-    """The forced reply: run its calls. A malformed one runs nothing and keeps the rest."""
+    """The forced reply: run its calls, traced and not fed back.
+
+    A malformed reply runs nothing and keeps the rest.
+    """
     # The forced write is the model's call, made at most once after the loop and run through `tools.execute`; never synthesise it or loop, and a malformed forced turn never touches the answer.
     reply = context.get(_K.FORCED_REPLY)
     kind = reply.get("kind") if isinstance(reply, dict) else None
@@ -231,8 +210,10 @@ def run_forced(context: dict[str, Any], *, tools: ToolRegistry) -> dict[str, Any
 def check_repair(
     context: dict[str, Any], *, parse_structured: _Parse | None
 ) -> dict[str, Any]:
-    """The repair reply: it becomes the answer only if it parses, so a run that had a usable
-    answer is never regressed."""
+    """The repair reply: it becomes the answer only if it parses.
+
+    A run that had a usable answer is never regressed.
+    """
     reply = context.get(_K.REPAIR_REPLY)
     text = (reply.get("text") if isinstance(reply, dict) else None) or ""
     answer = context.get(_K.ANSWER) or ""

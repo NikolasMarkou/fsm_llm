@@ -1,24 +1,7 @@
-"""``ReasonToolMixin``: the ``reason`` tool of a reasoning agent (``Agent("reasoning_react")``).
+"""``ReasonToolMixin``: the ``reason`` tool of ``Agent("reasoning_react")``.
 
-``reason`` is a real tool that runs a structured reasoning solve (the executable ``reasoning.solve``), so the agent
-decides when to use structured reasoning and when to use a regular tool. The solve is found by name in an
-``ExecutableRegistry``: this module imports no ``fsm_llm.reasoning`` (the entry point ``fsm_llm.executable_sources``
-names it; the forbidden contract ``agents-import-no-reasoning`` holds).
-
-Interface contract (a mixin: it reads ``config``, ``_interface``, ``_context`` and ``_make_interface``, which the
-agent has):
-
-- ``_reason_view(tools) -> ToolRegistry``: the agent's view of *tools* with the ``reason`` tool in it (the
-  caller's registry is never changed; a tool of the caller named ``reason`` wins, with one WARNING).
-- ``_context_of_a_solve(reasoning_model, event_log) -> RunContext``: the context every ``reason`` call runs under:
-  the agent's own (one cancel stops the inner solve too and a shared ledger counts its steps) with the interface
-  and event log of the agent. With no interface the agent's one builder makes it, for ``reasoning_model`` or
-  ``config.model``; ``ModelNotConfiguredError`` when no model is set.
-- ``_solve(problem) -> RunResult``: one solve of ``reasoning.solve`` under ``_solve_context``; ``ToolExecutionError``
-  (one WARNING naming the class of the registry error) when the registry has no such executable.
-- ``_reason(problem="") -> str``: the ``reason`` tool body: ``ToolArgumentError`` for a blank problem (the task is
-  never put in its place), ``ToolExecutionError`` for a solve that does not end with an answer, else the text of
-  the observation. No per-run state: concurrent runs share this method.
+``reason`` is a real tool that runs the executable ``reasoning.solve``, found by name
+in an ``ExecutableRegistry``: this module must not import ``fsm_llm.reasoning``.
 """
 
 from __future__ import annotations
@@ -45,7 +28,7 @@ __all__ = ["ReasonToolMixin"]
 
 
 class ReasonToolMixin:
-    """The ``reason`` tool methods of a reasoning agent (see the module docstring)."""
+    """The ``reason`` tool methods of a reasoning agent."""
 
     config: AgentSettings
     _interface: Any
@@ -58,12 +41,14 @@ class ReasonToolMixin:
         def _make_interface(self, model: str | None = None) -> LiteLLMInterface: ...
 
     def _reason_view(self, tools: ToolRegistry) -> ToolRegistry:
-        """The agent's view of *tools*: the caller's own ``reason`` tool when it has one (one WARNING, no reasoning
-        tool is added), else an overlay of *tools* that holds the ``reason`` tool (the caller's registry is not
-        changed). Never raises."""
+        """The agent's view of *tools*, with the ``reason`` tool in it.
+
+        A tool of the caller named ``reason`` wins (one WARNING). The caller's registry
+        is not changed.
+        """
         name = ReasoningIntegrationKeys.REASONING_TOOL_NAME
         # Never copy the caller's tools into a plain ToolRegistry (it drops a Caching/Retrying subclass's execute) and never intercept a user's own `reason` tool.
-        # REACT-05: a user tool named `reason` wins AT CONSTRUCTION. The agent keeps it, runs
+        # A user tool named `reason` wins AT CONSTRUCTION. The agent keeps it, runs
         # it like any tool, and registers no reasoning tool. A `reason` tool the user registers
         # on the registry AFTER the agent was built is hidden behind the agent's own: the
         # overlay answers its own names first, and that fails safe
@@ -102,9 +87,11 @@ class ReasonToolMixin:
     def _context_of_a_solve(
         self, reasoning_model: str | None, event_log: Any
     ) -> RunContext:
-        """The context every ``reason`` call runs under: the agent's own (one cancel stops the
-        inner solve too and a shared ledger counts its steps, plan 7efd5cb4 D-009) with the
-        interface and event log of the agent."""
+        """The context every ``reason`` call runs under.
+
+        The agent's own, so one cancel stops the inner solve too and a shared ledger
+        counts its steps.
+        """
         llm = self._interface
         if llm is None:
             llm = self._make_interface(
@@ -119,7 +106,10 @@ class ReasonToolMixin:
         )
 
     def _solve(self, problem: str) -> RunResult:
-        """The solve of one ``reason`` call: ``reasoning.solve`` by name, run under the context."""
+        """One solve of ``reasoning.solve``, found by name, under the solve context.
+
+        ``ToolExecutionError`` when the registry has no such executable.
+        """
         registry = self._registry
         if registry is None:
             registry = ExecutableRegistry()
@@ -140,7 +130,10 @@ class ReasonToolMixin:
         return executable.run({"problem": problem}, context=self._solve_context)
 
     def _reason(self, problem: str = "") -> str:
-        """The ``reason`` tool. No per-run state: concurrent runs share this method."""
+        """The ``reason`` tool body; it holds no per-run state.
+
+        ``ToolArgumentError`` for a blank problem (the task is never put in its place).
+        """
         text = "" if problem is None else str(problem)
         if not text.strip():
             raise ToolArgumentError(

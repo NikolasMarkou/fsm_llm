@@ -18,14 +18,13 @@ _TEXTS = {
 def maker_checker_texts(
     maker_instructions: str, checker_instructions: str
 ) -> dict[str, str]:
-    """The five text variables of the file: the field prompts built around the caller's two texts."""
+    """The text variables of the file: the field prompts around the caller's texts."""
     fields = build_maker_checker_field_instructions(
         maker_instructions, checker_instructions
     )
     return {name: fields[key] for name, key in _TEXTS.items()}
 
 
-# Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
 # The rules of `patterns/maker_checker.json` (a JSON file holds no comment, so they live here):
 # No early budget: the flag the `check` edge reads counts the turns before this check, so forcing one turn early skips a real check round.
 # Checks are counted on state entry (`visits.check`), never by an extraction: a checker that returns null still counts and the cap edge reads that count.

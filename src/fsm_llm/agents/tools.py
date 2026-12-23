@@ -1,9 +1,8 @@
-"""
-Tool helpers that belong to the agents package: reading a tool call out of a run's
-context, the flagged tools of a registry, the ``gated=`` contract of a registry and
-registering an agent as a tool.
+"""Tool helpers of the agents package.
 
-The registry, the tool models and the decorator live in ``fsm_llm.tools``.
+Reading a tool call out of a run's context, the flagged tools of a registry, the
+``gated=`` contract of a registry and registering an agent as a tool. The registry,
+the tool models and the decorator live in ``fsm_llm.tools``.
 """
 
 from __future__ import annotations
@@ -23,21 +22,15 @@ if TYPE_CHECKING:
 
 
 def has_tools(tools: ToolRegistry | None) -> bool:
-    """True when a run has at least one tool (``None`` and an empty registry have none).
-
-    The one rule of "this run is toolless": the ``without_tools`` variant of ``pattern_fsm`` and the
-    graph's private runners all decide by it.
-    """
+    """True when a run has at least one tool. The one rule of "this run is toolless"."""
     return tools is not None and len(tools) > 0
 
 
 def normalize_tool_input(raw: Any) -> dict[str, Any]:
     """Normalize tool input to a dict.
 
-    Handles string, dict, None, and other types by wrapping non-dict values
-    in ``{"input": value}``. A string whose stripped text starts with ``{`` and
-    decodes to a JSON object is returned as that dict. A list is wrapped as the
-    list itself; other scalars are wrapped as their ``str()``.
+    A string that decodes to a JSON object is that dict; any other non-dict value is
+    wrapped as ``{"input": value}``.
     """
     if raw is None:
         return {}
@@ -68,23 +61,8 @@ def recover_tool_input(
 ) -> dict[str, Any]:
     """The tool input a call runs on: *tool_input*, or the task when it is empty.
 
-    Interface contract (caller: :func:`tool_call_from_context`; ``pattern_tools`` writes the
-    same rule into the input expressions of a graph's ``call`` states):
-
-    Args:
-        registry: the run's ``ToolRegistry`` (or ``None``: nothing is recovered).
-        tool_name: the selected tool name.
-        tool_input: the input already normalized by :func:`normalize_tool_input`.
-        task: the run's task text.
-
-    Returns:
-        *tool_input* itself (the same object) unless it is empty, the tool is known to
-        *registry*, the task is non-empty and the tool has exactly one required parameter
-        (``fsm_llm.tools.schema.required_names``; a lone parameter counts even when its
-        function gives it a default) whose type is a string
-        (or untyped): then ``{param: task}``; an array parameter gets ``{param: [task]}``;
-        any other type is not recovered. Never raises: a registry that cannot answer returns
-        *tool_input* unchanged.
+    The task stands in only for a tool with exactly one required (or only) parameter of
+    a string or array type. Never raises.
     """
     if registry is None or not task or not tool_name or tool_input:
         return tool_input
@@ -123,13 +101,10 @@ def recover_tool_input(
 def tool_call_from_context(
     context: Mapping[str, Any], registry: Any = None
 ) -> ToolCall:
-    """The tool call a context holds: ``tool_name``, ``tool_input`` (normalized by
-    :func:`normalize_tool_input`, then recovered by :func:`recover_tool_input` when
-    *registry* is given) and ``reasoning``.
+    """The tool call a context holds: ``tool_name``, ``tool_input`` and ``reasoning``.
 
-    Read by the step executor of Plan-and-Execute, so the call it logs and records is
-    the one the tool runs. Pass the run's registry; ``None`` keeps the raw
-    input. A missing name is ``""``. Never raises for a missing key.
+    With *registry* the input is recovered, so the call that is logged is the one the
+    tool runs.
     """
     tool_name = str(context.get(ContextKeys.TOOL_NAME) or "")
     return ToolCall(
@@ -147,17 +122,8 @@ def tool_call_from_context(
 def flagged_tool_names(tools: Any) -> list[str]:
     """Names of the tools in *tools* registered with ``requires_approval=True``.
 
-    Interface contract (callers: ``Agent._hitl_active``, the construction
-    warning, ``Agent._refuse_flagged_tools``, the plan executor of ``rewoo`` and the
-    turns of ``native_fc``, which run tools with no approval path):
-
-    Args:
-        tools: a ``ToolRegistry``, or ``None``/any object without
-            ``list_tools`` (an agent with no registry).
-
-    Returns:
-        The flagged names in registration order (a snapshot; ``[]`` when there
-        is no registry or nothing is flagged). Never raises.
+    In registration order; ``[]`` when *tools* is ``None``, has no ``list_tools`` or
+    holds no flagged tool. Never raises.
     """
     list_tools = getattr(tools, "list_tools", None)
     if list_tools is None:
@@ -166,7 +132,7 @@ def flagged_tool_names(tools: Any) -> list[str]:
 
 
 def refuse_flagged_tools(tools: Any, runner: str) -> None:
-    """Raise ``AgentError`` when *tools* holds a flagged tool: *runner* has no approval path."""
+    """Raise ``AgentError`` when *tools* holds a flagged tool: *runner* cannot ask."""
     if flagged := flagged_tool_names(tools):
         raise AgentError(
             f"{runner} has no human-in-the-loop approval, but tools {flagged} have requires_approval=True"
@@ -174,24 +140,9 @@ def refuse_flagged_tools(tools: Any, runner: str) -> None:
 
 
 def refuse_execute_without_gated(tools: Any) -> None:
-    """Raise ``AgentError`` when *tools*' ``execute`` cannot take ``gated=``.
+    """Raise ``AgentError`` when the ``execute`` of *tools* cannot take ``gated=``.
 
-    Interface contract (callers: what passes ``gated=``: ``pattern_graph.graph_fsm``
-    for a graph whose tools the engine runs, before any model call, and
-    ``tool_registries.OverlayToolRegistry.__init__`` for the caller's
-    registry it delegates to: ReasoningReact and ParallelReact). Runs that call ``execute(call)``
-    without ``gated`` (the private primitives) never check: an older
-    override still works there.
-
-    Args:
-        tools: a ``ToolRegistry`` (or any object with ``execute``), or
-            ``None``/an object without ``execute`` (no check).
-
-    Raises:
-        AgentError: ``execute`` has neither a ``gated`` parameter that can be
-            passed by keyword nor ``**kwargs`` (``EXECUTE_WITHOUT_GATED``,
-            naming the registry class). An ``execute`` whose signature
-            cannot be read is not refused.
+    An ``execute`` whose signature cannot be read is not refused.
     """
     # Refuse an `execute` without `gated` when the component is built, before any model call: never pass `gated` only when True, and never move this check into agent constructors.
     execute = getattr(tools, "execute", None)
@@ -223,8 +174,5 @@ def register_agent(
     *,
     replace: bool = False,
 ) -> ToolRegistry:
-    """Convenience function to register an agent as a tool.
-
-    Equivalent to ``registry.register_agent(agent, name, description, replace=replace)``.
-    """
+    """Register *agent* as a tool through ``registry.register_agent``."""
     return registry.register_agent(agent, name, description, replace=replace)

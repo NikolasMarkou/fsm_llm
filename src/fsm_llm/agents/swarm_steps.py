@@ -1,36 +1,12 @@
 """What a run of the ``swarm`` pattern adds to its graph (``patterns/swarm.json``).
 
-The whole loop is data: ``pick`` routes to the state of one member of the closed list, the member
-state is a ``call`` of that member's target (with the member's role), and what the member returns
-under ``handoff`` decides who works next. Three things are not expressible in a graph and live
-here: the registry that resolves the members, the record of the run in the host's memory, and the
-filter of the model-written ``handoff.context``.
+The whole loop is data. Three things are not expressible in a graph and live here:
+the registry that resolves the members, the record of the run in the host's memory,
+and the filter of the model-written ``handoff.context``.
 
-A MEMBER is a graph executable of the registry. It takes the inputs ``task``,
-``handoff_message``, ``previous_agent``, ``previous_answer`` and ``handoff_context`` and ends with
-two outputs: ``answer``, and ``handoff``, an object. ``{"next_agent": <member name>}`` hands the
-task over, optionally with ``message`` (default: the member's answer) and ``context``; an object
-with no ``next_agent`` ends the run with the member's answer.
-
-Interface contract (callers: ``agents.agent.Agent`` and ``agents.agent_verdict``):
-
-- ``is_swarm(envelope) -> bool``: the file, or the base of the preset, is the swarm template.
-- ``pop_swarm_keywords(envelope, keywords) -> (targets, memory)``: takes ``targets=`` and
-  ``memory=`` out of the keywords of an ``Agent`` of a swarm; ``(None, None)`` and nothing taken
-  for any other file.
-- ``swarm_run_objects(envelope, options, targets, memory, context) -> (targets, memory)``: what
-  the runs of the agent use: the keyword, else that of the ``RunContext``. ``AgentError`` for no
-  registry, and for members that cannot be routed to (no list, a name that is no identifier or
-  is taken twice, a member with no target, an ``entry`` that is no member). ``(None, None)`` for
-  any other file.
-- ``swarm_upkeep(api, hook, memory) -> hook``: *hook* plus the upkeep of a swarm, before each
-  step: ``handoff.context`` loses every internal-prefixed name and every run output before the
-  next member is called, and ``current_agent`` and ``handoff_count`` are written to the hidden
-  ``metadata`` buffer of *memory* (nothing for ``None``). They are context keys of no frame, so
-  they reach no prompt.
-- ``swarm_end(envelope, api, final_state, context) -> (Status, Reason | None) | None``: the status
-  of a swarm that ended in a state declaring a failure (an unknown member, a handoff too many, a
-  member that did not end ``ok``), ``None`` for any other end and any other file.
+A MEMBER is a graph executable of the registry with the outputs ``answer`` and
+``handoff``. ``{"next_agent": <member name>}`` hands the task over; an object with no
+``next_agent`` ends the run with the member's answer.
 """
 
 from __future__ import annotations
@@ -61,7 +37,7 @@ _TEMPLATE_ID = "swarm_graph"
 
 
 def is_swarm(envelope: ExecutableEnvelope) -> bool:
-    """Whether *envelope* runs the swarm template (the shipped file or a preset over it)."""
+    """True when *envelope* runs the swarm template (the file or a preset over it)."""
     fsm = envelope.body.fsm
     header = fsm.get("template") if isinstance(fsm, Mapping) else None
     return isinstance(header, Mapping) and header.get("id") == _TEMPLATE_ID
@@ -70,7 +46,10 @@ def is_swarm(envelope: ExecutableEnvelope) -> bool:
 def pop_swarm_keywords(
     envelope: ExecutableEnvelope, keywords: dict[str, Any]
 ) -> tuple[Any, Any]:
-    """``(targets, memory)`` taken out of *keywords* for a swarm (see the module text)."""
+    """Take ``targets=`` and ``memory=`` out of the *keywords* of a swarm ``Agent``.
+
+    ``(None, None)`` and nothing taken for any other file.
+    """
     if not is_swarm(envelope):
         return None, None
     return keywords.pop("targets", None), keywords.pop("memory", None)
@@ -83,7 +62,10 @@ def swarm_run_objects(
     memory: Any,
     context: Any,
 ) -> tuple[Any, Any]:
-    """The registry and the memory of the runs of a swarm, checked (see the module text)."""
+    """The registry and the memory the runs of a swarm use, checked.
+
+    ``AgentError`` for no registry and for members that cannot be routed to.
+    """
     if not is_swarm(envelope):
         return None, None
     if context is not None:
@@ -124,7 +106,11 @@ def swarm_run_objects(
 def swarm_upkeep(
     api: Any, hook: Callable[[str, int], None], memory: Any
 ) -> Callable[[str, int], None]:
-    """*hook* with the upkeep of one swarm run behind it (see the module text)."""
+    """*hook* plus the upkeep of a swarm, before each step.
+
+    ``handoff.context`` loses every internal-prefixed name and every run output before
+    the next member is called.
+    """
 
     def upkeep(conversation_id: str, step: int) -> None:
         hook(conversation_id, step)
@@ -157,7 +143,7 @@ def swarm_end(
     final_state: str,
     context: Mapping[str, Any],
 ) -> tuple[Status, Reason | None] | None:
-    """The status a swarm's terminal state declares when it is a failure, else ``None``."""
+    """The status a swarm's terminal state declares for a failure, else ``None``."""
     if not is_swarm(envelope):
         return None
     state = api.fsm_definition.states.get(final_state)

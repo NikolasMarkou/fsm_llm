@@ -1,15 +1,7 @@
-"""The outcome rule, the loop vocabulary and the helpers of an agent run, which the agents
-read.
+"""The outcome rule of a finished agent run and the helpers of ``Agent`` and its mixins.
 
-``OutcomeMixin`` is the answer, the cut-off verdict, the forced-stop reason, the execution-evidence rule, the trace, the
-context filter, the structured-output parse and the one success rule (``_run_outcome``) of a finished run;
-``_answer_source_keys`` mirrors ``_extract_answer``: a pattern that overrides one overrides the other
-(``agent_verdict.AgentVerdict``). ``forced_stop_skip`` and ``recorded_forced_reason`` are the forced-stop vocabulary
-of the agent loops; the rest are the module-level helpers ``Agent`` and its mixins import by name:
-``_with_instructions`` and ``_prompt_overflow_error`` (the ``instructions`` prefix and its overflow error),
-``_output_response_format`` (the one ``response_format`` builder), ``run_owned_keys`` and ``pattern_run_output_keys``
-(the keys no caller of a run may set), ``caller_prompt_keys`` (the caller keys a field prompt lists),
-``reject_misplaced_kwargs`` (the misplaced-keyword refusal) and ``adopt_context`` (the adoption of a ``RunContext``).
+``OutcomeMixin._run_outcome`` is the one success rule. ``_answer_source_keys`` mirrors
+``_extract_answer``: a pattern that overrides one overrides the other.
 """
 
 from __future__ import annotations
@@ -48,12 +40,9 @@ TRACE_INPUT_OMITTED = "<omitted>"
 
 @dataclass
 class RunTrace:
-    """The tool calls and the iteration count of a finished run, as ``_build_trace`` reads them off ``agent_trace``.
+    """The tool calls and the iteration count of a finished run, from ``agent_trace``.
 
-    Interface contract (private to ``agents``; the record that replaced a pydantic trace model): ``tool_calls`` (one
-    ``ToolCall`` per executed call, in order), ``total_iterations``, ``tools_used`` (the sorted distinct names) and
-    ``dump()``, the JSON form ``RunResult.detail["trace"]`` carries (``{"tool_calls": [...], "total_iterations": n}``).
-    The outcome rule reads the two fields only. Never raises.
+    ``dump()`` is the JSON form ``RunResult.detail["trace"]`` carries.
     """
 
     tool_calls: list[ToolCall] = field(default_factory=list)
@@ -81,11 +70,9 @@ class OutcomeMixin:
         responses: list[str],
         extra_keys: list[str] | None = None,
     ) -> str:
-        """Extract answer with a fallback chain.
+        """The first *extra_keys* entry with text, else the last non-empty reply.
 
-        1. Try each key in *extra_keys* (e.g. ``DRAFT_OUTPUT``)
-        2. Try responses in reverse order
-        3. Return default message
+        Returns ``ErrorMessages.NO_ANSWER`` when neither exists.
         """
         # No ``final_answer`` read here or in a pattern override: a context key the model can fill ahead of the speaking state's reply replaced the real reply.
         # Primary: pattern-specific answer keys (artifacts written by a
@@ -107,15 +94,10 @@ class OutcomeMixin:
         final_context: dict[str, Any],
         evidence_keys: list[str],
     ) -> bool:
-        """True if any ``evidence_keys`` context value proves real execution.
+        """True if any *evidence_keys* context value proves real execution.
 
-        Generic over the three planner evidence shapes:
-        - a non-empty dict (e.g. ReWOO ``evidence`` mapping) → real;
-        - a list whose dict entries all carry a ``success`` flag (e.g.
-          Orchestrator ``worker_results``) → real only if ≥1 entry succeeded
-          (placeholder/failed-worker entries are NOT evidence);
-        - any other non-empty list (e.g. plan_execute ``step_results``, which
-          have no per-entry success flag) → real.
+        A list whose dict entries all carry a ``success`` flag counts only when one
+        succeeded.
         """
         for key in evidence_keys:
             value = final_context.get(key)
@@ -128,7 +110,7 @@ class OutcomeMixin:
                 if dict_entries and all("success" in e for e in dict_entries):
                     if any(e.get("success") for e in dict_entries):
                         return True
-                    # all entries failed/placeholder → not evidence; keep looking
+                    # all entries failed or are placeholders: not evidence, keep looking
                 else:
                     return True
         return False
@@ -136,15 +118,10 @@ class OutcomeMixin:
     def _answer_source_keys(
         self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
     ) -> list[str] | None:
-        """The context keys the run's answer text is read from, ``None`` for a reply.
+        """The context keys the answer text is read from, ``None`` for a reply.
 
-        Interface contract (caller: ``_answer_was_cut_off``): the default
-        mirrors ``_extract_answer``: the first of *extra_answer_keys* with
-        non-empty text is the answer's one source (``[key]``); none has text
-        and the answer is the last reply (``None``). A pattern that overrides
-        ``_extract_answer`` overrides this too: a list names the keys (``[]``
-        when nothing in this run's own turns is the answer: ADaPT's
-        decomposition, whose sub-runs report their own cut-offs). Never raises.
+        Mirrors ``_extract_answer``. An override returns ``[]`` when nothing in this
+        run's own turns is the answer.
         """
         for key in extra_answer_keys or []:
             if artifact_text(final_context.get(key)).strip():
@@ -156,14 +133,7 @@ class OutcomeMixin:
     ) -> bool:
         """True when the text that ships as the answer was cut off at ``max_tokens``.
 
-        Interface contract (callers: ``AgentVerdict._verdict``;
-        the one place that turns core's cut-off record into a verdict):
-        *final_context* carries ``CONTEXT_KEY_CUT_OFF`` when the last turn was
-        cut (``AgentVerdict._run_cut_off``). Answer drawn from the replies
-        (``_answer_source_keys`` is ``None``): any cut of the last turn counts
-        (``reply``, or a field it extracted). Answer drawn from context keys:
-        only a cut of one of THOSE fields counts; an unused reply that was cut
-        beside a whole answer does not. Never raises.
+        For an answer drawn from context keys only a cut of one of those fields counts.
         """
         # Decide truncation where the answer source is known; never flag "the last reply was cut" for a pattern whose answer is a context key.
         record = final_context.get(CONTEXT_KEY_CUT_OFF)
@@ -181,15 +151,9 @@ class OutcomeMixin:
         trace: RunTrace,
         extra_answer_keys: list[str] | None,
     ) -> bool:
-        """True if the run produced a genuine result.
+        """True if the run has an answer key with text or an executed tool call.
 
-        A real completion has either a designated answer key (a
-        pattern-specific ``extra_answer_key``) or at least one executed tool
-        call. When BOTH are absent the ``answer``
-        can only have come from the prose-fallback in ``_extract_answer``
-        (a planner state's Pass-2 text leaking as the result) - that is a
-        degenerate completion, not a success. Planner patterns are judged by
-        execution evidence instead (``_run_outcome``).
+        With neither, the answer can only be reply prose of a planner state: no success.
         """
         has_answer_key = any(
             artifact_text(final_context.get(k)).strip()
@@ -204,15 +168,8 @@ class OutcomeMixin:
     ) -> StopReason | None:
         """The ``StopReason`` of a forced stop, or ``None`` if none was forced.
 
-        Interface contract (callers: ``_run_outcome``, ``adapt_outcome``):
-        a run was forced when ``max_iterations_reached is True`` (limiter,
-        stall) or a forcing handler recorded a reason under
-        ``ContextKeys.FORCED_STOP_REASON`` (forced pass at a revision limit).
-        Returns that recorded reason when it is one of ``FORCED_STOP_REASONS``,
-        else ``StopReason.MAX_ITERATIONS`` for a bare forced flag. With
-        ``judged`` (EvalOpt, MakerChecker: a judge handler rules on every
-        output that ships) only a recorded reason counts; the bare flag says
-        the budget ran out, not that the verdict was overridden. Never raises.
+        A recorded reason wins; a bare ``max_iterations_reached`` gives
+        ``MAX_ITERATIONS``. With *judged* only a recorded reason counts.
         """
         recorded = recorded_forced_reason(final_context)
         if recorded is not None:
@@ -226,10 +183,7 @@ class OutcomeMixin:
         final_context: dict[str, Any],
         iteration: int,
     ) -> RunTrace:
-        """Build a RunTrace from the AGENT_TRACE context entries.
-
-        Agents that don't use tools get an empty trace (just iteration count).
-        """
+        """Build a ``RunTrace`` from the ``agent_trace`` entries of *final_context*."""
         trace_data = final_context.get(ContextKeys.AGENT_TRACE, [])
         trace = RunTrace(
             tool_calls=[],
@@ -249,8 +203,8 @@ class OutcomeMixin:
                         tool_input = {"input": tool_input}
                     keys = step.get("tool_input_keys")
                     if "tool_input" not in step and isinstance(keys, list):
-                        # a GRAPH entry (plan b6b24aef D-001, D-006) never records an input VALUE: it
-                        # names the keys the call passed, shown here as a fixed mark per key
+                        # a GRAPH entry never records an input VALUE: it names the keys
+                        # the call passed, shown here as a fixed mark per key
                         tool_input = dict.fromkeys(
                             (k for k in keys if isinstance(k, str)), TRACE_INPUT_OMITTED
                         )
@@ -267,33 +221,25 @@ class OutcomeMixin:
     # Filter with `has_internal_prefix`, never an inline `k.startswith("_")`: that check is case-sensitive and leaked `system_`/`internal_` keys to the caller.
     @staticmethod
     def _filter_context(context: dict[str, Any]) -> dict[str, Any]:
-        """Remove internal-prefixed keys from context.
-
-        Top-level only: nested dict values are not recursed into (that is a
-        separate contract, see `fsm_llm.context.clean_context_keys`).
-        """
+        """Remove internal-prefixed keys from *context*, top level only."""
         return {k: v for k, v in context.items() if not has_internal_prefix(k)}
 
     def _try_parse_structured_output(
         self, answer: str, context: dict[str, Any] | None = None
     ) -> Any:
-        """Validate the run's output against ``config.output_schema`` if set.
+        """The answer as a ``config.output_schema`` instance, ``None`` if none fits.
 
-        Interface contract: returns a Pydantic model instance, or ``None``
-        when no schema is configured or no source validates. Sources, in
-        order: the JSON in *answer* (the model's own output), context keys
-        named like schema fields, JSON in the last tool observations.
+        Sources, in order: the JSON in *answer*, context keys named like schema fields,
+        JSON in the last tool observations.
         """
-        # `output_schema` is declared `type | None` but `AgentSettings.validate_output_schema`
-        # (settings.py) guarantees any non-None value is a Pydantic BaseModel subclass,
-        # so `.model_fields` is always present at runtime. Cast narrows for mypy (683,693).
-        # Annotation-only - no runtime change.
+        # `AgentSettings.validate_output_schema` guarantees a non-None value is a
+        # pydantic BaseModel subclass; the cast only narrows the type for mypy.
         schema = cast("type[BaseModel] | None", self.config.output_schema)
         if schema is None:
             return None
 
-        # 1. The answer's own JSON.
-        # The answer's own JSON is read BEFORE the context keys: a key named like a schema field once built a valid object and hid the model's JSON.
+        # 1. The answer's own JSON, read BEFORE the context keys: a key named like a
+        # schema field would otherwise build a valid object and hide the model's JSON.
         failure: str | None = None
         try:
             data = extract_json_from_text(answer)
@@ -354,20 +300,13 @@ class OutcomeMixin:
         answer_cut_off: bool = False,
         answered: bool = True,
     ) -> tuple[bool, StopReason]:
-        """The one success rule for every pattern whose result comes from an FSM run.
+        """The one success rule of every pattern: ``(success, stop_reason)``.
 
-        Returns ``(success, stop_reason)``. The first rule that applies wins. Never raises.
-
-        1. A forced stop (``_forced_stop_reason``, with ``judged``): failure with that reason.
-        2. ``answer_cut_off`` (the caller's ``_answer_was_cut_off``): ``truncated``. A judged
-           pattern's bare limiter flag is not a forced stop, so it does not hide a cut.
-        3. A handler recorded ``StopReason.NO_RESULT`` under ``forced_stop_reason`` (the run
-           ended without a result its own rule accepts: native_fc, plan_execute): ``no_result``.
-        4. Planner mode (``execution_evidence_keys``): ``evidence`` (success) when ``answered``
-           and the context holds execution evidence, else ``no_result``. Evidence of steps with
-           no answer is not a result.
-        5. Otherwise ``answered`` (success) when ``_completion_is_real`` (an answer key or an
-           executed tool call), else ``no_result``.
+        The first that applies wins: a recorded ``verification_failed``; a forced stop;
+        a cut answer (``truncated``); a recorded ``no_result``; in planner mode
+        ``evidence`` when *answered* and the context holds execution evidence, else
+        ``no_result``; otherwise ``answered`` when ``_completion_is_real``, else
+        ``no_result``. Never raises.
         """
         # A forced stop, forced pass or stall reports success=False with its reason and still ships the answer: never raise here, and this is the one success rule.
         # `judged` patterns (EvalOpt, MakerChecker) report forced only on the judge's recorded override, never on their bare limiter flag.
@@ -400,13 +339,7 @@ class OutcomeMixin:
 
 
 def forced_stop_skip(context: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The executor delta for a turn after a forced stop, else None.
-
-    The tool executor of Plan-and-Execute's step: once ``max_iterations_reached is True`` (limiter, stall detector;
-    seeded False, framework-only) no tool runs. The delta clears the selection
-    and keeps ``should_terminate`` True, so the act -> conclude evidence guard
-    routes the run to its answer. Never raises.
-    """
+    """The executor delta for a turn after a forced stop, else ``None``."""
     if context.get(ContextKeys.MAX_ITERATIONS_REACHED) is not True:
         return None
     logger.info("Iteration budget reached: the selected tool is not run")
@@ -420,12 +353,7 @@ def forced_stop_skip(context: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def recorded_forced_reason(context: Mapping[str, Any]) -> StopReason | None:
-    """The ``FORCED_STOP_REASONS`` member a forcing handler recorded, else None.
-
-    Interface contract (caller: ``OutcomeMixin._forced_stop_reason``): reads ``forced_stop_reason`` and returns
-    it only when it is a string in ``FORCED_STOP_REASONS`` (returned as the
-    member). Never raises.
-    """
+    """The ``FORCED_STOP_REASONS`` member a handler recorded, else ``None``."""
     reason = context.get(ContextKeys.FORCED_STOP_REASON)
     if isinstance(reason, str) and reason in FORCED_STOP_REASONS:
         return StopReason(reason)
@@ -435,25 +363,12 @@ def recorded_forced_reason(context: Mapping[str, Any]) -> StopReason | None:
 def _with_instructions(
     fsm_def: dict[str, Any], instructions: str | None
 ) -> dict[str, Any]:
-    """Return *fsm_def* with the ``instructions`` setting in every non-empty
-    state and per-field instruction.
+    """Return *fsm_def* with the ``instructions`` setting before every non-empty slot.
 
-    Not reached: ``classification_extractions`` (the ``use_classification``
-    think path), core's AMBIGUOUS transition classifier, ReasoningReact's
-    reasoning-engine call, and any empty slot (see below).
+    Blank *instructions* return *fsm_def* itself; otherwise a copy.
 
-    Interface contract (two call sites, ``Agent._prepare_run`` and
-    ``AgentRunContext._create_api``, which every ``API`` of an agent goes through):
-        - ``None`` or blank *instructions* return *fsm_def* itself, unchanged.
-        - Otherwise returns a copy (the caller's dict and its states are not
-          mutated) where each state's non-empty ``response_instructions``
-          (Pass 2), non-empty ``extraction_instructions`` (bulk Pass 1) and
-          every ``field_extractions`` entry's ``extraction_instructions`` start
-          with an ``Agent instructions:`` block. Empty instructions stay
-          empty, so a silent state stays silent and no bulk call is added.
-        - Never raises.
-
-    Do NOT put the instructions in the FSM ``persona`` (core shows it only to Pass 2) and do NOT fill an EMPTY instruction slot (an empty slot skips its model call).
+    Do NOT put the instructions in the FSM ``persona`` (core shows it only to Pass 2)
+    and do NOT fill an EMPTY slot (an empty slot skips its model call).
     """
     text = (instructions or "").strip()
     if not text:
@@ -484,18 +399,7 @@ def _prompt_overflow_error(
 ) -> AgentError | None:
     """Translate core's FSM-load length error into an actionable ``AgentError``.
 
-    Interface contract (two call sites, ``Agent._prepare_run`` and
-    ``AgentRunContext._create_api``, the places that load an agent FSM):
-        - *exc* is the ``ValueError`` ``API.from_definition`` raised for a
-          dict definition; its ``__cause__`` is core's pydantic
-          ``ValidationError``.
-        - Returns an ``AgentError`` naming the overflowing slot, core's limit
-          (read from the error, never a copy of core's literal), the length of
-          *instructions* and the number of *tools* (anything with ``len``, or
-          ``None``), when the cause is a ``string_too_long`` error on an
-          ``extraction_instructions``/``response_instructions`` slot.
-        - Returns ``None`` for any other error (the caller re-raises it).
-        - Never raises.
+    ``None`` unless an instruction slot is too long (the caller re-raises *exc*).
     """
     cause = exc.__cause__
     if not isinstance(cause, ValidationError):
@@ -519,20 +423,9 @@ def _prompt_overflow_error(
 
 
 def _output_response_format(schema: Any) -> dict[str, Any] | None:
-    """Build the ``response_format`` envelope for a Pydantic *schema*.
+    """The ``{"type": "json_schema", ...}`` ``response_format`` of a pydantic *schema*.
 
-    Interface contract (one call site, ``Agent._seed``; native_fc's
-    repair turn reads the envelope it writes from context):
-
-    Args:
-        schema: the ``output_schema`` setting - a Pydantic ``BaseModel``
-            subclass, ``None``, or any object (duck-typed on
-            ``model_json_schema``).
-
-    Returns:
-        The ``{"type": "json_schema", ...}`` dict litellm/OpenAI accept as
-        ``response_format``, or ``None`` when *schema* is ``None`` or does not
-        expose ``model_json_schema``.  Never raises.
+    ``None`` when *schema* is ``None`` or has no ``model_json_schema``.
     """
     # The ONE builder of the `{"type": "json_schema", ...}` envelope, with one call site (`Agent._seed`): add no second builder and never raise on a bad schema (`None` means no constrained decoding).
     if schema is None or not hasattr(schema, "model_json_schema"):
@@ -547,31 +440,12 @@ def _output_response_format(schema: Any) -> dict[str, Any] | None:
 
 
 def run_owned_keys(*key_sets: Set[str]) -> frozenset[str]:
-    """The keys no caller of an agent run may set: the ``owned`` argument of the input filter.
-
-    Interface contract (callers: every agent site of ``filter_caller_inputs``):
-    ``RUN_OUTPUT_KEYS`` (which include the driver-only approval grant,
-    ``ContextKeys.DRIVER_APPROVAL``) together with *key_sets*, the receiving
-    pattern's own run outputs (``pattern_run_output_keys``, or a graph's
-    ``graph_run_output_keys``). Never raises.
-    """
+    """The keys no caller of a run may set: ``RUN_OUTPUT_KEYS`` plus *key_sets*."""
     return RUN_OUTPUT_KEYS.union(*key_sets)
 
 
 def pattern_run_output_keys(agent: Any) -> frozenset[str]:
-    """The run outputs *agent*'s pattern writes for itself, beyond ``RUN_OUTPUT_KEYS``.
-
-    Interface contract (callers: the private primitives of
-    ``pattern_primitives``, for the agent they hand context to):
-
-    Args:
-        agent: An agent instance or class; anything without a
-            ``_run_output_keys`` attribute counts as having none.
-
-    Returns:
-        The pattern's ``_run_output_keys`` class attribute as a frozenset
-        (empty for the ReAct family and for non-agents). Never raises.
-    """
+    """The ``_run_output_keys`` of *agent* as a frozenset, empty when it has none."""
     keys = getattr(agent, "_run_output_keys", None)
     if not isinstance(keys, (set, frozenset)):
         return frozenset()
@@ -583,13 +457,9 @@ def caller_prompt_keys(
 ) -> tuple[str, ...]:
     """The caller's context keys that a pattern's narrowed field prompts must list.
 
-    A typed field config names the context keys its prompt shows (``context_keys``), so a
-    caller hint such as ``suggested_tool`` would otherwise vanish from the prompt.
-
-    Returns the string keys of *context* in order, without internal-prefixed keys,
-    ``RUN_OUTPUT_KEYS``, ``agent_trace`` and *exclude* (the pattern's own run-output keys).
-    Secret-looking entries are not filtered here: core's prompt filter drops them. Never
-    raises.
+    The string keys of *context* in order, without internal-prefixed keys,
+    ``RUN_OUTPUT_KEYS``, ``agent_trace`` and *exclude*. Secret-looking entries are not
+    filtered here: core's prompt filter drops them.
     """
     return tuple(
         key
@@ -604,8 +474,8 @@ def caller_prompt_keys(
 
 # Every HumanInTheLoop constructor name (approval_policy, on_escalation, ...):
 # given to an agent they mean "HITL wanted" and must never reach litellm with
-# the gate silently absent (D-003, review item 4). Derived from the signature
-# so a new HumanInTheLoop parameter is covered without a hand-kept list.
+# the gate silently absent. Derived from the signature so a new HumanInTheLoop
+# parameter is covered without a hand-kept list.
 _HITL_CTOR_KWARGS: frozenset[str] = frozenset(
     name
     for name, param in inspect.signature(HumanInTheLoop.__init__).parameters.items()
@@ -616,12 +486,7 @@ _HITL_CTOR_KWARGS: frozenset[str] = frozenset(
 
 
 def reject_misplaced_kwargs(pattern: str, api_kwargs: Mapping[str, Any]) -> None:
-    """Raise ``TypeError`` when *api_kwargs* holds a name that only lands there by mistake.
-
-    Such a name is in ``MISPLACED_AGENT_KWARGS`` or is a ``HumanInTheLoop`` constructor
-    parameter. Agent constructors call this; *pattern* is the class name used in the message.
-    Every other keyword passes through (``API`` and provider settings).
-    """
+    """Raise ``TypeError`` for a keyword that only lands in *api_kwargs* by mistake."""
     # A denylist, not a whitelist: refuse only misplaced agent keywords, because unknown kwargs (`seed`, `timeout`, `handlers`, ...) are legitimate API/litellm passthrough.
     misplaced = sorted(
         k for k in api_kwargs if k in MISPLACED_AGENT_KWARGS or k in _HITL_CTOR_KWARGS
@@ -644,12 +509,10 @@ def reject_misplaced_kwargs(pattern: str, api_kwargs: Mapping[str, Any]) -> None
 def adopt_context(
     owner: Any, context: Any, api_kwargs: dict[str, Any]
 ) -> RunContext | None:
-    """Put the interface and the log of a ``RunContext`` into *api_kwargs*; return the context.
+    """Put the interface and the log of a ``RunContext`` into *api_kwargs*.
 
-    Interface contract (caller: ``Agent.__init__``; idempotent):
-    ``None`` returns ``None``. ``TypeError`` for a value that is no ``RunContext``; ``ValueError`` for a context ``max_steps``. The interface
-    (one ``resolve_llm()`` call) and the log fill ``llm_interface`` and ``event_log`` ONLY where
-    the agent's own keyword is unset. The context's ``callables`` are never read (no grant).
+    Returns the context. ``TypeError`` for a value that is no ``RunContext``,
+    ``ValueError`` for a context with ``max_steps``. An agent's own keyword wins.
     """
     if context is None:
         return None

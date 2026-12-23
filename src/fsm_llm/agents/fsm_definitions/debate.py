@@ -38,7 +38,7 @@ _DEFAULT_FSM_PERSONA = (
 def debate_texts(
     proposer_persona: str, critic_persona: str, judge_persona: str, max_rounds: int
 ) -> dict[str, str]:
-    """The six text variables of the file: the FSM persona and the field prompts around the personas."""
+    """The text variables of the file: the FSM persona and the field prompts."""
     fields = build_debate_field_instructions(
         proposer_persona, critic_persona, judge_persona, max_rounds
     )
@@ -48,7 +48,6 @@ def debate_texts(
     }
 
 
-# Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
 # The rules of `patterns/debate.json` (a JSON file holds no comment, so they live here):
 # `consensus_reached` and the round fields are cleared on the arrival of `propose`; never seed them and never clear them on entry to `judge` (that erases a forced verdict).
 # They are the `clear` of `propose`; never `set` them to null in `record` (a false `extraction/miss` each round) and never move the `clear` there (it would empty the round record).
