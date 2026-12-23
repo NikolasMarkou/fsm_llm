@@ -34,7 +34,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.state_kinds import StateKindName, kind_of
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
-from fsm_llm.engine.kinds import ExecutorsArg, check_executors
 from fsm_llm.engine.kinds.bindings import FrameBindings
 from fsm_llm.engine.kinds.primitives import (
     ToolSource,
@@ -79,7 +78,6 @@ class MessagePipeline(
         fsm_resolver: Callable[[str], FSMDefinition],
         field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None,
         *,
-        executors: ExecutorsArg | None = None,
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
         tools: ToolSource | None = None,
@@ -97,9 +95,6 @@ class MessagePipeline(
         # check/construct/evict/insert as one unit.
         self._classifier_cache: dict[str, Classifier] = {}
         self._classifier_cache_lock = threading.Lock()
-        # Per-pipeline executors by kind name (read-only after this line, so any
-        # thread may read it); they override the module table for this pipeline only.
-        self._executors = check_executors(executors)
         # The resolver of the `call` kind (None: no state of the pipeline resolves a target).
         # An explicit `tools=` with no resolver gives a one-purpose `ToolTargets`.
         explicit_tools = check_tools(tools)

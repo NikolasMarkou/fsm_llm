@@ -20,12 +20,10 @@ import pytest
 from fsm_llm import API, FileSessionStore
 from fsm_llm.core.definitions import (
     ConversationBusyError,
-    DataExtractionResponse,
     FSMError,
     ResponseGenerationResponse,
     RunBudgetExceededError,
 )
-from fsm_llm.engine.kinds import ConversationExecutor, StateExecutor
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
@@ -338,82 +336,6 @@ class TestKnownLimits:
         ]
         assert _gate_is_free(api, cid)
         assert await api.aconverse("again", cid) == "abc"
-
-    async def test_a_sync_only_executor_may_write_into_the_conversation_after_a_cancel(
-        self,
-    ):
-        """The default ``aextract`` runs a sync-only executor's ``extract`` on a worker thread
-        with the live instance. A cancel rolls the turn back and returns at once, and the thread
-        goes on: its late write lands after the rollback. Kills (documented rule): none."""
-        entered, go_on, finished = (threading.Event() for _ in range(3))
-
-        class SyncOnly(StateExecutor):
-            def extract(self, pipeline, instance, user_message, conversation_id, state):
-                entered.set()
-                go_on.wait(_BOUND)
-                instance.context.data["late_write"] = "from a cancelled turn"
-                finished.set()
-                return DataExtractionResponse(extracted_data={})
-
-        api = API.from_definition(
-            _CHAT(),
-            llm_interface=ScriptedLLM(default_response="ok"),
-            executors={"conversation": SyncOnly()},
-        )
-        cid, _ = await api.astart_conversation()
-        before = _seen(api, cid)
-        task = asyncio.create_task(api.aconverse("hi", cid))
-        await asyncio.to_thread(entered.wait, _BOUND)
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        assert _seen(api, cid) == before and _gate_is_free(api, cid)
-        go_on.set()
-        await asyncio.to_thread(finished.wait, _BOUND)
-        assert api.get_data(cid)["late_write"] == "from a cancelled turn"
-
-    async def test_an_executor_subclass_that_overrides_only_the_sync_extract_is_bypassed(
-        self,
-    ):
-        """``converse`` honours an override of the sync ``extract``; ``aconverse`` finds the
-        inherited native ``aextract`` first and never calls it (no warning). The same override
-        with its ``aextract`` twin is called in both modes. Kills (documented rule): none."""
-
-        class SyncExtract(ConversationExecutor):
-            calls = 0
-
-            def extract(self, pipeline, instance, user_message, conversation_id, state):
-                self.calls += 1
-                return DataExtractionResponse(extracted_data={"done": True})
-
-        class BothExtracts(SyncExtract):
-            async def aextract(self, *args):
-                return self.extract(*args)
-
-        def build(executor):
-            llm = ScriptedLLM(default_response="ok")
-            return API.from_definition(
-                _CHAT(), llm_interface=llm, executors={"conversation": executor}
-            )
-
-        results = {}
-        for name, cls in (("sync only", SyncExtract), ("with twin", BothExtracts)):
-            sync_executor, async_executor = cls(), cls()
-            sync_api, async_api = build(sync_executor), build(async_executor)
-            sync_cid, _ = sync_api.start_conversation()
-            sync_api.converse("hi", sync_cid)
-            async_cid, _ = await async_api.astart_conversation()
-            await async_api.aconverse("hi", async_cid)
-            results[name] = (
-                sync_executor.calls,
-                async_executor.calls,
-                sync_api.get_current_state(sync_cid),
-                async_api.get_current_state(async_cid),
-            )
-        assert results == {
-            "sync only": (1, 0, "bye", "chat"),
-            "with twin": (1, 1, "bye", "bye"),
-        }
 
     async def test_the_task_that_ran_a_streams_first_step_owns_the_conversation_between_chunks(
         self,

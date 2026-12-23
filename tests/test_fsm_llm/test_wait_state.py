@@ -15,13 +15,11 @@ from typing import Any, ClassVar
 import pytest
 from pydantic import ValidationError
 
-from fsm_llm import API
 from fsm_llm.core.definitions import (
     FSMDefinition,
 )
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.testing import ScriptedLLM
 
 _STATUS = {"var": "wait_result.status"}
 
@@ -276,42 +274,6 @@ class TestTheValidatorAgrees:
         for label, config in _refusals():
             result = FSMValidator(_definition(config)).validate()
             assert result.is_valid is False, label
-
-
-class TestTheEngineNeedsAnExecutor:
-    """The kind sets ``requires_executor``: an engine with no executor of it refuses the
-    definition (``MissingExecutorError``) instead of running the state as a conversation
-    state, which would stay BLOCKED and never write a record. The module table is replaced by
-    one without a ``wait`` entry, so the rows hold whether or not the engine registers one."""
-
-    @pytest.fixture
-    def no_wait_executor(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from fsm_llm.core.names import NameRegistry
-        from fsm_llm.engine.kinds import registry
-
-        table: NameRegistry[Any] = NameRegistry("state_kinds")
-        for name, executor in registry._EXECUTORS.items():
-            if name != "wait":
-                table.register(name, executor)
-        monkeypatch.setattr(registry, "_EXECUTORS", table)
-
-    def test_an_api_without_a_wait_executor_refuses_the_definition(
-        self, no_wait_executor: None
-    ):
-        from fsm_llm.core.definitions import MissingExecutorError
-
-        with pytest.raises(MissingExecutorError) as raised:
-            API.from_definition(_definition(), llm_interface=ScriptedLLM([]))
-        assert raised.value.kind == "wait"
-        assert raised.value.state_id == "hold"
-
-    def test_the_kind_has_no_conversation_fallback(self, no_wait_executor: None):
-        from fsm_llm.core.definitions import MissingExecutorError
-        from fsm_llm.engine.kinds import executor_for
-
-        state = FSMDefinition(**_definition()).states["hold"]
-        with pytest.raises(MissingExecutorError, match="kind 'wait'"):
-            executor_for(state)
 
 
 class TestModelOrigin:

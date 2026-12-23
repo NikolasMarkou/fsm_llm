@@ -22,7 +22,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.role import catalog_need
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.fsm.manager import FSMManager
-from fsm_llm.engine.kinds import StateExecutor, executor_for
 from fsm_llm.engine.kinds.targets import TargetResolver, non_frame_kind
 from fsm_llm.llm import LLMInterface, implements_complete
 from fsm_llm.logging import logger
@@ -128,27 +127,13 @@ def _require_classifier_interface(
                 )
 
 
-def _require_state_executors(
-    fsm_def: FSMDefinition, executors: Mapping[str, StateExecutor]
-) -> None:
-    """Refuse a definition holding a state whose kind needs an executor this API lacks.
-
-    For every state whose kind sets ``KindSpec.requires_executor`` asks ``executor_for``,
-    the one lookup rule, which raises ``MissingExecutorError``. Checked once per definition
-    (construction, push, the frames of fork and resume) instead of at the first turn.
-    """
-    for state in fsm_def.states.values():
-        if kind_of(state).requires_executor:
-            executor_for(state, executors)
-
-
 def _require_target_resolver(
     fsm_def: FSMDefinition, targets: TargetResolver | None
 ) -> None:
     """Refuse a definition holding a state that resolves its target when this API has no resolver.
 
     ``MissingExecutorError`` for the first state whose kind sets
-    ``KindSpec.requires_targets``; called beside ``_require_state_executors``.
+    ``KindSpec.requires_targets``.
     """
     if targets is not None:
         return

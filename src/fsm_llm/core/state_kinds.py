@@ -346,9 +346,6 @@ class KindSpec:
     )
     # False when a stored procedure may not hold the kind.
     supported_in_procedure: bool = True
-    # True when the kind may not run as `conversation`: an engine with no executor
-    # of the kind refuses the definition with `MissingExecutorError`.
-    requires_executor: bool = False
     # True when the state names its target by id: an engine with no target resolver
     # refuses the definition with `MissingExecutorError`.
     requires_targets: bool = False
@@ -464,7 +461,7 @@ PARALLEL = KindSpec(
     supported_in_procedure=False,
 )
 
-# `wait` keeps `requires_executor` True (run as `conversation` it would block forever) and takes no `role_fields` or `requires_targets`.
+# `wait` takes no `role_fields` and no `requires_targets`.
 WAIT = KindSpec(
     name=StateKindName.WAIT.value,
     config_field="wait",
@@ -487,7 +484,6 @@ WAIT = KindSpec(
     read_keys=wait_read_keys,
     raw_declared_targets=wait_raw_declared_targets,
     supported_in_procedure=False,
-    requires_executor=True,
 )
 
 KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, CALL, PARALLEL, WAIT)

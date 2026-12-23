@@ -428,12 +428,6 @@ class TestSource:
 #: namespace -> (module path under src/fsm_llm, attribute, its sources). One row per module-level
 #: ``NameRegistry``; a later step adds the row of its namespace.
 NAMESPACES: dict[str, tuple[str, str, str]] = {
-    "state_kinds": (
-        "engine/kinds/registry.py",
-        "_EXECUTORS",
-        "the conversation and completion executors registered at import; "
-        "register_executor (a runtime kind); a per-API executors= map sits outside it",
-    ),
     "executable_kinds": (
         "engine/executables/namespaces.py",
         "EXECUTABLE_KINDS",
@@ -450,7 +444,7 @@ NAMESPACES: dict[str, tuple[str, str, str]] = {
 }
 
 #: The private name tables that remain, each with the roadmap row that retires it.
-#: ``_EXECUTORS``, the ninth, is on the registry above. A NEW table is refused: a module-level dict
+#: A NEW table is refused: a module-level dict
 #: that a ``register*`` function mutates is not in this table, so the scan below fails.
 KNOWN_PRIVATE_TABLES: dict[str, tuple[str, str]] = {
     "_ARTIFACT_SCHEMAS": ("meta/prompts.py", "E4.6"),
@@ -588,11 +582,12 @@ class TestNamespaces:
         )
         _isolated(code, timeout=120)
 
-    def test_the_state_kind_registry_holds_the_two_builtin_executors(self):
+    def test_the_executor_table_is_closed_over_the_five_forms(self):
+        from fsm_llm.core.state_kinds import KINDS
         from fsm_llm.engine.kinds import registry as kinds
 
-        assert {"conversation", "llm"} <= set(kinds._EXECUTORS.list())
-        assert kinds._EXECUTORS.name_of(kinds._CONVERSATION) == "conversation"
+        assert set(kinds._EXECUTORS) == {spec.name for spec in KINDS}
+        assert not hasattr(kinds, "register_executor")
 
 
 class TestNoNewPrivateTable:
@@ -632,6 +627,3 @@ class TestNoNewPrivateTable:
             f"{symbol} is gone from {path}: drop its row from KNOWN_PRIVATE_TABLES"
         )
         assert row.startswith("E"), row
-
-    def test_the_adopted_executor_table_is_not_a_known_private_table(self):
-        assert "_EXECUTORS" not in KNOWN_PRIVATE_TABLES

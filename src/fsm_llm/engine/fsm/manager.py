@@ -44,7 +44,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.loaders import load_fsm_definition
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
-from fsm_llm.engine.kinds import ExecutorsArg
 from fsm_llm.engine.kinds.bindings import FrameBindings
 from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
@@ -90,19 +89,15 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         handler_error_mode: HandlerErrorMode | str | None = None,
         max_fsm_cache_size: int = DEFAULT_MAX_FSM_CACHE_SIZE,
         *,
-        executors: ExecutorsArg | None = None,
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
         tools: ToolSource | None = None,
     ):
         """Create the manager.
 
-        ``llm_interface`` is required. The four keyword-only arguments are handed to the
+        ``llm_interface`` is required. The three keyword-only arguments are handed to the
         pipeline; a value of the wrong type is a ``TypeError``:
 
-        - ``executors``: a ``{kind_name: StateExecutor}`` map (or a list of executors, each
-          naming its ``kind``) for THIS manager only; it overrides the module table
-          (``ValueError`` for an unknown kind name).
         - ``targets``: the ``TargetResolver`` of the ``call`` kind.
         - ``roles``: the ``RoleCatalog`` behind the role names of a definition. A bare
           manager does not check a definition against it (``API`` does, at its entries).
@@ -218,7 +213,6 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             handler_system=self.handler_system,
             fsm_resolver=self.get_fsm_definition,
             field_extraction_prompt_builder=self.field_extraction_prompt_builder,
-            executors=executors,
             targets=targets,
             roles=roles,
             tools=tools,

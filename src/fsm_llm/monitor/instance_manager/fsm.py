@@ -57,7 +57,7 @@ def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) ->
 
     A refusal that names a role (``details["role"]``) uses the ``roles.role_error_text``
     words. The ``call`` text only gains one clause when the state wears a role (read from
-    ``fsm_data``). Core's message (pass ``executors=`` or ``targets=``) is never passed
+    ``fsm_data``). Core's message (pass ``targets=``) is never passed
     through: a dashboard user cannot act on it.
     With no executable registry a ``call`` state stays refused with the reason and the
     remedy (``fsm-llm-run``); never wire ``targets=`` into a chat that does not call

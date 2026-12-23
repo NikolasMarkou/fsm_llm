@@ -40,7 +40,6 @@ from fsm_llm.core.transition_evaluator import (
 )
 from fsm_llm.engine.fsm.budget import check_turn_limits
 from fsm_llm.engine.fsm.manager import FSMManager
-from fsm_llm.engine.kinds import ExecutorsArg, check_executors
 from fsm_llm.engine.kinds.primitives import (
     ToolSource,
     check_approver,
@@ -75,7 +74,6 @@ from .forks import ForkMixin
 from .helpers import (
     _require_classifier_interface,
     _require_roles,
-    _require_state_executors,
     _require_target_resolver,
     adopt_context_tools,
     adopt_run_context,
@@ -126,7 +124,6 @@ class API(
         handler_timeout: float | None = None,
         max_fsm_cache_size: int = DEFAULT_MAX_FSM_CACHE_SIZE,
         *,
-        executors: ExecutorsArg | None = None,
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
         tools: ToolSource | None = None,
@@ -152,8 +149,6 @@ class API(
             session_store: Store used by ``save_session`` and ``restore_session``.
             handler_timeout: Seconds a handler may run (``None``: no timeout). A
                 timed-out handler's thread keeps running.
-            executors: ``{kind_name: StateExecutor}`` map, or a list of executors
-                each naming its ``kind``, for this ``API`` only.
             targets: ``TargetResolver`` (an object with
                 ``resolve_target(target_id, *, conversation_id=None)``, for example an
                 ``ExecutableRegistry``): how a ``call`` state resolves its target id.
@@ -189,6 +184,11 @@ class API(
                 cannot serve. The same check runs at ``push_fsm``, ``fork`` and
                 ``resume``.
         """
+        # `**llm_kwargs` would hand a removed keyword to the provider: refuse it by name.
+        if "executors" in llm_kwargs:
+            raise TypeError(
+                "API() takes no 'executors' argument: the state kinds are a closed set"
+            )
         self._context = context
         llm_interface, event_log, targets = adopt_run_context(
             context, llm_interface=llm_interface, event_log=event_log, targets=targets
@@ -241,9 +241,6 @@ class API(
         # Process FSM definition
         self.fsm_definition, self.fsm_id = self.process_fsm_definition(fsm_definition)
         _require_classifier_interface(self.fsm_definition, self.llm_interface)
-        # The checked map the manager is given and the push and fork sites read.
-        self._executors = check_executors(executors)
-        _require_state_executors(self.fsm_definition, self._executors)
         explicit_tools = check_tools(adopt_context_tools(context, tools))
         self._targets = targets_with_tools(check_targets(targets), explicit_tools)
         _require_target_resolver(self.fsm_definition, self._targets)
@@ -289,7 +286,6 @@ class API(
             max_message_length=max_message_length,
             handler_system=self.handler_system,
             max_fsm_cache_size=max_fsm_cache_size,
-            executors=self._executors,
             targets=self._targets,
             roles=self._roles,
             tools=explicit_tools,

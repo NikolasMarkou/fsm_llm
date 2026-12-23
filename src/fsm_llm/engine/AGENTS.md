@@ -60,7 +60,7 @@ Kinds and settle:
 - An in-place record is written only through `SettleSite` (the frame is the idle top, in the expected state). A push or pop made by settle is wrapped in `expecting(...)`; a push nobody claimed is the host's and settle never pops it.
 - Never catch `BaseException` or `CancelledError` in settle: a cancel leaves the record `running`. The session is saved before the END settle.
 - The request of an `llm` state is its instructions, its one `<role>` section and the caller's transcript. An unpaired transcript is refused, never repaired, and the result is committed without `clean_context_keys`.
-- A kind with `requires_executor` gets no conversation fallback. Never register a kind as an alias of the conversation executor.
+- The executor table (`kinds/registry.py`) is closed: one executor per form, no registration function and no per-API override.
 - Conversation kind: `user_message=None` stays `None`, never `""`. A message-free bulk prompt renders context only through the scope. Field values and validation reasons are logged only through `redact_context`. `ConversationExecutor` is one shared instance: it stores no pipeline.
 - Bulk extraction overwrites a set key only while the stored value matches its provenance digest, and never plants the agent marker or a secret-named, internal-prefixed or handler-only key.
 

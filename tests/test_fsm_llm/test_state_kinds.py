@@ -1596,8 +1596,7 @@ class TestTheWaitKind:
         )
         assert sk.WAIT.inherits_result_on_push is False
 
-    def test_it_takes_no_executor_fallback_no_role_and_no_resolver(self):
-        assert sk.WAIT.requires_executor is True
+    def test_it_takes_no_role_and_no_resolver(self):
         assert sk.WAIT.role_fields == ()
         assert sk.WAIT.requires_targets is False
         assert sk.WAIT.supported_in_procedure is False

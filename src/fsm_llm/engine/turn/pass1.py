@@ -48,7 +48,7 @@ class Pass1Mixin(_PipelineSurface):
         # Step 1: the state's own Pass-1 extraction. The state's kind picks the
         # executor: the one dispatch seam of both turn paths.
         source_state = self.get_state(instance, conversation_id)
-        executor = executor_for(source_state, self._executors)
+        executor = executor_for(source_state)
         record_executor_start(source_state)
         extraction_response: DataExtractionResponse = await acall(
             executor,
@@ -110,7 +110,7 @@ class Pass1Mixin(_PipelineSurface):
         if transition_occurred and not is_agent_fsm:
             new_state = self.get_state(instance, conversation_id)
             await acall(
-                executor_for(new_state, self._executors),
+                executor_for(new_state),
                 "after_transition",
                 self,
                 instance,

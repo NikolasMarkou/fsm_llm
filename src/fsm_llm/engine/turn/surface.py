@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.context.layout import (
@@ -22,7 +22,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
-from fsm_llm.engine.kinds import StateExecutor
 from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
 from fsm_llm.handlers import HandlerSystem, HandlerTiming
@@ -47,7 +46,6 @@ class _PipelineSurface:
         field_extraction_prompt_builder: FieldExtractionPromptBuilder
         _classifier_cache: dict[str, Classifier]
         _classifier_cache_lock: threading.Lock
-        _executors: Mapping[str, StateExecutor]
         target_resolver: TargetResolver | None
 
         def scope_for(

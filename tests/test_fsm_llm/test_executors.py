@@ -23,15 +23,9 @@ import pytest
 import fsm_llm
 from fsm_llm.engine import kinds
 from fsm_llm.engine.kinds import registry as ex
+from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.support import _plain_state
-from tests.test_fsm_llm.support import executor_table_copy as copy_of_table
-from tests.test_fsm_llm.test_llm_state import (
-    _api,
-    _ScriptedLLM,
-    _start,
-    _to_call_model,
-    _tool_fsm,
-)
+from tests.test_fsm_llm.test_llm_state import _tool_fsm
 
 _SRC = Path(fsm_llm.__file__).parent
 # Every module of the turn pipeline package (step 79 split the old pipeline.py), found on
@@ -228,33 +222,6 @@ class TestExecutorModule:
             assert hasattr(kinds, name), name
 
 
-class _Recorder(ex.LLMExecutor):
-    """The real completion executor, recording each hook call."""
-
-    def __init__(self, log: list[tuple[str, str]], cleans: bool = False) -> None:
-        self.log = log
-        self.cleans_extracted = cleans
-
-    def extract(self, pipeline, instance, user_message, conversation_id, state):
-        self.log.append(("extract", state.id))
-        return super().extract(pipeline, instance, user_message, conversation_id, state)
-
-    def after_transition(self, *args):
-        self.log.append(("after_transition", args[-1].id))
-        return super().after_transition(*args)
-
-
-class TestDispatchThroughATurn:
-    def _run(self, monkeypatch, executor, replies):
-        monkeypatch.setattr(ex, "_EXECUTORS", copy_of_table())
-        ex.register_executor("llm", executor)
-        llm = _ScriptedLLM(*replies)
-        api = _api(_tool_fsm(), llm)
-        conv_id = _start(api)
-        _to_call_model(api, conv_id)
-        return api, conv_id
-
-
 class TestCompletionExecutorNeedsACompletionConfig:
     """Review gate 1, concern 15: an explicit error, never ``assert`` (which
     ``python -O`` strips and which would then fail one line later with an
@@ -351,3 +318,9 @@ def test_a_record_kind_refuses_a_state_with_no_config_in_its_own_words() -> None
             executor.after_transition(None, None, "hi", "c", None, None, bare)
         assert str(first.value) == extract + tail
         assert str(second.value) == arrive + tail
+
+
+class TestTheRemovedKeyword:
+    def test_the_api_refuses_executors_by_name(self):
+        with pytest.raises(TypeError, match="executors"):
+            fsm_llm.API(_tool_fsm(), llm_interface=ScriptedLLM([]), executors={})

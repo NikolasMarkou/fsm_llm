@@ -36,10 +36,6 @@ class StateExecutor:
     by the async turn: override the ``a`` twin too.
     """
 
-    # The kind name this executor serves, read by the list form of ``executors=``. ``None``
-    # is enough for an executor that is only ever given in a ``{kind_name: executor}`` mapping.
-    kind: str | None = None
-
     # Whether the extracted data is passed through ``clean_context_keys`` before
     # it is committed (it drops None values and internal-prefixed keys).
     cleans_extracted: bool = True

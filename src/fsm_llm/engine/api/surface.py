@@ -13,11 +13,10 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import os
     from collections import Counter, deque
-    from collections.abc import AsyncGenerator, Callable, Iterator, Mapping
+    from collections.abc import AsyncGenerator, Callable, Iterator
 
     from fsm_llm.core.definitions import AdvanceResult, FSMDefinition
     from fsm_llm.engine.fsm.manager import FSMManager
-    from fsm_llm.engine.kinds import StateExecutor
     from fsm_llm.engine.kinds.primitives import ToolSource
     from fsm_llm.engine.kinds.targets import TargetResolver
     from fsm_llm.engine.roles import RoleCatalog
@@ -41,7 +40,6 @@ class _ApiSurface:
         fsm_id: str
         handler_system: HandlerSystem
         fsm_manager: FSMManager
-        _executors: Mapping[str, StateExecutor]
         _targets: TargetResolver | None
         _roles: RoleCatalog | None
         _tools: ToolSource | None

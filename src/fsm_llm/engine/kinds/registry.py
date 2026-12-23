@@ -1,19 +1,9 @@
-"""The module table of executors, the check of an ``executors=`` argument and the lookup.
-
-The module table is read by every pipeline in the process. An ``executors=`` map belongs to one
-pipeline, is never written after construction and overrides the module table for that pipeline
-only. The spec registry (``state_kinds.KINDS``) stays static and process-wide.
-"""
+"""The executor of each state kind: one closed table, read by every pipeline."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from types import MappingProxyType
-from typing import TypeAlias
-
-from fsm_llm.core.definitions import MissingExecutorError, State
-from fsm_llm.core.names import NameRegistry
-from fsm_llm.core.state_kinds import get_kind, kind_of
+from fsm_llm.core.definitions import State
+from fsm_llm.core.state_kinds import kind_of
 
 from .base import StateExecutor
 from .call import CallExecutor
@@ -22,127 +12,16 @@ from .llm import LLMExecutor
 from .parallel import ParallelExecutor
 from .wait import WaitExecutor
 
-# The ``executors=`` argument of ``API``, ``FSMManager`` and ``MessagePipeline``: a
-# ``{kind_name: executor}`` mapping or a list (or tuple) of executors, each naming its ``kind``.
-ExecutorsArg: TypeAlias = Mapping[str, StateExecutor] | Sequence[StateExecutor]
-
-_CONVERSATION = ConversationExecutor()
-
-_CONVERSATION_KIND = "conversation"
-
-# Kind name -> executor: the ``state_kinds`` namespace of the name registry (it names no
-# entry-point group).
-_EXECUTORS: NameRegistry[StateExecutor] = NameRegistry("state_kinds")
-_EXECUTORS.register(_CONVERSATION_KIND, _CONVERSATION)
-_EXECUTORS.register("llm", LLMExecutor())
-_EXECUTORS.register("call", CallExecutor())
-_EXECUTORS.register("parallel", ParallelExecutor())
-_EXECUTORS.register("wait", WaitExecutor())
+# The forms are a closed set: do not add a registration function or a per-API override here.
+_EXECUTORS: dict[str, StateExecutor] = {
+    "conversation": ConversationExecutor(),
+    "llm": LLMExecutor(),
+    "call": CallExecutor(),
+    "parallel": ParallelExecutor(),
+    "wait": WaitExecutor(),
+}
 
 
-def register_executor(kind_name: str, executor: StateExecutor) -> None:
-    """Register (or replace) the executor of the kind named ``kind_name`` in the MODULE table.
-
-    One executor instance cannot serve two kind names (``NameCollisionError``).
-    """
-    _EXECUTORS.register(kind_name, executor, override=True)
-
-
-def _by_kind(executors: Sequence[StateExecutor]) -> dict[str, StateExecutor]:
-    """The ``{kind name: executor}`` mapping of the list form of ``executors=``.
-
-    Each entry must be a ``StateExecutor`` with a non-blank ``kind`` (``TypeError`` naming the
-    index). A kind named twice raises ``NameCollisionError``.
-    """
-    by_kind: NameRegistry[StateExecutor] = NameRegistry("executors")
-    for index, executor in enumerate(executors):
-        if not isinstance(executor, StateExecutor):
-            raise TypeError(
-                f"executors[{index}] must be a StateExecutor, got "
-                f"{type(executor).__name__}"
-            )
-        kind = executor.kind
-        if not isinstance(kind, str) or not kind.strip():
-            raise TypeError(
-                f"executors[{index}] ({type(executor).__name__}) names no kind: set its "
-                "`kind` attribute to the state kind it serves, or pass a "
-                "{kind_name: executor} mapping"
-            )
-        by_kind.register(kind, executor)
-    return dict(by_kind.items())
-
-
-def check_executors(
-    executors: ExecutorsArg | None,
-) -> Mapping[str, StateExecutor]:
-    """Validate an ``executors=`` argument and return a read-only copy.
-
-    ``executors`` is a ``{kind_name: executor}`` mapping, a list or tuple of executors (each
-    registered under its ``kind``), or ``None`` (empty).
-
-    Raises ``TypeError`` for a value of the wrong shape or type (or a list entry that names no
-    ``kind``), ``ValueError`` for a name that is no registered state kind and
-    ``NameCollisionError`` for a list that names one kind twice.
-    """
-    if executors is None:
-        return MappingProxyType({})
-    if isinstance(executors, (list, tuple)):
-        executors = _by_kind(executors)
-    if not isinstance(executors, Mapping):
-        raise TypeError(
-            "executors must be a mapping of kind name to StateExecutor, or a list of "
-            f"StateExecutor, got {type(executors).__name__}"
-        )
-    checked: dict[str, StateExecutor] = {}
-    for name, executor in executors.items():
-        if not isinstance(name, str):
-            raise TypeError(
-                f"executors keys must be kind names (str), got {type(name).__name__}"
-            )
-        if not isinstance(executor, StateExecutor):
-            raise TypeError(
-                f"executors[{name!r}] must be a StateExecutor, got "
-                f"{type(executor).__name__}"
-            )
-        try:
-            get_kind(name)
-        except KeyError:
-            raise ValueError(
-                f"executors names unknown state kind {name!r}: register its "
-                "KindSpec first"
-            ) from None
-        checked[name] = executor
-    return MappingProxyType(checked)
-
-
-def executor_for(
-    state: State, executors: Mapping[str, StateExecutor] | None = None
-) -> StateExecutor:
-    """The executor of ``state``'s kind.
-
-    Resolution order: the pipeline's own ``executors`` map for the kind's name, then the
-    module table for it, then the ``conversation`` entry of the same two tables, then the
-    built-in conversation executor. A kind whose spec says ``requires_executor`` has no such
-    fallback: with no entry of its own name it raises ``MissingExecutorError``.
-    """
-    # A passive kind falls back through the per-instance "conversation" entry; a module-table alias would bypass an ``executors=`` override.
-    # A ``requires_executor`` kind takes no conversation fallback and raises ``MissingExecutorError``; the loader and the validator never refuse the state.
-    spec = kind_of(state)
-    name = spec.name
-    for kind in (name,) if spec.requires_executor else (name, _CONVERSATION_KIND):
-        if executors is not None and kind in executors:
-            return executors[kind]
-        module_executor = _EXECUTORS.get(kind)
-        if module_executor is not None:
-            return module_executor
-    if spec.requires_executor:
-        state_id = getattr(state, "id", None)
-        raise MissingExecutorError(
-            f"State '{state_id}' is of kind '{name}', which needs an executor and none is "
-            f"registered for it: pass executors={{'{name}': <executor>}} (or a list of "
-            f"executors naming their kind) to API, FSMManager or MessagePipeline, or call "
-            f"register_executor('{name}', <executor>)",
-            state_id=state_id,
-            kind=name,
-        )
-    return _CONVERSATION
+def executor_for(state: State) -> StateExecutor:
+    """The executor of ``state``'s kind."""
+    return _EXECUTORS[kind_of(state).name]

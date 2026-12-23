@@ -39,7 +39,6 @@ from .frame_stacks import frame_stacks
 from .helpers import (
     _require_classifier_interface,
     _require_roles,
-    _require_state_executors,
     _require_target_resolver,
 )
 from .ledger import register_pending_push, release_pending_push
@@ -122,7 +121,6 @@ def _prepare(api: _ApiSurface, log: EventLog, frame: FrameProjection) -> _Prepar
             f"{where} classifies through an interface this API does not have"
         ) from None
     # a configuration fact, not a log fact: raised as itself, not as `LogCorruptError`
-    _require_state_executors(definition, api._executors)
     _require_target_resolver(definition, api._targets)
     _require_roles(definition, api._roles, api._targets)
     kept = {k: v for k, v in frame.return_context.items() if v != REDACTED}

@@ -76,13 +76,12 @@ class BuildError(FSMError, ValueError):
 
 
 class MissingExecutorError(FSMError, ValueError):
-    """A state's kind needs an executor and none is registered for it.
+    """A definition needs something the engine was not given.
 
     Raised where a definition enters an ``API`` (construction, ``push_fsm``, the frame of
     ``fork`` and ``resume``) and at the first Pass 1 of a bare ``FSMManager``: for a kind
-    whose ``KindSpec.requires_executor`` is set and no executor is registered, and for a
-    kind whose ``KindSpec.requires_targets`` is set (``call``) on an ``API`` with no
-    ``targets=`` resolver. ``state_id`` and ``kind`` name the refused state (``None`` when
+    whose ``KindSpec.requires_targets`` is set (``call``) on an ``API`` with no ``targets=``
+    resolver, and for a role the ``roles=`` catalog cannot serve. ``state_id`` and ``kind`` name the refused state (``None`` when
     the raiser has no state). Also a ``ValueError``.
     """
 

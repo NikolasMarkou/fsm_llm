@@ -31,7 +31,6 @@ from .frame_stacks import frame_stacks
 from .helpers import (
     _require_classifier_interface,
     _require_roles,
-    _require_state_executors,
     _require_target_resolver,
     _unexpected_error,
 )
@@ -189,7 +188,6 @@ class StackMixin(PushSupportMixin):
                 new_fsm_definition
             )
             _require_classifier_interface(processed_fsm_def, self.llm_interface)
-            _require_state_executors(processed_fsm_def, self._executors)
             _require_target_resolver(processed_fsm_def, self._targets)
             _require_roles(processed_fsm_def, self._roles, self._targets)
             with self._stack_lock:
