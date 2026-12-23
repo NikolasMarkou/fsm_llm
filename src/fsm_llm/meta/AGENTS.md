@@ -1,165 +1,92 @@
 # fsm_llm.meta
 
 Path: `src/fsm_llm/meta`
-Purpose: the meta-builder of FSM-LLM. A model writes a compact spec and code compiles, checks and (on request) saves an FSM definition, or a workflow or agent as an executable document; a design session keeps changing the draft afterwards.
+Purpose: the meta-builder of FSM-LLM. A model writes a compact spec and code compiles, checks and (on request) saves an FSM definition, or a workflow or an agent as an executable document. A design session keeps changing the draft afterwards through a closed list of edit ops.
 
 ## Scope
 
-- One subpackage of the `llm-fsm` distribution (extra `meta`, no dependencies). Import by name; `fsm_llm/__init__.py` never loads it. No shim exists at the old `fsm_llm.agents` paths it was moved from.
-- Layer (`.importlinter`, `layers-section-5-2`): above `agents`, `synthesis`, `workflows` and `reasoning`, below `monitor` and `eval`. It imports `fsm_llm.agents`; `fsm_llm.agents` imports nothing of it.
-- Console script `fsm-llm-meta = fsm_llm.meta.cli:main_cli`.
-- The executable `meta_builder` is served by the `meta` source of `executable_sources`: registered on import of this package and declared as the entry point `meta = "fsm_llm.meta:_builtin_executables"` in `pyproject.toml`. After an entry-point change run `.venv/bin/pip install -e . --no-deps`.
-- It is no agent pattern: `create_agent` does not build it.
-- Outside consumers: `fsm_llm.run_cli` and `fsm_llm.runner` (from `builders.executables`), `fsm_llm.monitor` (Builder routes, FSM/library routes, instance registry), `examples/meta/`.
+- Here: `MetaBuilderAgent` (a five-state FSM run on the core `API`), the deterministic artifact builders, the design session and its chat loop, the `fsm-llm-meta` command (`cli.py`, entry `main_cli`), and the executable `meta_builder` with the tool `meta_build`.
+- Not here: the checkers (`core/verify/check.py`: `check_fsm`, `check_executable`), the file stores (`core/fsm_library.py`, `core/executable_library.py`, `core/design_library.py`), the monitor's Builder routes and page (`fsm_llm.monitor`), the agent patterns a built agent extends (`fsm_llm.agents`).
+- Imported by name; `import fsm_llm` never loads it. It sits one layer above `fsm_llm.agents`, which imports nothing of it. `fsm_llm.meta.design` and `fsm_llm.meta.executable` are not re-exported from the package.
+- It is no agent pattern: `create_agent` does not build it. The executable `meta_builder` is served by the `meta` source of `executable_sources`, registered on import and declared as an entry point in `pyproject.toml` (after a change there run `.venv/bin/pip install -e . --no-deps`).
 
-## Architecture
+## Layout
 
-Package structure and import direction:
+| Path | Holds |
+| --- | --- |
+| `__init__.py` | The public names (static `__all__`) and the registration of the `meta` executable source. Loads neither `executable` nor `design` |
+| `cli.py` | `fsm-llm-meta`: flags, the one-shot build (`--request`), the interactive build, the design chat (`--chat`, `--edit`, `--resume`), the preflight of a library name and `_save` |
+| `definition.py` | `build_meta_builder_fsm()`: the states `start`, `collect`, `build`, `build_failed`, `done`. Only `collect` speaks; `build` is an `llm` state (one structured completion) |
+| `definitions.py`, `constants.py`, `exceptions.py` | `ArtifactType`, `MetaBuilderConfig`, `MetaBuilderResult`, `MetaDraft`, `BuildProgress`; defaults, caps, state and key names, build trigger words, `META_WHEN_OPS`, `META_HANDLER_ONLY_KEYS`, `META_BUILD_OUTPUT_KEYS`; the exception classes |
+| `prompts.py` | The one home of build-request text: the per-type schemas, `build_response_format`, `build_artifact_prompt`, `repair_turn`, `repair_message`, `WHEN_RULES`, `ROLE_RULES`, the collect and review text |
+| `output.py` | `format_artifact_json`, `format_summary`, `save_artifact`, `build_report` (the `--json` object), `strict_failed` (the one rule behind `--strict`) |
+| `executable.py` | `MetaBuilderExecutable` (id `meta_builder`, code-backed) and `meta_build_tool`, a tool a `call` state can apply; it saves nothing |
+| `builder/` | `MetaBuilderAgent`: the shell `agent.py` over the mixins `session.py` (`start`, `send`), `runs.py` (`run`, `arun`, the repair loop), `results.py`, `handlers.py` (the build entry and reply handlers), `hints.py` (the build trigger); `judge.py` (`judge_reply`, `repair_text`, `Verdict`), `assembly.py` (`assemble_reply`), `conditions.py` (`compile_when`), `roles.py` (`compile_role`), `specs.py` (reply models), `surface.py` (declarations for mypy only) |
+| `builders/` | Deterministic document writers, no model call and no file write. `fsm.py`: `FSMArtifactBuilder`, `check_context_key`, `check_role_name`. `executables.py`: `workflow_targets`, `agent_bases`, `compile_workflow`, `compile_agent`, `assemble_workflow`, `assemble_agent`, `check_document`, `default_registry`, `bases_lookup`, `answer_key`, `Target`, `Draft` |
+| `design/session.py`, `design/session_*.py` | `DesignSession` over its mixins: edit (`session_edit.py`), fix (`session_fix.py`), try (`session_run.py`), library load (`session_library.py`), save (`session_save.py`), kept sessions (`session_durable.py`) |
+| `design/editlane.py`, `design/ops.py`, `design/ops_fsm.py`, `design/ops_roles.py`, `design/ops_documents.py` | `EditLane` (one `llm.complete` call per round, no tools) and the op dialects: FSM state and transition ops, role ops, and the whole-field `set_*` ops of a workflow or agent |
+| `design/history.py`, `design/diff.py`, `design/checks.py`, `design/suggest.py`, `design/show.py`, `design/reply.py`, `design/progress.py` | Versions with undo and redo; `diff_artifacts`; `check_draft`, `save_policy`, `plain`; fix suggestions (`TEMPLATES`); the drawing; `DesignReply`, `DesignSnapshot`, `ReplyKind`; the progress holder |
+| `design/decompile.py`, `design/decompile_read.py` | A saved document back to its spec; decides whether a draft is `editable` |
+| `design/tryrun.py`, `design/run_port.py` | A try of the draft: an FSM in process through `fsm_llm.simulation.play` (`FsmTryPort`), a workflow or agent in a child process running `fsm_llm.run_cli` (`SubprocessRunPort`) |
+| `design/save_port.py`, `design/binding.py`, `design/store.py` | `LibrarySavePort` (the only module that writes a draft into a library), `LibraryBinding` (which library files the session owns), the design file codec |
+| `design/chat.py` | `run_chat` and `COMMANDS`: the slash-command loop. Owns no draft state and writes no file |
 
-```mermaid
-flowchart TD
-    cli[cli.py fsm-llm-meta] --> B[builder/ MetaBuilderAgent]
-    cli --> D[design/ DesignSession, run_chat]
-    cli --> O[output.py]
-    exe[executable.py meta_builder, meta_build] --> B
-    mon[fsm_llm.monitor] --> D
-    mon --> B
-    D --> B
-    D --> BS[builders/ fsm.py, executables.py]
-    B --> BS
-    B --> DEF[definition.py five-state FSM]
-    B --> P[prompts.py]
-    B --> API[core fsm_llm.API]
-    BS --> CHK[core check_fsm / check_executable]
-    D --> CHK
-    D --> LLM[LLMInterface.complete for op rounds]
-```
+## Rules
 
-The FSM the agent runs (`definition.build_meta_builder_fsm`):
+What a model may write:
+- A model never writes a setting, an id, a key, a contract or a requirement of a document: code does. The document id is derived from the name, and a step id is a validated identifier (never `input`, `done` or `failed`).
+- A model never writes JsonLogic. An edge gate is `when {key, op, value}`, compiled only by `builder.conditions.compile_when` over the closed `META_WHEN_OPS`. Do not accept raw logic, widen the list or nest.
+- Workflow step targets and agent bases are offered as an enum of ids from the registry, never as a free string. An agent base must declare only variables in `agents.pattern_inputs.DERIVED_VARIABLES`.
+- Roles exist in prompts, schemas, ops and output only when the operator supplied `RoleFacts`: `--allow-roles` or `--role-catalog FILE`, `MetaBuilderAgent(roles=)`, `DesignSession(roles=)`, or the monitor's catalog. Never turn them on from a reply field, a request field or an op name. A role's `model` is a connection name of those facts; a model never writes a role's `tools`, `approval` or `max_seconds`.
+- With `roles=None` a reply's `roles` and `state.role` are ignored like any unknown key, and every request byte is unchanged.
+- The artifact type is the caller's (`artifact_type=`, `--type`, default `fsm`). Do not add a classification state or let the conversation switch it.
+- Text quoted back to a model (a finding, an earlier reply) is defanged with `text.safe_text` and framed as data. In the design session, text from a document, a reply, a check or a file reaches a reply only through `checks.plain` or `safe_text`, and run output reaches a model only through `fix_run`.
 
-```mermaid
-stateDiagram-v2
-    [*] --> start
-    start --> build: build_requested === true (p10)
-    start --> collect: default (p900)
-    collect --> build: build_requested === true (p20)
-    build --> done: build_outcome === "valid" (p10)
-    build --> build_failed: default (p900)
-    build_failed --> build: build_requested === true (p20)
-    build_failed --> collect: default (p900)
-    done --> [*]
-```
+The agent (`builder/`):
+- Every model call is a turn or a step on the core `API`; this package builds no request of its own outside `EditLane`, which calls `LLMInterface.complete`.
+- Gate keys and build verdicts are written by the driver or a handler, listed in `META_HANDLER_ONLY_KEYS`, and compared with `===`. Never relax to `==`: core's `==` passes `"true"` and `1`.
+- Session state lives in the conversation context and the FSM state. On the agent keep only the `API`, the conversation id, the result and the turn count.
+- Repair takes the existing `build_failed -> build` edge, bounded by `max_repair_rounds` and `max_repair_seconds`. Do not add a state, an edge, a counter on the agent or a retry after an outage. Never jump with `set_conversation_state`.
+- Model output must never make the judging handler raise. Every refused item of a reply becomes an error line for the repair loop, never a silent drop.
+- `check_fsm` is the one verdict of an assembled FSM, and `judge_reply` and `repair_text` get the same `roles`. A warning never invalidates a build.
+- `builder/` imports neither `design` nor `cli`; its mixins do not import `agent.py`; the two modules of `builders/` do not import each other (`.importlinter`).
 
-- `start`, `build`, `build_failed` and `done` are silent; only `collect` writes a reply. `build` is an `llm` state: one structured completion over `_build_messages` with the response format in `_build_response_format`, result in `build_reply`.
-- The artifact type is the caller's (`fsm` default), written into the handler-only key `artifact_type`; nothing classifies or switches it.
-- Handlers in `builder/` judge the reply and write the outcome. The driver repairs by taking the existing `build_failed -> build` edge, bounded by `max_repair_rounds` and `max_repair_seconds`.
-- After the first accepted build, `design/` changes the draft through `EditLane`: the model answers with ops from a closed list (FSM state/transition ops, `set_*` ops for a workflow or agent), code applies them to the spec and the same judge decides.
+The design session (`design/`):
+- After the first build every free-text message is one change request. Do not add intent routing.
+- The op list is closed and capped. One refusal, an off-list op or a reply over a cap voids the whole list: nothing is cut or partly applied. The one reported no-op is an `add_transition` of an edge that already exists.
+- The op dialect comes from the kind and the operator's role facts only. A workflow or agent is edited with whole-field `set_*` ops: no whole-spec rewrite and no per-step op.
+- A refused, invalid or failed edit leaves the draft unchanged. A result equal to the current draft adds no version.
+- Held refused words are memory only: never store them in a version's requirement lines, and never hold a finding, a refusal line or the model's note.
+- `editable` is true only when the spec recompiles through `builder.assembly.assemble_reply` to the document. Do not widen it by dropping a field from the comparison, and do not write a second compiler. A change of a generated document shape needs the matching change in `decompile.py` and `decompile_read.py`, or saved documents open read-only.
+- A try builds no role catalog and never runs a role connection on the base model: it refuses.
+- `Progress` carries stage words and round numbers only, never model or draft text. `DesignSession` is not re-entrant: the caller serializes.
+- `DesignSnapshot.as_dict` keys, `ReplyKind` values and reply `reason` values are a wire contract with the monitor.
 
-## Key files
-
-| Path | Role | Notes |
-| --- | --- | --- |
-| `__init__.py` | Public names; registers the `meta` executable source | Static `__all__`; importing it loads neither `executable` nor `design` |
-| `cli.py` | `fsm-llm-meta`: flags, one-shot build, interactive build, design chat, saving | Built on `fsm_llm.cli_support`. Rule comment at `_save` |
-| `definition.py` | `build_meta_builder_fsm()` and private state/edge dict helpers | `===` gates, no classify state, silent `start` |
-| `definitions.py` | `ArtifactType`, `BuildProgress`, `MetaBuilderConfig`, `MetaBuilderResult`, `MetaDraft` | Field rules of the config are shared functions from `fsm_llm.agents.definitions` |
-| `constants.py` | `MetaDefaults`, state and context-key classes, `MetaBuildOutcome`, triggers, `META_WHEN_OPS`, `META_NOTES`, `META_HANDLER_ONLY_KEYS`, `META_BUILD_OUTPUT_KEYS` | One home for names, caps and trigger words |
-| `prompts.py` | Schemas, `build_response_format`, `build_artifact_prompt`, `repair_turn`, `repair_message`, `WHEN_RULES`, `ROLE_RULES`, review and welcome text | One home for build-request bytes; role text appears only with `RoleFacts`. |
-| `output.py` | `format_artifact_json`, `format_summary`, `save_artifact`, `build_report`, `strict_failed` | `strict_failed` is the one rule behind `--strict` exit, save and report |
-| `executable.py` | `MetaBuilderExecutable` (id `meta_builder`, kind `pattern`, code-backed), `meta_build_tool` | A run budget sets the agent's timeout |
-| `exceptions.py` | `MetaBuilderError(AgentError)` and subclasses | |
-| `builder/` | `MetaBuilderAgent` as a shell (`agent.py`) over mixins (`session.py`, `runs.py`, `results.py`, `handlers.py`, `hints.py`), plus `judge`, `assembly`, `conditions`, `roles`, `specs`, `names`, `surface` | No LLM call of its own: every call is a turn or step on the core `API`. Imports neither `design` nor `cli` |
-| `builders/` | `fsm.py` (`FSMArtifactBuilder`, `check_context_key`, `check_role_name`), `executables.py` (`Target`, `workflow_targets`, `agent_bases`, `compile_workflow`, `compile_agent`, `assemble_workflow`, `assemble_agent`, `check_document`, `default_registry`, `bases_lookup`, `Draft`) | No model call, no file write. The two modules do not import each other. `fsm.py` is 786 lines, near the 800-line module cap: split in a pure-move commit before adding code |
-| `design/` | `DesignSession` (six mixins in `session_*.py`), `EditLane` (`editlane.py`), op dialects (`ops*.py`), `DraftHistory`, `diff`, `checks`, `suggest`, try ports (`tryrun.py`, `run_port.py`), `save_port.py`, `store.py`, `binding.py`, `run_chat` (`chat.py`) | Consumer of `builder` and `builders`; they never import it. Only module here that writes a library entry or a design file, through `save_port.py` and `session_durable.py` |
-
-## Children
-
-- `builder/` (`MetaBuilderAgent`): session state lives in the conversation context and FSM state, not in Python (only the `API`, conversation id, `_result` and `_turn_count`). `judge.judge_reply` and `repair_text` get the same `roles` as `check_fsm(catalog=)`. Repair uses the existing `build_failed -> build` edge from `_build_loop`; no extra state, edge or counter, and no retry after an outage. Every refused item of a model reply becomes an error line. `handlers.py` registers two handlers, `meta_build_entry` and `meta_build_reply` (its docstring says four). Build-request bytes are pinned by `tests/fixtures/builder_prompt_bytes.json`.
-- `builders/`: code, not the model, writes keys, the document id (`_slug(name)`), contract and requirements. A state with keys carries `field_extractions` and no state-level `extraction_instructions`. A workflow step id is lower case, an identifier, and not `input`, `done` or `failed`. An agent base must declare only variables in `agents.pattern_inputs.DERIVED_VARIABLES`. `assemble_*` return `(refused items, Draft)`: callers read both `errors` and `Draft.errors`. `check_role_name` stays in `fsm.py` (moving it would create an import cycle).
-- `design/`: after the first build every free-text message is ONE change request, with no intent routing. The op list is closed and capped, and one refusal voids the whole list. The op dialect comes from the kind and the operator's `roles` facts only. Held refused words are memory-only and spent by an applied or `no_change` attempt. Library ownership is by folder, name and content digest, never by modified time. `DesignSession` is not re-entrant. `DesignSnapshot.as_dict` keys and `ReplyKind` values are a wire contract with the monitor. A draft opens read-only (`editable` false) when `decompile` cannot prove the spec recompiles to the document.
-
-## Public interface
-
-`fsm_llm.meta.__all__`: `ArtifactType`, `BuildProgress`, `BuilderError`, `FSMArtifactBuilder`, `MetaBuilderAgent`, `MetaBuilderConfig`, `MetaBuilderError`, `MetaBuilderResult`, `MetaDraft`, `MetaValidationError`, `OutputError`, `build_meta_builder_fsm`, `format_artifact_json`, `format_summary`, `save_artifact`.
-
-- `MetaBuilderAgent(config: MetaBuilderConfig | None = None, *, registry=None, allow_executables=(), roles: RoleFacts | None = None, **api_kwargs)`. `model`, `temperature`, `max_tokens`, `timeout_seconds` as keywords are a `TypeError` (they belong on the config); `llm_interface=` is accepted.
-  - `run(task, initial_context=None, *, artifact_type=None) -> MetaBuilderResult`, `arun(...)`
-  - `start(initial_message="", *, artifact_type=None) -> str` (never builds), `send(message) -> str`
-  - `is_complete()`, `get_result()`, `get_draft() -> MetaDraft | None`, `get_internal_state()`, `run_interactive()`; optional `stage_hook(round, max_repair_rounds)`
-  - There is no `refine` or `adopt` method on the agent.
-- `save_artifact(artifact: dict, path: str | Path) -> Path`: atomic write, no base-directory confinement, `OutputError` on failure.
-- `fsm_llm.meta.executable.meta_build_tool(*, llm_interface=None, model=None) -> ToolDefinition`: tool `meta_build` with inputs `request` and `artifact_type`; returns `{"status", "artifact", "reason"}` (`reason` `compile_failed` or `malformed_output` on failure); a provider outage raises. It saves nothing.
-- `fsm_llm.meta.executable.MetaBuilderExecutable()`: input `task`, outputs `artifact` and `artifact_type`, capability `conversational`.
-- `fsm_llm.meta.design.DesignSession` and `run_chat`: `send`, `show`, `check`, `diff`, `undo`, `redo`, `goto`, `try_run`, `fix`, `save`, `save_session`, `resume`, and more. Not re-exported from `fsm_llm.meta`.
-
-### CLI
-
-```
-fsm-llm-meta [--model M] [--env-file PATH] [--output|-o FILE] [--temperature T] [--max-turns N]
-             [--executables DIR] [--allow-executable ID ...] [--allow-roles] [--role-catalog FILE]
-             [--request TEXT|-] [--type fsm|workflow|agent] [--json]
-             [--library DIR --name NAME [--overwrite]] [--repair-rounds N] [--strict]
-             [--chat | --edit NAME | --resume NAME]
-```
-
-- Without `--chat`/`--edit`/`--resume`: `--type` needs `--request`, `--library` and `--name` go together, `--overwrite` needs `--library`, `--library` and `--output` exclude each other.
-- `--edit` and `--resume` imply `--chat`, need `--library` and exclude each other; `--resume` takes no `--type`. Chat modes refuse `--request`, `--json`, `--output`, `--strict`, `--name`.
-- `--library DIR --name N` saves a valid FSM with `save_fsm` to `DIR/fsms/N.json` and a valid workflow or agent with `save_executable` to `DIR/executables/N.json`. A name clash without `--overwrite` or a reserved built-in id is refused before the first model call.
-- `--json`: one object on stdout (`output.build_report`), prose on stderr.
-- A saved workflow declares the required contract input `text` (`builders.executables.INPUT_KEY`): run it with `fsm-llm-run NAME --library DIR --input text=...`, otherwise the run ends `failed/inputs_missing`.
-- Exit codes: 0 valid (and saved when asked) or chat `/quit`/EOF; 1 invalid build, failed save, no build, missing model, `--strict` with warnings, bad env or role file; 2 usage error; 130 Ctrl-C.
-
-## Data shapes
-
-- `MetaBuilderConfig` (`extra="forbid"`): `model` (default from env `LLM_MODEL`), `timeout_seconds`, `temperature` 0.7, `max_tokens` 4096, `max_turns` 50, `max_repair_rounds` 2, `max_repair_seconds` 300.0.
-- `MetaBuilderResult` (`extra="forbid"`): `answer`, `status`, `artifact_type`, `artifact`, `artifact_json`, `is_valid`, `validation_errors`, `validation_warnings`, `repair_rounds_used`, `repair_seconds`, `conversation_turns`, `final_context`. `success` is a property derived from `status`; `run_result()` projects to core `RunResult` (`failed` when not valid).
-- `MetaDraft` (frozen): `artifact_type`, `artifact`, `spec`, `requirements`, `warnings`, `is_valid`, `repair_rounds_used`.
-- Reply specs the model writes: FSM `{name, description, persona, states, transitions}` with edge gates `when {key, op, value}`; workflow `{name, description, steps: [{id, run, reads}]}`; agent `{name, description, extends, task_template, options}`.
-- `build_report` keys: `artifact_type`, `is_valid`, `runnable`, `validation_errors`, `validation_warnings`, `artifact`, `saved_to`, `model`, `repair_rounds_used`, `note`, `strict` (`{enabled, failed}`).
-- `MetaBuildOutcome`: `valid`, `repair`, `invalid`, `malformed`. `repair` is an FSM with only warnings while a repair round is open; it counts as valid in a result.
-
-## Invariants and constraints
-
-- Gate keys and build verdicts are driver or handler written, listed in `META_HANDLER_ONLY_KEYS`, and compared with `===`. Do not relax to `==` (core `==` passes `"true"` and `1`).
-- `start` stays silent: a speaking initial state costs a greeting model call. Do not add a classification state or a type switch.
-- Do not add a state, an edge or a round counter on the agent for repair, and do not put session state in Python beyond the API handle, conversation id, result and turn count.
-- The model never writes raw JsonLogic: conditions come only from `builder.conditions.compile_when` over the closed `META_WHEN_OPS`.
-- Roles exist in prompts, schemas and output only when the operator supplied `RoleFacts`: `--allow-roles` or `--role-catalog FILE` on the CLI, `MetaBuilderAgent(roles=...)` or `DesignSession(roles=...)` in code. No reply or request field enables them. With `roles=None` the request bytes are unchanged.
-- `check_fsm` judges an assembled FSM and `check_executable(origin="model")` a workflow or agent document. Id, keys, contract and requirements of a built document are code's.
-- A workflow or agent is saved against the registry the build used (built-ins plus `--executables DIR`), never against `DIR/executables` of the library.
-- In the design session an op list with one refusal is voided whole, and a failed or refused edit leaves the draft unchanged. The library is written only by `/save`; a design file only after `/save-session`.
-- Text quoted back to a model in a repair message is defanged with `text.safe_text` and framed as data.
-
-## Dependencies
-
-- Core: `fsm_llm` (`API`, `LiteLLMInterface`), `fsm_llm.core` (`definitions`, `codes`, `results`, `verify.check`, `verify.roles`, `fsm_library`, `executable_library`, `design_library`, `visualize`), `fsm_llm.llm`, `fsm_llm.engine` (`context.RunContext`, `executables`), `fsm_llm.tools`, `fsm_llm.simulation` (FSM try), kernel modules `cli_support`, `fileio`, `text`, `constants`, `logging`, `aio`.
-- `fsm_llm.agents`: setting validators and `config_for_interface` from `definitions`, `constants`, `outcome`, `pattern_inputs`, `executables` (`checked_task`, `run_agent`).
-- External: `pydantic`.
-- Extra import contracts in `.importlinter`: `meta-builders-imports-no-pattern`, `meta-builders-modules-are-independent`, `meta-builder-imports-no-pattern`, `meta-builder-mixins-do-not-import-the-shell`, `meta-design-imports-no-pattern`.
+Saving:
+- Nothing is written unasked. A one-shot build saves only with `--library DIR --name NAME` or `--output FILE`; in the design chat the library is written only by `/save` (`/save!`), and a design file only after `/save-session`, after which each reply that changed the history rewrites it.
+- Before a library save: an FSM goes through `save_fsm` (loader and `FSMValidator` errors refuse it; with role facts also `catalog=`), a workflow or agent through `save_executable` at origin `model` with the allow-list and bases of `design.checks.save_policy`, the same construction the draft checker uses. A built-in id is reserved.
+- A workflow or agent is checked against the registry the build used (the built-ins plus `--executables DIR`), never against `DIR/executables` of the library.
+- A one-shot build that is invalid, or has a warning under `--strict`, saves nothing. A design draft with check errors is saved only with `allow_invalid=True`, and the library still refuses what does not load.
+- A design session replaces an existing library file only when it owns it or the caller passed `overwrite`. Ownership is by folder, name and content digest, checked again at each save and at resume, never by modified time.
+- A design file is data from disk and fails closed: one wrong field refuses the whole file, every version is judged again, and no stored verdict is trusted.
+- `save_artifact` writes wherever it is told, with no base-directory confinement: check a path that comes from untrusted input.
 
 ## Failure modes
 
-- `MetaBuilderError` (an `AgentError`, so an `FSMError`) -> `BuilderError(message, action)` (also a core `BuildError`), `MetaValidationError(message, errors)`, `OutputError(message, path)`.
-- No model configured: `ModelNotConfiguredError`; the CLI prints one line and exits 1.
-- Provider outage on the first build call: `BuilderError` chained from `LLMResponseError` from `run`; from `send`, a failed-build reply with the session open. Outage on a collect reply: a canned reply ending with `META_BUILD_PROMPT`. Outage in a repair round: the previous judged build stands.
-- Schema echo or wrong-typed field: outcome `malformed`; `run` raises `MetaValidationError` when that is the final outcome. An empty or unparseable reply is `invalid`: `run` returns a result with `is_valid` False.
-- Design session: an outage, unreadable reply, refused op list or invalid result is a `not_applied` reply and nothing raises for what a model wrote.
+- `MetaBuilderError` (an `AgentError`, so an `FSMError`): a session used out of order (started twice, `send` before `start`, after completion or past `max_turns`), an unknown artifact type in `start`, an `allow_executables` id that is no workflow target. `run` raises `ValueError` for an unknown artifact type.
+- `BuilderError(message, action)` (also a core `BuildError`): a refused builder argument (state id, context key, role), and from `run` a provider outage on the first build call, chained from `LLMResponseError`. `ConditionError` is its subclass for a refused `when`.
+- `MetaValidationError(message, errors)`: `run` when the final outcome is `malformed` (a schema echo or a wrong-typed field). An empty or unparseable reply is `invalid`: `run` returns a result with `is_valid` false and does not raise.
+- `OutputError(message, path)`: `save_artifact` failed. `LibraryError` (core): a library refused a save or a load; `SavedRefusal` is the design session's coded subclass.
+- `TypeError` from `MetaBuilderAgent(...)`: `model`, `temperature`, `max_tokens` or `timeout_seconds` as a keyword (they belong on `MetaBuilderConfig`), or a config of another type.
+- `send` never raises for an outage: a failed build call is a failed-build reply with the session open; an outage on a collect reply is a canned reply. In a repair round the previous judged build stands.
+- The design session raises nothing for what a model wrote: an outage, an unreadable reply, a refused list or an invalid result is a `not_applied` reply. Run ports return a `RunReport` for every error, refusal and timeout.
+- `fsm-llm-meta` exits 0 for a valid build (saved when asked) or a chat that ended, 1 for an invalid build, a failed save, a missing model, a warning under `--strict` or a bad env or role file, 2 for a usage error, 130 on Ctrl-C.
 
-## Working here
+## Testing
 
-- Read the comments next to the code before editing.
-- Where to edit: states and edges in `definition.py`; names, caps and trigger words in `constants.py`; any build-request text or schema in `prompts.py`; document shapes in `builders/`; edit ops in `design/ops_*.py`; CLI flags in `cli.py`.
-- A change to a generated document shape needs the matching change in `design/decompile.py` and `design/decompile_read.py`, or saved documents open read-only.
-- `builders.executables.default_registry` and `bases_lookup` have callers in `run_cli.py`, `runner.py` and `monitor/`.
-- A patch in a test aims at the module that performs the lookup (for example `fsm_llm.meta.builder.handlers.API`), never a package `__init__`.
-- Build-request bytes are pinned by `tests/fixtures/builder_prompt_bytes.json`.
-- An example under `examples/meta/` is updated in the commit that changes an API it calls.
-- Run from the repository root:
-
-```bash
-.venv/bin/python -m pytest tests/test_fsm_llm_meta/
-.venv/bin/python -m pytest tests/test_fsm_llm_monitor/   # Builder page and routes
-make lint
-make type-check
-make lint-imports
-```
+- `.venv/bin/python -m pytest tests/test_fsm_llm_meta/`; the Builder routes and page are tested in `tests/test_fsm_llm_monitor/` (`test_builder_*.py`). Run `make lint-imports` after an import change.
+- Request bytes: `tests/fixtures/builder_prompt_bytes.json` holds a digest of every prompt, schema, response format, build request, assembled document and verdict of a fixed corpus (`builder_bytes_corpus.py`, `test_builder_prompt_bytes.py`) with roles off. Any change of `prompts.py`, of an op dialect or of generated document text can move it: a difference means the builder now sends something else.
+- Recorded documents: `tests/fixtures/meta_builds/` and `tests/fixtures/design/` hold built artifacts that the checker and the design tests read.
+- `test_live_build.py`, `test_live_design.py` and `test_live_edit.py` call a real model and are skipped by default.
+- A new check code gets an entry in `design/suggest.TEMPLATES` (a code with none gets the generic sentence). A new persisted field changes `store.encode_design` and `store._decode` together.
+- A test patch aims at the module that performs the lookup (`fsm_llm.meta.builder.handlers.API`), never at a package.

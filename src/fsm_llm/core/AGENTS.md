@@ -1,175 +1,116 @@
 # core
 
 Path: `src/fsm_llm/core`
-Purpose: Bottom layer package of FSM-LLM: the FSM language (models, load rules, state kinds), JsonLogic evaluation, transition selection, static verification, diagrams, plain-file libraries and shared vocabularies. No model calls.
-
-FSM-LLM (`fsm_llm`, distribution `llm-fsm`) is a Python framework in which JSON-defined finite state machines (FSMs) are driven by an LLM. `core` is its lowest layer: everything decidable from a definition document and a dict of data.
+Purpose: The FSM language: what a definition or an executable document is, whether it is valid, which transition wins for a given context, and how to draw it. Everything here is decided from a document and a dict of data.
 
 ## Scope
 
-- In: what can be decided from a definition document and a dict of data, plus the seams and value types that layers above share.
-- Out: running turns and state executors (`fsm_llm/engine/`), LLM requests (`fsm_llm/llm/`), tool execution (`fsm_llm/tools/`), approvals (`fsm_llm/policy/`), event log writing (`fsm_llm/runtime/`), synthesis gates (`fsm_llm/synthesis/`).
-- `core` imports the kernel (`constants`, `logging`, `text`, `fileio`, `security`, `cli_support`) and itself. `cli_support` is imported inside a function (`visualize/cli.py`). `core` imports no `engine`, `llm`, `context`, `handlers`, `tools`, `policy`, `okf`, `skills` or subpackage module (contract `core-imports-no-higher-layer` in `.importlinter`).
-- `core/__init__.py` is empty. Import by module or child package.
+- In: the pydantic models and load rules, the state-kind registry, JsonLogic evaluation, transition ranking, the static checks and the model-origin gates, diagrams, the plain-file libraries, and the vocabularies and seams the upper layers share (`codes.py`, `results.py`, `names.py`, `tool_observer.py`, `redaction.py`).
+- Out: running a turn or a state (`engine/`), any model call (`llm/`), running a tool (`tools/`), approvals (`policy/`), writing the event log (`runtime/`), the synthesis gates (`synthesis/`, whose gate G5 imports its predicates from here).
+- Bottom layer: `core` imports the kernel (`constants`, `logging`, `text`, `fileio`, `security`, and `cli_support` only inside a function), `pydantic` and itself. The contract `core-imports-no-higher-layer` in `.importlinter` forbids every layer and subpackage above it.
+- `core/__init__.py` is empty: import from a module or a nested package by name. The console scripts `fsm-llm-validate` (`verify/cli.py`) and `fsm-llm-visualize` (`visualize/cli.py`) live here.
 
-## Architecture
+## Layout
 
-```mermaid
-flowchart TD
-    subgraph children[child packages]
-        D[definitions: models, load rules, errors, expander, executable envelope]
-        E[expressions: evaluate_logic]
-        V[verify: FSMValidator, check_fsm, check_executable, upgrade, CLI]
-        Z[visualize: FSMGraph, ASCII, Mermaid, DOT, CLI]
-    end
-    L[loaders.py] --> D
-    SK[state_kinds.py: KINDS registry] --> KC[kind_call.py]
-    SK --> KL[kind_llm.py]
-    SK --> KH[kind_hooks.py]
-    SK --> KF[state_kinds_forms.py]
-    D -->|kind_of, state_problem, definition_problem| SK
-    D -->|expander only| E
-    TE[transition_evaluator.py] --> D
-    TE -->|evaluate_logic, is_missing| E
-    D -.->|lazy import, edge rule at load| TE
-    V --> D
-    V --> L
-    V --> SK
-    Z -->|read_json_object| L
-    Z -->|raw_kinds| SK
-    FL[fsm_library.py] -->|check_fsm| V
-    EL[executable_library.py] -->|check_executable| V
-    EL --> FL
-    DL[design_library.py] --> FL
-    R[results.py] --> C[codes.py]
-    D --> C
-```
+| Path | Holds |
+| --- | --- |
+| `definitions/` | Models and pure load rules: `fsm.py` (`FSMDefinition`, `FSMContext`, `Conversation`, `FSMInstance`, `fsm_id_of`, `definition_canonical`, `sorted_json_digest`), `state.py` (`State`), `transition.py` (`Transition`, `check_logic_operators`, the read-key walks of an expression), the form configs `llm_state.py`, `kinds.py` (`CallStateConfig`, `ContextScope`, the key-name checks), `call_eval.py`, `parallel.py`, `wait.py`; `arrival.py` (`set`, `clear`, `say`, `result`, visit counts), `role.py`, `extraction.py`, `classification.py`, `schema.py` (versions, `FIELD_VERSIONS`), `limits.py` (identifier pattern, caps), `legacy.py` (the one older shape read: the state field `completion` as `llm` under an explicit older `version`), `errors.py`, `patch.py` (`apply_json_patch`), and the wire models `completion.py`, `pass_models.py`, `results.py` (`AdvanceResult`, `TransitionEvaluation`, `form_record`) |
+| `definitions/expand.py`, `synthesize_form.py`, `retry_form.py`, `call_chain.py` | The macros: the template expander (`expand_document`, `{"$": expr}` and `{"$each": ...}` over `options`), the derived forms `synthesize` and `retry` (each expands into `call` states and helpers), and `call_chain` (builds a linear graph of `call` states as raw dicts, validates nothing) |
+| `definitions/executable*.py`, `definitions/schemas/` | The executable envelope 2.0: `executable.py` (`ExecutableEnvelope`, `parse_executable`, `adapter_label`, `schema_text`), `executable_pattern.py` (`GraphBody`, options, variants), `executable_instance.py` (`identity_of`, `instantiate_envelope`, `render_inputs`), `executable_preset.py` (`resolve_extends`), and the shipped `schemas/executable.schema.json` |
+| `expressions/` | The JsonLogic evaluator: `evaluator.py` (`evaluate_logic`, the data and lambda operators, the work counter), `registry.py` (`operations`, the short-circuit set), `access.py` (`get_var`, `is_missing`), `comparison.py`, `arithmetic.py`, `arrays.py`, `logic_and_text.py`, `undefined.py`. The docstring of `__init__.py` is the specification of the None, UNDEFINED and missing rules |
+| `verify/` | `validator.py` with `structure.py`, `graph.py` and `result.py` (`FSMValidator`), `flow.py` (`analyze_data_flow`, `analyze_liveness`), `check.py` (`check_fsm`, `check_executable`, `CheckReport`, the lint rules), `roles.py`, `role_file.py` and `team.py` (role catalog and team rules), `executable.py` (`load_executable`, checks V1 to V7), `executable_model.py` (V7 and the predicates shared with G5), `executable_pattern.py`, `key_positions.py`, `eval_gate.py` (`judge_eval_graph`), `upgrade.py` (`upgrade_fsm_file`, `convert_envelope`), `cli.py` |
+| `visualize/` | `graph.py` (`FSMGraph`, `build_fsm_graph`, `to_mermaid`, `to_dot`), `ascii_render.py` (`visualize_fsm_ascii`), `ascii_styles.py`, `ascii_layout.py`, `shapes.py` (the input checks), `cli.py`. It reads raw dicts: no loader, no validator, no expansion |
+| `state_kinds.py`, `kind_call.py`, `kind_llm.py`, `kind_hooks.py`, `state_kinds_forms.py` | The static kind registry: `KindSpec`, `KINDS` (`conversation`, `llm`, `call`, `parallel`, `wait`), `kind_of`, `raw_kinds`, `state_problem`, `definition_problem`. `kind_call.py` holds `check_result_edges`, the sample records, the default result keys and the hooks of `call`, `parallel` and `wait`. The executors are in `engine/kinds/` |
+| `transition_evaluator.py` | `TransitionEvaluator`: DETERMINISTIC, AMBIGUOUS or BLOCKED for a state and a context; `winning_targets`, `transition_passes` |
+| `loaders.py` | `read_json_object`, `expand_if_template`, `load_fsm_from_file`, `load_fsm_definition` |
+| `codes.py`, `results.py` | The closed vocabularies `Status`, `Reason`, `SUSPENSION_REASONS`, `CompletionKind`, `Lifecycle`, `MessageSource`, `ToolErrorCode`, `Purpose`, `LlmFailureCode` and the `message_source` scope; the run envelope `RunResult` and `Identity` |
+| `names.py` | `NameRegistry`: a namespace with lazy entry points, used by the engine's kind and executable tables and by the tool registry |
+| `coerce.py`, `redaction.py`, `tool_observer.py` | `coerce_int`, `coerce_float`, `coerce_confidence`, `parse_bool_word`; `redact_context`; the ContextVar seam through which `tools` and `policy` reach the event log (`runtime/scope.py` installs the log side) |
+| `fsm_library.py`, `executable_library.py`, `design_library.py` | Plain-file libraries under one root: `fsms/<name>.json` (`save_fsm`, `load_fsm`, `list_fsms`), `executables/<name>.json` (`save_executable`, `load_executable_doc`, `list_executables`), `design/<name>.json` (`save_design`, `load_design`, `list_designs`). `fsm_library.py` holds the helpers all three share and `LibraryError` |
 
-How the parts connect:
+## Rules
 
-- Load: `loaders.load_fsm_from_file` reads JSON, calls `expand_if_template` (`definitions.expand` for a `template` header, `definitions.synthesize_form` for a `synthesize` state), then constructs `FSMDefinition`. Validators on the models ask `state_kinds` for each kind's rules and, for `call`, `parallel` and `wait`, run the state's edges through the real `TransitionEvaluator` on sample results.
-- Select: `TransitionEvaluator` merges context data, overlays `visits`, evaluates each condition with `expressions.evaluate_logic`, and ranks passing transitions by `priority`.
-- Verify: `verify` judges the same documents statically and reads the same kind specs, loader helpers and JsonLogic read helpers from `definitions`.
-- Draw: `visualize` reads raw dicts through `loaders.read_json_object`; it runs neither the loader nor the validator.
-- Store: the three libraries share the helpers of `fsm_library.py` (confinement, exclusive create, capped read, `LibraryError`) and differ in subfolder and in what they check before a write.
+Imports and laziness:
 
-## Child packages
+- `import fsm_llm` must not load `core.results`, `definitions.expand`, `definitions.executable`, `executable_instance`, `executable_pattern`, `executable_preset`, `verify.executable`, `verify.executable_model` or `verify.executable_pattern` (`tests/test_fsm_llm_regression/test_import_laziness.py`). Never re-export them from a package `__init__`; import them by module name, inside a function where the importing module is eager.
+- `verify/upgrade.py` and `visualize/cli.py` are loaded by `import fsm_llm`: what only the converter or the command needs (the executable modules, `cli_support`) is imported inside the function.
+- `state_kinds.py` and its leaves (`kind_call.py`, `kind_llm.py`, `kind_hooks.py`, `state_kinds_forms.py`) and `definitions/schema.py` import nothing of the models, so `definitions` can import them. A service a hook needs from above is passed in as an argument.
 
-| Package | Role | Main entry points |
-| --- | --- | --- |
-| `definitions/` | Pydantic models and pure load-time rules; `FSMError` hierarchy; template expander; JSON patch; executable envelope 2.0, identities, instantiation | `FSMDefinition`, `State`, `Transition`, `fsm_id_of`; by module name `expand`, `executable`, `executable_instance`, `executable_preset` |
-| `expressions/` | Pure, bounded JsonLogic evaluator with a closed operator allow-list | `evaluate_logic(logic, data)`, `get_var`, `is_missing` |
-| `verify/` | Static verification, model-origin rules (V7), `call.eval` gate, role and team rules, `--upgrade` | `FSMValidator`, `check.check_fsm`, `check.check_executable`, `executable.load_executable`, `eval_gate.judge_eval_graph`, `fsm-llm-validate` |
-| `visualize/` | One graph model and three renderers | `build_fsm_graph`, `to_mermaid`, `to_dot`, `visualize_fsm_ascii`, `fsm-llm-visualize` |
+Loader and checkers:
 
-## Key files
+- `FSMValidator.validate()` is never stricter than `FSMDefinition(**data)`. A load rule raises a plain `ValueError` from a model validator (a pydantic `Field(pattern=)` mismatch would pass the validator). A stricter rule goes in `verify/check.py`, `roles.py` or `team.py`. The allow-list of pydantic error types in `validator.py` stays an allow-list.
+- `validate()` runs no flow analysis. `CheckReport.load_errors`, not `is_valid`, is the save gate of `save_fsm`: a flow error never refuses a save.
+- Templates and derived forms expand before anything is validated, never at run time. `loaders.expand_if_template` is the one hook (template, then `synthesize`, then `retry`); `FSMDefinition` itself expands only the two derived forms and reads the legacy field. `FSMValidator`, `check_fsm` and the loader all call the hook, so each judges what will run.
+- A document with no `template` key is returned by the expander untouched, byte for byte. The expander is iterative and bounded by `MAX_EXPAND_*` in `constants.py`.
+- Kind rules live once, in the `KindSpec`. A consumer asks `kind_of` or `raw_kinds` and never tests `state.llm` or `state.call`. A new kind is a config model in `definitions/`, a spec in `KINDS` and an executor in `engine/kinds/`.
+- The ranking is `TransitionEvaluator._winning_entries` and nothing else (lowest `priority`; a tie is one candidate per target). The loader certifies failure edges with it, so never copy it.
+- Result-edge rule of `call`, `parallel`, `wait` and `synthesize` states (`kind_call.check_result_edges`): no edge passes with no record or a `running` one, and the `on_failure` edge must win outright on `failed` and `aborted`, not merely pass or tie. The timeout sample of a `wait` must be won by `on_timeout`.
+- Walks over a document are iterative (expander, patch, schema registry, validator, flow): a deep document must not raise `RecursionError`.
 
-| File | Role | Notes |
-| --- | --- | --- |
-| `loaders.py` | `read_json_object`, `expand_if_template`, `load_fsm_from_file`, `load_fsm_definition` | `expand_if_template` is the one expansion hook; an id that is not a path raises `FSMDefinitionNotFoundError` (no registry) |
-| `transition_evaluator.py` | `TransitionEvaluator`, `TransitionEvaluatorConfig` | `_winning_entries` is the one ranking, shared by `evaluate_transitions` and `winning_targets` |
-| `state_kinds.py` | `KindSpec`, `KINDS`, `StateKindName`, `CONVERSATION`, `LLM`, `CALL`, `PARALLEL`, `WAIT`, `kind_of`, `get_kind`, `raw_kinds`, `state_problem`, `definition_problem`, `owned_result_keys`, `declared_tool_names` | Stdlib plus sibling leaves only, so `definitions` can import it. `KINDS` order is the detection order |
-| `kind_call.py` | `EdgeRule`, `check_result_edges`, `CALL_SAMPLES`, `PARALLEL_SAMPLES`, `WAIT_SAMPLES`, `wait_samples`, hooks of `call`, `parallel`, `wait`, default result keys | Stdlib-only leaf; services it needs from above are passed in as arguments |
-| `kind_llm.py` | Hooks of the `llm` kind | Stdlib-only leaf |
-| `kind_hooks.py` | Registry-free hook defaults, `_on_failure_check`, `_result_key_of` | Imported only by `state_kinds` |
-| `state_kinds_forms.py` | `RawLintServices` | Re-exported by `state_kinds`; import it from there |
-| `codes.py` | `Status`, `Reason`, `SUSPENSION_REASONS`, `CompletionKind`, `Lifecycle`, `MessageSource`, `ToolErrorCode`, `Purpose`, `LlmFailureCode`, `message_source`, `current_message_source`, `status_of_stop_reason`, `status_of_tool_status` | Stdlib only; values are wire strings |
-| `results.py` | `RunResult`, `Identity`, `as_run_result` | Frozen, `extra="forbid"`; `success` is a property |
-| `coerce.py` | `coerce_confidence`, `coerce_int`, `coerce_float`, `parse_bool_word` | Bool vocabulary is closed (`true/yes/y/1`, `false/no/n/0`) |
-| `names.py` | `NameRegistry` and its errors | Entry-point group read once, on first miss or `freeze()` |
-| `redaction.py` | `redact_context`, `REDACTED`, `CYCLE_PLACEHOLDER` | Lives here so `tools` can use it without importing `context` |
-| `tool_observer.py` | `ToolObserver` protocol, `install_tool_observer`, `reset_tool_observer`, `begin_tool`, `end_tool`, `begin_approval`, `end_approval` | ContextVar seam; `runtime/scope.py` installs the log side |
-| `fsm_library.py` | `save_fsm`, `list_fsms`, `load_fsm`, `fsm_path`, `safe_name`, `SaveResult`, `LibraryError`, `LibraryFailure`, `LIBRARY_CODES`, `MAX_FSM_BYTES` | Also holds the private helpers shared by the other two libraries |
-| `executable_library.py` | `save_executable`, `list_executables`, `load_executable_doc`, `executable_path`, `executables_path`, `executables_dir`, `refuse_reserved` | Save checks at origin `model` before the file exists and sets `id` to the name |
-| `design_library.py` | `save_design`, `load_design`, `list_designs`, `design_path`, `MAX_DESIGN_BYTES`, `MAX_DESIGNS_LISTED` | 4 MiB cap, mode 0600, lists the 100 newest files |
+Identity:
 
-## Public interface
+- `fsm_id` and the library digests hash `model_dump(exclude_defaults=True)` with sorted keys (`fsm.definition_canonical`), so a definition that omits a field keeps its id. A new field needs a default that leaves every existing dump unchanged and an entry in `schema._TABLE`. Never hash the full dump and never special-case `version`.
+- No field, `computed_field` or `PrivateAttr` for derived data on `State` or `FSMDefinition`: it would reach the dump and move every id. `State.kind` is a property.
+- A declared `version` older than the fields a definition uses is one WARNING, never a load error.
+- `executable_instance.IDENTITY_FORMAT` is a pinned string that reaches the model through call records. Never derive it from `__version__`.
+- Template instantiation order is fixed: options, variants, variables, expansion. Variables are filled before the expansion so an option value is never rescanned for `{{name}}`.
 
-- `TransitionEvaluator(config=None).evaluate_transitions(current_state: State, context: FSMContext, extracted_data=None) -> TransitionEvaluation`; raises `TransitionEvaluationError`.
-- `TransitionEvaluator.transition_passes(transition, context: dict) -> bool`, `TransitionEvaluator.winning_targets(transitions, context: dict) -> list[str]` (`[]` blocked, one deterministic, several ambiguous).
-- `load_fsm_from_file(path: str, *, options=None) -> FSMDefinition`; `FileNotFoundError` for a missing file, `ValueError` for everything else.
-- `load_fsm_definition(fsm_id_or_path: str, *, options=None) -> FSMDefinition`.
-- `kind_of(state) -> KindSpec` (never raises), `get_kind(name) -> KindSpec` (`KeyError` for unknown).
-- `check_result_edges(rule: EdgeRule, transitions, handler_only, evaluator, logic_keys, owned) -> str | None`: a refusal message or `None`.
-- `save_fsm(root, name, data, *, overwrite=False, inputs=(), catalog=None) -> SaveResult(path, name, warnings)`.
-- `save_executable(root, name, doc, *, allow, bases=None, resolver=None, reserved=(), overwrite=False) -> SaveResult`; `allow` is required (it may be `None`, which means an empty allow-list).
-- `save_design(root, name, doc, *, overwrite=False) -> Path`; `load_design(root, name) -> dict`; `list_designs(root) -> [(name, mtime, document_or_None)]`.
-- `NameRegistry(namespace, *, entry_point_group=None)` with `register`, `get`, `resolve`, `list`, `items`, `name_of`, `freeze`, `load_entry_points`.
-- `redact_context(data: dict) -> dict`.
-- `message_source(source)` context manager and `current_message_source()`.
-- Console scripts served from here: `fsm-llm-validate --fsm PATH [--upgrade]` (`verify/cli.py`), `fsm-llm-visualize --fsm PATH [--style full|compact|minimal] [--format ascii|mermaid|dot]` (`visualize/cli.py`). Both are declared in `pyproject.toml`.
+Model-origin documents:
 
-## Data shapes
+- What a model may not write lives once, in `verify/executable_model.py`, and is shared by V7 (`_model_problems`), synthesis gate G5 (`synthesis/policy.py`) and the `call.eval` gate (`verify/eval_gate.py`). Add a refusal there, never in one gate alone.
+- The predicates: `document_refusals` (a persona, template syntax, a `roles` table), `state_claim_refusals` (a state `role`, `origin`), `unwritable_forms` (`synthesize`, `retry`, `parallel`, `wait`), `CALL_SETTING_KEYS` (`eval`, `preserve_history`, `spawn`, `inbox`, `as`, `handle_key`), `LLM_SETTING_KEYS` (`plain`, `max_tokens`, `purpose`, `functions`, `say`, `extract`), `MODEL_SETTING_KEYS` of a classification entry (`model`, `prompt_config`), a validation-rule `pattern`, and `refused_key_kinds` (a reserved, internal or secret-looking key name).
+- Where a raw state names a context key is read once, by `verify/key_positions.key_uses`. A new key-naming field goes into `Position` and `key_uses`; each gate then decides whether it judges it.
+- V7 judges the body and never trusts a claim (`requires`, `capabilities`, `contract`, `lifecycle`). Body tools and call targets must be on the allow-list whatever `requires` says, a call target must also be in `requires.executables`, `allow=None` is the empty list, and the only lifecycle a model may claim is `draft`.
+- `load_executable` defaults to `origin="operator"` and `check_executable` to `origin="model"`. Pass `origin="model"` for every document a model wrote.
+- `eval_gate.judge_eval_graph` is the one place a graph value becomes a runnable definition. It judges the raw keys before loading, never expands a template, and its refusal codes hold no model text.
+- `parallel_raw_declared_targets` and `wait_raw_declared_targets` never return an empty tuple: G5 reads "names a target" as "refuse the state".
+- A 1.x executable document and a `workflow` body are read only by `verify/upgrade.convert_envelope`, behind `fsm-llm-validate --upgrade`. `load_executable` refuses them in one line. No second reader.
+- Finding text may quote model-authored names. It reaches a prompt only through `CheckReport.repair_text` (control-stripped, defanged, capped).
+- Error and log text names operators, options, ids, codes and types, never a value: JsonLogic logs, `PatternBodyError`, `PresetError`, `JsonPatchError`, `TemplateExpansionError`, role-file refusals.
 
-State kinds (`state_kinds.KINDS`):
+Key names:
 
-| Kind | Config field | Default result key | `requires_*` | `role_fields` |
-| --- | --- | --- | --- | --- |
-| `conversation` | none | none | none | `persona`, `instructions`, `model`, `context_scope` |
-| `llm` | `llm` | kernel constant `DEFAULT_COMPLETION_RESULT_KEY` | none | `persona`, `instructions`, `model`, `tools`, `context_scope` |
-| `call` | `call` | `call_result` | `requires_targets` | `persona`, `instructions`, `model`, `tools`, `approval`, `max_seconds` |
-| `parallel` | `parallel` | `parallel_result` | none | none |
-| `wait` | `wait` | `wait_result` | `requires_executor` | none |
+- An internal key is decided only by `constants.has_internal_prefix`, a secret-looking one only by `constants.is_forbidden_context_entry`. The reserved names are `constants.RESERVED_CONTEXT_KEYS` and `RESERVED_PUBLIC_CONTEXT_KEYS` (`visits`), joined with `agent_trace` in `definitions/kinds.RESERVED_KEY_NAMES`. Never re-inline one of them.
+- A host key that a form takes or returns goes through `kinds.checked_public_names`, a result key through `kinds.check_result_key`, the `set` and `clear` keys of every origin through `arrival.arrival_state_problem` and `arrival_problem`.
+- The one internal key a `call.returns` may name is the `messages_key` of an `llm` state of the same definition (`kinds.transcript_return_problem`). A `wait` return key is never internal.
+- A `wait` correlation key is host-owned: it must be a `handler_only_keys` entry and classified by no state.
+- A role holds names and operator text only. `Role.model` is a connection name and refuses `/` and `:`. `ROLE_TOOL_NAME_PATTERN` repeats the tool charset on purpose, because core may not import `tools`.
 
-`synthesize` is not a kind: it is expanded into `call` states and one conversation state before validation. The module docstring of `state_kinds.py` names the five kinds and says `synthesize` is a derived form; `TestRegistryShape.test_the_module_docstring_names_the_same_kinds_as_the_registry` holds the two together.
+Wire strings and generated files:
 
-- Result records carry a `status` (a `codes.Status` value) and a `reason` when set (a `codes.Reason` value). `kind_call` holds the sample records the loader tests edges against: `absent` (no record), `running`, `failed`, `aborted`, plus `partial` for a several-notice wait and `timeout` for a wait with a timeout.
-- `EdgeRule.routed` maps a sample label to the state its failure edge goes to instead of `on_failure`. Only `wait_edge_rule` sets it: `{"timeout": on_timeout}` for a wait with a timeout, whose timeout sample is `failed` with reason `budget_spent`.
-- `RunResult`: `status`, `reason`, `outputs`, `answer`, `detail`, `identity: Identity(template_identity, instance_identity)`, `handle`.
-- `SUSPENSION_REASONS` is the frozenset `needs_user_input`, `awaiting_notice`, `awaiting_approval`.
-- `LibraryError.code` is one of `LIBRARY_CODES`: `bad_name`, `exists`, `not_found`, `invalid`, `io`, `unsafe_path`.
-- Library layout under one root: `fsms/<name>.json` (2 MiB read cap), `executables/<name>.json`, `design/<name>.json`. Names fully match `[a-z0-9][a-z0-9_-]{0,63}` after lowercasing and turning whitespace runs into `-`.
+- The values of `codes.py` are wire strings (result records, the envelope, the event log). Never rename a value with its identifier, and format a member with `.value`. `status_of_tool_status("unknown")` raises on purpose: an unknown outcome is not a failure.
+- Also on the wire: the default result keys in `kind_call.py`, the names `synthesis.compile` and `synthesis_record_run` in `synthesize_form.py`, the header value `fsm-llm/executable`, the codes of `LIBRARY_CODES`, `EXPANSION_CODES` and `JsonPatchError.code`.
+- `definitions/schemas/executable.schema.json` is generated from the models by `.venv/bin/python -m tests.executables_corpus --write`. Never edit it by hand. A new envelope field first goes into `_ENVELOPE_TABLE` (`executable.py`) or `PATTERN_FIELD_VERSIONS` (`executable_pattern.py`).
 
-## Invariants and constraints
+Expressions, seams and libraries:
 
-- Transition ranking is by `priority` only: unique lowest number wins; a tie at the lowest number across distinct targets is AMBIGUOUS; equal-priority edges to one target are one candidate; none passing is BLOCKED. Change the ranking only in `_winning_entries`, because the loader certifies failure edges with it.
-- For `call`, `parallel` and `wait`, the `on_failure` edge must win outright on the `failed` and `aborted` samples. Exception: the `timeout` sample of a `wait` (`failed/budget_spent`) must be won by the `on_timeout` edge. No edge may pass with no result or a `running` one (including the partial `running` record of a several-notice wait). Do not relax "win outright" to "passes" or "wins or ties".
-- Kind rules live once, in the `KindSpec`. Consumers read the spec and never test `state.llm` or `state.synthesize`. `State.kind` is a property, never a field, or `fsm_id` moves.
-- `parallel_raw_declared_targets` and `wait_raw_declared_targets` never return an empty tuple: synthesis gate G5 reads "names a target" as "refuse the state".
-- A `wait` correlation key must be in `handler_only_keys` and classified by no state.
-- `FSMValidator.validate()` is never stricter than `FSMDefinition(**data)`. Stricter rules go in `verify/check.py` and its siblings.
-- `fsm_id` hashes the non-default fields of a definition. A new model field needs a default that keeps existing ids and an entry in `definitions/schema.py`.
-- `begin_tool` propagates an observer error (a call that cannot be logged must not run). `end_tool`, `begin_approval` and `end_approval` never raise. The observer gets a read-only view of the arguments.
-- The `message_source` scope is a record for `turn/start`. Do not read it in policy, handlers, the HITL gate or a prompt, and do not hold it across a `yield`.
-- `redact_context` replaces values and keeps keys, fails closed past `MAX_CONTEXT_FILTER_DEPTH`. Matching goes through `constants.is_forbidden_context_entry`; never inline a secret pattern.
-- Library writes go through `fileio.atomic_write`; a create without `overwrite` is exclusive (`os.link`). Stored files are read with `regular_only` (a FIFO would block a plain `open`). Paths are confined with `security.resolve_within` and must equal the plain path (no symlinks).
-- `save_fsm` refuses only `CheckReport.load_errors`; flow errors come back as warnings. `save_executable` refuses any `check_executable` error at origin `model`, takes the `id` from the name, and refuses a name equal in any case to a reserved built-in id.
-- Enum members of `codes.py` are formatted with `.value`, never an f-string or `str()`. `status_of_tool_status("unknown")` raises on purpose: an unknown outcome is not a failure. `parse_bool_word` has a closed vocabulary; do not add words.
-- `expressions` operators are pure and bounded (depth, work, result size). `and`/`or`/`if` stay lazy.
-- Executable modules and `definitions.expand` stay lazy: `import fsm_llm` must not load them.
-
-## Dependencies
-
-- Internal: `fsm_llm.constants` (key policy, caps, JsonLogic allow-list, reserved names), `fsm_llm.logging`, `fsm_llm.text` (`safe_text` and capping), `fsm_llm.fileio` (`atomic_write`, `read_bytes`), `fsm_llm.security` (`resolve_within`, credential shapes), `fsm_llm.cli_support` (CLIs, lazy).
-- External: `pydantic` v2. `names.py` uses `importlib.metadata` inside its entry-point load.
-- Main dependents: `engine`, `llm`, `runtime`, `tools`, `policy`, `handlers`, `context`, `synthesis`, `agents`, `meta`, `monitor`, `fsm_llm/__init__.py`, `fsm_llm/__main__.py`, `fsm_llm/runner.py`.
+- Operators are pure and bounded (depth, work and result size from `constants.py`). `and`, `or` and `if` stay lazy and never enter `registry.operations`. A new operator goes into `constants.ALLOWED_JSONLOGIC_OPERATIONS` and exactly one dispatch table, with `JSONLOGIC_RAW_ARGUMENT_OPERATIONS` and `JSONLOGIC_LAMBDA_OPERATIONS` kept in step (the load-time walk in `definitions/transition.py` reads them).
+- A change of operator semantics changes how deployed definitions route. A numeric string must match `comparison._PLAIN_NUMBER_RE`, never bare `float()`.
+- `tool_observer.begin_tool` propagates an observer error (a call that cannot be logged must not run). `end_tool`, `begin_approval` and `end_approval` never raise.
+- `codes.message_source` is a record for `turn/start`. Never read it in policy, handlers or a prompt, and wrap one `converse` call, never a `yield`.
+- Library paths are confined with `security.resolve_within`, writes go through `fileio.atomic_write` (a create without `overwrite` is exclusive), reads use `regular_only`. `save_executable` checks at origin `model` before the file exists, takes the `id` from the name and refuses the id of a built-in in any letter case.
+- `visualize.graph.build_fsm_graph` is the one graph of a definition for the exporters and the monitor. Do not build nodes and edges elsewhere, truncate text in it, or wire `FSMValidator` into a renderer.
 
 ## Failure modes
 
-- Invalid definition: pydantic `ValidationError` (a `ValueError`) from `FSMDefinition`; wrapped as `ValueError` by `load_fsm_from_file`; returned as findings by `FSMValidator` and `check_fsm`.
-- JsonLogic: `TransitionEvaluationError` for bounds, a disallowed operator, division by zero and similar; most other operator errors are logged and give `False`. Inside `TransitionEvaluator`, a condition that raises is a non-passing condition.
-- Libraries: `LibraryError` with a `code`. It shares the root `LibraryFailure` with `fsm_llm.synthesis.LibraryError`, which is a different class.
-- Names: `NameCollisionError`, `NameNotFoundError`, `RegistryFrozenError`, all `NameRegistryError(FSMError)`. A failing entry point is warned and skipped.
-- Template or `synthesize` expansion failure: `ValueError` (`ExpansionError` for a template).
-- Coercion: `coerce_int` and `coerce_float` raise `ValueError` for a bool or a non-finite value; `coerce_confidence` maps NaN, infinity and an overflowing integer to its `default`.
+- `FSMError(message, details=None)` in `definitions/errors.py` is the root. Defined there: `ConversationBusyError`, `RunBudgetExceededError`, `BuildError`, `MissingExecutorError`, `ModelNotConfiguredError`, `FSMDefinitionNotFoundError` (these four are also `ValueError`), `OKFError`, `SkillError`, `AgentError`, `StateNotFoundError`, `InvalidTransitionError`, `LLMResponseError` and its subclass `PromptTooLargeError`, `TransitionEvaluationError`, `ClassificationError` and its subclass `ClassificationResponseError`.
+- An invalid definition: pydantic `ValidationError` (a `ValueError`) from `FSMDefinition`. `load_fsm_from_file` raises `FileNotFoundError` for a missing file and `ValueError` for everything else; `load_fsm_definition` raises `FSMDefinitionNotFoundError` for an id that is no path.
+- The checkers return results, not exceptions: `FSMValidationResult`, `CheckReport`, `GraphVerdict`, `UpgradeResult.refusal`. `ValueError` is for a host bug: a malformed catalog or role file, a bad `origin`.
+- `evaluate_logic` raises `TransitionEvaluationError` for a spent bound, an operator off the allow-list or a division by zero; any other operator error is logged and gives False, or UNDEFINED for arithmetic. Inside `TransitionEvaluator` a condition whose logic raises does not pass.
+- Expansion: `ExpansionError` (`FSMError` and `ValueError`, with a `code`) for a template, a plain `ValueError` for a derived form.
+- Executables: `ExecutableError`, with `ExecutableDocumentError` (`.problems`) and `InstantiationError` (both also `ValueError`), then `TemplateExpansionError` and `InstanceIdentityMismatchError` under the latter. `PatternBodyError` (`FSMError` and `ValueError`) and its subclass `PresetError`. `JsonPatchError` carries a `code` and applies nothing.
+- Libraries: `LibraryError(code)` (also a `ValueError`), under the root `LibraryFailure` it shares with `fsm_llm.synthesis.LibraryError`, a different class.
+- Names: `NameCollisionError`, `NameNotFoundError`, `RegistryFrozenError`, all `NameRegistryError(FSMError)`.
 
-## Working here
+## Testing
 
-- Read the comments next to the code you edit. They state what not to do.
-- Keep modules under 800 physical lines. `definitions/fsm.py` (717 lines) is the closest, and `definitions/kinds.py` was split (the `llm` config became `llm_state.py`): split in a pure-move commit before adding code.
-- New state kind: config model in `definitions/`, `KindSpec` in `state_kinds.py` with hooks in a leaf module, add it to `KINDS`, and an executor in `engine/kinds/`.
-- New JsonLogic operator: allow-list in `fsm_llm/constants.py` plus exactly one dispatch table in `expressions/`.
-- New lint rule: `verify/check.py`, `verify/roles.py` or `verify/team.py`, never `FSMValidator.validate()`.
-- New status or reason string: add it to `codes.py`; `tests/test_fsm_llm/test_codes.py` checks drift against the owning modules.
-- Public name changes: run `make api-snapshot` and review `tests/fixtures/api_snapshot.txt`.
-- Tests, from the git repository root:
+Run from the repository root with `.venv/bin/python -m pytest <path>`.
 
-```bash
-.venv/bin/python -m pytest tests/test_fsm_llm/test_transition_evaluator.py \
-    tests/test_fsm_llm/test_state_kinds.py tests/test_fsm_llm/test_kind_call.py
-.venv/bin/python -m pytest tests/test_fsm_llm/test_codes.py \
-    tests/test_fsm_llm/test_names.py tests/test_fsm_llm/test_run_result.py
-.venv/bin/python -m pytest tests/test_fsm_llm/test_fsm_library.py \
-    tests/test_fsm_llm/test_executable_library.py
-make lint && make type-check && make lint-imports
-```
+- Models and identity: `tests/test_fsm_llm/test_definitions.py`, `test_definition_identity.py`, `test_schema_registry.py` (every field of every model reachable from `FSMDefinition` is in the version table).
+- Kinds and ranking: `test_state_kinds.py`, `test_kind_call.py`, `test_transition_evaluator.py`, and `test_kind_equality.py`, which compares `fsm_id`, dump hashes, findings and request bytes with `tests/test_fsm_llm/fixtures/kind_equality_baseline.json`. A difference there is a behaviour change to explain, not a fixture to refresh.
+- Forms and macros: `test_call_state.py`, `test_wait_state.py`, `test_one_graph_parallel_form.py`, `test_role_definitions.py`, `test_synthesize_field.py`, `test_retry_form.py`, `test_one_graph_expand.py`, `test_json_patch.py`.
+- Expressions: `test_expressions.py`, `test_one_graph_array_ops.py`, `test_one_graph_obj.py`.
+- Checkers: `test_validator_unit.py`, `test_flow_analysis.py`, `test_check_fsm.py`, `test_check_executable.py`, `test_role_check.py`, `test_role_catalog_rules.py`, `test_role_facts.py`, `test_team_checks.py`.
+- Executables and gates: `test_executable_models.py` (holds `schemas/executable.schema.json` equal to the models), `test_executable_load.py`, `test_call_eval.py`, `test_call_eval_refusals.py`, `test_model_key_positions.py`, `test_upgrade_executable.py`, `test_convert_envelope.py` (reads `tests/fixtures/envelope_1x/`), `test_executables_corpus.py` (compares `tests/fixtures/executables/`, written by `python -m tests.executables_corpus --write`).
+- The rest: `test_codes.py` (the values equal the wire strings), `test_names.py`, `test_run_result.py`, `test_fsm_library.py`, `test_executable_library.py`, `test_visualizer_unit.py`.
+- Across packages, in `tests/test_fsm_llm_regression/`: `test_import_laziness.py`, `test_import_contract.py`, `test_module_size_guard.py`, and `test_api_snapshot.py` against `tests/fixtures/api_snapshot.txt` (regenerate with `make api-snapshot` after a public name change).

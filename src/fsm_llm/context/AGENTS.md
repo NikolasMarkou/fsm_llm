@@ -1,138 +1,95 @@
 # context
 
 Path: `src/fsm_llm/context`
-Purpose: FSM-LLM's `context` layer: context-data cleaning and filtering, context writes with rollback, history compaction, and (in `layout/`) the prompt builders for extraction, classification and response calls.
+Purpose: The context layer: filters for context data, context writes with key rollback, history compaction and, in `layout/`, the prompt builders of the extraction, classification and response calls. It returns data and text; it never runs a turn and `layout/` never calls a model.
 
 ## Scope
 
-In: the depth-bounded context-tree filter, non-JSON leaf redaction, `clean_context_keys`, `ContextCompactor`, the clear-keys delta, commit with key rollback, the cut-off record, and prompt assembly in `layout/`.
+- In: the depth-bounded tree filter and the redaction of non-JSON leaves, `clean_context_keys`, `ContextCompactor`, the clear delta, the commit with key rollback, the cut-off record, and prompt assembly with its sanitizer and its prompt-side security filter.
+- Out: running turns, merging handler deltas, applying `context_scope.read_keys`, choosing a role, sending a request, parsing a reply (`engine/`, `llm/`). The bulk extraction prompt is assembled by the engine; `layout/` gives it only the context and history sections of a step with no user message.
+- Out: the rules that name an internal or a secret-looking key (`fsm_llm.constants`, `security/`), redaction by key name (`core/redaction.py`), the handler helper `clear_keys_on_entry` (`handlers/`).
+- Imports: the kernel, `core` and, in `compactor.py` only, `fsm_llm.llm` (the summary call). No engine, handlers, policy or subpackage module.
 
-Out: running turns, executing handlers, merging handler deltas, deciding which model calls run, applying `context_scope.read_keys`, parsing replies (all in `src/fsm_llm/engine/` or `src/fsm_llm/llm/`). The name rules for internal and secret-looking keys are defined in `fsm_llm.constants`. Redaction by key name is `src/fsm_llm/core/redaction.py`. The handler helper `clear_keys_on_entry` is in `src/fsm_llm/handlers/`.
+## Layout
 
-## Architecture
+| Path | Holds |
+| --- | --- |
+| `__init__.py` | Static `__all__`: re-exports of `commit` and `compactor`. `filtering` and `layout` are imported by module name |
+| `filtering.py` | `filter_context_tree` (the one recursive walker; the caller's `should_drop`, `on_drop` and `leaf` closures hold the policy), `redact_non_json_leaf`, `redacting_json_default` (a `json.dumps` `default=` hook), `ContextFilterError` |
+| `compactor.py` | `clean_context_keys` (cleans data that will be stored) and `ContextCompactor` (`compact`, `prune`, `summarize`) |
+| `commit.py` | `clear_keys_delta`, `commit_with_key_rollback`, `was_cut_off`, `record_cut_off` |
+| `layout/__init__.py` | Static `__all__` of the prompt layout: the builders, their configs, the classification functions |
+| `layout/base.py` | `BasePromptBuilder` and `BasePromptConfig`: the tag sanitizer (`_SAFE_TAGS`, `_TAG_PATTERN`), the prompt-side security filter (`_filter_context_for_security`), the key-count cap, the history limits, `_history_messages` (the one role rule), the shared sections |
+| `layout/extraction.py` | `FieldExtractionPromptBuilder` (the prompt of one field) and `DataExtractionPromptBuilder.build_extraction_source_sections` (context and history sections of the bulk prompt) |
+| `layout/classification.py` | `build_classification_json_schema`, `build_classification_system_prompt`, `build_classification_context_block`, `sanitize_text_for_prompt` |
+| `layout/response.py` | `ResponseGenerationPromptBuilder.build_response_prompt`: the Pass 2 system prompt |
 
-```mermaid
-flowchart TD
-    filtering[filtering.py: filter_context_tree, redact_non_json_leaf, redacting_json_default]
-    commit[commit.py: clear_keys_delta, commit_with_key_rollback, cut-off record]
-    compactor[compactor.py: ContextCompactor, clean_context_keys]
-    layout[layout/: prompt builders, sanitizer, prompt-side security filter]
-    llm[fsm_llm.llm: LLMInterface]
-    compactor --> filtering
-    compactor --> commit
-    compactor -->|summarize only| llm
-    layout -->|redact_non_json_leaf| filtering
-    engine[fsm_llm.engine] --> compactor
-    engine --> commit
-    engine --> filtering
-    engine --> layout
-    handlers[fsm_llm.handlers] --> commit
-```
+The three filters are separate policies over one recursion shape:
 
-The three filters are separate policies; do not merge them:
+| Filter | Internal keys | Secret-looking entries | Size |
+| --- | --- | --- | --- |
+| `clean_context_keys` | dropped | warned; dropped only with `strip_forbidden_keys=True` | never truncates |
+| `filter_context_tree` | the caller's `should_drop` decides | the caller decides | never truncates; raises on a heavily aliased cycle |
+| `BasePromptBuilder._filter_context_for_security` | dropped | dropped | past `MAX_CONTEXT_FILTER_NODES` values the rest is dropped with a WARNING |
 
-| Filter | Where | Internal keys | Secret-looking entries | Size behavior |
-| --- | --- | --- | --- | --- |
-| `clean_context_keys` | `compactor.py` | dropped | warned; dropped only with `strip_forbidden_keys=True` | never truncates, result may be committed |
-| `filter_context_tree` | `filtering.py` | caller's `should_drop` decides | caller decides | never truncates; raises on pathological cycles |
-| `BasePromptBuilder._filter_context_for_security` | `layout/base.py` | dropped | dropped | truncates at `MAX_CONTEXT_FILTER_NODES` with a WARNING |
+## Rules
 
-All three fail closed at `MAX_CONTEXT_FILTER_DEPTH` (16): a deeper container is dropped.
+Filters:
+- A key is internal or secret-looking only by `has_internal_prefix` and `is_forbidden_context_entry` of `fsm_llm.constants`. Never re-inline either check. A key that is not a `str` skips the name checks and is logged at WARNING.
+- Every filter fails closed at `MAX_CONTEXT_FILTER_DEPTH`: a deeper container is dropped, and so is a reference cycle. Never return an over-deep subtree unfiltered and never swap the bound for a `seen` set.
+- `filter_context_tree` and `clean_context_keys` never truncate, because their results are stored, committed or returned to a host. Do not give them a node budget: the truncating budget belongs to the prompt walker only.
+- In `filter_context_tree` a container that cannot reach a cycle is memoised per `(id, depth)`; one that can is walked per path under a work ceiling. Do not use a global `seen` set (it drops the second occurrence of a shared list) and do not memoise a cycle-reaching container.
+- Do not merge the three filters and do not move a caller's policy (`None` stripping, the forbidden-entry check, logging) into the walker: other callers pass a bare internal-prefix predicate.
+- Never `str()` or `repr()` a non-JSON value on its way to a prompt, a file or a socket: use `redact_non_json_leaf` or `redacting_json_default`. The keep-set of stdlib value scalars is matched by exact type; do not widen it to `isinstance`.
+- The prompt filter is the last filter before context reaches a model. `filter_internal_context=False` returns the context unfiltered: no internal-key drop, no secret check, no leaf redaction.
+- The id of a spawned run is hidden from prompts by value (`is_spawned_handle`, `without_spawned_handles`), never by key name, and it stays in the records that settle reads.
 
-## Key files
+Writes:
+- `clear_keys_delta` returns `{}` when there is nothing to clear (handlers rely on it) and takes no "keep" predicate. A delta value of `None` means "delete this key"; `compact`, `prune` and `clear_keys_delta` only return deltas and never touch `context.data`.
+- `commit_with_key_rollback` is shallow on purpose: it restores or removes exactly the committed keys, takes no deep copy and never restores the whole `context.data`. A value a handler mutated in place is not undone; when a handler delta touched a committed key, the rollback wins. `BaseException` is not caught.
+- One cut-off key (`CONTEXT_KEY_CUT_OFF`) for every kind of reply, set only from the `truncated` flag of the response. Never derive a cut from text and never add a second key. The record is a new dict on each call.
 
-| File | Role | Notes |
-| --- | --- | --- |
-| `__init__.py` | Static `__all__`, re-exports from `commit` and `compactor` | `filtering` and `layout` names are not re-exported here; import those modules. Patch targets and private-name imports aim at the defining module |
-| `commit.py` | Context writes and the cut-off record | Imports only `core.definitions` from the package |
-| `compactor.py` | `ContextCompactor`, `clean_context_keys` | The only module at this level that imports `fsm_llm.llm` |
-| `filtering.py` | Tree walker, cycle pre-scan, leaf redaction, `ContextFilterError` | Read the docstring and comments of `filter_context_tree` before touching memoisation or bounds |
-| `layout/` | Prompt builders: `base.py` (sanitizer, security filter, history limits), `extraction.py` (Pass 1 field prompt, bulk source sections), `classification.py` (classifier schema and prompt), `response.py` (Pass 2 prompt) | Import from `fsm_llm.context.layout`. Builds strings and one JSON Schema dict, never calls a model. Many prompt strings are pinned byte for byte by tests |
-
-## Public interface
-
-From `fsm_llm.context` (`ContextCompactor` is also exported by `fsm_llm`):
-
-- `clear_keys_delta(keys: Iterable[str], context: Mapping[str, Any]) -> dict[str, Any]`: `{key: None}` for each listed key whose value is not `None`; absent or `None` keys are left out. `ValueError` when `keys` is `None` or a bare `str`.
-- `commit_with_key_rollback(context: FSMContext, committed: dict[str, Any], notify: Callable[[], None], on_failure: Callable[[Exception], None]) -> None`: writes `committed`, calls `notify`; on `Exception` calls `on_failure(error)`, restores or removes each committed key and re-raises. `BaseException` is not caught.
-- `was_cut_off(response: Any) -> bool`: true only when `response.truncated is True`. Never raises.
-- `record_cut_off(instance: FSMInstance, *, reply: bool = False, field: str | None = None) -> None`: copy-on-write update of `context.data[CONTEXT_KEY_CUT_OFF]`.
-- `clean_context_keys(data: dict[str, Any], conversation_id: str, remove_none_values: bool = True, strip_forbidden_keys: bool = False) -> dict[str, Any]`
-- `ContextCompactor(transient_keys: set[str] | None = None, prune_on_entry: dict[str, set[str]] | None = None)`
-  - `compact(context) -> dict`: delta clearing `transient_keys` (for `PRE_PROCESSING`).
-  - `prune(context) -> dict`: delta clearing the keys mapped to `context["_current_state"]` (for `POST_TRANSITION`).
-  - `summarize(conversation, llm_interface: LLMInterface | None = None) -> str | None`: sets `conversation.summary` (cut at `CONVERSATION_SUMMARY_MAX_CHARS`) and returns it; `None` with no exchanges. With an interface it calls `generate_response` under `purpose_scope(Purpose.SUMMARIZE)` and falls back to joined previews on any `Exception`.
-
-From `fsm_llm.context.filtering`:
-
-- `filter_context_tree(source: dict, max_depth: int, should_drop: Callable[[Any, Any, str], str | None], on_drop: Callable[[str, str], None] = <no-op>, leaf: Callable[[Any], Any] | None = None) -> dict`: walker-owned drop reasons are `"too_deep"` and `"cycle"`.
-- `redact_non_json_leaf(value: Any) -> Any`: keeps `None`, `str`/`int`/`float`/`bool` instances and exact `date`, `datetime`, `time`, `timedelta`, `Decimal`, `UUID`; anything else becomes `"<redacted:TypeName>"`.
-- `redacting_json_default(value: Any) -> str`: `json.dumps` `default=` hook with the same keep-set.
-- `ContextFilterError(FSMError, ValueError)`.
-
-From `fsm_llm.context.layout`:
-
-- `BasePromptBuilder`, `BasePromptConfig` (frozen dataclass), `HistoryManagementStrategy` (`MESSAGE_COUNT`, `TOKEN_BUDGET`, `HYBRID`).
-- `DataExtractionPromptBuilder.build_extraction_source_sections(instance, context) -> list[str]`: context and history sections for bulk extraction on a turn with no user message.
-- `FieldExtractionPromptBuilder.build_field_extraction_prompt(instance, field_config, user_message, dynamic_context=None) -> str`
-- `ResponseGenerationPromptBuilder.build_response_prompt(instance, state, fsm_definition, ...) -> str`: the Pass 2 system prompt.
-- `build_classification_json_schema`, `build_classification_system_prompt`, `build_classification_context_block`, `sanitize_text_for_prompt`.
-- Config classes: `DataExtractionPromptConfig`, `FieldExtractionPromptConfig`, `ResponsePromptConfig`.
-
-## Data shapes
-
-- Handler delta: `dict[str, Any]` where `None` means "delete this key". `compact`, `prune` and `clear_keys_delta` only return deltas; the engine applies them.
-- Cut-off record under `CONTEXT_KEY_CUT_OFF` (`_cut_off`, internal): `{"reply": True, "fields": [name, ...]}`, each part present only when recorded; `fields` holds each name once. The turn bodies and the greeting remove it before they start, so it describes the current turn only. A streamed reply is never flagged.
-- History input to the prompt builders: `list[dict]` of `{role: message}` exchanges.
-- `BasePromptConfig` defaults include `max_token_budget=3000`, `history_strategy=HYBRID`, `max_context_keys=200`, `filter_internal_context=True`.
-
-## Invariants and constraints
-
-- Key decisions use `has_internal_prefix` and `is_forbidden_context_entry` from `fsm_llm.constants`. Do not re-inline either check. Non-`str` keys skip the name checks and are logged at WARNING.
-- `filter_context_tree` never truncates: its results are returned to hosts, saved or committed. Do not add a node budget to it; the truncating budget belongs to the prompt walker only.
-- Aliased acyclic containers are memoised per `(id, depth)`; containers that can reach a cycle are walked per path under a work ceiling. Do not replace the active-path guard with a global `seen` set and do not memoise cycle-reaching containers.
-- Depth bound is a security control. Never return an over-deep subtree unfiltered.
-- Never `str()` or `repr()` a non-JSON value on its way to a prompt, disk or socket; use `redact_non_json_leaf` or `redacting_json_default`.
-- `clear_keys_delta` must return `{}` when there is nothing to clear (agents' fresh-keys handlers rely on it). No "keep" predicate belongs in it.
-- `commit_with_key_rollback` is shallow on purpose: no deep copy, no full `context.data` restore. If a handler delta touched a committed key, the rollback wins.
-- `ContextCompactor.compact` and `prune` never mutate `context.data` or metadata.
-- One cut-off key for all reply kinds; the cut comes from the response's `truncated` flag, never from guessing at text.
-- Prompt side: the tag sanitizer is an allow-list (`b`, `i`); newlines are flattened before tag escaping; context is filtered before the key-count cap. `filter_internal_context=False` turns off the whole prompt context filter, including the secret check.
-- Prompt side: `user_message=None` (no message this step) and `""` (for example a greeting) select different wording. Never branch on falsiness.
-- Prompt side: role text is a `<role>` section of the Pass 2 prompt only.
-- Prompt side: Pass 2, bulk source sections and the field prompt limit history themselves; `build_classification_context_block` renders every message it is given, so its caller bounds the list.
-
-## Dependencies
-
-- `fsm_llm.constants`: filter bounds, key predicates, spawned-handle helpers.
-- `fsm_llm.core.definitions`: `FSMContext`, `FSMInstance`, `FSMError`, `CONTEXT_KEY_CUT_OFF`, `checked_key_names`, `exchange_preview_lines`, summary limit, request and config models.
-- `fsm_llm.core.codes`: `Purpose`.
-- `fsm_llm.llm` and `fsm_llm.llm.purpose`: `LLMInterface`, `purpose_scope` (compactor summary call).
-- `fsm_llm.logging`: `logger`.
-- No third-party imports at this level. `.importlinter` places `context` as a sibling of `okf`, `skills` and `tools`, below `engine`, `handlers` and `policy`; it imports no engine module.
-- Main consumers: `engine/turn/`, `engine/fsm/`, `engine/kinds/`, `engine/session.py`, `engine/classification.py`, `handlers/`, `agents/`, `meta/builder/handlers.py`, `monitor/`, and CLI or eval code that uses `redacting_json_default`.
+Prompts (`layout/`):
+- Text from a user, a model or context data enters a prompt only through `_sanitize_text_for_prompt`, or as JSON through `_json_cdata_block` (which escapes with `_escape_cdata`) after `_filter_context_for_security`. Never a bare `json.dumps` of context data.
+- The sanitizer is an allow-list (`_SAFE_TAGS`), never a deny-list of structural tags. A new safe tag needs a seam test. Newlines are flattened before tags are escaped: the reverse order makes a live tag.
+- `_TAG_PATTERN` runs on user text: keep its bounded arm and its zero-width arms, an unbounded form backtracks quadratically.
+- Filter first, then cap by key count: capping first lets dropped secret keys evict real ones. The cap is a key count on purpose, never a token budget (one long value would evict a key a transition needs).
+- `<extracted_data>` and `<rejected_corrections>` pass the same security filter as `<current_context>`.
+- `user_message=None` (a step with no message) and `""` (a greeting) select different wording in the field, response and classification builders. Branch on `is None`, never on falsiness.
+- Role text (`Role.persona`, `Role.instructions`) is a `<role>` section of Pass 2 only, after `<final_state_context>`. It does not replace `<persona>` and never enters a Pass 1 or classifier prompt.
+- `Conversation.summary` is raw user and assistant text: it is sanitized, emitted as `<conversation_summary>` outside the history CDATA, and omitted when blank.
+- Pass 2, the bulk source sections and the field prompt limit history through `_manage_conversation_history`. `build_classification_context_block` renders every message it is given: its caller bounds the list.
+- The closing line of Pass 2 goes only to a state with no transitions of the root frame (`nested_frame=False`); the builder never reads the stack depth.
+- There is one Pass 1 bulk prompt, built by the engine. Do not add a second extraction prompt builder here.
+- `_BOOL_FIELD_HINT` is added only for a `bool` field on a turn with a user message. Do not add it to another type or to a no-message turn.
+- Prompt bytes are a contract: an optional argument that adds nothing leaves the prompt byte for byte as it was. Add new content as a section that emits nothing by default.
+- `fsm_llm.testing` doubles read the state id from the `<current_state>` tag of the Pass 2 prompt: changing how that tag is written changes the public test doubles.
+- A patch or a private-name import aims at the defining module (`fsm_llm.context.layout.base`), never at a package `__init__` that re-exports the name.
 
 ## Failure modes
 
-- `ContextFilterError`: a heavily aliased cyclic input exceeded the walker's work ceiling. No partial value is returned.
-- Over-deep or cyclic values are dropped and reported through `on_drop` (or a WARNING), not raised.
-- A handler error during `commit_with_key_rollback` propagates unchanged after the keys are rolled back.
-- A failing summary model call is logged at WARNING and replaced by the text fallback.
-- In `layout/`, a section whose value `json.dumps` cannot serialize is dropped with a WARNING (except `FieldExtractionConfig.validation_rules`, dumped with a bare `json.dumps`); invalid `BasePromptConfig` values raise `ValueError` at construction.
+- `ContextFilterError` (`FSMError` and `ValueError`): `filter_context_tree` met a cyclic input aliased past its work ceiling. No partial value is returned.
+- An over-deep or cyclic value is dropped and reported through `on_drop` (a WARNING in `clean_context_keys` and in the prompt filter), never raised.
+- `ValueError`: `clear_keys_delta` given `None` or a bare `str` as key names, `ContextCompactor` given a bare `str`; an invalid `BasePromptConfig` value at construction.
+- A handler error inside `commit_with_key_rollback` goes to `on_failure`, the committed keys are rolled back, and the error is re-raised unchanged.
+- A failing summary call in `ContextCompactor.summarize` is logged at WARNING and replaced by the joined message previews.
+- A prompt section whose JSON cannot be dumped is dropped with a WARNING (`_dump_json`) and the rest of the prompt is built. The `validation_rules` of a field are dumped with a bare `json.dumps` and have no such guard.
 
-## Working here
-
-- Read the comment beside any code you change.
-- New shared walker behavior goes in `filter_context_tree`; new per-caller policy goes in the caller's `should_drop`, `on_drop` or `leaf`.
-- New prompt text from a user, a model or context data must be sanitized or go through the filtered JSON CDATA path in `layout/base.py`. Add new prompt content as a section that emits nothing by default.
-- A change to a public signature or `__all__` changes `tests/fixtures/api_snapshot.txt` (`make api-snapshot`, from the repo root).
-- `src/fsm_llm` modules are capped at 800 lines by a test.
-- Tests, from the repo root:
+## Testing
 
 ```bash
 .venv/bin/python -m pytest tests/test_fsm_llm/test_context_unit.py \
+  tests/test_fsm_llm/test_cut_off_record.py \
   tests/test_fsm_llm/test_prompts_unit.py \
   tests/test_fsm_llm/test_prompt_injection_seam.py \
-  tests/test_fsm_llm/test_core_hardening_seam.py
+  tests/test_fsm_llm/test_core_hardening_seam.py \
+  tests/test_fsm_llm/test_role_prompts.py \
+  tests/test_fsm_llm/test_bool_field_hint.py
 make lint-imports
 ```
+
+- `tests/test_fsm_llm/test_role_overlay.py` compares the sha256 of every request of a scripted corpus with `tests/fixtures/role_overlay_request_bytes.json`: a changed prompt byte of a state with no role fails it.
+- `tests/test_fsm_llm/test_prompts_unit.py` and `test_prompt_injection_seam.py` assert prompt strings and the sanitizer cases directly.
+- The field prompt holds today's date, so its text differs from day to day.
+- The import rules are the layers contract of `.importlinter`, also run by `tests/test_fsm_llm_regression/test_import_contract.py`; `test_patch_targets.py` holds the patch-target rule.
+- A change to a public signature or to an `__all__` changes `tests/fixtures/api_snapshot.txt` (`make api-snapshot`).

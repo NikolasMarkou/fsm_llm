@@ -1,183 +1,120 @@
 # runtime
 
 Path: `src/fsm_llm/runtime`
-Purpose: Opt-in durable event log of FSM-LLM: one append-only JSONL file per conversation tree plus content-addressed blobs, the turn scope producers write through, and the folds behind resume, fork and restore.
+Purpose: The opt-in durable event log: one append-only JSONL file per conversation tree plus content-addressed blobs, the turn scope producers write through, and the folds behind `API.resume`, `API.fork` and a log-backed restore.
 
 ## Scope
 
-- Here: event format and encoder, `EventLog`, blob store, turn scope and model/tool/approval observers, lane threads, privacy and redaction, retention, usage projection. File-level I/O and replay folds live in the child package `stores/`.
-- Not here: deciding what a turn is and calling `turn/start`, `turn/end`, stack and state producers (`fsm_llm/engine/`), the observer seams themselves (`fsm_llm/llm/observer.py`, `fsm_llm/core/tool_observer.py`), purpose and role scopes (`fsm_llm/llm/purpose.py`), the dashboard reader (`fsm_llm/monitor/eventlog.py`).
-- Layer: sits above `core` and `llm`, below `context`/`okf`/`skills` and `engine`. Imports `core`, `llm` and kernel modules only, never `engine` or anything above. Enforced by `.importlinter` (`make lint-imports`).
-- Logging is off by default: no events or blobs are written unless a host passes an `EventLog` (`API(event_log=)`) or calls one directly. Code in this package still runs with no log: `llm_call`/`allm_call` pass through without a scope, and helpers such as `to_jsonable`, `filter_context` and `filtering.visible_outputs` have callers that do not depend on a log (`visible_outputs` is called unconditionally in `fsm_llm/workflows/builder.py`). A change to those helpers affects log-off behavior.
+- Here: the event format and its safe encoder, `EventLog`, the blob store, the turn scope with its request and tool observers, the lane threads, privacy and redaction, retention, the usage fold, and in `stores/` the file writer, the reader and the two folds.
+- Not here: deciding what a turn is and when an event is written (`engine/`), the observer seams (`llm/observer.py`, `core/tool_observer.py`), the purpose and role scopes (`llm/purpose.py`), applying a projection to a live conversation (`engine/api/forks.py`, `engine/session.py`), the dashboard reader (`monitor/eventlog.py`).
+- Layer: imports `core`, `llm` and the kernel only, never `engine` or anything above it (`.importlinter`). A projection is a plain dict or a pydantic model of this package, never an engine type.
+- Some helpers run with no log: `llm_call` and `allm_call` pass through without a scope, and `to_jsonable`, `filter_context` and `filtering.visible_outputs` have callers outside the log (`engine/`, `workflows/builder.py`). A change to them changes log-off behavior.
 
-## Architecture
+## Layout
 
-```mermaid
-flowchart TD
-    E[engine turn] -->|bind / activate| S[scope.TurnScope in a ContextVar]
-    E -->|llm_call / allm_call| C[calls.LlmCall]
-    S -->|request observer| L[llm layer _send]
-    S -->|tool observer| T[ToolRegistry.execute, HumanInTheLoop]
-    C --> LOG[log.EventLog]
-    L --> LOG
-    T --> LOG
-    LOG -->|async: lane_call / lane_after| LA[lanes.Lanes]
-    LA --> LOG
-    LOG -->|lease writer| J[stores.jsonl.JsonlWriter]
-    LOG -->|put_json after redaction| B[blobs.BlobStore]
-    J --> F[(root/logs/id.jsonl)]
-    B --> BF[(root/blobs/aa/62 hex)]
-    F --> P[stores.session.fold_session / stores.stack.fold_stack]
-    BF --> P
-    P --> R[engine resume, fork, restore]
-    F --> U[usage.usage_from_events]
-    F --> K[checkpoint: unresolved calls, run_marks, undelivered notices]
-```
+| Path | Holds |
+| --- | --- |
+| `__init__.py` | The import surface (static `__all__`). A private or unlisted name (`scope.detach`, `filtering.visible_outputs`, `usage.*`, `LogReleasedError`) is imported from its module |
+| `log.py` | `EventLog`: the envelope, the checkpoint rule, the writer table with `max_open_writers` eviction, reads and queries, blobs, `lane_call`, `lane_after`, `open_existing`, `release`, `close`, `prune`; `warn_on_failure` |
+| `tool_events.py` | `ToolEventsMixin` of `EventLog`: `tool_begin`, `tool_end`, `approval_request`, `tool_call` |
+| `scope.py` | `TurnScope` in a `ContextVar`, `bind`, `activate`, `detach`, `emit`, `scoped_iter`, `log_request`, `alog_request`, the request observer and the tool observer of a scope |
+| `calls.py` | `llm_call`, `allm_call`, `LlmCall`: the recorder of one engine model call and of a stream's joined reply |
+| `events.py` | `EventType`, `TurnOutcome`, `DECLARED_TYPES`, `PRODUCED_TYPES`, the error classes, `encode_event`, `decode_event`, `canonical_json`, `to_jsonable`, `check_depth` |
+| `constants.py` | The caps (`MAX_EVENT_BYTES`, `MAX_BLOB_BYTES`, `MAX_PAYLOAD_DEPTH`, `MAX_INLINE_BYTES`), directory names, the conversation id rule, `LANE_COUNT`, `LANE_WAIT_SECONDS`, `DEFAULT_MAX_OPEN_WRITERS` |
+| `blobs.py` | `BlobStore`: write-if-absent files named by sha256 (temp file, fsync, `os.replace`), re-hashed on every read |
+| `checkpoint.py` | `CHECKPOINT_TYPES`, `is_checkpoint`, `unresolved_tool_calls`, `run_marks`, `undelivered_notices`: pure functions over decoded events |
+| `filtering.py` | `filter_context` (the one way a structured payload becomes log-safe), `visible_entries`, `visible_outputs` |
+| `lanes.py` | `Lanes`: lazily started single-thread FIFO executors owned by one `EventLog`; `settle`, `on_lane_thread` |
+| `privacy.py` | `PrivacyLevel`, `RedactionKind`, `SHAPE_FIELDS`, `run_redaction`, `refuse_shape` |
+| `retention.py` | `prune_root` behind `EventLog.prune`, `PruneReport`: mark and sweep, logs first |
+| `usage.py` | `usage_from_events`, `usage_by_purpose`, `usage_by_role`: usage folded from `llm/response` and `provider/error` events |
+| `stores/jsonl.py` | `JsonlWriter` (advisory lock, `seq`, one `os.write` per append, torn-tail cut), `read_events`, `check_conversation_id`, `exclusive_lock`, `fsync_directory` |
+| `stores/session.py` | `SessionProjection`, `migrate_session`, `projection_from_legacy_file`, `fold_session` (root frame only), and the state rule and builder both folds share (`apply_state`, `build_projection`, `public_context`) |
+| `stores/stack.py` | `fold_stack` (every frame, depth-indexed), `turn_cut` (the `seq` a fork cuts at), `FrameProjection`, `StackProjection`, `NON_MOVING_TYPES` |
 
-One logged non-streamed model call in async mode:
+Files: `<root>/logs/<root conversation id>.jsonl` with a `.lock` beside it, and `<root>/blobs/<2 hex>/<62 hex>`. A line is compact ASCII JSON with sorted keys and one `\n`; the envelope is `v`, `seq`, `ts`, `conversation_id`, `frame`, `type`, plus `lvl` on an event written at level `shape`.
 
-```mermaid
-sequenceDiagram
-    participant Loop as event loop
-    participant Lane as lane thread of the root id
-    participant Disk
-    participant Model
-    Loop->>Lane: await alog_request (one job)
-    Lane->>Disk: prompt blob, llm/request line, fsync
-    Lane-->>Loop: request seq
-    Loop->>Model: provider call
-    Model-->>Loop: reply or error
-    Loop->>Lane: await reply job
-    Lane->>Disk: response blob, llm/response line
-    Note over Loop,Lane: on cancel the job still runs and provider/error is queued behind it
-```
+## Rules
 
-## Key files
+Off by default:
+- Nothing is logged unless a host passes an `EventLog` (`API(event_log=)`) and a scope is bound. With no scope `emit` returns `None` and does no I/O. Do not add a write, a file or a lock to the log-off path.
+- A turn of an `API` that has no log, run under another log's scope, runs inside `scope.detach()`: never write its calls into the outer conversation's log.
 
-| File | Role | Notes |
-| --- | --- | --- |
-| `__init__.py` | Import surface | Static `__all__`. Private and unlisted names (`scope.detach`, `filtering.visible_outputs`, `usage.*`) are imported from their module |
-| `log.py` | `EventLog`, `warn_on_failure` | Writer table with `max_open_writers` eviction. Anchors: D-004 (plan 77e5fef9), D-007 (plan 5a6a1f80), D-016 (plan 5a6a1f80) |
-| `scope.py` | `TurnScope`, `bind`, `activate`, `detach`, `emit`, `scoped_iter`, request/response field builders, observers | Anchor D-015 (plan 3f4530d3): cancelled request write |
-| `calls.py` | `llm_call`, `allm_call`, `LlmCall` | Logs non-observed interfaces itself; for an observed one adds only stream reply and mid-stream error. Anchor D-007 (plan 77e5fef9) |
-| `events.py` | `EventType`, `TurnOutcome`, `PRODUCED_TYPES`, error classes, `encode_event`, `decode_event`, `canonical_json`, `to_jsonable`, `check_depth` | `compaction/epoch` is the one declared type with no producer |
-| `constants.py` | Caps, directory names, id regex, lane count, writer default | `MAX_*` are hard caps |
-| `blobs.py` | `BlobStore`, `blob_ref`, `blob_path` | Write-if-absent: temp file, fsync, `os.replace`; re-hash on read. Anchor D-011 (plan 21e6f00d) |
-| `checkpoint.py` | `CHECKPOINT_TYPES`, `is_checkpoint`, `unresolved_tool_calls`, `run_marks`, `undelivered_notices` | Pure functions over decoded events |
-| `filtering.py` | `filter_context`, `visible_entries`, `visible_outputs` | Anchors D-009 (plan 21e6f00d), D-011 (plan d2ba974a). `visible_outputs` is used by `engine/executables/run_outcome.py` and `workflows/builder.py` |
-| `lanes.py` | `Lanes`, `settle`, `on_lane_thread` | Lazily started single-thread FIFO executors owned by one `EventLog`. Anchor D-013 (plan 3f4530d3) |
-| `privacy.py` | `PrivacyLevel`, `RedactionKind`, `SHAPE_FIELDS`, `run_redaction`, `refuse_shape` | |
-| `retention.py` | `prune_root`, `PruneReport` | Mark and sweep, logs first. Anchor D-018 (plan 5a6a1f80) |
-| `tool_events.py` | `ToolEventsMixin` of `EventLog` | `tool_begin`, `tool_end`, `approval_request`, `tool_call` |
-| `usage.py` | `usage_from_events`, `usage_by_purpose`, `usage_by_role` | Never reads a blob; never summed with an interface's meter |
-| `stores/` | Child package | `jsonl.py`: `JsonlWriter` (flock, `seq`, one `os.write` per append, torn-tail cut), `read_events`, `exclusive_lock` (used by `retention.py`), `fsync_directory` (used by `blobs.py`), the conversation-id file name rule. `session.py`: `SessionProjection`, `fold_session` (root frame only), session migration. `stack.py`: `fold_stack` (depth-indexed frames), `turn_cut`, `NON_MOVING_TYPES` |
+Order and durability:
+- The order of events is `seq` (one-based, contiguous per tree, assigned by the writer). `ts` is informational: never sort, cut or age by it.
+- Checkpoints are `llm/request`, `turn/end`, `run/start`, `notice/send`, and `tool/call` unless `side_effecting` is exactly `False`. A checkpoint is fsynced before `append` returns, so before the act it announces.
+- Fail closed before the act: a request or a `tool/call` that cannot be logged raises (`log_request` turns every failure into `LogWriteError`) and the model call or tool body must not run. A blob is written before the event that names it.
+- After the act, a failed `llm/response`, `provider/error` or `tool/result` write of the scope is a WARNING through `warn_on_failure`; it must never hide the outcome it records. A direct `EventLog.append` or `tool_end` still raises.
+- One event is one unbuffered `os.write` of the whole line; a batch is one write and is not crash atomic. No buffered or text-mode open, no `str.splitlines`, no second write per event.
+- The newline is the only commit marker. Only the writer that holds the lock cuts a torn tail; a reader never writes. A bad or misnumbered line in the middle is `LogCorruptError`, never skipped.
+- A failed or interrupted write or fsync poisons the writer of that id: every later append raises `LogWriteError` until `release(conversation_id)` or `close()`.
+- Never encode with `default=str`: a leaf JSON cannot hold becomes a typed marker through `to_jsonable`. Depth checks are iterative on write and on read.
 
-## Public interface
+Files and locks:
+- A log path that is not a regular file (a link, a directory) is refused by an `lstat` check before anything is opened, and the log and the lock are opened with `O_NOFOLLOW` where the platform has it. Windows has no `O_NOFOLLOW`: the `lstat` check is the whole defense there.
+- The writer lock is refused (`LogLockedError`), never waited for. A `.lock` file is never unlinked.
+- `open_existing` takes the lock before the caller reads the log. Never fold first and lock after, and never create a file, a lock or a directory for an unknown id.
+- In `JsonlWriter` the line is written under `_guard` and the fsync runs after it under `_sync_guard`. The order is `_sync_guard` then `_guard`; never nest them the other way or return before the fsync.
+- `EventLog._guard` is a leaf lock over the writer table. It is never held across an append or a call into another component.
 
-`EventLog(root, *, privacy=PrivacyLevel.VALUES, redact=None, max_open_writers: int | None = 64)`; context manager.
+Writer table and eviction:
+- At most `max_open_writers` idle writers stay open. The victim is the least recently used writer that is not pinned (no append in flight) and not poisoned, and it is closed inside `_guard`. Never evict a poisoned writer: the re-open would heal it.
+- After an eviction `_live` is the owner rule in this process: `open_existing` refuses a live id, `prune` skips it, `release` and `close` forget it. An evicted idle conversation holds no file lock, so another process can write or prune it; `max_open_writers=None` keeps every lock.
+- A re-open of an evicted writer never recreates a log (a vanished file is `LogCorruptError`) and reads only a bounded tail, checking the inode, the device and the last `seq`. Never use the tail path for a first open or for `resume`: they scan the whole log.
 
-- `append(conversation_id, type, *, frame=0, checkpoint=None, held=False, **fields) -> int` returns `seq`. `conversation_id` is the ROOT id of the tree. `held=True` raises `LogReleasedError` for an id already released.
-- `append_batch(conversation_id, events, *, frame=0, checkpoint=None) -> list[int]`: one write; not crash atomic.
-- `read(id, *, since_seq=0)`, `query(id, *, types=None, frame=None, since_seq=0, until_seq=None, limit=None)` -> iterators of dicts; a missing log yields nothing.
-- `put_blob(bytes)`, `put_json(value, *, kind=None)`, `digest_json(value)` -> `sha256:` ref; `get_blob(ref)`, `get_json(ref)`. `kind` is required while a hook is set.
-- `tool_begin`, `tool_end`, `approval_request`, `tool_call` (context manager), `unknown_tool_calls(id)`. `tool_begin` and `tool_end` raise when the append fails; `tool_call` raises too, except for the `failed` result of a body that raised.
-- `open_existing(id) -> int` (takes the writer of an existing log, returns last `seq`), `has_writer(id)`, `open_writer_count()`, `conversation_ids()`.
-- `release(id)`, `close()`, `prune(*, max_age_seconds=None, max_logs=None, blob_grace_seconds=3600.0, dry_run=False) -> PruneReport`.
-- `async lane_call(id, fn, *args)`, `lane_after(id, fn, *, ordered=False)`; properties `privacy`, `stores_values`.
+Lanes (async mode):
+- A boundary write is one whole job on the lane thread of the ROOT conversation id, FIFO per tree; with `aio.SYNC` set it runs inline. Never queue appends as data, split a blob and its line across threads, use the default executor or a process-global pool, or make `Lanes` global. A new async write path goes through `EventLog.lane_call` or `lane_after`.
+- A cancelled await returns at once and its job still runs. The `provider/error` of the cancelled request is queued on the same lane behind it: never shield or await in that arm, and never narrow it to `Exception`.
+- A body that reads live objects (the request, the state) is built on the loop before the job exists.
+- A deferred write (`lane_after(..., ordered=True)`: the joined reply of a stream, `stack/push`) makes every later `append` of the tree wait for it, bounded by `LANE_WAIT_SECONDS`; past the bound the append is refused, never made out of order. A lane thread never waits for a lane: `settle` returns `False` at once there.
 
-Scope and calls:
-
-- `TurnScope(log, root_id, frame=0)`, `current_scope()`, `bind(log, root_id, frame=0)`, `activate(scope)`, `scope.detach()` (clear scope and observers for a log-less `API` nested under another log's scope).
-- `emit(type, **fields) -> int | None`: `None` with no scope; a failing append raises.
-- `scoped_iter(scope, iterator)`: binds the scope only while the iterator runs.
-- `llm_call(interface, call_type, request, *, stream=False)` / `async with allm_call(...)` yield an `LlmCall` with `response`, `aresponse`, `stream`, `astream`, `stream_done(text, *, abandoned=None)`.
-
-Re-exported helpers: `BlobStore`, `blob_ref`, `filter_context`, `visible_entries`, `is_checkpoint`, `unresolved_tool_calls`, `canonical_json`, `check_depth`, `encode_event`, `decode_event`, `to_jsonable`, `warn_on_failure`, `PrivacyLevel`, `RedactionKind`, `PruneReport`, `EventType`, `TurnOutcome`, `LOG_FORMAT_VERSION`, `DECLARED_TYPES`, `PRODUCED_TYPES`, `CHECKPOINT_TYPES`, and the error classes below except `LogReleasedError`.
-
-The folds and the writer are imported from `fsm_llm.runtime.stores` (`fold_session`, `fold_stack`, `turn_cut`, `JsonlWriter`, `read_events`, `SessionProjection`, `StackProjection`, `FrameProjection`, `migrate_session`).
-
-## Data shapes
-
-- Layout: `<root>/logs/<root conversation id>.jsonl` (+ `.lock`), `<root>/blobs/<first 2 hex>/<62 hex>`.
-- Event line: compact ASCII JSON, sorted keys, one `\n`. Envelope `v` (1), `seq` (1-based, the order), `ts` (ISO 8601 UTC, informational only), `conversation_id`, `frame`, `type`; `lvl: "shape"` on shape events. Producers cannot set these.
-- Event types (`EventType` wire strings): `turn/start`, `turn/end`, `llm/request`, `llm/response`, `provider/error`, `extraction`, `extraction/miss`, `intent/out_of_scope`, `transition`, `decision`, `handler`, `tool/call`, `tool/result`, `approval/request`, `approval/outcome`, `executor/start`, `executor/result`, `executable/resolve`, `stack/push`, `stack/pop`, `context/record`, `compaction/epoch`, `run/start`, `run/end`, `notice/send`, `notice/deliver`.
-- `TurnOutcome`: `committed`, `rolled_back`, `abandoned`, `interrupted`.
-- Model-call events carry `source` (`provider` or `engine`), `call_type`, `purpose`; request adds `model`, `stream`, `prompt_ref`, and `role` only under a role scope; response adds `request_seq`, `response_ref`, `finish_reason` or `unrecorded: true`, and token integers when the provider gave usage; error adds `request_seq`, `error_type`, `failure_code`, optional `status_code`, never message text.
-- Caps (`constants.py`): `MAX_EVENT_BYTES` 65,536; `MAX_BLOB_BYTES` 16 MiB; `MAX_PAYLOAD_DEPTH` 32; `MAX_INLINE_BYTES` 8,192 (tool arguments inline, else `arguments_ref`); `MAX_SESSION_FILE_BYTES` 32 MiB; `LANE_COUNT` 4; `LANE_WAIT_SECONDS` 5.0; `DEFAULT_MAX_OPEN_WRITERS` 64.
-- Conversation id: `[a-z0-9_-]{1,64}`, not a Windows device name.
-
-## Invariants and constraints
-
-Writes and durability:
-- Checkpoints: `llm/request`, `turn/end`, `run/start`, `notice/send`, and `tool/call` unless `side_effecting` is exactly `False`. A checkpoint is fsynced before `append` returns.
-- Fail closed before the act: a request or a `tool/call` that cannot be logged raises and the call is not made.
-- After the act, it depends on the writer. `llm/response` and `provider/error` written by `LlmCall` and the scope's request observer, and `tool/result` written by the scope's tool observer, go through `warn_on_failure`: a failed write is a WARNING and does not mask the outcome. `EventLog.tool_call` warns only when the body raised an `Exception` (the body's error is re-raised); on a normal exit its `tool/result` write is unguarded and a failure raises to the caller after the body ran. `EventLog.tool_end` and `EventLog.append` called directly raise.
-- A blob is written before the event that names it.
-- A failed write or fsync poisons that id's writer until `release(id)` or `close()`.
-
-Writer table (`log.py`):
-- `_guard` is a leaf lock for the table. A writer with an append in flight is pinned; a poisoned writer is never evicted; eviction closes inside `_guard`.
-- `_live` is the in-process owner rule after an eviction dropped the flock. A re-open uses `create=False`; a vanished file is `LogCorruptError`, never recreated.
-- `open_existing` takes the lock before the caller reads anything. Do not fold first and lock after.
-- Privacy is applied in `_envelope`, which every append path passes. Do not filter `shape` fields in producers.
-
-Lanes (async):
-- In async mode a boundary write is one whole job on the lane of the root id (FIFO per tree); with `aio.SYNC` set it runs inline. Never queue appends as data, split a blob and its line across threads, use the default executor, or make `Lanes` global.
-- A cancelled await returns at once and its job still runs; the matching `provider/error` is queued on the same lane.
-- Bodies that read live objects are built on the loop before the job is created.
-- Deferred writes (`lane_after(..., ordered=True)`) block later inline appends of the same tree until they finish, or the append is refused after `LANE_WAIT_SECONDS`.
-- A lane thread never waits for a lane (`settle` returns at once there).
-
-Payload safety:
-- Structured context goes through `filter_context` before logging: secret-looking values redacted, internal-prefixed keys dropped at every depth except top-level names in `keep_internal`. `append` itself does not run the secret filter.
-- Never use `default=str` for encoding; non-JSON leaves become type markers through `to_jsonable`.
-- Depth checks are iterative on write and read.
-- The redaction hook runs after the built-in filters, gets a deep copy, must be pure and deterministic. While it is set, `put_blob` (raw bytes) is refused. In async mode it can run on a lane thread.
+Privacy and redaction:
+- Levels: `values` (the default) stores prompts, replies, user messages and states as blobs; `shape` stores no blob and no `*_ref`, marks every event `lvl`, and can never be folded, forked, resumed or restored (`LogPrivacyError`).
+- The level is applied in `EventLog._envelope`, which every append passes. Never filter in a producer or infer the level from a missing ref. A field that is not in `privacy.SHAPE_FIELDS` is dropped at `shape`; never list a `*_ref`, a value or free text there.
+- Built-in redaction covers context ENTRIES only: `filter_context` replaces secret-looking values (`core.redaction.redact_context`, judged by `is_forbidden_context_entry`) and drops internal-prefixed keys at every depth, keeping only the top-level names in `keep_internal`. Never keep an internal key by prefix or deny-list. `append` itself does not run this filter: pass structured context through `filter_context` first.
+- Tool arguments and the request blob of an engine-logged call go through `redact_context`; a tool result value and provider error text are never written.
+- Free text (a prompt, a reply, a user message) reaches disk as the model saw it at `values`. Only the host's `redact=` hook handles it, so the log directory is as private as a session directory.
+- The hook runs inside the log (`put_json` and the inline arguments of a tool call), after the built-in filters, on a deep copy, and in async mode on a lane thread. It must be pure and deterministic. Any failure is `EventPayloadError` and the checkpoint it guards fails. `put_blob` (raw bytes) is refused while a hook is set.
 
 Scope:
-- The scope is a `ContextVar`. A worker thread sees it only when started with a copied Context. Never hold the binding across a `yield` (`scoped_iter`, `LlmCall.stream`).
-- An engine-logged call switches the inner request observer off so a wrapped `LiteLLMInterface` is not logged twice.
-- `purpose` and `role` are resolved on the caller's side and are labels only; nothing decides on them.
+- The scope is a `ContextVar`, never process-global. A worker thread sees it only when started with a copied Context. Never hold the binding across a `yield` (`scoped_iter`, `LlmCall.stream`).
+- An interface with a request observer is logged by the scope's observer; any other interface is logged by `llm_call`, which switches the inner observer off so a wrapped `LiteLLMInterface` is not logged twice.
+- `purpose` and `role` on an event are labels resolved on the caller's side. Nothing decides on them.
 
-Recovery and retention:
-- A `tool/call` with no `tool/result` of the same `call_id` is `unknown`; nothing retries it.
-- `run/start` with no later `run/end` is an open run. A `notice/send` that no `notice/deliver` names by `send_seq` is undelivered (delivery is at least once).
-- `prune` deletes nothing without `max_age_seconds` or `max_logs`, uses file mtime (never `ts`), skips held or live logs, never unlinks `.lock`, and sweeps no blobs if any file cannot be read. It is for a root with no active writer on the same blobs.
-- A log is untrusted on read: folds drop internal-prefixed context keys and refuse events marked `lvl`.
-
-## Dependencies
-
-- `fsm_llm.core`: `definitions.FSMError`, `definitions.role.is_role_name`, `definitions.LLMUsage` and `LLMCallCounts`, `codes` (`Purpose`, `_parse`), `redaction.redact_context`, `tool_observer`.
-- `fsm_llm.llm`: `observer`, `purpose` (`resolve_purpose`, `current_role`, `purpose_of`), `failures.classify_failure`, `usage` (`usage_counts`, `fold`), `parsing`, `interface.interface_model`.
-- Kernel: `fsm_llm.aio` (`SYNC`, `run_sync`), `fsm_llm.constants` (`has_internal_prefix`, `is_forbidden_context_entry`), `fsm_llm.fileio`, `fsm_llm.logging`, `fsm_llm.security.names`.
-- External: pydantic (projection models in `stores/`); otherwise the standard library.
+Recovery, trust and retention:
+- A `tool/call` with no `tool/result` of the same `call_id` is `unknown`; nothing executes or retries it. A `run/start` with no later `run/end` is an open run. A `notice/send` that no `notice/deliver` names by `send_seq` is undelivered, so delivery is at least once.
+- A log is a file and may be forged. Both folds drop internal-prefixed keys of `context_data`, of a frame's `return_context` and of its `shared_context_keys`, at the one reader, never in the callers. `definition_ref` is only checked to be a JSON object here: the restore loads it and compares the `fsm_id`.
+- `fold_session` reads frame 0 only. `fold_stack` is depth-indexed in `seq` order and a `stack/push` is the only commit of a frame: never count pushes and pops or guess a lost push. A rule for a state-carrying event belongs in `session.apply_state`, which both folds share.
+- A new event type goes into `EventType`, into `PRODUCED_TYPES` once a product path writes it, into `SHAPE_FIELDS`, into `CHECKPOINT_TYPES` if it announces an act, and into `stack.NON_MOVING_TYPES` if it can arrive below the top frame without implying a pop.
+- `prune` deletes nothing unless `max_age_seconds` or `max_logs` is given. It ages a log by file mtime, skips a log whose lock is held or whose id is live, and sweeps no blob when any file cannot be read. It is for a root with no active writer on the same blobs. No background thread, no reference count.
+- Usage from events and the meter of an interface are two records of the same calls: read one, never sum them. The usage fold never reads a blob.
+- Not proven by tests: power-loss durability (the entries of `logs/` and `blobs/` in the root are not fsynced) and the Windows lock, truncate and unlink behavior.
 
 ## Failure modes
 
-All errors subclass `EventLogError(FSMError)`.
+Every error subclasses `EventLogError(FSMError)`.
 
 | Error | Raised when |
 | --- | --- |
-| `LogWriteError` | Disk failure, poisoned or closed writer/log, unrecordable request, deferred write of the tree still running past the wait bound |
-| `LogReleasedError` (a `LogWriteError`, not in `__all__`) | `append(held=True)` for an id that was released |
-| `LogLockedError` | Another writer holds the id, or `open_existing` on an id live in this `EventLog`; never waited for |
-| `LogCorruptError` | Bad or misnumbered line, over-cap line, too deep, missing or altered blob, log vanished or changed while its writer was evicted |
-| `LogPrivacyError` | A fold meets an event marked `lvl` (a `shape` log) |
-| `EventPayloadError` | Bad id or envelope field, unencodable or oversized payload, failing redaction hook, blob at level `shape` |
+| `LogWriteError` | A disk failure, a poisoned or closed writer or log, a request that cannot be recorded, a deferred write of the tree still running past the wait bound |
+| `LogReleasedError` (a `LogWriteError`) | `append(held=True)` for an id this log no longer holds |
+| `LogLockedError` | Another writer holds the id, or `open_existing` on an id live in this `EventLog` |
+| `LogCorruptError` | A bad, misnumbered or over-cap line, a payload nested too deep, a missing or altered blob, a log that is no regular file, a log that vanished or changed while its writer was evicted, a frame the stack fold cannot give back |
+| `LogPrivacyError` | A fold meets an event marked `lvl` (`turn_cut` reads no state and does not refuse) |
+| `EventPayloadError` | A bad conversation id or envelope field, an unencodable or oversized payload, a failing redaction hook, a blob at level `shape` |
+| `SessionVersionError` (also a `ValueError`) | A session payload with a `v` above the one this package reads |
 
-`ValueError` for an unknown event type, a bad `max_open_writers` or a bad prune limit; `TypeError` for a non-callable `redact`.
+Plain errors: `ValueError` for an unknown event type, a bad `max_open_writers`, a bad prune limit or a bad `at_turn`; `TypeError` for a `redact` that is not callable; `FileNotFoundError` from `open_existing`, `read_events` and `projection_from_legacy_file` for a missing file. A fold returns `None` when no event of frame 0 carries a state.
 
-## Working here
-
-- Read the comment above code before changing it; each states what not to do.
-- New event type: add it to `EventType`, to `PRODUCED_TYPES` once a product path writes it, to `privacy.SHAPE_FIELDS` (an unlisted type keeps no fields at `shape`), to `checkpoint.CHECKPOINT_TYPES` if it announces an act, and to `stores.stack.NON_MOVING_TYPES` if it can arrive below the top frame without implying a pop.
-- New field on a produced event: it is dropped at `shape` unless added to `SHAPE_FIELDS`. Never add a `*_ref` or free text there.
-- A new async write path goes through `EventLog.lane_call` or `lane_after`; keep the sync path inline.
-- Tests in `tests/test_fsm_llm/test_event_log_*.py` and `test_usage_projection.py`, run from the repository root:
+## Testing
 
 ```bash
-.venv/bin/python -m pytest tests/test_fsm_llm/ -k "event_log or usage_projection"
-.venv/bin/python -m pytest tests/test_fsm_llm/test_event_log_producers.py tests/test_fsm_llm/test_event_log_parity.py
-.venv/bin/python -m pytest tests/test_fsm_llm/test_event_log_census.py tests/test_fsm_llm/test_event_log_lanes.py
-make lint-imports
+.venv/bin/python -m pytest tests/test_fsm_llm/ -k "event_log or usage_projection or notices"
+.venv/bin/python -m pytest tests/test_fsm_llm_regression/test_import_contract.py
 ```
+
+- The suites are `tests/test_fsm_llm/test_event_log_*.py`, `test_usage_projection.py` and `test_notices.py`; `event_log_support.py`, `event_log_child.py` and `event_log_parity_cells.py` are their helpers.
+- `tests/test_fsm_llm/fixtures/event_log_parity_golden.json` pins what a log-off run does, byte for byte (`test_event_log_parity.py`: log off equals the golden, log on equals log off, and the sync and async logs hold the same event types and prompt bytes). A mismatch is a producer that moved a byte, never a fixture to refresh.
+- `test_event_log_census.py` counts `fsync`, blob replace, `mkdir`, temp-file and `os.open` calls on the loop thread of a logged async turn, never by clock. `test_event_log_producers.py` holds `PRODUCED_TYPES` to what product paths write.
+- `test_event_log_crash.py`, `test_event_log_stack_crash.py` and `test_notices.py` sweep a kill at every event offset; `test_event_log_restore_trust.py` covers a forged log.
+- Tests patch the module globals `_write`, `_fsync` and `_truncate` of `stores/jsonl.py`, `_unlink` and `_stat` of `retention.py`, and `_replace` and `_utime` of `blobs.py`; keep the calls going through them.

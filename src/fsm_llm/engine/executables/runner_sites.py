@@ -365,6 +365,7 @@ class Spawns:
             ):  # no lock is held: giving the name back reads the tree's roots
                 logger.warning(f"Runner: at max_live, {executable.id!r} is not spawned")
                 return self._unspawn(parent_handle, member, handle, Reason.PUSH_FAILED)
+            # Do not charge before the refusals above: a counted run is never given back.
             budget = self._context.budget
             if budget is not None:
                 try:

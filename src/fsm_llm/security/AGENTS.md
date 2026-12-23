@@ -1,129 +1,53 @@
-# fsm_llm.security
+# security
 
 Path: `src/fsm_llm/security`
-Purpose: Single decision point for internal context keys and secret-looking context entries, plus shared path confinement and the HTTP API-key check of the FSM-LLM framework.
+Purpose: The single decision point for internal context keys and secret-looking context entries, the shared path confinement check and the API-key compare of the HTTP servers.
 
 ## Scope
 
-In: the internal-prefix test, the secret-looking entry filter (name layer and value layer), `resolve_within`, the API-key helpers.
+- In: the internal-prefix test, the secret-looking entry filter (a name layer and a value-shape layer), `resolve_within`, the API-key helpers.
+- Out: walking and cleaning a whole context tree, redaction placeholders, prompt building, event-log filtering. Callers do those and call into here.
+- A kernel package: standard library only. `fsm_llm.constants` re-exports the filter names, and most callers reach them there.
 
-Out: walking and cleaning a whole context tree, logging of stripped keys, prompt building, redaction placeholders, event-log filtering. Callers in other packages do those and call into here. This package never logs.
+## Layout
 
-## Architecture
+| Path | Holds |
+| --- | --- |
+| `__init__.py` | The static `__all__` of the public names; a private helper is imported from its defining module |
+| `names.py` | `INTERNAL_KEY_PREFIXES`, `has_internal_prefix`, `is_forbidden_context_entry`, `has_credential_prefix` (the judge of run outputs), the credential-name terms, the policy-suffix rule, the bounded container walk |
+| `patterns.py` | Layer 1: `FORBIDDEN_CONTEXT_PATTERNS`, `COMPILED_FORBIDDEN_CONTEXT_PATTERNS` and the regex fragments, one rule comment above each |
+| `shapes.py` | Layer 2 detectors: `_looks_like_credential_value` and its helpers (unwrap, vendor prefix, generic shape, path carve-out) |
+| `shape_data.py` | Layer 2 tables and limits (scan limit, length and entropy floors, vendor prefixes, identifier nouns) |
+| `paths.py` | `resolve_within(root, relative) -> Path | None` |
+| `api_keys.py` | `checked_api_key`, `presented_api_key`, `api_key_matches` |
 
-```mermaid
-flowchart TD
-    A["is_forbidden_context_entry(key, value)"] --> B{key is str?}
-    B -- no --> K[False: keep]
-    B -- yes --> C{layer 1 regex on key, or on camelCase-split key}
-    C -- match --> S[True: strip]
-    C -- no --> D{_CREDENTIAL_NAME_RE on any name form}
-    D -- match --> D1[strip unless value is a bool]
-    D -- no --> E{_CREDENTIAL_NAME_ANY_RE: policy-suffix name}
-    E -- match --> E1["keep only if _policy_tail_value_is_credential is False for some form's tail; else strip"]
-    E -- no --> F{_TOKEN_VALUE_SCAN_NAME_RE}
-    F -- match --> F1["_token_value_is_credential: number keep, str by shape, else strip"]
-    F -- no --> G{value is None?}
-    G -- yes --> K
-    G -- no --> H{ambiguous abbreviation or _VALUE_SCAN_NAME_RE}
-    H -- no --> K
-    H -- yes --> I["_key_value_is_credential: bounded walk of str and bytes leaves"]
-    I --> J["_looks_like_credential_value: PEM, unwrap, vendor prefix, colon tail, generic shape, UUID/ULID carve-out, path carve-out"]
-```
+## Rules
 
-Internal import graph: `names` imports `patterns`, `shapes`, `shape_data`; `shapes` imports `shape_data`; `patterns`, `shape_data`, `paths`, `api_keys` import no sibling.
-
-## Key files
-
-| File | Role | Notes |
-| --- | --- | --- |
-| `__init__.py` | Static `__all__` of the public names | Private helpers are imported from their defining module, not re-exported |
-| `names.py` | `INTERNAL_KEY_PREFIXES`, `has_internal_prefix`, `is_forbidden_context_entry`, `has_credential_prefix` | Holds credential-name terms (`pin`, `otp`, `cvv`, `cookie`, `jwt`, ...), policy-tail value rule, container walker |
-| `patterns.py` | Layer 1: `FORBIDDEN_CONTEXT_PATTERNS`, `COMPILED_FORBIDDEN_CONTEXT_PATTERNS` and regex fragments | Compiled with `re.IGNORECASE`, applied with `.match()`; each fragment has a one-line rule comment above it |
-| `shapes.py` | Layer 2 detectors: `_looks_like_credential_value`, `_generic_shape_is_credential`, `_is_path_shaped`, `_is_output_credential` | Accepted gaps are listed under Failure modes below |
-| `shape_data.py` | Layer 2 tables and limits | Also read by `fsm_llm/core/verify/role_file.py` (`_CREDENTIAL_VALUE_PREFIXES`) |
-| `paths.py` | `resolve_within` | Resolve first, then compare path components |
-| `api_keys.py` | `checked_api_key`, `presented_api_key`, `api_key_matches` | Used by `fsm_llm/monitor/server/application.py` and `fsm_llm/agents/remote.py` |
-
-## Public interface
-
-Exported from `fsm_llm.security`:
-
-- `INTERNAL_KEY_PREFIXES: list[str]` = `["_", "system_", "internal_", "__"]`
-- `has_internal_prefix(key: str, prefixes: Iterable[str] | None = None) -> bool`: case-insensitive on both key and prefixes. `None` means the default list.
-- `is_forbidden_context_entry(key: object, value: object = None) -> bool`: True means strip or redact. Non-`str` key returns False. Documented as never raising for any key and value.
-- `FORBIDDEN_CONTEXT_PATTERNS: list[str]`, `COMPILED_FORBIDDEN_CONTEXT_PATTERNS: list[re.Pattern]`: layer 1 only; they are not the full decision.
-- `resolve_within(root: Path, relative: str | os.PathLike[str]) -> Path | None`: resolved path if it equals or lies below `root`, else `None`. `root` must already be resolved. Target need not exist.
-- `checked_api_key(api_key: str | None) -> str | None`: `None` passes (no auth); empty or whitespace-only raises `ValueError`.
-- `presented_api_key(headers: Mapping[str, str]) -> str | None`: `Authorization: Bearer <key>` (stripped), else `x-api-key`. Needs a case-insensitive mapping or lower-case header names.
-- `api_key_matches(token: str | None, expected: str) -> bool`: `hmac.compare_digest` over UTF-8 with `surrogateescape`; a non-`str` token is False.
-
-Not in `__all__` but imported by module path from outside:
-
-- `fsm_llm.security.names.has_credential_prefix(value: object) -> bool`: used by `fsm_llm/runtime/filtering.py` for run outputs. Only PEM armour and vendor prefixes in their published case count (prefixes of 4 characters or fewer also need a value of at least 20 characters with no whitespace or `/` after the prefix). No entropy test.
-- `fsm_llm.security.shape_data._CREDENTIAL_VALUE_PREFIXES`: used by `fsm_llm/core/verify/role_file.py`.
-
-`fsm_llm.constants` re-exports `FORBIDDEN_CONTEXT_PATTERNS`, `COMPILED_FORBIDDEN_CONTEXT_PATTERNS`, `INTERNAL_KEY_PREFIXES`, `has_internal_prefix`, `is_forbidden_context_entry`.
-
-## Data shapes
-
-Limits and thresholds:
-
-| Name | Value | File | Meaning |
-| --- | --- | --- | --- |
-| `_VALUE_SCAN_LIMIT` | 512 | `shape_data.py` | Leading characters (or bytes) of a leaf that are inspected |
-| `_MIN_CREDENTIAL_VALUE_LENGTH` | 24 | `shape_data.py` | Length floor of the generic shape arm |
-| `_MIN_CREDENTIAL_VALUE_ENTROPY` | 3.0 | `shape_data.py` | Shannon bits per character floor |
-| `_PATH_SEGMENT_TRIGGER` | 4 | `shape_data.py` | `/`-separated fields that trigger the path check |
-| `_CONTAINER_NODE_BUDGET` | 256 | `names.py` | Nodes walked in one value; exceeding it is True |
-| `_CONTAINER_MAX_DEPTH` | 16 | `names.py` | Container depth; exceeding it or a cycle is True |
-| `_POLICY_TAIL_MAX_COUNT` | 1000 | `names.py` | A number under a count suffix is kept below this magnitude |
-| `_POLICY_TAIL_WORD_VALUE_MAX_CHARS` | 40 | `names.py` | Max length of a kept string under a policy-suffix name |
-| `_CRYPTO_GAP_REACH` | 192 | `patterns.py` | Max characters between a crypto word and the `key` trigger |
-| `_WIN_LOOP_ERRORS` | `(1921,)` | `paths.py` | Windows `winerror` values treated as a symlink loop |
-
-## Invariants and constraints
-
-- Standard library imports only. `.importlinter` contract `security-is-a-leaf` forbids importing any other `fsm_llm` module, `fsm_llm.constants` included.
-- One decision point. Callers import `has_internal_prefix` and `is_forbidden_context_entry`; never re-inline `startswith("_")` or a secret-name check.
-- Never log, return or attach to an exception a judged value.
-- Order of checks in `is_forbidden_context_entry` is load-bearing: credential-name rule before the token referral, token referral before the key arm (a name matching both gets the stricter default).
-- Opposite defaults: the key arm keeps what it cannot classify as credential-shaped (`value=None` keeps); the token arm strips what is neither a number nor a safe-shaped string (`value=None` strips); a credential-term name with no policy suffix strips everything except a `bool`.
-- `str` subclass handling differs per site on purpose:
-  - Keys and the `name` argument are read with unbound `str.lower`.
-  - In the prompt-side filter (`is_forbidden_context_entry`), a `str` subclass value or leaf that reaches `_looks_like_credential_value` is credential material without inspection (`type(value) is not str` returns True). The policy-suffix scalar judge also answers True for one.
-  - `has_credential_prefix` (run outputs) is different: it judges a `str` subclass leaf, such as a `str` Enum, by its `str` value through `str.__str__`, and can return False for it.
-  - `_looks_like_credential_value` never raises for any `value` or `name` of any type, `str` subclasses included. Its sub-helpers `_colon_composite_tail`, `_shannon_entropy`, `_normalise_credential_value`, `_generic_shape_is_credential` and `_is_path_shaped`, and the output judge `_is_output_credential`, claim to be raise-proof only for an exact `str`.
-- The value layer runs only for `*_key`/`*_token` shapes and the abbreviations in `_AMBIGUOUS_CREDENTIAL_ABBREVIATIONS`. Do not extend it to every context key.
-- Regexes run on the prompt path. Keep quantifier bounds (`_CRYPTO_GAP`, `_SEP_RUN`) and the count-before-regex order in `_is_path_shaped`; unbounded forms are a ReDoS risk.
-- `resolve_within`: resolve first, compare second, compare path components. No lexical pre-check in its place. It does not read or write the target. TOCTOU after the call is not covered.
-- `checked_api_key`: an empty key is rejected, never accepted and never mapped to `None`.
-- `api_key_matches`: keep `hmac.compare_digest` over bytes; `==` leaks timing and the `str` overload raises on non-ASCII.
-- `has_credential_prefix` (outputs) and the prefix test in `_looks_like_credential_value` (prompts) are deliberately different: the output judge is case-sensitive with a length rule, the prompt one is case-insensitive and stays fail-closed. Do not merge them.
-
-## Dependencies
-
-- External: none. Standard library `re`, `math`, `hmac`, `errno`, `os`, `sys`, `pathlib`, `functools`, `collections.abc`, `urllib.parse`.
-- Internal: none outside this package.
-- Dependents by direct import: `fsm_llm/constants.py` (re-exports the five public names listed above), `engine/okf_bridge.py` and `okf/memory_export.py` (key filters), `engine/executables/reading.py`, `core/fsm_library.py`, `okf/{loader,writer,editing}.py`, `skills/{catalog,editing}.py` and `monitor/instance_manager/examples.py` (`resolve_within`), `monitor/server/application.py` and `agents/remote.py` (API-key helpers), `runtime/filtering.py` (`has_credential_prefix`), `core/verify/role_file.py` (`_CREDENTIAL_VALUE_PREFIXES`). Most context filtering reaches the package through the `constants` re-export.
+- Standard library only: the `.importlinter` contract `security-is-a-leaf` forbids every other `fsm_llm` import, `fsm_llm.constants` included.
+- One decision point: callers use `has_internal_prefix` and `is_forbidden_context_entry`; never re-inline `startswith("_")`, copy the prefix list or write a second secret-name check.
+- Never log, return or attach to an exception a value that is being judged. This package never logs.
+- `is_forbidden_context_entry` answers True for strip. It must not raise for any key or value: a walk that cannot finish (depth, node budget, cycle, an exception) answers True.
+- The order of its checks is load-bearing: layer 1 names, the credential-name rule, the policy-suffix rule, the token referral, then the key arm. A name matching two arms gets the stricter one.
+- Opposite defaults on purpose: the key arm keeps what it cannot classify (`value=None` keeps), the token arm strips what is neither a number nor a safe-shaped string, a credential-term name strips everything but a `bool`.
+- Keys are lowered with the unbound `str.lower`, never `key.lower()`: a `str` subclass could run code there. A `str` subclass value is credential material without inspection in the prompt-side filter.
+- The value layer runs only for `*_key` and `*_token` shaped names and the listed ambiguous abbreviations. Do not extend it to every context key.
+- `has_credential_prefix` (run outputs: case-sensitive, with a length rule) and the prefix test of `_looks_like_credential_value` (prompts: case-insensitive, fail closed) differ on purpose. Do not merge them.
+- The regexes run on the prompt path: keep the quantifier bounds and the count-before-regex order of `_is_path_shaped`; an unbounded form is a ReDoS risk.
+- The thresholds and vocabularies in `shape_data.py` were measured; read the comment beside one before changing it.
+- `resolve_within`: `root` must already be resolved (an unresolved root yields `None` for every input). Resolve first, compare second, compare path components; never a lexical pre-check in its place. It does not cover a symlink swapped in after the call.
+- `checked_api_key` rejects a blank key; never accept it and never map it to `None` (that opens the server).
+- `api_key_matches` keeps `hmac.compare_digest` over bytes: `==` leaks timing and the `str` overload raises on non-ASCII.
+- A new regex term needs adversarial negatives (names as close as possible to the positive) beside its positives.
 
 ## Failure modes
 
-- `resolve_within` raises `ValueError` for an embedded NUL byte, and `RuntimeError` or `OSError` for a symlink loop (on 3.13+ a second strict resolve restores the raise). Other `Path.resolve()` errors propagate. An unresolved `root` yields `None` for every input.
-- `checked_api_key` raises `ValueError` on a blank key.
-- The container walk catches any exception and answers True (strip).
-- Known over-strip: hex digests and UUIDs under unlisted `*_key` names, dotted identifiers under `*_key`, `password_url`-style names.
-- Known fail-open: short or low-entropy values under ambiguous names, values outside the credential charset, deeper transport wrapping, `<label>:<hex>` values, UUID credentials under listed identifier nouns, crypto words more than 192 characters before `key`, names like `dbpassword` and `mysecret`.
+- `resolve_within` raises `ValueError` for an embedded NUL byte and `RuntimeError` or `OSError` for a symlink loop; other `Path.resolve()` errors propagate.
+- `checked_api_key` raises `ValueError` for an empty or whitespace-only key.
+- Known over-strip: hex digests and UUIDs under unlisted `*_key` names.
+- Known fail-open: short or low-entropy values under ambiguous names, values outside the credential charset, names such as `dbpassword` that hold no separator.
 
-## Working here
+## Testing
 
-- Read the comments next to the code you touch. Several changes that look like simplifications were measured and rejected (the 24-character floor, `_AUTH_SCHEME_WORDS`, `_IDENTIFIER_NOUN_VOCABULARY`, a digest qualifier for `*_key`).
-- A new regex term needs adversarial negatives (names maximally similar to the positive) as well as positives, in `tests/test_fsm_llm/test_context_unit.py`. Corpora are in `tests/test_fsm_llm/fixtures/` (`context_key_corpus.py`, `holdout_key_corpus.py`, `census_key_corpus.py`).
-- A new public name goes in `__init__.py` `__all__`; the public API snapshot is regenerated with `make api-snapshot`.
-- A private helper is imported (and patched in tests) from its defining module.
-- Modules under `src/fsm_llm` are capped at 800 physical lines.
-- Test, from the repo root:
-  - `.venv/bin/python -m pytest tests/test_fsm_llm/test_context_unit.py` (filter behavior)
-  - `.venv/bin/python -m pytest tests/test_fsm_llm/test_api_key_compare_sites.py` (API-key compare)
-  - `.venv/bin/python -m pytest tests/test_fsm_llm_regression/test_regression_core_bugs.py` (pinned name cases)
-  - `make lint-imports` (leaf contract), `make lint`, `make type-check`
+- `pytest tests/test_fsm_llm/test_context_unit.py` (the filter), `tests/test_fsm_llm/test_api_key_compare_sites.py` (the compare), `tests/test_fsm_llm_regression/test_bugs.py` (pinned names).
+- The name corpora are `tests/test_fsm_llm/fixtures/context_key_corpus.py`, `holdout_key_corpus.py` and `census_key_corpus.py`.
+- `make lint-imports` holds the leaf contract.
