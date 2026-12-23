@@ -38,7 +38,6 @@
 # the committed baseline; `guard` (pull requests only) compares the baseline file with the one on
 # `main`, so the committed number cannot be lowered in a branch.
 #
-# The documentation site is built by docs.yml, not here.
 name: Python package
 
 on:

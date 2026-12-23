@@ -21,7 +21,7 @@ Plan d454fd62, step 109 (roadmap row 0.10). Nothing here reaches the network: th
   (final REFLECT concern 2): a job that holds a write scope installs no package and runs no
   project code (no installer, interpreter, test runner or project script in a `run:` and no
   `setup-*` action), so a freshly released third-party package can never execute next to a
-  repository write token. The one named waiver is the docs `deploy` job (`_INSTALL_WAIVERS`).
+  repository write token. No job is waived (`_INSTALL_WAIVERS` is empty).
 * `pin_problems(constraints, pyproject)`, `fixture_problems(...)` and `policy_problems(...)`
   read `constraints.txt` plus the `dev` extra, the canary fixture and `SECURITY.md`.
 * Each checker returns a set of problem codes; the real files must return the empty set and each
@@ -77,8 +77,6 @@ _LINTER_PINS = ("zizmor", "actionlint-py")
 #: refresh of step 110) registers its line here, in the commit that adds the workflow, and the
 #: policy sentence in SECURITY.md says why.
 _WRITE_ALLOWED: dict[tuple[str, str], set[str]] = {
-    # mike pushes the `gh-pages` branch (tag builds only).
-    ("docs.yml", "deploy"): {"contents"},
     # the failure comment of the dependency review (pull requests only).
     ("python-package.yml", "dependency-review"): {"pull-requests"},
     # the weekly pin refresh pushes a branch and opens a pull request, in the `propose` job that
@@ -93,17 +91,8 @@ _WRITE_ALLOWED: dict[tuple[str, str], set[str]] = {
 }
 
 #: Jobs that hold a write scope AND run an installer or project code, with the reason. The rule
-#: is "a job with a write scope runs no installer and no project code" (step 121.1). The docs
-#: `deploy` job is the one waiver: it runs `mike` from the `docs` dependency group, which
-#: `constraints.txt` pins exactly, which the weekly pin refresh never moves (it changes litellm
-#: and mcp only) and which only a reviewed commit can change, so no new third-party release
-#: reaches it unreviewed. Splitting it would need a second job that pushes a built site.
-_INSTALL_WAIVERS: dict[tuple[str, str], str] = {
-    ("docs.yml", "deploy"): (
-        "installs the docs tools, which are pinned exactly in constraints.txt and never moved "
-        "by the pin refresh, so no new third-party release reaches it unreviewed"
-    ),
-}
+#: is "a job with a write scope runs no installer and no project code", and no job is waived.
+_INSTALL_WAIVERS: dict[tuple[str, str], str] = {}
 
 _SHA_USES = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 _USES_LINE = re.compile(r"^\s*(?:-\s*)?uses:\s*(?P<ref>\S+)(?P<rest>.*)$", re.MULTILINE)
@@ -539,8 +528,6 @@ _POLICY_PHRASES: dict[str, tuple[str, ...]] = {
     ),
     "policy-write-jobs-run-no-code": (
         "no job that holds a write scope installs a package",
-        "docs `deploy`",
-        "pinned exactly in `constraints.txt`",
     ),
     "policy-trusted-publishing": (
         "trusted publishing",
@@ -735,7 +722,6 @@ class TestEveryWorkflowFile:
     def test_the_glob_finds_the_four_workflows_of_this_plan_so_far(self):
         assert {
             "python-package.yml",
-            "docs.yml",
             "refresh-pins.yml",
             "release.yml",
         } <= set(_workflow_texts())
@@ -795,33 +781,12 @@ class TestWriteJobsRunNoCode:
     ):
         assert write_job_code_problems(_workflow_texts(), _INSTALL_WAIVERS) == set()
 
-    def test_the_one_waiver_is_the_docs_deploy_job_and_says_why(self):
-        assert set(_INSTALL_WAIVERS) == {("docs.yml", "deploy")}
-        reason = _INSTALL_WAIVERS[("docs.yml", "deploy")]
-        assert "pinned exactly in constraints.txt" in reason
-        assert "never moved by the pin refresh" in reason
+    def test_no_job_is_waived(self):
+        assert _INSTALL_WAIVERS == {}
 
-    def test_the_waived_job_really_installs_and_really_writes(self):
-        job = _load(_workflow_texts()["docs.yml"])["jobs"]["deploy"]
-        assert _job_writes(job) and _job_runs_code(job)
-
-    def test_the_waiver_is_stated_in_the_workflow_and_in_security_md(self):
-        assert "_INSTALL_WAIVERS" in _workflow_texts()["docs.yml"]
-        assert "docs `deploy`" in _SECURITY.read_text(encoding="utf-8")
-
-    def test_the_docs_tools_are_all_pinned_exactly_and_the_refresh_moves_only_two_packages(
-        self,
-    ):
-        pins = _constraint_pins((_ROOT / "constraints.txt").read_text(encoding="utf-8"))
-        groups = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
-            "dependency-groups"
-        ]["docs"]
-        for text in groups:
-            assert len(pins[_normalized(Requirement(text).name)]) == 1, text
+    def test_the_refresh_moves_only_two_packages(self):
         script = (_ROOT / "scripts" / "refresh_pins.py").read_text(encoding="utf-8")
-        assert re.search(r'^TRACKED = \("litellm", "mcp"\)$', script, re.MULTILINE), (
-            "the refresh no longer moves litellm and mcp only: revisit the waiver"
-        )
+        assert re.search(r'^TRACKED = \("litellm", "mcp"\)$', script, re.MULTILINE)
 
     def test_the_workflows_that_write_and_must_run_no_code_are_the_expected_ones(self):
         writers = {
@@ -831,7 +796,6 @@ class TestWriteJobsRunNoCode:
             if _job_writes(job)
         }
         assert writers == {
-            ("docs.yml", "deploy"),
             ("python-package.yml", "dependency-review"),
             ("refresh-pins.yml", "propose"),
             ("release.yml", "publish"),
@@ -1069,22 +1033,9 @@ CROSS_MUTANTS: list[tuple[str, Callable[[dict[str, str]], dict[str, str]], str]]
         "action-pin",
     ),
     (
-        "a floating tag in docs.yml",
+        "a truncated SHA in release.yml",
         _with(
-            "docs.yml",
-            lambda t: re.sub(
-                r"actions/setup-python@[0-9a-f]{40}",
-                "actions/setup-python@v7",
-                t,
-                count=1,
-            ),
-        ),
-        "action-pin",
-    ),
-    (
-        "a truncated SHA in docs.yml",
-        _with(
-            "docs.yml",
+            "release.yml",
             lambda t: re.sub(
                 r"(actions/checkout@[0-9a-f]{39})[0-9a-f]", r"\1", t, count=1
             ),
@@ -1092,9 +1043,9 @@ CROSS_MUTANTS: list[tuple[str, Callable[[dict[str, str]], dict[str, str]], str]]
         "action-pin",
     ),
     (
-        "a SHA without its release tag in docs.yml",
+        "a SHA without its release tag in release.yml",
         _with(
-            "docs.yml",
+            "release.yml",
             lambda t: re.sub(
                 r"(actions/checkout@[0-9a-f]{40})\s+# v[\d.]+", r"\1", t, count=1
             ),
@@ -1136,17 +1087,6 @@ CROSS_MUTANTS: list[tuple[str, Callable[[dict[str, str]], dict[str, str]], str]]
         "pull-request-target",
     ),
     (
-        "pull_request_target added to docs.yml",
-        _with(
-            "docs.yml",
-            _edit(
-                "  workflow_dispatch:\n",
-                "  workflow_dispatch:\n  pull_request_target:\n",
-            ),
-        ),
-        "pull-request-target",
-    ),
-    (
         "a write scope on the wrong job",
         _with(
             "python-package.yml",
@@ -1154,17 +1094,6 @@ CROSS_MUTANTS: list[tuple[str, Callable[[dict[str, str]], dict[str, str]], str]]
                 "  supply-chain:\n    runs-on: ubuntu-24.04\n",
                 "  supply-chain:\n    permissions:\n      pull-requests: write\n"
                 "    runs-on: ubuntu-24.04\n",
-            ),
-        ),
-        "job-write",
-    ),
-    (
-        "id-token write on the docs deploy job",
-        _with(
-            "docs.yml",
-            _edit(
-                "      contents: write\n",
-                "      contents: write\n      id-token: write\n",
             ),
         ),
         "job-write",
@@ -1216,20 +1145,21 @@ CROSS_MUTANTS: list[tuple[str, Callable[[dict[str, str]], dict[str, str]], str]]
         "action-pin",
     ),
     (
-        "write-all on the docs build job",
+        "write-all on the supply-chain job",
         _with(
-            "docs.yml",
+            "python-package.yml",
             _edit(
-                "  build:\n    runs-on: ubuntu-24.04\n",
-                "  build:\n    permissions: write-all\n    runs-on: ubuntu-24.04\n",
+                "  supply-chain:\n    runs-on: ubuntu-24.04\n",
+                "  supply-chain:\n    permissions: write-all\n"
+                "    runs-on: ubuntu-24.04\n",
             ),
         ),
         "job-write",
     ),
     (
-        "a uses line hidden in a script of docs.yml",
+        "a uses line hidden in a script of release.yml",
         _with(
-            "docs.yml",
+            "release.yml",
             _edit(
                 "          set -euo pipefail\n",
                 "          set -euo pipefail\n          uses: actions/checkout@v7\n",
@@ -1485,16 +1415,6 @@ POLICY_MUTANTS: list[tuple[str, Callable[[str], str], str]] = [
         "policy-write-jobs-run-no-code",
     ),
     (
-        "the docs waiver removed",
-        _edit_all("docs `deploy`", "a deploy"),
-        "policy-write-jobs-run-no-code",
-    ),
-    (
-        "the waiver reason removed",
-        _edit_all("pinned exactly in `constraints.txt`", "pinned"),
-        "policy-write-jobs-run-no-code",
-    ),
-    (
         "the propose job not described",
         _edit_all("`propose`", "the second job"),
         "policy-refresh-split",
@@ -1674,11 +1594,6 @@ WRITE_CODE_MUTANTS: list[tuple[str, Any, str]] = [
         "write-job-runs-code",
     ),
     (
-        "the waiver of the docs deploy job is removed",
-        lambda files: (files, {}),
-        "write-job-runs-code",
-    ),
-    (
         "a waiver names a job that does not write",
         lambda files: (
             files,
@@ -1696,7 +1611,7 @@ WRITE_CODE_MUTANTS: list[tuple[str, Any, str]] = [
     ),
     (
         "a waiver names a job that is gone",
-        lambda files: (files, {**_INSTALL_WAIVERS, ("docs.yml", "gone"): "x"}),
+        lambda files: (files, {**_INSTALL_WAIVERS, ("release.yml", "gone"): "x"}),
         "waiver-unused",
     ),
     (

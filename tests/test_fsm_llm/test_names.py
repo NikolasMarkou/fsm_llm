@@ -449,7 +449,7 @@ NAMESPACES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
-#: The private name tables that remain, each with the roadmap row that retires it (docs/2026_roadmap.md).
+#: The private name tables that remain, each with the roadmap row that retires it.
 #: ``_EXECUTORS``, the ninth, is on the registry above. A NEW table is refused: a module-level dict
 #: that a ``register*`` function mutates is not in this table, so the scan below fails.
 KNOWN_PRIVATE_TABLES: dict[str, tuple[str, str]] = {
@@ -632,10 +632,6 @@ class TestNoNewPrivateTable:
             f"{symbol} is gone from {path}: drop its row from KNOWN_PRIVATE_TABLES"
         )
         assert row.startswith("E"), row
-        roadmap = (_SRC.parents[1] / "docs" / "2026_roadmap.md").read_text(
-            encoding="utf-8"
-        )
-        assert f"| {row} |" in roadmap
 
     def test_the_adopted_executor_table_is_not_a_known_private_table(self):
         assert "_EXECUTORS" not in KNOWN_PRIVATE_TABLES

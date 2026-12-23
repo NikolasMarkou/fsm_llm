@@ -96,9 +96,6 @@ def _readme_problems(text: str, root: Path = ROOT) -> list[str]:
         except Exception as err:
             problems.append(f"a full FSM block does not load: {err!r:.120}")
 
-    if SITE_URL not in text:
-        problems.append(f"no link to the docs site {SITE_URL}")
-
     for rel in _REPO_PATH.findall(text):
         if rel and not (root / rel).exists():
             problems.append(f"links to a repository path that does not exist: {rel}")
@@ -179,24 +176,6 @@ class TestDefectsAreCaught:
 
 def _links(text: str) -> list[str]:
     return [m.group(1) for m in _INLINE_LINK.finditer(_outside_fences(text))]
-
-
-class TestWhatTheReadmePointsToIsThere:
-    """The README links guides and leaves the contributor text to CONTRIBUTING.md.
-
-    Step 105 of plan d454fd62 moved four Quick Start sections to `docs/quickstart.md` and the
-    contributor sections to CONTRIBUTING.md; step 9.2 of plan d7719b03 restored the README
-    sections that are for readers, and these checks keep the long forms where they are.
-    """
-
-    def test_every_python_block_of_quickstart_parses(self):
-        import ast
-
-        text = (ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8")
-        blocks = [m.group(2) for m in _FENCE.finditer(text) if m.group(1) == "python"]
-        assert len(blocks) >= 9
-        for body in blocks:
-            ast.parse(body)
 
 
 # ---------------------------------------------------------------------------

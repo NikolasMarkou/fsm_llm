@@ -98,18 +98,3 @@ cyclonedx-bom==8.0.1
 
 # Pin mcp to the version CI ran green with: the extra's range floats and an unpinned CI would silently test a new major; bump deliberately.
 mcp==2.2.0
-
-# ---------------------------------------------------------------------------
-# Docs site tools (`[dependency-groups] docs` in pyproject.toml, `make docs`, row 0.7 of the
-# roadmap). Install: `pip install --group docs -c constraints.txt` (Python >= 3.11). This is the
-# set measured together with a strict build (2026-11); a newer patch release of
-# mkdocs-include-markdown-plugin (7.3.2) exists and was not tried (the mkdocstrings pair left with
-# the generated reference pages, step 123). mkdocs stays below 2 (mkdocs 2 has no plugins and no
-# YAML config), and Material for MkDocs reaches end of life on 2027-05-05: bump deliberately, with a
-# strict build as the test.
-# ---------------------------------------------------------------------------
-mkdocs==1.6.1
-mkdocs-material==9.8.1
-mike==2.2.0
-mkdocs-include-markdown-plugin==7.3.1
-pymdown-extensions==13.1

@@ -14,9 +14,9 @@ here as data.
   (os, python) pairs is what is pinned.
 * Only the standard library and `yaml.safe_load` are used. PyYAML reads the key `on` as the
   boolean `True` (YAML 1.1); `_load` puts it back under `"on"`.
-* The action pins are 40 hex characters with the release tag in a trailing `# vX.Y.Z` comment,
-  the same table as `docs.yml` (progress.md "Step 106"); `test_supply_chain.py` (step 109) reads
-  every workflow file for the same rule and for the write-permission allowlist.
+* The action pins are 40 hex characters with the release tag in a trailing `# vX.Y.Z` comment;
+  `test_supply_chain.py` reads every workflow file for the same rule and for the
+  write-permission allowlist.
 * The job `lint` runs once (ruff, format, mypy, the `.pth` audit, the import contracts,
   `actionlint` and `zizmor`); the job `test` is the matrix and runs in parallel
   with it, beside `supply-chain` (audits the installed environment, `test_supply_chain.py`) and
@@ -210,14 +210,11 @@ def workflow_problems(text: str) -> set[str]:
     ):
         found.add("concurrency")
 
-    # Jobs: lint once, the matrix beside it (no `needs`), the two supply-chain jobs, nothing else
-    # (docs.yml owns the docs).
+    # Jobs: lint once, the matrix beside it (no `needs`), the two supply-chain jobs, nothing else.
     if set(jobs) != _JOBS:
         found.add("jobs")
     if any("needs" in job for job in jobs.values()):
         found.add("job-needs")
-    if "mkdocs" in code:
-        found.add("docs-build-in-ci")
 
     # The matrix: the exact seven legs, computed; strings, not floats; no early cancellation.
     strategy = test.get("strategy") or {}
@@ -552,7 +549,7 @@ class TestTheRealWorkflow:
             assert _SHA_USES.match(match["ref"]), match["ref"]
             assert _TAG_COMMENT.match(match["rest"]), match["rest"]
 
-    def test_one_action_has_one_pin_in_this_file_and_the_same_pin_as_docs_yml(self):
+    def test_one_action_has_one_pin_in_this_file(self):
         def pins(text: str) -> dict[str, set[str]]:
             found: dict[str, set[str]] = {}
             for match in _USES_LINE.finditer(text):
@@ -561,13 +558,11 @@ class TestTheRealWorkflow:
             return found
 
         here = pins(_real_text())
-        docs = pins((_ROOT / ".github" / "workflows" / "docs.yml").read_text("utf-8"))
         assert {a: len(v) for a, v in here.items()} == {
             "actions/checkout": 1,
             "actions/setup-python": 1,
             "actions/dependency-review-action": 1,
         }
-        assert {a: v for a, v in here.items() if a in docs} == docs
 
     def test_checkouts_drop_their_credentials(self):
         # `guard` fetches `main` anonymously: the repository is public, so no token is needed.
@@ -668,9 +663,6 @@ class TestTheRealWorkflow:
     def test_the_four_jobs_run_in_parallel(self):
         for job in _load(_real_text())["jobs"].values():
             assert "needs" not in job
-
-    def test_the_docs_build_stays_in_docs_yml(self):
-        assert "mkdocs" not in _real_text()
 
     def test_no_event_field_is_interpolated_into_a_script_and_scripts_fail_fast(self):
         for job in _load(_real_text())["jobs"].values():
@@ -1058,11 +1050,6 @@ MUTANTS: list[tuple[str, Any, str]] = [
         "mypy added to the matrix job",
         _edit_nth(_AUDIT, _AUDIT + "\n          python -m mypy -p fsm_llm", 1),
         "mypy-in-test",
-    ),
-    (
-        "the docs build added",
-        _edit(_AUDIT, _AUDIT + "\n          mkdocs build --strict", 2),
-        "docs-build-in-ci",
     ),
     # the ratchet
     (

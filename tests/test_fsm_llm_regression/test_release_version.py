@@ -151,33 +151,6 @@ class TestEveryQuotedVersionFollows:
     def test_the_readme_badge(self):
         assert f"img.shields.io/badge/version-{_version()}-" in _read("README.md")
 
-    def test_the_covers_header_of_every_current_guide(self):
-        guides = [
-            p
-            for p in sorted((_ROOT / "docs").glob("*.md"))
-            if "> Covers FSM-LLM v" in "\n".join(p.read_text("utf-8").splitlines()[:5])
-        ]
-        assert len(guides) >= 11, [
-            p.name for p in guides
-        ]  # ten current guides and the landing page (step 123)
-        for page in guides:
-            header = re.search(
-                r"^> Covers FSM-LLM v(\S+)$", page.read_text("utf-8"), re.M
-            )
-            assert header and header.group(1) == _version(), page.name
-
-    def test_the_docs_agents_file_names_the_header(self):
-        assert f"`> Covers FSM-LLM v{_version()}`" in _read("docs/AGENTS.md")
-        assert f"for FSM-LLM v{_version()} " in _read("docs/AGENTS.md")
-
-    def test_the_docs_readme_names_the_version_of_the_current_guides(self):
-        text = _read("docs/README.md")
-        assert f"current guides for version {_version()}" in text
-        assert f"`> Covers FSM-LLM v{_version()}`" in text
-
-    def test_the_status_line_of_the_concepts_page(self):
-        assert f"* Version {_version()}. " in _read("docs/concepts.md")
-
     def test_the_agents_files_that_name_the_version(self):
         assert f"Python framework (v{_version()}," in _read("AGENTS.md")
         assert f"- Version {_version()} in `__version__.py`;" in _read(

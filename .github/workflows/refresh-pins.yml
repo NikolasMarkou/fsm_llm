@@ -34,8 +34,8 @@
 #   * triggers are `schedule` and `workflow_dispatch` only, never a pull request or a push;
 #   * the token is read-only at the top and on `test`; only `propose` holds `contents: write` (push
 #     the branch) and `pull-requests: write` (open the pull request), and no job that holds a
-#     write scope installs a package or runs project code (the docs deploy is the one named
-#     waiver, in test_supply_chain.py); the one secret named is the default `secrets.GITHUB_TOKEN`;
+#     write scope installs a package or runs project code (test_supply_chain.py);
+#     the one secret named is the default `secrets.GITHUB_TOKEN`;
 #   * every action is pinned to a commit SHA with its release tag in a trailing comment;
 #   * nothing from an event or from the network is pasted into a `run:` script: values go through
 #     `env:` or are computed in the shell.

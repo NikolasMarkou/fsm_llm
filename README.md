@@ -298,8 +298,6 @@ result = solve(
 print(result.answer)
 ```
 
-There is more in the [Quick Start guide](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/quickstart.md).
-
 ---
 
 ## How It Works
@@ -332,25 +330,17 @@ Most states are ordinary conversation states. When you need more, there are a fe
 | `wait` | Pauses until something happens outside: a payment, an approval, another run finishing |
 | `synthesize` | Has a model write the steps for a goal, checks them, then runs them (experimental) |
 
-The [Concepts](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/concepts.md) page tells the longer story, and [Architecture](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/architecture.md) the technical one.
+The design behind it is one page: [the vision](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/idea.md).
 
 ---
 
 ## In-Depth Documentation
 
-The full docs are at **[nikolasmarkou.github.io/fsm_llm](https://nikolasmarkou.github.io/fsm_llm/)**.
-
 | I want to | Read |
 |---|---|
-| Get something running | [Quick Start](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/quickstart.md) |
-| Understand the idea | [Concepts](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/concepts.md) |
-| Design a good bot | [FSM design](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/fsm_design.md) |
-| Hook in my own code | [Handlers](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/handlers.md) |
-| Put agents inside a bot | [Agents in an FSM](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/agents_in_fsm.md) |
-| Test my bot | [Testing](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/testing.md) |
-| Let a model write FSMs at runtime | [Synthesis](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/synthesis.md) |
-| Use the command line | [Command-line tools](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/cli.md) |
-| Know how it is built | [Architecture](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/architecture.md), or the [source tour](https://github.com/NikolasMarkou/fsm_llm/tree/main/src/fsm_llm) where every module has its own README |
+| Understand the idea | [The vision](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/idea.md) |
+| See it work | The [examples](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples), each a folder with a `run.py` |
+| Know how it is built | The [source](https://github.com/NikolasMarkou/fsm_llm/tree/main/src/fsm_llm): each package has its notes in an `AGENTS.md` |
 
 ---
 
@@ -358,7 +348,7 @@ The full docs are at **[nikolasmarkou.github.io/fsm_llm](https://nikolasmarkou.g
 
 ### Examples
 
-Every example is a folder with a `run.py` you can read and run. They live in the [GitHub repository](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples), and the [examples page](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/examples.md) lists them all.
+Every example is a folder with a `run.py` you can read and run. They live in the [GitHub repository](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples).
 
 | Category | Good ones to start with |
 |---|---|
@@ -386,7 +376,7 @@ Every example is a folder with a `run.py` you can read and run. They live in the
 | `fsm-llm-skills` | List and check Agent Skills folders |
 | `python -m fsm_llm.reasoning "problem"` | Solve a problem from the terminal |
 
-Every flag is documented on the [command-line page](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/cli.md).
+Every command prints its flags with `--help`.
 
 ---
 

@@ -67,26 +67,6 @@ class TestReadmeBadge:
 
 
 # ----------------------------------------------------------------
-# M-2: quickstart.md references
-# ----------------------------------------------------------------
-
-
-class TestQuickstartReferences:
-    """Verify quickstart.md has correct example references."""
-
-    def test_no_stale_references(self):
-        """M-2: No references to non-existent examples or main.py."""
-        qs_path = os.path.join(
-            os.path.dirname(__file__), "..", "..", "docs", "quickstart.md"
-        )
-        with open(qs_path, encoding="utf-8") as f:
-            content = f.read()
-        assert "examples/basic/quiz" not in content
-        assert "examples/intermediate/customer_service" not in content
-        assert "python main.py" not in content
-
-
-# ----------------------------------------------------------------
 # M-3: py.typed files exist
 # ----------------------------------------------------------------
 
