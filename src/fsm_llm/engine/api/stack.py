@@ -3,9 +3,7 @@ the top-of-stack resolver, and the two public stack types ``FSMStackFrame`` and
 ``ContextMergeStrategy``.
 
 ``_stack_lock`` is a plain non-reentrant ``Lock``, never held across an ``FSMManager`` call or
-an await (the comments below). ``apush_fsm`` is the one push body and ``push_fsm`` its
-``run_sync`` wrapper. The depth check, the child's initial context and the cleanup of a failed
-push are ``PushSupportMixin`` (``push_support.py``), which ``StackMixin`` inherits.
+an await. ``apush_fsm`` is the one push body and ``push_fsm`` its ``run_sync`` wrapper.
 """
 
 from __future__ import annotations
@@ -83,10 +81,6 @@ class ContextMergeStrategy(str, Enum):
 class StackMixin(PushSupportMixin):
     """The FSM stack of one ``API``: push, pop, merge, and the top-of-stack lookups."""
 
-    # ==========================================
-    # FSM STACKING METHODS (Enhanced)
-    # ==========================================
-
     def push_fsm(
         self,
         conversation_id: str,
@@ -100,19 +94,24 @@ class StackMixin(PushSupportMixin):
         max_steps: int | None = None,
         max_seconds: float | None = None,
     ) -> str:
-        """Push new FSM onto conversation stack with enhanced context management.
+        """Push a new FSM onto the conversation's stack and return its greeting.
 
-        ``preserve_history=True`` starts the new frame with the current frame's exchanges as its
-        own conversation history (its prompts render them, under its history cap) and makes the
-        pop add ``_sub_conversation_summary`` to the frame below.
+        Args:
+            context_to_pass: Entries set in the new frame's initial context, after the
+                inherited ones (``inherit_context``: the current frame's context data).
+            return_context: Entries merged into the frame below at the pop.
+            shared_context_keys: Keys of the new frame copied to the frame below at the pop.
+            preserve_history: Start the new frame with the current frame's exchanges as its
+                own conversation history; the pop then adds ``_sub_conversation_summary``
+                to the frame below.
+            max_steps, max_seconds: Lifetime turn budget of the NEW frame (never shared with
+                the parent), instead of the ``API`` default. The greeting is not a turn.
 
-        ``max_steps`` and ``max_seconds`` are the lifetime turn budget of the NEW frame (its
-        own manager conversation, never shared with the parent), instead of the ``API``
-        default (``None``: the default, itself no limit); ``ValueError`` before anything is
-        registered when invalid. The push greeting is not a turn and is not counted.
-
-        ``run_sync`` over ``apush_fsm``, the one body: it needs no event loop, and a patch of
-        the manager's sync ``start_conversation`` still intercepts it.
+        Raises:
+            ValueError: an invalid budget (before anything is registered) or definition.
+            FSMError: an unknown conversation, a stack at its depth limit, or a failed push.
+            MissingExecutorError: the definition needs an executor, a resolver or a role this
+                ``API`` lacks.
         """
         return run_sync(
             self.apush_fsm(
@@ -142,10 +141,9 @@ class StackMixin(PushSupportMixin):
         max_steps: int | None = None,
         max_seconds: float | None = None,
     ) -> str:
-        """The async twin of ``push_fsm`` (the body): the greeting of the pushed FSM awaits its
-        model call, so the loop runs other tasks meanwhile. Same arguments, same return and
-        the same errors; a cancel in the greeting leaves no child, no in-flight id and the
-        parent as it was, and is never swallowed."""
+        """The async twin of ``push_fsm``: the greeting of the pushed FSM awaits its model
+        call. A cancel in the greeting leaves no child, no in-flight id and the parent as it
+        was, and is never swallowed."""
         return await self._apush(
             conversation_id,
             new_fsm_definition,
@@ -294,12 +292,16 @@ class StackMixin(PushSupportMixin):
         context_to_return: dict[str, Any] | None = None,
         merge_strategy: str | ContextMergeStrategy = ContextMergeStrategy.UPDATE,
     ) -> str:
-        """Pop current FSM from stack and return to previous with enhanced context handling.
+        """Pop the top FSM off the stack, merge its context into the frame below and return
+        a resume message (``FSMError`` when only one FSM remains).
+
+        Merged, the later winning: the frame's ``return_context``, *context_to_return*, then
+        its ``shared_context_keys``. ``merge_strategy`` ``update`` overwrites the keys of the
+        frame below; ``preserve`` adds only the keys it lacks.
 
         On ``ConversationBusyError`` (ending the child was refused) the frame stays, but the
         parent may already hold the merged return keys; a retry merges again. An end that fails
-        AFTER the teardown (an END handler raised) drops the frame, logs the pop and releases its
-        call marks and temp definitions, then raises that error.
+        AFTER the teardown (an END handler raised) drops the frame, then raises that error.
         """
         # Snapshot the frames under `_stack_lock`, release it for the manager calls, retake it only to pop; a wide hold blocks other conversations for the whole teardown.
         expected = claim_pop(conversation_id)
@@ -314,10 +316,10 @@ class StackMixin(PushSupportMixin):
                 )
             if len(stack) <= 1:
                 raise FSMError("Cannot pop from FSM stack: only one FSM remaining")
-            # D-014: pop_fsm reads conversation_stacks directly instead of going
+            # pop_fsm reads conversation_stacks directly instead of going
             # through _get_current_fsm_conversation_id, so it needs its own refresh.
             self._last_accessed[conversation_id] = time.monotonic()
-            # Snapshot frame references — do NOT call fsm_manager inside this lock
+            # Snapshot frame references: do NOT call fsm_manager inside this lock
             current_frame = stack[-1]
             previous_frame = stack[-2]
             merge_strategy_enum = ContextMergeStrategy.from_string(merge_strategy)
@@ -352,7 +354,7 @@ class StackMixin(PushSupportMixin):
                 # orphans a live child that no stack entry reaches. `has_instance` is read HERE,
                 # outside `_stack_lock` (never held across a manager call). An end that failed
                 # AFTER the teardown (an END handler raised) left no instance: the frame is
-                # gone, the bookkeeping below runs, then the error is raised (E1).
+                # gone, the bookkeeping below runs, then the error is raised.
                 if self.fsm_manager.has_instance(current_frame.conversation_id):
                     raise
                 end_error = error
@@ -370,7 +372,7 @@ class StackMixin(PushSupportMixin):
                 if end_error is not None:
                     # Another pop already took and released this frame: write no second stack/pop and release nothing; never hold `_stack_lock` across a manager call to close the race.
                     raise end_error
-            # the frame is gone: its call marks and temp definitions go (D-006 of plan 8525c797)
+            # the frame is gone: its call marks and temp definitions go
             release_dropped_frames(self, [current_frame.conversation_id])
 
             response = self._generate_resume_message(context_to_merge)
@@ -398,11 +400,7 @@ class StackMixin(PushSupportMixin):
             raise _unexpected_error(e, "Error popping FSM", "Failed to pop FSM") from e
 
     def _get_frame_context(self, frame: FSMStackFrame) -> dict[str, Any]:
-        """Get conversation data for a stack frame.
-
-        Raises:
-            FSMError: If context retrieval fails (orphaned conversation, FSM corruption).
-        """
+        """The conversation data of a stack frame; ``FSMError`` when it cannot be read."""
         try:
             result: dict[str, Any] = self.fsm_manager.get_conversation_data(
                 frame.conversation_id
@@ -458,7 +456,7 @@ class StackMixin(PushSupportMixin):
             current_history = self.fsm_manager.get_conversation_history(
                 current_frame.conversation_id
             )
-            # C11: the definition's NAME, not `str(definition)` (the whole
+            # The definition's NAME, not `str(definition)` (the whole
             # pydantic repr: every state, persona and instruction text).
             summary_context = {
                 "_sub_conversation_summary": {
@@ -539,19 +537,13 @@ class StackMixin(PushSupportMixin):
             self._last_accessed[conversation_id] = time.monotonic()
             return stack[-1].conversation_id
 
-    # ==========================================
-    # CONTEXT AND STACK MANAGEMENT METHODS
-    # ==========================================
-
     def update_context(
         self, conversation_id: str, context_update: dict[str, Any]
     ) -> None:
-        """
-        Update context data for the current FSM in conversation.
+        """Update context data of the current (top-of-stack) FSM of a conversation.
 
-        Args:
-            conversation_id: Root conversation ID
-            context_update: Dictionary of context keys to update
+        ``TypeError`` for a value that is not a dict. With an event log the write is recorded,
+        and a record that cannot be written raises.
         """
         if not isinstance(context_update, dict):
             raise TypeError("context_update must be a dictionary")
@@ -562,36 +554,17 @@ class StackMixin(PushSupportMixin):
         record_context_update(self, conversation_id, current_fsm_id, context_update)
 
     def get_stack_depth(self, conversation_id: str) -> int:
-        """
-        Get the current FSM stack depth for a conversation.
-
-        Args:
-            conversation_id: Root conversation ID
-
-        Returns:
-            Number of FSMs on the stack (1 = base FSM only)
-        """
+        """The number of FSMs on the stack of a conversation (1 = base FSM only)."""
         with self._stack_lock:
             if conversation_id not in self.conversation_stacks:
                 raise ValueError(
                     f"Unknown conversation ID: {conversation_id}. "
                     f"Call start_conversation() first."
                 )
-            # D-014: second method that bypasses _get_current_fsm_conversation_id.
+            # This read bypasses _get_current_fsm_conversation_id: refresh the idle stamp here.
             self._last_accessed[conversation_id] = time.monotonic()
             return len(self.conversation_stacks[conversation_id])
 
     def get_sub_conversation_id(self, conversation_id: str) -> str:
-        """
-        Get the internal conversation ID of the current (top-of-stack) sub-FSM.
-
-        Useful for extensions that need to track sub-FSM identity
-        across push/pop operations.
-
-        Args:
-            conversation_id: Root conversation ID
-
-        Returns:
-            The internal conversation ID of the active sub-FSM
-        """
+        """The internal conversation ID of the current (top-of-stack) sub-FSM."""
         return self._get_current_fsm_conversation_id(conversation_id)

@@ -20,10 +20,6 @@ from .surface import _ApiSurface
 class HandlerRegistrationMixin(_ApiSurface):
     """Register handlers on the one ``HandlerSystem`` an ``API`` owns."""
 
-    # ==========================================
-    # HANDLER MANAGEMENT METHODS
-    # ==========================================
-
     def register_handler(self, handler: FSMHandler) -> None:
         """Register handler with the system."""
         self.handler_system.register_handler(handler)
@@ -39,10 +35,8 @@ class HandlerRegistrationMixin(_ApiSurface):
         timing: HandlerTiming | None = None,
         action: Any | None = None,
     ) -> HandlerBuilder:
-        """Create new handler using fluent builder.
-
-        When *timing* and *action* are both provided the handler is built
-        and registered automatically, providing a convenient shorthand::
+        """Create a handler with the fluent builder. With both *timing* and *action*
+        the handler is built and registered at once::
 
             fsm.create_handler(
                 name="on_start",
@@ -50,11 +44,8 @@ class HandlerRegistrationMixin(_ApiSurface):
                 action=lambda ctx: print("started"),
             )
         """
-        # mypy: `do()` returns a built BaseHandler (not the builder), so the local
-        # is annotated as the union. register_handler receives a BaseHandler at
-        # runtime (only reachable after `.do()` ran); cast narrows for the Protocol.
-        # The declared `-> HandlerBuilder` return is pre-existing and unchanged;
-        # cast preserves the exact runtime object returned. Annotation-only.
+        # mypy: `do()` returns a built BaseHandler (not the builder), so the local is
+        # the union. The casts only narrow the type; the runtime object is unchanged.
         builder: HandlerBuilder | BaseHandler = create_handler(name)
         if timing is not None:
             builder = cast(HandlerBuilder, builder).at(timing)

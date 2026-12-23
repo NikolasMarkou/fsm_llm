@@ -1,126 +1,15 @@
 """The ``event_log`` opt-in of ``API``: setup, the turn scope, the stream scope, the start
 record, the stack and restore records, the release of a finished conversation and the close.
 
-These are MODULE-LEVEL functions taking the API, not a mixin called through ``self``, on
-purpose: a ``self._helper()`` call resolves to a ``Mock`` under the ``Mock(spec=API)``
-unbound-self tests, which would then bind a scope or fail. The log is read with
-``getattr(api, "_event_log", None)`` for the same reason (``_event_log`` is an instance
-attribute, so such a double does not have it and counts as "log off"). With no log every
-function returns at once and binds nothing.
+Module-level functions taking the API, never a mixin called through ``self``: a
+``self._helper()`` call resolves to a ``Mock`` under ``Mock(spec=API)``. The log is read with
+``getattr(api, "_event_log", None)`` for the same reason (such a double counts as "log off").
+With no log every function returns at once and binds nothing, except that a log-off API
+running under ANOTHER log's scope runs detached, so its calls never enter the outer log.
 
-Interface contract (callers: the other ``engine/api`` modules; *api* is an ``API``):
-    - ``open_event_log(event_log) -> (log, owned)``: ``None`` keeps the log off; an ``EventLog`` is
-      shared and left open by ``close``; a ``str`` or ``os.PathLike`` makes an ``EventLog`` the API
-      OWNS and closes; anything else is ``TypeError``. ``API.__init__`` assigns the pair to
-      ``self._event_log`` and ``self._owns_event_log`` (a test reads these assignments).
-    - ``event_scope(api, conversation_id)``: a context manager that binds the turn scope (root id
-      = *conversation_id*, frame = stack depth minus one) around one manager call; a shared no-op
-      context for an id with no stack (the caller's own lookup raises the public error) and with
-      the log off, EXCEPT that a log-off API running under ANOTHER log's scope (a tool or an
-      executable that runs a turn of its own API on a worker thread that copied the Context) runs
-      detached (``runtime.scope.detach``), so its calls are never written into the outer log
-      (plan e2f26d0e D-034; ``start_event_scope`` and ``child_event_scope`` follow the same rule).
-    - ``event_stream(api, conversation_id, stream)``: the async generator *stream* itself with
-      the log off, else ``aio.asteps`` over it (the scope is bound only while the stream runs a
-      step, so a stream consumed on another thread or task never resets a token it did not set).
-    - ``arecord_started(api, conversation_id)``: appends the ``context/record`` (``source:
-      "start"``) with the state after the greeting; when the log cannot be written the
-      conversation is ended and the error raised, so the caller never holds an id whose every turn
-      would refuse. A cancel or an interrupt (``KeyboardInterrupt``, ``SystemExit``) on that write
-      abandons the half-started conversation through ``_abandon_half_restored``: nothing stays
-      registered, no END handler runs, and it is raised as it came.
-    - ``start_event_id(api, suppress_start, given_id) -> str | None`` and
-      ``start_event_scope(api, conversation_id)``: the greeting of a logged ``start_conversation``
-      (a ``restore_session`` and a ``resume`` keep their own paths). With the log on, no
-      ``_suppress_start`` and no id given, the id is minted here (``uuid4``) and passed to the
-      manager, and the scope of frame 0 binds around the manager call, so the greeting is an
-      ``llm/request`` and ``llm/response`` under the same rules as a turn (the request fsynced
-      before the call). Any failure of the start (an error or a cancel) releases the writer of
-      the id, so no descriptor or lock stays with a conversation that never existed; the log keeps
-      the request and its ``provider/error``. ``None`` and the shared no-op context otherwise.
-    - ``child_event_scope(api, conversation_id)``: the scope of the frame ``push_fsm`` is about to
-      add (frame = the current depth), so the pushed FSM's greeting is logged under its own
-      frame; the shared no-op context with the log off.
-    - ``record_push(api, conversation_id, child_id, fsm_id, definition, depth, *, return_context,
-      shared_context_keys, preserve_history)`` and ``record_pop(api, conversation_id, child_id,
-      fsm_id, merge_strategy, merged_keys, depth, *, parent_id, read_parent_state=True)``: append
-      ``stack/push`` (``child_conversation_id``, ``fsm_id``, ``depth``, ``definition_ref`` to the
-      full definition blob, ``state_ref`` of the child's post-greeting state,
-      ``return_context_ref`` (through ``filter_context``), ``shared_context_keys``,
-      ``preserve_history`` and the frame's lifetime limits ``max_steps`` and ``max_seconds`` when
-      it has them, from ``api.budget.logged_limits``; a restore rebuilds the frame with the same
-      limits and a fresh count) and ``stack/pop`` (``child_conversation_id``, ``fsm_id``,
-      ``merge_strategy``, ``merged_key_count``, ``depth``, ``state_ref`` of the parent
-      *parent_id* after the merge, left out when ``read_parent_state`` is False: the
-      busy-lower-frame refusal of ``end_conversation`` merges nothing and must not wait for the
-      turn that holds the parent) under the PARENT frame, after the stack changed and outside
-      ``_stack_lock``: ``runtime.stores.stack.fold_stack`` rebuilds the stack from them. A failed
-      write is a WARNING, not an error: the stack already changed and cannot be undone, and the
-      poisoned writer refuses the next checkpoint. An optional field that cannot be built (a blob
-      or a state read that fails) is left out with a WARNING and the event is still written; the
-      fold refuses a frame it cannot restore from what is missing.
-    - ``record_context_update(api, conversation_id, child_id, delta)``: appends ``context/record``
-      (``source: "update_context"``, ``delta_ref`` to ``engine.events.delta_blob``, ``keys`` the
-      written key names; ``engine.events.record_delta`` does the write) after
-      ``API.update_context`` wrote the delta. A failed write RAISES (``EventLogError``): the
-      memory changed and the log did not, and the caller must know.
-    - ``record_restored(api, conversation_id, restored_from, last_seq)``: appends the
-      ``context/record`` (``source: "restore"``, ``restored_from: {conversation_id, seq?}``) with the
-      state after every seed of ``restore_session``; the first event of the new log
-      (``start_conversation`` writes no start record for a restore). A failed write RAISES, and the
-      restore's own teardown ends the half-restored conversation.
-    - ``record_forked(api, conversation_id, forked_from)``: appends the ``context/record``
-      (``source: "fork"``, ``forked_from: {conversation_id, seq, turn}``) with the state of the new
-      root after every seed of ``fork``: the first event of the fork's log. A failed write RAISES
-      and the restore's teardown ends the half-built fork.
-    - ``record_restored_frame(api, conversation_id, child_id, fsm_id, definition, depth, *,
-      return_context, shared_context_keys, preserve_history)``: appends a ``stack/push`` marked
-      ``restored: true`` for a frame ``fork`` rebuilt, with the SAME fields a live push carries and
-      the frame's current state, so the fork's own log folds to its stack with no help from the
-      source (a fork of a fork). Unlike ``record_push`` it is strict: any field that cannot be
-      written RAISES, because a fork log that lost a frame would restore a shorter stack.
-    - ``record_resumed(api, conversation_id, top_id, top_frame, resumed_from, unknown_calls)``:
-      appends the ``context/record`` (``source: "resume"``, ``resumed_from: {seq}``) with the state of
-      the TOP frame (manager id *top_id*, frame *top_frame*, always the top: an event at a lower
-      frame would read as a lost pop to the stack fold), then ONE batch of ``tool/result`` events
-      (``status: "unknown"``, ``call_frame`` the frame of the call) for each tool call the log
-      could not resolve, also at the top frame, so the next fold reports none. Results come after
-      the record, so a resume that fails leaves the calls unresolved to be reported again. A failed
-      write RAISES and the restore's own teardown ends the half-resumed conversation.
-    - Level ``shape`` (``log.stores_values`` False): ``record_push``, ``record_pop`` and
-      ``record_restored_frame`` build no definition, return context or state blob and write the
-      names, ids, counts and flags only; a ``definition`` blob is stored with its
-      ``RedactionKind`` for the user's hook at level ``values``.
-    - ``arecord_run_start(api, conversation_id, *, record, **fields)``: appends ``run/start`` of a
-      resumable run at frame 0 (``handle`` is *conversation_id*; *fields* are ``target``, the two
-      identities, ``source`` and ``parent``; at level ``values`` the instantiation *record* is a
-      ``definition`` blob, ``record_ref``), a checkpoint written as ONE lane job (inline in sync
-      mode). Strict: a failure raises, so the run fails before its first step. A no-op with the
-      log off.
-    - ``record_run_end(log, handle, **fields)``: appends ``run/end`` at frame 0, inline, after the
-      run ended (*fields* are ``target``, ``status``, ``reason`` and the two identities); a failed
-      write is a WARNING (the run is over either way). A no-op for ``None``. Takes the LOG, not the
-      API, so the close of a run no API holds writes through the same function.
-    - ``close_run(log, handle, **fields)``: writes the ``run/end`` of an OPEN run that no API holds
-      (a run that can never continue: plan 9ee64bbc D-026), strict: the writer lock first
-      (``open_existing``: ``LogLockedError`` while another holder has it, nothing written), then a
-      second read under it (a ``run/end`` already there: ``False``, nothing written), then the
-      line (``True``), then the release.
-    - ``arecord_notice_send(api, conversation_id, entry, size) -> int | None`` (plan 9ee64bbc
-      step 10, D-032): appends ``notice/send`` of an inbox *entry* (``notice``, ``payload``,
-      ``correlation``, ``source``) at frame 0 with that ``source`` (its ``MessageSource`` value,
-      ``user`` unless the caller of ``notify`` said ``run``: a record, the message-source scope is
-      never read here, D-012 of plan 3f4530d3; plan b437dce8 step 10) and ``payload_chars`` *size*, and at level
-      ``values`` ``payload_ref``: ``{payload, correlation}`` through ``filter_context`` as a
-      ``delta`` blob. A checkpoint written as ONE lane job (inline in sync mode); returns its
-      ``seq``, or ``None`` with the log off or when the conversation is no longer in the API
-      when the job runs (nothing written). Strict: a failure raises.
-    - ``record_notice_deliver(api, conversation_id, frame, **fields)``: appends
-      ``notice/deliver`` (``notice``, ``send_seq``, ``state``) at *frame*, inline, after the final
-      record of the wait that took the notice; a failed write is a WARNING.
-    - ``release_event_writer(api, conversation_id)``: closes the writer of a finished root
-      conversation (no file descriptor or lock stays with it). ``close_event_log(api)``: closes an
-      owned log only.
+A STRICT write raises (the memory changed and the caller must know). The others are best
+effort, a WARNING: what they record already happened and cannot be undone. At level
+``shape`` (``log.stores_values`` False) no blob is built: names, ids, counts and flags only.
 """
 
 from __future__ import annotations
@@ -176,7 +65,11 @@ def _log_off() -> AbstractContextManager[Any]:
 def open_event_log(
     event_log: EventLog | str | os.PathLike[str] | None,
 ) -> tuple[EventLog | None, bool]:
-    """Return ``(log, owned)`` for the ``event_log`` argument (see the module docstring)."""
+    """Return ``(log, owned)`` for the ``event_log`` argument of ``API``.
+
+    ``None`` keeps the log off; an ``EventLog`` is shared and left open by ``close``; a ``str``
+    or path makes an ``EventLog`` the API owns and closes; anything else is ``TypeError``.
+    """
     if event_log is None or isinstance(event_log, EventLog):
         return event_log, False
     if isinstance(event_log, (str, os.PathLike)):
@@ -196,7 +89,9 @@ def _scope_of(api: _ApiSurface, conversation_id: str) -> TurnScope | None:
 
 
 def event_scope(api: _ApiSurface, conversation_id: str) -> AbstractContextManager[Any]:
-    """Return the context manager that binds the turn scope (see the module docstring)."""
+    """The context manager that binds the turn scope (root *conversation_id*, frame the stack
+    depth minus one) around one manager call. A no-op for an id with no stack: the caller's
+    own lookup raises the public error."""
     scope = _scope_of(api, conversation_id)
     if scope is not None:
         return activate(scope)
@@ -206,7 +101,9 @@ def event_scope(api: _ApiSurface, conversation_id: str) -> AbstractContextManage
 def event_stream(
     api: _ApiSurface, conversation_id: str, stream: AsyncGenerator[str, None]
 ) -> AsyncGenerator[str, None]:
-    """Return *stream*, scoped while it runs when the log is on."""
+    """Return *stream*, or ``aio.asteps`` over it when the log is on: the scope is bound only
+    while the stream runs a step, so a consumer on another thread or task never resets a
+    token it did not set."""
     scope = _scope_of(api, conversation_id)
     if scope is None:
         return stream
@@ -216,7 +113,8 @@ def event_stream(
 def child_event_scope(
     api: _ApiSurface, conversation_id: str
 ) -> AbstractContextManager[Any]:
-    """Return the context manager that binds the scope of the frame a push is adding."""
+    """The scope of the frame a push is about to add (frame = the current depth), so the
+    pushed FSM's greeting is logged under its own frame."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return _log_off()
@@ -227,7 +125,8 @@ def child_event_scope(
 def start_event_id(
     api: _ApiSurface, suppress_start: bool, given_id: str | None
 ) -> str | None:
-    """A minted conversation id when a start must log its greeting, else ``None``."""
+    """A minted conversation id when a start must log its greeting, else ``None`` (log off,
+    a restore, or an id already given)."""
     if getattr(api, "_event_log", None) is None or suppress_start or given_id:
         return None
     return str(uuid.uuid4())
@@ -235,8 +134,9 @@ def start_event_id(
 
 @contextmanager
 def start_event_scope(api: _ApiSurface, conversation_id: str | None) -> Iterator[None]:
-    """Bind frame 0 of *conversation_id* around a start (a no-op for ``None``); a failure of
-    the start releases the writer, and the failure is re-raised."""
+    """Bind frame 0 of *conversation_id* around a start (a no-op for ``None``). Any failure of
+    the start, a cancel included, releases the writer of the id and is re-raised, so no
+    descriptor or lock stays with a conversation that never existed."""
     log = getattr(api, "_event_log", None)
     if log is None:
         with _log_off():
@@ -257,7 +157,7 @@ def _record_stack_event(
     api: _ApiSurface, kind: EventType, conversation_id: str, depth: int, **fields: Any
 ) -> None:
     """Append one stack event under the parent frame (``depth - 2`` after a push, ``depth - 1``
-    after a pop); a failure is a WARNING (see the module docstring)."""
+    after a pop); a failure is a WARNING, because the stack already changed."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return
@@ -297,10 +197,13 @@ def record_push(
     preserve_history: bool,
     limits: Mapping[str, Any] | None = None,
 ) -> None:
-    """Append ``stack/push`` for a frame just added (a no-op with the log off; see the comment above).
+    """Append ``stack/push`` for a frame just added, after the stack changed and outside
+    ``_stack_lock``.
 
-    In async mode the write is one lane job (inline when no job ever started the lane of the
-    tree, and in sync mode).
+    An optional field that cannot be built (a blob, a state read) is left out with a WARNING
+    and the event is still written; the fold refuses a frame it cannot restore from what is
+    missing. In async mode the write is one lane job (inline when no job ever started the
+    lane of the tree, and in sync mode).
     """
     log = getattr(api, "_event_log", None)
     if log is None:
@@ -361,11 +264,10 @@ def record_pop(
     parent_id: str,
     read_parent_state: bool = True,
 ) -> None:
-    """Append ``stack/pop`` for a frame that was just removed (a no-op with the log off).
+    """Append ``stack/pop`` for a frame that was just removed.
 
     ``read_parent_state=False`` leaves out the ``state_ref`` of the parent: for a pop that merged
-    nothing (the parent's state did not change, so the fold keeps its last one) and whose parent
-    may be held by a turn, since reading a state waits for the turn."""
+    nothing and whose parent may be held by a turn, since reading a state waits for the turn."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return
@@ -385,7 +287,7 @@ def record_pop(
 def record_context_update(
     api: _ApiSurface, conversation_id: str, child_id: str, delta: Mapping[str, Any]
 ) -> None:
-    """Append the ``context/record`` of an ``update_context`` write (a no-op with the log off)."""
+    """Append the ``context/record`` of an ``update_context`` write (strict)."""
     scope = _scope_of(api, conversation_id)
     if scope is None:
         return
@@ -393,7 +295,9 @@ def record_context_update(
 
 
 async def arecord_started(api: _ApiSurface, conversation_id: str) -> None:
-    """Append the ``start`` record of a new conversation (the first write of a silent one)."""
+    """Append the ``start`` record of a new conversation (the first write of a silent one).
+    A log that cannot be written ends the conversation and raises, so the caller never holds
+    an id whose every turn would refuse."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return
@@ -417,7 +321,7 @@ def record_restored(
 ) -> None:
     """Append the ``restore`` record of a restored conversation: its state after every seed and
     ``restored_from`` (the old id, and the last event the fold read when the session came from a
-    log). The first event of the new log. A no-op with the log off; a failing write raises."""
+    log). The first event of the new log (strict)."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return
@@ -432,7 +336,8 @@ def record_restored(
 def record_forked(
     api: _ApiSurface, conversation_id: str, forked_from: Mapping[str, Any]
 ) -> None:
-    """Append the ``fork`` record of a new fork root (a no-op with the log off; a failing write raises)."""
+    """Append the ``fork`` record of a new fork root: its state after every seed, the first
+    event of the fork's log (strict)."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return
@@ -458,7 +363,9 @@ def record_restored_frame(
     preserve_history: bool,
     limits: Mapping[str, Any] | None = None,
 ) -> None:
-    """Append the strict, ``restored`` ``stack/push`` of a frame ``fork`` rebuilt."""
+    """Append the ``restored`` ``stack/push`` of a frame ``fork`` rebuilt, with the fields of a
+    live push, so the fork's own log folds to its stack with no help from the source. Strict,
+    unlike ``record_push``: a fork log that lost a frame would restore a shorter stack."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return
@@ -496,7 +403,9 @@ def record_resumed(
     resumed_from: Mapping[str, Any],
     unknown_calls: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Append the ``resume`` record and the ``unknown`` results of a resumed tree (strict)."""
+    """Append the ``resume`` record (the state of the top frame) and, in one batch, a
+    ``tool/result`` with ``status: "unknown"`` for each tool call the log could not resolve,
+    so the next fold reports none (strict)."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return
@@ -534,7 +443,9 @@ async def arecord_run_start(
     record: Mapping[str, Any],
     **fields: Any,
 ) -> None:
-    """Append ``run/start`` of a resumable run (see the module docstring; strict)."""
+    """Append ``run/start`` of a resumable run at frame 0, as one lane job. ``handle`` is
+    *conversation_id*; *record* is the instantiation record. Strict: the run fails before its
+    first step."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return
@@ -557,7 +468,8 @@ async def arecord_run_start(
 
 
 def record_run_end(log: EventLog | None, handle: str, **fields: Any) -> None:
-    """Append ``run/end`` of a run that ended (see the module docstring; best effort)."""
+    """Append ``run/end`` at frame 0 after a run ended (best effort; a no-op for ``None``).
+    Takes the LOG, not the API, so the close of a run no API holds writes through it too."""
     if log is None:
         return
     with warn_on_failure(EventType.RUN_END):
@@ -565,7 +477,11 @@ def record_run_end(log: EventLog | None, handle: str, **fields: Any) -> None:
 
 
 def close_run(log: EventLog, handle: str, **fields: Any) -> bool:
-    """Write the ``run/end`` of an open run no API holds (see the module docstring; strict)."""
+    """Write the ``run/end`` of an open run no API holds; False when one is already there.
+
+    Strict: the writer lock first (``LogLockedError`` while another holder has it, nothing
+    written), then the read under it, then the line, then the release.
+    """
     log.open_existing(handle)  # the lock before the read
     try:
         if run_marks(log.read(handle))[1] is not None:
@@ -579,7 +495,12 @@ def close_run(log: EventLog, handle: str, **fields: Any) -> bool:
 async def arecord_notice_send(
     api: _ApiSurface, conversation_id: str, entry: Mapping[str, Any], size: int
 ) -> int | None:
-    """Append ``notice/send`` of a notice about to be queued (see the module docstring)."""
+    """Append ``notice/send`` of an inbox *entry* at frame 0 and return its ``seq`` (strict).
+
+    One lane job (inline in sync mode). The ``source`` logged is the entry's own, never the
+    message-source scope. ``None`` with the log off, or when the conversation left the API
+    before the job ran (nothing written).
+    """
     log: EventLog | None = getattr(api, "_event_log", None)
     if log is None:
         return None
@@ -599,7 +520,7 @@ async def arecord_notice_send(
         refs: dict[str, Any] = {}
         if body is not None:
             refs["payload_ref"] = log.put_json(body, kind=RedactionKind.DELTA)
-        try:  # D-045: `held` is the check and the append in one step against a release
+        try:  # `held` is the check and the append in one step against a release
             return log.append(
                 conversation_id,
                 EventType.NOTICE_SEND,
@@ -619,7 +540,8 @@ async def arecord_notice_send(
 def record_notice_deliver(
     api: _ApiSurface, conversation_id: str, frame: int, **fields: Any
 ) -> None:
-    """Append ``notice/deliver`` after the final record of a wait (see the module docstring)."""
+    """Append ``notice/deliver`` at *frame*, after the final record of the wait that took the
+    notice (best effort: a failed write is a WARNING)."""
     log = getattr(api, "_event_log", None)
     if log is None:
         return

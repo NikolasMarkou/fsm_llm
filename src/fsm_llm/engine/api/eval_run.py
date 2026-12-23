@@ -1,39 +1,11 @@
 """The ``eval`` part of ``settle``: a graph that is a value, pushed as a frame behind the gate.
 
-A ``call`` state with ``eval`` decides like any call (Pass 1 writes a ``running`` frame request,
-``engine/kinds/call.py``). ``settle`` hands that request to this module after the commit: here the
-value is read from the PARENT's own definition and context, judged by the one gate
-(``core.verify.eval_gate``), pushed with its bound and, at the end, popped with the declared
-``returns``.
-
-Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id; private to
-``engine/api``):
-
-- ``push_eval(api, root_id, frames, state, config, data, record, greetings, push, charge)
-  -> bool``: applies the request at the top frame. ``True`` when a child was pushed or a FINAL
-  record was written (``SettleSite``). In this order: a frame whose own bound is lost ends the call
-  ``failed/run_lost``; a nesting over ``MAX_EVAL_DEPTH`` ends it ``failed/depth_refused``; a missing
-  input ``failed/inputs_missing``; a record that already holds another ``graph_digest``
-  ``failed/run_lost``; a value of a ``synthesize`` run state that the target resolver does not
-  admit (``admits_graph_value``) ``failed/run_lost``; a graph the gate refuses ``failed/unknown_target`` (a name off the
-  allow-list) or ``failed/push_failed`` (anything else), with the closed refusal codes under
-  ``findings``; a spent ``max_runs`` ``failed/budget_spent``. Otherwise the digest is written into
-  the record and the loaded graph is pushed with the declared inputs, the ambient role of the
-  call state and an ``EvalScope``. ``push`` and ``charge`` are ``call_push``'s own push body and
-  run-ledger charge.
-- ``popped_eval(api, top, parent, state, config, record, parent_data, *, ended) -> dict``:
-  what the pop of an evaluated frame merges into the parent: the outcome of an ordinary frame plus
-  the digest, or ``failed/run_lost`` and nothing else when the value in the parent's context no
-  longer has the recorded digest.
-- ``lost_frame(api, conversation_id) -> bool``: whether the frame is bound by a lost scope.
-- ``bind_pushed(api, parent_id) -> str | None``: the id of a frame ``API.push_fsm`` is about to
-  start on top of *parent_id*, already bound to the parent's evaluated-graph scope and ambient
-  role, before the child's first state runs; ``None`` (nothing bound) when the parent has
-  neither. ``unbind_pushed(api, child_id)`` drops both for a push that failed.
-- ``restore_scope(api, root_id, child_id)``: re-derive the bound of a frame a restore rebuilt, from
-  the call state below it, or hand on the bound of the frame below it. Called for every rebuilt
-  frame, bottom up. A frame the value does not prove is marked lost. Never leaves a frame above an
-  evaluating call state unbound.
+A ``call`` state with ``eval`` decides like any call (a ``running`` frame request). ``settle``
+hands that request here after the commit: the value is read from the PARENT's own definition
+and context (never the record or the log), judged by the one gate
+(``core.verify.eval_gate``), pushed with its bound (an ``EvalScope``) and, at the end, popped
+with the declared ``returns``. The record holds only its ``graph_digest``: a frame the value
+in the parent's context no longer proves is lost (``failed/run_lost``).
 """
 
 from __future__ import annotations
@@ -99,7 +71,9 @@ def lost_frame(api: _ApiSurface, conversation_id: str) -> bool:
 
 # A frame the host pushes on an evaluated or role frame takes the same bound a resume derives; never start it unbound (it would resolve every host tool).
 def bind_pushed(api: _ApiSurface, parent_id: str) -> str | None:
-    """The bound id of a frame pushed on top of *parent_id* (see the module docstring)."""
+    """The id of a frame ``API.push_fsm`` is about to start on top of *parent_id*, already
+    bound to the parent's evaluated-graph scope and ambient role; ``None`` (nothing bound)
+    when the parent has neither."""
     outer = api.fsm_manager._bindings.eval_scopes.get(parent_id)
     ambient = ambient_below(api, parent_id)
     if outer is None and ambient is None:
@@ -207,7 +181,18 @@ async def push_eval(
     push: Callable[..., Awaitable[bool]],
     charge: Callable[[_ApiSurface, str, str], bool],
 ) -> bool:
-    """Judge and push the graph value of the call request at the top of the stack."""
+    """Judge and push the graph value of the call request at the top of the stack.
+
+    True when a child was pushed or a FINAL record was written. Refusals, in order: a frame
+    whose own bound is lost (``run_lost``); a nesting over ``MAX_EVAL_DEPTH``
+    (``depth_refused``); a missing input (``inputs_missing``); a record that already holds
+    another ``graph_digest`` (``run_lost``); a value that is no graph (``push_failed``); a
+    value of a ``synthesize`` run state the target resolver does not admit (``run_lost``); a
+    graph the gate refuses (``unknown_target`` for a name off the allow-list, else
+    ``push_failed``, with closed codes under ``findings``); a spent ``max_runs``
+    (``budget_spent``). Otherwise the digest is written into the record and the graph is
+    pushed. *push* and *charge* are ``call_push``'s own push body and run-ledger charge.
+    """
     from fsm_llm.core.verify.eval_gate import EVAL_OFF_LIST, judge_eval_graph
 
     assert config.eval is not None
@@ -307,7 +292,9 @@ def popped_eval(
     *,
     ended: bool,
 ) -> dict[str, Any]:
-    """What the pop of an evaluated frame merges into its parent (see the module docstring)."""
+    """What the pop of an evaluated frame merges into its parent: the outcome of an ordinary
+    frame plus the digest, or ``failed/run_lost`` and nothing else when the value in the
+    parent's context no longer has the recorded digest."""
     digest = record.get(GRAPH_DIGEST) if isinstance(record, dict) else None
     bound = api.fsm_manager._bindings.eval_scopes.get(top.conversation_id)
     value = _read(config, parent_data)
@@ -341,7 +328,12 @@ def popped_eval(
 
 # Re-derive an evaluated frame's bound at restore from the call state below and its restored value, never from the record or log; a frame the value no longer proves is lost.
 def restore_scope(api: _ApiSurface, root_id: str, child_id: str) -> None:
-    """Re-derive the bound of the rebuilt frame *child_id* (see the module docstring)."""
+    """Re-derive the bound of the rebuilt frame *child_id* from the call state below it, or
+    hand on the bound of the frame below.
+
+    Called for every rebuilt frame, bottom up. A frame the value does not prove is marked
+    lost; a frame above an evaluating call state is never left unbound.
+    """
     stack = frame_stacks(api).snapshot(root_id)
     ids = [frame.conversation_id for frame in stack]
     if child_id not in ids or ids.index(child_id) == 0:

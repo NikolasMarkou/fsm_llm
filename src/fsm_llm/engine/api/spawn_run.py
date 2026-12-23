@@ -1,52 +1,14 @@
 """The spawn part of ``settle``: start a ``call`` state's target as a run of its own.
 
-The call executor (``engine/kinds/call.py``) DECIDES in Pass 1 or on arrival: for a ``call`` state
-with ``spawn: true`` whose target is a frame it writes a ``running`` record of ``mode: spawn`` as
-handler-only turn data, which rolls back with the turn, and starts nothing. ``settle`` (``calls.py``)
-hands that record to this module after the commit. No frame is pushed and nothing is popped: the
-child is a ROOT run (its own conversation tree and event log) that the ``Runner`` hosts, so the
-depth-indexed stack fold and the rule that a pushed frame is never resumable (D-042 of plan 9ee64bbc)
-are untouched.
+For a ``call`` state with ``spawn: true`` the executor only DECIDES (a ``running`` record of
+``mode: spawn``); ``settle`` hands that record here after the commit. No frame is pushed and
+nothing is popped: the child is a ROOT run (its own conversation tree and event log) that the
+``Runner`` hosts.
 
-Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id):
-
-- ``settle_spawn(api, root_id, frames, state, config, data) -> bool``: applies such a
-  record at the top frame. ``True`` when it wrote a record (final, or the handle marker below);
-  ``False`` when the conversation moved on (nothing written). In this order:
-
-  1. Target, inputs and role are derived again from the PARENT's own definition and context, never
-     from the record. A target that does not resolve (or resolves to a configured agent frame,
-     which a spawned run cannot be), an input that is missing, and a role on a state of a PUSHED
-     frame (the Runner reads a role from the root definition of the parent run) end the
-     call with their reason and start nothing. A role on a call of the root frame is the ambient
-     role of the child run: the runner is given the SITE (``spawn_site``) and derives it. Only the inputs the child's contract declares are
-     handed over (a root run refuses any other; one WARNING names what is dropped).
-  2. The host: the run context of the API holds a ``runner`` (the ``Runner`` that started the
-     run). With none the call ends ``failed/push_failed`` with one WARNING: a spawn needs a host
-     that owns the child's task or thread, and the engine owns none.
-  3. The HANDLE of the child is minted here and written into the record first (the one write
-     that makes a spawn idempotent), then ``runner.aspawn(...)`` starts the child under exactly
-     that id. A record that already carries a ``handle`` (a settle that died or was cancelled
-     after the marker) asks again with the SAME id: the runner accepts a child whose log already
-     holds its ``run/start`` for this parent and target, and starts one only when the log holds
-     nothing of that id, so a spawn happens at most once per entry of the state. This is the one
-     place a marker does not mean ``run_lost``: the existence of the child is checkable in its
-     log.
-  4. ONE ``update_context`` writes the FINAL record ``{status: ok, state, mode: spawn, target,
-     handle, ...}`` and, with ``handle_key``, the handle under that key. A refusal of the runner
-     is its ``Reason`` as a final ``failed`` record (``push_failed``, ``unknown_target``,
-     ``inputs_missing``, ``depth_refused``, ``run_lost``, ``budget_spent`` with
-     ``shared_budget: "runs"``).
-- ``spawn_site(api, frames, state_id, *, branch=None, needed=False) -> dict | None``: where a run
-  is spawned from, ``{"state": id, "branch": index}``, when the Runner needs to read the parent's
-  definition for it (*needed*: the state or branch wears a role or holds a graph; also when the
-  root frame itself wears an ambient role, which the child then inherits), else ``None``.
-- ``handed_inputs(state_id, target, resolved, inputs) -> dict``: the inputs a spawned run of
-  *resolved* is handed (filtered as a frame's, declared names only, one WARNING for the rest).
-- The Runner is duck-typed: ``await runner.aspawn(parent_handle, executable_id, inputs, *, handle,
-  inbox, member, context[, site]) -> Reason | None`` (``None``: the child is accepted, its ``run/start``
-  is in the log). A ``CancelledError`` (or any ``BaseException``) propagates and leaves the record
-  ``running`` with its handle: the next entry asks again with the same id.
+The handle of the child is minted here and written into the record BEFORE ``runner.aspawn``;
+a record that already carries a handle asks again with the SAME id, so a spawn happens at
+most once per entry of the state. This is the one place a marker does not mean ``run_lost``:
+the existence of the child is checkable in its log.
 """
 
 from __future__ import annotations
@@ -87,7 +49,9 @@ def spawn_site(
     branch: int | None = None,
     needed: bool = False,
 ) -> dict[str, Any] | None:
-    """Where a run is spawned from, when its Runner must read the parent's definition for it."""
+    """Where a run is spawned from, ``{"state": id, "branch": index}``, when its Runner must
+    read the parent's definition for it: *needed* (the state or branch wears a role or holds
+    a graph), or the frame wears an ambient role, which the child inherits. Else ``None``."""
     worn = api.fsm_manager._bindings.ambient.get(frames[-1].conversation_id) is not None
     return {"state": state_id, "branch": branch} if needed or worn else None
 
@@ -95,7 +59,8 @@ def spawn_site(
 def handed_inputs(
     state_id: str, target: str, resolved: ResolvedTarget, inputs: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """What a spawned run of *resolved* is handed of the evaluated *inputs*."""
+    """What a spawned run of *resolved* is handed of the evaluated *inputs*: filtered as a
+    frame's, then only the names its contract declares (one WARNING names the rest)."""
     handed = filter_caller_inputs(
         inputs,
         side=InputSide.FRAME,
@@ -125,7 +90,22 @@ async def settle_spawn(
     config: CallStateConfig,
     data: Mapping[str, Any],
 ) -> bool:
-    """Apply the spawn request at the top of the stack (see the module docstring)."""
+    """Apply the spawn request at the top of the stack; True when it wrote a record (final, or
+    the handle marker).
+
+    In order:
+
+    1. Target, inputs and role are derived again from the parent's own definition and
+       context. A role on a state of a PUSHED frame or a configured agent frame as the
+       target ends the call ``push_failed``; a target that does not resolve
+       ``unknown_target``; a missing input ``inputs_missing``.
+    2. With no ``runner`` on the run context of the API the call ends ``push_failed``: a
+       spawn needs a host that owns the child.
+    3. The handle marker, then ``runner.aspawn`` (``None`` when the child is accepted, else
+       the ``Reason`` of the refusal).
+    4. ONE write of the final record and, with ``handle_key``, the handle under that key.
+       No returns are merged.
+    """
     top = frames[-1]
     write_to = SettleSite(api, root_id, top, state.id, config.result_key)
     record = data[config.result_key]

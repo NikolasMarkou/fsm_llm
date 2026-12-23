@@ -1,9 +1,8 @@
 """The declarations the mixins of ``API`` share (mypy only).
 
-What a mixin may rely on: the attributes the constructor of the shell sets and the methods the
-other mixins define, declared for mypy only (a runtime no-op, like ``engine/turn/surface.py``).
-A mixin that defines one of these is checked against the declaration here; a module-level helper
-that reads the API takes this class (a mixin passes ``self``, which is not typed as an ``API``).
+A mixin that defines one of these names is checked against the declaration here; a module-level
+helper that reads the API takes this class (a mixin passes ``self``, which is not typed as an
+``API``).
 """
 
 from __future__ import annotations

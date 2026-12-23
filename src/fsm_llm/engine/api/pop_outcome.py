@@ -1,21 +1,9 @@
 """The pop side of ``settle``: what a popped child leaves for its parent.
 
 ``settle`` (``calls.py``) decides WHEN to pop; this module holds what it reads and merges at
-that moment.
-
-Interface contract (every function is private to the package, called only by ``calls.py``):
-
-- ``_pushed_target(api, child, parent, target) -> ResolvedTarget | None``: what settle pushed
-  as ``child`` (the mark kept at the push, else the target derived again from the parent),
-  ``None`` when it cannot be proven.
-- ``_outcome(...) -> dict[str, Any]``: the context the pop merges into the parent (the returns
-  only on ``ok``, and the final record under the result key). The status is that of the
-  child's terminal ``result`` when it declares ``failed`` or ``aborted``.
-- ``_handler_written(definition)`` and ``_mapped_returns(...)``: the tolerant merge of a
-  target's own output map.
-
-Nothing here raises for a bad record: a missing return is ``failed/return_keys_missing`` and a
-spent budget ``aborted/budget_spent``, both as data in the returned context.
+that moment. Nothing here raises for a bad record: a missing return is
+``failed/return_keys_missing`` and a spent budget ``aborted/budget_spent``, both as data in the
+returned context.
 """
 
 from __future__ import annotations
@@ -74,11 +62,15 @@ def _outcome(
     parent_definition: FSMDefinition,
     evaluated: bool = False,
 ) -> dict[str, Any]:
-    """What the pop merges into the parent: the declared returns (only on ``ok``) and the final
-    record under the result key. The target is re-derived from the parent's own state and the
-    identities are those of what was pushed (``pushed``, ``None`` when unproven), never the
-    record's. ``evaluated`` says the child is a graph value: it has no target and no output map
-    of its own, so only the declared returns are merged."""
+    """What the pop merges into the parent: the returns (only on ``ok``) and the final record
+    under the result key. The target is re-derived from the parent's own state and the
+    identities are those of what was pushed (``None`` when unproven), never the record's.
+
+    Merged: ``config.returns`` when the call declares it (every entry required), else the
+    output map of the pushed target (``_mapped_returns``; none for a graph value, *evaluated*,
+    or a target that cannot be proven). A child whose terminal ``result`` declares ``failed``
+    or ``aborted`` gives the call that status; one that did not end is
+    ``aborted/budget_spent``."""
     target = chosen_target(config, parent_data)
     template = None if pushed is None else pushed.template_identity
     instance = None if pushed is None else pushed.instance_identity
@@ -164,9 +156,8 @@ def _mapped_returns(
 ) -> dict[str, Any]:
     """The tolerant merge of the target's own output map: every non-None child value under its
     parent key. A parent key that is internal-prefixed, a secret-looking entry, the call's own
-    result key, or one the parent owns (``parent_owned``) with a child key no handler wrote
-    (``child_handler_written``) is dropped with one WARNING per key (the map is registry text,
-    never an engine key); a key the child never wrote is simply absent.
+    result key, or one the parent owns with a child key no handler wrote is dropped with one
+    WARNING per key (the map is registry text, never an engine key).
     """
     merged: dict[str, Any] = {}
     for parent_key, child_key in mapping.items():

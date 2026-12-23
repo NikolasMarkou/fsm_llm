@@ -1,32 +1,12 @@
 """Role frames: the role of a ``call`` state travels with the frame it pushes.
 
-A ``call`` state that wears a role and whose target is a frame (a graph, a built-in pattern with
-a frame program, a configured agent) runs that frame under an AMBIENT role (``engine.roles``
-``AmbientRole``, design record ``docs/agents_in_fsm.md``): its persona and instructions are a
-``<role>`` section of the Pass-2 prompt of every conversation state of the frame that has no role
-of its own, its ``model`` is the default connection of the frame, its ``tools`` narrow the names the
-frame can resolve (``narrow_scope``, never wider), its ``approval`` names a host approver asked in
-addition to the ``API``'s for a tool call inside the frame (``frames.approvers_of``) and its ``max_seconds`` narrows the budget of
-the frame, never widening it. A role is a claim: the host ``RoleCatalog`` is the authority and an
-ambient role grants nothing.
-
-Interface contract (module private to ``engine/api``; callers: ``call_push`` for the push and
-``forks`` for the frames ``fork`` and ``resume`` rebuild):
-
-- ``ambient_for_call(api, parent_id, parent_definition, state) -> AmbientRole | None``: when
-  *state* wears no role, the ambient role of the parent frame handed on (``None`` for a frame with
-  none), so a nested call never runs wider than the frame that made it. Otherwise the role is read from *parent_definition* (the PARENT's own
-  roles table, never a record and never the child's), looked up in ``api._roles`` and composed
-  with the ambient role of the parent frame (``AmbientRole`` of the enclosing role frame: tools
-  intersect, its approvers stay). ``FSMError`` when the role cannot be served.
-- ``ambient_below(api, parent_id) -> AmbientRole | None``: what a frame pushed on top of
-  *parent_id* by anything but a ``call`` state (``API.push_fsm``) takes: the parent frame's own
-  ambient role without its budget, ``None`` for a frame with none.
-- ``restore_ambient(api, root_id, child_id)``: re-derive the ambient role of a frame a restore
-  rebuilt, from the call state of the frame below it while that state holds a ``running`` frame
-  request (the same rule ``settle`` pushes by); any other frame takes ``ambient_below``. A frame
-  under a call state with no role and no role frame gets none. ``FSMError`` (the restore fails
-  closed) when the role cannot be served.
+A ``call`` state that wears a role and whose target is a frame runs that frame under an AMBIENT
+role (``engine.roles.AmbientRole``): persona and instructions for the conversation states of
+the frame that have no role of their own, the default ``model`` connection, ``tools`` that
+narrow the names the frame can resolve, an ``approval`` asked in addition to the ``API``'s and
+a ``max_seconds`` that narrows the frame's budget. Nothing here widens, and a role grants
+nothing: the host ``RoleCatalog`` is the authority. A role is read from the PARENT's own roles
+table at the push and derived again at a restore, never from a record, a snapshot or the log.
 """
 
 from __future__ import annotations
@@ -54,7 +34,8 @@ __all__ = [
 
 
 def ambient_below(api: _ApiSurface, parent_id: str) -> AmbientRole | None:
-    """The ambient role a frame pushed on top of *parent_id* inherits (see the module docstring)."""
+    """What a frame pushed on top of *parent_id* by anything but a ``call`` state takes: the
+    parent frame's own ambient role without its budget, ``None`` for a frame with none."""
     outer = api.fsm_manager._bindings.ambient.get(parent_id)
     return None if outer is None else replace(outer, max_seconds=None)
 
@@ -65,14 +46,13 @@ def ambient_for_role(
     parent_definition: FSMDefinition,
     role_name: str | None,
 ) -> AmbientRole | None:
-    """The ambient role *role_name* of frame *parent_id* carries (see the module docstring).
+    """The ambient role a frame pushed under *role_name* from frame *parent_id* carries.
 
-    ``None`` for a frame that wears no role: the role of the frame below is handed on, never
-    widened. The role is read from *parent_definition* (the PARENT's own table, never a record),
-    looked up in the API's ``RoleCatalog`` and composed with the ambient role of the frame below.
-    ``FSMError`` when the role cannot be served or the table does not hold it. This is the one
-    derivation, shared by a ``call`` state's role (``ambient_for_call``) and the role a ``parallel``
-    branch wears.
+    With no role name the ambient role of the parent frame is handed on, so a nested call
+    never runs wider than the frame that made it. Otherwise the role is read from
+    *parent_definition*, looked up in the API's ``RoleCatalog`` and composed with the ambient
+    role of the parent frame (tools intersect, its approvers stay). ``FSMError`` when the role
+    cannot be served. The one derivation, shared by a ``call`` state and a ``parallel`` branch.
     """
     outer = api.fsm_manager._bindings.ambient.get(parent_id)
     if role_name is None:
@@ -90,13 +70,18 @@ def ambient_for_role(
 def ambient_for_call(
     api: _ApiSurface, parent_id: str, parent_definition: FSMDefinition, state: State
 ) -> AmbientRole | None:
-    """The ambient role of the frame the call *state* of frame *parent_id* pushes (see the module
-    docstring)."""
+    """The ambient role of the frame the call *state* of frame *parent_id* pushes
+    (``ambient_for_role`` of the role the state wears)."""
     return ambient_for_role(api, parent_id, parent_definition, state.role)
 
 
 def restore_ambient(api: _ApiSurface, root_id: str, child_id: str) -> None:
-    """Re-derive the ambient role of the rebuilt frame *child_id* (see the module docstring)."""
+    """Re-derive the ambient role of the rebuilt frame *child_id*.
+
+    From the call state of the frame below it while that state holds a ``running`` frame
+    request (the same rule ``settle`` pushes by); any other frame takes ``ambient_below``.
+    ``FSMError`` (the restore fails closed) when the role cannot be served.
+    """
     stack = frame_stacks(api).snapshot(root_id)
     ids = [frame.conversation_id for frame in stack]
     if child_id not in ids or ids.index(child_id) == 0:

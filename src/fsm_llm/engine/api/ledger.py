@@ -2,11 +2,8 @@
 of pushes in flight.
 
 ``release_dropped_frames`` is the one bookkeeping of every exit that drops frames from a
-conversation stack: ``pop_fsm`` (``stack.py``, which the settle pop goes through) and the refused
-branch of ``end_conversation`` (``lifecycle.py``). Do not hand-write a part of it at a call site.
-``register_pending_push`` and ``release_pending_push`` count the pushes in flight.
-
-Imports ``core.definitions`` (a type) and ``surface`` only.
+conversation stack (``pop_fsm`` and the refused branch of ``end_conversation``). Do not
+hand-write a part of it at a call site.
 """
 
 from __future__ import annotations
@@ -21,12 +18,8 @@ from .surface import _ApiSurface
 # The frames-are-gone bookkeeping lives only here (inline copies drifted); never call it for a frame whose end was refused, and never touch the surviving root.
 def release_dropped_frames(api: _ApiSurface, frame_ids: Iterable[str]) -> None:
     """Forget what settle kept for *frame_ids* and release the temp definitions no live frame
-    references any more.
-
-    Contract: call it once the frames are OUT of ``api.conversation_stacks``, with no lock held.
-    ``frame_ids`` are the dropped frames only (never a surviving frame); an empty iterable does
-    nothing. The call marks are dropped in one ``_stack_lock`` hold; the temp definitions go
-    through the reference-aware release. Never raises."""
+    references any more. Call it once the frames are OUT of ``api.conversation_stacks``, with
+    no lock held, for the dropped frames only."""
     ids = list(dict.fromkeys(frame_ids))
     if not ids:
         return
@@ -41,7 +34,7 @@ def register_pending_push(
 ) -> None:
     """Register *definition* as the temp definition of *fsm_id* and count one push in flight.
 
-    Contract: the caller holds ``api._stack_lock`` and releases the push exactly once, through
+    The caller holds ``api._stack_lock`` and releases the push exactly once, through
     ``release_pending_push``, in the hold that appends its frame or in the rollback; it keeps the id
     in a local so a failure before this call never uncounts a push that is not its own."""
     api._temp_fsm_definitions[fsm_id] = definition
@@ -51,7 +44,7 @@ def register_pending_push(
 def release_pending_push(api: _ApiSurface, fsm_id: str) -> None:
     """Uncount one push in flight for *fsm_id*; the entry goes at zero (never a negative count).
 
-    Contract: the caller holds ``api._stack_lock`` and counted this push through
+    The caller holds ``api._stack_lock`` and counted this push through
     ``register_pending_push``. An id with no count is left alone."""
     count = api._pending_push_ids.get(fsm_id, 0) - 1
     if count > 0:

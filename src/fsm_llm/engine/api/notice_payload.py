@@ -1,10 +1,8 @@
 """The payload a waiting state receives of a queued notice (``taken_payload``).
 
-A pure move out of ``notices.py`` (plan b437dce8 step 20: that module was near the size cap).
-``taken_payload(entry)`` is the one place a ``run`` notice becomes labelled data; callers are
-``notices.py`` only. Its contract is in its docstring. ``NOTICE_CALL_DONE`` (re-exported from
-``core.definitions.limits``) is the name of the notice whose engine-owned fields stay unlabelled
-(the ``Runner`` sends it).
+``taken_payload(entry)`` is the one place a ``run`` notice becomes labelled data.
+``NOTICE_CALL_DONE`` (re-exported from ``core.definitions.limits``) is the name of the notice
+whose engine-owned fields stay unlabelled (the ``Runner`` sends it).
 """
 
 from __future__ import annotations
@@ -29,17 +27,16 @@ _REASON_VALUES = frozenset(member.value for member in Reason)
 
 # A notice of source `run` is data: it enters a context only through `taken_payload`, labelled once when taken; the source decides only this label and the approval refusal.
 def taken_payload(entry: Mapping[str, Any]) -> Any:
-    """The payload of a queued *entry* as a waiting state receives it (see the module docstring).
+    """The payload of a queued *entry* as a waiting state receives it.
 
-    A user notice (and any source but ``run``) is returned as it was accepted, the same object. A
-    ``run`` notice gets the log's filters (internal-prefixed keys dropped at every depth,
-    secret-looking values redacted: this also bounds the depth the walk below recurses) and then
-    each string leaf becomes ``RUN_UNTRUSTED_LABEL`` plus ``safe_text`` of it cut at
-    ``MAX_RUN_NOTICE_TEXT_CHARS``. A key is text of the sender too: one that is an ASCII identifier
-    of at most 64 characters is kept (so ``value.<field>`` returns read it) and any other becomes
-    the label plus ``safe_text`` of it cut at 64. Structure and non-string leaves are kept. In a
-    ``call_done`` the engine's own fields ``handle``, ``status`` and ``reason`` stay unlabelled when
-    they hold what the engine writes (``_engine_fields``), so a gate reads them with ``==``.
+    A notice of any source but ``run`` is returned as it was accepted, the same object. A
+    ``run`` notice gets the log's filters (internal-prefixed keys dropped, secret-looking
+    values redacted: this also bounds the depth of the walk) and then each string leaf becomes
+    ``RUN_UNTRUSTED_LABEL`` plus ``safe_text`` of it, cut at ``MAX_RUN_NOTICE_TEXT_CHARS``. A
+    key is text of the sender too: a short ASCII identifier is kept (so ``value.<field>``
+    returns read it), any other is labelled the same way. In a ``call_done`` the engine's own
+    fields ``handle``, ``status`` and ``reason`` stay unlabelled when they hold what the
+    engine writes, so a gate reads them with ``==``.
     """
     payload = entry["payload"]
     if entry.get("source") is not MessageSource.RUN:

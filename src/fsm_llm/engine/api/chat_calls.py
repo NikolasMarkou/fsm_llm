@@ -1,10 +1,9 @@
-"""The ``call`` states of a definition, inside a chat (plan b437dce8 step 31, epic item 7.1).
+"""The ``call`` states of a definition, inside a chat.
 
-The engine runs one step per message: a chat that pushed the frame of a ``call`` state would hand
-every later message to the child, one step each, and a finished child would leave the caller's
-reply for one message later. ``finish_calls`` is what a chat entry point (``fsm-llm``, the
-monitor) calls after ``start_conversation`` and after each ``converse``, so that a frame runs on
-the message-free loop and only comes back to the user when it stops for them.
+The engine runs one step per message, so a chat that pushed the frame of a ``call`` state would
+hand every later message to the child, one step each. A chat entry point (``fsm-llm``, the
+monitor) calls ``finish_calls`` after ``start_conversation`` and after each ``converse``: a
+frame then runs on the message-free loop and only comes back to the user when it stops for them.
 """
 
 from __future__ import annotations
@@ -32,12 +31,11 @@ class _Back(Exception):
 def finish_calls(api: API, conversation_id: str, reply: str) -> str:
     """*reply*, followed by what the ``call`` states of the conversation say once they are through.
 
-    Interface contract: a sync call with no turn in flight. While a pushed frame is on top it runs
+    A sync call, made with no turn in flight. While a pushed frame is on top it runs
     on ``run_until_terminal`` until it is popped or stops by itself (it waits for the user, a
-    notice or an approver: the last thing it said is kept and the next message is its); a root
-    that stands on a ``call`` state with a final record takes the one step that routes on it. A
-    conversation with neither gets *reply* back and no model call. A spent step bound is one
-    WARNING and ends the drive; any other error of a step propagates.
+    notice or an approver); a root that stands on a ``call`` state with a final record takes
+    the one step that routes on it. A conversation with neither gets *reply* back and no model
+    call. A spent step bound is one WARNING and ends the drive.
     """
     keys = {
         state_id: state.call.result_key

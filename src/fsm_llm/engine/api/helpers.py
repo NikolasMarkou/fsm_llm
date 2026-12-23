@@ -39,12 +39,8 @@ _ReadT = TypeVar("_ReadT")
 def _unexpected_error(error: Exception, log_text: str, error_text: str) -> FSMError:
     """The ``FSMError`` that stands for an unexpected ``error`` at an ``API`` entry.
 
-    Contract: logs ``"<log_text>: <error>"`` at ERROR and returns
+    Logs ``"<log_text>: <error>"`` at ERROR and returns
     ``FSMError("<error_text>: <error>")``; the caller raises it ``from error``.
-    The one place that defines this wrapping for ``_turn_errors``,
-    ``handle_conversation_errors``, ``push_fsm``, ``pop_fsm`` and
-    ``start_conversation`` (each keeps its own pass-through clause; ``ValueError``
-    and ``FSMError`` pass through unchanged at every one of them).
     """
     logger.error(f"{log_text}: {error!s}")
     return FSMError(f"{error_text}: {error!s}")
@@ -59,14 +55,8 @@ def _read_or_ended(
 ) -> _ReadT:
     """Read from the live conversation, else from the ended-conversation cache.
 
-    Contract (``get_data``, ``get_current_state``, ``get_conversation_history``):
-    ``read(api.fsm_manager, frame_id)`` is the manager call for the top frame.
-    Its result is returned. ``ConversationBusyError`` always re-raises. Any other
-    ``ValueError``/``KeyError``/``FSMError`` is answered from the cache entry's
-    ``cache_key`` (``default`` when absent) only when the conversation is gone
-    and an entry exists; otherwise it re-raises. ``has_conversation_ended`` keeps
-    its own ladder: it answers ``False``, not an error, for a gone conversation
-    with no entry. A module function, not a method (see the comment on ``_turn_errors``).
+    ``read(api.fsm_manager, frame_id)`` is the manager call for the top frame. The cache
+    answers with the entry's ``cache_key`` (``default`` when absent).
     """
     # Busy re-raises first; any other error answers from the ended cache only when the conversation is gone, never for a live one.
     try:
@@ -84,12 +74,9 @@ def _read_or_ended(
 def handle_conversation_errors(
     method_or_error_msg: Callable[..., Any] | str | None = None,
 ):
-    """Decorator for handling common conversation-related errors in FSM_LLM methods.
-
-    Can be used in two ways:
-    1. @handle_conversation_errors - uses the method name in error messages
-    2. @handle_conversation_errors("Custom error message") - uses the provided message
-    """
+    """Decorator: ``ValueError`` and ``FSMError`` pass through, any other ``Exception``
+    is re-raised as ``FSMError``. Used bare (the message names the method) or as
+    ``@handle_conversation_errors("Custom error message")``."""
 
     def decorator(method):
         @wraps(method)
@@ -122,13 +109,9 @@ def _require_classifier_interface(
 ) -> None:
     """Refuse a definition whose classification the interface cannot send.
 
-    Contract: raises ``ValueError`` when ``fsm_def`` has a
-    ``classification_extractions`` entry that classifies through the
-    conversation's interface (no ``model`` override, or one equal to the
-    interface's ``model``) and ``llm_interface`` does not implement
-    ``complete`` (``llm.implements_complete``). Returns ``None`` otherwise.
-    Checked once per definition (construction, push) instead of failing
-    every turn.
+    ``ValueError`` when a ``classification_extractions`` entry classifies through the
+    conversation's interface (no ``model`` override, or one equal to the interface's
+    ``model``) and ``llm_interface`` does not implement ``complete``.
     """
     # Refuse here, once: a logged ERROR is silent by default and the per-turn catch turns a missing `complete` into a stay.
     if implements_complete(llm_interface):
@@ -150,15 +133,9 @@ def _require_state_executors(
 ) -> None:
     """Refuse a definition holding a state whose kind needs an executor this API lacks.
 
-    Contract: ``executors`` is the checked per-instance map (``check_executors``). For every
-    state whose kind has ``KindSpec.requires_executor`` set, asks ``executor_for``, the one
-    lookup rule, which raises ``MissingExecutorError`` naming the state id, the kind and the
-    remedy when neither the map nor the module table holds an executor of the kind. Returns
-    ``None`` otherwise; an ``API`` with no executor of a kind that sets the flag refuses a
-    definition holding a state of it.
-    Checked once per definition (construction, push, the frames of fork and resume) beside
-    ``_require_classifier_interface``, instead of failing at the first turn; a bare
-    ``FSMManager`` has no such site and fails at its first Pass 1 through ``executor_for``.
+    For every state whose kind sets ``KindSpec.requires_executor`` asks ``executor_for``,
+    the one lookup rule, which raises ``MissingExecutorError``. Checked once per definition
+    (construction, push, the frames of fork and resume) instead of at the first turn.
     """
     for state in fsm_def.states.values():
         if kind_of(state).requires_executor:
@@ -170,13 +147,8 @@ def _require_target_resolver(
 ) -> None:
     """Refuse a definition holding a state that resolves its target when this API has no resolver.
 
-    Contract: ``targets`` is the checked resolver of the ``API`` (``API(targets=)``) or
-    ``None``. For the first state whose kind has ``KindSpec.requires_targets`` set (``call``)
-    and no resolver, raises ``MissingExecutorError`` naming the state id, the kind, the
-    resolver and the remedy. Returns ``None`` otherwise. Called beside
-    ``_require_state_executors`` at its four sites (construction, ``push_fsm``, the frames of
-    ``fork`` and ``resume``); a bare ``FSMManager`` has no such site and the call executor
-    refuses at its first Pass 1.
+    ``MissingExecutorError`` for the first state whose kind sets
+    ``KindSpec.requires_targets``; called beside ``_require_state_executors``.
     """
     if targets is not None:
         return
@@ -248,11 +220,8 @@ def _require_role_targets(
 ) -> None:
     """Refuse a role on a ``call`` state one of whose declared targets resolves as a ``pattern``.
 
-    A FRAME target serves a role as the ambient role of the pushed frame (``role_frames.py``) or,
-    for a ``spawn``, of the spawned run (the ``Runner`` derives it), so neither is refused. A
-    code-backed ``pattern`` has nothing to carry one (``missing="role_target"``).
-    A target that resolves to nothing is not judged (the call ends ``failed/unknown_target`` at
-    run time) and a tool target under a role ends ``failed/push_failed`` in Pass 1.
+    A code-backed ``pattern`` has nothing to carry a role (``missing="role_target"``). A
+    frame target, a tool target and a target that resolves to nothing are not refused here.
     """
     if targets is None:
         return  # `_require_target_resolver` refuses the call state first
@@ -293,21 +262,13 @@ def _require_roles(
 ) -> None:
     """Refuse a definition whose roles this API cannot serve, where the definition enters it.
 
-    Contract: ``roles`` is the checked catalog of the ``API`` (``API(roles=)``) or ``None``;
-    ``targets`` the checked resolver or ``None``. A definition with no ``roles`` table returns
-    at once (nothing is imported). Otherwise raises ``MissingExecutorError`` whose ``details``
-    always hold ``role`` (the role name) and ``missing`` (what is lacking), plus ``name`` and,
-    where it applies, ``needs`` or ``resolves_as``; ``state_id`` and ``kind`` name the first
-    state wearing the role. In this order: (1) a role that names a connection, an approval or a
-    tool and no catalog was given (``missing="catalog"``); (2) and (3) the error findings of
-    ``core.verify.roles.catalog_findings`` over ``roles.facts()``, the SAME rules ``check_fsm``
-    reports, first in table order (``connection``, ``tool``, ``approval``, ``approval_for_tool``);
-    (4) a state of a kind that resolves a target, wearing a role, one of whose declared
-    targets resolves as a ``pattern`` (``missing="role_target"``): only a frame carries a role. A persona-only role needs no catalog. A target that resolves
-    to nothing is not judged (the call ends ``failed/unknown_target`` at run time). Called
-    beside ``_require_target_resolver`` at its four sites (construction, ``push_fsm``, the frames
-    of ``fork`` and ``resume``) and after it, so a call state with no resolver is refused as
-    that first.
+    A definition with no ``roles`` table returns at once (nothing is imported). Otherwise
+    ``MissingExecutorError`` whose ``details`` hold ``role`` and ``missing``; ``state_id``
+    and ``kind`` name the first state wearing the role. In order: a role that names a
+    connection, an approval or a tool with no catalog (``missing="catalog"``); the error
+    findings of ``core.verify.roles.catalog_findings``, the SAME rules ``check_fsm`` reports;
+    a role on a state one of whose declared targets resolves as a ``pattern``. Called after
+    ``_require_target_resolver``, so a call state with no resolver is refused as that first.
     """
     if not fsm_def.roles:
         return
@@ -316,18 +277,11 @@ def _require_roles(
 
 
 def llm_settings_for(api_kwargs: Mapping[str, Any], **settings: Any) -> dict[str, Any]:
-    """The LLM settings a caller may pass to ``API`` beside ``api_kwargs``.
+    """The LLM settings a subpackage may pass to ``API`` beside a caller's ``api_kwargs``.
 
-    Interface contract (callers: every subpackage that builds an ``API`` from
-    its own config plus a caller's ``API`` keyword arguments: the agents'
-    ``AgentRunContext._create_api``, the meta-builder, the reasoning engine):
-        - ``api_kwargs``: the caller's extra ``API`` keyword arguments.
-        - ``settings``: the subpackage's own LLM settings for the interface
-          ``API`` builds (``model``, ``temperature``, ``max_tokens``, ...).
-        - Returns a copy of ``settings`` when ``api_kwargs`` injects no
-          ``llm_interface``; ``{}`` when it does: the injected interface owns
-          its model and sampling settings, and ``API`` refuses them beside it.
-        - Never raises.
+    A copy of ``settings`` (the subpackage's own ``model``, ``temperature``, ...) when
+    ``api_kwargs`` injects no ``llm_interface``; ``{}`` when it does: the injected
+    interface owns its model and sampling settings, and ``API`` refuses them beside it.
     """
     # A subpackage's config defaults configure only the interface core builds; never pass them beside an injected interface or copy this rule into a subpackage.
     if api_kwargs.get("llm_interface") is not None:
@@ -386,12 +340,8 @@ def adopt_run_context(
 
 
 def adopt_context_tools(context: Any, tools: Any) -> Any:
-    """The tool source ``API`` uses: the keyword, or the context's ``tools``; a clash is a ``ValueError``.
-
-    Contract: read by NAME with a default (``getattr(context, "tools", None)``), so a context
-    without the attribute offers none; ``None`` context returns *tools*.
-    One source: a context that offers tools beside a keyword refuses, as for the event log.
-    """
+    """The tool source ``API`` uses: the keyword, or the context's ``tools`` (read by name with
+    a default, so a context without the attribute offers none); a clash is a ``ValueError``."""
     offered = None if context is None else getattr(context, "tools", None)
     if offered is not None and tools is not None:
         raise ValueError(

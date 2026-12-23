@@ -1,54 +1,12 @@
 """The primitive part of ``settle``: apply a tool in place after the turn committed.
 
-The call executor (``engine/kinds/call.py``) DECIDES in Pass 1 or on arrival: for a target that
-is a tool it writes a ``running`` record of ``mode: primitive`` as handler-only turn data,
-which rolls back with the turn, and runs nothing. ``settle`` (``calls.py``) hands that record
-to this module after the commit. No frame is pushed and nothing is popped.
+The call executor only DECIDES: for a target that is a tool it writes a ``running`` record of
+``mode: primitive``, which rolls back with the turn. ``settle`` hands that record here after
+the commit. No frame is pushed and nothing is popped.
 
-Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id):
-
-- ``settle_primitive(api, root_id, frames, state, config, data) -> bool``: applies such
-  a record at the top frame. ``True`` when it ended the call with a FINAL record; ``False``
-  when the conversation moved on during an approval ask (nothing written, nothing run) or the
-  answer is pending (step 3). In this order:
-
-  1. A record that already carries ``started`` is one whose tool was started and whose end
-     never landed (a cancel, a crash, a restore of a snapshot taken mid-run): the call ends
-     ``failed/run_lost`` and the tool is NEVER run again. The outcome of that run is unknown.
-  2. Target, primitive, inputs, role and approval flag are derived again from the PARENT's own
-     definition and context, never from the record. A state that wears a role, a name that is
-     not a tool now, a missing source, or an input that is missing or does not fit the tool's
-     parameter schema ends the call with its reason and runs nothing.
-  3. ``review`` (``primitive_approval.py``), the one approval gate, judges the call. A refusal
-     ends it ``approval_required``, ``approval_denied`` or ``cancelled`` with no marker; a
-     granted call runs with ``gated=True`` on the inputs the grant was bound to. A PENDING
-     answer (plan 9ee64bbc D-033) runs nothing and returns ``False``: the record stays
-     ``running`` with ``awaiting: "approval"`` (written once) and no marker, so
-     ``awaits_approval`` and ``suspension_of`` read it, and the next entry asks again.
-  4. The ``started`` marker is written (``SettleSite``: the record plus ``started: true``),
-     the durable fact that the run began. There is no ``await`` between the marker and the
-     start of the tool.
-  5. The tool runs ONCE through ``ToolSource.execute`` on a worker thread (``aoffload``), under
-     the turn scope of the root (``event_scope``), so the tool seam of ``ToolRegistry.execute``
-     writes ``tool/call`` and ``tool/result``; there is no second event path. The tool's own
-     ``timeout_seconds`` is the only bound (``max_steps`` and ``max_seconds`` of the call do
-     not apply).
-  6. ONE ``update_context`` writes the declared ``returns`` and the final record. ``returns``
-     maps a parent key to an output, and the outputs of a primitive are ``value`` and
-     ``value.<field>`` (the rest of the name is one key of a dict result, not a path). A parent
-     key may be internal only as the ``messages_key`` of an llm state of the definition: it
-     takes a list alone, and the record of such a call holds no ``value``. A declared entry
-     naming another output, a tool that returned ``None``, a field of a result that is no dict
-     and a field that is absent or ``None`` end ``failed/return_keys_missing`` and merge
-     nothing. A declared return takes the WHOLE JSON-safe value; one over
-     ``MAX_PRIMITIVE_RETURN_CHARS`` characters of JSON ends the call the same way, with a
-     WARNING naming the sizes. The record's ``value`` is cut (``bounded_value``). A failed tool
-     ends ``failed`` with ``tool_timeout`` (the engine stopped waiting: the outcome is
-     unknown), ``inputs_missing`` (the arguments did not bind) or ``unexpected_error``; the
-     exception text never reaches the record.
-- A ``CancelledError`` (or any ``BaseException``) while the tool runs propagates and leaves the
-  record ``running`` with the marker: the next entry ends it ``failed/run_lost``, the tool
-  keeps running on its worker thread and a late result is dropped.
+A ``BaseException`` while the tool runs propagates and leaves the record ``running`` with its
+marker: the tool keeps running on its worker thread and a late result is dropped. The
+exception text of a tool never reaches the record.
 """
 
 from __future__ import annotations
@@ -106,7 +64,7 @@ PRIMITIVE_OUTPUT = "value"
 STARTED = "started"
 
 #: The key a ``running`` record carries, with the value ``"approval"``, while its approver's
-#: answer is pending (D-033): a hint for ``suspension_of``, never an answer.
+#: answer is pending: a hint for ``suspension_of``, never an answer.
 AWAITING = "awaiting"
 APPROVAL_AWAITED = "approval"
 
@@ -133,7 +91,27 @@ async def settle_primitive(
     config: CallStateConfig,
     data: Mapping[str, Any],
 ) -> bool:
-    """Apply the primitive request at the top of the stack (see the module docstring)."""
+    """Apply the primitive request at the top of the stack; True when it wrote a FINAL record.
+
+    In order:
+
+    1. A record that carries ``started`` ends ``failed/run_lost``: the tool is NEVER run
+       again and its outcome is unknown.
+    2. Target, tool, inputs, role and approval flag are derived again from the parent's own
+       definition and context, never from the record. A name that is no tool now or is off
+       the list of the state's role (``unknown_target``), a role that cannot be served
+       (``push_failed``) or inputs that are missing or do not fit the tool's schema
+       (``inputs_missing``) end the call.
+    3. ``review`` judges the call. A refusal ends it with no marker; a stale verdict writes
+       nothing; a PENDING answer leaves the record ``running`` with
+       ``awaiting: "approval"`` and no marker, and the next entry asks again.
+    4. The ``started`` marker, then the tool ONCE on a worker thread under the turn scope
+       of the root, with no ``await`` in between. The tool's own ``timeout_seconds`` is the
+       only bound. A granted call runs with ``gated=True``.
+    5. ONE write of the declared ``returns`` and the final record. A failed tool ends
+       ``failed`` with ``tool_timeout`` (the outcome is unknown), ``inputs_missing`` (the
+       arguments did not bind) or ``unexpected_error``.
+    """
     top = frames[-1]
     record = data[config.result_key]
     target = chosen_target(config, data)
@@ -198,7 +176,7 @@ async def settle_primitive(
     )  # fmt: skip
     if verdict.stale:
         return False  # the world moved on during an ask: write nothing, run nothing
-    # pending (D-033): no marker, nothing runs, and the next entry asks again
+    # pending: no marker, nothing runs, and the next entry asks again
     if verdict.awaiting:
         if record.get(AWAITING) != APPROVAL_AWAITED:
             site.write_marker(record, **{AWAITING: APPROVAL_AWAITED})
@@ -254,7 +232,13 @@ def returned(
     state_id: str, target: str, returns: Mapping[str, str], result: Any
 ) -> dict[str, Any] | None:
     """What the declared *returns* of a successful tool merge into the parent, or ``None`` when
-    one of them cannot be given (nothing is merged then). ``{}`` for no declared return."""
+    one of them cannot be given (nothing is merged then). ``{}`` for no declared return.
+
+    The outputs are ``value`` and ``value.<field>`` (one key of a dict result, not a path). A
+    return takes the WHOLE JSON-safe value: ``None``, an absent field, another output name or
+    a value over ``MAX_PRIMITIVE_RETURN_CHARS`` cannot be given. An internal parent key is a
+    transcript and takes a list alone.
+    """
     if not returns:
         return {}
     safe = to_jsonable(result)

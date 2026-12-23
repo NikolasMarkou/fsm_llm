@@ -1,7 +1,8 @@
 """Session persistence of ``API`` (``SessionsMixin``): ``save_session``, ``load_session`` and
-``restore_session`` with the ``WorkingMemory`` rebuild.
+``restore_session`` with the ``WorkingMemory`` rebuild, and the one restore body that
+``fork`` and ``resume`` share.
 
-``restore_session`` takes no ``conv_lock`` (the comments below name the seed call that does).
+A restore takes no manager lock itself: every seed goes through one manager call.
 """
 
 from __future__ import annotations
@@ -33,23 +34,16 @@ from .surface import _ApiSurface
 class SessionsMixin(_ApiSurface):
     """Save, load and restore one ``API``'s conversations through its session store."""
 
-    # ==========================================
-    # SESSION PERSISTENCE METHODS
-    # ==========================================
-
     def save_session(self, conversation_id: str) -> None:
-        """Save conversation state to the session store.
+        """Save the state of a conversation to the session store.
 
-        Args:
-            conversation_id: Root conversation ID to save.
-
-        Raises:
-            FSMError: If no session store is configured or save fails.
+        The ROOT frame is saved, not the top of the stack: a restore rebuilds only the root.
+        Raises ``FSMError`` if no session store is configured or the save fails.
         """
         if self._session_store is None:
             raise FSMError("No session store configured")
 
-        # Validation and the D-014 idle refresh go through the top-of-stack
+        # Validation and the idle refresh go through the top-of-stack
         # resolver; the state itself is read from the ROOT frame.
         self._get_current_fsm_conversation_id(conversation_id)
         # Save the root frame, not the top of the stack: restore rebuilds only the root, so a saved child state would not exist in it.
@@ -64,19 +58,16 @@ class SessionsMixin(_ApiSurface):
             current_state=snapshot["current_state"],
             context_data=snapshot["context_data"],
             conversation_history=snapshot["conversation_history"],
-            # get_stack_depth is intentionally OUTSIDE the atomic snapshot: it
-            # is structural (which FSMs are pushed), not turn-mutated per
-            # message, and reads API.conversation_stacks under a different
-            # lock (_stack_lock) -- folding it in would not close any tear and
-            # would only pull an unrelated lock into the hold. See plan.md's
-            # explicit scope note.
+            # get_stack_depth stays OUTSIDE the atomic snapshot: it is structural, not
+            # turn-mutated, and reads under `_stack_lock`; folding it in would close no
+            # tear and only pull an unrelated lock into the hold.
             stack_depth=self.get_stack_depth(conversation_id),
             conversation_summary=snapshot["conversation_summary"],
         )
 
-        # H10: the flat context_data does not carry WorkingMemory, so persist it
+        # The flat context_data does not carry WorkingMemory, so persist it
         # separately. hidden_buffers are carried explicitly so a custom
-        # hidden-buffer set survives the round-trip (D-032 downgrade).
+        # hidden-buffer set survives the round-trip.
         # Persist the provenance digests so a correction still lands after a restart; never re-seed provenance for keys the file never carried.
         if snapshot["provenance"]:
             state.metadata[METADATA_PROVENANCE] = snapshot["provenance"]
@@ -97,20 +88,8 @@ class SessionsMixin(_ApiSurface):
         self._session_store.save(conversation_id, state)
 
     def load_session(self, session_id: str) -> SessionState | None:
-        """Load a previously saved session state.
-
-        Note: this returns the saved state for inspection. To fully
-        restore a conversation, use ``restore_session()``.
-
-        Args:
-            session_id: Session identifier to load.
-
-        Returns:
-            Session state if found, None otherwise.
-
-        Raises:
-            FSMError: If no session store is configured.
-        """
+        """Load a saved session state for inspection; ``None`` when there is none.
+        ``restore_session()`` restores the conversation. ``FSMError`` with no store."""
         if self._session_store is None:
             raise FSMError("No session store configured")
         return self._session_store.load(session_id)
@@ -118,31 +97,19 @@ class SessionsMixin(_ApiSurface):
     def restore_session(self, session_id: str) -> tuple[str, SessionState] | None:
         """Restore a conversation from a saved session.
 
-        Starts a new conversation pre-populated with the saved context
-        and conversation history. Note: the persisted JSON round-trip is
-        lossy for non-JSON-native context values, per
-        ``context.filtering.redacting_json_default``: an exact stdlib scalar
-        (datetime/date/time/timedelta/Decimal/UUID) comes back as its
-        ``str()``, while anything else (set, bytes, Path, Enum, a custom
-        object) comes back as the placeholder ``"<redacted:TypeName>"``,
-        not as its ``str()`` text.
+        Returns ``(conversation_id, session_state)``, or ``None`` when no saved
+        session exists. A new conversation is started with the saved context,
+        history and state of the root frame; no START_CONVERSATION handler and
+        no greeting run. Only public context keys are seeded, plus the internal
+        keys the running definition declares. A session saved under another
+        ``fsm_id`` is restored with a WARNING.
 
-        Note: the ``fsm_id``-mismatch WARNING this method logs is only
-        observable if the ``fsm_llm`` logger namespace has been enabled:
-        ``logging.py`` calls ``logger.disable("fsm_llm")`` at import time, so
-        a caller must have called ``setup_logging()`` /
-        ``enable_debug_logging()`` (or otherwise re-enabled the namespace)
-        before this WARNING is visible on any sink.
+        The JSON round-trip is lossy for non-JSON-native context values: an
+        exact stdlib scalar (datetime/date/time/timedelta/Decimal/UUID) comes
+        back as its ``str()``, anything else (set, bytes, Path, Enum, a custom
+        object) as the placeholder ``"<redacted:TypeName>"``.
 
-        Args:
-            session_id: Session identifier to restore.
-
-        Returns:
-            Tuple of (conversation_id, session_state) if found, None if
-            no saved session exists.
-
-        Raises:
-            FSMError: If no session store is configured or restore fails.
+        Raises ``FSMError`` if no session store is configured or restore fails.
         """
         if self._session_store is None:
             raise FSMError("No session store configured")
@@ -178,16 +145,12 @@ class SessionsMixin(_ApiSurface):
     ) -> str:
         """Start a conversation seeded from *state* and return its id: the ONE restore body.
 
-        Interface contract (callers: ``restore_session``, ``fork`` and ``resume``): *state* is the
-        saved or folded root session; *record* takes the new conversation id and writes the
-        lineage record (it runs inside the teardown guard, so a raise ends the half-built
-        conversation); *conversation_id* keeps an id (``resume``) and is forwarded as
-        ``_conversation_id`` only when given. Returns the new id. Any exception after the start
-        ends the conversation (END handlers fire on purpose) and re-raises the original; an
-        interrupt or a cancel tears it down with no handler; a failed start raises as
-        ``start_conversation`` does and leaves nothing behind.
+        *record* takes the new id and writes the lineage record inside the teardown guard;
+        *conversation_id* keeps an id (``resume``). Any exception after the start ends the
+        conversation (END handlers fire on purpose) and re-raises the original; an interrupt
+        or a cancel tears it down with no handler.
         """
-        # Start conversation with saved context. H9: _suppress_start=True skips
+        # Start conversation with saved context. _suppress_start=True skips
         # the START_CONVERSATION handlers and the Pass-2 greeting so a resume
         # does not re-fire start-of-conversation side effects.
         kept_id: dict[str, Any] = (
@@ -205,7 +168,7 @@ class SessionsMixin(_ApiSurface):
         # one rule of the fold), never an internal one such as a forged `_approval_granted`
         # (the declared transcript keys come through `_restorable_internal` below). The filter
         # sits HERE, at the restore, and never in `start_conversation`: agents seed
-        # `_max_iterations` there on purpose (D-026 of plan 0068b055).
+        # `_max_iterations` there on purpose.
         conv_id, _ = self.start_conversation(
             initial_context=public_context(state.context_data),
             _suppress_start=True,
@@ -222,7 +185,7 @@ class SessionsMixin(_ApiSurface):
                 current_fsm_id,
                 summary=state.conversation_summary or None,
                 history=state.conversation_history,
-                # D-031: re-seed provenance; an old file has no key -> empty map
+                # re-seed provenance; an old file has no key -> empty map
                 provenance=(
                     saved_prov if isinstance(saved_prov, dict) and saved_prov else None
                 ),
@@ -230,7 +193,7 @@ class SessionsMixin(_ApiSurface):
                 internal_context=self._restorable_internal(state),
             )
 
-            # C3: reinstate the saved current_state AFTER the seeds.
+            # Reinstate the saved current_state AFTER the seeds.
             # set_conversation_state takes _lock then conv_lock (canonical
             # order). It also validates the state against the FSM def,
             # raising FSMError for a corrupted/foreign session.
@@ -281,25 +244,12 @@ class SessionsMixin(_ApiSurface):
     def _abandon_half_restored(self, conv_id: str) -> None:
         """Drop a half-built conversation after an interrupt or a cancel, running no handler.
 
-        Three callers: the restore paths of this module, ``arecord_started`` (the start record
-        hop of ``start_conversation``, before any ``settle``) and ``API.detach``, which forgets the
-        call marks and drops the manager records itself before it calls this.
-
-        Contract: *conv_id* is the root id the restore or start just began. Every frame of its stack
-        (a ``resume`` may have rebuilt pushed frames) loses its manager instance, gate and
-        turn budget through ``FSMManager._cleanup_conversation_resources``, the failed-start
-        cleanup; the stack entry, the idle stamp, the temporary definitions no live frame
-        uses and the event log writer go too. Never raises for a missing entry, so it is
-        safe after a teardown that already ran part of this.
-
-        It skips what ``end_conversation`` also does, the call marks (``_call_marks.forget``), and
-        that is safe: they are made only by ``settle``, and
-        neither caller has run ``settle`` yet (a restore: ``start_conversation(_suppress_start=True)``,
-        the seeds, the state set and the frame rebuild of ``fork`` and ``resume`` go through the
-        manager only; the start record hop runs before the first ``settle`` of the start), so no
-        mark exists yet. A caller that pushes a call frame before this runs must forget its
-        marks here. Calling the private ``FSMManager._cleanup_conversation_resources`` is on
-        purpose: it is the one cleanup that runs no handler.
+        Every frame of the stack of *conv_id* loses its manager instance, gate and turn budget
+        through ``FSMManager._cleanup_conversation_resources`` (private on purpose: the one
+        cleanup that runs no handler); the stack entry, the idle stamp, the inbox, the unused
+        temporary definitions and the event log writer go too. Never raises for a missing
+        entry. It does not forget the call marks: only ``settle`` makes them, so a caller that
+        ran ``settle`` first must forget them itself (``API.detach`` does).
         """
         frame_ids = [f.conversation_id for f in frame_stacks(self).snapshot(conv_id)]
         for frame_id in dict.fromkeys([*reversed(frame_ids), conv_id]):
@@ -313,12 +263,11 @@ class SessionsMixin(_ApiSurface):
 
     def _restorable_internal(self, state: SessionState) -> dict[str, Any] | None:
         """The internal context entries a restore may seed: only the keys the RUNNING
-        definition declares (``declared_internal_keys``: the keys of its llm states and, when
-        it counts visits, the visit counter, whose counts are checked again here).
+        definition declares (``declared_internal_keys``); the visit counts are checked again.
 
-        Everything else a session carries under ``completion_context`` is refused, above all an
-        approval-looking key such as ``_approval_granted``: a forged log or snapshot must never
-        hand a restored conversation an approval (a test pins it).
+        Everything else a session carries is refused, above all an approval-looking key such
+        as ``_approval_granted``: a forged log or snapshot must never hand a restored
+        conversation an approval.
         """
         saved = state.metadata.get(METADATA_COMPLETION_CONTEXT)
         if not isinstance(saved, dict) or not saved:
@@ -339,17 +288,13 @@ class SessionsMixin(_ApiSurface):
 
     @staticmethod
     def _restored_working_memory(wm: dict[str, Any] | None) -> Any:
-        """Build the H10 ``WorkingMemory`` a saved session carries, or ``None``
+        """Build the ``WorkingMemory`` a saved session carries, or ``None``
         when it carries none (the fresh conversation's value is kept)."""
         if not wm:
             return None
-        # Single definition (not duplicated across if/else arms): duplicating
-        # the hidden_buffers carry risks fixing one arm and not the other,
-        # re-opening the D-032 hidden-buffer downgrade.
-        # Review N8 (plan-2026-09-20T165703-0d9c218e): no `buffers` signal (key
-        # missing or JSON null) means the DEFAULT buffers; an explicit `{}`
-        # keeps meaning zero buffers (the tested `from_dict({})` contract). Do
-        # not collapse both into `wm.get("buffers") or {}` again.
+        # One `hidden` for both arms below: a duplicated carry risks fixing one arm only.
+        # No `buffers` (key missing or JSON null) means the DEFAULT buffers; an explicit
+        # `{}` means zero buffers. Never collapse both into `wm.get("buffers") or {}`.
         buffers_raw = wm.get("buffers")
         # A missing or null `hidden_buffers` passes None (the default hides `metadata`); an explicit list, even empty, is honoured; never collapse them with `or []`.
         hidden_raw = wm.get("hidden_buffers")

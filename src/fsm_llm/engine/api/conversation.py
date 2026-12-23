@@ -2,7 +2,8 @@
 
 An ``API`` runs one FSM definition: it starts conversations, takes 2-pass turns (extraction and
 transition, then the reply), stacks sub-FSMs, saves, restores and forks sessions and registers
-handlers.
+handlers. This module is the shell (the constructor, the factories, ``close``); the other
+methods live in the mixins of the modules beside it.
 
 .. code-block:: python
 
@@ -11,11 +12,6 @@ handlers.
     api = API.from_file("conversation_fsm.json", model="provider/model-name")
     conversation_id, greeting = api.start_conversation()
     reply = api.converse("Hello there!", conversation_id)
-
-This module is the shell (the constructor, the factories, ``close``); the rest are mixins:
-``TurnEntriesMixin`` (``turn_entries.py``), ``RunMixin`` (``run.py``), ``NoticesMixin``
-(``notices.py``), ``StackMixin`` (``stack.py``), ``LifecycleMixin`` (``lifecycle.py``), ``SessionsMixin`` (``sessions.py``),
-``HandlerRegistrationMixin`` (``registration.py``) and ``ForkMixin`` (``forks.py``).
 """
 
 from __future__ import annotations
@@ -107,12 +103,10 @@ class API(
     HandlerRegistrationMixin,
     ForkMixin,
 ):
-    """
-    Enhanced API for Improved 2-Pass FSM-LLM Architecture.
+    """The public entry point: runs one FSM definition as conversations.
 
-    This class is the public entry point; internally it runs
-    the 2-pass architecture for better conversation quality
-    and response generation after transition evaluation.
+    Each turn is two passes: extraction and transition evaluation, then the reply from the
+    state the turn ended in. One turn per conversation at a time.
     """
 
     def __init__(
@@ -143,87 +137,57 @@ class API(
         context: Any = None,
         **llm_kwargs,
     ):
-        """Initialize API with the 2-pass architecture.
+        """Build an ``API`` for one FSM definition.
 
         Args:
-            fsm_definition: FSM definition (object, dict, or file path)
-            llm_interface: Optional custom LLM interface
-            model: LLM model name (if using default interface)
-            api_key: API key (if using default interface)
-            temperature: LLM temperature parameter
-            max_tokens: Maximum tokens for LLM responses
+            fsm_definition: FSM definition (object, dict, or file path).
+            llm_interface: Custom LLM interface. No other LLM setting may be given
+                beside it (``ValueError``): the interface owns its settings.
+            model, api_key, temperature, max_tokens: Settings of the default
+                interface, built when no ``llm_interface`` is given.
             max_history_size: Exchanges stored per conversation; the prompt shows the
-                last ``max_history_size`` messages (default 5)
-            max_message_length: Maximum message length
-            handlers: Optional list of handlers
+                last ``max_history_size`` messages.
             handler_error_mode: What a failing handler does: ``HandlerErrorMode``
-                or its string (``"continue"``, the default, or ``"raise"``)
-            transition_config: Configuration for transition evaluation
-            session_store: Optional store used by save_session/restore_session
-            handler_timeout: Seconds a handler may run before it times out
-                (``None``, the default, disables the timeout). A timed-out
-                handler's thread keeps running as a straggler; the
-                ``constants.MAX_TIMED_HANDLER_STRAGGLERS`` cap is shared by
-                every conversation of this API (one ``HandlerSystem``).
-            max_fsm_cache_size: Bound of the FSM definition LRU cache
-                (at least 1; a smaller value raises ``ValueError``)
-            executors: Optional ``{kind_name: StateExecutor}`` map, or a list of
-                executors each naming its ``kind``, for this ``API`` only: it overrides
-                the module table of ``engine/kinds/registry.py`` and never changes
-                another ``API``. ``TypeError`` for a value that is neither or holds a
-                non-``StateExecutor``, ``ValueError`` for a kind name no ``KindSpec``
-                carries, ``NameCollisionError`` for a kind named twice in a list. A
-                definition holding a state of a kind that requires an executor and has
-                none here or in the module table is refused with
-                ``MissingExecutorError`` (at construction, ``push_fsm``, ``fork`` and
-                ``resume``). The executor types are internal.
-            targets: Optional ``TargetResolver`` (an object with
+                or its string (``"continue"``, the default, or ``"raise"``).
+            session_store: Store used by ``save_session`` and ``restore_session``.
+            handler_timeout: Seconds a handler may run (``None``: no timeout). A
+                timed-out handler's thread keeps running.
+            executors: ``{kind_name: StateExecutor}`` map, or a list of executors
+                each naming its ``kind``, for this ``API`` only.
+            targets: ``TargetResolver`` (an object with
                 ``resolve_target(target_id, *, conversation_id=None)``, for example an
-                ``ExecutableRegistry``), keyword-only: how a ``call`` state resolves its
-                target id to a definition. ``TypeError`` for a value with no callable
-                ``resolve_target``. A definition holding a ``call`` state and no resolver
-                here is refused with ``MissingExecutorError`` naming the resolver (at
-                construction, ``push_fsm``, ``fork`` and ``resume``).
-            roles: Optional ``RoleCatalog`` (``fsm_llm.RoleCatalog``), keyword-only:
-                the host's connections, tools and approvals behind the names the roles of
-                a definition use. ``TypeError`` for a value that is not a ``RoleCatalog``.
-                A definition whose roles need a catalog and have none, that name a
-                connection, tool or approval the catalog lacks, that give a flagged tool
-                no approval, or that put a role on a ``call`` state whose target resolves
-                as a frame or a ``pattern``, is refused with ``MissingExecutorError``
-                (at construction, ``push_fsm`` and the frames of ``fork`` and ``resume``).
-                A role that sets only persona, instructions, scope or ``max_seconds``
-                needs no catalog. Allowed beside ``llm_interface``.
-            tools: Optional ``ToolRegistry``, keyword-only: a ``call`` state may name a
-                tool by its name and applies it in place (``engine/api/primitive_run.py``).
-                With no ``targets`` the API gets a one-purpose ``ToolTargets`` resolver, so
-                a definition holding a ``call`` state is accepted. ``TypeError`` for a
-                value that is not a tool source. The catalog tools of ``roles=`` are the
-                same source: left unset, ``tools`` defaults to them; a different registry
-                beside ``roles=`` is a ``ValueError``. A tool name that is not a valid
-                executable id (a leading ``_`` or ``-``) cannot be named by a call state.
-            approver: Optional ``fsm_llm.policy.HumanInTheLoop`` (or an object with its four members:
-                ``requires_approval``, ``request_approval``, ``has_approval_policy``,
-                ``has_approval_callback``), keyword-only: who decides a tool a ``call`` state
-                applies in place. A flagged tool (``requires_approval``) runs only when the
-                approver granted that exact call, asked after the turn committed
-                (``engine/api/primitive_approval.py``); with no approver it ends
-                ``failed/approval_required``. A policy decides alone, as for the agents. Host
-                authority only: no document, role, option or context value can supply it or a
-                grant. ``TypeError`` for a value that is not shaped like one.
+                ``ExecutableRegistry``): how a ``call`` state resolves its target id.
+            roles: ``RoleCatalog``: the host's connections, tools and approvals
+                behind the names the roles of a definition use. A role that sets only
+                persona, instructions, scope or ``max_seconds`` needs none.
+            tools: ``ToolRegistry``: a ``call`` state may name a tool and applies it
+                in place. Left unset it defaults to the tools of ``roles=``; a
+                different registry beside ``roles=`` is a ``ValueError``.
+            approver: ``fsm_llm.policy.HumanInTheLoop`` (or an object shaped like
+                one): who decides a tool a ``call`` state applies in place. A flagged
+                tool (``requires_approval``) runs only when the approver granted that
+                exact call; with no approver it ends ``failed/approval_required``.
+                Host authority only: no document, role, option or context value can
+                supply it or a grant.
             event_log: Opt-in durable event log: an ``EventLog`` (shared, left
-                open by ``close``) or a directory path (the API owns the log and
-                closes it). Off by default. See ``engine/api/events.py``.
+                open by ``close``) or a directory path (owned and closed by the API).
             max_steps: Default lifetime turn budget of the root conversation and of
-                every frame pushed on it (``FSMManager.start_conversation`` says what
-                counts); ``None`` (default) is no limit. A snapshot restore, a fork and
-                a resume start a fresh budget from it. An int of at least 1.
-            max_seconds: Default lifetime wall-clock budget, as ``max_steps``; a
-                number above 0.
-            context: Optional ``RunContext`` (read by attribute): its interface, log and registry
-                (as ``targets``) fill what the caller left unset (a clash is a ``ValueError``);
-                each run loop takes its step hook and its limits narrow the call, not the lifetime.
-            **llm_kwargs: Additional LLM parameters
+                every frame pushed on it (an int of at least 1; ``None``: no limit).
+                A snapshot restore, a fork and a resume start a fresh budget from it.
+            max_seconds: Default lifetime wall-clock budget, as ``max_steps``.
+            context: ``RunContext`` (read by attribute): its interface, log and
+                registry fill what the caller left unset (a clash is a
+                ``ValueError``); each run loop takes its step hook, and its limits
+                narrow the call, not the lifetime.
+            **llm_kwargs: More settings of the default interface.
+
+        Raises:
+            TypeError: ``executors``, ``targets``, ``roles``, ``tools`` or
+                ``approver`` of the wrong shape.
+            MissingExecutorError: the definition holds a state of a kind that has no
+                executor, a ``call`` state with no resolver, or a role the catalog
+                cannot serve. The same check runs at ``push_fsm``, ``fork`` and
+                ``resume``.
         """
         self._context = context
         llm_interface, event_log, targets = adopt_run_context(
@@ -360,11 +324,10 @@ class API(
     def process_fsm_definition(
         cls, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str]
     ) -> tuple[FSMDefinition, str]:
-        """Process FSM definition input and return standardized format.
+        """Return ``(definition, fsm_id)`` for an object, a dict or a file path.
 
         ``fsm_id`` identifies WHAT the FSM is, never HOW it was constructed
-        or loaded: the fsm_id-mismatch WARNING of ``restore_session`` depends
-        on this.
+        or loaded.
         """
         if isinstance(fsm_definition, FSMDefinition):
             fsm_def = fsm_definition
@@ -411,15 +374,8 @@ class API(
     ) -> API:
         """Create API instance from FSM definition object or dictionary.
 
-        Args:
-            fsm_definition: The definition, positionally or by keyword.
-            definition: The same argument under the keyword the shipped
-                examples use. Give exactly one of the two.
-            **kwargs: Passed to the constructor.
-
-        Raises:
-            TypeError: both ``fsm_definition`` and ``definition`` were given,
-                or neither.
+        ``definition`` is the same argument under another keyword: give exactly one of
+        the two (``TypeError`` for both or neither). ``kwargs`` go to the constructor.
         """
         chosen = fsm_definition if fsm_definition is not None else definition
         if chosen is None or (fsm_definition is not None and definition is not None):

@@ -3,47 +3,10 @@ old one at the end of its Nth turn, and the SAME tree continued after a crash or
 read from the event log.
 
 The log is the only source; nothing is read from a live conversation. ``fork`` takes no
-``conv_lock`` and no writer lock and never writes the source log. ``resume`` takes the writer
-lock FIRST and writes the log it continues. Both rebuild the stack through the ONE restore body
-(``SessionsMixin._restore_conversation``) and ``_add_restored_frame``: ``resume`` is not a
-second restore path.
-
-Interface contract:
-    - ``fork(conversation_id, *, at_turn) -> (new_conversation_id, SessionState)``: *at_turn* counts
-      the ``turn/end`` events of every frame in log order (one ``converse`` or ``advance`` call is
-      one turn, a rolled-back turn counts, the greeting is not a turn); ``0`` is the state before
-      the first turn. The new conversation has a minted id, the state, history and summary of the
-      root and the whole stack the source had at the cut. The returned ``SessionState`` is the
-      folded root (``stack_depth`` is the real depth). Needs an event log (``FSMError`` otherwise).
-    - Failure: ``FSMError`` for an id with no log or no state at the cut; ``ValueError`` for an
-      ``at_turn`` that is not an int of 0 or more, is past the last finished turn or names a turn
-      that has not finished; ``LogCorruptError`` for a frame whose definition the log cannot give
-      back (unrecorded, deleted, tampered, not loadable, or with an ``fsm_id`` that is not the one
-      logged). Any failure after the first conversation started ends everything built (as
-      ``restore_session``) and releases every temporary definition; nothing stays registered.
-    - The fork's own log is self-sufficient: a ``fork`` record with the root state and, per frame
-      above the root, a ``restored`` ``stack/push``, so a fork of a fork and a
-      ``restore_session`` of it need no help from the source.
-    - ``resume(conversation_id) -> (conversation_id, SessionState)``: the SAME id and the SAME log,
-      the whole stack rebuilt with its own ids (root and frames keep them). Order: the id must not
-      be live in this ``API``; ``EventLog.open_existing`` takes the writer lock BEFORE anything is
-      read (an unknown id raises ``FSMError`` and creates no file and no ``.lock``; another
-      process or ``EventLog`` holding the lock, or another ``API`` of the same ``EventLog``, is
-      ``LogLockedError``); the whole log is folded (a torn tail is cut by the writer, an open turn
-      contributes its pre-turn state and is never closed by a ``turn/end`` of ours); then a
-      ``context/record`` ``source: "resume"`` with ``resumed_from: {seq}`` and, for each tool call
-      the log could not resolve, a ``tool/result`` ``status: "unknown"``. Those calls are listed
-      ONCE in ``state.metadata["unknown_tool_calls"]`` and are never re-run; the next resume
-      reports none. The notices the log holds as sent and not delivered go back to the inbox,
-      before any new one (``notices.rebuilt_inbox``, plan 9ee64bbc D-032); ``fork`` carries
-      none: a notice is addressed to one conversation id. A conversation in a terminal state
-      resumes as an ended one
-      (``has_conversation_ended``); an ended-conversation cache entry of the id is dropped. Needs
-      an event log. Failure: ``FSMError`` (no log, no state, live id), ``LogLockedError``,
-      ``LogCorruptError`` as ``fork``; any failure after the lock releases the writer and ends
-      what was built. A spent budget is not persisted: a rebuilt frame keeps the lifetime
-      limits its push logged with a FRESH count, and the ``API`` default fills a limit it never had.
-    - ``event_log`` (property): the ``EventLog`` of this ``API`` or ``None``, read-only.
+conversation gate and no writer lock and never writes the source log. ``resume`` takes the
+writer lock FIRST and writes the log it continues. Both rebuild the stack through the ONE
+restore body (``SessionsMixin._restore_conversation``): ``resume`` is not a second restore
+path. A frame above the root is untrusted data, checked before anything is started.
 """
 
 from __future__ import annotations
@@ -133,7 +96,11 @@ def _frame_internal(
 
 
 def _prepare(api: _ApiSurface, log: EventLog, frame: FrameProjection) -> _Prepared:
-    """Load and check the definition of *frame* BEFORE anything is started (see the contract)."""
+    """Load and check the definition of *frame* BEFORE anything is started.
+
+    ``LogCorruptError`` for a definition that is not loadable or whose ``fsm_id`` is not the
+    one logged; a missing executor, resolver or role raises as itself.
+    """
     where = f"the frame of child '{frame.child_conversation_id}'"
     try:
         definition, fsm_id = api.process_fsm_definition(
@@ -174,15 +141,12 @@ def _prepare(api: _ApiSurface, log: EventLog, frame: FrameProjection) -> _Prepar
 
 
 class ForkMixin(_ApiSurface):
-    """Fork a conversation of this ``API``'s event log into a new tree."""
+    """``fork``, ``resume`` and the read-only ``event_log`` of one ``API``."""
 
     @property
     def event_log(self) -> EventLog | None:
         """The event log this ``API`` writes (``None`` when it was built without one).
-
-        Read-only. It is how a consumer above the engine reads the log of
-        a conversation through ``fsm_llm.runtime.usage`` without building a second one.
-        """
+        Read-only: a consumer reads a conversation's log through it, never a second one."""
         return self._event_log
 
     def event_scope(self, conversation_id: str) -> AbstractContextManager[Any]:
@@ -192,20 +156,23 @@ class ForkMixin(_ApiSurface):
     def fork(self, conversation_id: str, *, at_turn: int) -> tuple[str, SessionState]:
         """Start a NEW conversation from *conversation_id* as it stood at the end of turn *at_turn*.
 
-        See the module docstring for the contract. The source may be live (this API or another
-        process): only committed lines are read, through a separate descriptor.
+        Returns ``(new_conversation_id, state)``: a minted id and the folded root. The new
+        conversation has the state, history and summary of the root and the whole stack the
+        source had at the cut. The source (a root id) may be live: only committed lines are
+        read and its log is never written. Notices are not carried.
 
-        Args:
-            conversation_id: Root id of the source tree (its log must exist).
-            at_turn: The turn to fork at; ``0`` is the state before the first turn.
-
-        Returns:
-            ``(new_conversation_id, state)``, as ``restore_session``.
+        *at_turn* counts the ``turn/end`` events of every frame in log order: one ``converse``
+        or ``advance`` call is one turn, a rolled-back turn counts, the greeting is not a turn.
+        ``0`` is the state before the first turn.
 
         Raises:
             FSMError: no event log, no log for the id, or no state at that point.
-            ValueError: *at_turn* is invalid or not a finished turn.
-            LogCorruptError: a damaged log or a frame the log cannot give back.
+            ValueError: *at_turn* is not an int of 0 or more, is past the last finished turn
+                or names a turn that has not finished.
+            LogCorruptError: a damaged log, or a frame whose definition the log cannot give
+                back (missing, altered, not loadable, or not the ``fsm_id`` logged).
+
+        A failure after the first conversation started ends everything built.
         """
         log = self._event_log
         if log is None:
@@ -242,19 +209,20 @@ class ForkMixin(_ApiSurface):
     def resume(self, conversation_id: str) -> tuple[str, SessionState]:
         """Continue *conversation_id* on its own log after a crash or a close.
 
-        See the module docstring for the contract.
-
-        Args:
-            conversation_id: Root id of a tree whose log exists and is not held by a writer.
-
-        Returns:
-            ``(conversation_id, state)``: the same id and the folded root; ``state.metadata
-            ["unknown_tool_calls"]`` lists the in-flight tool calls, once.
+        Returns ``(conversation_id, state)``: the same id on the same log, and the folded
+        root. The whole stack is rebuilt and every frame keeps its id. A turn that was open
+        contributes its pre-turn state. Each tool call the log could not resolve is written
+        once as ``unknown``, listed once in ``state.metadata["unknown_tool_calls"]`` and never
+        re-run. Notices sent and not delivered go back to the inbox. A spent budget is not
+        persisted: a rebuilt frame keeps the limits its push logged with a FRESH count.
 
         Raises:
-            FSMError: no event log, no log for the id, no state in it, or the id is live here.
+            FSMError: no event log, no log for the id (no file is created), no state in it,
+                or the id is live here.
             LogLockedError: another writer holds the log.
             LogCorruptError: a damaged log or a frame the log cannot give back.
+
+        A failure after the lock releases the writer and ends what was built.
         """
         log = self._event_log
         if log is None:
@@ -312,13 +280,9 @@ class ForkMixin(_ApiSurface):
         """Rebuild one frame on top of the stack of *root_id*, exactly as ``push_fsm`` adds one.
 
         *keep_id* (``resume``) starts the frame under the id the log gave it and writes no push
-        record (the log has it); ``fork`` mints an id and records a ``restored`` push.
-
-        The temporary definition and the in-flight id are registered BEFORE the start, the frame
-        is appended and the id released from "pending" in ONE ``_stack_lock`` hold, and a failure
-        before the append releases by reference (``_rollback_push``). ``_stack_lock`` is never
-        held across a manager call. A failure after the append is the caller's: ending the root
-        ends every frame in the stack.
+        record; ``fork`` mints an id and records a ``restored`` push. The frame is appended and
+        its in-flight id released in ONE ``_stack_lock`` hold, never held across a manager
+        call. A failure after the append is the caller's: ending the root ends every frame.
         """
         state, fsm_id = prepared.frame.state, prepared.fsm_id
         manager = self.fsm_manager

@@ -2,8 +2,8 @@
 ended-conversation cache, the getters, ``end_conversation``, ``list_active_conversations`` and
 ``cleanup_stale_conversations``.
 
-The order in ``end_conversation`` (cache read, then the frames, then the bookkeeping drop under
-one ``_stack_lock`` hold) is the contract of the comments below.
+``end_conversation`` reads the cache, ends the frames, then drops the bookkeeping under one
+``_stack_lock`` hold: never reorder it.
 """
 
 from __future__ import annotations
@@ -36,16 +36,11 @@ MAX_ENDED_CONVERSATIONS_CACHE = 10_000
 class LifecycleMixin(_ApiSurface):
     """The ended-conversation cache, the getters and the end of one ``API``'s conversations."""
 
-    # ==========================================
-    # CONVERSATION MANAGEMENT METHODS
-    # ==========================================
-
     def _ended_cache_entry(self, conversation_id: str) -> dict[str, Any] | None:
-        """The ended-conversation cache entry for ``conversation_id``, or None.
+        """The ended-conversation cache entry for ``conversation_id``
+        (``{"data", "state", "history"}``), or None.
 
-        Contract: reads ``_ended_conversations`` under ``_stack_lock`` (held for
-        the dict read only; never call it with ``_stack_lock`` held). Returns
-        the cached ``{"data", "state", "history"}`` snapshot; never raises.
+        Takes ``_stack_lock`` for the one dict read: never call it with the lock held.
         """
         with self._stack_lock:
             return self._ended_conversations.get(conversation_id)
@@ -53,9 +48,7 @@ class LifecycleMixin(_ApiSurface):
     def _conversation_gone(self, conversation_id: str) -> bool:
         """True when ``conversation_id`` no longer resolves to a live FSM
         instance (its stack is gone, or the top frame's instance was torn
-        down). Contract: the licence for a getter's ended-cache fallback;
-        takes ``_stack_lock`` then ``fsm_manager._lock`` (each for one read,
-        never nested); never raises."""
+        down): the licence for a getter's ended-cache fallback. Never raises."""
         try:
             current_fsm_id = self._get_current_fsm_conversation_id(conversation_id)
         except ValueError:
@@ -64,7 +57,8 @@ class LifecycleMixin(_ApiSurface):
 
     @handle_conversation_errors
     def get_data(self, conversation_id: str) -> dict[str, Any]:
-        """Get collected data from current FSM."""
+        """The collected context data of the current (top-of-stack) FSM; the cached copy
+        once the conversation has ended and been closed."""
         return _read_or_ended(
             self,
             conversation_id,
@@ -75,12 +69,11 @@ class LifecycleMixin(_ApiSurface):
 
     @handle_conversation_errors
     def has_conversation_ended(self, conversation_id: str) -> bool:
-        """Check if current FSM has ended.
+        """True for a terminal state and for a conversation that has ended and been
+        closed (its snapshot is cached).
 
-        Returns ``True`` for a terminal state and for a conversation that has
-        ended and been closed (its snapshot is cached). An ID that was never
-        started, or whose snapshot is gone, answers ``False`` rather than
-        raising ``ValueError`` like the other getters.
+        An ID that was never started, or whose snapshot is gone, answers ``False``
+        rather than raising ``ValueError`` like the other getters.
         """
         try:
             current_fsm_id = self._get_current_fsm_conversation_id(conversation_id)
@@ -95,7 +88,7 @@ class LifecycleMixin(_ApiSurface):
 
     @handle_conversation_errors
     def get_current_state(self, conversation_id: str) -> str:
-        """Get current state of active FSM."""
+        """The current state id of the active FSM (the cached one once ended)."""
         return _read_or_ended(
             self,
             conversation_id,
@@ -133,26 +126,20 @@ class LifecycleMixin(_ApiSurface):
 
     @handle_conversation_errors("Failed to end conversation")
     def end_conversation(self, conversation_id: str) -> None:
-        """End conversation and clean up all FSMs in stack.
+        """End a conversation and clean up every FSM in its stack.
 
-        If a turn holds a frame's lock past
-        ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS``, raises
-        ``ConversationBusyError`` (an ``FSMError``) and the conversation stays
-        active with its remaining frames; retry after the turn. Frames above
-        the refusing one that were already ended are removed from the stack, their call
-        marks and temp definitions are released, and the event log gets one
-        ``stack/pop`` per dropped frame, as for a pop.
-        Any other failure while reading the ended-conversation cache is
-        logged and the end proceeds without a cache entry. An END handler that
-        raises (a critical one, or ``handler_error_mode="raise"``) fails the end
-        AFTER its frame was torn down: every frame is still ended, the cache and
-        bookkeeping are written and the writer is released, then the first such
-        error is raised, as ``FSMManager.end_conversation`` and ``pop_fsm`` do.
-        Only an END handler error (``HandlerExecutionError``) is raised that way: a frame
-        whose instance was already gone (an end that raced this one) and any other failure
-        of a frame's end stay a WARNING. An id with no stack (unknown, already ended, or
-        held by another API on a shared event log) raises its error at once, before the
-        writer release, so it never closes a writer this API did not open.
+        Raises:
+            ConversationBusyError: a turn holds a frame's lock past
+                ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS``. The conversation stays
+                active with its remaining frames; retry after the turn.
+            HandlerExecutionError: an END handler raised (a critical one, or
+                ``handler_error_mode="raise"``). It is raised AFTER the teardown:
+                every frame is ended and the log writer is released.
+
+        Any other failure of a frame's end is a WARNING and the end proceeds. An id
+        with no stack (unknown, already ended, or held by another API on a shared
+        event log) raises before the writer release, so it never closes a writer
+        this API did not open.
         """
         # Read the cache, end the frames, then drop the API bookkeeping; dropping first loses a refused end, and a refusal must reach the caller.
         try:
@@ -188,7 +175,7 @@ class LifecycleMixin(_ApiSurface):
                 if self._frame_instance_present(frame_id):
                     dropped = self._drop_ended_frames(conversation_id, ended)
                     # The frames above the refusing one are gone, and they leave the way a hand
-                    # pop's frame does (D-006 of plan 8525c797, `pop_fsm`): marks and temp
+                    # pop's frame does (`pop_fsm`): marks and temp
                     # defs through the one cleanup, then one `stack/pop` per frame, top first. The pop
                     # merges nothing and does NOT read the parent's state: the refusing frame is
                     # held by a turn and a read waits for it. The refusing frame and the root stay.
@@ -231,10 +218,9 @@ class LifecycleMixin(_ApiSurface):
             # would close the writer the owner of that id holds.
             raise unstacked_error
 
-        # D-011: pushed sub-FSM defs now live in _temp_fsm_definitions for the
-        # frame's lifetime (the post-push pop was removed). This conversation's
-        # frames are already out of conversation_stacks, so release any temp def
-        # no OTHER live conversation still references.
+        # Pushed sub-FSM definitions live in _temp_fsm_definitions for the frame's
+        # lifetime. This conversation's frames are already out of conversation_stacks,
+        # so release any temp definition no OTHER live conversation still references.
         self._release_unreferenced_temp_definitions()
         # The event log: a finished root conversation holds no writer, file or lock.
         release_event_writer(self, conversation_id)
@@ -247,18 +233,13 @@ class LifecycleMixin(_ApiSurface):
 
         For a run that stopped to wait: ``API.resume`` of an ``API`` on the same log (this process
         or another) continues it. The whole stack of *conversation_id* (a root id) leaves this
-        ``API``: the manager records of every frame, the call marks, the stack entry, the idle
-        stamp, the temporary definitions no live frame uses and the event log writer (released, so
-        another ``EventLog`` or process can take the lock at once). No END handler runs, nothing is
-        written (no ``stack/pop``, no ``turn/end``) and no ended snapshot is cached: the
-        conversation did not end, it is only not here any more (a reader raises not found, and
-        ``has_conversation_ended`` is False).
+        ``API`` and the log writer is released. No END handler runs, nothing is written and no
+        ended snapshot is cached: the conversation did not end, it is only not here any more (a
+        reader raises not found, and ``has_conversation_ended`` is False).
 
-        Raises:
-            FSMError: no event log, or a log at level ``shape`` (nothing could continue the
-                conversation: end it instead); an id with no stack in this ``API``; a settle in
-                progress; a turn, an ``update_context`` or END handler, or a reader holding one of
-                its frames. Refused at once, never waited for, with nothing changed.
+        Raises ``FSMError``, at once and with nothing changed, for: no event log or a log at
+        level ``shape`` (nothing could continue the conversation); an id with no stack in this
+        ``API``; a settle in progress; a turn, a handler or a reader holding one of its frames.
         """
         log = self._event_log
         if log is None or not log.stores_values:
@@ -296,18 +277,8 @@ class LifecycleMixin(_ApiSurface):
     def cleanup_stale_conversations(
         self, max_idle_seconds: float = 3600.0
     ) -> list[str]:
-        """End conversations that have been idle longer than max_idle_seconds.
-
-        This method should be called periodically by the application to prevent
-        indefinite memory accumulation from abandoned conversations.
-
-        Args:
-            max_idle_seconds: Maximum idle time before a conversation is cleaned up.
-                Defaults to 3600 (1 hour).
-
-        Returns:
-            List of conversation IDs that were cleaned up.
-        """
+        """End conversations idle for longer than ``max_idle_seconds``; return their ids.
+        Call it periodically to bound the memory abandoned conversations hold."""
         now = time.monotonic()
         stale_ids: list[str] = []
         with self._stack_lock:

@@ -3,18 +3,6 @@ pushed child, and the cleanup of a failed push.
 
 ``StackMixin`` (``stack.py``) inherits this class. ``_stack_lock`` is the plain non-reentrant
 ``Lock`` of the API, never held across an ``FSMManager`` call or an await.
-
-Interface contract (all private to the package; ``self`` is an ``API``):
-
-- ``_validate_stack_depth(conversation_id)``: ``FSMError`` when the stack is at
-  ``DEFAULT_MAX_STACK_DEPTH``, else ``None``.
-- ``_build_push_context(current_fsm_id, context_to_pass, preserve_history, inherit_context, *,
-  child_definition) -> dict``: the initial context of the child (inherited data minus the result
-  keys of the kinds that do not inherit them, then ``context_to_pass``, then the history).
-- ``_rollback_push(pending_id, new_conversation_id, *, run_end_handlers=True)``: end or drop the
-  half-started child, uncount the in-flight id and release unreferenced temp definitions; only an
-  ``Exception`` of the end is swallowed.
-- ``_release_unreferenced_temp_definitions()``: takes ``_stack_lock`` itself, never raises.
 """
 
 from __future__ import annotations
@@ -51,12 +39,11 @@ class PushSupportMixin(_ApiSurface):
         *,
         child_definition: FSMDefinition,
     ) -> dict[str, Any]:
-        """Build initial context for pushed FSM from inheritance and passed context.
+        """Build the initial context of a pushed FSM: the inherited data, then
+        ``context_to_pass``, then the caller's history under ``_inherited_history``.
 
-        The inherited part never carries the ``result_key`` of a state of
-        ``child_definition`` whose kind owns it (``KindSpec.inherits_result_on_push``
-        is false): that key belongs to the child's own calls or runs.
-        ``context_to_pass`` is applied after and may set it.
+        The inherited part never carries a ``result_key`` a kind of ``child_definition``
+        owns (``KindSpec.inherits_result_on_push`` is false); ``context_to_pass`` may set it.
         """
         initial_context: dict[str, Any] = {}
 
@@ -97,13 +84,10 @@ class PushSupportMixin(_ApiSurface):
     ) -> None:
         """Clean up after a failed push; *pending_id* is the id THIS attempt counted in flight.
 
-        Contract: the child *new_conversation_id* (if any) is ended through ``end_conversation``
-        (its END handlers run, the push path), or, with ``run_end_handlers=False`` (the restore
-        rebuild of ``fork`` and ``resume`` after an interrupt), dropped through
-        ``FSMManager._cleanup_conversation_resources`` with no handler. Either way the in-flight
-        count of *pending_id* is released and the unreferenced temporary definitions go, even when
-        the cleanup of the child is itself interrupted (the interrupt then propagates). Only an
-        ``Exception`` of the end is swallowed.
+        The child (if any) is ended with its END handlers or, with ``run_end_handlers=False``
+        (a rebuild after an interrupt), dropped with no handler. Either way the in-flight count
+        of *pending_id* is released and the unreferenced temporary definitions go, even when
+        the cleanup is itself interrupted. Only an ``Exception`` of the end is swallowed.
         """
         # Release the temp definition by reference, never by an unconditional pop: a live frame of another conversation may share the content-hash id.
         try:
@@ -130,12 +114,8 @@ class PushSupportMixin(_ApiSurface):
     def _release_unreferenced_temp_definitions(self) -> None:
         """Drop temp FSM definitions no live stack frame still references.
 
-        A content-hash id is shared across conversations, so only temp entries no live frame
-        references are dropped; never drop one because a single referencing conversation ended.
-
-        Contract: takes no args; acquires ``_stack_lock`` internally (callers
-        must NOT already hold it); mutates ``_temp_fsm_definitions`` in place;
-        returns None; never raises.
+        A content-hash id is shared across conversations: never drop one because a single
+        referencing conversation ended. Takes ``_stack_lock`` itself: a caller must NOT hold it.
         """
         with self._stack_lock:
             # In-flight pushes (definition registered, frame not yet appended) count as referenced, or a racing cleanup evicts a definition about to be used.

@@ -1,23 +1,10 @@
 """The event log stream that holds the memory a tree of runs shares.
 
-The team tools of a ``Runner(team=True)`` (``engine/executables/team.py``) read and write ONE
-``WorkingMemory`` per tree. It is kept beside the log of the tree's root run, in the same event
-log, as the stream ``team-<root handle>``: each change appends a ``decision`` whose blob is the
-whole memory, filtered as context values are (internal-prefixed keys dropped, secret-looking
-values redacted). A restart reads the last one back, and ``API.fork`` copies it to the fork. Two
-buffers are hidden from every memory tool: ``metadata`` (the roster) and ``CLAIMS_BUFFER`` (who
-took which piece of work, written by ``team_claim`` alone).
-
-Interface contract (callers: ``engine.executables.team`` and ``engine/api/forks.py``; *log* is an
-``EventLog``):
-
-- ``load_team_memory(log, root) -> WorkingMemory``: the memory the stream of *root* last held, a
-  new empty one when it holds none. Raises what reading the log raises.
-- ``save_team_memory(log, root, memory)``: append the memory as it is now. A log that stores no
-  values writes nothing. Raises what the log raises: the write is what makes a change durable.
-- ``copy_team_memory(log, source, target)``: give the tree *target* the memory of *source* as it
-  is now (a fork). Best effort: one WARNING, never raises an ``Exception``; nothing is written
-  for a source with no team memory.
+The team tools of a ``Runner(team=True)`` read and write ONE ``WorkingMemory`` per tree, kept
+in the event log as the stream ``team-<root handle>``: each change appends a ``decision`` whose
+blob is the whole memory, filtered as context values are. A restart reads the last one back,
+and ``API.fork`` copies it to the fork. Two buffers are hidden from every memory tool:
+``metadata`` (the roster) and ``CLAIMS_BUFFER`` (written by ``team_claim`` alone).
 """
 
 from __future__ import annotations
@@ -53,7 +40,7 @@ def _stored(log: EventLog, root: str) -> dict | None:
 
 
 def load_team_memory(log: EventLog, root: str) -> WorkingMemory:
-    """The team memory of the tree *root* (see the module docstring)."""
+    """The memory the stream of the tree *root* last held, a new empty one when it holds none."""
     hidden = frozenset({BUFFER_METADATA, CLAIMS_BUFFER})
     buffers = _stored(log, root)
     if buffers is None:
@@ -62,7 +49,8 @@ def load_team_memory(log: EventLog, root: str) -> WorkingMemory:
 
 
 def save_team_memory(log: EventLog, root: str, memory: WorkingMemory) -> None:
-    """Make the team memory of the tree *root* durable (see the module docstring)."""
+    """Append the team memory of the tree *root* as it is now (nothing for a log that stores no
+    values). Raises what the log raises: the write is what makes a change durable."""
     if not log.stores_values:
         return
     buffers = {
@@ -76,7 +64,8 @@ def save_team_memory(log: EventLog, root: str, memory: WorkingMemory) -> None:
 
 
 def copy_team_memory(log: EventLog, source: str, target: str) -> None:
-    """Give *target* the team memory of *source* (see the module docstring)."""
+    """Give the tree *target* the team memory of *source* as it is now (a fork). Best effort:
+    one WARNING, never raises an ``Exception``."""
     try:
         buffers = _stored(log, source)
         if buffers is None:

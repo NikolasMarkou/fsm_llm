@@ -1,23 +1,13 @@
 """The one guarded write path of ``settle``.
 
 ``API.update_context`` writes to the TOP frame of a stack, and ``settle`` awaits between the read
-that chose its frame and the write of its record (a tool, a greeting, a Runner). Every marker,
-final record and refusal of a settled state is therefore written through a ``SettleSite``, which
-looks again first.
+that chose its frame and the write of its record. Every marker, final record and refusal is
+therefore written through a ``SettleSite``, whose writers each do ONE ``update_context``, or
+write nothing and return ``False`` when the frame is no longer the idle top in that state.
 
-Interface contract (module private to ``engine/api``):
-
-- ``frame_is_top(api, root_id, top, state_id) -> bool``: the predicate, see its docstring.
-- ``SettleSite(api, root_id, top, state_id, result_key)``: the frame and state one settle step
-  decided on and the context key of its record. ``write``, ``write_marker``, ``write_final``,
-  ``fail`` and ``refuse`` each do ONE ``update_context`` and return ``True``, or write nothing and
-  return ``False`` when the frame is no longer the idle top in that state. They never await.
-- A push and a pop change the stack under its own lock, so settle cannot look for them: it says
-  what it expects with ``expecting(root_id, frame_id, definition)`` around the call, and the stack
-  compares in the hold that changes it. ``claim_push(root_id, definition)`` and
-  ``claim_pop(root_id)`` answer the expected top frame id once, to the first matching call, and
-  ``None`` to any other: a push that claims nothing is the host's. A stack whose top is another
-  frame raises ``FrameMoved`` and changes nothing.
+A push and a pop change the stack under its own lock: settle says what it expects with
+``expecting(...)`` around the call and the stack compares in the hold that changes it. A push
+that claims nothing is the host's; a top that is another frame raises ``FrameMoved``.
 """
 
 from __future__ import annotations
@@ -80,7 +70,8 @@ def expecting(root_id: str, frame_id: str, definition: object = None) -> Iterato
 
 
 def claim_push(root_id: str, definition: object) -> str | None:
-    """The frame id this push must land on when it is the push settle announced, else ``None``."""
+    """The frame id this push must land on when it is the push settle announced, else ``None``.
+    Answered once, to the first matching call."""
     expected = _EXPECTED.get()
     if expected is None or expected.claimed or expected.root_id != root_id:
         return None
@@ -93,7 +84,8 @@ def claim_push(root_id: str, definition: object) -> str | None:
 
 
 def claim_pop(root_id: str) -> str | None:
-    """The frame id this pop must take when it is the pop settle announced, else ``None``."""
+    """The frame id this pop must take when it is the pop settle announced, else ``None``.
+    Answered once, to the first matching call."""
     expected = _EXPECTED.get()
     if expected is None or expected.claimed or expected.root_id != root_id:
         return None
@@ -108,10 +100,8 @@ def frame_is_top(
 ) -> bool:
     """Whether *top* is still the top frame of ``root_id``'s stack, idle, in the state *state_id*.
 
-    Contract: read before anything is written with ``update_context`` (which writes to the TOP
-    frame, so a frame pushed on the conversation meanwhile would otherwise receive the record).
-    ``False`` for a frame that is gone, has a turn in flight, changed state or is no longer the
-    top. Never raises; takes no turn gate.
+    Read before anything is written with ``update_context``: a frame pushed meanwhile would
+    otherwise receive the record. Never raises; takes no turn gate.
     """
     peek = api.fsm_manager.peek_turn(top.conversation_id)
     if peek is None or peek[1] or peek[0] != state_id:
@@ -121,8 +111,9 @@ def frame_is_top(
 
 @dataclass(frozen=True)
 class SettleSite:
-    """Where one settle step writes (see the module docstring). ``moved``, when given, is the
-    WARNING logged for a write that is skipped because the conversation moved on."""
+    """Where one settle step writes: the frame and state it decided on and the context key of
+    its record. ``moved``, when given, is the WARNING logged for a write that is skipped
+    because the conversation moved on."""
 
     api: _ApiSurface
     root_id: str

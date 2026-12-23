@@ -1,19 +1,10 @@
 """How a bounded run stops without ending its conversation: the two probes of the run loop, and
 ``run_suspension``, the one reading of a loop that returned.
 
-``_run_rounds`` (``run.py``) asks both once per round (the comments there say where
-and why): ``settled_suspension``, before the budgets, returns the reason the top frame waits on a
-record of its own (a ``wait`` state's running record: ``Reason.AWAITING_NOTICE``; a ``call``
-state's record whose approval is pending: ``Reason.AWAITING_APPROVAL``, D-033); the dwell view
-(``_DwellWatch``, a pure move out of ``run.py``, plan 9ee64bbc step 9, D-028) returns
-``needs_user_input`` once the top of the stack stood still for ``dwell_steps`` steps in a row.
-
-Interface contract (private to ``engine/api``): ``settled_suspension(api, conversation_id)``,
-``_DwellWatch(steps).stalled(api, conversation_id)`` and its reads ``_top_view``, ``_same``,
-``_engine_moves`` and ``_stop_pending``; each docstring states its contract.
-
-``run_suspension(api, conversation_id, results)`` is for the callers of a run loop (an executable
-run, a reasoning solve, a workflow run): why the loop that returned *results* stopped.
+``_run_rounds`` (``run.py``) asks both once per round. ``settled_suspension``, before the
+budgets, returns the reason the top frame waits on a record of its own
+(``Reason.AWAITING_NOTICE`` or ``Reason.AWAITING_APPROVAL``). The dwell view (``_DwellWatch``)
+says when the top of the stack stood still for ``dwell_steps`` steps in a row.
 """
 
 from __future__ import annotations
@@ -39,11 +30,9 @@ def run_suspension(
 ) -> Reason | None:
     """Why a run loop that returned *results* stopped without ending, or ``None`` for an ended run.
 
-    Contract: the stamp of the last step (the dwell rule's ``needs_user_input`` is nowhere else),
-    else the record the top waits on (``API.get_suspension``: a loop that returned ``()`` because
-    the run already waited, or after a step that ended a frame). A caller of ``run_until_terminal``
-    reads this before it reports a run as finished; which status a reason gets is the caller's.
-    Call it with the conversation live. It takes no step.
+    The stamp of the last step (the dwell rule's ``needs_user_input`` is nowhere else), else
+    the record the top waits on. A caller of ``run_until_terminal`` reads this before it
+    reports a run as finished, with the conversation still live. It takes no step.
     """
     stamp = results[-1].suspended if results else None
     return stamp if stamp is not None else api.get_suspension(conversation_id)
@@ -52,13 +41,10 @@ def run_suspension(
 async def settled_suspension(api: _ApiSurface, conversation_id: str) -> Reason | None:
     """The record the run's top waits on after ONE settle, or ``None``.
 
-    Contract (caller: ``_run_rounds``, before the budgets): ``None`` at once when the top waits on
-    no record of its own (``notices.suspension_of``); else one waiting-only ``settle`` (it can take
-    a queued notice, end a wait whose deadline passed (``settle_wait`` reads it first) or ask a
-    pending approval's approver again, never pushes, so no greeting is lost; it wakes a busy
-    holder), the top is asked
-    again, and a reason that still holds is returned after the API's run-context token (set:
-    ``RunCancelledError``, a cancel outranks a suspension). No hook, no charge.
+    One waiting-only ``settle`` (it can take a queued notice, end a wait whose deadline passed
+    or ask a pending approval's approver again; it never pushes, so no greeting is lost), then
+    the top is asked again. A set cancel token of the API's run context raises instead: a
+    cancel outranks a suspension. No hook, no charge.
     """
     if suspension_of(api, conversation_id) is None:
         return None
@@ -72,11 +58,11 @@ async def settled_suspension(api: _ApiSurface, conversation_id: str) -> Reason |
 class _DwellWatch:
     """The dwell count of ONE bounded run, asked once per round by ``_run_rounds``.
 
-    Contract: ``stalled(api, conversation_id)`` reads the top of the stack (``_top_view``) and
-    counts the rounds in a row whose view equals the view of the round before; the count starts
-    again at a round whose previous step ran while the engine itself moves the top
-    (``_engine_moves``). True once the count reaches ``steps`` and no other stop is pending
-    (``_stop_pending``). A pure read: no conversation lock, no idle-timer refresh, no step.
+    ``stalled`` counts the rounds in a row whose view of the top of the stack (``_top_view``)
+    equals the view of the round before; the count starts again after a step that ran while
+    the engine itself moves the top (``_engine_moves``). True once the count reaches ``steps``
+    and no other stop is pending (``_stop_pending``). A pure read: no conversation lock, no
+    idle-timer refresh, no step.
     """
 
     def __init__(self, steps: int) -> None:
@@ -101,15 +87,12 @@ def _top_view(
 ) -> tuple[tuple[Any, ...] | None, str | None]:
     """``(view, top frame id)``: the snapshot of the top of the stack the dwell rule compares.
 
-    Contract: the view is ``(frame id, state, depth, public data, _visits)``, the public data as
-    ``get_data`` returns it (``_strip_internal_mapping``) and both values deep copies, so a write
-    in place shows as a change. ``_visits`` is the counter only when the top frame's definition
-    reads ``visits`` (``definition_reads_visits``), else ``None``: a counter nothing reads can
-    change no decision, so a self-loop that only bumps it stands still (D-019). It reads the
-    stack through ``FrameStacks``, then ``peek_turn`` and ``copy_raw_context_data``
-    (``fsm_manager._lock`` only, never a conversation lock). The view is ``None`` (never equal
-    to another) when the frame or its instance is gone, or when the filter or the copy refuses
-    the data; the frame id is ``None`` when the stack is gone.
+    The view is ``(frame id, state, depth, public data, _visits)``: the public data as
+    ``get_data`` returns it, both values deep copies, so a write in place shows as a change.
+    ``_visits`` is the counter only when the top frame's definition reads ``visits``: a
+    counter nothing reads can change no decision, so a self-loop that only bumps it stands
+    still. The view is ``None`` (never equal to another) when the frame is gone or the data
+    cannot be copied; the frame id is ``None`` when the stack is gone.
     """
     frames = frame_stacks(api).snapshot(conversation_id)
     if not frames:
@@ -150,11 +133,8 @@ def _engine_moves(api: _ApiSurface, conversation_id: str, top: str) -> bool:
 def _stop_pending(api: _ApiSurface, top: str) -> bool:
     """True when another stop decides the round, which then goes on as with no dwell rule: the
     cancel token of the API's run context is set or its shared ledger is spent (the context hook
-    raises), or the top frame's lifetime turn budget is spent (its step raises).
-
-    Contract: reads the context by name, as ``API`` does (``cancel``, ``budget``); a token a
-    caller carries only inside its own ``before_step`` is not visible here.
-    """
+    raises), or the top frame's lifetime turn budget is spent (its step raises). A token a
+    caller carries only inside its own ``before_step`` is not visible here."""
     context = api._context
     if context is not None and (
         context.cancel.cancelled

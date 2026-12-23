@@ -1,59 +1,14 @@
 """Approval inside the ``call`` form: the one gate of a tool a ``call`` state applies in place.
 
-``settle_primitive`` (``primitive_run.py``) asks ``review`` before it starts a tool. There is no
-second place that decides whether such a tool may run (contract: ``AGENTS.md``, "Approval of a
-primitive").
+``review`` is the only place that asks an approver and makes a grant: ``settle_primitive`` and
+``settle_parallel`` ask it before they start a tool, with no ``await`` between its end and
+their ``started`` marker. A grant is in memory, bound to the digest of the exact call the
+approver saw, redeemed once against the call derived again from the context AFTER the ask,
+and never stored: not in the context, the record, a snapshot or an event.
 
-Interface contract (``api`` is an ``API``; the approver is ``API(approver=)``, a
-``fsm_llm.policy.HumanInTheLoop`` or anything shaped like one,
-``engine.kinds.primitives.check_approver``):
-
-- ``review(api, root_id, top, state, config, record, data, target, flagged, inputs) ->
-  Review``. ``flagged`` is ``needs_approval`` (``engine.kinds.primitives``): the flag of the resolved
-  primitive or of the tool on the source that runs it, and a source that cannot say counts as flagged; ``inputs`` the
-  resolved inputs and ``data`` the raw context both were read from. The verdict:
-
-  - run (``inputs`` set): run the tool now. ``gated`` says an approver granted this exact call;
-    ``inputs`` are the ones the grant was bound to.
-  - refuse (``reason`` set): do not run it; write the final ``failed`` record with that reason.
-    ``approval_required``: nobody can decide (no approver, an approver with neither a policy
-    nor a callback, a policy or a callback that raised, inputs that cannot be digested).
-    ``approval_denied``: the approver said no (a strict ``True`` is the only yes; a timeout of
-    the approver is a denial). ``cancelled``: the run's cancel token was set before or during
-    the ask.
-  - stale: the conversation moved on during the ask (another turn started, the state, the stack
-    or the record changed, or the inputs now resolve to another call): write NOTHING and run
-    nothing; the next entry judges the state afresh and asks again if it must.
-  - pending (``awaiting``, plan 9ee64bbc D-033): the callback answered
-    ``Reason.AWAITING_APPROVAL`` (that member itself), judged after the same freshness checks:
-    run nothing; the record waits with no marker and the next entry asks again. A set cancel
-    token makes it ``cancelled`` instead.
-
-  There is no ``await`` between the end of ``review`` and the ``started`` marker, and a call
-  that needs no ask never suspends in ``review``.
-- Who is asked: every approver of the call (``frames.approvers_of``: the ``API``'s or the program
-  frame's own, then the ones the role frames around it name), one after another. A call no ask
-  may grant is ``approval_required`` before anyone is asked (``frames.ungrantable``). The call runs only when each of them lets it
-  run, on the same target and inputs; the first refusal, pending answer or stale read ends the
-  review and nobody after it is asked. The rule below is applied to each of them on its own.
-- Which call an approver is asked about: with no approver, a flagged tool is ``approval_required``; an
-  approver with a POLICY lets the policy alone decide (it may gate an unflagged tool and let a
-  flagged one run); with a callback and no policy the flag decides; an approver with neither
-  refuses a flagged tool and ignores an unflagged one. A gated call with no callback is
-  ``approval_required``.
-- ``ApprovalGrant(digest)``: the in-memory token of ONE granted call. ``call_digest(tool,
-  inputs, conversation_id, state_id)`` is the sha256 of their canonical JSON; ``redeem(digest)``
-  is true once, for the same digest only. ``review`` makes a grant after the approver said yes,
-  redeems it against the call derived again from the context AFTER the ask, and never stores
-  it: not in the context, the record, a snapshot or an event.
-
-The ask. The policy and the callback run on a worker thread (``aoffload``, so a human wait never
-blocks the loop) inside the turn scope of the root, so ``HumanInTheLoop`` writes
-``approval/request`` and ``approval/outcome``, as evidence only. The approver is handed COPIES
-of the call and the context (a callable that mutates them changes nothing the tool receives). It
-runs after the turn committed and outside the conversation gate; its wall time is not charged to
-the tool's timeout. A run loop's ``max_seconds`` still counts it unless the call state is in
-``seconds_exempt_states``. Nothing of the ask enters a model prompt.
+The policy and the callback run on a worker thread under the turn scope of the root, after
+the turn committed and outside the conversation gate, on COPIES of the call and the context.
+The ask's wall time is not charged to the tool's timeout, and nothing of it enters a prompt.
 """
 
 from __future__ import annotations
@@ -87,11 +42,9 @@ __all__ = ["ApprovalGrant", "BranchDerivation", "Review", "call_digest", "review
 def call_digest(
     tool: str, inputs: Mapping[str, Any], conversation_id: str, state_id: str
 ) -> str:
-    """The sha256 of the canonical JSON of ONE call: the tool, its inputs, the conversation and the state.
-
-    Raises ``ValueError``, ``TypeError`` or ``RecursionError`` for inputs that cannot be written as
-    JSON (the caller fails closed). A value of a type JSON lacks is written as its ``str``.
-    """
+    """The sha256 of the canonical JSON of ONE call: the tool, its inputs, the conversation and
+    the state. Raises ``ValueError``, ``TypeError`` or ``RecursionError`` for inputs that cannot
+    be written as JSON (the caller fails closed)."""
     payload = {
         "tool": tool,
         "inputs": dict(inputs),
@@ -106,7 +59,7 @@ def call_digest(
 # An approval covers one run of one call; never keep or remember a yes.
 # The boundary is this grant, bound to the exact call the approver saw; never a context key or a bare True.
 class ApprovalGrant:
-    """The in-memory token of ONE call an approver granted. See the module docstring.
+    """The in-memory token of ONE call an approver granted.
 
     Made only by ``review`` after a strict ``True`` from the approver. Never put in a context, a
     record, a snapshot or an event; a grant that is not redeemed is dropped with its frame.
@@ -159,9 +112,8 @@ class BranchDerivation:
     """What ``review`` re-derives a call from when it is ONE branch of a ``parallel`` state.
 
     ``result_key`` is the key of the state's record; ``derive(data)`` answers the ``(target,
-    inputs)`` branch number *index* resolves to over *data*, ``(None, None)`` when it resolves to
-    no runnable branch. The branch is derived from the parent's own definition and context, never
-    from the record, exactly as a ``call`` state is.
+    inputs)`` the branch resolves to over *data* (``(None, None)`` for no runnable branch),
+    from the parent's own definition and context, never from the record.
     """
 
     result_key: str
@@ -213,7 +165,7 @@ def _ask_sync(
     """On the worker: the policy when *decide* (``None``: no ask), then the callback; ``True`` only
     for a yes, the member ``Reason.AWAITING_APPROVAL`` itself for a pending answer, and
     ``Reason.CANCELLED`` when the run's token was set after the policy gated the call: nobody is
-    asked about a stopped run (D-053)."""
+    asked about a stopped run."""
     if decide and not approver.requires_approval(call, context):
         return None
     if stopped():
@@ -306,9 +258,28 @@ async def review(
     *,
     extra: tuple[Any, ...] = (),
 ) -> Review:
-    """Judge one primitive call before it starts (see the module docstring). *extra* are the
-    approvers a role on the call state itself names (a tool is no frame, so no ambient role of
-    its own carries them): asked after the others, each object once."""
+    """Judge one primitive call before it starts.
+
+    *flagged* is ``needs_approval`` of the resolved tool and *data* the raw context the
+    *inputs* were read from. The verdict:
+
+    - run (``inputs`` set): run the tool now, on the inputs the grant was bound to; ``gated``
+      says an approver granted this exact call.
+    - refuse (``reason`` set): write the final ``failed`` record. ``approval_required``:
+      nobody can decide (no approver, one with neither a policy nor a callback, one that
+      raised). ``approval_denied``: any answer but ``True``, a timeout included.
+      ``cancelled``: the cancel token was set before or during the ask.
+    - stale: the conversation moved on during the ask, or the inputs now resolve to another
+      call. Write NOTHING and run nothing; the next entry asks again.
+    - pending (``awaiting``): the callback answered ``Reason.AWAITING_APPROVAL``. Run
+      nothing; the record waits with no marker and the next entry asks again.
+
+    Every approver of the call is asked in turn (``frames.approvers_of``, then *extra*: the
+    approvers a role on the call state itself names) and each must let it run on the same
+    target and inputs. For each: a POLICY decides alone (it may gate an unflagged tool and
+    let a flagged one run); a callback with no policy gates the flagged tools; an approver
+    with neither refuses a flagged tool. A call that needs no ask never suspends here.
+    """
     if ungrantable(api, top.conversation_id, target, flagged):
         return Review.refuse(Reason.APPROVAL_REQUIRED)
     approvers = approvers_of(api, top.conversation_id, target)

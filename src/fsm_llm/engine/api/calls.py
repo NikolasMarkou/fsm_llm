@@ -1,60 +1,12 @@
 """``settle``: what applies the record of a ``call``, ``parallel`` or ``wait`` state
 after the turn.
 
-The executor of such a state only DECIDES (in Pass 1, or on arrival in the state): it writes a
-``running`` record as handler-only turn data, which rolls back with the turn. Pushing and
-popping a frame is the stack's, and the stack belongs to ``API``, so ``settle`` runs in the
-turn entries (``turn_entries.py``) after the manager released the conversation: at the START
-and the END of ``aconverse`` and ``aadvance``, at the START and at the NORMAL end of a stream.
-Never in a stream ``finally``: an abandoned stream defers to the next entry's start. A request
-written on arrival is therefore pushed in the arriving turn, and the next message goes to the
-child.
-
-Interface contract:
-
-- ``settle(api, root_id) -> Settled``: idempotent. Returns the greetings of the children it
-  pushed (empty when it pushed none); the caller joins them to the reply of its step, the START
-  greetings before it and the END greetings after it. A stack with no frame whose definition
-  holds a settled state costs one list copy. It takes no wait on the conversation gate: it
-  reads frames through ``FSMManager.peek_turn`` (no conversation lock) and does NOTHING while a
-  turn of the frame is in flight. It is not wait-free: a pop (``pop_fsm``) can wait behind a
-  lock a thread holds (up to ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS``), and its event log
-  writes are synchronous. A second driver on a root that is being settled is refused with
-  ``FSMError`` (the root mark, released in ``finally``), unless it passes ``wake``.
-- Pop: the top frame T sits above a parent whose current state holds a ``running`` frame record
-  (or T is in ``CallMarks.ending``), and T is not a frame the host pushed (``CallMarks.host``;
-  the set is in memory, so after a restart a rebuilt frame counts as the child). When T has ended (its state has no transition) or its
-  lifetime budget is spent, ``API.pop_fsm`` pops it with ONE merge of the declared ``returns``
-  and the final record.
-- Push: the state of T holds a ``running`` record of ``mode: frame``: the child is pushed.
-- On a ``call`` state, a ``running`` record of ``mode: primitive`` is applied in place
-  (``primitive_run.py``); one of any other mode ends ``failed/unknown_target``; a frame
-  request on a state that wears a role ends ``failed/push_failed``. On a ``wait`` state, a
-  ``running`` record of ``mode: wait`` takes the first matching queued notice
-  (``notices.settle_wait``).
-- On a ``parallel`` state whose branches are runs, the record waits for the ``call_done``
-  notices of its runs like a wait state (``parallel_spawn.py``).
-- ``settle(api, root_id, *, wake=False, waiting_only=False)``: with ``wake`` a busy root is not
-  refused: the holder of the mark is told to look again before it lets go (``CallMarks.wake``,
-  read and cleared in the same ``_stack_lock`` hold that releases the mark) and nothing is done
-  here; the turn entries' END settle, ``notify`` and the run loop's probe pass it.
-  ``waiting_only`` applies only the record of a waiting top (a wait record, or a primitive
-  record whose approval is pending: its approver is asked again and only a yes runs the tool,
-  D-033): no pop, no push, so no greeting can be lost (``notify`` and the probe).
-- The record is never trusted: the target, the inputs and the budgets are read from the PARENT
-  frame's own definition and context, so a forged ``call_result`` cannot name a target the
-  state does not declare.
-- What the pop merges: ``config.returns`` when the call declares it (every entry required: a
-  missing one is ``failed/return_keys_missing``); else the output map of the pushed target
-  (``ResolvedTarget.returns``): every non-None child value under its parent key, without the
-  keys ``pop_outcome._mapped_returns`` refuses. A target that cannot be proven after a restart
-  (no mark, another definition now) merges nothing.
-- Errors: ``FSMError`` for a second driver. An error of ``pop_fsm`` propagates (the next
-  settle retries). An ``LLMResponseError`` of the child's greeting becomes a FINAL ``failed``
-  record with the reason of the error (the push rolled itself back). ``CancelledError`` and any
-  other ``BaseException`` propagate and leave the record ``running``, which the next entry
-  requests again. The END settle of a turn entry runs inside ``_settle_after``
-  (``turn_entries.py``): an ``Exception`` of it never loses the reply of the committed turn.
+The executor of such a state only DECIDES: it writes a ``running`` record, which rolls back
+with the turn. ``settle`` runs in the turn entries after the manager released the
+conversation: at the START and the END of ``aconverse`` and ``aadvance``, at the START and at
+the NORMAL end of a stream. Never in a stream ``finally``: an abandoned stream defers to the
+next entry's start. A ``BaseException`` leaves the record ``running`` and the next entry
+requests it again.
 """
 
 from __future__ import annotations
@@ -115,15 +67,13 @@ class Settled(list[str]):
 class CallMarks:
     """What ``settle`` remembers in memory, guarded by ``API._stack_lock`` and never persisted.
 
-    ``settling``: root ids with a settle in progress (the one-driver mark). ``ending``: ids of
-    child frames whose returns are merged and whose end was refused, so the retry pops them with
-    no second merge. ``pushed``: child frame id to the ``ResolvedTarget`` settle pushed, the
-    source of the identities of the final record (never the public record).
-    ``wake``: root ids whose mark holder must look again before it lets go (a ``settle(wake=True)``
-    found the root busy: a notice or a committed turn came while the mark was held).
-    ``host``: ids of frames pushed by anyone but settle, which settle never pops.
-    ``charged``: ``(frame id, state id)`` of a call request whose child run is counted on the run
-    ledger and has neither a frame nor a final record yet, so a retry is not counted again.
+    ``settling``: root ids with a settle in progress (the one-driver mark). ``ending``: child
+    frames whose returns are merged and whose end was refused, so the retry pops them with no
+    second merge. ``pushed``: child frame id to the ``ResolvedTarget`` settle pushed, the
+    source of the identities of the final record (never the public record). ``wake``: root
+    ids whose mark holder must look again before it lets go. ``host``: frames pushed by anyone
+    but settle, which settle never pops. ``charged``: ``(frame id, state id)`` of a call
+    request already counted on the run ledger, so a retry is not counted again.
     """
 
     settling: set[str] = field(default_factory=set)
@@ -148,7 +98,20 @@ class CallMarks:
 async def settle(
     api: _ApiSurface, root_id: str, *, wake: bool = False, waiting_only: bool = False
 ) -> Settled:
-    """Apply the call record at the top of ``root_id``'s stack (see the module docstring)."""
+    """Apply the record at the top of ``root_id``'s stack, one pop or push per round.
+
+    Idempotent. Returns the greetings of the children it pushed. It never waits on the
+    conversation gate and does nothing while a turn of the top frame is in flight. A round
+    pops the top frame when it is the child of a ``running`` frame record (never a frame the
+    host pushed) and has ended or spent its budget; else it applies the ``running`` record
+    of the top state (``call_push._try_push``).
+
+    A second driver on a root that is being settled is refused with ``FSMError``. With
+    *wake* it is not refused: the holder of the mark is told to look again before it lets go
+    and nothing is done here. *waiting_only* applies only the record of a waiting top (a
+    wait, or a pending approval, whose approver is asked again): no pop and no push, so no
+    greeting can be lost. An error of ``pop_fsm`` propagates and the next settle retries.
+    """
     settled = Settled()
     frames = frame_stacks(api).snapshot(root_id)
     if not any(_call_states(frame) for frame in frames):
@@ -178,7 +141,7 @@ async def settle(
                 settled.changed = True
             done = True
         finally:
-            # D-029: the release and the read of a wake are ONE hold, so a notice queued while
+            # the release and the read of a wake are ONE hold, so a notice queued while
             # the mark was held is never left behind (the lost wake-up); a raise keeps the wake
             with api._stack_lock:
                 marks.settling.discard(root_id)
@@ -249,7 +212,7 @@ async def _round(
         data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
         if not awaits_approval(data.get(state.call.result_key), state.id):
             return False
-        # a pending approval (D-033): its approver is asked again; only a yes runs the tool
+        # a pending approval: its approver is asked again; only a yes runs the tool
         return await settle_primitive(api, root_id, frames, state, state.call, data)
     if len(frames) >= 2 and await _try_pop(api, root_id, frames, peek[0]):
         return True
@@ -353,8 +316,8 @@ async def _try_pop(
         landed = now.get(config.result_key)
         with api._stack_lock:
             # only a frame that is still on the stack can be retried: an end that raised after
-            # the teardown removed it, and `pop_fsm` already forgot its marks (D-006 of plan
-            # 8525c797, `ledger.release_dropped_frames`, D-028 (4)); a clean pop did the same
+            # the teardown removed it, and `pop_fsm` already forgot its marks
+            # (`ledger.release_dropped_frames`); a clean pop did the same
             on_stack = any(
                 frame.conversation_id == top.conversation_id
                 for frame in api.conversation_stacks.get(root_id) or ()

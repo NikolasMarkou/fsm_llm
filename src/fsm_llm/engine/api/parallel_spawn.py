@@ -1,42 +1,16 @@
 """The run half of a ``parallel`` state: start its branches as runs and join their ends.
 
-A branch that names a graph executable, or holds an inline ``graph``, is not applied in place: it
-is a run of its own that the ``Runner`` hosts (the child host of ``call.spawn``, plan b437dce8
-step 11; no second host and no frame pushed). ``settle_parallel`` (``parallel_run.py``) hands the
-state here when any branch is a run; a state whose branches are all tools never comes here.
+A branch that names a graph executable, or holds an inline ``graph``, is a run of its own that
+the ``Runner`` hosts: no frame is pushed. ``settle_parallel`` hands the state here when any
+branch is a run; the branches of one state are all tools or all runs.
 
-The record of the state while it works, in order:
-
-1. ``{status: running, state, mode: parallel}``: decided in Pass 1 or on arrival.
-2. plus ``handles``: one id per branch in branch order (``null`` for a branch that cannot start).
-   Written BEFORE anything starts: a settle that died after it asks the Runner again with the same
-   ids, which accepts the runs that exist, so a branch is started at most once per entry.
-3. plus ``joined``: ``{"<index>": entry}``, the branches that have ended. From here the state
-   WAITS: ``suspension_of`` answers ``awaiting_notice`` and every settle takes the queued
-   ``call_done`` notices of source ``run`` whose correlation is one of the handles.
-4. plus ``aggregating`` while the ``aggregate`` tool runs (never run twice: such a record ends
-   ``failed/run_lost``).
-5. the final record of the tool path (``parallel_run.conclude``) with ``handles``.
-
-Interface contract (``api`` is an ``API``; module private to ``engine/api``):
-
-- ``is_run_fan_out(api, top, record, config, data)``: whether the ``running`` record of a parallel
-  state is applied here.
-- ``settle_runs(api, root_id, frames, state, config, data) -> bool``: applies it; ``True`` when a
-  record was written. A branch that cannot start is its own ``failed`` entry (``unknown_target``,
-  ``inputs_missing``, ``push_failed``, or the Runner's refusal; a spent ``max_runs`` adds
-  ``shared_budget: runs``) and the others run. The WHOLE state fails before anything starts for
-  branches that mix tools and runs, a run whose API has no Runner or that sits in a pushed role
-  frame (``push_failed``), and an ``aggregate`` that is no tool or needs an approval. Once the join
-  is decided (``all``: every branch ended; ``any`` and a quorum: met, or no longer reachable) the
-  branches still running are ``aborted/cancelled`` entries and, after the final record is written,
-  their runs are DROPPED: a ``decision`` ``spawn_dropped`` names them in the parent's log and the
-  Runner sets their cancel tokens. An entry holds the child's status, reason and declared outputs
-  (the outputs as a run notice gives them: under the run-untrusted label).
-- ``waiting_join(record, state_id) -> ChildJoin | None``: what a parallel state whose runs have
-  started waits for; ``ChildJoin.takes(entry)`` is the one rule of which notice it takes.
-- ``was_dropped(events, child)``: whether the events of a spawner name *child* as a dropped run
-  (the ``Runner`` gives such a run no leg and owes it no ``call_done``).
+The ``running`` record of the state gains, in order: ``handles``, one id per branch, written
+BEFORE anything starts (a settle that died asks the Runner again with the same ids, so a
+branch starts at most once per entry); ``joined``, the branches that have ended (from here
+the state WAITS for the ``call_done`` notices of source ``run`` correlated with a handle);
+``aggregating`` while the ``aggregate`` tool runs (met again, such a record ends
+``failed/run_lost``, so the tool never runs twice). Then the final record, written before
+the runs the join no longer waits for are dropped.
 """
 
 from __future__ import annotations
@@ -103,11 +77,8 @@ _REASONS = frozenset(member.value for member in Reason)
 
 @dataclass(frozen=True)
 class ChildJoin:
-    """What a fan-out of runs waits for: the ``call_done`` of each of its *handles*.
-
-    It stands where a ``WaitStateConfig`` does in ``notices.awaited`` and ``notices.matches``
-    (the ``Runner`` reads both), so it carries the same few names.
-    """
+    """What a fan-out of runs waits for: the ``call_done`` of each of its *handles*. It stands
+    where a ``WaitStateConfig`` does in ``notices.matches``, so it carries the same few names."""
 
     handles: tuple[str, ...]
 
@@ -139,7 +110,8 @@ def waiting_join(record: Any, state_id: str) -> ChildJoin | None:
 
 
 def was_dropped(events: Iterable[Mapping[str, Any]], child: str) -> bool:
-    """True when *events* (a spawner's log) hold a ``spawn_dropped`` decision naming *child*."""
+    """True when *events* (a spawner's log) hold a ``spawn_dropped`` decision naming *child*:
+    the ``Runner`` gives such a run no leg and owes it no ``call_done``."""
     for event in events:
         if (
             event.get("type") == EventType.DECISION.value
@@ -361,7 +333,13 @@ async def settle_runs(
     config: ParallelStateConfig,
     data: Mapping[str, Any],
 ) -> bool:
-    """Apply the record of a fan-out of runs (see the module docstring)."""
+    """Apply the record of a fan-out of runs; True when a record was written.
+
+    A branch that cannot start is its own ``failed`` entry and the others run. The WHOLE
+    state fails before anything starts for branches that mix tools and runs, a state in a
+    role frame or an evaluated graph, an API with no Runner (``push_failed``), and an
+    ``aggregate`` that is no tool or needs an approval.
+    """
     top = frames[-1]
     moved = f"Parallel state {state.id!r}: the conversation moved on while its runs were handled"
     at = SettleSite(api, root_id, top, state.id, config.result_key, moved)
@@ -410,7 +388,12 @@ async def _join(
     runner: Any,
 ) -> bool:
     """Take the queued ends of the state's runs and, once the join is decided, write the final
-    record. ``True`` when a record was written."""
+    record. ``True`` when a record was written.
+
+    Decided: ``all`` once every branch ended; ``any`` and a quorum once met or no longer
+    reachable. The branches still running are then ``aborted/cancelled`` entries and, after
+    the final record, their runs are dropped.
+    """
     from .notices import _consume, matches  # here: `notices` imports this module
     from .parallel_run import conclude, run_aggregate
 
@@ -442,7 +425,7 @@ async def _join(
         decided = not pending
     stopped = cancelled(api) and not decided
     if stopped and holds_run(api):
-        return False  # a held leg leaves the state as it is (D-049)
+        return False  # a held leg leaves the state as it is
     if not decided and not stopped:
         if fresh and not at.write_final({**record, _JOINED: joined}):
             return False

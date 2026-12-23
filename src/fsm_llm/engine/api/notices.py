@@ -1,65 +1,14 @@
 """The notices of ``API`` (``NoticesMixin``): the inbox, ``notify`` and the wait part of ``settle``.
 
-A ``wait`` state (``engine/kinds/wait.py``) only DECIDES, in Pass 1 or on arrival: a ``running``
-record of ``mode: wait``. A NOTICE comes from outside the graph through ``API.notify`` and waits in
-the inbox of the root conversation until a waiting state takes it in ``settle`` (``calls.py``),
-after the turn committed. A notice is data: it never becomes a user message, a history entry or an
-approval answer, and its payload reaches the context only through the declared ``returns`` and
-the record.
+A ``wait`` state only DECIDES (a ``running`` record of ``mode: wait``). A notice comes from
+outside the graph through ``API.notify`` and waits in the inbox of the root conversation until
+a waiting state takes it in ``settle``, after the turn committed. A notice is data: its
+payload reaches the context only through the declared ``returns`` and the record.
 
-Interface contract (``api`` is an ``API``, ``root_id`` a root conversation id):
-
-- The inbox: one ``deque`` of ``{notice, payload, correlation, seq}`` per root in arrival order,
-  in ``api._inbox`` under ``api._inbox_lock``, a LEAF lock (one dict or deque operation per hold,
-  nothing taken under it), bounded by ``MAX_NOTICE_INBOX``; ``drop_inbox`` drops it. ``seq`` is
-  ``None`` with the event log off. With the log on (D-032) an entry holds its place as PENDING
-  (never taken) until its ``notice/send`` checkpoint is written, then ``seq`` is that line's;
-  ``rebuilt_inbox(log, root_id)`` reads the sends with no deliver back (``LogCorruptError`` for
-  one the log cannot give back) and ``restore_inbox`` puts them in front of the inbox
-  (``API.resume`` calls both; ``fork`` and ``restore_session`` carry no notice). The rebuilt inbox
-  may pass the cap (lines of cancelled ``anotify`` calls): none is dropped, new ones are refused.
-- ``settle_wait(api, root_id, frames, state, config, data) -> bool``: ``True`` when it wrote a
-  record (final, or for a several-notice wait the ``running`` one with the arrivals so far). A ``running`` record of the state in another mode ends ``failed/unknown_target``;
-  a set cancel token of the API's run context ends the wait ``aborted/cancelled`` (the notice
-  stays queued); else the FIRST queued notice that matches (the name; with a ``correlation_key``,
-  the value of that key, same type) is taken: ONE ``update_context`` of the ``returns`` (the
-  primitive rule, ``primitive_run.returned``) and the final record (``ok`` with the payload as
-  ``value``, cut by ``bounded_value``, or ``failed/return_keys_missing``), written only while the
-  frame is the idle top (``SettleSite``); then its ``notice/deliver`` (log on) and the notice
-  leaves the inbox. A ``BaseException`` propagates with the record ``running`` and the notice
-  queued. A several-notice wait (``notices``, plan b437dce8 step 6) takes, in arrival order, the
-  FIRST matching notice of each name it does not hold yet, until its ``mode`` is met (a notice
-  past that, and a second of one name, stay queued), in ONE write: the ``running`` record whose
-  ``value`` lists the ``{notice, payload}`` arrivals so far (and ``sends``, the log ``seq`` of each,
-  so a send a crash gave back is consumed and not collected twice), or, once met, the ``ok`` record
-  whose ``value`` is that list (the ``returns`` get it whole). One ``notice/deliver`` per send,
-  written after the record. Every ``value`` here is cut by ``bounded_value`` (prompts show the
-  record); a partial list that the cut changes is kept whole, in the same write, under the internal
-  key ``CONTEXT_KEY_WAIT_ARRIVALS`` (never in a prompt, carried by the log and a resume), and that
-  key is cleared by the final write.
-  A wait with a ``timeout_seconds`` (plan b437dce8 step 7, D-003, D-013) is checked for its
-  deadline FIRST, after the cancel token and before the inbox: a spent ``deadline`` of the
-  ``running`` record (``wait.expired``) ends it ``failed/budget_spent`` with the arrivals so far
-  of a several-notice wait as ``value`` and no ``returns``; a notice that arrived after the
-  deadline never revives the wait and stays queued (only the sends the record already holds are
-  consumed). The state's own config decides whether a timeout applies, never the record.
-- ``deadline(api, conversation_id)``: the ``deadline`` of the record of a top that waits for a
-  notice (``wait.deadline_of``), ``0.0`` for a top that is a wait state whose record already ended
-  ``failed/budget_spent`` (a take-back settled it and no step has left the state yet: it owes the
-  leg to ``on_timeout``), else ``None``; the ``Runner`` reads it to sweep spent waits.
-- ``suspension_of(api, conversation_id)``: ``Reason.AWAITING_NOTICE`` when the top frame is a wait
-  state with its own ``running`` record, or a ``parallel`` state whose runs have started and not
-  joined yet (``parallel_spawn.waiting_join``), ``Reason.AWAITING_APPROVAL`` when it is a ``call`` state
-  whose own primitive record waits for its approver (``primitive_run.awaits_approval``, D-033),
-  else ``None``; reads through ``_stack_lock``, ``peek_turn`` and ``copy_raw_context_data``
-  only, so it never waits for a turn. ``notify`` settles only the first: a notice never asks an
-  approver, and nothing here answers one.
-- ``awaited(api, conversation_id)``: the ``WaitStateConfig`` of a top that waits for a notice and
-  ``{correlation_key: value}`` (empty with no key), else ``None``; ``notice_entry(notice, payload,
-  correlation)`` checks a notice as ``notify`` does (``ValueError``); ``matches(entry, config,
-  data)`` is THE rule of which wait takes which notice (any of its names, the correlation as
-  above). The ``Runner`` reads all three (D-034).
-- ``NoticesMixin``: ``notify``, ``anotify`` and ``get_suspension`` (their docstrings).
+The inbox is one ``deque`` of ``{notice, payload, correlation, source, seq}`` per root, in
+``api._inbox`` under ``api._inbox_lock``, a LEAF lock, bounded by ``MAX_NOTICE_INBOX``. With
+the event log on an entry is PENDING (never taken) until its ``notice/send`` is written;
+``seq`` is then that line's, and ``None`` with the log off.
 """
 
 from __future__ import annotations
@@ -190,7 +139,9 @@ def matches(
     config: WaitStateConfig | ChildJoin,
     data: Mapping[str, Any],
 ) -> bool:
-    """Whether the waiting state takes a queued notice (see the module docstring)."""
+    """Whether the waiting state takes a queued notice (THE rule; the ``Runner`` reads it too):
+    one of the state's names, not pending and, with a ``correlation_key``, a correlation equal
+    to the value of that key (same type)."""
     if entry.get("seq") is _PENDING or entry["notice"] not in config.notice_names:
         return False
     if isinstance(
@@ -238,7 +189,8 @@ async def _durable(api: _ApiSurface, root_id: str, entry: dict[str, Any]) -> Non
 
 # A resume gives back each accepted notice as its line holds it (redacted); never re-apply the payload cap or drop one, refuse only what the log cannot give back.
 def rebuilt_inbox(log: EventLog, root_id: str) -> list[dict[str, Any]]:
-    """The notices a resume gives back (see the module docstring), as their lines hold them."""
+    """The sends with no deliver that a resume gives back, as their log lines hold them
+    (``LogCorruptError`` for one the log cannot give back). The result may pass the inbox cap."""
     entries = []
     for send in undelivered_notices(log.read(root_id)):
         try:
@@ -278,7 +230,24 @@ async def settle_wait(
     config: WaitStateConfig,
     data: Mapping[str, Any],
 ) -> bool:
-    """Apply the waiting record at the top of the stack (see the module docstring)."""
+    """Apply the waiting record at the top of the stack; True when it wrote a record.
+
+    In order:
+
+    1. A ``running`` record of the state in another mode ends ``failed/unknown_target``.
+    2. A set cancel token ends the wait ``aborted/cancelled`` (a held leg writes nothing).
+    3. A spent deadline ends it ``failed/budget_spent`` with no ``returns``: checked before
+       the inbox, so a late notice never revives the wait. The state's own config decides
+       whether a timeout applies, never the record.
+    4. The first queued notice that matches is taken: ONE write of the ``returns`` and the
+       final record, then its ``notice/deliver``, and only then it leaves the inbox.
+
+    A several-notice wait takes, in arrival order, the first matching notice of each name it
+    does not hold yet until its ``mode`` is met, in one write: the ``running`` record with
+    the arrivals so far and their ``sends`` (a send a crash gave back is consumed, never
+    collected twice), or the ``ok`` record whose ``value`` is that list. A
+    ``BaseException`` propagates with the record ``running`` and the notice queued.
+    """
     site = SettleSite(api, root_id, frames[-1], state.id, config.result_key)
     record: Any = data.get(config.result_key)
 
@@ -297,7 +266,7 @@ async def settle_wait(
         if is_running_unserved(record, state.id, WAIT_MODE):
             return write(Status.FAILED, Reason.UNKNOWN_TARGET)  # a mode no one serves
         return False
-    # a queued notice stays queued; a held leg leaves the wait as it is (D-049)
+    # a queued notice stays queued; a held leg leaves the wait as it is
     if cancelled(api):
         return False if holds_run(api) else write(Status.ABORTED, Reason.CANCELLED)
     with api._inbox_lock:
@@ -525,7 +494,9 @@ def _waiting(api: _ApiSurface, conversation_id: str) -> tuple[Reason, Any, Any] 
 
 
 def deadline(api: _ApiSurface, conversation_id: str) -> float | None:
-    """The deadline a sweep reads of the top of *conversation_id* (see the module docstring)."""
+    """The deadline a sweep (the ``Runner``) reads of the top of *conversation_id*: that of the
+    record of a top that waits for a notice; ``0.0`` for a wait state whose record already
+    ended ``failed/budget_spent`` and that no step has left yet; else ``None``."""
     found = _top(api, conversation_id)
     if found is None or kind_of(found[0]).name != "wait":
         return None
@@ -542,7 +513,10 @@ def deadline(api: _ApiSurface, conversation_id: str) -> float | None:
 
 
 def suspension_of(api: _ApiSurface, conversation_id: str) -> Reason | None:
-    """Why the top frame waits on a record of its own, or ``None`` (see the module docstring)."""
+    """Why the top frame waits on a record of its own, or ``None``: ``Reason.AWAITING_NOTICE``
+    for a wait state with its own ``running`` record or a ``parallel`` state whose runs have
+    not joined yet; ``Reason.AWAITING_APPROVAL`` for a ``call`` or ``parallel`` state whose own
+    record waits for its approver. Never waits for a turn."""
     found = _waiting(api, conversation_id)
     return None if found is None else found[0]
 
@@ -550,7 +524,8 @@ def suspension_of(api: _ApiSurface, conversation_id: str) -> Reason | None:
 def awaited(
     api: _ApiSurface, conversation_id: str
 ) -> tuple[WaitStateConfig | ChildJoin, dict[str, Any]] | None:
-    """What a top that waits for a notice takes, or ``None`` (see the module docstring)."""
+    """What a top that waits for a notice takes, or ``None``: its config and
+    ``{correlation_key: value}`` (empty with no key). The ``Runner`` reads it."""
     found = _waiting(api, conversation_id)
     if found is None or found[0] is not Reason.AWAITING_NOTICE:
         return None
@@ -575,35 +550,26 @@ class NoticesMixin(_ApiSurface):
 
         The notice joins the conversation's inbox in arrival order. It is taken at once when the
         top of the stack is a wait state that waits for it (the name; with a ``correlation_key``,
-        the value of that key, same type) and no turn is in flight: the record becomes ``ok`` with
-        the payload as ``value`` and the ``returns`` merge; the next step routes on it. Otherwise
-        the end of the turn in flight, a later arrival at such a state or the next entry takes
-        it. Never waits for a turn. ``payload`` is JSON data of at most
-        ``MAX_NOTICE_PAYLOAD_CHARS`` characters (a copy is kept); ``correlation`` is ``None``, an
-        int or a text of 1 to 256 characters. With an event log the notice is durable before it
-        can be taken (its ``notice/send`` checkpoint) and ``API.resume`` gives back a notice that
-        was not delivered: delivery is at least once after a crash.
+        the value of that key, same type) and no turn is in flight; otherwise the end of the turn
+        in flight, a later arrival at such a state or the next entry takes it. Never waits for a
+        turn. A notice is never a user message or an approval answer. With an event log it is
+        durable before it can be taken, and delivery is at least once after a crash.
 
-        ``source`` (a ``MessageSource``, default ``USER``) is who sent it, and the ``notice/send``
-        line records it. A ``RUN`` notice (written by another run) is data under the run-untrusted
-        label: each string leaf of its payload is sanitized and starts with ``RUN_UNTRUSTED_LABEL``
-        when a waiting state takes it (``taken_payload``), it is refused while the conversation
-        waits for an approval, and it is never a user message or an approval answer (a notice of
-        any source is neither). A conversation that waits for a user message
-        (``needs_user_input``) is an observation of one run loop, never stored, so no refusal
-        reads it: a notice there is only queued.
+        Args:
+            payload: JSON data of at most ``MAX_NOTICE_PAYLOAD_CHARS`` characters (copied).
+            correlation: ``None``, an int or a text of 1 to 256 characters.
+            source: Who sent it (a ``MessageSource``, default ``USER``). A ``RUN`` notice
+                (written by another run) is untrusted data: each string leaf of its payload
+                is sanitized and starts with ``RUN_UNTRUSTED_LABEL`` when a state takes it.
 
         Raises:
             ValueError: a bad name (an ASCII identifier of at most 64 characters), payload,
-                correlation or source, or a conversation this API does not hold; nothing is queued.
-            FSMError: the inbox holds ``MAX_NOTICE_INBOX`` notices; nothing is queued or dropped.
-                A ``RUN`` notice for a conversation whose suspension is ``awaiting_approval``:
-                one WARNING, nothing is queued or logged.
-                With the log on, a ``notice/send`` that cannot be written raises its
-                ``EventLogError`` and nothing is queued.
+                correlation or source, or a conversation this API does not hold.
+            FSMError: a full inbox (``MAX_NOTICE_INBOX``), or a ``RUN`` notice for a
+                conversation that waits for an approval.
+            EventLogError: with the log on, a ``notice/send`` that cannot be written.
 
-        ``run_sync`` over ``anotify``. Taking it at once is best effort: an ``FSMError`` there (the
-        frame got busy) is one WARNING and the notice stays queued.
+        Nothing is queued when it raises.
         """
         run_sync(
             self.anotify(
@@ -629,7 +595,7 @@ class NoticesMixin(_ApiSurface):
         if (
             entry["source"] is MessageSource.RUN
             and suspension_of(self, conversation_id) is Reason.AWAITING_APPROVAL
-        ):  # only its approver answers it (D-033); a peer's text is not even queued
+        ):  # only its approver answers it; a peer's text is not even queued
             logger.warning(
                 f"Notice {notice!r} from a run is refused: conversation "
                 f"{conversation_id} waits for an approval"
@@ -659,7 +625,7 @@ class NoticesMixin(_ApiSurface):
         if logged:
             await _durable(self, conversation_id, entry)
         if suspension_of(self, conversation_id) is not Reason.AWAITING_NOTICE:
-            # nothing waits for a notice now (a pending approval is its approver's alone, D-033):
+            # nothing waits for a notice now (a pending approval is its approver's alone):
             # a later arrival or the end of a turn takes it
             return
         from .calls import settle  # here: `calls` imports this module (`settle_wait`)
@@ -675,14 +641,10 @@ class NoticesMixin(_ApiSurface):
     def get_suspension(self, conversation_id: str) -> Reason | None:
         """Why the conversation waits on a record of its own, or ``None``.
 
-        ``Reason.AWAITING_NOTICE`` while the top frame of its stack is a ``wait`` state with its
-        own ``running`` record (a run loop returns with it; ``notify`` wakes it).
-        ``Reason.AWAITING_APPROVAL`` while it is a ``call`` state whose approver answered that
-        the decision is pending (its record ``running`` with ``awaiting: "approval"`` and no
-        ``started`` marker): the next entry asks the approver again, and nothing else answers
-        it. ``None`` when it does not wait so: it runs, it ended, it was closed, or this ``API``
-        does not hold it.
-        ``needs_user_input`` is never returned: it is an observation of one run loop (the dwell
-        rule, ``AdvanceResult.suspended``), never a stored state. Never waits for a turn.
+        ``Reason.AWAITING_NOTICE`` while the top frame of its stack waits for a notice
+        (``notify`` wakes it). ``Reason.AWAITING_APPROVAL`` while its approver answered that
+        the decision is pending: the next entry asks the approver again, and nothing else
+        answers it. ``needs_user_input`` is never returned: it is an observation of one run
+        loop (``AdvanceResult.suspended``), never a stored state. Never waits for a turn.
         """
         return suspension_of(self, conversation_id)

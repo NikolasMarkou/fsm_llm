@@ -1,25 +1,14 @@
 """The push side of ``settle``: the frame request of a ``call`` state.
 
-Moved out of ``calls.py`` (plan b437dce8 step 2, a pure move: no body changed) so ``calls.py``
-keeps the pop side, the settle loop and the marks. ``calls._round`` calls ``_try_push``;
-``_try_push`` decides which kind applies in place (``parallel_run.py``, ``notices.py``,
-``primitive_run.py``) and which kind pushes a frame (``_push_plan``). The contract of ``settle``
-is in ``calls.py``.
+``calls._round`` calls ``_try_push``, which decides which record is applied in place
+(``parallel_run.py``, ``notices.py``, ``primitive_run.py``, ``spawn_run.py``) and which pushes
+a frame (``_push_plan``). Everything a push uses comes from the parent's own definition and
+context, never the record.
 
-Interface contract (module private to ``engine/api``; callers: ``calls.py`` only):
-
-- ``_SETTLED_KINDS``: the state kinds whose records ``settle`` applies.
-- ``_settled_state(frame, state_id)``: the state of that id when its kind is settled, else ``None``.
-- ``_try_push(api, root_id, frames, state_id, greetings) -> bool``: ``True`` when the stack or a
-  record changed; the greeting of a pushed child is appended to ``greetings``. A call that
-  cannot run is refused through ``SettleSite.refuse`` (``settle_site.py``).
-- A ``call`` state that evaluates a graph value is applied by ``eval_run.push_eval``, which
-  pushes through ``_push_plan``. A frame pushed from inside an evaluated graph inherits its
-  ``EvalScope``; a target outside the scope's allow-list resolves to nothing, and a ``spawn``
-  from inside one is refused ``push_failed``.
-- The frame of a ``call`` state is one child run: it is charged on the run ledger of the API's
-  context (``RunBudget.max_runs``) before it is pushed, once per request (a push that is retried
-  is not charged again), and a refused charge ends the call ``failed/budget_spent``.
+A ``spawn`` from inside an evaluated graph or a role frame is refused ``push_failed``. The
+frame of a ``call`` state is one child run: it is charged on the run ledger of the API's
+context before it is pushed, once per request, and a refused charge ends the call
+``failed/budget_spent``.
 """
 
 from __future__ import annotations
@@ -93,10 +82,8 @@ def _settled_state(frame: FSMStackFrame, state_id: str) -> State | None:
 
 def _charge_child_run(api: _ApiSurface, frame_id: str, state_id: str) -> bool:
     """Count the child run of the call request of *state_id* in the frame *frame_id* on the run
-    ledger of the API's context (``RunContext.budget``, or the ``run_ledger`` a leg's view of its
-    context carries); False when ``max_runs`` is spent. A request that is already counted
-    (``CallMarks.charged``: its push was cancelled, or found another frame on top) is not counted
-    again."""
+    ledger of the API's context; False when ``max_runs`` is spent. A request that is already
+    counted (``CallMarks.charged``) is not counted again."""
     context = getattr(api, "_context", None)
     ledger = getattr(context, "run_ledger", None) or getattr(context, "budget", None)
     if ledger is None:
@@ -122,18 +109,22 @@ async def _try_push(
     state_id: str,
     greetings: list[str],
 ) -> bool:
+    """Apply the ``running`` record of the top state; True when the stack or a record changed.
+
+    The greeting of a pushed child is appended to ``greetings``.
+    """
     top = frames[-1]
     state = _settled_state(top, state_id)
     if state is None:
         return False
     kind = kind_of(state).name
     if kind == "parallel":
-        # tools applied in place after the commit, once, never pushed (plan e2f26d0e step 9)
+        # tools applied in place after the commit, once, never pushed
         data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
         assert state.parallel is not None  # kind_of read it
         return await settle_parallel(api, root_id, frames, state, state.parallel, data)
     if kind == "wait":
-        # a queued notice taken in place after the commit, never pushed (plan 9ee64bbc step 9)
+        # a queued notice taken in place after the commit, never pushed
         data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
         assert state.wait is not None  # kind_of read it
         return await settle_wait(api, root_id, frames, state, state.wait, data)
@@ -146,11 +137,11 @@ async def _try_push(
     site = SettleSite(api, root_id, top, state_id, config.result_key, moved)
     if not is_running_in_mode(record, state_id, TARGET_MODE_FRAME):
         if is_running_in_mode(record, state_id, TARGET_MODE_PRIMITIVE):
-            # a tool: applied in place after the commit, once, never pushed (plan 31d45e86)
+            # a tool: applied in place after the commit, once, never pushed
             return await settle_primitive(api, root_id, frames, state, config, data)
         if is_running_in_mode(record, state_id, TARGET_MODE_SPAWN):
-            # a run of its own under the Runner, started once after the commit (plan b437dce8
-            # step 11, D-001): never pushed, never popped
+            # a run of its own under the Runner, started once after the commit: never pushed,
+            # never popped
             manager = api.fsm_manager
             ambient = manager._bindings.ambient.get(top.conversation_id)
             if (ambient is not None and len(frames) > 1) or (
@@ -262,16 +253,14 @@ async def _push_plan(
     bound: EvalScope | None = None,
 ) -> bool:
     """The push of a frame: the stack bound, ``apush_fsm`` with ONLY the data of
-    ``plan.inputs`` (``filter_caller_inputs``) over the seed of a program frame and
-    ``inherit_context=False``, the marks. ``preserve_history`` is the call
-    form's flag, handed to the push as ``push_fsm(preserve_history=)`` takes it (the caller's
-    exchanges become the child's history; they are no inputs, so the input filter never sees
-    them). ``ambient`` is the role of the call state (``role_frames.py``), kept under the
-    child's id BEFORE the child starts so its greeting speaks under it. ``bound`` is the scope of
-    an evaluated graph value (``eval_run.py``), kept the same way; with none, a frame pushed from
-    inside an evaluated graph inherits that graph's scope. ``True`` when the stack or the record
-    changed; a refusal is written by ``refuse``. A push that finds another frame on top after
-    the greeting was awaited pushes nothing and writes nothing, ``False``: the request waits."""
+    ``plan.inputs`` (``filter_caller_inputs``) and ``inherit_context=False``, the marks.
+
+    ``ambient`` (the role of the call state) and ``bound`` (the scope of an evaluated graph
+    value) are kept under the child's id BEFORE the child starts, so its greeting runs under
+    them; with no ``bound``, a frame pushed from inside an evaluated graph inherits that
+    graph's scope. ``True`` when the stack or the record changed; a refusal is written by
+    ``refuse``. A push that finds another frame on top after the greeting was awaited pushes
+    nothing and writes nothing: the request waits."""
     top = frames[-1]
 
     def ended(changed: bool) -> bool:
@@ -323,8 +312,8 @@ async def _push_plan(
         logger.warning(f"State '{state.id}': {error}; its child is pushed later")
         return False
     except LLMResponseError as error:
-        # the push rolled itself back (D-020): an outage of the greeting is a final `failed`
-        # record, so the failure edge fires on the next turn (D-026 (6)); it is not asked again
+        # the push rolled itself back: an outage of the greeting is a final `failed`
+        # record, so the failure edge fires on the next turn; it is not asked again
         return ended(refuse(reason_of_llm_error(error)))
     except (FSMError, ValueError) as error:
         logger.warning(

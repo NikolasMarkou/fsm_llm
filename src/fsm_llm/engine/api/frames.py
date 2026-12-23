@@ -1,45 +1,10 @@
 """Program frames: a ``call`` target that carries its own tools, upkeep and verdict.
 
 ``settle`` (``calls.py``) pushes and pops every frame; this module holds what differs when the
-resolved target has a ``program`` (``engine/kinds/frames.py``). The program of a frame lives
-in memory only: a restart, a resume or a fork rebuilds the frame's definition but not its
-program, and such a frame is never run on (``is_lost``).
-
-Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id; every
-function is private to the package). The programs of the open frames are one of the manager's
-``FrameBindings`` (``engine/kinds/bindings.py``), dropped with their conversations.
-
-- ``approvers_of(api, conversation_id, target=None)``: every approver that must grant a call of
-  the tool *target* in a frame, in the order they are asked: the program's own for a program
-  frame, else the ``API``'s, then the ones the role frames around it name (not for a program's
-  own step that runs no host tool). Empty: nobody can decide. ``approver_of(api, id, targets)``
-  is the one object a form that never asks judges them by (one with a policy first, else the
-  first).
-- ``ungrantable(api, conversation_id, target, flagged)``: whether no ask at all may let *target*
-  run in a program frame: a flagged tool of a program with no approver of its own (a role's
-  approver is not lent to it), or a step that runs host tools by itself under a role approver
-  with a policy (the policy would never see those calls).
-- ``resolve_frame(api, conversation_id, target)``: the frame target a state of that frame may
-  push or spawn, or ``None``. The one resolution of ``settle``, through the resolver Pass 1 asks
-  (``FrameBindings.scope_for``): no host target from inside a program frame, only the names of
-  the allow-list from inside an evaluated graph.
-- ``open_frame(api, resolved, inputs, state_id) -> OpenFrame | Reason``: the inputs filtered
-  as any frame input is, then ``program.build``. A ``Reason`` refuses the call with no child.
-- ``plan_frame(api, resolved, inputs, config, state_id) -> (resolved, PushPlan) | Reason``:
-  the push of a program target: the target as it will be recorded and the plan, whose budgets
-  are the tighter of the call state's and the program's.
-- ``bind_frame(api, opened, handed) -> (child_id, handed)``: a new id for a program frame,
-  its program kept BEFORE the child starts so its initial state sees its tools, and its seed
-  laid under the call's inputs (``None``: nothing to bind).
-- ``before_turn(api, root_id) -> bool``: the upkeep of the top frame before a turn. ``True``
-  when the upkeep raised: the frame is marked failed and ``settle`` must pop it before the
-  turn runs. A frame held elsewhere refuses the turn (``FSMError``) and is not failed.
-- ``frame_status(api, top, record) -> (program, failed, lost)``: whether the top frame holds
-  a program, whether its upkeep failed, and whether its caller's *record* says it had one
-  that is gone.
-- ``popped_context(api, root_id, top, state_id, config, pushed, target, *, ended, spent) ->
-  dict``: what the pop merges into the parent: the declared ``returns`` of a result that is
-  ``ok`` and the final record, which also holds the frame's answer as ``value``.
+resolved target has a ``program`` (``engine/kinds/frames.py``), and who must grant a tool
+call inside a frame. The program of a frame lives in memory only: a restart, a resume or a
+fork rebuilds the frame's definition but not its program, and such a frame is never run on:
+it is popped ``run_lost``, never resolved or rebuilt again.
 """
 
 from __future__ import annotations
@@ -138,8 +103,10 @@ def _role_approvers(api: _ApiSurface, conversation_id: str) -> tuple[Any, ...]:
 def approvers_of(
     api: _ApiSurface, conversation_id: str, target: str | None = None
 ) -> tuple[Any, ...]:
-    """Every approver that must grant a call of *target* in the frame *conversation_id*, each
-    object once (see the module docstring)."""
+    """Every approver that must grant a call of *target* in the frame *conversation_id*, in
+    the order they are asked, each object once: the program's own for a program frame, else
+    the ``API``'s, then the ones the role frames around it name (not for a program's own step
+    that runs no host tool). Empty: nobody can decide."""
     opened = api.fsm_manager._bindings.frames.get(conversation_id)
     own = api._approver if opened is None else opened.approver
     roles = _role_approvers(api, conversation_id)
@@ -156,7 +123,10 @@ def approvers_of(
 def ungrantable(
     api: _ApiSurface, conversation_id: str, target: str, flagged: bool
 ) -> bool:
-    """Whether no ask may let *target* run in the frame (see the module docstring)."""
+    """Whether no ask at all may let *target* run in a program frame: a flagged tool of a
+    program with no approver of its own (a role's approver is not lent to it), or a step that
+    runs host tools by itself under a role approver with a policy (the policy would never see
+    those calls)."""
     opened = api.fsm_manager._bindings.frames.get(conversation_id)
     if opened is None:
         return False
@@ -188,7 +158,9 @@ def approver_of(
 def resolve_frame(
     api: _ApiSurface, conversation_id: str, target: str
 ) -> ResolvedTarget | None:
-    """The frame target *target* is for a state of *conversation_id*, or ``None``."""
+    """The frame target a state of *conversation_id* may push or spawn, or ``None``: the one
+    resolution of ``settle``, through the resolver Pass 1 asks (no host target from inside a
+    program frame, only the allow-list from inside an evaluated graph)."""
     resolver, _tools = api.fsm_manager._scope_for(conversation_id)
     if resolver is None:
         return None
@@ -204,7 +176,8 @@ def open_frame(
     inputs: Mapping[str, Any],
     state_id: str,
 ) -> OpenFrame | Reason:
-    """One run of the program of *resolved*, or why it cannot be pushed."""
+    """One run of the program of *resolved* (the inputs filtered as any frame input is), or
+    the ``Reason`` it cannot be pushed for."""
     assert resolved.program is not None
     handed = filter_caller_inputs(
         inputs,
@@ -236,7 +209,9 @@ def plan_frame(
     config: CallStateConfig,
     state_id: str,
 ) -> tuple[ResolvedTarget, PushPlan] | Reason:
-    """The push of the program target *resolved*, or why there is none."""
+    """The push of the program target *resolved*, or the ``Reason`` there is none: the target
+    as it will be recorded and the plan, whose budgets are the tighter of the call state's and
+    the program's."""
     opened = open_frame(api, resolved, inputs, state_id)
     if isinstance(opened, Reason):
         return opened
@@ -258,8 +233,9 @@ def plan_frame(
 def bind_frame(
     api: _ApiSurface, opened: OpenFrame | None, handed: dict[str, Any]
 ) -> tuple[str | None, dict[str, Any]]:
-    """The child id and context of a program frame, bound before the child starts: its
-    initial state may apply a tool."""
+    """The child id and context of a program frame (``None`` and *handed* with no program).
+    The program is bound BEFORE the child starts, so its initial state sees its tools, and its
+    seed is laid under the call's inputs."""
     if opened is None:
         return None, handed
     child_id = str(uuid.uuid4())
@@ -268,7 +244,9 @@ def bind_frame(
 
 
 def before_turn(api: _ApiSurface, root_id: str) -> bool:
-    """The upkeep of the top program frame before its next turn (see the module docstring)."""
+    """The upkeep of the top program frame before its next turn. ``True`` when it raised: the
+    frame is marked failed and ``settle`` must pop it before the turn runs. A frame held
+    elsewhere refuses the turn (``FSMError``) and is not failed."""
     frames = frame_stacks(api).snapshot(root_id)
     if len(frames) < 2:
         return False
@@ -298,7 +276,8 @@ def before_turn(api: _ApiSurface, root_id: str) -> bool:
 def frame_status(
     api: _ApiSurface, top: FSMStackFrame, record: Any
 ) -> tuple[bool, bool, bool]:
-    """``(program, failed, lost)`` of the top frame, *record* being its caller's."""
+    """``(program, failed, lost)`` of the top frame: whether it holds a program, whether its
+    upkeep failed, and whether its caller's *record* says it had one that is gone."""
     opened = api.fsm_manager._bindings.frames.get(top.conversation_id)
     if opened is not None:
         return True, opened.failed is not None, False
@@ -318,7 +297,9 @@ def popped_context(
     ended: bool,
     spent: str | None,
 ) -> dict[str, Any]:
-    """The merge of a program frame's result into its parent (see the module docstring)."""
+    """What the pop of a program frame merges into its parent: the declared ``returns`` of a
+    result that is ``ok``, and the final record, which also holds the frame's answer as
+    ``value``."""
     result = _result(api, root_id, top, ended=ended, spent=spent)
     status, reason = result.status, result.reason
     if status not in _CALL_STATUSES:

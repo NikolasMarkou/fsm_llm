@@ -1,8 +1,5 @@
 """The turn entries of ``API`` (``TurnEntriesMixin``): ``start_conversation``, ``converse``,
-``advance`` and the two streams, their async twins, and the two helpers every entry shares.
-
-The module-level helpers stay module-level on purpose, and the streams stay lazy nested closures
-(the comments below say why).
+``advance`` and the two streams, their async twins, and the helpers every entry shares.
 """
 
 from __future__ import annotations
@@ -38,11 +35,8 @@ from .surface import _ApiSurface
 def _turn_errors(doing: str, do: str) -> Iterator[None]:
     """Map what escapes a turn entry of ``API`` to the public error contract.
 
-    Contract: ``doing`` / ``do`` name the entry in the log line and the error
-    message (``"processing"`` / ``"process"``, ``"streaming"`` / ``"stream"``).
-    ``ValueError`` and ``FSMError`` pass through unchanged; any other
-    ``Exception`` is logged and re-raised as ``FSMError`` chained from it.
-    ``BaseException`` (``GeneratorExit``, ``KeyboardInterrupt``) is untouched.
+    ``ValueError`` and ``FSMError`` pass through unchanged; any other ``Exception`` is
+    logged and re-raised as ``FSMError`` chained from it; a ``BaseException`` is untouched.
     """
     try:
         yield
@@ -59,10 +53,8 @@ def _with_greetings(
 ) -> str | None:
     """The reply of a step between the greetings of the children a call state pushed.
 
-    Contract: ``before`` are the greetings of the START settle (a child pushed before the step
-    ran) and ``after`` those of the END settle. ``reply`` unchanged when both are empty; else
-    the greetings of ``before``, the non-empty reply and the greetings of ``after``, joined by
-    one newline. Never raises.
+    ``before`` are the greetings of the START settle and ``after`` those of the END settle;
+    all are joined by one newline.
     """
     if not before and not after:
         return reply
@@ -73,10 +65,9 @@ def _with_greetings(
 async def _settle_after(api: _ApiSurface, conversation_id: str) -> Settled:
     """The END settle of a turn entry, after the committed turn was saved.
 
-    Contract: returns the greetings of the children pushed (empty when none or when settle
-    raised an ``Exception``, which is logged at WARNING); saves the session again when settle
-    changed something. A ``BaseException`` propagates. A root another entry settles is not refused:
-    its holder looks again (``wake``, plan 9ee64bbc D-029), so no queued notice is left behind.
+    Returns the greetings of the children pushed (empty when settle raised an ``Exception``,
+    which is a WARNING) and saves the session again when settle changed something. A root
+    another entry settles is not refused: its holder looks again (``wake``).
     """
     try:
         settled = await settle(api, conversation_id, wake=True)
@@ -94,11 +85,8 @@ async def _settle_after(api: _ApiSurface, conversation_id: str) -> Settled:
 
 
 def _auto_save_session(api: _ApiSurface, conversation_id: str) -> None:
-    """Save the session after a turn when ``api`` has a session store.
-
-    Contract: no-op without a store. Never raises for an ``Exception``: a
-    failed save is logged at WARNING and the turn's result stands.
-    """
+    """Save the session after a turn when ``api`` has a session store. A failed save is a
+    WARNING and the turn's result stands."""
     if api._session_store is None:
         return
     try:
@@ -117,13 +105,11 @@ def _open_stream(
 ) -> AsyncGenerator[str, None]:
     """The one stream entry of ``API``: the eager id check, then the lazy async generator.
 
-    Contract: the id is resolved NOW (``ValueError`` if unknown), so a stream never iterated
-    holds nothing. The generator streams ``fsm_manager.<manager_name>(id, *args)`` through
-    ``acall_stream`` under the event log scope and saves the session in its ``finally``
-    (also when closed early). Module level on purpose: see the comment below.
+    The id is resolved NOW (``ValueError`` if unknown), so a stream never iterated holds
+    nothing. The generator saves the session in its ``finally`` (also when closed early).
     """
     with _turn_errors(doing, do):
-        # D-014: _get_current_fsm_conversation_id already refreshed _last_accessed.
+        # _get_current_fsm_conversation_id already refreshed _last_accessed.
         current_fsm_id = api._get_current_fsm_conversation_id(conversation_id)
 
     # The conversation gate is taken lazily in the stream's first step (an abandoned stream leaks nothing); this stays a module-level generator, never a self-dispatched method.
@@ -134,7 +120,7 @@ def _open_stream(
                 frame_id = current_fsm_id
                 # A pending request (an abandoned stream, a restore, a resume, a failed
                 # greeting) is applied BEFORE the frame is read, so the message goes to the
-                # child it pushes (D-026 (3)); its greetings come first.
+                # child it pushes; its greetings come first.
                 started = await settle(api, conversation_id)
                 started = await upkeep_before_turn(api, conversation_id, started)
                 for greeting in started:
@@ -185,36 +171,18 @@ class TurnEntriesMixin(_ApiSurface):
         _suppress_start: bool = False,
         _conversation_id: str | None = None,
     ) -> tuple[str, str]:
-        """
-        Start new conversation with the 2-pass architecture.
+        """Start a new conversation; return ``(conversation_id, initial_response)``.
 
-        Args:
-            initial_context: Optional initial context data
-            max_steps: Lifetime turn budget of this conversation, instead of the
-                ``API`` default (``None``: the default, itself no limit).
-            max_seconds: Lifetime wall-clock budget, as ``max_steps``.
-            _suppress_start: Internal resume flag forwarded to
-                ``FSMManager.start_conversation(suppress_start=...)``. When True
-                the START_CONVERSATION handlers and the Pass-2 greeting are
-                skipped (used by ``restore_session``). Not part of the public
-                API; default False preserves normal start behavior.
-            _conversation_id: Internal, beside ``_suppress_start``: keep this id
-                instead of a minted one (``FSMManager.start_conversation(conversation_id=)``;
-                ``resume``). Sent to the manager only when given, so the default
-                call is unchanged. Not part of the public API.
+        The response is the empty string when the initial state is silent (empty
+        ``response_instructions``): no LLM call, nothing in the history.
 
-        Returns:
-            Tuple of (conversation_id, initial_response). The response is
-            the empty string when the initial state is silent (empty
-            ``response_instructions``): no LLM call, nothing in the history.
+        ``max_steps`` and ``max_seconds`` are the lifetime turn budget of this
+        conversation, instead of the ``API`` default (``ValueError`` when invalid).
+        ``_suppress_start`` and ``_conversation_id`` are internal: a restore skips
+        the START_CONVERSATION handlers and the greeting, a resume keeps its id.
 
-        Raises:
-            FSMError: ``initial_context`` is neither ``None`` nor a dict, or the
-                start failed (any other unexpected error is wrapped in it).
-            ValueError: an invalid ``max_steps`` or ``max_seconds``; passes through
-                unchanged, as at ``push_fsm`` and ``pop_fsm``.
-
-        ``run_sync`` over ``astart_conversation``, the one body.
+        Raises ``FSMError`` when ``initial_context`` is neither ``None`` nor a dict,
+        or the start failed (any other unexpected error is wrapped in it).
         """
         return run_sync(
             self.astart_conversation(
@@ -280,19 +248,12 @@ class TurnEntriesMixin(_ApiSurface):
             ) from e
 
     def converse(self, user_message: str, conversation_id: str) -> str:
-        """
-        Process message using the 2-pass architecture.
+        """Process one user message with the 2-pass turn and return the reply.
 
-        Args:
-            user_message: User's message
-            conversation_id: Existing conversation ID
-
-        Returns:
-            System response; the empty string when the turn ended on a silent
-            state (empty ``response_instructions``), which makes no Pass-2
-            call and records the user message only.
-
-        ``run_sync`` over ``aconverse``, the one body.
+        The reply is the empty string when the turn ended on a silent state
+        (empty ``response_instructions``), which makes no Pass-2 call and records
+        the user message only. A second turn on a busy conversation raises
+        ``FSMError`` and never waits.
         """
         return run_sync(self.aconverse(user_message, conversation_id))
 
@@ -304,7 +265,7 @@ class TurnEntriesMixin(_ApiSurface):
             # resolves its frame, so the message goes to the child it pushes.
             before = await settle(self, conversation_id)
             before = await upkeep_before_turn(self, conversation_id, before)
-            # D-014: _get_current_fsm_conversation_id already refreshed _last_accessed.
+            # _get_current_fsm_conversation_id already refreshed _last_accessed.
             current_fsm_id = self._get_current_fsm_conversation_id(conversation_id)
             with event_scope(self, conversation_id):
                 response: str = await acall(
@@ -320,35 +281,20 @@ class TurnEntriesMixin(_ApiSurface):
     def advance(self, conversation_id: str) -> AdvanceResult:
         """Run one step of the current state with no user message.
 
-        The same turn as ``converse`` (one turn at a time per conversation,
-        rollback on failure, every handler timing, extraction, transition
+        The same turn as ``converse`` (handlers, extraction, transition
         evaluation, Pass 2 from the post-transition state, session auto-save),
-        resolved on the top of the FSM stack. Differences from ``converse``:
-        nothing is appended to the history for a user and prompts carry no
-        user message.
+        resolved on the top of the FSM stack; nothing is appended to the history
+        for a user and prompts carry no user message.
 
-        Args:
-            conversation_id: Existing conversation ID.
+        Returns an ``AdvanceResult``: the state before and after, the transition
+        outcome, the reply (``None`` for a silent state), ``ended`` and
+        ``suspended`` (``Reason.AWAITING_NOTICE`` or ``Reason.AWAITING_APPROVAL``
+        when the step left the conversation waiting).
 
-        Returns:
-            ``AdvanceResult`` with the state before and after, the transition
-            outcome, the reply (``None`` for a silent state) and ``ended``;
-            ``suspended`` is ``Reason.AWAITING_NOTICE`` when the step left the
-            conversation waiting for a notice, ``Reason.AWAITING_APPROVAL`` when it
-            left a call waiting for its approver's answer (``get_suspension``).
-
-        Raises:
-            ValueError: unknown conversation ID.
-            FSMError: the conversation has ended (terminal state), a turn is
-                already running for it (a handler calling back, or another
-                thread), or the step failed. A failed step is rolled back as a
-                ``converse`` turn is: a Pass-2 or POST_PROCESSING failure
-                restores the whole turn; a failure in a Pass-1 handler
-                (CONTEXT_UPDATE, PRE_TRANSITION, POST_TRANSITION) follows the
-                same partial-commit rules as ``converse`` (keys extracted
-                before the failure can stay).
-
-        ``run_sync`` over ``aadvance``, the one body.
+        Raises ``ValueError`` for an unknown conversation ID and ``FSMError`` when
+        the conversation has ended, a turn is already running for it, or the step
+        failed. A Pass-2 or POST_PROCESSING failure restores the whole turn; a
+        failure in a Pass-1 handler keeps what Pass 1 already committed.
         """
         return run_sync(self.aadvance(conversation_id))
 
@@ -372,25 +318,13 @@ class TurnEntriesMixin(_ApiSurface):
             return result if waiting is None else _stamped(result, waiting)
 
     def converse_stream(self, user_message: str, conversation_id: str) -> Iterator[str]:
-        """Process message, streaming the response tokens.
+        """Process a message, streaming the reply.
 
-        Pass 1 (extraction + transitions) runs fully.  Pass 2 yields
-        response tokens as they arrive from the LLM.
-
-        This is a thin NON-generator wrapper: it resolves the current FSM
-        conversation id at CALL time, which validates existence AND refreshes
-        ``_last_accessed``, then returns a lazy nested-closure generator that
-        streams the reply.  Resolving eagerly means a created-but-not-yet-iterated
-        stream cannot skip validation or be reaped as stale mid-flight by
-        ``cleanup_stale_conversations``.
-
-        Args:
-            user_message: User's message.
-            conversation_id: Existing conversation ID.
-
-        Yields:
-            String chunks of the response as they arrive; nothing when the
-            turn ended on a silent state.
+        Pass 1 (extraction and transitions) runs fully, then Pass 2 yields the
+        reply chunks as they arrive; nothing when the turn ended on a silent
+        state. The conversation id is resolved at CALL time (``ValueError`` if
+        unknown, and the idle timer is refreshed), so a stream that was created
+        and not yet iterated cannot skip validation or be reaped as stale.
         """
         return iterate_sync(
             _open_stream(
@@ -422,26 +356,13 @@ class TurnEntriesMixin(_ApiSurface):
         the reply.
 
         The stream form of ``advance``: the same turn, resolved on the top of
-        the FSM stack at CALL time, run lazily. Only reply text is yielded; a
-        silent state (empty ``response_instructions``) yields no chunk, makes
-        no Pass-2 LLM call and appends nothing to the history.
-        Read the outcome of the step after the stream is exhausted with
-        ``get_current_state`` and ``has_conversation_ended``. The conversation
-        is claimed at the first ``next()`` and released when the stream
+        the FSM stack at CALL time (``ValueError`` for an unknown ID), run
+        lazily. A silent state yields no chunk. Read the outcome afterwards
+        with ``get_current_state`` and ``has_conversation_ended``. The
+        conversation is claimed at the first ``next()`` (``FSMError`` when it
+        has ended or a turn is already running) and released when the stream
         finishes, fails or is closed; a stream closed early keeps the partial
-        reply in the history and keeps the step (as ``converse_stream`` does).
-
-        Args:
-            conversation_id: Existing conversation ID.
-
-        Yields:
-            String chunks of the reply as they arrive.
-
-        Raises:
-            ValueError: unknown conversation ID (at call time).
-            FSMError: at the first ``next()``, when the conversation has ended
-                (terminal state) or a turn is already running for it; or when
-                the step failed, after its rollback.
+        reply in the history and keeps the step.
         """
         return iterate_sync(
             _open_stream(
