@@ -18,7 +18,7 @@ from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.meta.builder import MetaBuilderAgent
-from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.builders.fsm import _FsmDocument
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
 from fsm_llm.meta.exceptions import BuilderError
 from fsm_llm.meta.prompts import (
@@ -110,8 +110,9 @@ class TestSchemaAndPrompt:
 
 
 class TestTheBuilder:
-    def _builder(self) -> FSMArtifactBuilder:
-        builder = FSMArtifactBuilder().set_overview("B", "d")
+    def _builder(self) -> _FsmDocument:
+        builder = _FsmDocument()
+        builder.set_overview("B", "d")
         builder.set_role("voice", {"persona": "Calm."})
         builder.add_state("a", "A", "A", role="voice")
         builder.add_state("b", "B", "B")
@@ -120,11 +121,11 @@ class TestTheBuilder:
 
     def test_a_bad_role_name_is_refused(self):
         with pytest.raises(BuilderError, match="Role name"):
-            FSMArtifactBuilder().set_role("bad name", {})
+            _FsmDocument().set_role("bad name", {})
 
     def test_a_role_the_loader_would_refuse_is_refused(self):
         with pytest.raises(BuilderError, match="not a role"):
-            FSMArtifactBuilder().set_role("r", {"model": "openai/gpt-4o"})
+            _FsmDocument().set_role("r", {"model": "openai/gpt-4o"})
 
 
 class TestAssemblyRolesOn:

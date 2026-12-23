@@ -13,7 +13,7 @@ from typing import Any
 from fsm_llm import API
 from fsm_llm.meta.builder import assembly
 from fsm_llm.meta.builder.specs import _FSMSpec
-from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.builders.fsm import _FsmDocument
 from fsm_llm.meta.definitions import ArtifactType
 from fsm_llm.testing import ScriptedLLM
 
@@ -53,10 +53,10 @@ def _two_states(text: str | None = "Extract the email") -> str:
     )
 
 
-def _build(text: str) -> tuple[str, list[str], FSMArtifactBuilder]:
+def _build(text: str) -> tuple[str, list[str], _FsmDocument]:
     """The outcome and errors of the real assembly, and the builder the same reply fills."""
     outcome, errors, _ = assemble_reply(ArtifactType.FSM, text)
-    builder = FSMArtifactBuilder()
+    builder = _FsmDocument()
     if outcome != "malformed":
         assembly._assemble_fsm(_FSMSpec.model_validate(json.loads(text)), builder, None)
     return outcome, errors, builder
@@ -90,8 +90,8 @@ class TestAStateWithNoKeyTakesItsGateKeys:
     """D-046: a state with text and no required key extracts the keys its edges are gated on."""
 
     @staticmethod
-    def _start_builder() -> FSMArtifactBuilder:
-        builder = FSMArtifactBuilder()
+    def _start_builder() -> _FsmDocument:
+        builder = _FsmDocument()
         builder.add_state(
             "start",
             "d",
@@ -106,21 +106,6 @@ class TestAStateWithNoKeyTakesItsGateKeys:
             conditions=[{"description": "d", "requires_context_keys": ["size"]}],
         )
         return builder
-
-    def test_no_gate_keeps_the_text_at_state_level_and_removing_the_edge_restores_it(
-        self,
-    ):
-        builder = FSMArtifactBuilder()
-        builder.add_state("a", "d", "p", extraction_instructions="Note the mood")
-        builder.add_state("b", "d", "p")
-        builder.add_transition("a", "b", "go")  # no gate
-        assert builder.states["a"]["extraction_instructions"] == "Note the mood"
-        gated = self._start_builder()
-        gated.remove_transition("start", "next")
-        assert "field_extractions" not in gated.states["start"]
-        assert gated.states["start"]["extraction_instructions"].startswith(
-            "Extract the pizza"
-        )
 
 
 class TestWhatTheEngineDoes:
@@ -171,7 +156,7 @@ def _confirm(gate_value: str = "true", *, op: str = "==", extra_key: str = "") -
     )
 
 
-def _types(builder: FSMArtifactBuilder, state: str) -> dict[str, str]:
+def _types(builder: _FsmDocument, state: str) -> dict[str, str]:
     entries = builder.to_dict()["states"][state]["field_extractions"]
     return {e["field_name"]: e["field_type"] for e in entries}
 

@@ -1,7 +1,7 @@
 """Assembly of one build reply into a ``Draft``.
 
 ``assemble_reply`` parses the untrusted reply into a typed spec (``specs.py``) and routes it to
-``_assemble_fsm`` (an FSM, on a fresh ``FSMArtifactBuilder``) or to ``assemble_workflow`` and
+``_assemble_fsm`` (an FSM, on a fresh ``_FsmDocument``) or to ``assemble_workflow`` and
 ``assemble_agent`` (``meta/builders/executables.py``, the profiles of the two document types);
 every route ends in the same ``Draft`` record.
 """
@@ -16,14 +16,17 @@ from pydantic import ValidationError
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
-from fsm_llm.meta.builders import FSMArtifactBuilder
 from fsm_llm.meta.builders.executables import (
     Draft,
     Target,
     assemble_agent,
     assemble_workflow,
 )
-from fsm_llm.meta.builders.fsm import check_context_key, check_role_name
+from fsm_llm.meta.builders.fsm import (
+    _FsmDocument,
+    check_context_key,
+    check_role_name,
+)
 from fsm_llm.meta.constants import MetaBuildOutcome, MetaDefaults
 from fsm_llm.meta.definitions import ArtifactType
 from fsm_llm.meta.exceptions import BuilderError
@@ -110,7 +113,7 @@ def _draft(
             targets,
             lookup,
         )
-    builder = FSMArtifactBuilder()
+    builder = _FsmDocument()
     errors = _assemble_fsm(spec, builder, roles) if isinstance(spec, _FSMSpec) else []
     return errors, Draft(
         builder.to_dict(),
@@ -122,7 +125,7 @@ def _draft(
 
 
 def _assemble_fsm(
-    spec: _FSMSpec, builder: FSMArtifactBuilder, roles: RoleFacts | None = None
+    spec: _FSMSpec, builder: _FsmDocument, roles: RoleFacts | None = None
 ) -> list[str]:
     """FSM assembly: overview, roles, states in order (the first is initial), gated edges.
 
@@ -212,9 +215,7 @@ def _assemble_fsm(
     return errors
 
 
-def _assemble_roles(
-    specs: Any, builder: FSMArtifactBuilder, facts: RoleFacts
-) -> list[str]:
+def _assemble_roles(specs: Any, builder: _FsmDocument, facts: RoleFacts) -> list[str]:
     """The ``roles`` of a reply onto ``builder``, one error line per role refused (roles on)."""
     if specs is None:
         return []
@@ -230,7 +231,7 @@ def _assemble_roles(
 
 
 def _state_role(
-    sid: str, value: Any, builder: FSMArtifactBuilder
+    sid: str, value: Any, builder: _FsmDocument
 ) -> tuple[str | None, list[str]]:
     """The role a state wears: ``(name | None, error lines)`` (roles on). An empty ``role``
     is no role; a name that is not a defined role is refused and the state is added without

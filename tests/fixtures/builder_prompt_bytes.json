@@ -1,13 +1,13 @@
 {
   "cases": {
-    "assemble/gated": "ad86a2a6f3d0f7656e63b474f372c5caa978ad7b3d2cb20bb6e3295087c4fbe6",
-    "assemble/plain": "2ab5c2e1f77c2e3df27457a64b91afa542f31f1cddfed55dd714faf694b002a4",
-    "assemble/refused-items": "9febbf81e29ca546971589926a1cd7919fbdca4ad136acf63b809de6f0657cab",
-    "assemble/roles-key": "ca508b99f88264eefd0c4e5a804d236b90d8e14905eedebce67f194fda33845b",
-    "assemble/roles-unknown-role": "75213e9e0a5cf465cb984e7ac263eb6721cbfc63ff9992f98ab4771c7e861a27",
-    "assemble/roles-wrong-type": "5eaa88e5197ddd57311e6e09922607b6d95f38e7cca58e9213f17aee30b111af",
-    "assemble/schema-echo": "443aaee71f9d40c739584127c422fb3b940c88ab99201c260c427f3c14e4730a",
-    "assemble/wrong-type": "905b549dddf63798e83a12c965148d6f975affbbad08f162b432696861591a51",
+    "assemble/gated": "a94cbe1b4b135ca8f453a3d26f3a49b0b1a3fa9809123413256813ac28b3d542",
+    "assemble/plain": "0340384c198bc4fb67ca64a44317b13b236371df92bc99a78d7f1631737a928e",
+    "assemble/refused-items": "6e5cbd3f5be86a3b4fd5b36fd87dae8f0678cfda5a8bd68c939b543e85299b1c",
+    "assemble/roles-key": "76ea4559779ae7816359ed13e578f0de871e298b89db6f8a681ec81788bfcedf",
+    "assemble/roles-unknown-role": "4f56154fe259daba32531d92fcdbb9247e9bbb87f5b402fff294d3ed429e3f49",
+    "assemble/roles-wrong-type": "226330a5ed7c10fbea97a68362b17d9f69c3da08f447c595e59a4d76be29847f",
+    "assemble/schema-echo": "2c1b6d8144821b6610d49f447940628142eeb923b2b0d719c15b467645892d7d",
+    "assemble/wrong-type": "9ae81ab42a742f05ff3da80f8ab64dce04a0055ed1465410c82d96c252c4b1c0",
     "decompiled/design/appt.json": "95d91fed7fecc0dc488861a18f6b52a1afc6e924b3e1519bfc83617233bdd55e",
     "decompiled/design/pizza.json": "7542cd0441547633fe61e76c38b081660342f16a9fb30f765cd43c6eeaf44027",
     "decompiled/design/ticket.json": "00b7d360342c8d1fbe2af097fb30e4757888046e77e7a2c1229e6f5a658df9cb",
@@ -90,5 +90,5 @@
     "schema/fsm": "7c8e80ba95518b98d5c14eabe086c066c27275dc0aedc70d92682b0206d94c87",
     "schema/workflow": "13712b0ef24ebe57b8d65cb516fe90776f1d5b0652bccc0c39a7aed11ec4ac26"
   },
-  "parent": "6c23dd147022b45a47eb294ae35354550e1719ff"
+  "parent": "e9f32c316a8a3eab4e1ec118ebc0d1227d366f7e"
 }

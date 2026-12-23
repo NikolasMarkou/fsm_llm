@@ -16,7 +16,6 @@ from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LLMInterface
 from fsm_llm.meta.builder import assembly
-from fsm_llm.meta.builders import FSMArtifactBuilder
 from fsm_llm.meta.builders.executables import (
     Draft,
     agent_bases,
@@ -24,6 +23,7 @@ from fsm_llm.meta.builders.executables import (
     default_registry,
     workflow_targets,
 )
+from fsm_llm.meta.builders.fsm import _FsmDocument
 from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
 from tests.conftest import block_network
@@ -111,9 +111,9 @@ def offline_llm(monkeypatch):
 
 
 @pytest.fixture
-def fsm_builder() -> FSMArtifactBuilder:
+def fsm_builder() -> _FsmDocument:
     """Fresh FSM builder."""
-    return FSMArtifactBuilder()
+    return _FsmDocument()
 
 
 @functools.cache
@@ -175,9 +175,9 @@ def agent_reply(
 
 
 @pytest.fixture
-def populated_fsm_builder() -> FSMArtifactBuilder:
+def populated_fsm_builder() -> _FsmDocument:
     """FSM builder with some states and transitions already added."""
-    b = FSMArtifactBuilder()
+    b = _FsmDocument()
     b.set_overview("GreetingBot", "A simple greeting bot", persona="Friendly assistant")
     b.add_state("greeting", "Greet the user", "Welcome the user and ask their name")
     b.add_state(

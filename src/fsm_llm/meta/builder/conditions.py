@@ -3,7 +3,7 @@
 ``compile_when`` is the one place a model-written value becomes transition logic. The model
 writes ``{key, op, value}`` (strings); code checks the key (``check_context_key``), the op (the
 closed ``META_WHEN_OPS`` list) and the value, and returns one condition dict for
-``FSMArtifactBuilder.add_transition(conditions=[...])``. Nothing else of a reply reaches logic.
+``_FsmDocument.add_transition(conditions=[...])``. Nothing else of a reply reaches logic.
 """
 
 from __future__ import annotations

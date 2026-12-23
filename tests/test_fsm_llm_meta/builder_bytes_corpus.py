@@ -268,7 +268,7 @@ def _request_cases(record: dict[str, str]) -> None:
 def _assembly_cases(record: dict[str, str]) -> None:
     from fsm_llm.meta.builder import MetaBuilderAgent, assembly
     from fsm_llm.meta.builder.specs import _FSMSpec
-    from fsm_llm.meta.builders import FSMArtifactBuilder
+    from fsm_llm.meta.builders.fsm import _FsmDocument
     from fsm_llm.meta.constants import MetaContextKeys as K
     from fsm_llm.meta.definitions import ArtifactType
 
@@ -277,9 +277,9 @@ def _assembly_cases(record: dict[str, str]) -> None:
 
         def assemble(text: str = text) -> Any:
             outcome, errors, draft = assembly.assemble_reply(ArtifactType.FSM, text)
-            # the builder itself, assembled again, for the three summary levels (a malformed
-            # reply assembles nothing: an untouched builder)
-            builder = FSMArtifactBuilder()
+            # the document itself, assembled again, for the two summary levels (a malformed
+            # reply assembles nothing: an untouched document)
+            builder = _FsmDocument()
             if outcome != "malformed":
                 assembly._assemble_fsm(
                     _FSMSpec.model_validate(json.loads(text)), builder, None
@@ -290,7 +290,7 @@ def _assembly_cases(record: dict[str, str]) -> None:
                 "artifact": draft.document,
                 "summaries": [
                     builder.get_summary(detail_level=level)
-                    for level in ("minimal", "standard", "full")
+                    for level in ("standard", "full")
                 ],
             }
 

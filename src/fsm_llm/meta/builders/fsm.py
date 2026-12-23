@@ -1,4 +1,4 @@
-"""``FSMArtifactBuilder``: builds an ``FSMDefinition`` piece by piece."""
+"""The FSM document a model reply is assembled into, and the key and role name checks."""
 
 from __future__ import annotations
 
@@ -12,13 +12,11 @@ from pydantic import ValidationError
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.definitions import (
     ASCII_IDENTIFIER_PATTERN,
-    BuildError,
     FSMDefinition,
     Role,
     reachable_from,
 )
 from fsm_llm.core.definitions.role import is_role_name
-from fsm_llm.logging import logger
 from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.definitions import BuildProgress
 from fsm_llm.meta.exceptions import BuilderError
@@ -135,53 +133,23 @@ def _field_extractions(
     ]
 
 
-class FSMArtifactBuilder:
-    """Incrementally builds an FSMDefinition.
+class _FsmDocument:
+    """The FSM document one model reply is assembled into (``builder/assembly.py``).
 
-    Every ``set_*``/``add_*``/``update_*``/``remove_*`` mutator returns ``self`` and records
-    soft warnings, read once with ``take_warnings()``. A mutator raises ``BuilderError`` at
-    call time only for an unusable argument (empty id, unknown target). ``build()`` is strict:
-    ``BuildError`` unless ``validate_complete()`` is empty, else a deep copy of ``to_dict()``.
-    A subclass need not call ``super().__init__()``: the warnings list is lazy.
+    A mutator raises ``BuilderError`` only for an unusable argument (empty id, unknown
+    target), so a bad reply skips one item and never aborts the whole artifact.
     """
 
     def __init__(self) -> None:
-        super().__init__()
         self.name: str | None = None
         self.description: str | None = None
         self.persona: str | None = None
         self.initial_state: str | None = None
         self.states: dict[str, dict[str, Any]] = {}
-
-    # Never a class-level list (shared by all instances) and never drop the property: subclasses that skip super().__init__() must work.
-    @property
-    def _warnings(self) -> list[str]:
-        warnings: list[str] = self.__dict__.setdefault("_warnings", [])
-        return warnings
-
-    @_warnings.setter
-    def _warnings(self, value: list[str]) -> None:
-        self.__dict__["_warnings"] = value
-
-    def take_warnings(self) -> list[str]:
-        """Return the warnings recorded since the last call, and clear them."""
-        warnings, self._warnings = self._warnings, []
-        return warnings
-
-    @property
-    def _extraction_text(self) -> dict[str, str]:
-        """The model's extraction text per state (lazy, as ``_warnings``), kept so an update
-        re-derives the entries."""
-        text: dict[str, str] = self.__dict__.setdefault("_extraction_text_by_state", {})
-        return text
-
-    @property
-    def roles(self) -> dict[str, dict[str, Any]]:
-        """The roles of the document by name (lazy, as ``_extraction_text``: a subclass that skips
-        ``__init__`` still has the table). Empty unless the operator enabled roles for the
-        build; ``to_dict`` writes them only when there are some."""
-        table: dict[str, dict[str, Any]] = self.__dict__.setdefault("_role_table", {})
-        return table
+        # the model's extraction text per state, kept so a later edge re-derives the entries
+        self._extraction_text: dict[str, str] = {}
+        # empty unless the operator enabled roles; ``to_dict`` writes them only when there are some
+        self.roles: dict[str, dict[str, Any]] = {}
 
     # -- Mutation methods ---------------------------------------------------
 
@@ -190,19 +158,12 @@ class FSMArtifactBuilder:
         name: str,
         description: str,
         persona: str | None = None,
-    ) -> FSMArtifactBuilder:
-        """Set basic FSM metadata. Warnings go to ``take_warnings()``; returns self."""
-        warnings: list[str] = []
+    ) -> None:
+        """Set the name, the description and the persona."""
         self.name = name.strip()
         self.description = description.strip()
         if persona:
             self.persona = persona.strip()
-        if not self.name:
-            warnings.append("FSM name cannot be empty")
-        if not self.description:
-            warnings.append("FSM description cannot be empty")
-        self._warnings.extend(warnings)
-        return self
 
     def add_state(
         self,
@@ -213,15 +174,14 @@ class FSMArtifactBuilder:
         response_instructions: str | None = None,
         required_context_keys: list[str] | None = None,
         role: str | None = None,
-    ) -> FSMArtifactBuilder:
-        """Add a state. Warnings go to ``take_warnings()``; returns self.
+    ) -> None:
+        """Add a state; the first one added is the initial state until one is set.
 
         A bad key of ``required_context_keys`` or a ``role`` the table does not hold raises
         ``BuilderError`` and adds nothing. A state with keys carries
         ``extraction_instructions`` as one ``field_extractions`` entry per key and no
         state-level text.
         """
-        warnings: list[str] = []
         state_id = state_id.strip()
 
         if not state_id:
@@ -235,9 +195,6 @@ class FSMArtifactBuilder:
                     f"State '{state_id}' role '{role}' is not defined in roles",
                     action="add_state",
                 )
-        if state_id in self.states:
-            warnings.append(f"State '{state_id}' already exists; overwriting")
-
         self.states[state_id] = {
             "id": state_id,
             "description": description.strip(),
@@ -257,13 +214,6 @@ class FSMArtifactBuilder:
 
         if len(self.states) == 1 and self.initial_state is None:
             self.initial_state = state_id
-            warnings.append(
-                f"Auto-set initial state to '{state_id}' (first state added)"
-            )
-
-        logger.debug(f"Added state '{state_id}' to FSM builder")
-        self._warnings.extend(warnings)
-        return self
 
     def _apply_extraction(self, state_id: str) -> None:
         """Write the extraction text of ``state_id`` where it belongs.
@@ -321,8 +271,8 @@ class FSMArtifactBuilder:
                         continue
         return list(dict.fromkeys(found))
 
-    def set_role(self, name: str, role: dict[str, Any]) -> FSMArtifactBuilder:
-        """Define (or replace) the role ``name``; returns self.
+    def set_role(self, name: str, role: dict[str, Any]) -> None:
+        """Define (or replace) the role ``name``.
 
         ``role`` is the dict ``compile_role`` returns. The name goes through
         ``check_role_name``, at most ``MetaDefaults.MAX_ROLES`` roles are held, and the loader's
@@ -341,70 +291,6 @@ class FSMArtifactBuilder:
                 action="set_role",
             ) from e
         self.roles[name] = copy.deepcopy(role)
-        return self
-
-    def remove_state(self, state_id: str) -> FSMArtifactBuilder:
-        """Remove a state. A missing item is a no-op; returns self."""
-        if state_id not in self.states:
-            return self
-
-        del self.states[state_id]
-        self._extraction_text.pop(state_id, None)
-
-        for sid, state in self.states.items():
-            state["transitions"] = [
-                t for t in state["transitions"] if t["target_state"] != state_id
-            ]
-            self._apply_extraction(sid)
-
-        if self.initial_state == state_id:
-            self.initial_state = None
-
-        logger.debug(f"Removed state '{state_id}' from FSM builder")
-        return self
-
-    def update_state(self, state_id: str, **fields: Any) -> FSMArtifactBuilder:
-        """Update fields on an existing state. Warnings go to ``take_warnings()``; returns self."""
-        if state_id not in self.states:
-            raise BuilderError(
-                f"State '{state_id}' not found",
-                action="update_state",
-            )
-
-        warnings: list[str] = []
-        allowed = {
-            "description",
-            "purpose",
-            "extraction_instructions",
-            "response_instructions",
-            "required_context_keys",
-        }
-
-        for key, value in fields.items():
-            if key not in allowed:
-                warnings.append(f"Ignoring unknown field '{key}'")
-                continue
-            if value is None:
-                warnings.append(f"Ignoring None value for '{key}'")
-                continue
-            if key == "required_context_keys":
-                self.states[state_id][key] = _context_keys(value)
-                continue
-            if key == "extraction_instructions":
-                self._extraction_text[state_id] = str(value).strip()
-                continue
-            if not isinstance(value, str):
-                warnings.append(
-                    f"Field '{key}' should be a string, "
-                    f"got {type(value).__name__}; converting"
-                )
-                value = str(value)
-            value = value.strip()
-            self.states[state_id][key] = value
-
-        self._apply_extraction(state_id)
-        self._warnings.extend(warnings)
-        return self
 
     def add_transition(
         self,
@@ -413,8 +299,8 @@ class FSMArtifactBuilder:
         description: str,
         priority: int = MetaDefaults.DEFAULT_PRIORITY,
         conditions: list[dict[str, Any]] | None = None,
-    ) -> FSMArtifactBuilder:
-        """Add a transition between states; returns self."""
+    ) -> None:
+        """Add a transition between states."""
         if from_state not in self.states:
             raise BuilderError(
                 f"Source state '{from_state}' not found",
@@ -437,34 +323,15 @@ class FSMArtifactBuilder:
 
         self.states[from_state]["transitions"].append(transition)
         self._apply_extraction(from_state)
-        logger.debug(f"Added transition '{from_state}' -> '{target_state}'")
-        return self
 
-    def remove_transition(
-        self, from_state: str, target_state: str
-    ) -> FSMArtifactBuilder:
-        """Remove a transition. A missing item is a no-op; returns self."""
-        if from_state not in self.states:
-            return self
-
-        original = self.states[from_state]["transitions"]
-        filtered = [t for t in original if t["target_state"] != target_state]
-        if len(filtered) == len(original):
-            return self
-
-        self.states[from_state]["transitions"] = filtered
-        self._apply_extraction(from_state)
-        return self
-
-    def set_initial_state(self, state_id: str) -> FSMArtifactBuilder:
-        """Set the initial state; returns self."""
+    def set_initial_state(self, state_id: str) -> None:
+        """Set the initial state."""
         if state_id not in self.states:
             raise BuilderError(
                 f"State '{state_id}' not found",
                 action="set_initial_state",
             )
         self.initial_state = state_id
-        return self
 
     # -- Serialization ------------------------------------------------------
 
@@ -483,13 +350,6 @@ class FSMArtifactBuilder:
         if self.roles:
             result["roles"] = copy.deepcopy(self.roles)
         return result
-
-    def build(self) -> dict[str, Any]:
-        """Return a deep copy of ``to_dict()``; ``BuildError`` if incomplete."""
-        errors = self.validate_complete()
-        if errors:
-            raise BuildError(f"Incomplete fsm: {'; '.join(errors)}", errors=errors)
-        return copy.deepcopy(self.to_dict())
 
     # -- Validation ---------------------------------------------------------
 
@@ -620,20 +480,14 @@ class FSMArtifactBuilder:
         )
 
     def get_summary(self, detail_level: str = "full") -> str:
-        """Human-readable summary of the builder state.
-
-        ``detail_level`` is ``"minimal"`` (names and counts), ``"standard"`` (names, short
-        descriptions, targets) or ``"full"`` (everything including instructions); any other
-        value reads as ``"full"``.
-        """
-        if detail_level == "minimal":
-            return self._get_minimal_summary()
+        """Human-readable summary of the document: ``"standard"`` (names, short descriptions,
+        targets) or, for any other value, ``"full"`` (everything including instructions)."""
         if detail_level == "standard":
             return self._get_standard_summary()
         return self._get_full_summary()
 
     def _missing_line(self) -> list[str]:
-        """The ``Missing: ...`` tail of the minimal and standard summaries."""
+        """The ``Missing: ...`` tail of the standard summary."""
         missing = self.get_missing_fields()
         return [f"Missing: {', '.join(missing)}"] if missing else []
 
@@ -649,30 +503,6 @@ class FSMArtifactBuilder:
         """``[INITIAL]`` / ``[TERMINAL]`` for a state of the graph."""
         marker = " [INITIAL]" if node_id == initial else ""
         return marker + (" [TERMINAL]" if not node["transitions"] else "")
-
-    def _get_minimal_summary(self) -> str:
-        return "\n".join(
-            [
-                "=== FSM Builder Status ===",
-                f"Name: {self.name or '(not set)'} | Initial: {self.initial_state or '(not set)'}",
-                *self._minimal_lines(),
-                *self._missing_line(),
-            ]
-        )
-
-    def _minimal_lines(self) -> list[str]:
-        """The state list and edge count of the minimal summary."""
-        if not self.states:
-            return ["States: none yet"]
-        labels = [
-            sid + self._node_markers(sid, s, self.initial_state)
-            for sid, s in self.states.items()
-        ]
-        edges = sum(len(s["transitions"]) for s in self.states.values())
-        return [
-            f"States ({len(self.states)}): {', '.join(labels)}",
-            f"Transitions: {edges} defined",
-        ]
 
     def _get_standard_summary(self) -> str:
         parts: list[str] = [

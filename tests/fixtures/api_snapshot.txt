@@ -1331,25 +1331,6 @@ fsm_llm.meta.BuildProgress class(BaseModel)
   property percentage
 fsm_llm.meta.BuilderError class(MetaBuilderError, BuildError)
   def __init__(self, message: str, action: str | None = None, **kwargs: Any)
-fsm_llm.meta.FSMArtifactBuilder class
-  def __init__(self) -> None
-  def add_state(self, state_id: str, description: str, purpose: str, extraction_instructions: str | None = None, response_instructions: str | None = None, required_context_keys: list[str] | None = None, role: str | None = None) -> FSMArtifactBuilder
-  def add_transition(self, from_state: str, target_state: str, description: str, priority: int = 100, conditions: list[dict[str, Any]] | None = None) -> FSMArtifactBuilder
-  def build(self) -> dict[str, Any]
-  def get_missing_fields(self) -> list[str]
-  def get_progress(self) -> BuildProgress
-  def get_summary(self, detail_level: str = 'full') -> str
-  def remove_state(self, state_id: str) -> FSMArtifactBuilder
-  def remove_transition(self, from_state: str, target_state: str) -> FSMArtifactBuilder
-  property roles
-  def set_initial_state(self, state_id: str) -> FSMArtifactBuilder
-  def set_overview(self, name: str, description: str, persona: str | None = None) -> FSMArtifactBuilder
-  def set_role(self, name: str, role: dict[str, Any]) -> FSMArtifactBuilder
-  def take_warnings(self) -> list[str]
-  def to_dict(self) -> dict[str, Any]
-  def update_state(self, state_id: str, **fields: Any) -> FSMArtifactBuilder
-  def validate_complete(self) -> list[str]
-  def validate_partial(self) -> list[str]
 fsm_llm.meta.MetaBuilderAgent class
   def __init__(self, config: MetaBuilderConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), roles: RoleFacts | None = None, **api_kwargs: Any) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult

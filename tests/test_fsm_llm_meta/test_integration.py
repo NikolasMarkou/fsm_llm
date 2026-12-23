@@ -7,7 +7,7 @@ Tests reachability validation and result building.
 from __future__ import annotations
 
 from fsm_llm.meta.builder import MetaBuilderAgent
-from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.builders.fsm import _FsmDocument
 
 # ---------------------------------------------------------------------------
 # Reachability validation
@@ -16,7 +16,7 @@ from fsm_llm.meta.builders import FSMArtifactBuilder
 
 class TestReachabilityValidation:
     def test_all_reachable_no_errors(self):
-        b = FSMArtifactBuilder()
+        b = _FsmDocument()
         b.set_overview("Test", "Test FSM")
         b.add_state("start", "Start", "Start")
         b.add_state("end", "End", "End")
@@ -27,7 +27,7 @@ class TestReachabilityValidation:
         assert len(unreachable) == 0
 
     def test_transition_to_nonexistent_state(self):
-        b = FSMArtifactBuilder()
+        b = _FsmDocument()
         b.set_overview("Test", "Test FSM")
         b.add_state("start", "Start", "Start")
         b.add_state("end", "End", "End")

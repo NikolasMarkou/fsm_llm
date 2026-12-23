@@ -19,7 +19,6 @@ from typing import Any
 from fsm_llm.engine.executables.namespaces import EXECUTABLE_SOURCES
 
 from .builder import MetaBuilderAgent
-from .builders import FSMArtifactBuilder
 from .definition import build_meta_builder_fsm
 from .definitions import (
     ArtifactType,
@@ -57,7 +56,6 @@ __all__ = [
     "ArtifactType",
     "BuildProgress",
     "BuilderError",
-    "FSMArtifactBuilder",
     "MetaBuilderAgent",
     "MetaBuilderConfig",
     "MetaBuilderError",

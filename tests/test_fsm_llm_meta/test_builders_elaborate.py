@@ -6,34 +6,14 @@ config validation and false-positive fixes."""
 
 import pytest
 
-from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.builders.fsm import _FsmDocument
 from fsm_llm.meta.exceptions import BuilderError
 
-# ---- FSMArtifactBuilder Edge Cases -------------------------------------------
-
-
-class TestFSMBuilderUpdateStateTypeChecking:
-    """Bug fix: update_state should reject non-string values."""
-
-    def test_none_value_warns(self, populated_fsm_builder: FSMArtifactBuilder):
-        warnings = populated_fsm_builder.update_state(
-            "greeting", description=None
-        ).take_warnings()
-        assert any("None" in w for w in warnings)
-        # Original value should be preserved
-        assert populated_fsm_builder.states["greeting"]["description"] != ""
+# ---- _FsmDocument Edge Cases -------------------------------------------
 
 
 class TestFSMBuilderToDict:
     """Fix false positive: verify to_dict produces correct field values."""
-
-
-class TestFSMBuilderEdgeCases:
-    def test_remove_only_state_leaves_empty(self, fsm_builder: FSMArtifactBuilder):
-        fsm_builder.add_state("s1", "State", "Purpose")
-        fsm_builder.remove_state("s1")
-        assert len(fsm_builder.states) == 0
-        assert fsm_builder.initial_state is None
 
 
 class TestExceptionAttributes:
@@ -112,7 +92,7 @@ class TestSummaryContentAssertions:
     """Replace fragile length-based test with content assertions."""
 
 
-class _NoSuperFSMBuilder(FSMArtifactBuilder):
+class _NoSuperFSMBuilder(_FsmDocument):
     """A subclass that skips ``super().__init__()``."""
 
     def __init__(self) -> None:

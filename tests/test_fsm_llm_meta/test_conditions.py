@@ -13,7 +13,6 @@ import pytest
 
 from fsm_llm.meta.builder import MetaBuilderAgent
 from fsm_llm.meta.builder.conditions import ConditionError, compile_when
-from fsm_llm.meta.builders import FSMArtifactBuilder
 from fsm_llm.meta.builders.executables import Draft
 from fsm_llm.meta.definitions import ArtifactType
 from fsm_llm.meta.exceptions import BuilderError
@@ -119,19 +118,6 @@ class TestCompileWhen:
 # ---------------------------------------------------------------------------
 # The builder keeps required_context_keys
 # ---------------------------------------------------------------------------
-
-
-class TestBuilderKeys:
-    def test_update_state_replaces_the_keys_and_refuses_a_non_list(self):
-        builder = FSMArtifactBuilder()
-        builder.add_state("a", "d", "p", required_context_keys=["x"])
-        builder.update_state("a", required_context_keys=["y", "z"])
-        assert builder.states["a"]["required_context_keys"] == ["y", "z"]
-        with pytest.raises(BuilderError, match="must be a list"):
-            builder.update_state("a", required_context_keys="y")
-        with pytest.raises(BuilderError, match="looks like a secret"):
-            builder.update_state("a", required_context_keys=["api_key"])
-        assert builder.states["a"]["required_context_keys"] == ["y", "z"]
 
 
 # ---------------------------------------------------------------------------
