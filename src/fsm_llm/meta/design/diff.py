@@ -1,35 +1,14 @@
 """What changed between two drafts of one kind: ``diff_artifacts(kind, old, new) -> ArtifactDiff``.
 
-Pure Python, no model call. The result is data (``ArtifactDiff.changes``, for the monitor) and a
-stable bounded plain text (``ArtifactDiff.render()``, for the chat).
+Pure Python, no model call. The result is data (``ArtifactDiff.changes``) and a stable bounded
+plain text (``ArtifactDiff.render()``). ``version`` and ``handler_only_keys`` of an FSM are
+compared: a change there is a change. Condition texts are compared without the spacing around
+commas and brackets (the compiler writes ``small,medium`` where a person wrote
+``small, medium``). The ``id`` of a workflow or an agent is not compared: the compile writes it
+from the name and a save sets it to the library name.
 
-Interface contract
-------------------
-``diff_artifacts(kind, old, new)``: ``kind`` is ``fsm``, ``workflow`` or ``agent``; ``old`` and
-``new`` are documents (dicts) of that kind; anything else is a ``ValueError``. A missing or wrongly
-typed part reads as empty, so a half-written draft is diffed and never raises. The inputs are not
-changed. An unchanged pair gives an empty diff and ``render()`` equals ``NO_CHANGE_TEXT``.
-
-What is compared:
-
-- ``fsm``: every top-level key but ``states``, ``initial_state`` and ``roles`` (including
-  ``version`` and ``handler_only_keys``, which decides what the model may write: a change there is
-  a change); the roles (area ``role``, keyed by role name, with the fields that differ); the
-  initial state; states added, removed and changed (every state key but ``transitions``); edges
-  keyed ``(source, target)``: added, removed and changed (``priority``, ``description``, ``gate``,
-  which is the ``requires_context_keys`` and ``logic`` of the conditions, and the condition texts,
-  compared without the spacing around commas and brackets, since the compiler writes
-  ``small,medium`` where a person wrote ``small, medium``).
-- ``workflow``: the header, then ``body.fsm`` as an ``fsm`` (the steps are its states).
-- ``agent`` (a ``pattern`` document): the header, the base (``body.extends``), the task template
-  (``contract.input_templates.task``) and the options added, removed and changed.
-
-The document ``id`` of a workflow or an agent is not compared: the compile writes it from the name
-and a save sets it to the library name, so it moves with no change of the draft.
-
-Text from a document is untrusted: every echoed name or value goes through ``_echo`` (control
-characters stripped, ``[ ] < >`` and backticks defanged, cut), also inside ``Change.fields``, so no
-field of the result needs another scrub before it is printed.
+Text from a document is untrusted: every echoed name or value goes through ``_echo``, also
+inside ``Change.fields``, so no field of the result needs another scrub before it is printed.
 """
 
 from __future__ import annotations
@@ -160,7 +139,11 @@ def _render_change(change: Change) -> list[str]:
 def diff_artifacts(
     kind: str, old: Mapping[str, Any], new: Mapping[str, Any]
 ) -> ArtifactDiff:
-    """Diff two documents of one kind. See the module docstring for the contract."""
+    """Diff two documents (dicts) of one kind; the inputs are not changed.
+
+    ``ValueError`` for an unknown ``kind`` or a document that is not a dict. A missing or
+    wrongly typed part reads as empty, so a half-written draft is diffed and never raises.
+    """
     if kind not in _KINDS:
         raise ValueError(f"kind must be one of {_KINDS}, got {kind!r}")
     if not isinstance(old, Mapping) or not isinstance(new, Mapping):

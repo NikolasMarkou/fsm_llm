@@ -2,35 +2,7 @@
 
 The ONE place a design session writes an artifact, on a user command and through an injected
 ``SavePort`` (``save_port.py``): the model has no tool and no path, and a session that never calls
-``save`` leaves the library's artifacts as it found them.
-
-Interface contract
-------------------
-``save(name=None, *, allow_invalid=False, overwrite=False) -> DesignReply``
-  saves the current draft. ``name`` defaults to the name this session saved since the draft was
-  last loaded, else the name it loaded (a ``load`` forgets the earlier saved name, so a bare
-  ``save`` after ``load("beta")`` writes ``beta``); with neither the reply is ``refused`` and asks
-  for one. The port is ``save_port`` when given, else a ``LibrarySavePort`` over ``library_dir``
-  (with the session's registry, ``--allow-executable`` list), else the reply says there
-  is no library.
-
-  The OVERWRITE RULE: an existing file is replaced only when this session loaded that name or
-  created it by an earlier save, or the name was in ``overwrite_names``, or ``overwrite=True`` (given
-  per call, because the name is only known at the command). A file is told apart by folder and
-  name, so ``fsms/x`` and ``executables/x`` are two files. Any other existing name is refused (the
-  create is exclusive, so the refusal is the library's and atomic).
-
-  The ERRORS RULE: a draft whose check has errors (``DraftCheck.is_valid`` false) is NOT saved
-  unless ``allow_invalid=True`` (the CLI ``/save!``, the monitor's "save anyway"): the reply is
-  ``refused`` with the error count, nothing is written and nothing in the session changes, so a
-  broken draft cannot replace a good saved entry by accident. Warnings never block. With
-  ``allow_invalid`` the library still refuses what does not load, and the reply says the draft has
-  errors.
-
-  A save the library refuses (a bad name, a built-in id, a document that does not load, an I/O
-  error) is ``refused`` with the library's words, defanged, and nothing is written. Success is
-  ``command`` with the path (posix form) and the library's warnings, and makes the name the
-  session's own and the default of the next save. No model call; the session never saves by itself.
+``save`` leaves the library's artifacts as it found them. No model call.
 """
 
 from __future__ import annotations
@@ -61,7 +33,15 @@ class SaveMixin(_SessionSurface):
         allow_invalid: bool = False,
         overwrite: bool = False,
     ) -> DesignReply:
-        """Save the current draft under ``name``; see the module contract."""
+        """Save the current draft under ``name``: ``command`` with the path, else ``refused``.
+
+        ``name`` defaults to the last name this session saved, else the name it loaded. An
+        existing file is replaced only when this session loaded or created it, the operator
+        named it or ``overwrite`` is true; an entry that changed since then is refused
+        (``reason`` ``changed``) unless ``overwrite``. A draft with check errors is NOT saved
+        unless ``allow_invalid`` (``reason`` ``invalid``); warnings never block, and the
+        library still refuses what does not load. A refusal writes nothing.
+        """
         current = self._history.current
         if current is None:
             return self._reply(NO_DRAFT, ReplyKind.REFUSED)

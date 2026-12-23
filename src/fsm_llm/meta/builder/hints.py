@@ -89,7 +89,7 @@ class HintsMixin(_MetaBuilderSurface):
             _K.REQUIREMENTS: requirements,
             _K.LATEST_REQUEST: message,
             _K.BUILD_REQUESTED: build_requested,
-            # Every user turn starts a build with no repair history (D-016 of plan 276ef57a).
+            # Every user turn starts a build with no repair history.
             _K.REPAIR_HISTORY: [],
         }
         return hints

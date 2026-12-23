@@ -1,6 +1,6 @@
 """``MetaBuilderAgent``: construction and session state of the meta-builder agent.
 
-The behaviour comes from five mixins: ``HintsMixin`` (``hints.py``), ``HandlersMixin``
+The behaviour comes from its mixins: ``HintsMixin`` (``hints.py``), ``HandlersMixin``
 (``handlers.py``), ``RunMixin`` (``runs.py``), ``SessionMixin`` (``session.py``) and
 ``ResultsMixin`` (``results.py``).
 """
@@ -43,9 +43,8 @@ _UNREAD = (
 def _refuse_keywords(name: str, api_kwargs: dict[str, Any]) -> None:
     """Raise ``TypeError`` naming a keyword the meta-builder cannot take (see the comment above).
 
-    Contract: *api_kwargs* is what the constructor received beyond its named keywords; returns
-    ``None`` when no name is refused. The misplaced HITL and tool keywords are refused by the
-    shared ``reject_misplaced_kwargs`` after this check.
+    The misplaced HITL and tool keywords are refused by the shared ``reject_misplaced_kwargs``
+    after this check.
     """
     owned = [k for k in _CONFIG_OWNED if k in api_kwargs]
     if owned:
@@ -64,33 +63,21 @@ def _refuse_keywords(name: str, api_kwargs: dict[str, Any]) -> None:
 class MetaBuilderAgent(HintsMixin, HandlersMixin, RunMixin, SessionMixin, ResultsMixin):
     """Meta-builder: collect the requirements of the caller's artifact type, then build.
 
-    A build is one structured completion (the ``build`` state of the meta
-    FSM) whose JSON spec is assembled on a fresh builder and validated in
-    Python. In turn-by-turn mode, ``send()`` collects requirements until a
-    build trigger ("build it"); ``start()`` never builds. A build with
-    validation errors keeps the session open for another try. ``is_valid``
-    on a workflow or agent result means the compiled executable document passes
-    ``check_executable`` (it loads; it is not proven to give a good answer).
-
-    ``api_kwargs`` go to the core ``API`` (``llm_interface=`` injects the
-    interface every model call goes through; other names are LLM call
-    kwargs). ``model``, ``temperature``, ``max_tokens`` and ``timeout_seconds`` belong on
-    ``MetaBuilderConfig``, and the settings of an ``Agent`` it never reads (``instructions``,
-    ``max_iterations``, ...) are not accepted: each raises ``TypeError`` naming it.
-
-    Usage (single-shot)::
-
-        agent = MetaBuilderAgent()
-        result = agent.run("Build a customer support chatbot with 3 states")
-        print(result.artifact_json)
-
-    Usage (turn-by-turn)::
+    A build is one structured completion whose JSON spec is assembled on a fresh builder
+    and validated in Python. ``run(task)`` builds in one go. Turn by turn, ``start()``
+    never builds and ``send()`` collects requirements until a build trigger ("build it");
+    a build with validation errors keeps the session open for another try::
 
         agent = MetaBuilderAgent()
         response = agent.start()
         while not agent.is_complete():
             response = agent.send(input("> "))
         result = agent.get_result()
+
+    ``api_kwargs`` go to the core ``API`` (``llm_interface=`` injects the interface every
+    model call goes through). ``model``, ``temperature``, ``max_tokens`` and
+    ``timeout_seconds`` belong on ``MetaBuilderConfig``, and the settings of an ``Agent``
+    it never reads are not accepted: each raises ``TypeError`` naming it.
     """
 
     def __init__(
@@ -125,10 +112,10 @@ class MetaBuilderAgent(HintsMixin, HandlersMixin, RunMixin, SessionMixin, Result
         # build); ``allow_executables`` keeps only the named ids as workflow step targets.
         self._registry = registry
         self._only = tuple(dict.fromkeys(allow_executables))
-        # Roles (plan 32019baf step 29, D-018, D-019): ``None`` (the default) keeps every prompt,
-        # schema and output as it was and ignores a reply's ``roles``; names-only ``RoleFacts``
-        # from the OPERATOR turns the role authoring of an FSM build on. Never a reply or request
-        # field. Read once here, so malformed facts fail now and the agent holds plain data.
+        # Roles: ``None`` (the default) keeps every prompt, schema and output without roles and
+        # ignores a reply's ``roles``; names-only ``RoleFacts`` from the OPERATOR turns the role
+        # authoring of an FSM build on. Never a reply or request field. Read once here, so
+        # malformed facts fail now and the agent holds plain data.
         self._roles = None if roles is None else read_facts(roles)
         # a name that is no target fails now, not in the middle of a build
         if self._only:

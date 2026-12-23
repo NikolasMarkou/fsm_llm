@@ -26,23 +26,23 @@ class MetaDefaults:
     MAX_KEY_CHARS = 64
     MAX_WHEN_VALUE_CHARS = 200
 
-    # Roles in a build reply (plan 32019baf step 28, D-018, D-019; `meta/builder/roles.py`): the
-    # most roles one reply may define, the text caps of a role (the loader's own, so the
-    # builder never writes a text the loader refuses) and the most keys of a role's read scope.
+    # Roles in a build reply (`meta/builder/roles.py`): the most roles one reply may define, the
+    # text caps of a role (the loader's own, so the builder never writes a text the loader
+    # refuses) and the most keys of a role's read scope.
     MAX_ROLES = 8
     MAX_ROLE_PERSONA_CHARS = MAX_PERSONA_LENGTH
     MAX_ROLE_INSTRUCTIONS_CHARS = ROLE_INSTRUCTIONS_MAX_LENGTH
     MAX_ROLE_READ_KEYS = 20
 
-    # The repair loop of a build (D-016 of plan 276ef57a): rounds after the first build
-    # call, the seconds a build may spend on them, the characters of the findings one repair
-    # message carries and of the model's earlier reply it echoes.
+    # The repair loop of a build: rounds after the first build call, the seconds a build may
+    # spend on them, the characters of the findings one repair message carries and of the
+    # model's earlier reply it echoes.
     MAX_REPAIR_ROUNDS = 2
     MAX_REPAIR_SECONDS = 300.0
     REPAIR_REPORT_CHARS = 2000
     REPAIR_REPLY_CHARS = 8000
-    # An edit of the design chat (D-064 of plan 276ef57a, D-004 of plan 030aea07): the characters
-    # of the spec one edit prompt shows and of the change text it carries.
+    # An edit of the design chat: the characters of the spec one edit prompt shows and of the
+    # change text it carries.
     EDIT_ARTIFACT_CHARS = 16000
     EDIT_CHANGE_CHARS = 2000
     # The requirement line code writes when a draft comes with none (never a user's words).
@@ -123,14 +123,14 @@ META_BUILD_CALL_FAILED = "call_failed"
 
 # The build prompt that closes every ``collect`` reply: the last sentence of
 # the collect instructions (``meta.prompts``) and the line the driver appends
-# when the model dropped it (``MetaBuilderAgent``, D-024). It carries a phrase
+# when the model dropped it (``MetaBuilderAgent``). It carries a phrase
 # the driver's build trigger accepts ("build it").
 META_BUILD_PROMPT = "Say 'build it' when you're ready."
 
 
-# What a workflow or agent artifact is (D-039 of plan 276ef57a): every surface that shows one (the
-# summary, the review text, the CLI, the JSON ``note``) says it in these words. Each is a document
-# that passed the executable rules; neither says it gives a good answer.
+# What a workflow or agent artifact is: every surface that shows one (the summary, the review
+# text, the CLI, the JSON ``note``) says it in these words. Each is a document that passed the
+# executable rules; neither says it gives a good answer.
 META_NOTES: dict[str, str] = {
     "workflow": "checked executable document (it passed the executable rules), not "
     "proven to give a good answer",

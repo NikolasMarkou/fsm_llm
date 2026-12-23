@@ -1,42 +1,10 @@
 """
 The one place a draft is judged: ``check_draft(kind, document, ...) -> DraftCheck``.
 
-No model call, no I/O beyond what the registry already loaded. An FSM goes through
-``check_fsm``; a workflow or agent document goes through ``check_executable`` at origin
-``model`` with exactly the allow-list and bases a library save uses
-(``fsm-llm-meta --library``, ``meta.cli._save``), so a draft the session calls valid is a draft
-a save accepts, and a draft naming an executable that is not allowed is refused here with the
-words the save would refuse it with.
-
-Interface contract
-------------------
-``check_draft(kind, document, *, registry=None, only=()) -> DraftCheck``
-  ``kind`` is ``fsm``, ``workflow`` or ``agent`` (``ValueError`` otherwise). ``document`` is
-  anything (a non-document is a finding, never a raise) and is never changed. ``registry`` is the
-  ``ExecutableRegistry`` the build used (the built-ins, plus a ``--executables`` directory); ``None``
-  loads the built-ins. ``only`` is the ``--allow-executable`` list of a workflow save (ignored for an
-  FSM and an agent, as the save ignores it); an id that does not qualify is a ``ValueError``, as in
-  the save.
-``save_policy(kind, registry=None, only=()) -> dict``
-  the keywords ``allow`` and ``bases`` a save hands
-  ``save_executable`` (empty for an FSM). One construction, so the checker and the save cannot
-  disagree about what is allowed.
-``DraftCheck``
-  ``kind``, ``report`` (the ``CheckReport``), ``is_valid`` (no error: what a build calls valid),
-  ``needs_repair`` (an error or a warning worth a model round), ``findings``, ``errors`` and
-  ``warnings`` (tuples of ``DraftFinding``), ``info`` (the validator's lines, defanged),
-  ``render(cap=MAX_RENDER_CHARS)`` (a short plain text) and ``as_dict()`` (JSON-ready, for the
-  monitor).
-``DraftFinding(severity, code, where, message, fix, repairable)``
-  one defect with its text already control-stripped, defanged and capped: ``where`` is the state id
-  (``""`` for the document), ``fix`` the repair hint of the finding (``""`` when it has none) and
-  ``repairable`` false for a note that is shown and never asked of the model.
-``plain(value, cap)``
-  the one defang of this package: control-stripped, ``[ ] < >`` and backticks defanged, one line,
-  cut at ``cap``. Text of a document is untrusted, so every echo goes through it.
-
-``check_fsm`` and ``check_executable`` never raise; neither does anything here but the two
-``ValueError`` cases above.
+No model call. An FSM goes through ``check_fsm``; a workflow or agent goes through
+``check_executable`` at origin ``model`` with exactly the allow-list and bases a library save
+uses (``save_policy``), so a draft the session calls valid is a draft a save accepts.
+``plain`` is the one defang of this package: every echo of document text goes through it.
 """
 
 from __future__ import annotations
@@ -81,7 +49,8 @@ _RESERVE = 40  # room kept for the "and K more" line
 
 
 def plain(value: object, cap: int = _TEXT_CHARS) -> str:
-    """``value`` as one safe line (see the module contract); ``""`` for a non-string."""
+    """``value`` as one safe line (``safe_text`` with backticks defanged too), cut at ``cap``;
+    ``""`` for a non-string."""
     return safe_text(value, cap).replace("`", "'") if isinstance(value, str) else ""
 
 
@@ -95,7 +64,11 @@ def _repairable(code: str) -> bool:
 
 @dataclass(frozen=True)
 class DraftFinding:
-    """One defect of a draft; see the module contract. Every text is already defanged."""
+    """One defect of a draft. Every text is already defanged and capped.
+
+    ``where`` is the state id (``""`` for the document), ``fix`` the repair hint (``""`` when it
+    has none) and ``repairable`` false for a note that is shown and never asked of the model.
+    """
 
     severity: str
     code: str
@@ -143,7 +116,9 @@ def _finding(f: CheckFinding) -> DraftFinding:
 
 @dataclass(frozen=True)
 class DraftCheck:
-    """The verdict on one draft; see the module contract."""
+    """The verdict on one draft: ``report`` is the ``CheckReport``, read through views whose
+    text is defanged. ``is_valid`` means no error (what a build calls valid); ``needs_repair``
+    an error or a warning worth a model round."""
 
     kind: str
     report: CheckReport
@@ -244,8 +219,13 @@ def check_draft(
     only: Iterable[str] = (),
     roles: RoleFacts | None = None,
 ) -> DraftCheck:
-    """Judge ``document`` as a draft of ``kind``; see the module contract. ``roles`` is the
-    operator's names-only facts (an FSM only; ``None`` judges nothing about the host)."""
+    """Judge ``document`` as a draft of ``kind``.
+
+    ``document`` is anything (a non-document is a finding, never a raise) and is never changed.
+    ``registry`` and ``only`` are those of ``save_policy``; ``roles`` is the operator's facts
+    (an FSM only; ``None`` judges nothing about the host). ``ValueError`` for an unknown kind
+    or an ``only`` id that does not qualify.
+    """
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
     if kind == "fsm":

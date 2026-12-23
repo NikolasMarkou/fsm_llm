@@ -1,29 +1,10 @@
-"""The dialects of the op lane: what an op list is made of, and the six ops of an FSM.
+"""The dialects of the op lane: what an op list is made of, and the ops of an FSM.
 
 ``ops.py`` runs a list of operations (the caps on the list, the voiding rule, the frame of the
-prompt); WHICH operations, what their arguments may hold and what each does is an ``OpDialect``.
-There are three: ``FsmDialect`` here, ``ops_roles.RolesDialect`` (an FSM with the operator's role
-facts) and ``ops_documents.DocumentDialect`` (a workflow or an agent); ``ops.dialect_for`` picks
-one. No model call and no state: a dialect is shared between lists.
-
-Interface contract
-------------------
-``OpDialect``
-  ``kind`` is ``fsm``, ``workflow`` or ``agent`` and ``noun`` what a prompt or a message calls the
-  draft. ``args`` is the ``{op: (required, optional)}`` table of the accepted ops.
-  ``compares_findings`` says whether the check findings of the compiled document are told apart
-  from those of the input (an FSM only).
-  ``check_spec(spec)`` raises ``ValueError`` for a spec of another shape. ``working_copy(spec)`` is
-  the copy the ops are applied to. ``check_op(i, op, errors)`` is true when op #``i`` is an object
-  of the table with exactly its arguments, well typed; otherwise the refusal lines are appended to
-  ``errors``. ``bad_arg(arg, value)`` is why one argument is refused (the ending of
-  'argument X ...'), or None. ``apply(work, op, i, added)`` applies a checked op in place and
-  returns the refusal line, ``None`` when the op changed the spec, or an ``_Already`` line;
-  ``added`` belongs to ONE list and starts empty.
-  ``rules(targets)`` is the op list of the edit prompt and ``response_format(targets)`` the
-  structured response of the edit call. ``targets`` are the executables a workflow step may run or
-  the patterns an agent may extend; ``scope_targets(registry, only)`` reads them from a registry
-  when ``reads_registry`` is true. An FSM has none and reads none.
+prompt); WHICH operations, what their arguments may hold and what each does is an ``OpDialect``:
+``FsmDialect`` here, ``ops_roles.RolesDialect`` (an FSM with the operator's role facts) and
+``ops_documents.DocumentDialect`` (a workflow or an agent); ``ops.dialect_for`` picks one. No
+model call and no state: a dialect is shared between lists.
 """
 
 from __future__ import annotations
@@ -61,7 +42,7 @@ OPS = (
     "set_initial_state",
 )
 
-# Hard caps on what one reply may carry: a reply over a cap is refused, never cut (D-017).
+# Hard caps on what one reply may carry: a reply over a cap is refused, never cut.
 MAX_OPS = 24
 MAX_TEXT_CHARS = 2000
 MAX_ID_CHARS = 64
@@ -133,9 +114,9 @@ def _op_schema(
 def _response_format(
     args: _ArgTable, schemas: dict[str, dict[str, Any]]
 ) -> dict[str, Any]:
-    """The structured response of the edit call over the ops of ``args`` (the six, or the ten of
-    ``ops_roles``): one schema per op, so ``description`` is required on ``add_transition`` and an
-    op outside the list cannot be written."""
+    """The structured response of the edit call over the ops of ``args``: one schema per op, so
+    ``description`` is required on ``add_transition`` and an op outside the list cannot be
+    written."""
     return {
         "type": "json_schema",
         "json_schema": {
@@ -176,7 +157,7 @@ _EXAMPLE = (
 
 def _fsm_rules(more: str) -> str:
     """The op list of an FSM edit prompt, with the order rules and the example; ``more`` are the
-    lines of the ops a dialect adds to the six."""
+    lines of the ops a dialect adds."""
     return (
         "- add_state: state_id, description, purpose, extraction_instructions, "
         "response_instructions, required_context_keys (the keys the state collects). The new "
@@ -288,7 +269,16 @@ class _Already(str):
 
 
 class OpDialect:
-    """One op list of the lane; see the module contract."""
+    """One op list of the lane.
+
+    ``args`` is the ``{op: (required, optional)}`` table of the accepted ops and ``noun`` what
+    a prompt calls the draft. ``check_spec`` raises ``ValueError`` for a spec of another shape.
+    ``check_op`` is true when op #``i`` is an object of the table with exactly its arguments,
+    well typed; otherwise it appends the refusal lines. ``apply`` changes ``work`` in place
+    and returns the refusal line, ``None`` when the op changed the spec, or an ``_Already``
+    line; ``added`` belongs to ONE list and starts empty. ``compares_findings`` says whether
+    findings of the result are told apart from those of the input (an FSM only).
+    """
 
     kind: str = "fsm"
     noun: str = "FSM"
@@ -358,7 +348,7 @@ class OpDialect:
 
 
 class FsmDialect(OpDialect):
-    """The six ops over a compact FSM spec."""
+    """The ops of ``OPS`` over a compact FSM spec."""
 
     compares_findings = True
 
@@ -535,11 +525,9 @@ class FsmDialect(OpDialect):
     ) -> str | None:
         edges = work["transitions"]
         source, target = op["from_state"].strip(), op["target_state"].strip()
-        # The closed-list rule (the comment above), applied to the order of two ops:
         # `remove_transition` removes EVERY edge between the two states, so one that follows an
         # op of the same list that ADDED an edge between them would remove that edge too and
-        # leave the state with no way out; the lane then accepted the version after two repair
-        # rounds spent on the hollow state. The whole list is void like any refusal and the line
+        # leave the state with no way out. The whole list is void like any refusal and the line
         # names the order (remove first, then add). Do NOT make the remove spare the new edge
         # (the model said remove the pair), and do NOT refuse the remove of an edge that was
         # only a reported no-op (`already`: nothing was added).

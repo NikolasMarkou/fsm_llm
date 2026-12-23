@@ -1,29 +1,11 @@
 """The op lane of a workflow or agent edit: ``set_*`` ops over the compact spec.
 
-``ops.py`` edits an FSM by six ops over its spec. A workflow or an agent has a flat spec
-(``specs.py``: ``name``, ``description`` and the ``steps`` of a workflow or ``extends``,
-``task_template`` and ``options`` of an agent), so its ops set whole fields: ``set_info`` (both
-kinds), ``set_steps`` (workflow: the whole new list of steps) and ``set_agent`` (agent: the fields
-to change). Every field no op names stays as it was. This module holds what differs by kind (the
-argument table, the argument checks, the apply, the rules and example text of the prompt and the
-response format) and ``DocumentDialect``, the ``ops_fsm.OpDialect`` made of them; the loop, the
-voiding rule and the caps are those of ``ops.py``.
-
-Interface contract
-------------------
-``DocumentDialect(kind)``
-  the dialect of an edit of a ``workflow`` or an ``agent``.
-``op_args(kind) -> dict``
-  the ``{op: (required, optional)}`` table of ``kind`` (``workflow`` or ``agent``).
-``bad_arg(arg, value) -> str | None``
-  why the argument ``arg`` is refused (the ending of 'argument X ...'), or None.
-``apply_op(work, op, label) -> str | None``
-  set the fields of the checked ``op`` on ``work`` (a copy) in place; the refusal line, or None.
-``response_format(kind, targets) -> dict``
-  the structured response of the edit call, the field schemas those of the build schema (``run``
-  and ``extends`` an enum of the ids of ``targets``).
-``rules(kind, targets) -> str``
-  the op list, the closing rule and an example of the prompt of ``kind``.
+A workflow or an agent has a flat spec (``specs.py``: ``name``, ``description`` and the
+``steps`` of a workflow or ``extends``, ``task_template`` and ``options`` of an agent), so its
+ops set whole fields: ``set_info`` (both kinds), ``set_steps`` (workflow: the whole new list of
+steps) and ``set_agent`` (agent: the fields to change). Every field no op names stays as it
+was. This module holds what differs by kind and ``DocumentDialect``, the ``ops_fsm.OpDialect``
+made of it; the loop, the voiding rule and the caps are those of ``ops.py``.
 """
 
 from __future__ import annotations
@@ -68,13 +50,14 @@ _SCALARS = (str, bool, int, float)
 
 
 def op_args(kind: str) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
-    """The argument table of ``kind``; see the module contract."""
+    """The ``{op: (required, optional)}`` table of ``kind`` (``workflow`` or ``agent``)."""
     return _ARGS[kind]
 
 
 def bad_arg(arg: str, value: Any) -> str | None:
-    """Why ``arg`` is refused, or None. Texts: ``name`` and ``extends`` are ids (64 characters),
-    the others text (2000); what a step or an option may hold is judged by the spec model."""
+    """Why ``arg`` is refused (the ending of 'argument X ...'), or None. ``name`` and
+    ``extends`` are capped as ids, the other texts as text; what a step or an option may hold
+    is judged by the spec model."""
     if arg == "steps":
         if not isinstance(value, list) or not all(isinstance(s, dict) for s in value):
             return "has the wrong type"
@@ -92,7 +75,7 @@ def bad_arg(arg: str, value: Any) -> str | None:
 
 
 def apply_op(work: dict[str, Any], op: dict[str, Any], label: str) -> str | None:
-    """Set the fields of ``op`` on ``work``; see the module contract."""
+    """Set the fields of the checked ``op`` on ``work`` in place; the refusal line, or None."""
     fields = {k: v for k, v in op.items() if k != "op"}
     if not fields:
         return f"{label}: no field to change"
@@ -101,7 +84,8 @@ def apply_op(work: dict[str, Any], op: dict[str, Any], label: str) -> str | None
 
 
 def response_format(kind: str, targets: Sequence[Target]) -> dict[str, Any]:
-    """The structured response of the edit call of ``kind``; see the module contract."""
+    """The structured response of the edit call of ``kind``: the field schemas are those of
+    the build schema (``run`` and ``extends`` an enum of the ids of ``targets``)."""
     schema = build_response_format(ArtifactType(kind), targets)["json_schema"]["schema"]
     return _response_format(op_args(kind), schema["properties"])
 

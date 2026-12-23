@@ -3,34 +3,9 @@
 The one owner of the name the draft was loaded from, the name it was last saved under, the library
 files the session may replace and the digest each had when the session loaded or saved it. The
 session mixins read and move these only through the methods here, so every reset and restore is
-one call.
-
-Interface contract
-------------------
-``LibraryBinding(overwrite_names=())``
-  ``overwrite_names`` are library names the operator lets a save replace. A file is told apart by
-  folder and name (``library_folder(kind)``), so ``fsms/x`` and ``executables/x`` are two files. The
-  library ``root`` is an argument of the calls that read it, ``None`` when there is none. No method
-  writes a file or raises for a library entry that cannot be read.
-``loaded_name``, ``last_saved``
-  the two names, ``None`` when there is none; read-only.
-``owned_rows()``
-  ``(folder, name, digest)`` of every recorded digest, sorted: what a design file stores.
-``opened(kind, name, document)``
-  ``document`` was loaded from ``name``: it becomes the loaded name, the earlier saved name is
-  forgotten and the file is owned at the digest of ``document``.
-``saved(root, kind, name, saved_as)``
-  a save asked for under ``name`` landed as ``saved_as``: the file is owned at the digest it has
-  now and ``saved_as`` becomes the last saved name.
-``may_replace(kind, name)``
-  true when the session owns the file or the operator named it.
-``changed_since(root, kind, name)``
-  true when the session owns the file, the operator did not name it and it no longer has the
-  recorded digest.
-``restore(root, saved) -> (changed, unvouched)``
-  replaces the whole binding with that of a ``SavedDesign``. ``changed`` are the ``(folder, name)``
-  of recorded files that are not as recorded any more, ``unvouched`` the loaded or last saved names
-  that were dropped because the library has the entry and no owned row backs them.
+one call. A file is told apart by folder and name (``library_folder(kind)``), so ``fsms/x`` and
+``executables/x`` are two files. No method writes a file or raises for a library entry that
+cannot be read.
 """
 
 from __future__ import annotations
@@ -48,7 +23,11 @@ _Key = tuple[str, str]
 
 
 class LibraryBinding:
-    """The names and library files a design session owns; see the module contract."""
+    """The names and library files a design session owns.
+
+    ``overwrite_names`` are library names the operator lets a save replace. The library
+    ``root`` is an argument of the calls that read it, ``None`` when there is none.
+    """
 
     def __init__(self, overwrite_names: Iterable[str] = ()) -> None:
         self._overwrite_names = frozenset(overwrite_names)
@@ -68,12 +47,16 @@ class LibraryBinding:
         return self._last_saved
 
     def owned_rows(self) -> tuple[tuple[str, str, str], ...]:
+        """``(folder, name, digest)`` of every recorded digest, sorted: what a design file
+        stores."""
         return tuple(
             (folder, name, digest)
             for (folder, name), digest in sorted(self._digests.items())
         )
 
     def opened(self, kind: str, name: str, document: Any) -> None:
+        """``document`` was loaded from ``name``: it becomes the loaded name, the earlier saved
+        name is forgotten and the file is owned at the digest of ``document``."""
         self._loaded_name = name
         # a new draft lineage: a bare /save goes to the name just loaded, not to the name saved
         # before (the owned rows stay, so an explicit /save of that name still works)
@@ -83,6 +66,8 @@ class LibraryBinding:
         self._digests[key] = digest_of(document)
 
     def saved(self, root: Path | None, kind: str, name: str, saved_as: str) -> None:
+        """A save asked for under ``name`` landed as ``saved_as``: the file is owned at the
+        digest it has now and ``saved_as`` becomes the last saved name."""
         folder = library_folder(kind)
         self._owned.add((folder, name))
         digest = entry_digest(root, folder, saved_as) if root is not None else None
@@ -93,11 +78,14 @@ class LibraryBinding:
         self._last_saved = saved_as
 
     def may_replace(self, kind: str, name: str) -> bool:
+        """True when the session owns the file or the operator named it."""
         return (library_folder(kind), name) in self._owned or (
             name in self._overwrite_names
         )
 
     def changed_since(self, root: Path | None, kind: str, name: str) -> bool:
+        """True when the session owns the file, the operator did not name it and it no longer
+        has the recorded digest."""
         # Ownership is by the digest recorded at load and after each save, compared at the next save too; never by name alone or by modified time.
         if name in self._overwrite_names:
             return False
@@ -111,6 +99,12 @@ class LibraryBinding:
     def restore(
         self, root: Path | None, saved: SavedDesign
     ) -> tuple[list[_Key], list[str]]:
+        """Replace the whole binding with that of a ``SavedDesign``; ``(changed, unvouched)``.
+
+        ``changed`` are the ``(folder, name)`` of recorded files that are not as recorded any
+        more, ``unvouched`` the loaded or last saved names that were dropped because the library
+        has the entry and no owned row backs them.
+        """
         self._loaded_name = saved.loaded_name
         self._last_saved = saved.last_saved
         changed = self._own_again(root, saved)
@@ -146,10 +140,9 @@ class LibraryBinding:
         self, root: Path | None, folder: str, name: str | None, dropped: list[str]
     ) -> str | None:
         """``name``, or ``None`` (and ``name`` added once to ``dropped``) when the library has that
-        entry and no owned row backs it (the rows are cut at 8, or the file was written by hand):
-        the entry was never shown to be the one this session loaded or saved, so ``/save`` must not
-        default to replacing it and the page must not prefill an overwrite for it. A name with no
-        file is kept (a save creates it)."""
+        entry and no owned row backs it (the rows are capped, or the file was written by hand):
+        the entry was never shown to be the one this session loaded or saved, so ``/save`` must
+        not default to replacing it. A name with no file is kept (a save creates it)."""
         if (
             name is None
             or root is None

@@ -1,63 +1,16 @@
 """``EditLane``: change a saved FSM, workflow or agent by a closed list of operations the model writes.
 
-The lane asks for operations only (the ``OpDialect`` that ``ops.dialect_for`` picks for the kind and
-the operator's facts, once per edit),
-so the model never rewrites a whole spec and cannot touch what it was not asked to touch. Code
-applies them to the decompiled spec, and the result is judged exactly as a build is: the real
-assembly compiles the spec and ``check_fsm`` (an FSM) or the check of the compiled document (a
-workflow or agent) judges it, through the build judge of
-``MetaBuilderAgent`` (``meta.builder.judge.judge_reply``, no copy of it). A refused list or a
-failed check gets at most ``max_rounds`` repair rounds, each re-sending the SAME edit prompt with
-the model's last reply and the ``repair_message`` of the findings. The loop contract is that of
-``MetaBuilderAgent._build_loop`` (rounds and seconds decided BEFORE each call, a warning-only build
-takes a round while one is open, a round that ends worse than an earlier valid build leaves that
-build, an outage keeps the last result), with one model call per round and no meta FSM or
-conversation.
+The lane asks for operations only, so the model never rewrites a whole spec and cannot touch
+what it was not asked to touch. Code applies them to the decompiled spec, and the result is
+judged exactly as a build is, through ``meta.builder.judge.judge_reply`` (no copy of it). A
+refused list or a failed check gets at most ``max_rounds`` repair rounds, each re-sending the
+SAME edit prompt with the model's last reply and the findings: rounds and seconds are decided
+BEFORE each call, a round that ends worse than an earlier valid build leaves that build, and an
+outage in a round keeps the last result.
 
-Interface contract
-------------------
-``EditLane(llm, *, temperature=None, max_tokens=None, clock=time.monotonic, on_stage=None, roles=None)``
-  ``llm`` is any ``LLMInterface``: the one call is ``llm.complete(CompletionRequest)`` with the
-  structured op schema and no tools (``None`` keeps the interface's own temperature and token
-  limit). ``clock`` is read for the seconds bound. ``on_stage(stage, round, rounds)`` is an
-  observer (``progress.Progress.lane``), called with ``edit`` or ``repair`` before each model call
-  and ``judge`` before the checker reads a reply; it decides nothing and its failure is not caught.
-  ``roles`` is the operator's names-only ``RoleFacts``: with it every ``check_fsm(catalog=)`` of
-  the lane gets the facts and the model is also offered the four role ops of ``ops_roles.py``; with
-  ``None`` the request is byte for byte the six-op one.
-``edit(spec, change, *, kind="fsm", max_rounds=..., max_seconds=..., registry=None, only=(), requirement="")
--> EditResult``
-  ``spec`` is a compact spec of ``kind`` (``decompile(...).spec`` of an ``editable`` document); it is never
-  changed. ``change`` is the user's words (untrusted: one line, ``[ ] < >`` defanged, capped at
-  ``MetaDefaults.EDIT_CHANGE_CHARS``). ``requirement`` is the optional original request (same
-  treatment). ``registry`` (``None``: the built-ins) and ``only`` give the executables a workflow
-  step may run or the patterns an agent may extend; an FSM reads neither. Never raises for what a
-  model writes. ``ValueError`` for a programmer error: a ``kind`` other than ``fsm``, ``workflow``
-  or ``agent`` or a ``spec`` that is not a compact spec of it.
-``EditResult``
-  frozen. ``outcome`` (``EditOutcome``): ``applied`` (``artifact`` is the compiled document,
-  ``spec`` the new spec), ``unchanged`` (the ops changed nothing, or nothing the assembly keeps: no
-  new version), ``refused`` (no op list was ever applied: an unreadable reply, an op outside the
-  list, an empty change or a spec too long to show), ``invalid`` (the ops applied but the result
-  does not assemble or check), ``outage`` (the first call failed and nothing changed; a later
-  outage keeps the last result). ``artifact`` and ``spec`` are None unless ``applied``. ``note`` is
-  the model's one line, defanged; ``ops_applied`` the ops of the result; ``errors`` the findings
-  that ended a refused or invalid edit; ``warnings`` those of the check of an applied one;
-  ``inherited_errors`` the check errors an APPLIED result still has that its input already had;
-  ``rounds_used`` the repair rounds; ``seconds`` the wall time.
-  ``already`` lists the edges the standing round asked to add that the FSM already had: a reported
-  no-op, never a refusal. It is set for ``applied`` and ``unchanged``, and beside the errors of a
-  ``refused`` or ``invalid`` edit whose last repair round listed ops that changed nothing: that
-  edit did not do what was asked, so it is the refusal of the round before it and never
-  ``unchanged`` (a FIRST reply of such ops, and a repair round with an empty list, are
-  ``unchanged``). ``ops_listed`` is the number of ops of the reply an ``unchanged`` edit came from
-  (0 otherwise): a non-zero value means the model answered and did nothing.
-
-An input that does not check (a saved or hand-edited FSM with errors) is still editable, and an
-edit is not refused for errors it did not cause: a result is APPLIED when every error it has was
-already in the input (same text, the names it quotes a subset of the input's), so an unrelated edit
-or a partial fix goes through and the version is kept flagged invalid. An error the edit ADDS is
-judged as ever: a repair round while one is open, else ``invalid``.
+An edit is not refused for errors it did not cause: a result is APPLIED when every error it has
+was already in the input (same text, the names it quotes a subset of the input's), and the
+version is kept flagged invalid. An error the edit ADDS gets a repair round, else ``invalid``.
 """
 
 from __future__ import annotations
@@ -134,7 +87,16 @@ class EditOutcome(str, Enum):
 
 @dataclass(frozen=True)
 class EditResult:
-    """The outcome of one ``EditLane.edit``; see the module contract."""
+    """The outcome of one ``EditLane.edit``.
+
+    ``outcome``: ``applied`` (``artifact`` and ``spec`` hold the new draft; None otherwise),
+    ``unchanged`` (the ops changed nothing the assembly keeps), ``refused`` (no op list was
+    applied), ``invalid`` (the result does not assemble or check) or ``outage`` (the first
+    call failed). ``errors`` ended a refused or invalid edit; ``inherited_errors`` are check
+    errors an APPLIED result still has that its input already had. ``already`` lists the
+    edges asked for that the FSM already had: a reported no-op, never a refusal.
+    ``ops_listed`` is non-zero when the model answered an ``unchanged`` edit with ops.
+    """
 
     outcome: EditOutcome
     artifact: dict[str, Any] | None
@@ -176,7 +138,7 @@ class _Round:
 
 # the codes a state can carry once per TARGET: a finding of one is told apart from another of the
 # same state by its message (which names the target), so an edit that moves it to another
-# target is introduced, not inherited (plan fbd481b2 step 7.1, pass 2 concern 5)
+# target is introduced, not inherited
 _PER_TARGET = frozenset({"redundant-gate"})
 
 
@@ -258,7 +220,14 @@ def _failed(outcome: str, errors: list[str]) -> Verdict:
 
 
 class EditLane:
-    """The op lane over one ``LLMInterface``; see the module contract."""
+    """The op lane over one ``LLMInterface``.
+
+    The one call is ``llm.complete(CompletionRequest)`` with the structured op schema and no
+    tools. ``on_stage(stage, round, rounds)`` is an observer called before each model call
+    and before the checker reads a reply; it decides nothing and its failure is not caught.
+    With ``roles`` (the operator's names-only ``RoleFacts``) every check gets the facts and
+    the model is also offered the role ops.
+    """
 
     def __init__(
         self,
@@ -385,10 +354,10 @@ class EditLane:
         verdict = self._judge(applied.spec, repair_open, self._roles, scope)
         compiled = verdict.artifact
         if isinstance(compiled, dict) and canon(compiled) == baseline().document:
-            # Plan fbd481b2 step 9.1 (pass 4, concern 2): ops that change the spec and not the
-            # document (a trailing space the assembly strips, a repeated required key) did
-            # nothing: the same outcome as a list that changes the spec not at all, so the
-            # caller's held-words and repair-round rules see it. Do NOT report it applied.
+            # Ops that change the spec and not the document (a trailing space the assembly
+            # strips, a repeated required key) did nothing: the same outcome as a list that
+            # changes the spec not at all, so the caller's held-words and repair-round rules
+            # see it. Do NOT report it applied.
             return _Round(
                 _UNCHANGED,
                 _failed(_UNCHANGED, []),
@@ -448,7 +417,13 @@ class EditLane:
         only: Iterable[str] = (),
         requirement: str = "",
     ) -> EditResult:
-        """Change ``spec`` as ``change`` asks; see the module contract."""
+        """Change ``spec`` (a compact spec of ``kind``, never mutated) as ``change`` asks.
+
+        ``change`` (the user's words) and ``requirement`` (the original request) are
+        untrusted: each is shown as one defanged, capped line. ``registry`` and ``only`` give
+        the targets of a workflow or the bases of an agent. Never raises for what a model
+        writes; ``ValueError`` for an unknown ``kind`` or a ``spec`` that is no spec of it.
+        """
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
         dialect = dialect_for(kind, self._roles)

@@ -1,11 +1,9 @@
 """The turn-by-turn session of the meta-builder agent (``SessionMixin``).
 
-``start`` opens a session and never builds. ``send`` adds a user turn (``_turn``: ``converse``,
-then one ``advance`` when it is due); ``_build_turn`` reports the build outcome,
-``_record_failed_build`` routes a failed build step to ``build_failed`` and ``_collect_fallback``
-is the canned reply when the reply call failed. ``_with_build_prompt`` (module level) closes
-every collect reply with ``META_BUILD_PROMPT``. A finished build is changed by the op lane of
-``meta.design`` (``EditLane``), never by this agent.
+``start`` opens a session and never builds. ``send`` adds a user turn (``converse``, then the
+build call when the turn ends in ``build``). Every collect reply is closed with
+``META_BUILD_PROMPT``. A finished build is changed by the op lane of ``meta.design``
+(``EditLane``), never by this agent.
 """
 
 from __future__ import annotations
@@ -48,10 +46,8 @@ _BUILD_PROMPT_CORE = _prompt_text(META_BUILD_PROMPT).rstrip(".!")
 def _with_build_prompt(reply: str) -> str:
     """A collect reply that carries ``META_BUILD_PROMPT`` exactly once.
 
-    A reply already containing the sentence anywhere (up to the variance
-    above, so a paragraph after it does not count as a missing sentence) is
-    returned unchanged; otherwise the sentence is appended as a new final
-    line.
+    A reply already containing the sentence anywhere (up to the variance above)
+    is returned unchanged; otherwise it is appended as a new final line.
     """
     if _BUILD_PROMPT_CORE in _prompt_text(reply):
         return reply
@@ -80,11 +76,10 @@ class SessionMixin(_MetaBuilderSurface):
     ) -> str:
         """Initialize a builder session; never builds.
 
-        ``artifact_type`` is the caller's profile of the whole session (default ``fsm``), as for
-        ``run``; ``MetaBuilderError`` for an unknown value (nothing is started).
-
-        With a message, the first turn returns the generated collect reply, whatever the
-        message says ("build it" included); without one, the welcome text.
+        ``artifact_type`` is the caller's profile of the whole session (default ``fsm``);
+        ``MetaBuilderError`` for an unknown value (nothing is started). With a message the
+        reply is the collect reply, whatever it says ("build it" included); without one, the
+        welcome text.
         """
         if self._api is not None:
             raise MetaBuilderError(MetaErrorMessages.CONVERSATION_ALREADY_STARTED)
@@ -105,7 +100,12 @@ class SessionMixin(_MetaBuilderSurface):
         return self._turn(initial_message, build_requested=False)
 
     def send(self, message: str) -> str:
-        """Send a message in a turn-by-turn session."""
+        """Send a message in a turn-by-turn session; the reply text.
+
+        ``MetaBuilderError`` before ``start``, after completion or past ``max_turns``. An
+        outage raises nothing: a failed build call is a failed-build reply with the session
+        open, and an outage on a collect reply is a canned reply.
+        """
         self._session()
         if self.is_complete():
             raise MetaBuilderError("Session has already completed")
@@ -184,10 +184,8 @@ class SessionMixin(_MetaBuilderSurface):
     ) -> None:
         """Route a ``build`` state whose step failed to ``build_failed``.
 
-        The failed step left the conversation in ``build`` with no result.
-        Recording the failure as the result (``kind`` ``call_failed``) makes
-        the next step a no-call step that takes the ``build_failed`` edge, so
-        the session continues like any failed build.
+        Recording the failure as the result (``kind`` ``call_failed``) makes the next
+        step a no-call step that takes the ``build_failed`` edge.
         """
         # The failure is recorded as the build state's result so the FSM's own edge goes to `build_failed`; never leave the conversation in `build` or jump with `set_conversation_state`.
         cause = error.__cause__

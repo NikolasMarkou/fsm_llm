@@ -3,31 +3,9 @@
 A session never writes an artifact by itself and no model has a path: ``DesignSession.save`` hands
 the current draft to one injected ``SavePort``. The default port writes into a library directory as
 ``fsm-llm-meta --library`` does: an FSM through ``save_fsm``, a workflow or agent through
-``save_executable`` at origin ``model`` with the allow-list, and bases of
+``save_executable`` at origin ``model`` with the allow-list and bases of
 ``checks.save_policy`` (the construction the draft checker uses, so a draft the session calls valid
 is one the save accepts) and the built-in ids reserved.
-
-Interface contract
-------------------
-``SaveResult(path, name, kind, warnings=())``
-  frozen: the file written, the library name (the file stem), the kind saved (``fsm``,
-  ``workflow`` or ``agent``) and the non-fatal findings of the library's own check, one text each.
-``SavePort``
-  ``save(kind, name, document, *, overwrite) -> SaveResult``. ``overwrite`` False creates the file
-  exclusively (an existing name is a ``LibraryError`` with code ``exists``, atomically); True
-  replaces it. Raises ``fsm_llm.core.fsm_library.LibraryError`` when the library refuses (a bad
-  name, a built-in id, an existing name, a document it will not store, an I/O failure); nothing is
-  written then.
-``LibrarySavePort(library_dir, *, registry=None, only=(), reserved=None, roles=None)``
-  the port over ``<library_dir>/fsms`` and ``<library_dir>/executables``. ``registry`` is the one
-  the build used (``None``: the built-ins), ``only`` the ``--allow-executable`` list of a workflow,
-  ``reserved`` the ids a file may not take (``None``: those of the default registry). ``roles`` is
-  the operator's names-only ``RoleFacts``: an FSM is saved with ``save_fsm(catalog=roles)``, so a
-  role naming a connection, tool or approval the facts lack is a ``LibraryError`` (``invalid``) and
-  nothing is written; ``None`` judges nothing about the host.
-``library_folder(kind) -> str``
-  ``fsms`` for an FSM, ``executables`` for a workflow or an agent, so ``fsms/pizza`` and
-  ``executables/pizza`` are two different files.
 """
 
 from __future__ import annotations
@@ -51,7 +29,8 @@ __all__ = ["LibrarySavePort", "SavePort", "SaveResult", "library_folder"]
 
 @dataclass(frozen=True)
 class SaveResult:
-    """What a save wrote; see the module contract."""
+    """What a save wrote: the file, the library name (the file stem), the kind saved and the
+    non-fatal findings of the library's own check, one text each."""
 
     path: Path
     name: str
@@ -60,7 +39,12 @@ class SaveResult:
 
 
 class SavePort(Protocol):
-    """The seam a design session saves a draft through; see the module contract."""
+    """The seam a design session saves a draft through.
+
+    ``overwrite`` False creates the file exclusively (an existing name is a ``LibraryError``
+    with code ``exists``); True replaces it. ``save`` raises ``LibraryError`` when the library
+    refuses, and nothing is written then.
+    """
 
     def save(
         self, kind: str, name: str, document: Any, *, overwrite: bool
@@ -75,7 +59,13 @@ def library_folder(kind: str) -> str:
 
 
 class LibrarySavePort:
-    """Save into a library directory the way ``fsm-llm-meta --library`` does."""
+    """Save into a library directory the way ``fsm-llm-meta --library`` does.
+
+    ``registry`` and ``only`` are those of ``save_policy``; ``reserved`` are the ids a file
+    may not take (``None``: those of the default registry). With ``roles`` an FSM is saved
+    with ``save_fsm(catalog=roles)``, so a role naming a connection, tool or approval the
+    facts lack is a ``LibraryError`` and nothing is written.
+    """
 
     def __init__(
         self,
@@ -95,7 +85,7 @@ class LibrarySavePort:
     def save(
         self, kind: str, name: str, document: Any, *, overwrite: bool
     ) -> SaveResult:
-        """Write ``document`` as ``name``; see the module contract."""
+        """Write ``document`` as ``name``; ``LibraryError`` when the library refuses."""
         library_folder(kind)
         if kind == "fsm":
             saved = save_fsm(

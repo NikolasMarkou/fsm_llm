@@ -37,11 +37,11 @@ class _MetaBuilderSurface:
         _turn_count: int
         _registry: ExecutableRegistry | None
         _only: tuple[str, ...]
-        # the operator's names-only role facts (plan 32019baf step 29): None keeps roles off
+        # the operator's names-only role facts: None keeps roles off
         _roles: RoleFacts | None
-        # an observer of the build loop (plan 030aea07, step 21): ``stage_hook(round, rounds)`` is
-        # called before each build call, ``round`` 0 for the first and k for repair round k of
-        # ``rounds``; it decides nothing and is ``None`` unless a design session sets it
+        # an observer of the build loop: ``stage_hook(round, rounds)`` is called before each
+        # build call, ``round`` 0 for the first and k for repair round k of ``rounds``; it
+        # decides nothing and is ``None`` unless a design session sets it
         stage_hook: Callable[[int, int], None] | None
 
         # HintsMixin (hints.py)

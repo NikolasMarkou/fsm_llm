@@ -1,33 +1,16 @@
 """
-CLI entry point for the meta-builder agent.
+CLI entry point for the meta-builder agent (``fsm-llm-meta``).
 
 Usage:
-    fsm-llm-meta --model ollama_chat/<name> --output my_fsm.json
     fsm-llm-meta --request "a bot that books a doctor visit" --type fsm --json \\
         --library ./library --name appointment
-
-    fsm-llm-meta --request "..." --type fsm --json --role-catalog roles.json   # an FSM build that may write roles
     fsm-llm-meta --chat --library ./library          # a design chat: build, then keep adjusting
     fsm-llm-meta --edit appointment --library ./library    # open a saved artifact in that chat
-    fsm-llm-meta --resume appointment --library ./library  # reopen a design session kept with /save-session
+    fsm-llm-meta --resume appointment --library ./library  # reopen a kept design session
 
-With ``--library DIR --name N`` a valid FSM is saved as ``DIR/fsms/N.json`` (run it with
-``fsm-llm --library DIR --name N``), a valid workflow or agent as ``DIR/executables/N.json`` through
-``core.executable_library.save_executable`` (run it with ``fsm-llm-run N --library DIR``).
-
-``--chat`` and ``--edit NAME`` open the design chat (``fsm_llm.meta.design.run_chat``): the builder
-keeps talking after the first build (one change per message, ``/show``, ``/diff``, ``/undo``,
-``/fix``, ``/try``, ``/save``; ``/help`` lists them); the library is written only by ``/save`` and, once you
-give ``/save-session NAME``, by the session file ``DIR/design/NAME.json`` that ``--resume NAME`` reopens
-(versions and undo included; the artifact itself is still written only by ``/save``). The one-shot modes
-below are unchanged by it.
-
-Exit codes: 0 when the artifact built is valid (and, with ``--library``, was saved); 1 for an
-invalid build, a failed save, a session that ended before any build or, with ``--strict``, a build
-with any warning (nothing is saved); 2 for a usage error. With ``--json`` stdout holds exactly one JSON
-object (``meta.output.build_report``) and the prose goes to stderr; an error prints no object. The design chat
-exits 0 after ``/quit`` or the end of the input, 130 after Ctrl-C, 1 for an unreadable ``--edit``
-entry or a missing model (before any model call), 2 for a usage error.
+Nothing is saved unasked: a one-shot build writes only with ``--library DIR --name N`` or
+``--output``, the design chat only on ``/save`` and ``/save-session``. With ``--json`` stdout
+holds exactly one JSON object and the prose goes to stderr; an error prints no object.
 """
 
 from __future__ import annotations
@@ -234,11 +217,10 @@ def _build_parser() -> argparse.ArgumentParser:
 def _user_registry(
     directory: Path | None, builtins: ExecutableRegistry
 ) -> ExecutableRegistry | None:
-    """``builtins`` plus the documents of ``--executables DIR`` (none for no directory).
+    """``builtins`` plus the documents of ``--executables DIR`` (``None`` for no directory).
 
-    Contract: ``FileNotFoundError`` for a directory that does not exist (one stderr line, exit 1);
-    each refused file is one stderr warning (``load_directory_registry``); a built-in id is never
-    replaced. The files are workflow step targets and agent bases like the built-ins.
+    ``FileNotFoundError`` for a directory that does not exist; each refused file is one stderr
+    warning (``load_directory_registry``); a built-in id is never replaced.
     """
     if directory is None:
         return None
@@ -300,14 +282,10 @@ def _check_chat_flags(args: argparse.Namespace) -> None:
 def _role_facts(args: argparse.Namespace) -> RoleFacts | None:
     """The names-only facts the OPERATOR gave (``--role-catalog``, else ``--allow-roles``), else ``None``.
 
-    This is the only source: no reply or request field enables roles.
-
-    ``MetaBuilderError`` for a role file that cannot be read or is invalid: ONE line that names
-    the flag and the class of the problem, never the file's content (``RoleFacts.from_json``
-    states no value and no path). ``--allow-roles`` alone gives ``RoleFacts.allow_list()``: no
-    connection, so no role may name a model, and no host catalog behind it, so the checker and
-    the save judge nothing about the host (an FSM whose role names a connection is checked and
-    saved as without the flag).
+    This is the only source: no reply or request field enables roles. ``MetaBuilderError``
+    for a role file that cannot be read or is invalid: ONE line that names the flag and the
+    class of the problem, never the file's content. ``--allow-roles`` alone offers no
+    connection, so no role may name a model.
     """
     if args.role_catalog is not None:
         try:
@@ -322,8 +300,8 @@ def _role_facts(args: argparse.Namespace) -> RoleFacts | None:
 def _preflight(args: argparse.Namespace, reserved: list[str]) -> None:
     """Refuse before the first model call what the save would refuse after it.
 
-    ``LibraryError`` for a name the library refuses, an existing name without ``--overwrite`` (the
-    FSM file for an FSM, the executable file for a workflow or agent) or the id of a built-in executable, ``reserved`` (a workflow or agent only).
+    ``LibraryError`` for a name the library refuses, an existing name without ``--overwrite``
+    or, for a workflow or agent, the id of a built-in executable (``reserved``).
     """
     if not args.library:
         return
@@ -358,11 +336,10 @@ def _save(
 ) -> str | None:
     """Write the artifact where ``--output`` or ``--library`` says; the path, or ``None``.
 
-    A workflow or agent goes through ``save_executable`` (origin ``model``: V1 to V7 and the data-flow
-    rule again, against the targets the build was offered: the ``allow``, ``bases`` and
-    ``adapter`` of ``meta.design.save_policy``, the one construction the design chat's
-    ``LibrarySavePort`` and its draft checker use too). Raises ``LibraryError`` when the library
-    refuses.
+    Nothing is written for an invalid build or one that fails ``--strict``. A workflow or
+    agent goes through ``save_executable`` with ``meta.design.save_policy``, the one
+    construction the design chat's ``LibrarySavePort`` and its draft checker use too. Raises
+    ``LibraryError`` when the library refuses.
     """
     if (
         not result.artifact_json
@@ -553,11 +530,10 @@ def _run(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run ``fsm-llm-meta`` and return its exit code (0, 1 or 130).
 
-    Interface contract: a usage error or ``--help`` raises ``SystemExit``
-    (argparse); a ``MetaBuilderError``, ``ModelNotConfiguredError`` (no model set),
-    an invalid option value or an ``OSError`` is one stderr line and exit 1, never a traceback; unencodable
-    text is written as ``\\uXXXX`` escapes (the standard streams are
-    reconfigured for the rest of the process, as in ``fsm-llm-okf``).
+    A usage error or ``--help`` raises ``SystemExit`` (argparse); a ``MetaBuilderError``,
+    ``ModelNotConfiguredError``, ``LibraryError``, an invalid option value or an ``OSError``
+    is one stderr line and exit 1, never a traceback. The standard streams are reconfigured
+    for the rest of the process so unencodable text is written as escapes.
     """
     return run_cli(
         _build_parser(),

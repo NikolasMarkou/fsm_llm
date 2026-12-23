@@ -5,21 +5,6 @@ in process over typed messages, a workflow or agent in a killable child process)
 model that edits the draft, and its report is kept with the version it ran: a report of another
 version is not shown and cannot be fixed. This mixin makes no model call itself; an FSM run calls
 the model, as a person chatting with the FSM would.
-
-Interface contract
-------------------
-``try_run(messages=(), inputs=None) -> DesignReply``
-  ``messages`` are the user turns of an FSM (at most ``tryrun.MAX_MESSAGES``), ``inputs`` the
-  ``KEY=VALUE`` data of a workflow or agent (strings). A draft the checker finds errors in is not
-  run (``refused``, no port call). Otherwise the port of the draft's kind runs it
-  (``run_ports[kind]`` when injected, else ``FsmTryPort`` over the session's interface and model for
-  an FSM and ``SubprocessRunPort`` over ``library_dir``, ``executables_dir``, the model and
-  ``env_file`` for a workflow or agent, built on first use) within ``TRY_SECONDS[kind]`` (or
-  ``try_seconds``). The reply is the report as text (``command``; ``refused`` when the port refused
-  the request) and the report is ``snapshot().run`` while its version is current. A port that raises
-  an ``Exception`` anyway becomes an ``error`` report; a ``KeyboardInterrupt`` passes.
-``TRY_SECONDS``
-  the bound per kind, kept below the time bound of one monitor request.
 """
 
 from __future__ import annotations
@@ -35,6 +20,7 @@ from .tryrun import FsmTryPort, RunPort, RunReport
 
 __all__ = ["TRY_SECONDS", "TryMixin"]
 
+# the bound of a try per kind, kept below the time bound of one monitor request
 TRY_SECONDS = {"fsm": 120.0, "workflow": 240.0, "agent": 240.0}
 
 
@@ -46,7 +32,14 @@ class TryMixin(_SessionSurface):
         messages: Sequence[str] = (),
         inputs: Mapping[str, str] | None = None,
     ) -> DesignReply:
-        """Run the current draft and show the report; see the module contract."""
+        """Run the current draft and show the report (``command``; ``refused`` when the port
+        refused the request).
+
+        ``messages`` are the user turns of an FSM, ``inputs`` the data of a workflow or agent.
+        A draft the checker finds errors in is not run (``refused``, no port call). The
+        report is ``snapshot().run`` while its version is current. A port that raises an
+        ``Exception`` anyway becomes an ``error`` report.
+        """
         current = self._history.current
         if current is None:
             return self._reply(NO_DRAFT, ReplyKind.REFUSED)

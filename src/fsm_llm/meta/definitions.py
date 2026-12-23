@@ -79,7 +79,7 @@ class MetaBuilderConfig(BaseModel):
     max_tokens: int = MetaDefaults.MAX_TOKENS
     max_turns: int = MetaDefaults.MAX_TURNS
     # The repair loop of an FSM build: at most this many further build calls after the first,
-    # none after ``max_repair_seconds`` is spent (0 rounds: one call, as before).
+    # none after ``max_repair_seconds`` is spent (0 rounds: one call).
     max_repair_rounds: int = Field(
         default_factory=lambda: MetaDefaults.MAX_REPAIR_ROUNDS, ge=0
     )
@@ -175,11 +175,9 @@ class MetaBuilderResult(BaseModel):
     def run_result(self) -> RunResult:
         """This result as the core ``RunResult`` envelope.
 
-        ``status`` is ``failed`` for an invalid artifact whatever ``status`` says; ``answer``
-        carries over; ``outputs`` holds ``artifact`` and ``artifact_type``; ``detail`` holds
-        ``is_valid`` and ``validation_errors`` and the three facts of an agent run the envelope
-        has always carried for this result (``stop_reason`` none, ``iterations_used`` 0,
-        ``tools_used`` empty: a build is no tool loop).
+        ``status`` is ``failed`` for an invalid artifact whatever ``status`` says. ``detail``
+        also holds the three facts of an agent run (``stop_reason`` none, ``iterations_used``
+        0, ``tools_used`` empty: a build is no tool loop).
         """
         return RunResult(
             status=self.status if self.is_valid else Status.FAILED,

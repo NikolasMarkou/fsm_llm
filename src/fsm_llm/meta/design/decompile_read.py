@@ -1,27 +1,10 @@
 """The reading half of ``decompile``: a saved document to the builder's compact spec dict.
 
-Each reader checks that the builder COULD have written the document (the structural refusals: a
-``call`` state in an FSM, gate logic outside the closed ``when`` grammar, a workflow step the
-builder does not offer, a base pattern it does not offer) and returns the spec as a dict the spec models validate. It
-never judges whether the spec compiles back to the document: that is ``decompile.py``.
-
-Interface contract
-------------------
-``read_fsm(doc, why, roles=None)``, ``read_workflow(doc, targets, why)``,
-``read_agent(doc, bases, why)``
-  return the spec dict, or ``None`` after appending one plain reason per refusal to ``why`` (every
-  name from the document defanged by ``quote``). ``roles`` (the operator's ``RoleFacts``) lets an
-  FSM document hold ``roles`` and ``state.role``: a role is read only when ``compile_role`` accepts
-  it (so a call-only field, a connection outside the facts or a text over a cap leaves the document
-  read-only with that line), and a state's ``role`` must name one; with ``None`` both are fields
-  the builder cannot write. ``targets`` and ``bases`` are the ids of the executables a workflow
-  step may run and an agent may extend. They never raise for a document of JSON types and never
-  change it.
-``entry_text(entry)``
-  the text a person or model wrote in one ``field_extractions`` entry, the inverse of
-  ``meta.builders.fsm._field_extractions``.
-``quote(value)``
-  a name from a document, quoted, defanged and capped.
+Each reader checks that the builder COULD have written the document (no ``call`` state in an
+FSM, no gate logic outside the closed ``when`` grammar, no step or base the builder does not
+offer) and returns the spec dict, or ``None`` after appending one plain reason per refusal to
+``why`` (every name defanged by ``quote``). A reader never raises for a document of JSON types,
+never changes it, and never judges whether the spec compiles back: that is ``decompile.py``.
 """
 
 from __future__ import annotations
@@ -239,7 +222,12 @@ def _read_roles(table: Any, facts: RoleFacts, why: list[str]) -> list[dict[str, 
 def read_fsm(
     doc: Any, why: list[str], roles: RoleFacts | None = None
 ) -> dict[str, Any] | None:
-    """The ``_FSMSpec`` dict of an FSM document, or None with the reasons appended to ``why``."""
+    """The ``_FSMSpec`` dict of an FSM document, or None with the reasons appended to ``why``.
+
+    ``roles`` (the operator's ``RoleFacts``) lets the document hold ``roles`` and ``state.role``:
+    a role is read only when ``compile_role`` accepts it, and a state's ``role`` must name one.
+    With ``None`` both are fields the builder cannot write.
+    """
     if (
         not isinstance(doc, dict)
         or not isinstance(doc.get("states"), dict)
@@ -343,8 +331,10 @@ def _step_sources(
 
 
 def read_workflow(doc: Any, targets: set[str], why: list[str]) -> dict[str, Any] | None:
-    """The ``_WorkflowSpec`` dict of a workflow document, or None with reasons in ``why``. Only
-    the chain of ``call`` states is read; the round trip judges everything else."""
+    """The ``_WorkflowSpec`` dict of a workflow document, or None with reasons in ``why``.
+
+    ``targets`` are the ids of the executables a step may run. Only the chain of ``call``
+    states is read; the round trip judges everything else."""
     body = doc.get("body") if isinstance(doc, dict) else None
     fsm = body.get("fsm") if isinstance(body, dict) else None
     states = fsm.get("states") if isinstance(fsm, dict) else None
@@ -382,7 +372,8 @@ def read_workflow(doc: Any, targets: set[str], why: list[str]) -> dict[str, Any]
 
 
 def read_agent(doc: Any, bases: set[str], why: list[str]) -> dict[str, Any] | None:
-    """The ``_AgentSpec`` dict of an agent preset document, or None with reasons in ``why``."""
+    """The ``_AgentSpec`` dict of an agent preset document, or None with reasons in ``why``;
+    ``bases`` are the ids of the patterns an agent may extend."""
     try:
         template = doc["contract"]["input_templates"]["task"]
         body = doc["body"]

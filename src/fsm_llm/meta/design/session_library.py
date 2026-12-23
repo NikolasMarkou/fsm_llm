@@ -1,43 +1,12 @@
 """Load, list and hand-edit of a design session: ``LibraryMixin``.
 
-``load`` opens a SAVED artifact of the library as version 1, ``library_entries`` lists what can be
-opened and ``adopt_document`` takes a hand-edited document as a new version. A document from a file
-is untrusted text: it reaches a model only through the fenced, defanged paths a model-written spec
-takes and reaches the user only through ``plain`` and ``show_draft``; this module echoes a name only
-after the library accepted it.
+A document from a file is untrusted text: it reaches a model only through the fenced, defanged
+paths a model-written spec takes and reaches the user only through ``plain`` and
+``show_draft``; this module echoes a name only after the library accepted it. No model call.
 
-Interface contract
-------------------
-``load(name, kind=None) -> DesignReply``
-  needs ``library_dir``. ``kind`` is ``fsm``, ``workflow`` or ``agent``; ``None`` looks in the FSM
-  and the executables folder, and a name found in both is refused with the kinds listed. A name the
-  library refuses is a ``refused`` reply with the library's words, defanged, and so is an
-  executable that is neither a workflow nor a ``pattern`` (an agent preset). The document becomes
-  version 1 (source ``load``, a requirement line code writes), replacing any earlier draft and its
-  versions, and the session now owns that file for a later ``save``. ``editable`` and
-  ``editable_reason`` come from ``decompile``: a document the builder cannot write again is
-  READ-ONLY, so a change or a fix is refused with the reason and no model call, while show, diff,
-  check, versions, try and save still work. No model call.
-``find_saved(root, name, kind=None) -> SavedDocument`` and ``LibraryMixin.open_saved(saved)``
-  the two halves of ``load``, public so the monitor can turn a refusal into an HTTP status before
-  it opens anything: ``find_saved`` raises ``SavedRefusal`` (a ``LibraryError`` with the library's
-  ``code``; ``str(e)`` is plain text) and reads only through the confined library readers.
-``library_entries() -> list[dict]``
-  ``{name, kind, valid, editable, editable_reason}`` for the picker: FSMs, workflows and agents of
-  the library (other executables and unreadable files are skipped), sorted by folder then name, at
-  most ``MAX_LIBRARY_ENTRIES``; ``[]`` with no library or an unreadable one. ``valid`` is the
-  library's own verdict, ``editable`` the decompile round trip. No model call, never raises.
-``library_rows(root, bases)``, ``read_row(root, kind, name)`` and ``editable_fields(kind, document,
-*, registry, roles)``
-  the one listing of a library for a picker, shared by ``library_entries`` and the monitor's
-  ``GET /api/library``: which rows there are and of which kind, how a row's document is read and
-  what a row says about editing it. Each caller shapes its own rows.
-``adopt_document(document) -> DesignReply``
-  the user's hand edit of the current draft becomes a new version (source ``adopt``) and the next
-  change starts from it. It is checked, not refused for errors: a draft with errors is adopted
-  flagged invalid so it can be fixed. ``refused`` for what cannot be read as a draft: not an object,
-  not JSON, over ``MAX_ADOPT_CHARS``, of another kind than the draft or of no kind a session edits.
-  An equal document is ``no_change``. No model call.
+``find_saved``, ``open_saved``, ``library_rows``, ``read_row`` and ``editable_fields`` are
+public so the monitor can turn a refusal into an HTTP status before it opens anything and can
+shape its own rows.
 """
 
 from __future__ import annotations
@@ -114,10 +83,8 @@ def library_rows(
     """``(kind, row)`` for the FSMs and then the executables of the library ``root``, each ``row``
     as its core store listed it.
 
-    ``kind`` is ``fsm``, or for an executable the session kind of its envelope label (``workflow``
-    or ``agent``) and ``None`` for a label a design session never edits. Lazy: the executables are
-    listed, and ``bases`` is called for their ``bases=``, only when the iteration reaches them.
-    Raises what the two listings and ``bases`` raise.
+    ``kind`` is ``None`` for an executable a design session never edits. Lazy: ``bases`` is
+    called only when the iteration reaches the executables. Raises what the listings raise.
     """
     for row in list_fsms(root):
         yield "fsm", row
@@ -172,13 +139,11 @@ class SavedRefusal(LibraryError):
 def find_saved(root: str | Path, name: str, kind: str | None = None) -> SavedDocument:
     """The saved FSM, workflow or agent called ``name`` in the library ``root``.
 
-    ``kind`` is ``fsm``, ``workflow``, ``agent`` or ``None`` (look in the FSM folder and in the
-    executables folder). Reads only through the confined library readers (``load_fsm`` and
-    ``load_executable_doc``), never a path from the caller; no model call. Raises ``SavedRefusal``
-    (a ``LibraryError``): ``bad_name``, ``not_found``, ``invalid`` (a file over the library cap or
-    not a JSON object, an executable that is neither a workflow nor an agent preset, one of another
-    kind than asked for, or a name that exists as two kinds: say which) or ``io``. The ``kind``
-    value itself is not checked here (a caller does, as ``load`` does).
+    ``kind`` ``None`` looks in the FSM folder and in the executables folder; the value itself
+    is not checked here. Reads only through the confined library readers, never a path from
+    the caller. Raises ``SavedRefusal``: ``bad_name``, ``not_found``, ``io`` or ``invalid``
+    (an unreadable file, an executable that is neither a workflow nor an agent preset, one
+    of another kind than asked for, or a name that exists as two kinds).
     """
     try:
         stem = safe_name(name)
@@ -246,7 +211,13 @@ class LibraryMixin(_SessionSurface):
     # ------------------------------------------------------------------ load
 
     def load(self, name: str, kind: str | None = None) -> DesignReply:
-        """Open a saved artifact as version 1; see the module contract."""
+        """Open a saved artifact of the library as version 1 (kind ``command``).
+
+        ``kind`` ``None`` looks in both folders, and a name found in both is refused with the
+        kinds listed. The document replaces any earlier draft and its versions, and the
+        session now owns that file for a later ``save``. A document the builder cannot write
+        again is READ-ONLY: a change or a fix is refused with the reason and no model call.
+        """
         root = self._library_dir
         if root is None:
             return self._reply(
@@ -267,8 +238,8 @@ class LibraryMixin(_SessionSurface):
         return self.open_saved(saved)
 
     def open_saved(self, saved: SavedDocument) -> DesignReply:
-        """Open a document ``find_saved`` found as version 1 (what ``load`` does after its lookup;
-        the monitor looks first so a refusal can be an HTTP status, then opens)."""
+        """Open a document ``find_saved`` found as version 1 (what ``load`` does after its
+        lookup)."""
         return self._open(saved.name, saved.kind, saved.document)
 
     def _refused_load(self, name: object, code: str, message: str) -> DesignReply:
@@ -329,7 +300,12 @@ class LibraryMixin(_SessionSurface):
     # ------------------------------------------------------------------ the picker
 
     def library_entries(self) -> list[dict[str, Any]]:
-        """What the library holds that a session can open; see the module contract."""
+        """What the library holds that a session can open, for a picker.
+
+        Rows of ``{name, kind, valid, editable, editable_reason}``, at most
+        ``MAX_LIBRARY_ENTRIES``: ``valid`` is the library's own verdict, ``editable`` the
+        decompile round trip. Never raises: an unreadable library lists what was read so far.
+        """
         root = self._library_dir
         if root is None:
             return []
@@ -370,7 +346,12 @@ class LibraryMixin(_SessionSurface):
     # ------------------------------------------------------------------ hand edit
 
     def adopt_document(self, document: Any) -> DesignReply:
-        """The user's hand edit becomes a new version; see the module contract."""
+        """The user's hand edit of the current draft becomes a new version (source ``adopt``).
+
+        It is checked, not refused for errors: a draft with errors is adopted flagged invalid
+        so it can be fixed. ``refused`` for what cannot be read as a draft of the same kind
+        or is over ``MAX_ADOPT_CHARS``. An equal document is ``no_change``.
+        """
         current = self._history.current
         if current is None:
             return self._reply(NO_DRAFT, ReplyKind.REFUSED)

@@ -17,26 +17,16 @@ from .exceptions import OutputError
 
 
 def format_artifact_json(artifact: dict[str, Any]) -> str:
-    """Pretty-print an artifact dict as JSON.
-
-    :param artifact: The artifact dict
-    :return: Formatted JSON string
-    """
+    """Pretty-print an artifact dict as JSON."""
     return json.dumps(artifact, indent=2, ensure_ascii=False)
 
 
 def save_artifact(artifact: dict[str, Any], path: str | Path) -> Path:
-    """Write an artifact dict to a JSON file.
+    """Write an artifact dict to a JSON file; the resolved path that was written.
 
-    The function trusts its caller, like any file-write API: it resolves
-    ``path`` (so ``..`` segments are collapsed) and writes there, creating
-    parent directories as needed. It does not confine writes to any base
-    directory; a caller taking the path from untrusted input must check it.
-
-    :param artifact: The artifact dict
-    :param path: Output file path
-    :return: Resolved path that was written
-    :raises OutputError: If writing fails
+    It resolves ``path`` and writes there, creating parent directories as needed.
+    It does not confine writes to any base directory: a caller taking the path
+    from untrusted input must check it. Raises ``OutputError`` when writing fails.
     """
     path = Path(path).resolve()
 
@@ -71,13 +61,9 @@ def build_report(
 ) -> dict[str, Any]:
     """The ``--json`` object of ``fsm-llm-meta``: one dict, no prose.
 
-    Keys: ``artifact_type``, ``is_valid``, ``runnable`` (always ``is_valid``: a valid build of any
-    type loads and runs, and is not proven to give a good answer, see ``META_NOTES``; the key is
-    kept for the wire),
-    ``validation_errors``, ``validation_warnings``, ``artifact``, ``saved_to`` (the path or
-    ``None``), ``model`` (the model the run used, ``None`` when unknown),
-    ``repair_rounds_used``, ``note`` (``META_NOTES`` for a workflow or agent, else
-    ``None``) and ``strict`` (``{enabled, failed}``: ``failed`` is ``strict_failed``).
+    ``runnable`` is always ``is_valid`` (the key is kept for the wire). ``saved_to`` is the
+    path or ``None``, ``note`` the ``META_NOTES`` line of a workflow or agent and ``strict``
+    is ``{enabled, failed}`` (``failed`` is ``strict_failed``).
     """
     return {
         "artifact_type": result.artifact_type.value,
@@ -95,11 +81,7 @@ def build_report(
 
 
 def format_summary(result: MetaBuilderResult) -> str:
-    """Format a human-readable summary of a build result.
-
-    :param result: The MetaBuilderResult
-    :return: Formatted summary string
-    """
+    """Format a human-readable summary of a build result."""
     parts: list[str] = []
     parts.append(f"Artifact type: {result.artifact_type.value}")
 

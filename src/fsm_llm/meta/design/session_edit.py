@@ -3,7 +3,7 @@
 One free-text message after the first build is ONE change request: an FSM, a workflow or an agent
 goes through the op lane (``EditLane``) on the spec of the current version. This module holds
 that path, the request lines a version carries (``_carry``) and the reader of the spec an edit
-starts from (``_spec_of``). The contract is in ``session.py``.
+starts from (``_spec_of``).
 """
 
 from __future__ import annotations
@@ -42,18 +42,17 @@ KEPT_CHANGES = 7
 KEPT_REFUSALS = 3
 _JOIN = " ; "
 # what the carried lines add to a prompt, at most: the lane joins them into one requirement of
-# at most EDIT_CHANGE_CHARS (a test holds the sum below that cap)
+# at most EDIT_CHANGE_CHARS, so keep the sum below that cap
 MAX_REQUIREMENT_CHARS = (
     FIRST_REQUEST_CHARS + KEPT_CHANGES * CHANGE_CARRY_CHARS + KEPT_CHANGES * len(_JOIN)
 )
-# every refusal line the lane kept is shown (plan fbd481b2 D-003): one cap, the lane's own, so the
-# two cannot drift
+# every refusal line the lane kept is shown: one cap, the lane's own, so the two cannot drift
 _PROBLEMS = MAX_ERRORS
 _PROBLEM_CHARS = 300
 _NEXT_STEP = "Next: say the change again in other words or in smaller parts; /show prints the draft."
 
-# What a user is told when an accepted edit leaves a state that moves on at every message (plan
-# fbd481b2 step 8.1, pass 3 concern 5), by check code: the owner's original complaint, in words.
+# What a user is told when an accepted edit leaves a state that moves on at every message, by
+# check code.
 _STILL_MOVES_ON = {
     "redundant-gate": (
         "state '{where}' still moves on at every message, whatever the user says: the edge "
@@ -65,7 +64,7 @@ _STILL_MOVES_ON = {
     ),
 }
 # the same for a gated edge back to its own state beside an open one (a retry loop): the state
-# stays either way, so "moves on" would say the opposite (plan fbd481b2 step 9.1, pass 4 concern 4)
+# stays either way, so "moves on" would say the opposite
 _STILL_ITSELF = (
     "state '{where}' still has an edge back to itself with a condition beside one with none, "
     "so the condition decides nothing"
@@ -116,15 +115,13 @@ def _loops_to_itself(finding: CheckFinding) -> bool:
 
 
 def _still_moves_on(before: DraftCheck, after: DraftCheck) -> str:
-    """The reply lines for the states a change leaves moving on at every message (a
-    ``redundant-gate`` the repair rounds did not clear, a ``narration-state``): only a finding
-    ``before`` did not already have (``finding_key``: by code and state, and for a
-    ``redundant-gate`` by target too), so a draft is told once and an unrelated change, or an edit
-    that only moves a narration state's open edge to a new target, stays quiet.
-    ``Still open: ...`` lines in the style of ``/fix``, each with the number to ``/fix``; at most
-    ``_STILL_OPEN_SHOWN``, then a count. A ``redundant-gate`` of which every new finding is an edge
-    back to its own state says what is true there (the condition decides nothing; the state does
-    not move on). ``""`` when there is none."""
+    """The ``Still open: ...`` lines for the states a change leaves moving on at every message
+    (a ``redundant-gate``, a ``narration-state``), ``""`` when there is none.
+
+    Only a finding ``before`` did not already have (``finding_key``) is told, so a draft is
+    told once and an unrelated change stays quiet. At most ``_STILL_OPEN_SHOWN`` lines, then a
+    count. A ``redundant-gate`` of which every new finding is an edge back to its own state
+    says the condition decides nothing instead."""
     had = {finding_key(f) for f in before.report.findings}
     new: dict[tuple[str, str], list[CheckFinding]] = {}
     for f in after.report.findings:
@@ -149,7 +146,7 @@ def _still_moves_on(before: DraftCheck, after: DraftCheck) -> str:
 def _drop_blank_whens(spec: dict[str, Any]) -> None:
     """Drop the ``when`` of an edge that is null or has no key, op and value: the assembly reads
     that as NO gate (``_FSMWhen.is_blank``), the op lane tests ``"when" in edge``, and a kept spec
-    is the model's raw JSON, which may hold the empty object the schema asked for (L8)."""
+    is the model's raw JSON, which may hold the empty object the schema asked for."""
     for edge in spec.get("transitions") or []:
         if not isinstance(edge, dict) or "when" not in edge:
             continue
@@ -161,7 +158,7 @@ def _drop_blank_whens(spec: dict[str, Any]) -> None:
 
 
 class EditMixin(_SessionSurface):
-    """The edit path of ``DesignSession``; see the module contract."""
+    """The edit path of ``DesignSession``."""
 
     # ------------------------------------------------------------------ one change
 
@@ -210,19 +207,13 @@ class EditMixin(_SessionSurface):
         if (
             (result.outcome is EditOutcome.UNCHANGED and result.ops_listed) or same
         ) and self._held_for(current, carry):
-            # Plan fbd481b2 steps 7.1 and 8.1 (pass 2 concern 1, pass 3 concern 2): words of a
-            # refused change were sent and the model answered with a NON-EMPTY list that changes
-            # nothing (edges the draft already has, or a state restated with the values it has):
-            # the same failure as a repair round of such a list (it did not do what was asked),
-            # one message later, so it is not a settled "No change" and it does not spend the
-            # held words. An EMPTY list stays a no-change (the model says nothing is needed),
-            # and so does a no-op list when no words were held (the user asked for what the draft
-            # already is). Plan fbd481b2 step 9.1 (pass 4, concern 2): a list that changes the
-            # spec and not the document (`same`: a trailing space, a repeated required key) is
-            # that case too, and the artifact compare happens BEFORE `_spend`, so the words are
-            # never spent on an outcome that is then a no-change. Do NOT report this as a
-            # no-change, do NOT key it on `already` alone (edges only), do NOT drop the words,
-            # and do NOT compare the artifacts after `_spend`.
+            # Words of a refused change were sent and the model answered with a NON-EMPTY list
+            # that changes nothing (edges the draft already has, a state restated, or a list
+            # that changes the spec and not the document, `same`): it did not do what was
+            # asked, so this is not a settled "No change" and the held words are not spent. An
+            # EMPTY list stays a no-change, and so does a no-op list when no words were held.
+            # Do NOT report this as a no-change, do NOT key it on `already` alone (edges
+            # only), do NOT drop the words, and do NOT compare the artifacts after `_spend`.
             self._hold(current, change, carry)
             return self._not_applied(
                 [_RESTATED], rounds=result.rounds_used, already=result.already
@@ -330,10 +321,9 @@ class EditMixin(_SessionSurface):
         rounds: int | None = None,
         already: tuple[str, ...] = (),
     ) -> DesignReply:
-        """The reply of a change that was not applied: the head line, the problem lines (at most
-        ``_PROBLEMS``), the edges the last repair round restated that the draft had (``already``),
-        and, for a lane outcome (``rounds`` is the repair rounds that ran), that count and one
-        next step. A read-only draft and an outage pass no ``rounds``."""
+        """The reply of a change that was not applied: the head line, at most ``_PROBLEMS``
+        problem lines, the ``already`` lines and, for a lane outcome (``rounds`` is the repair
+        rounds that ran), that count and one next step."""
         lines = [
             f"- {plain(p.strip().removeprefix('- '), _PROBLEM_CHARS)}"
             for p in problems

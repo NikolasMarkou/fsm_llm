@@ -22,13 +22,10 @@ def _finalize_fsm(
     persona: str,
     states: dict[str, Any],
 ) -> dict[str, Any]:
-    """Assemble the top-level FSM definition dict of the meta-builder.
-
-    Returns ``name``, ``description``, ``initial_state``, ``persona``, ``states`` (stored by
-    reference) and ``handler_only_keys`` (:data:`FRAMEWORK_ONLY_KEYS`). Never raises.
+    """The top-level FSM definition dict of the meta-builder (``states`` stored by reference).
 
     ``description`` is STATIC text, exactly as given: caller text (the task)
-    never enters definition text, so one pattern has one ``fsm_id`` whatever the task.
+    never enters definition text, so the definition has one ``fsm_id`` whatever the task.
     """
     return {
         "name": name,
@@ -49,10 +46,10 @@ def _edge(
 ) -> dict[str, Any]:
     """One transition dict, the only spelling of the edge shape here.
 
-    Contract: ``conditions`` is absent when none are given, unless ``empty``
-    asks for the explicit ``"conditions": []`` (a builder's own spelling: core
-    loads ``[]`` and an absent list as different transitions and mints a
-    different ``fsm_id``, so a helper must not unify them). Never raises.
+    ``conditions`` is absent when none are given, unless ``empty`` asks for the
+    explicit ``"conditions": []``: core loads ``[]`` and an absent list as
+    different transitions and mints a different ``fsm_id``, so a helper must not
+    unify them.
     """
     edge: dict[str, Any] = {
         "target_state": target,
@@ -77,11 +74,9 @@ def _state(
 ) -> dict[str, Any]:
     """One state dict, the only spelling of the state shape here.
 
-    Always ``id``, ``description``, ``purpose``, ``response_instructions`` and
-    ``transitions`` (empty means terminal). ``required`` adds ``required_context_keys`` (an
-    empty list is kept). ``fields`` adds ``field_extractions`` and an empty state-level
-    ``extraction_instructions``: typed per-field values and no bulk call. ``extra`` adds any
-    other state key and may override ``extraction_instructions``. Never raises.
+    ``required`` adds ``required_context_keys`` (an empty list is kept). ``fields`` adds
+    ``field_extractions`` and an empty state-level ``extraction_instructions``: typed
+    per-field values and no bulk call. ``extra`` adds any other state key.
     """
     state: dict[str, Any] = {
         "id": state_id,
@@ -106,11 +101,7 @@ def _by_id(*states: dict[str, Any]) -> dict[str, Any]:
 
 
 def _flag_condition(key: str, description: str) -> dict[str, Any]:
-    """Condition that passes only when ``key`` holds the boolean ``True``.
-
-    Strict ``===``: core's ``==`` also passes ``1``, ``1.0``, ``"true"`` and
-    ``"True"`` against ``True``.
-    """
+    """Condition that passes only when ``key`` holds the boolean ``True``."""
     # The meta gates compare with `===`, never `==`: core's `==` treats "true", "True", 1 and 1.0 as True, so a non-bool value would start a build.
     return {
         "description": description,
@@ -122,32 +113,11 @@ def _flag_condition(key: str, description: str) -> dict[str, Any]:
 def build_meta_builder_fsm() -> dict[str, Any]:
     """Build the meta-builder FSM: start, collect, build, build_failed, done.
 
-    Contract: returns an FSM definition dict that loads as
-    ``FSMDefinition`` (no arguments; the artifact type, requirements and
-    build request live in context, never in the definition). States
-    (``MetaBuilderStates``):
-
-    - ``start`` (initial, silent): routes the first message, no model call.
-      ``-> build`` p10 when ``build_requested`` is True, else
-      ``-> collect`` p900.
-    - ``collect`` (speaking, no extraction): the reply asks for details and
-      ends with the build prompt; it sees only ``artifact_type``,
-      ``requirements`` and ``validation_errors``. ``-> build`` p20 on
-      ``build_requested``, otherwise BLOCKED (stay).
-    - ``build`` (silent llm state): one structured completion over
-      ``_build_messages`` with the response format in
-      ``_build_response_format``, result in ``build_reply``. ``-> done`` p10
-      when ``build_outcome == "valid"``, else ``-> build_failed`` p900.
-    - ``build_failed`` (silent): ``-> build`` p20 on ``build_requested``,
-      ``-> collect`` p900.
-    - ``done`` (terminal, silent).
-
-    The driver writes ``artifact_type`` (the caller's profile) at the start and
-    ``requirements``, ``latest_request`` and ``build_requested`` before each
-    turn; handlers write the build request on ``build`` entry and
-    ``build_outcome``, ``artifact``, ``validation_errors`` and
-    ``review_presentation`` from ``build_reply``. All of those are
-    ``handler_only_keys`` (``META_HANDLER_ONLY_KEYS``). Never raises.
+    It takes no arguments: the artifact type, requirements and build request live
+    in context, never in the definition. Only ``collect`` speaks; ``build`` is a
+    silent llm state (one structured completion). The driver writes the type, the
+    requirements and the build flag, handlers write the build request and the
+    verdict, and all of those keys are ``handler_only_keys``.
     """
     # Five states with the artifact type in context and the build as a core llm state: no per-type states, no LLM call in a handler, no per-turn classifier; gate key and verdict stay handler-only.
     states_ = MetaBuilderStates

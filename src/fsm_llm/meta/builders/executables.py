@@ -1,44 +1,15 @@
 """The workflow and agent profiles of the meta-builder: executable documents.
 
 A model writes a COMPACT spec and code compiles the document: a workflow is a graph of ``call``
-states that each run one executable of an allow-list and read the input or an earlier step
-(``core.definitions.call_chain``); an agent is a preset over
-an allowed base pattern with a task template and option defaults. The id, the lifecycle, the
-keys, the closing step and every requirement are code's, never the model's. The verdict is
-``core.verify.check.check_executable`` (V1 to V7 and the data-flow rule) at origin ``model``.
+states that each run one executable of an allow-list and read the input or an earlier step; an
+agent is a preset over an allowed base pattern with a task template and option defaults. The
+id, the lifecycle, the keys, the closing step and every requirement are code's, never the
+model's. The verdict is ``check_executable`` at origin ``model``.
 
-Interface contract:
-
-- ``Target(id, takes, description)``: one executable a build may name. ``takes`` is the one input
-  name of a workflow target and the options (``name=default``) of an agent base that a caller may
-  set.
-- ``workflow_targets(registry, only=())`` and ``agent_bases(registry, only=())`` return tuples of
-  ``Target`` from an ``ExecutableRegistry``: executables that need no callables, take one text
-  input (a base: ``task``, and every variable its file declares is one a standalone
-  ``Agent`` fills, ``DERIVED_VARIABLES``) and are neither conversational nor on the deny
-  list; a workflow target is also one a ``call`` state can push (``resolve_target``) with no
-  tool of its own and an answer to return. A non-empty ``only`` keeps those ids and raises ``ValueError`` for one that does not
-  qualify.
-- ``bases_lookup(registry)``: the ``bases=`` argument of ``load_executable`` (file patterns).
-- ``compile_workflow(name, description, steps, takes)`` and ``compile_agent(name, description,
-  extends, task_template, options)`` return the document dict and never raise for any strings. A
-  step is ``{id, run, reads}``, ``reads`` listing ``input`` and/or earlier step ids: one source
-  is read as it stands, two or more are joined into one text of labelled parts. The answer of
-  step ``s`` is the context key ``answer_key(s)`` and the last one is the document's output. An
-  agent's task template is the model's text followed by ``AGENT_CLOSING``.
-- ``check_document(doc, ids, lookup=None)``: a ``CheckReport`` with ``ids`` as the allowed
-  executables.
-- ``Draft(document, errors, progress, summary, review)``: one assembled build, the record the
-  judge, the review text and ``meta.design.decompile`` read for EVERY artifact type (the FSM
-  assembly fills the same record from ``FSMArtifactBuilder``). ``errors`` are what keeps the
-  document from loading (empty: it loads), ``progress`` the ``BuildProgress`` (missing fields
-  and warnings), ``summary`` the monitor's text and ``review`` the text shown on review (one
-  text for a workflow and an agent).
-- ``assemble_workflow(name, description, steps, targets)`` and ``assemble_agent(name,
-  description, extends, task_template, options, bases, lookup)``: the typed reply of the model
-  to ``(errors, Draft)``: ``errors`` name each item refused (a step or option, each named,
-  none dropped silently); the rest of the reply still assembles. They never raise for any
-  strings.
+``Target(id, takes, description)`` is one executable a build may name: ``takes`` is the one
+input name of a workflow target, or the options an agent base lets a caller set.
+``Draft(document, errors, progress, summary, review)`` is one assembled build, the same record
+for EVERY artifact type: ``errors`` are what keeps the document from loading.
 """
 
 from __future__ import annotations
@@ -62,10 +33,9 @@ from fsm_llm.text import safe_text
 INPUT_KEY = "text"
 REQUEST_LABEL = "Original request"
 REQUEST_PLACEHOLDER = "request"
-# The sentence code puts after the model's task text (D-042). The Plan-and-Execute pattern ends in a
-# reply that "integrates the results of the steps", so on a 9b a plan came back as a report that the
-# steps were carried out in 4 of 5 runs; with this sentence 0 of 5. The input template cap of the
-# schema (``Contract.input_templates``) is 2000 characters: a text that would overflow is left alone.
+# The sentence code puts after the model's task text: a pattern that ends by integrating the
+# results of its steps otherwise tends to answer with a report that the steps were carried out.
+# A text that would overflow the input template cap of the schema is left alone.
 AGENT_CLOSING = "Reply with the finished result itself, not with a report that steps were carried out."
 MAX_TEMPLATE_CHARS = 2000
 # A model never gets these as a step target or a base: each needs host code (a worker factory, a
@@ -74,8 +44,7 @@ _DENIED = frozenset({"orchestrator", "meta_builder"})
 # A workflow step may run these, an agent preset may not extend them: `adapt` runs its subtasks,
 # `self_consistency` its samples and its vote and `parallel_react` the record of its batch through
 # private tools bound by code (and `parallel_react` takes the agent's own tools), and a model-built
-# preset must not rest on that (the parents of all three were code-backed and no base either; plan
-# e2f26d0e D-021, D-041, D-042).
+# preset must not rest on that.
 _NOT_BASES = frozenset({"adapt", "self_consistency", "parallel_react"})
 DESCRIPTION_CHARS = 120
 
@@ -125,7 +94,13 @@ def _only(found: list[Target], only: Iterable[str], noun: str) -> tuple[Target, 
 def workflow_targets(
     registry: ExecutableRegistry, only: Iterable[str] = ()
 ) -> tuple[Target, ...]:
-    """The executables a workflow step may run, with their one input name; see the module contract."""
+    """The executables a workflow step may run, with their one input name.
+
+    One qualifies when it needs no callables and no tool of its own, takes one text input, is
+    neither conversational nor on the deny list, and a ``call`` state can push it and get an
+    answer back. A non-empty ``only`` keeps those ids and raises ``ValueError`` for one that
+    does not qualify.
+    """
     found = []
     for e in registry.list():
         if len(e.contract.inputs) != 1 or not _qualifies(e, e.contract.inputs[0]):
@@ -143,7 +118,12 @@ def workflow_targets(
 def agent_bases(
     registry: ExecutableRegistry, only: Iterable[str] = ()
 ) -> tuple[Target, ...]:
-    """The pattern files an agent preset may extend, with their option defaults; see the contract."""
+    """The pattern files an agent preset may extend, with their option defaults.
+
+    A base takes the one input ``task``, needs no callables, is not conversational and
+    declares only variables of ``DERIVED_VARIABLES``. A non-empty ``only`` keeps those ids
+    and raises ``ValueError`` for one that does not qualify.
+    """
     found = []
     for e in registry.list(kind="pattern"):
         envelope = getattr(e, "envelope", None)
@@ -158,7 +138,7 @@ def agent_bases(
             found.append(
                 Target(
                     e.id,
-                    # the options the AGENT fills (`tools`, `context_keys`, ...) are no caller's to set (D7 of plan 791517ca)
+                    # the options the AGENT fills (`tools`, `context_keys`, ...) are no caller's to set
                     ", ".join(
                         f"{k}={v}"
                         for k, v in sorted(options.items())
@@ -214,11 +194,11 @@ def compile_workflow(
     steps: Sequence[Mapping[str, Any]],
     takes: Mapping[str, str],
 ) -> dict[str, Any]:
-    """The workflow document of ``steps`` (``{id, run, reads}``, in order); see the module contract.
+    """The workflow document of ``steps`` (``{id, run, reads}``, in order).
 
-    ``reads`` lists the sources of a step, ``input`` and/or ids of earlier steps (a string is one
-    source); the keys they name are the ones code writes (``answer_key``), so no step reads a key
-    nobody writes.
+    ``reads`` lists the sources of a step (``input`` and/or ids of earlier steps): one is read
+    as it stands, two or more are joined into one text of labelled parts. The answer of step
+    ``s`` is the context key ``answer_key(s)`` and the last one is the document's output.
     """
     # Code, not the model, writes every key, id and requirement of the document; a bad step the model wrote is a finding for the repair loop, never dropped.
     chain = []
@@ -263,7 +243,7 @@ def compile_agent(
     task_template: str,
     options: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """The pattern preset over ``extends``; see the module contract.
+    """The pattern preset over ``extends``.
 
     ``requires`` is omitted (a preset inherits its base's claim: ``tools: "none"`` on a preset is
     refused) and the one input is ``task``, rendered from ``task_template`` followed by
@@ -327,13 +307,10 @@ def _step(
 ) -> dict[str, Any]:
     """The step ``{id, run, reads}`` of a reply, given the ids of the steps before it.
 
-    ``reads`` is a list (a string is split at commas); each source becomes one labelled part of
-    the step's one input, in the order given, repeats dropped, none meaning ``input``. A step id
-    is a state id: the ``safe_name`` grammar (letters, digits, ``-`` and ``_``, 1 to 64,
-    lower-cased, spaces become ``-``) with ``_`` for ``-``, starting with a letter, the same for
-    a source. The ids ``input`` (the workflow request), ``done`` and ``failed`` (the closing
-    states) are reserved. Raises ``BuilderError`` for an empty, repeated, reserved or
-    ungrammatical id, an empty ``run`` or a source that is neither ``input`` nor an earlier step.
+    ``reads`` is a list (a string is split at commas), none meaning ``input``. A step id and
+    a source follow the ``safe_name`` grammar with ``_`` for ``-``; ``input``, ``done`` and
+    ``failed`` are reserved. Raises ``BuilderError`` for a bad id, an empty ``run`` or a
+    source that is neither ``input`` nor an earlier step.
     """
     # A step id is a validated identifier (the `safe_name` grammar, sources too), never model text, because it reaches the label of a later step's input.
     raw, run = step_id.strip(), run.strip()
@@ -410,8 +387,9 @@ def assemble_workflow(
     steps: Iterable[tuple[str, str, str | Sequence[str]]],
     targets: Iterable[Target],
 ) -> tuple[list[str], Draft]:
-    """The workflow of a reply: ``steps`` are ``(id, run, reads)`` in reply order; see the
-    module contract. A step the rules refuse is named in the errors and left out."""
+    """The workflow of a reply as ``(errors, Draft)``: ``steps`` are ``(id, run, reads)`` in
+    reply order. A step the rules refuse is named in the errors and left out, never dropped
+    silently; the rest still assembles."""
     allowed = list(targets)
     errors: list[str] = []
     kept: list[dict[str, Any]] = []
@@ -467,8 +445,8 @@ def assemble_agent(
     bases: Iterable[Target],
     lookup: Callable[[str], Any] | None,
 ) -> tuple[list[str], Draft]:
-    """The agent preset of a reply; see the module contract. A base outside the allowed ones
-    and an option with no name are named in the errors and left out."""
+    """The agent preset of a reply as ``(errors, Draft)``. A base outside the allowed ones and
+    an option with no name are named in the errors and left out."""
     allowed = [t.id for t in bases]
     errors: list[str] = []
     name, description = (name or "Unnamed Agent").strip(), description.strip()

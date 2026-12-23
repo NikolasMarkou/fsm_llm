@@ -1,35 +1,11 @@
 """What a design session says back: ``DesignReply`` and ``DesignSnapshot``.
 
-Plain data, no model call, no I/O. A ``DesignReply`` is the text one call of the session answers
-with, its ``ReplyKind`` and the ``design`` object the monitor page reads (a
-``DesignSnapshot.as_dict()``). That dict is the wire shape the page and the server build to, so a
-key added here is a contract change.
-
-Interface contract
-------------------
-``ReplyKind``
-  a closed ``str`` Enum, the values are the wire strings: ``collect`` (a turn before the first
-  build), ``build`` (the first accepted build, version 1), ``edit`` (an accepted change, a new
-  version), ``no_change`` (the change gave the draft as it was; no version), ``not_applied`` (the
-  change did not go through: refused, invalid, an outage or an unreadable draft; the draft stands),
-  ``command`` (a command that did what it was asked) and ``refused`` (one that could not).
-  ``from_string`` refuses an unknown value.
-``DesignReply(text, kind, design, version=None, reason="")``
-  frozen. ``text`` is plain text for a person; ``design`` is the snapshot taken after the call (a
-  copy: changing it changes nothing); ``version`` is the current version number after the call,
-  ``None`` before the first build; ``reason`` is a short code for a caller to branch on, ``""``
-  unless set: of ``save``, ``invalid`` (a draft with check errors), ``changed`` (the library entry
-  changed since this session loaded or saved it) or ``exists`` (a name this session does not own);
-  of a fix of a test run, ``bound`` (it was stopped by the try's own time bound).
-``DesignSnapshot``
-  frozen; ``as_dict()`` returns a deep copy with exactly the keys ``active``, ``kind``,
-  ``loaded_name``, ``session_name`` (the name the session is kept under, ``None`` when it is not
-  kept), ``editable``, ``editable_reason``, ``model_label``, ``banner``, ``versions``,
-  ``can_undo``, ``can_redo``, ``suggestions``, ``check``, ``diff``,
-  ``run`` and ``progress``. Before the first build ``active`` is false, ``kind`` and ``check`` are
-  ``None`` and the lists are empty. ``diff`` is ``None`` unless the call that made the snapshot
-  compared two versions; ``run`` is the report of the last try while the version it ran is the
-  current one; ``progress`` is always ``None`` here (the route reads the holder).
+Plain data. ``DesignSnapshot.as_dict()`` is the ``design`` object the monitor page reads: a key
+added there is a wire contract change, and so is a ``ReplyKind`` value. The kinds: ``collect``
+(a turn before the first build), ``build`` (the first accepted build), ``edit`` (an accepted
+change, a new version), ``no_change`` (the change gave the draft as it was), ``not_applied``
+(the change did not go through; the draft stands), ``command`` (a command that did what it was
+asked) and ``refused`` (one that could not).
 """
 
 from __future__ import annotations
@@ -67,7 +43,13 @@ class ReplyKind(str, Enum):
 
 @dataclass(frozen=True)
 class DesignSnapshot:
-    """The state of a design session as the page shows it; see the module contract."""
+    """The state of a design session as the page shows it.
+
+    Before the first build ``active`` is false. ``diff`` is set only when the call that made
+    the snapshot compared two versions; ``run`` is the report of the last try while the
+    version it ran is current; ``progress`` is always ``None`` here (the route reads the
+    holder).
+    """
 
     active: bool = False
     kind: str | None = None
@@ -112,7 +94,14 @@ class DesignSnapshot:
 
 @dataclass(frozen=True)
 class DesignReply:
-    """One answer of the session; see the module contract."""
+    """One answer of the session.
+
+    ``design`` is the snapshot taken after the call (a copy) and ``version`` the current
+    version number, ``None`` before the first build. ``reason`` is a short code for a caller
+    to branch on, ``""`` unless set: of ``save``, ``invalid`` (check errors), ``changed``
+    (the library entry changed since this session loaded or saved it) or ``exists`` (a name
+    this session does not own); of a fix of a test run, ``bound`` (the try's own time bound).
+    """
 
     text: str
     kind: ReplyKind

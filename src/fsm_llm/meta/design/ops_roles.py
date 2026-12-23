@@ -1,31 +1,12 @@
-"""The role operations of the op lane (``docs/agents_in_fsm.md`` "The builders").
+"""The role operations of the op lane.
 
-With the operator's names-only ``RoleFacts`` the closed list of ``ops.py`` grows by four
-operations on the spec's ``roles`` list, and ``add_state`` takes an optional ``role``. With
-``roles=None`` NONE of this exists: ``OPS``, ``RESPONSE_FORMAT``, the edit prompt and every refusal
-line are byte for byte those of the six-op lane (``test_builder_prompt_bytes.py``). The gate is the
-constructor argument that carries the facts (``DesignSession(roles=)``, ``EditLane(roles=)``),
-never a reply or a request field. No model call, no state.
-
-Interface contract:
-
-- ``RolesDialect(facts)``: the ``ops_fsm.OpDialect`` of an FSM edit under ``facts``, made of the
-  functions below; the six ops themselves are those of ``ops_fsm.FsmDialect``.
-- The operations: ``add_role(name, persona?, instructions?, model?, context_scope?)``,
-  ``update_role(name, <same fields>)``, ``remove_role(name)`` (every state that wore it stops
-  wearing it) and ``set_state_role(state_id, role)`` (``""`` takes the role off the state).
-- ``op_args(facts)``: the (required, optional) argument table of the roles mode, the six ops with
-  ``add_state`` gaining ``role`` and then the four; ``model`` is offered only when the facts hold a
-  connection. ``arg_schemas(facts)`` and ``response_format(facts)`` are its structured response
-  (``model`` an ``enum`` of the connections).
-- ``apply_role_op(work, op, label, facts)``: one checked role op applied in place to ``work``, the
-  working copy of ``ops.apply_ops``: ``None`` when it changed the spec, else the refusal line (the
-  whole list is then void, as for any op). Role text, ``model`` and ``read_keys`` are judged by
-  ``meta.builder.roles.compile_role``, the ONE rule of a model-written role; at most ``MAX_ROLES``
-  roles; the spec keeps ``roles`` only while it holds one.
-- ``wear_role(work, state, value, label)``: the ``role`` of ``add_state`` and ``set_state_role``;
-  ``value`` must name a role of ``work`` or be empty. ``bad_arg(arg, value)``: why a role argument
-  is refused by type and size. ``instructions(facts)``: the lines the edit prompt gains.
+With the operator's names-only ``RoleFacts`` the closed list grows by ``add_role``,
+``update_role``, ``remove_role`` and ``set_state_role``, and ``add_state`` takes an optional
+``role``. With ``roles=None`` NONE of this exists: ``OPS``, ``RESPONSE_FORMAT``, the edit
+prompt and every refusal line are byte for byte those of the lane without roles. The gate is
+the constructor argument that carries the facts, never a reply or a request field. Role text,
+``model`` and ``read_keys`` are judged by ``meta.builder.roles.compile_role``, the ONE rule of
+a model-written role.
 """
 
 from __future__ import annotations
@@ -73,7 +54,9 @@ ROLE_ARG_NAMES = frozenset({"name", "role", *_ROLE_FIELDS})
 
 
 def op_args(facts: RoleFacts) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
-    """The argument table of the roles mode; see the module contract."""
+    """The (required, optional) argument table of the roles mode: the FSM ops with ``add_state``
+    gaining ``role``, then the role ops; ``model`` is offered only when the facts hold a
+    connection."""
     fields = tuple(f for f in _ROLE_FIELDS if f != "model" or facts.connections)
     required, optional = _ARGS["add_state"]
     return {
@@ -168,7 +151,11 @@ def _compiled(
 def apply_role_op(
     work: dict[str, Any], op: dict[str, Any], label: str, facts: RoleFacts
 ) -> str | None:
-    """Apply one checked role op to ``work`` in place; see the module contract."""
+    """Apply one checked role op to ``work`` in place: ``None`` when it changed the spec, else
+    the refusal line (the whole list is then void, as for any op).
+
+    At most ``MAX_ROLES`` roles; ``remove_role`` takes the role off every state that wore it;
+    the spec keeps ``roles`` only while it holds one."""
     if op["op"] == "set_state_role":
         state_id = op["state_id"].strip()
         state = next((s for s in work["states"] if s.get("state_id") == state_id), None)
@@ -215,7 +202,7 @@ def apply_role_op(
 
 
 def instructions(facts: RoleFacts) -> str:
-    """The prompt lines of the roles mode: the four role ops, ``add_state``'s ``role`` and the
+    """The prompt lines of the roles mode: the role ops, ``add_state``'s ``role`` and the
     allowed ``model`` names (operator data, defanged)."""
     model = (
         " model is ONE of: "
@@ -237,7 +224,8 @@ def instructions(facts: RoleFacts) -> str:
 
 
 class RolesDialect(FsmDialect):
-    """The ten ops of an FSM edit under the operator's ``facts``."""
+    """The ops of an FSM edit under the operator's ``facts``: those of ``FsmDialect`` and the
+    role ops."""
 
     def __init__(self, facts: RoleFacts) -> None:
         self._facts = facts

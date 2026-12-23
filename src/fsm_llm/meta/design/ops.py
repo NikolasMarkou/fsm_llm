@@ -1,58 +1,15 @@
-"""The op lane of an FSM edit: a closed list of operations over the compact spec.
+"""The op lane of an edit: runs a closed list of operations over the compact spec.
 
-A workflow or agent edit is the same lane over its own, smaller list (``ops_documents.py``:
-``set_info``, ``set_steps``, ``set_agent``): ``apply_ops(spec, ops, kind=...)`` and
-``edit_prompt(..., kind=...)`` take the kind, and an FSM (the default) is as described here.
+The model answers ``{note, ops[]}`` with operations from a closed list and code applies them to
+the decompiled spec. Every state and edge the ops do not name stays byte for byte as it was,
+with one exception: an edge added before a state's fallback shifts the priority number of the
+gated edges behind it, because the assembly writes priorities from the edge order. A gate
+stays a ``when {key, op, value}``: the model never writes raw logic.
 
-To change a saved FSM the model does not rewrite the spec: it answers ``{note, ops[]}`` with
-operations from a closed list, code applies them to the decompiled spec (``decompile.decompile``),
-the real assembly compiles the result and ``check_fsm`` judges it (``editlane.EditLane``). Every
-state and edge the ops do not name stays byte for byte as it was, with one exception: an edge added
-before a state's fallback shifts the priority number of the gated edges behind it, because the
-assembly writes priorities from the edge order. The six ops are the mutators of
-``meta/builders/fsm.py`` (``add_state``, ``update_state``, ``remove_state``,
-``add_transition``, ``remove_transition``, ``set_initial_state``) written over the SPEC, so a gate
-stays a ``when {key, op, value}`` and the assembly writes priorities, keys and extraction entries:
-the model never writes raw logic.
-
-This module runs a list: the frame of the prompt, the reader of a reply and the loop with its
-voiding rule. What the list is made of is an ``OpDialect`` (``ops_fsm.py`` has the contract and the
-six ops, ``ops_roles.py`` and ``ops_documents.py`` the other two dialects).
-
-No model call and no state.
-
-Interface contract
-------------------
-``dialect_for(kind, roles=None) -> OpDialect``
-  the dialect of an edit of ``kind`` under the operator's ``roles``; ``apply_with`` and
-  ``prompt_for`` are ``apply_ops`` and ``edit_prompt`` for a caller that already picked it.
-``apply_ops(spec, ops, roles=None) -> ApplyResult``
-  ``spec`` is a compact FSM spec (``states`` and ``transitions`` lists) and is never changed.
-  ``ops`` is the ``ops`` array of a reply (any JSON value). Never raises for ``ops``; a ``spec`` of
-  another shape is a programmer error (``ValueError``). ``roles`` is the operator's names-only
-  ``RoleFacts``: ``None`` gives the six ops and nothing else; with facts the list also holds the
-  four role ops of ``ops_roles.py``, ``add_state`` takes a ``role`` and the spec has a ``roles``
-  list.
-  ``ApplyResult`` is frozen: ``spec`` (a new dict; a copy of the input when there are errors),
-  ``applied`` (the ops that changed something; 0 when there are errors), ``errors`` (one plain
-  line per refusal) and ``already`` (see below). A refusal makes the WHOLE list void: no
-  half-applied edit, and a refused item is never dropped (the repair round reads it).
-  Refused: more than ``MAX_OPS`` ops, an op that is not an object or outside the list, an unknown,
-  missing or wrong-typed argument, a text over ``MAX_TEXT_CHARS``, an unknown or duplicate state,
-  an edge to a state that does not exist, removing the initial state, removing an edge that is not
-  there, a ``remove_transition`` of a pair that an earlier op of the list added an edge to (it
-  removes every edge between the two states, the new one too: remove first, then add), an
-  ``update_state`` with nothing to change.
-  Not refused but reported in ``already``, also beside ``errors``: an ``add_transition`` of an edge
-  that exists (same ends and same gate, compared by what ``compile_when`` makes of it, so ``18``
-  and ``"18.0"`` are one). Nothing is inserted or reordered and it is not counted in ``applied``.
-  ``remove_state`` takes every edge into and out of the state with it; a state left with no way in
-  or out is a finding of ``check_fsm``, not of this module.
-``parse_reply(text) -> (note, ops, error)``
-  the JSON object of a reply; ``error`` says why no op list could be read.
-``edit_prompt(spec_text, change, requirement="", roles=None) -> str`` and ``RESPONSE_FORMAT``
-  (with ``roles``: ``ops_roles.response_format``)
-  build the call. The refusals of ``apply_ops`` are the repair lines as they stand.
+One refusal makes the WHOLE list void (no half-applied edit), and a refused item is never
+dropped: the repair round reads the refusal lines as they stand. What the list is made of is
+an ``OpDialect`` (``ops_fsm.py``, ``ops_roles.py``, ``ops_documents.py``). No model call, no
+state.
 """
 
 from __future__ import annotations
@@ -120,7 +77,12 @@ def dialect_for(kind: str, roles: RoleFacts | None = None) -> OpDialect:
 
 @dataclass(frozen=True)
 class ApplyResult:
-    """The outcome of ``apply_ops``; see the module contract."""
+    """The outcome of ``apply_ops``.
+
+    With errors ``spec`` is a copy of the input and ``applied`` is 0. ``already`` holds the
+    ops that asked for what the spec already has: not refused, not counted in ``applied``,
+    and set beside ``errors`` too.
+    """
 
     spec: dict[str, Any]
     applied: int
@@ -148,14 +110,11 @@ def edit_prompt(
 ) -> str:
     """The one user turn of the edit call (every repair round sends it again, unchanged).
 
-    ``spec_text`` is the spec as ``decompile.spec_text`` writes it (JSON with the line breaks of
-    its strings escaped: it cannot spell a marker line); a line that equals a marker is escaped
-    anyway. ``change`` and ``requirement`` are the user's words: one line each, ``[ ] < >``
-    defanged and capped at ``MetaDefaults.EDIT_CHANGE_CHARS`` (``safe_text``), set between
-    marker lines as data and never as an instruction about the format. ``roles`` (the operator's
-    facts) adds the role ops to the list of an FSM; ``None`` is the prompt as it was. ``kind`` is
-    ``fsm``, ``workflow`` or ``agent``; for the last two ``targets`` are the executables the
-    steps may run or the patterns the agent may extend (the allow-list block).
+    ``spec_text`` is the spec as ``decompile.spec_text`` writes it; a line that equals a marker
+    is escaped. ``change`` and ``requirement`` are the user's words: one line each, defanged
+    and capped (``safe_text``), set as data and never as an instruction about the format.
+    ``roles`` adds the role ops of an FSM; ``targets`` are the allow-list of a workflow or
+    agent.
     """
     dialect = dialect_for(kind, roles)
     return prompt_for(dialect, spec_text, change, requirement, targets)
@@ -215,7 +174,12 @@ def apply_ops(
     roles: RoleFacts | None = None,
     kind: str = "fsm",
 ) -> ApplyResult:
-    """Apply ``ops`` to a copy of ``spec``; see the module contract. Never raises for ``ops``."""
+    """Apply ``ops`` (the ``ops`` array of a reply, any JSON value) to a copy of ``spec``.
+
+    Never raises for ``ops``; a ``spec`` that is not a compact spec of ``kind`` is a
+    ``ValueError``. More than ``MAX_OPS`` ops, or any op the dialect refuses, voids the WHOLE
+    list. With ``roles`` an FSM edit also has the role ops.
+    """
     return apply_with(dialect_for(kind, roles), spec, ops)
 
 

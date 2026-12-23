@@ -45,9 +45,9 @@ class RunMixin(_MetaBuilderSurface):
         *,
         artifact_type: ArtifactType | str | None = None,
     ) -> MetaBuilderResult:
-        """``run`` on a worker thread (inline under ``run_sync``), so the executable awaits it like an
-        ``Agent``: a cancelled await returns at once and the build keeps running to its end (the cancel
-        hazard of every code-backed agent until Phase 5 rewrites the meta-builder)."""
+        """``run`` on a worker thread (inline under ``run_sync``), so the executable awaits it
+        like an ``Agent``: a cancelled await returns at once and the build keeps running to its
+        end."""
         return await aoffload(
             self.run, task, initial_context, artifact_type=artifact_type
         )
@@ -59,21 +59,15 @@ class RunMixin(_MetaBuilderSurface):
         *,
         artifact_type: ArtifactType | str | None = None,
     ) -> MetaBuilderResult:
-        """Build an artifact from ``task`` in one go.
+        """Build an artifact from ``task`` in one go; the run is complete afterwards, valid or
+        not.
 
-        One build call (``artifact_type`` is the caller's profile, default ``fsm``); an FSM
-        build the checks fault is repaired for up to ``max_repair_rounds`` more calls
-        (``_build_loop``). ``initial_context`` is
-        accepted for the agent call shape and not used. The run is complete
-        afterwards, valid or not.
-
-        Raises:
-            ValueError: ``artifact_type`` names no artifact type (nothing was sent).
-            BuilderError: the build call failed (chained from core's
-                ``LLMResponseError``), or its reply could not be assembled.
-            MetaValidationError: the model returned no artifact of the
-                schema: a JSON schema, or a field of the wrong type
-                (``errors`` lists each problem).
+        One build call (``artifact_type`` is the caller's profile, default ``fsm``), then up
+        to ``max_repair_rounds`` more while the checks fault the build. ``initial_context``
+        is accepted for the agent call shape and not used. Raises ``ValueError`` for an
+        unknown ``artifact_type``, ``BuilderError`` when the build call failed (chained from
+        ``LLMResponseError``) or its reply could not be assembled, and
+        ``MetaValidationError`` when the model returned no artifact of the schema.
         """
         kind = ArtifactType(
             ArtifactType.FSM if artifact_type is None else artifact_type
@@ -99,15 +93,11 @@ class RunMixin(_MetaBuilderSurface):
     def _build_loop(self, api: API, conversation_id: str) -> None:
         """The build call of the ``build`` state, then repair rounds while the checks fault the artifact.
 
-        A round writes ``repair_turn`` of the model's last reply and the findings into the
-        repair history, sets the build trigger and takes ``build_failed -> build`` (one step), and the
-        next ``_advance_build`` makes the call. Another round follows only when the rounds
-        and the seconds allow it, which the loop decides BEFORE each call (and tells the
-        judge through ``REPAIR_OPEN``, so a warning-only reply takes the failure edge too).
-        An outage in a round ends the loop with the last build kept, and a round that ends worse
-        (an invalid or malformed reply) than an earlier valid build leaves that build as the
-        result (``best``: the latest one judged ``repair``, valid with warnings). The rounds and
-        seconds used go to ``build_progress``. Raises ``BuilderError`` when the FIRST call fails.
+        Whether another round may follow is decided BEFORE each call (and told to the judge
+        through ``REPAIR_OPEN``, so a warning-only reply takes the failure edge too). An
+        outage in a round ends the loop with the last build kept, and a round that ends worse
+        than an earlier valid build leaves that build as the result. Raises ``BuilderError``
+        when the FIRST call fails.
         """
         # The repair is the existing `build_failed -> build -> call` edge, bounded by rounds and seconds: no new state, edge or call path, no counter on the agent, no retry of an outage.
         config = self.meta_config
@@ -205,10 +195,8 @@ class RunMixin(_MetaBuilderSurface):
     def _advance_build(api: API, conversation_id: str) -> None:
         """Run the ``build`` state's step (the build call and the assembly).
 
-        Raises:
-            BuilderError: the build call failed or the assembly handler
-                raised; the step was rolled back, so the conversation is
-                still in ``build`` with no result.
+        Raises ``BuilderError`` when the build call failed or the assembly handler raised;
+        the step was rolled back, so the conversation is still in ``build`` with no result.
         """
         try:
             api.advance(conversation_id)

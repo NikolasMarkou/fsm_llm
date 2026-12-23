@@ -1,37 +1,11 @@
 """
 The version list of a draft: ``DraftVersion`` records and the ``DraftHistory`` that holds them.
 
-No model call, no I/O. A version is an immutable record of one accepted draft (the document as
-compiled, the spec text it came from, the requirements that produced it, the change text, where
-it came from and what the checker said). The history is a list with a cursor: ``append`` adds a
-version after the cursor (the redo branch is dropped), ``undo`` and ``redo`` move the cursor,
-and at most ``HISTORY_CAP`` versions are kept (the oldest drop first).
-
-Interface contract
-------------------
-``DraftHistory(cap=HISTORY_CAP, clock=time.time)``
-  ``append(*, kind, artifact, spec=None, requirements=(), change="", source="build",
-  warnings=(), is_valid=True) -> DraftVersion`` records a version and returns it; the number is
-  one more than the number of the current version (1 for the first), so the numbers along the
-  list are consecutive and a version dropped by the cap leaves the later ones numbered as they
-  were. ``ValueError`` for an unknown kind or source, a non-dict artifact or a bad cap.
-  ``current`` is the version at the cursor or ``None`` when empty. ``undo()`` and ``redo()``
-  move the cursor and return the new current version, or ``None`` and no move when there is
-  nothing to undo or redo. ``goto(number)`` moves the cursor to the version with that number
-  (``None`` and no move for a number that is not kept, a bool or a non-int); it never changes
-  the list, so the versions after the cursor stay for ``redo`` until the next ``append``.
-  ``can_undo``, ``can_redo``, ``get(number)`` (``None`` when absent),
-  ``entries()`` (the rows of a ``/versions`` view), ``render()`` (the same as text),
-  ``versions`` (all versions, oldest first), ``len()`` and ``reset()``.
-  ``revision`` is a whole number that grows by one at every change of the list or the cursor
-  (``append``, a move of ``undo``, ``redo`` or ``goto``, ``reset``, ``restore``): two reads with the
-  same revision saw the same history (the durable session writes its file when it moved).
-  ``restore(versions, current_number)`` replaces the whole history with versions kept elsewhere (a
-  design session file): ``ValueError`` and nothing changed unless they are ``DraftVersion`` records
-  numbered consecutively upward, at most ``cap`` of them, and one has the number ``current_number``.
-
-Documents are deep-copied on the way in and on the way out of a ``DraftVersion``, so a caller
-that edits the dict it handed in, or the dict it read, never changes a stored version.
+No model call, no I/O. The history is a list with a cursor: ``append`` adds a version after the
+cursor (the redo branch is dropped) and at most ``HISTORY_CAP`` versions are kept (the oldest
+drop first). A new version is numbered one more than the current one, so a version dropped by
+the cap leaves the later ones numbered as they were. Documents are deep-copied on the way in
+and on the way out of a ``DraftVersion``, so a caller never changes a stored version.
 """
 
 from __future__ import annotations
@@ -55,8 +29,8 @@ __all__ = [
     "VersionEntry",
 ]
 
-# The most versions a history keeps (D-011 of plan 030aea07: the prompt of a long chat must not
-# grow toward the 30000-character cap, and the spec already embodies the older changes).
+# The most versions a history keeps (a long chat must stay bounded, and the spec already
+# embodies the older changes).
 HISTORY_CAP = 20
 KINDS = ("fsm", "workflow", "agent")
 SOURCES = ("build", "refine", "fix", "idea", "undo-parent", "load", "adopt")
@@ -66,11 +40,9 @@ _CHANGE_CHARS = 60
 class DraftVersion:
     """One version of a draft. Immutable; ``artifact`` returns a fresh deep copy on every read.
 
-    Fields: ``number``, ``kind`` (``fsm``, ``workflow`` or ``agent``), ``artifact`` (the
-    document as compiled), ``spec`` (the model's compact spec text, ``None`` for a document
-    that has none), ``requirements`` (a tuple of texts), ``change`` (the change text that made
-    this version), ``source`` (one of ``SOURCES``), ``warnings`` (a tuple of texts),
-    ``is_valid`` and ``created`` (seconds since the epoch).
+    ``artifact`` is the document as compiled, ``spec`` the model's compact spec text (``None``
+    for a document that has none), ``change`` the change text that made this version,
+    ``source`` one of ``SOURCES`` and ``created`` seconds since the epoch.
     """
 
     __slots__ = (
@@ -173,8 +145,8 @@ class DraftVersion:
 
 @dataclass(frozen=True)
 class VersionEntry:
-    """One row of a ``/versions`` view. ``change`` is one safe line (control characters
-    stripped, ``[ ] < >`` defanged, cut at 60 characters)."""
+    """One row of a ``/versions`` view. ``change`` is one safe line (``safe_text``, cut at
+    ``_CHANGE_CHARS``)."""
 
     number: int
     source: str
@@ -185,7 +157,12 @@ class VersionEntry:
 
 
 class DraftHistory:
-    """A capped, undoable list of ``DraftVersion``. See the module docstring for the contract."""
+    """A capped, undoable list of ``DraftVersion``.
+
+    A move of the cursor never changes the list, so the versions after the cursor stay for
+    ``redo`` until the next ``append``. ``ValueError`` for a bad cap and, from ``append``, for
+    an unknown kind or source or an artifact that is no mapping.
+    """
 
     def __init__(
         self, cap: int = HISTORY_CAP, clock: Callable[[], float] = time.time
@@ -212,7 +189,8 @@ class DraftHistory:
 
     @property
     def revision(self) -> int:
-        """Grows at every change of the list or the cursor; see the module contract."""
+        """Grows by one at every change of the list or the cursor: two reads with the same
+        revision saw the same history."""
         return self._revision
 
     @property
@@ -279,7 +257,8 @@ class DraftHistory:
         return self._versions[self._cursor]
 
     def goto(self, number: int) -> DraftVersion | None:
-        """Move the cursor to version ``number``; ``None`` (and no move) when it is not kept."""
+        """Move the cursor to version ``number``; ``None`` (and no move) when it is not kept or
+        is a bool or a non-int."""
         if isinstance(number, bool) or not isinstance(number, int):
             return None
         for index, version in enumerate(self._versions):
@@ -290,7 +269,12 @@ class DraftHistory:
         return None
 
     def restore(self, versions: Iterable[DraftVersion], current_number: int) -> None:
-        """Replace the history by ``versions`` with the cursor on ``current_number``."""
+        """Replace the history by ``versions`` with the cursor on ``current_number``.
+
+        ``ValueError`` and nothing changed unless they are ``DraftVersion`` records numbered
+        consecutively upward, at most ``cap`` of them, and one has the number
+        ``current_number``.
+        """
         kept = list(versions)
         if not kept or len(kept) > self._cap:
             raise ValueError(f"a history holds 1 to {self._cap} versions")

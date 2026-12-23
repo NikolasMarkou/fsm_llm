@@ -1,16 +1,7 @@
 """``show_draft``: a draft drawn as plain text. No model call.
 
-Interface contract
-------------------
-``show_draft(kind, document) -> str``
-  ``kind`` is ``fsm``, ``workflow`` or ``agent`` (``ValueError`` otherwise); ``document`` is
-  anything and is never changed. An FSM is the compact ASCII diagram of ``core.visualize``,
-  followed, when it holds ``roles``, by a ``Roles:`` list (name, connection or default model, the
-  persona clipped to ``_ROLE_PERSONA``). A workflow is the states of its graph, one line each
-  (what a step runs, what it reads, where it goes next), with the starting one marked. An agent is its base pattern, task text and options. Every name and text of the
-  document is untrusted: it is control-stripped and defanged (``checks.plain``) before it is
-  echoed, and the whole text is cut at ``MAX_SHOW_CHARS`` with a closing line. A document the
-  drawing cannot read gives one plain line that says so; this function never raises for a document.
+Every name and text of the document is untrusted: it is defanged (``checks.plain``) BEFORE it
+is drawn, and the whole text is cut at ``MAX_SHOW_CHARS`` with a closing line.
 """
 
 from __future__ import annotations
@@ -62,8 +53,7 @@ def _fsm(document: Any) -> str:
 
 
 def _roles(document: Any) -> str:
-    """The ``Roles:`` appendix of an FSM document, ``""`` when it holds none (so a role-free
-    document draws exactly as before)."""
+    """The ``Roles:`` appendix of an FSM document, ``""`` when it holds none."""
     roles = _dict(_dict(document).get("roles"))
     if not roles:
         return ""
@@ -136,7 +126,13 @@ def _agent(document: Any) -> str:
 
 
 def show_draft(kind: str, document: Any) -> str:
-    """``document`` of ``kind`` drawn as plain text; see the module contract."""
+    """``document`` of ``kind`` drawn as plain text; ``ValueError`` for an unknown kind.
+
+    An FSM is the compact ASCII diagram of ``core.visualize`` and its roles, a workflow the
+    states of its graph one line each, an agent its base pattern, task text and options.
+    ``document`` is anything and is never changed: one the drawing cannot read gives one
+    plain line that says so, never a raise.
+    """
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
     drawn = {"fsm": _fsm, "workflow": _workflow, "agent": _agent}[kind](document)

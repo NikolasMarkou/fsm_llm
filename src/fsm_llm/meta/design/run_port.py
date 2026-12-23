@@ -1,40 +1,11 @@
 """``SubprocessRunPort``: try a workflow or an agent draft in a child process.
 
-The entry modules (``run_cli``, ``runner``, ``__main__``) are imported by nothing, and a thread
-cannot be cancelled, so the run goes through the command line: the draft is written into a
-TEMPORARY library (beside copies of the real library's executables, so a draft that names the
-user's own documents resolves) and ``python -m fsm_llm.run_cli NAME --library TMP --json`` runs it.
-The process is killable and the temporary library is removed in every case. The user's library is
-read and never written.
-
-Interface contract
-------------------
-``SubprocessRunPort(*, library_dir=None, extra_executables_dir=None, python=sys.executable,
-model=None, env_file=None, grace_seconds=15.0, max_output_bytes=262144, popen=subprocess.Popen,
-kill_group=<default>)``
-  ``library_dir`` is the real library (its ``executables`` folder is copied, never changed);
-  ``extra_executables_dir`` the ``--executables`` directory of the build (copied first, so it wins
-  an id the library shares). ``model`` and ``env_file`` reach the child as ``--model`` and
-  ``--env-file`` (there is no built-in model: the child refuses without one, an ``error`` report).
-  ``popen`` and ``kill_group`` are test seams: ``popen`` is called as ``subprocess.Popen`` (it
-  gives binary ``stdout`` and ``stderr``, ``wait(timeout)``, ``kill()`` and ``pid``),
-  ``kill_group(pid)`` kills the process group on POSIX (a no-op on Windows).
-``run(kind, document, *, name, messages=(), inputs=None, max_seconds) -> RunReport``
-  ``kind`` is ``workflow`` or ``agent`` (an FSM runs in process: ``FsmTryPort``). The child gets
-  ``--max-seconds`` and the port waits ``max_seconds + grace_seconds`` (the budget is read between
-  steps, so a step in flight finishes first), then KILLS the child and its group and reaps it:
-  status ``timeout``. The child's stdin is closed; stdout and stderr are drained so a chatty child
-  never blocks, and only the LAST bytes are kept: ``max_output_bytes`` of stderr and
-  ``_STDOUT_FACTOR`` times that of stdout, where the one-line JSON report is. The report is the
-  last JSON object on stdout; no readable report (one cut at the cap says so) or a status that is
-  not a ``core.codes.Status`` value is ``error`` with an excerpt of stderr. ``ok`` needs a report
-  that says ``ok`` AND exit code 0; a report of another status is ``failed``. Never raises an
-  ``Exception``; a ``KeyboardInterrupt`` kills the child and cleans up first. Inputs are data:
-  ``--input KEY=VALUE`` pairs after ``validate_request``.
-
-Windows: the child starts in a new process group, the kill is ``Popen.kill``, files are written as
-UTF-8 and the removal of the temporary directory retries a refusal. A grandchild is not killed
-there (a named limit; the child starts none of its own).
+A thread cannot be cancelled, so the run goes through the command line: the draft is written
+into a TEMPORARY library (beside copies of the real library's executables, so a draft that
+names the user's own documents resolves) and ``python -m fsm_llm.run_cli`` runs it. The process
+is killable and the temporary library is removed in every case. The user's library is read and
+never written. On Windows a grandchild is not killed (a named limit; the child starts none of
+its own).
 """
 
 from __future__ import annotations
@@ -91,9 +62,8 @@ def _kill_process_group(pid: int) -> None:
 class _Drain:
     """Read a binary stream to its end on a daemon thread, keeping only the LAST ``cap`` bytes.
 
-    Interface contract: ``_Drain(stream, cap)`` starts at once; ``join(timeout)`` waits for the end of
-    the stream; ``data`` is at most ``cap`` bytes (the tail), ``total`` the bytes seen and ``cut``
-    whether any were dropped. A broken stream ends the thread with what it had.
+    The thread starts at once. ``data`` is the tail, ``total`` the bytes seen and ``cut`` whether
+    any were dropped. A broken stream ends the thread with what it had.
     """
 
     def __init__(self, stream: Any, cap: int) -> None:
@@ -204,7 +174,13 @@ def _copy_documents(source: Path, target: Path, budget: dict[str, int]) -> str:
 
 
 class SubprocessRunPort:
-    """Try a workflow or an agent draft through ``fsm-llm-run`` in a child; see the module contract."""
+    """Try a workflow or an agent draft through ``fsm-llm-run`` in a child process.
+
+    ``library_dir`` is the real library (its ``executables`` folder is copied, never changed);
+    ``extra_executables_dir`` is copied first, so it wins an id the library shares. ``model``
+    and ``env_file`` reach the child as flags (it refuses without a model: an ``error``
+    report). ``popen`` and ``kill_group`` are test seams.
+    """
 
     def __init__(
         self,
@@ -243,7 +219,15 @@ class SubprocessRunPort:
         inputs: Mapping[str, str] | None = None,
         max_seconds: float,
     ) -> RunReport:
-        """Run the draft; see the module contract. Never raises an ``Exception``."""
+        """Run the draft (``workflow`` or ``agent``) and report it. Never raises an ``Exception``.
+
+        The port waits ``max_seconds`` plus the grace (the child reads its budget between
+        steps), then KILLS the child and its group and reaps it: status ``timeout``. Only the
+        LAST bytes of stdout and stderr are kept. The report is the last JSON object on
+        stdout; none, or a status that is no ``core.codes.Status`` value, is ``error``. ``ok``
+        needs a report that says ``ok`` AND exit code 0. A ``KeyboardInterrupt`` kills the
+        child and cleans up first. ``inputs`` are data: ``--input KEY=VALUE`` pairs.
+        """
         shown = kind if kind in ("workflow", "agent") else "workflow"
         started = time.monotonic()
         try:

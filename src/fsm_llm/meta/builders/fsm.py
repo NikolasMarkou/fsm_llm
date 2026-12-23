@@ -25,9 +25,9 @@ from fsm_llm.meta.exceptions import BuilderError
 
 _KEY_NAME = re.compile(ASCII_IDENTIFIER_PATTERN)
 
-# The clause every per-key extraction ends with (D-020, D-021, D-044 of plan 276ef57a): code
-# adds it, so a reply that omits it still gets it. Without it the extraction after a
-# transition filled the next state's key from the answer to the previous question.
+# The clause every per-key extraction ends with: code adds it, so a reply that omits it
+# still gets it. Without it the extraction after a transition fills the next state's key
+# from the answer to the previous question.
 FIELD_EXTRACTION_CLAUSE = (
     "Only if the user states it in this message; otherwise leave it unset."
 )
@@ -42,12 +42,10 @@ _FIELD_TEXT_CHARS = (
 def check_context_key(key: object) -> str:
     """Return ``key`` stripped when it is a context key name a model may use, else raise.
 
-    Contract: ``key`` is any object; the result is the stripped name (an ASCII
-    identifier of at most ``MetaDefaults.MAX_KEY_CHARS`` characters, not
-    internal-prefixed, not secret-looking by name); a failure is a
-    ``BuilderError`` whose message names the key and the rule. The one rule for
-    a model-written key: ``required_context_keys`` of a state and the ``key`` of
-    a ``when`` gate (``meta/builder/conditions.py``) both go through it.
+    The name is an ASCII identifier of at most ``MetaDefaults.MAX_KEY_CHARS``
+    characters, not internal-prefixed and not secret-looking by name; a failure is
+    a ``BuilderError``. The one rule for a model-written key: the required keys of
+    a state and the ``key`` of a ``when`` gate both go through it.
     """
     if not isinstance(key, str) or not key.strip():
         raise BuilderError(
@@ -79,11 +77,9 @@ def check_context_key(key: object) -> str:
 def check_role_name(name: object) -> str:
     """Return ``name`` stripped when it is a role name a model may use, else raise.
 
-    Contract: ``name`` is any object; the result is the stripped name (an ASCII identifier of
-    at most ``ROLE_ID_MAX_LENGTH`` characters: ``is_role_name``, the loader's own rule for the
-    keys of ``roles``); a failure is a ``BuilderError`` that quotes the name through ``repr``,
-    cut, so no control character reaches a message. The one rule for a model-written role name:
-    ``meta/builder/roles.py`` and ``FSMArtifactBuilder.set_role`` both go through it.
+    The name passes ``is_role_name`` (the loader's own rule for the keys of ``roles``); a
+    failure is a ``BuilderError`` that quotes the name through ``repr``, cut, so no control
+    character reaches a message. The one rule for a model-written role name.
     """
     if isinstance(name, str) and is_role_name(name.strip()):
         return name.strip()
@@ -110,16 +106,10 @@ def _field_extractions(
 ) -> list[dict[str, Any]]:
     """One ``field_extractions`` entry per key of ``keys``, each carrying ``text`` and the clause.
 
-    Contract: ``keys`` are names already checked by ``check_context_key``; ``text`` is the
-    model's extraction text of the state (or ``None``); ``bool_keys`` are the keys a gate of
-    the state compares with ``true`` or ``false`` (``_bool_gate_keys``). Each entry is a
-    ``FieldExtractionConfig`` dict: ``field_name`` the key, ``field_type`` ``bool`` for a key of
-    ``bool_keys`` and ``str`` for the rest, ``extraction_instructions`` =
-    ``Extract the '<key>' field. <text> Only if the user states it in this message; otherwise
-    leave it unset. If the message answers a different question, the value is null.`` (the clause is
-    not repeated when ``text`` already ends a sentence with "otherwise leave it unset" or "them
-    unset", the last sentence not when ``text`` says "different question", ``text`` gets a full stop
-    before what follows, and it is cut at 4000 characters). Never raises.
+    ``field_type`` is ``bool`` for a key of ``bool_keys`` and ``str`` for the rest. The
+    instructions are ``Extract the '<key>' field.``, then ``text``, then
+    ``FIELD_EXTRACTION_CLAUSE`` and ``FIELD_NULL_SENTENCE``, each left out when ``text``
+    already says it.
     """
     base = (text or "").strip()[:_FIELD_TEXT_CHARS]
     has_clause = _CLAUSE_TAIL.search(base) is not None
@@ -148,14 +138,11 @@ def _field_extractions(
 class FSMArtifactBuilder:
     """Incrementally builds an FSMDefinition.
 
-    Interface contract: every ``set_*``/``add_*``/``update_*``/``remove_*`` mutator returns
-    ``self`` (fluent) and records soft warnings, read once with ``take_warnings()``. A mutator
-    raises ``BuilderError`` at call time only for an unusable argument (empty id, unknown
-    target); this is the one carve-out from "validate in ``build()``", kept so the LLM tools
-    give per-call feedback. ``build()`` is strict: ``BuildError`` unless ``validate_complete()``
-    is empty, else a deep copy of ``to_dict()``. ``MetaBuilderAgent`` uses the non-raising
-    ``validate_complete()`` instead. A subclass need not call ``super().__init__()``: the
-    warnings list is lazy.
+    Every ``set_*``/``add_*``/``update_*``/``remove_*`` mutator returns ``self`` and records
+    soft warnings, read once with ``take_warnings()``. A mutator raises ``BuilderError`` at
+    call time only for an unusable argument (empty id, unknown target). ``build()`` is strict:
+    ``BuildError`` unless ``validate_complete()`` is empty, else a deep copy of ``to_dict()``.
+    A subclass need not call ``super().__init__()``: the warnings list is lazy.
     """
 
     def __init__(self) -> None:
@@ -169,9 +156,6 @@ class FSMArtifactBuilder:
     # Never a class-level list (shared by all instances) and never drop the property: subclasses that skip super().__init__() must work.
     @property
     def _warnings(self) -> list[str]:
-        # Lazy so a subclass that skips ``super().__init__()`` still works. Kept
-        # per instance in ``__dict__`` (not a class-level list, which all
-        # instances would share), so deepcopy and pickle see a plain list.
         warnings: list[str] = self.__dict__.setdefault("_warnings", [])
         return warnings
 
@@ -232,12 +216,10 @@ class FSMArtifactBuilder:
     ) -> FSMArtifactBuilder:
         """Add a state. Warnings go to ``take_warnings()``; returns self.
 
-        ``required_context_keys`` are the names Pass 1 extracts in this state; each
-        goes through ``check_context_key`` (a bad one raises ``BuilderError`` and
-        adds nothing). A state with keys carries ``extraction_instructions`` as one
-        ``field_extractions`` entry per key and no state-level text; a state with no key
-        keeps the text as ``extraction_instructions``. ``role`` names a role of ``roles``
-        (``set_role``) the state wears; one the table does not hold is a ``BuilderError``.
+        A bad key of ``required_context_keys`` or a ``role`` the table does not hold raises
+        ``BuilderError`` and adds nothing. A state with keys carries
+        ``extraction_instructions`` as one ``field_extractions`` entry per key and no
+        state-level text.
         """
         warnings: list[str] = []
         state_id = state_id.strip()
@@ -273,7 +255,6 @@ class FSMArtifactBuilder:
             self.states[state_id]["role"] = role
         self._apply_extraction(state_id)
 
-        # Auto-set initial state if this is the first state
         if len(self.states) == 1 and self.initial_state is None:
             self.initial_state = state_id
             warnings.append(
@@ -343,8 +324,7 @@ class FSMArtifactBuilder:
     def set_role(self, name: str, role: dict[str, Any]) -> FSMArtifactBuilder:
         """Define (or replace) the role ``name``; returns self.
 
-        Contract: ``role`` is the dict ``roles/compile_role`` returns (only the fields a builder
-        may write, already checked against the operator's facts); here the name goes through
+        ``role`` is the dict ``compile_role`` returns. The name goes through
         ``check_role_name``, at most ``MetaDefaults.MAX_ROLES`` roles are held, and the loader's
         own ``Role`` has the last word. Any failure is a ``BuilderError`` and changes nothing.
         """
@@ -371,14 +351,12 @@ class FSMArtifactBuilder:
         del self.states[state_id]
         self._extraction_text.pop(state_id, None)
 
-        # Clean up transitions pointing to this state
         for sid, state in self.states.items():
             state["transitions"] = [
                 t for t in state["transitions"] if t["target_state"] != state_id
             ]
             self._apply_extraction(sid)
 
-        # Clear initial state if it was removed
         if self.initial_state == state_id:
             self.initial_state = None
 
@@ -586,7 +564,6 @@ class FSMArtifactBuilder:
                     f"{', '.join(sorted(unreachable))}"
                 )
 
-            # Check transitions point to existing states
             for sid in self.states:
                 for t in self.states[sid]["transitions"]:
                     target = t.get("target_state", "")
@@ -612,14 +589,12 @@ class FSMArtifactBuilder:
         elif not self.initial_state:
             missing.append("Initial state")
         else:
-            # Check if we have at least one terminal state
             has_terminal = any(not s["transitions"] for s in self.states.values())
             if not has_terminal:
                 missing.append(
                     "At least one terminal state (state with no outgoing transitions)"
                 )
 
-            # Check states have basic fields
             for sid, s in self.states.items():
                 if not s.get("description"):
                     missing.append(f"Description for state '{sid}'")
@@ -645,13 +620,11 @@ class FSMArtifactBuilder:
         )
 
     def get_summary(self, detail_level: str = "full") -> str:
-        """Human-readable summary for LLM context injection.
+        """Human-readable summary of the builder state.
 
-        Args:
-            detail_level: One of ``"minimal"`` (names + counts),
-                ``"standard"`` (names + short descriptions + targets),
-                or ``"full"`` (everything including instructions); any other
-                value reads as ``"full"``.
+        ``detail_level`` is ``"minimal"`` (names and counts), ``"standard"`` (names, short
+        descriptions, targets) or ``"full"`` (everything including instructions); any other
+        value reads as ``"full"``.
         """
         if detail_level == "minimal":
             return self._get_minimal_summary()

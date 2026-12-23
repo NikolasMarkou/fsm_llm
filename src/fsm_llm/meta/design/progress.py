@@ -1,37 +1,10 @@
 """``Progress``: the stage of the call a design session is making.
 
-A build, a change, a try or a question can take a minute or more on a local model. The session
-sets its STAGE on this holder and two readers show it: the monitor page polls
-``GET /api/builder/progress/{session_id}`` while a request runs, and the CLI chat prints a line
-when the stage changes. The holder is all they share: a reader never touches the session, the
-agent or a lock of either, so reading it can never wait for the call it describes.
-
-Interface contract
-------------------
-``STAGES``
-  the closed vocabulary: ``collect`` (the requirement chat before a build), ``build`` (the model
-  writes the first spec of a build, or a workflow or agent change), ``edit`` (the op list of an
-  FSM change), ``repair`` (a repair round), ``judge`` (the checker reads a result), ``run`` (a
-  try).
-``Progress(clock=time.monotonic)``
-  ``call(stage, *, k=None, n=None)`` is a context manager that opens one CALL at its
-  first stage: a nested ``call`` joins the outer one, and the holder is empty again when the
-  outermost one ends, by any exit. ``stage(stage, *, k=None, n=None)`` moves the open
-  call to another stage and does nothing when none is open (a late report of a worker that outlived
-  its call leaves nothing behind). ``k`` and ``n`` become the detail ``"round <k> of <n>"`` and
-  nothing else ever does: ``k`` and ``n`` are whole numbers. ``ValueError`` for a stage outside the
-  vocabulary and for a ``k`` or ``n`` that is not a whole number (a programmer error).
-``current() -> dict | None``
-  ``None`` with no call open, else ``{"stage", "detail", "seconds", "stage_seconds"}``: the stage,
-  its detail (``""`` for none) and the seconds since the call opened and since the stage began, on
-  the injected clock. Thread-safe: one leaf lock held for a few assignments.
-``listen(callback) -> Callable[[], None]``
-  ``callback(stage, detail)`` runs on the thread that moved the stage, once for each CHANGE of
-  stage or detail, outside the lock; an exception it raises is dropped (a broken terminal pipe
-  must not end a build). Returns the function that removes it.
-``agent_round(round, rounds)`` and ``lane(stage, round, rounds)``
-  the hooks the builders call (``MetaBuilderAgent.stage_hook``, ``EditLane``'s ``on_stage``); each
-  maps its arguments to a stage and sets it.
+A build, a change or a try can take a minute or more on a local model. The session sets its
+STAGE on this holder and two readers show it: the monitor page polls it while a request runs,
+and the CLI chat prints a line when the stage changes. The holder is all they share: a reader
+never touches the session, the agent or a lock of either, so reading it can never wait for the
+call it describes. Thread-safe: one leaf lock held for a few assignments.
 """
 
 # A stage is a word of ``STAGES`` plus two whole numbers and ``round``, never model or draft text; the holder takes no session lock and no reader calls into the session.
@@ -80,7 +53,12 @@ def _detail(k: int | None, n: int | None) -> str:
 
 
 class Progress:
-    """The stage holder of one design session; see the module contract."""
+    """The stage holder of one design session.
+
+    A stage is a word of ``STAGES``; ``k`` and ``n`` (whole numbers, given together) become the
+    detail ``"round <k> of <n>"`` and nothing else ever does. ``ValueError`` for a stage outside
+    the vocabulary or a ``k`` or ``n`` that is not a whole number.
+    """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
@@ -104,7 +82,8 @@ class Progress:
         k: int | None = None,
         n: int | None = None,
     ) -> Iterator[None]:
-        """Open a call at ``stage`` (or join the open one); empty again when the outermost ends."""
+        """Open a call at ``stage`` (a nested call joins the open one); the holder is empty
+        again when the outermost one ends, by any exit."""
         self._check(stage)
         detail = _detail(k, n)
         with self._lock:
@@ -132,7 +111,8 @@ class Progress:
         k: int | None = None,
         n: int | None = None,
     ) -> None:
-        """Move the open call to ``stage``; nothing when no call is open."""
+        """Move the open call to ``stage``; nothing when no call is open (a late report of a
+        worker that outlived its call leaves nothing behind)."""
         self._check(stage)
         detail = _detail(k, n)
         with self._lock:
@@ -143,7 +123,8 @@ class Progress:
         self._tell(stage, detail)
 
     def current(self) -> dict[str, Any] | None:
-        """The stage of the open call, else ``None``; see the module contract."""
+        """``None`` with no call open, else ``{"stage", "detail", "seconds", "stage_seconds"}``:
+        the seconds since the call opened and since the stage began, on the injected clock."""
         with self._lock:
             if self._depth == 0:
                 return None
@@ -156,7 +137,9 @@ class Progress:
             }
 
     def listen(self, callback: Callable[[str, str], None]) -> Callable[[], None]:
-        """Call ``callback(stage, detail)`` on each change; the returned function removes it."""
+        """Call ``callback(stage, detail)`` on each CHANGE of stage or detail; the returned
+        function removes it. It runs on the thread that moved the stage, outside the lock, and
+        an exception it raises is dropped (a broken terminal pipe must not end a build)."""
         with self._lock:
             self._listeners.append(callback)
 

@@ -1,45 +1,16 @@
 """The file format of a durable design session: what is stored and how it is read back.
 
-A session file is ``<library>/design/<name>.json`` (``core.design_library`` does the confined,
-atomic file work). ``encode_design`` turns the state of a session into the JSON object,
-``decode_design`` turns an object from a file into plain records, ``find_design`` and
-``list_saved_sessions`` read the folder. It stores only what the library would also hold or what
-the session keeps in memory: the versions (document, the builder's spec text, request lines, change
-text, source, time), the cursor, the kind, the loaded and last saved names and the owned library
-entries with a digest of each. It never stores a model setting or name, a key, a check verdict or a
-try report: verdicts are computed again by code on resume.
+A session file is ``<library>/design/<name>.json``. It stores the versions, the cursor, the
+kind, the loaded and last saved names and the owned library entries with a digest of each. It
+never stores a model setting or name, a key, a check verdict or a try report: verdicts are
+computed again by code on resume.
 
 The file is DATA FROM DISK: ``decode_design`` is strict and fails closed. Every text is
-control-stripped, defanged (``safe_text``) and cut, the request lines included (they sit outside
-the data fences of a later prompt); a spec is kept only when it is a JSON object and is written
-again by ``spec_text``, so no line of it can be a prompt marker; a name must pass ``safe_name``; a
-count, number, source or type the format does not allow refuses the whole file with one plain
-sentence (``LibraryError`` ``invalid``). Nothing is repaired silently except a convenience: a spec
-or an owned entry that cannot be kept is dropped.
-
-Interface contract
-------------------
-``DESIGN_FORMAT`` and ``FORMAT_VERSION``
-  a file with another tag or version is refused, never guessed at.
-``encode_design(*, kind, versions, current, loaded_name, last_saved, owned, saved_at) -> dict``
-  the JSON object; ``versions`` are ``DraftVersion`` records, ``owned`` ``(folder, name, digest)``
-  rows (at most ``_MAX_OWNED`` are written).
-``decode_design(document, *, name, cap=HISTORY_CAP) -> SavedDesign``
-  ``LibraryError`` (``invalid``) for any file the format does not allow; at most ``cap`` versions.
-  ``SavedDesign`` is frozen data: ``name``, ``kind``, ``saved_at``, ``loaded_name``,
-  ``last_saved``, ``owned`` (``SavedOwned`` rows), ``current`` and ``versions`` (``SavedVersion``
-  rows holding the artifact dict, the spec text or ``None`` and the cleaned request lines).
-``find_design(root, name, *, cap=HISTORY_CAP) -> SavedDesign``
-  ``bad_name``, ``unsafe_path``, ``not_found``, ``io`` or ``invalid`` from the confined reader,
-  then the decode. No model call.
-``list_saved_sessions(root) -> list[dict]``
-  ``{name, kind, versions, saved_at}`` of every file that decodes, newest first (``saved_at`` as
-  ``YYYY-MM-DDTHH:MM:SSZ``, the file's own time else its modified time); ``[]`` for a library with
-  no design folder or an unreadable one. Never raises for a bad file.
-``entry_digest(root, folder, name) -> str | None``
-  the digest of the library file ``folder``/``name`` (``fsms`` or ``executables``) as a reader sees
-  it, ``None`` when missing or unreadable: the proof, at resume, that a library entry is still the
-  one the session loaded or saved.
+defanged and cut, the request lines included (they sit outside the data fences of a later
+prompt); a spec is kept only when it is a JSON object and is written again by ``spec_text``; a
+file with another format tag or version, or a count, number, source or type the format does not
+allow, is refused whole (``LibraryError`` ``invalid``). Nothing is repaired silently except a
+convenience: a spec or an owned entry that cannot be kept is dropped.
 """
 
 from __future__ import annotations
@@ -110,7 +81,7 @@ class SavedOwned(NamedTuple):
 
 @dataclass(frozen=True)
 class SavedDesign:
-    """A design session file read back; see the module contract."""
+    """A design session file read back: plain records, still unjudged."""
 
     name: str
     kind: str
@@ -132,7 +103,9 @@ def digest_of(document: Any) -> str:
 
 
 def entry_digest(root: str | os.PathLike[str], folder: str, name: str) -> str | None:
-    """The digest of a library file as a reader sees it; ``None`` when it cannot be read."""
+    """The digest of a library file (``folder`` ``fsms`` or ``executables``) as a reader sees
+    it, ``None`` when it cannot be read: the proof, at resume, that a library entry is still
+    the one the session loaded or saved."""
     try:
         if folder == "fsms":
             return digest_of(load_fsm(root, name))
@@ -153,9 +126,11 @@ def encode_design(
     owned: Iterable[tuple[str, str, str]],
     saved_at: float,
 ) -> dict[str, Any]:
-    """The JSON object of a session's durable state; see the module contract. The rows of
-    ``loaded_name`` and ``last_saved`` come first, so the cut at ``_MAX_OWNED`` never drops the
-    entry a later save would default to.
+    """The JSON object of a session's durable state.
+
+    ``owned`` are ``(folder, name, digest)`` rows. The rows of ``loaded_name`` and
+    ``last_saved`` come first, so the cut at ``_MAX_OWNED`` never drops the entry a later save
+    would default to.
     """
     rows = list(owned)
     named = {loaded_name, last_saved} - {None}
@@ -273,7 +248,8 @@ def _owned(raw: object) -> tuple[SavedOwned, ...]:
 def decode_design(
     document: object, *, name: str, cap: int = HISTORY_CAP
 ) -> SavedDesign:
-    """The records of a design session file; see the module contract."""
+    """The records of a design session file, at most ``cap`` versions; ``LibraryError``
+    (``invalid``) for any file the format does not allow."""
     try:
         return _decode(document, name, cap)
     except RecursionError:
@@ -325,7 +301,9 @@ def _decode(document: object, name: str, cap: int) -> SavedDesign:
 def find_design(
     root: str | os.PathLike[str], name: str, *, cap: int = HISTORY_CAP
 ) -> SavedDesign:
-    """The saved session called ``name`` in the library ``root``; see the module contract."""
+    """The saved session called ``name`` in the library ``root``: the confined reader, then
+    the decode. Raises ``LibraryError`` (``bad_name``, ``unsafe_path``, ``not_found``, ``io``
+    or ``invalid``)."""
     stem = safe_name(name)
     return decode_design(load_design(root, stem), name=stem, cap=cap)
 
@@ -335,7 +313,12 @@ def _when(seconds: float) -> str:
 
 
 def list_saved_sessions(root: str | os.PathLike[str]) -> list[dict[str, Any]]:
-    """The saved sessions of a library, newest first; see the module contract."""
+    """The saved sessions of a library, newest first.
+
+    Rows of ``{name, kind, versions, saved_at}`` for every file that decodes (``saved_at`` as
+    ``YYYY-MM-DDTHH:MM:SSZ``, the file's own time else its modified time); ``[]`` for a library
+    with no design folder or an unreadable one. A bad file is skipped.
+    """
     try:
         files = list_designs(root)
     except LibraryError:

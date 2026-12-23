@@ -1,38 +1,15 @@
 r"""The safety core of a model-written role.
 
-A builder writes roles only when the OPERATOR enabled them: ``MetaBuilderAgent(roles=)`` takes a
-names-only ``RoleFacts``, never a reply or a request field, and without it the ``roles`` of a
-reply are ignored like any unknown key. This module is the one place where model-proposed role
-text becomes a role of the document: pure functions, no builder, no model call, no I/O (rules in
-``docs/agents_in_fsm.md`` "The builders").
+The one place model-proposed role text becomes a role of the document: pure functions, no
+model call, no I/O. A builder writes roles only when the OPERATOR gave names-only
+``RoleFacts``, never from a reply or a request field.
 
-Interface contract:
-
-- ``check_role_name(name) -> str``: the stripped name when it is a role NAME (the loader's rule),
-  else ``BuilderError``. Defined in ``meta/builders/fsm.py`` and re-exported here.
-- ``compile_role(spec, facts) -> (role | None, errors)``: ``spec`` is ONE role as a mapping with
-  the keys ``name``, ``persona``, ``instructions``, ``model`` and ``context_scope``
-  (``{"read_keys": [...]}``; ``None`` or ``""`` is unset); ``facts`` is the operator's
-  ``RoleFacts`` (``None``: roles are off and every role is refused). ``role`` is the plain dict
-  for ``FSMDefinition.roles[name]`` with the set fields only, or ``None`` when ANY line was
-  refused (a half role is never written); ``errors`` name the role and none is dropped silently.
-  Never raises for a spec of any shape; MALFORMED ``facts`` raise ``ValueError`` from
-  ``read_facts``.
-- ``compile_roles(specs, facts) -> (roles, errors)``: the reply's list, in reply order. Only the
-  first ``MAX_ROLES`` are read (the rest are one refusal line) and a name defined twice refuses
-  the second.
-
-Refused, each as an error line and never repaired silently: a bad or repeated name; a key outside
-``ROLE_SPEC_FIELDS`` (``tools``, ``approval`` and ``max_seconds`` are call-only and never
-offered); a ``model`` that is not a connection of the facts (a provider id, a typo or an invented
-name never reaches the document); a ``read_keys`` entry that fails ``check_context_key``, or too
-many of them; a ``persona`` or ``instructions`` over the loader's cap or holding a control,
-format or ANSI character other than ``\n`` and ``\t`` (refused, not cut or stripped); a value of
-the wrong type.
-
-The result is checked once more by the loader's own ``Role`` model. G5 (``roles-set`` and
-``role-set``) and V7 still refuse roles of a model-origin document: the builder is an operator
-tool and its document is not one.
+Refused, each as an error line and never repaired silently: a bad or repeated name; a key
+outside ``ROLE_SPEC_FIELDS`` (``tools``, ``approval`` and ``max_seconds`` are call-only and
+never offered); a ``model`` that is not a connection of the facts; a ``read_keys`` entry that
+fails ``check_context_key``; a ``persona`` or ``instructions`` over its cap or holding a
+control character other than ``\n`` and ``\t`` (refused, not cut or stripped). The loader's
+own ``Role`` model has the last word.
 """
 
 from __future__ import annotations
@@ -150,7 +127,12 @@ def _scope(label: str, value: object, errors: list[str]) -> dict[str, Any] | Non
 def compile_role(
     spec: object, facts: RoleFacts | None
 ) -> tuple[dict[str, Any] | None, list[str]]:
-    """One role spec to the dict of ``roles[name]``, and the refusal lines (see the contract)."""
+    """One role spec to the dict of ``roles[name]``, and the refusal lines.
+
+    ``facts`` ``None`` means roles are off: every role is refused. The role holds the set
+    fields only and is ``None`` when ANY line was refused (a half role is never written).
+    Never raises for a spec of any shape; MALFORMED ``facts`` raise ``ValueError``.
+    """
     if facts is None:
         return None, ["Roles are not enabled for this builder; no role is written"]
     allowed = read_facts(facts)
@@ -201,7 +183,11 @@ def compile_role(
 def compile_roles(
     specs: Iterable[object], facts: RoleFacts | None
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """The ``roles`` table of a reply's role list, and the refusal lines (see the contract)."""
+    """The ``roles`` table of a reply's role list, in reply order, and the refusal lines.
+
+    Only the first ``MAX_ROLES`` are read (the rest are one refusal line) and a name defined
+    twice refuses the second.
+    """
     items = list(specs)
     if facts is None:
         return {}, (

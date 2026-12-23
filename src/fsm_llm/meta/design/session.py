@@ -1,85 +1,13 @@
 """``DesignSession``: talk to the builder after the first build.
 
-A ``DesignSession`` wraps one ``MetaBuilderAgent`` and adds what the agent does not own: a capped
-list of versions with undo and redo, ways to show, compare, check, try and save a draft, and ONE
-rule for a free-text message after the first build: it is a change request. Everything that is not
-a change is a method.
+A ``DesignSession`` wraps one ``MetaBuilderAgent`` and adds what the agent does not own: a
+capped list of versions with undo and redo, ways to show, compare, check, try and save a
+draft, and ONE rule for a free-text message after the first build: it is a change request.
+Everything that is not a change is a method (the mixins of ``session_*``).
 
-Interface contract
-------------------
-``DesignSession(llm_interface=None, *, config=None, registry=None, allow_executables=(),
-executables_dir=None, banner="", run_ports=None, save_port=None, library_dir=None,
-env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.time, agent=None,
-roles=None)``
-  ``config``, ``registry``, ``allow_executables`` and ``llm_interface`` are those of
-  ``MetaBuilderAgent``; with no interface the agent and the edit lane build one for the configured
-  model, and no model means ``ModelNotConfiguredError`` at the first model call. ``agent`` is an
-  already built agent to wrap (the monitor's); the others then build none. ``library_dir`` is the
-  library of ``load``, ``library_entries`` and the default save port; ``executables_dir`` and
-  ``env_file`` go to the default child-process run port; ``run_ports`` (``{kind: RunPort}``) and
-  ``save_port`` inject the seams; ``overwrite_names`` are names a save may replace though this
-  session did not create them; ``try_seconds`` overrides the bound of a try; ``banner`` is the
-  measured-limit sentence of the design object. ``roles`` is the operator's names-only
-  ``RoleFacts``, never a reply or a request field: with it the agent built here may write roles, the
-  op lane gains the role ops, a saved FSM that wears roles opens editable, and the checker, the save
-  and every decompile judge roles against those names; with ``None`` such an FSM opens read-only. A
-  wrapped ``agent`` was given its own ``roles=`` by its builder: pass the same facts here.
-``start(first_message="", *, artifact_type=None)`` and ``send(message)``
-  Before the first accepted build a message goes to the agent unchanged (collect, the 'build it'
-  trigger, the repair loop): the reply is ``collect`` until the build is accepted
-  (valid, or valid with warnings), which becomes version 1 (``build``). After it every message is
-  ONE change (``edit``): an FSM, a workflow or an agent through ``EditLane`` on the spec of the
-  current version (the spec the build kept, else the decompiled document), so undo, redo and goto
-  cannot leave it on another draft. An accepted change adds a version; a result equal
-  to the current draft (canonical JSON) adds none (``no_change``); a refused, invalid or failed
-  change, a draft the builder cannot edit and an outage leave everything as it was
-  (``not_applied``), with every problem line the lane kept and, for a refused or invalid lane edit,
-  the repair rounds that ran and one next step. An empty message after a build is refused with no
-  model call. Nothing raises for what a model writes. ``MetaBuilderError`` propagates only from
-  ``start`` and from a ``send`` before the first build; after it, a change the lane refuses is a
-  ``not_applied`` reply. A design chat never meets the agent's ``max_turns``.
-
-  Refused words: a change the USER typed that the lane refused is held in memory with
-  the version object it was refused against (the last ``KEPT_REFUSALS``, oldest dropped) and added,
-  in order, to the prompt of the next change the user types on that version. That attempt spends
-  them (accepted, or no change) and a refused attempt adds its own words. One exception: when words
-  were held and the model answers with a NON-EMPTY list that changes nothing, the reply is
-  ``not_applied``, the held words stay and the new ones are added. They are user words only (never a
-  refusal line, a check finding or the model's note), never stored in a version's requirement
-  lines, neither read nor changed by a change code composed (``/fix``, ``/fix run``, ``/apply``) and
-  cleared by ``undo``, ``redo`` and ``goto``.
-``show()``, ``diff(a=None, b=None)``, ``check()``, ``undo()``, ``redo()``, ``goto(number)``,
-``versions()``
-  kind ``command`` (``refused`` when they cannot). ``diff`` with no numbers compares the version
-  before the current one with the current one. None makes a model call.
-``suggestions()``, ``fix(numbers=None, all=False)``, ``fix_run()``,
-``try_run(messages=(), inputs=None)``, ``load(name, kind=None)``, ``library_entries()``,
-``adopt_document(document)``, ``save(name=None, *, allow_invalid=False, overwrite=False)``,
-``save_session(name=None, *, overwrite=False)``, ``resume(name)``, ``session_name``
-  the mixins; the contract of each is in its module (``session_*``). A change that code composes
-  (from a finding or a test run) is one edit through the same path as free text, and a
-  version carries only code's own line for it.
-``progress``
-  the ``Progress`` holder of the stage of the call in flight. The session sets it around each model
-  call and hands the agent and the op lane the hooks that move it; a reader (the monitor route, the
-  CLI chat) uses ``progress.current()`` or ``progress.listen`` and never the session.
-``snapshot() -> DesignSnapshot``
-  the ``design`` object of the monitor contract, with no diff. ``is_complete()`` is true once a
-  version exists; ``current`` and ``history`` read the immutable version records.
-``get_internal_state() -> dict``
-  the wrapped agent's own (phase, turns, progress of the LAST agent build; an edit through the op
-  lane does not move it).
-
-The request lines a version carries for later changes are the FIRST request (cut at
-``FIRST_REQUEST_CHARS``) and the last ``KEPT_CHANGES`` messages (each cut at
-``CHANGE_CARRY_CHARS``; collect messages count, one that only asks for the build is not carried),
-at most ``MAX_REQUIREMENT_CHARS`` however long the chat. The change itself is shown in full (one
-line, ``[ ] < >`` defanged, ``MetaDefaults.EDIT_CHANGE_CHARS``). So a prompt is bounded by the
-draft (``EDIT_ARTIFACT_CHARS``), the change, those lines and the fixed instructions.
-
-Not re-entrant: one call at a time (the monitor serialises with its busy slot). Text from a
-document, a model reply or a check reaches a reply only through ``plain`` or ``safe_text``. The
-session writes an artifact only through ``save`` and its ``SavePort`` (and a design file only once
+Not re-entrant: one call at a time (the caller serialises). Text from a document, a model
+reply or a check reaches a reply only through ``plain`` or ``safe_text``. The session writes
+an artifact only through ``save`` and its ``SavePort`` (and a design file only once
 ``save_session`` was asked for); no model has a path.
 """
 
@@ -159,8 +87,8 @@ def _is_build_message(line: str) -> bool:
 
 
 def _build_text(text: str) -> str:
-    """The agent's build reply for a chat that goes on: its closing paragraph (a finished build is
-    changed by a new build or in the monitor") is not true here, so it is replaced."""
+    """The agent's build reply for a chat that goes on: its closing paragraph says the build
+    is finished, which is not true here, so it is replaced."""
     cut = text.find(_AGENT_CLOSING)
     body = text if cut < 0 else text[:cut]
     return f"{body.rstrip()}\n\n{_CHAT_CLOSING}"
@@ -174,7 +102,19 @@ class DesignSession(
     LibraryMixin,
     SaveMixin,
 ):
-    """A design chat over one ``MetaBuilderAgent``; see the module contract."""
+    """A design chat over one ``MetaBuilderAgent``.
+
+    ``config``, ``registry``, ``allow_executables`` and ``llm_interface`` are those of
+    ``MetaBuilderAgent``; ``agent`` is an already built agent to wrap (the others then
+    build none). ``library_dir`` is the library of ``load`` and the default save port;
+    ``executables_dir`` and ``env_file`` go to the default child-process run port;
+    ``run_ports`` (``{kind: RunPort}``) and ``save_port`` inject the seams;
+    ``overwrite_names`` are names a save may replace though this session did not create
+    them. ``roles`` is the operator's names-only ``RoleFacts``, never a reply or a request
+    field: with ``None`` a saved FSM that wears roles opens read-only (a wrapped ``agent``
+    takes the same facts). Nothing raises for what a model writes. A reader of
+    ``progress`` uses ``progress.current()`` or ``progress.listen``, never the session.
+    """
 
     def __init__(
         self,
@@ -232,7 +172,7 @@ class DesignSession(
         # the last try and the version OBJECT it ran (a report of another version is not shown)
         self._run = None
         # the last changes the user typed and the lane refused, with the version OBJECT they were
-        # refused against (plan fbd481b2 D-003; see ``session_edit.EditMixin._hold``)
+        # refused against (see ``session_edit.EditMixin._hold``)
         self._refused = None
         self._default_ports = {}
         self._history = DraftHistory(history_cap, clock)
@@ -258,7 +198,15 @@ class DesignSession(
         return self._reply(text, ReplyKind.COLLECT)
 
     def send(self, message: str) -> DesignReply:
-        """One user turn: collect before the first build, one change after it."""
+        """One user turn: collect before the first build, one change after it.
+
+        Before the first accepted build the reply is ``collect`` and the build becomes version
+        1 (``build``). After it the message is ONE change through ``EditLane``: an accepted
+        change adds a version (``edit``), a result equal to the draft adds none
+        (``no_change``), and a refused, invalid or failed change, a read-only draft and an
+        outage leave everything as it was (``not_applied``). ``MetaBuilderError`` propagates
+        only before the first build.
+        """
         if self._history.current is None:
             return self._collect(message)
         return self._edit(message)
@@ -268,7 +216,8 @@ class DesignSession(
         return self._history.current is not None
 
     def get_internal_state(self) -> dict[str, Any]:
-        """The wrapped agent's own state report; see the module contract."""
+        """The wrapped agent's own state report (phase, turns, progress of the LAST agent
+        build; an edit through the op lane does not move it)."""
         state: dict[str, Any] = self._agent.get_internal_state()
         return state
 
@@ -288,8 +237,8 @@ class DesignSession(
         draft = self._agent.get_draft() if self._agent.is_complete() else None
         if draft is None:
             return self._reply(text, ReplyKind.COLLECT)
-        # the message that asked for the build ("build it", "ok") says nothing to carry and took
-        # one of the seven slots (L6); every other collect message counts, as a change does
+        # the message that asked for the build ("build it", "ok") says nothing to carry and
+        # would take a slot; every other collect message counts, as a change does
         asked = [r for r in draft.requirements if not _is_build_message(r)]
         lines = _carry(asked or draft.requirements)
         self._history.append(
@@ -401,7 +350,7 @@ class DesignSession(
         moved = step()
         if isinstance(moved, str):
             return self._reply(moved, ReplyKind.REFUSED)
-        self._refused = None  # D-003 of plan fbd481b2: a moved version forgets them
+        self._refused = None  # a moved version forgets the held refused words
         return self._reply(f"{said} version {moved.number}.", ReplyKind.COMMAND)
 
     def undo(self) -> DesignReply:

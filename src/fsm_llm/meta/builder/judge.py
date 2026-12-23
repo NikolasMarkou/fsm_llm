@@ -50,11 +50,9 @@ def judge_reply(
     """Assemble and judge the build reply ``text``.
 
     The reply is untrusted: a JSON-schema echo or a wrong-typed field is a ``malformed``
-    verdict whose errors name the problem. ``targets`` and ``lookup`` give the allow-list and
-    the base patterns of a workflow or agent (``lookup`` is called for an agent only).
-    ``roles`` is the operator's facts (``None``: a reply's roles are ignored): the SAME facts
-    go to the assembly and to ``check_fsm(catalog=)``, as at every other check of the build.
-    ``repair_open`` lets a warning worth a round end as ``repair``.
+    verdict whose errors name the problem. ``lookup`` is called for an agent only. The SAME
+    ``roles`` facts go to the assembly and to ``check_fsm(catalog=)``, as at every other
+    check of the build. ``repair_open`` lets a warning worth a round end as ``repair``.
     """
     outcome, errors, draft = assemble_reply(
         artifact_type,
@@ -78,7 +76,7 @@ def judge_reply(
             outcome, errors = MetaBuildOutcome.INVALID, [*errors, *report.errors]
         elif outcome == MetaBuildOutcome.VALID and report.needs_repair and repair_open:
             # A warning is worth a round only while the driver has one to spend:
-            # REPAIR takes the same failure edge as INVALID (D-016 of plan 276ef57a).
+            # REPAIR takes the same failure edge as INVALID.
             outcome = MetaBuildOutcome.REPAIR
     return Verdict(outcome, errors, [*draft.progress.warnings, *warnings], draft)
 
@@ -93,12 +91,9 @@ def repair_text(
     """The findings of a judged build, one per line, for ``prompts.repair_turn``.
 
     The assembly's own errors when it found any (the checks would only add the cascade of
-    a dropped item, as the judge does), else the check's lines of the assembled FSM. A
-    workflow or agent has only errors: the judge's verdict already holds the check of the
-    document (``validate_complete``), so its lines are the report. ``roles`` is the operator's
-    facts: the SAME ones the judge passed to ``check_fsm(catalog=)``, or the lines the model is
-    told to fix would disagree with the verdict. The arguments are the fields of a ``Verdict``
-    or the values a context holds for one, so none is trusted to be present.
+    a dropped item), else the check's lines of the assembled FSM. ``roles`` must be the SAME
+    facts the judge passed to ``check_fsm(catalog=)``, or the lines would disagree with the
+    verdict. The arguments may come from a context, so none is trusted to be present.
     """
     lines = list(dict.fromkeys(errors))
     if (

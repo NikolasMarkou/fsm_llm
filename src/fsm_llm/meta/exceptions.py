@@ -17,7 +17,7 @@ class BuilderError(MetaBuilderError, BuildError):
     """Error during artifact building (invalid state/step/tool operations).
 
     Also a core ``BuildError`` so one ``except BuildError`` covers every
-    builder; ``.errors`` is ``[message]``, ``.action`` and ``.details`` as before.
+    builder; ``.errors`` is ``[message]`` and ``.action`` names the refused operation.
     """
 
     def __init__(self, message: str, action: str | None = None, **kwargs: Any):

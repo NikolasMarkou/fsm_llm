@@ -1,39 +1,10 @@
 """Run feedback of a draft: ``RunReport``, the ``RunPort`` protocol and ``FsmTryPort``.
 
-``/try`` runs the draft and tells the user what happened. An FSM runs IN PROCESS over typed messages
-(``fsm_llm.simulation.play``, each turn under message source ``simulator``); a workflow or an agent
-runs in a child process (``run_port.SubprocessRunPort``). Both return one ``RunReport`` and neither
-raises: every failure is a report with status ``error``, ``refused`` or ``timeout``.
-
-Interface contract
-------------------
-``RunReport``
-  a frozen record: ``kind`` (``fsm``, ``workflow``, ``agent``), ``status`` (``ok``, ``failed``,
-  ``error``, ``timeout``, ``refused``), ``seconds``, ``reason`` (a plain clause), ``error`` (plain
-  text for ``error``, ``timeout`` and ``refused``) and ``model``. For an FSM: ``greeting``, ``turns``
-  (``TurnRecord(message, reply, state, keys)``: what was typed, what came back, the state after and
-  the NAMES of the public data keys the turn wrote), ``states`` (visited, in order),
-  ``final_state``, ``terminal`` and ``data`` (the final public data as ``(key, text)`` pairs). For an
-  executable: ``outputs`` (public ``(key, text)`` pairs) and ``answer``. Every text field is
-  control-stripped, defanged (``[ ] < >`` and backticks) and capped when the report is built, so one
-  built by hand is as safe as one a port built; ``public_data`` drops internal-prefixed and
-  secret-looking keys. ``render(cap)`` is the chat text (a cut drops turn lines into one
-  ``and K more`` line and keeps ``States`` and ``Data``), ``digest(cap)`` one paragraph for
-  ``/fix run`` (still data: the caller fences it), ``as_dict()`` is JSON-ready for the monitor.
-``RunPort``
-  ``run(kind, document, *, name, messages=(), inputs=None, max_seconds) -> RunReport``. NEVER raises
-  an ``Exception`` (a ``KeyboardInterrupt`` passes after the port cleaned up). ``name`` is for
-  display; ``messages`` are the typed turns of an FSM (at most ``MAX_MESSAGES``); ``inputs`` are
-  the ``KEY=VALUE`` texts of a workflow or agent (data, never instructions).
-``FsmTryPort(llm_interface=None, model=None)``
-  runs an FSM definition in process. ``llm_interface`` is used as given; without one a
-  ``LiteLLMInterface`` is built for ``llm.resolve_model(model)`` (a missing model is an ``error``
-  report). A definition holding a ``call`` state (a ``synthesize`` state loads as call states) is refused up front (a try has no
-  executor or target for it), and so is one whose role names a connection (a try has no role catalog
-  and runs with the one model it was given; a role with only a persona, instructions or a scope
-  runs). ``max_seconds`` is read between turns: a model call in flight is not cut.
-
-``validate_request`` is the one rule both ports apply to a request, so they refuse the same things.
+An FSM runs IN PROCESS over typed messages (``fsm_llm.simulation.play``); a workflow or an agent
+runs in a child process (``run_port.SubprocessRunPort``). Both return one ``RunReport`` and
+neither raises: every failure is a report with status ``error``, ``refused`` or ``timeout``.
+``validate_request`` is the one rule both ports apply to a request. Every text field of a
+report is defanged and capped when the report is built, so one built by hand is as safe.
 """
 
 from __future__ import annotations
@@ -111,9 +82,9 @@ def _value_text(value: object) -> str:
 def public_data(data: object) -> tuple[tuple[str, str], ...]:
     """The public entries of a context as ``(key, text)`` pairs, capped.
 
-    A key that is internal-prefixed (``fsm_llm.constants.has_internal_prefix``) or an entry that is
-    secret-looking (``is_forbidden_context_entry``, key AND value) is dropped, never shown masked.
-    A non-mapping gives ``()``.
+    A key that is internal-prefixed or an entry that is secret-looking
+    (``is_forbidden_context_entry``, key AND value) is dropped, never shown masked. A
+    non-mapping gives ``()``.
     """
     if not isinstance(data, Mapping):
         return ()
@@ -182,7 +153,13 @@ def _pairs(rows: object, value_cap: int) -> tuple[tuple[str, str], ...]:
 
 @dataclass(frozen=True)
 class RunReport:
-    """What one try showed; see the module contract. Text fields are plain by construction."""
+    """What one try showed. Text fields are plain by construction.
+
+    ``status`` is one of ``STATUSES``; ``error`` is the plain text of an ``error``,
+    ``timeout`` or ``refused`` report. An FSM fills ``greeting``, ``turns``, ``states``,
+    ``final_state``, ``terminal`` and ``data`` (public ``(key, text)`` pairs); a workflow or
+    agent fills ``outputs`` and ``answer``.
+    """
 
     kind: str
     status: str
@@ -273,8 +250,8 @@ class RunReport:
         return text + "."
 
     def render(self, cap: int = 2000) -> str:
-        """The report as plain text for the chat, at most ``cap`` characters; extra lines become
-        one ``and K more`` line. Every line is already defanged."""
+        """The report as plain text for the chat, at most ``cap`` characters; a cut drops turn
+        lines into one ``and K more`` line and keeps ``States`` and ``Data``."""
         head: list[str] = [self._headline()]
         if self.error:
             head.append(f"Problem: {self.error}")
@@ -339,7 +316,12 @@ class RunReport:
 
 
 class RunPort(Protocol):
-    """The seam a design session runs a draft through; see the module contract."""
+    """The seam a design session runs a draft through.
+
+    ``run`` NEVER raises an ``Exception`` (a ``KeyboardInterrupt`` passes after the port cleaned
+    up). ``name`` is for display; ``messages`` are the typed turns of an FSM; ``inputs`` are the
+    ``KEY=VALUE`` texts of a workflow or agent (data, never instructions).
+    """
 
     def run(
         self,
@@ -363,10 +345,9 @@ def validate_request(
 ) -> str:
     """The plain reason a request is refused, ``""`` when it is acceptable. Never raises.
 
-    ``kind`` is one of ``KINDS``; ``document`` a JSON object; ``max_seconds`` a finite number in
-    ``(0, MAX_SECONDS]``; ``messages`` (an FSM) at most ``MAX_MESSAGES`` non-blank strings of at most
-    ``MAX_MESSAGE_CHARS``; ``inputs`` at most ``MAX_INPUTS`` entries with identifier keys that are not
-    internal-prefixed and string values of at most ``MAX_INPUT_CHARS``.
+    ``max_seconds`` is a finite number in ``(0, MAX_SECONDS]``; ``messages`` (an FSM) are
+    non-blank strings within ``MAX_MESSAGES`` and ``MAX_MESSAGE_CHARS``; ``inputs`` have
+    identifier keys that are not internal-prefixed and capped string values.
     """
     if kind not in KINDS:
         return f"unknown kind {plain(kind, 40)!r}"
@@ -406,7 +387,13 @@ def validate_request(
 
 
 class FsmTryPort:
-    """Run an FSM definition in process over typed messages; see the module contract."""
+    """Run an FSM definition in process over typed messages.
+
+    Without an ``llm_interface`` one is built for ``llm.resolve_model(model)`` (a missing
+    model is an ``error`` report). A definition holding a ``call`` state is refused (a try
+    has no target for it), and so is one whose role names a connection (a try has no role
+    catalog). ``max_seconds`` is read between turns: a model call in flight is not cut.
+    """
 
     def __init__(
         self,
@@ -427,7 +414,7 @@ class FsmTryPort:
         inputs: Mapping[str, str] | None = None,
         max_seconds: float,
     ) -> RunReport:
-        """Run the draft; see the module contract. Never raises an ``Exception``."""
+        """Run the draft and report it. Never raises an ``Exception``."""
         started = time.monotonic()
         try:
             return self._run(kind, document, messages, inputs, max_seconds, started)
@@ -508,7 +495,7 @@ class FsmTryPort:
             )
         if trial.error:
             # A turn that failed was rolled back and ``trial.context`` was never read: the data
-            # the run had is the snapshot ``stop`` took before the turn that failed (L5), so the
+            # the run had is the snapshot ``stop`` took before the turn that failed, so the
             # turns before it keep the keys they wrote and the report holds their data.
             sequence = [dict(s) for s in snapshots[: trial.turns_sent + 1]]
             final = dict(sequence[-1]) if sequence else {}

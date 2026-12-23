@@ -3,30 +3,7 @@
 ``suggestions()`` lists what the checker found, numbered, with no model call. ``fix`` and
 ``fix_run`` turn a choice of them, or the last failed test run, into ONE change text composed by
 CODE, send it through the edit path of a free-text change, then say what was attempted and re-state
-the check result, whatever the outcome.
-
-Interface contract
-------------------
-``suggestions() -> DesignReply``
-  ``command``: the numbered suggestions of the current version as text (``reply.design`` holds them
-  as data), or a plain line when there are none. ``refused`` with no draft. No model call.
-``fix(numbers=None, all=False) -> DesignReply``
-  ``numbers`` are suggestion numbers, ``all=True`` every error and warning. Neither or both, a
-  number that is not there or no suggestion at all is ``refused`` with no model call. Otherwise ONE
-  edit whose change text is ``suggest.change_for(...)``: the reply has a head naming what was asked,
-  the outcome as a free-text change reports it (a read-only draft refuses with its reason and no
-  model call), then the error and warning counts after the fix and up to three suggestions still
-  open. The version it adds has source ``fix``.
-``fix_run() -> DesignReply``
-  the same for the LAST test run of the current version when it ended ``failed`` or ``error``. A
-  ``timeout`` and a run ``failed`` for ``budget_spent`` are the try's own bound, no defect of the
-  draft: ``refused`` with ``reason`` ``bound`` and no model call. A run of another version, a run
-  that did not fail and no run at all are ``refused`` with no model call. The change text is
-  ``run_change``. This is the ONLY way run text reaches a model.
-``run_change(report) -> str``
-  a fixed sentence, the run's ``RunReport.digest`` (capped and defanged) labelled as data and a
-  fixed closing sentence: one line of at most ``suggest.CHANGE_CHARS``, with no control character,
-  ``[ ] < >`` or backtick.
+the check result, whatever the outcome. ``fix_run`` is the ONLY way run text reaches a model.
 """
 
 from __future__ import annotations
@@ -71,7 +48,9 @@ def _reason(report: RunReport) -> str:
 
 
 def run_change(report: RunReport) -> str:
-    """The change text of a failed run; see the module contract."""
+    """The change text of a failed run: a fixed sentence, the run's ``RunReport.digest``
+    labelled as data and a fixed closing sentence, as one defanged line of at most
+    ``suggest.CHANGE_CHARS``."""
     head = _RUN_HEAD.format(status=report.status)
     room = max(0, min(_RUN_DIGEST_CHARS, CHANGE_CHARS - len(head) - len(_RUN_TAIL)))
     return plain(head + report.digest(room) + _RUN_TAIL, CHANGE_CHARS)
@@ -89,7 +68,8 @@ class FixMixin(_SessionSurface):
     """``suggestions``, ``fix`` and ``fix_run`` of ``DesignSession``."""
 
     def suggestions(self) -> DesignReply:
-        """The numbered suggestions of the current draft; see the module contract."""
+        """The numbered suggestions of the current draft as text (``reply.design`` holds them
+        as data); ``refused`` with no draft. No model call."""
         current = self._history.current
         if current is None:
             return self._reply(NO_DRAFT, ReplyKind.REFUSED)
@@ -104,7 +84,12 @@ class FixMixin(_SessionSurface):
     def fix(
         self, numbers: Iterable[int] | None = None, all: bool = False
     ) -> DesignReply:
-        """Fix the chosen suggestions with ONE edit; see the module contract."""
+        """Fix the chosen suggestions with ONE edit (source ``fix``).
+
+        ``numbers`` are suggestion numbers, ``all=True`` every error and warning. Neither or
+        both, a number that is not there or no suggestion at all is ``refused`` with no model
+        call. The reply ends with the check result after the fix, whatever the outcome.
+        """
         current = self._history.current
         if current is None:
             return self._reply(NO_DRAFT, ReplyKind.REFUSED)
@@ -134,7 +119,13 @@ class FixMixin(_SessionSurface):
         return self._after(head, self._edit(change, source="fix", carry=FIX_CARRY))
 
     def fix_run(self) -> DesignReply:
-        """Fix the last failed test run with ONE edit; see the module contract."""
+        """Fix the LAST test run of the current version with ONE edit (``run_change``).
+
+        A run that ended on the try's own bound (``timeout``, or ``failed`` for
+        ``budget_spent``) is no defect of the draft: ``refused`` with ``reason`` ``bound``. A
+        run of another version, a run that did not fail and no run at all are ``refused``.
+        No refusal makes a model call.
+        """
         current = self._history.current
         if current is None:
             return self._reply(NO_DRAFT, ReplyKind.REFUSED)

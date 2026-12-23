@@ -50,16 +50,13 @@ def assemble_reply(
 ) -> tuple[str, list[str], Draft]:
     """Assemble one build reply: ``(outcome, assembly_errors, draft)``.
 
-    ``malformed`` (nothing assembled, the draft is that of an empty reply) for a
-    JSON-schema echo or a wrong-typed field; else ``valid``/``invalid``:
-    ``assembly_errors`` are the items the assembly refused (each named, none dropped
-    silently) and ``draft.errors`` the one validation of what was assembled. The outcome
-    rule is ``invalid`` when either list has an item. An empty or unparseable reply
-    assembles nothing and is ``invalid`` (the model answered with no artifact). ``roles`` is
-    the operator's names-only ``RoleFacts`` (``MetaBuilderAgent(roles=)``): ``None`` (the
-    default) ignores a reply's ``roles`` and ``state.role`` like any unknown key, and only
-    an FSM reads them. ``targets`` are the executables a workflow step may run or the
-    patterns an agent may extend, ``lookup`` the envelopes of those patterns.
+    ``malformed`` (nothing assembled) for a JSON-schema echo or a wrong-typed field, else
+    ``invalid`` when either error list has an item, else ``valid``. ``assembly_errors``
+    are the items the assembly refused (each named, none dropped silently) and
+    ``draft.errors`` the one validation of what was assembled. An empty or unparseable
+    reply is ``invalid``. ``roles=None`` ignores a reply's ``roles`` and ``state.role``
+    like any unknown key. ``targets`` and ``lookup`` give the allow-list and the base
+    patterns of a workflow or agent.
     """
     raw = extract_json_from_text(text) or {}
     spec: _ReplySpec | None = None
@@ -129,13 +126,9 @@ def _assemble_fsm(
 ) -> list[str]:
     """FSM assembly: overview, roles, states in order (the first is initial), gated edges.
 
-    ``roles`` is the operator's facts; with it ``None`` the spec's ``roles`` and every
-    state's ``role`` are never read. With it, ``compile_roles`` (``roles.py``) is the one
-    judge of the role specs and a state's ``role`` must name a role that compiled.
-
-    Returns one error per item the builder refused (a duplicate or empty state id, a bad
-    key, an unknown edge end, a gate that does not compile, two edges with no gate);
-    the item is skipped and the error is part of the verdict.
+    With ``roles`` (the operator's facts) ``compile_roles`` is the one judge of the role
+    specs and a state's ``role`` must name a role that compiled; with ``None`` neither is
+    read. Returns one error per item the builder refused; the item is skipped.
     """
     # Every per-item failure is returned as a validation error for the repair loop; never log a WARNING and drop the item (a hollow FSM looked valid).
     errors: list[str] = []

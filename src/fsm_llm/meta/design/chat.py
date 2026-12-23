@@ -1,36 +1,10 @@
 """The slash-command chat loop of a design session: ``run_chat``.
 
-``fsm-llm-meta --chat``, ``--edit NAME`` and ``--resume NAME`` are this loop over a
-``DesignSession``. It owns no state of the draft and no rule of the session: a line that starts
-with ``/`` is a command that calls one method of the session, any other line is
-``session.send(line)``. Input and output are injected callables, so the loop runs without a
-terminal. Output is plain text: no colour, no cursor control, and every escape sequence a model or
-a document could smuggle in is stripped before it is written.
-
-Interface contract
-------------------
-``run_chat(session, *, read, write, notice=None, opening="", library=None, model=None,
-overwrite=False, show_working=False, clock=time.monotonic) -> int``
-  ``session`` is a ``DesignSession`` the CALLER has opened (``start()``, ``load(name)`` or a
-  resume); the reply text of that is ``opening``, printed after the banner. The loop never starts
-  or loads, so a refused load can end the process before any prompt. ``read(prompt) -> str``
-  returns one line without its newline and raises ``EOFError`` at the end of input;
-  ``write(text)`` writes a line to the normal channel and ``notice(text)`` to the error channel
-  (default: ``write``), used for errors, the interrupt and the unsaved draft. ``library`` and
-  ``model`` are labels of the banner. ``overwrite`` is the ``--overwrite`` of the command line
-  (``/save NAME`` may replace a name this session did not create). ``show_working`` prints one line
-  before a command that calls a model and, on ``notice``, one line each time the stage of that call
-  changes (the fixed words of ``progress.line``); the CLI sets it only when stdin is a terminal, so
-  a piped transcript is never touched. ``clock`` times calls (one of a second or more is followed
-  by ``(took N s)``).
-  Returns 0 after ``/quit`` or the end of input and 130 after ``KeyboardInterrupt``
-  (``Interrupted.`` is printed first). Nothing else leaves the loop: an error a command raises is
-  one plain defanged line on ``notice`` and the next prompt follows. At the exit a draft that
-  differs from the last one saved or loaded prints an unsaved-draft line on ``notice`` (saying that
-  ``--resume`` reopens it when the session is kept); the loop never prompts for it. The loop writes
-  no file: the only path to the library is ``session.save``.
-``COMMANDS``
-  the ``(name, usage, summary)`` rows ``/help`` prints, in order.
+It owns no state of the draft and no rule of the session: a line that starts with ``/`` is a
+command that calls one method of the session, any other line is ``session.send(line)``. Input
+and output are injected callables, so the loop runs without a terminal. Output is plain text,
+and every escape sequence a model or a document could smuggle in is stripped before it is
+written. The loop writes no file: the only path to the library is ``session.save``.
 """
 
 from __future__ import annotations
@@ -460,6 +434,16 @@ def run_chat(
     show_working: bool = False,
     clock: Callable[[], float] = time.monotonic,
 ) -> int:
-    """Run the slash-command loop over ``session``; see the module contract."""
+    """Run the slash-command loop over ``session``; returns 0 after ``/quit`` or the end of
+    input and 130 after ``KeyboardInterrupt``.
+
+    The CALLER has opened ``session``; the reply text of that is ``opening``. ``read(prompt)``
+    returns one line and raises ``EOFError`` at the end of input; ``write`` is the normal
+    channel and ``notice`` the error channel (default: ``write``). ``overwrite`` lets
+    ``/save NAME`` replace a name this session did not create. Set ``show_working`` only for
+    a terminal, so a piped transcript is never touched. An error a command raises is one
+    plain defanged line on ``notice`` and the next prompt follows; an unsaved draft is named
+    at the exit, never prompted for.
+    """
     chat = _Chat(session, read, write, notice, library, overwrite, show_working, clock)
     return chat.run(_banner(session, library, model), opening)

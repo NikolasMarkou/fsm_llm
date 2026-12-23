@@ -1,51 +1,15 @@
 """A saved document read back as the builder's compact spec: ``decompile(kind, document)``.
 
-A saved FSM, workflow or agent holds the COMPILED form, but the build and the edit lane show a
-model the compact spec the builder writes (``_FSMSpec``, ``_WorkflowSpec``, ``_AgentSpec`` in
-``meta/builder/specs.py``): a model shown its own spec revises it consistently, a model
-shown the compiled form does not. Editing a saved document therefore needs the way back, by code
-and with no model. ``decompile_read`` reads the spec; this module checks that it compiles back.
+A saved document holds the COMPILED form, but the edit lane shows a model the compact spec the
+builder writes, so editing needs the way back, by code and with no model. ``decompile_read``
+reads the spec; this module checks that it compiles back.
 
-Interface contract
-------------------
-``decompile(kind, document, *, registry=None, roles=None) -> Decompiled``
-  ``kind`` is ``fsm``, ``workflow`` or ``agent`` (an ``ArtifactType`` is accepted); ``document``
-  is anything and is never changed. ``registry`` is the ``ExecutableRegistry`` whose executables a
-  workflow step may run and an agent may extend (``None``: the built-ins, loaded once per
-  process); it is not read for an FSM. ``roles`` is the operator's names-only ``RoleFacts``: only
-  with it can an FSM that holds ``roles`` or ``state.role`` open editable. Never raises: a document
-  the builder cannot edit is a ``Decompiled`` with ``editable`` false and the reason in words.
-``spec_matches(kind, spec, document, *, registry=None, roles=None) -> bool``
-  true when ``spec`` (text or dict), compiled through the real assembly, gives ``document``
-  (compared as for ``editable``). It proves that a spec KEPT beside a document (a design file
-  stores both) is that document's: a pair that does not match must not be edited from the spec.
-  Never raises; anything unreadable is false.
-``Decompiled``
-  frozen. ``kind``; ``spec`` (a dict the spec models validate, ``{}`` when not editable, read-only);
-  ``editable``; ``editable_reason`` (``""``, else up to three reasons, each
-  naming the part of the document, with every name from it defanged and capped).
-
-The round-trip rule (what ``editable`` means)
----------------------------------------------
 A document is editable when the spec read from it, compiled again through the REAL assembly
-(``assembly.assemble_reply``, the path the build judge uses, no model), gives back the
-document, compared after normalization: what only code writes is not compared (the version, the
-wrapper text of an FSM's per-key extraction, a gate's description, the id of a workflow or agent,
-the closing sentence of an agent's task text), nor are edge whitespace of texts and the order of
-states. Everything else is: states, edges, gates, priorities, field types, every text a person or
-a model wrote and any field the builder never writes. A document that does not round trip opens
-read-only and the reason names the first part that differs, so an edit can never silently drop
-it. Do NOT widen ``editable`` by dropping a field from the comparison or by guessing a field the
-spec cannot say (an edit would then change a saved document in a part nobody looked at), and do
-NOT hand-write a second compiler here: the way forward is always the real assembly.
-
-One refusal is not about content: a document (a workflow: only its spec) whose text or spec text
-is over ``MetaDefaults.EDIT_ARTIFACT_CHARS`` is not editable (the lane refuses a spec it
-cannot show whole, so the model never edits one with its tail missing).
-
-Text of a document is untrusted: it appears only inside the JSON ``spec_text(spec)`` (newlines escaped
-there, U+2028, U+2029 and U+0085 too, so no string can spell a prompt fence marker on a line of its
-own) or, in a reason, through ``plain``.
+(``assembly.assemble_reply``), gives back the document; only what code writes, the edge
+whitespace of texts and the order of states are not compared. Do NOT widen ``editable`` by
+dropping a field from the comparison or by guessing a field the spec cannot say, and do NOT
+hand-write a second compiler here. Text of a document is untrusted: it appears only inside the
+JSON ``spec_text(spec)`` or, in a reason, through ``plain``.
 """
 
 from __future__ import annotations
@@ -94,7 +58,12 @@ _LINE_BREAKS = {
 
 @dataclass(frozen=True)
 class Decompiled:
-    """The spec of one document and whether the builder can edit it; see the module contract."""
+    """The spec of one document and whether the builder can edit it.
+
+    ``spec`` is a dict the spec models validate (``{}`` when not editable). ``editable_reason``
+    is ``""`` or the first reasons in words, each naming the part of the document that does not
+    round trip, with every name from it defanged and capped.
+    """
 
     kind: str
     spec: dict[str, Any]
@@ -207,9 +176,8 @@ def _relax_legacy(mine: dict[str, Any], rebuilt: dict[str, Any]) -> None:
 
 def _norm_executable(doc: Mapping[str, Any]) -> dict[str, Any]:
     """NORM of a workflow or agent document: the id is the library's, the format header
-    (``kind`` of 1.x, ``schema_version``) is code's, so are a workflow graph's copies of the
-    name and description, and an agent's task text is compared without the closing sentence
-    code appends."""
+    (``_CODE_HEADER``) is code's, so are a workflow graph's copies of the name and description,
+    and an agent's task text is compared without the closing sentence code appends."""
     out = copy.deepcopy(dict(doc))
     for field in _CODE_HEADER:
         out.pop(field, None)
@@ -371,8 +339,13 @@ def decompile(
     registry: ExecutableRegistry | None = None,
     roles: RoleFacts | None = None,
 ) -> Decompiled:
-    """The compact spec of ``document`` and whether the builder can edit it; see the module
-    contract. Never raises."""
+    """The compact spec of ``document`` and whether the builder can edit it. Never raises.
+
+    ``document`` is anything and is never changed. ``registry`` gives the executables a
+    workflow step may run and an agent may extend (``None``: the built-ins). Only with
+    ``roles`` can an FSM that holds roles open editable. A document or a spec over
+    ``MetaDefaults.EDIT_ARTIFACT_CHARS`` is not editable: the lane cannot show it whole.
+    """
     name = str(getattr(kind, "value", kind))
     try:
         return _decompile(name, document, registry, roles)
@@ -390,7 +363,11 @@ def spec_matches(
     registry: ExecutableRegistry | None = None,
     roles: RoleFacts | None = None,
 ) -> bool:
-    """Whether ``spec`` compiles to ``document``; see the module contract. Never raises."""
+    """Whether ``spec`` (text or dict), compiled through the real assembly, gives ``document``.
+
+    It proves that a spec KEPT beside a document is that document's: a pair that does not match
+    must not be edited from the spec. Never raises; anything unreadable is false.
+    """
     name = str(getattr(kind, "value", kind))
     try:
         parsed = json.loads(spec) if isinstance(spec, str) else spec

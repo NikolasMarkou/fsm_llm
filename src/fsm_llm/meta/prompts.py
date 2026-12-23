@@ -1,12 +1,7 @@
 """
-Prompt and request builders for the meta-builder.
-
-Build request: ``build_artifact_prompt`` (the one user turn of the build
-call), ``artifact_schema`` (the per-type extraction schema) and
-``build_response_format`` (the response format of the meta FSM's ``build``
-llm state). Collect turn: ``build_meta_collect_response_instructions``
-(the ``collect`` state's Pass-2 instructions). Also the review presentation
-and the welcome message.
+Prompt and request builders for the meta-builder: the one home of build-request text (the
+per-type schemas, the response format, the build prompt and the repair turn), the collect
+instructions and the review text.
 """
 
 from __future__ import annotations
@@ -139,14 +134,13 @@ _ARTIFACT_SCHEMAS: dict[ArtifactType, dict[str, Any]] = {
 }
 
 # The rules of the `when` gate, one text for the two prompts that teach it: the FSM build hint
-# below and `meta.design.ops.edit_prompt` (the same sentences were written twice and could drift).
-# Contract: one line of plain text (no newline, no double space), it starts at "op is one of" so a
-# caller writes "... {key, op, value}: " before it, and it ends with a full stop. Plan
-# fbd481b2 D-005: it says what an edge with no `when` does (it fires on the very next message, so a
-# state that only narrates cannot be talked in) and gives the one holding pattern the closed grammar
-# can write, a key of the state's own gated by `exists`, and (step 6.1, review R5) that a gated edge
-# beside an open edge to the same state holds nothing. Keep the sentence "the other branch of a
-# decision is that one edge with no when, tried last" verbatim (test_conditions pins it).
+# below and `meta.design.ops.edit_prompt`. One line of plain text (no newline, no double space);
+# it starts at "op is one of" so a caller writes "... {key, op, value}: " before it, and it ends
+# with a full stop. It says what an edge with no `when` does, gives the one holding pattern the
+# closed grammar can write (a key of the state's own gated by `exists`) and says that a gated
+# edge beside an open edge to the same state holds nothing. Keep the sentence "the other branch
+# of a decision is that one edge with no when, tried last" (the refusal hint of `conditions.py`
+# teaches the same rule); the whole text is pinned by the request-bytes fixture.
 WHEN_RULES = (
     f"op is one of {', '.join(META_WHEN_OPS)}; value is plain text (a number for the ordering "
     "ops, comma separated words for in, anything for exists, which only waits for the key to be "
@@ -196,13 +190,12 @@ _TYPE_EXAMPLES: dict[ArtifactType, str] = {
 }
 
 
-# Roles in an FSM build (plan 32019baf step 29, D-018, D-019). Offered only when the operator gave
-# the builder names-only ``RoleFacts`` (``MetaBuilderAgent(roles=)``): with ``roles=None`` none of
-# this text or schema exists, so the default bytes of every prompt, schema and response format are
-# unchanged. The model never writes ``tools``, ``approval`` or ``max_seconds`` (call-only fields:
-# they are not in the schema and ``meta/builder/roles.py`` refuses them), and ``model`` is an enum
-# of the connection names of the facts (a name outside the list cannot be written, as the ``run``
-# enum below does for workflow steps).
+# Roles in an FSM build. Offered only when the operator gave the builder names-only ``RoleFacts``
+# (``MetaBuilderAgent(roles=)``): with ``roles=None`` none of this text or schema exists, so the
+# default bytes of every prompt, schema and response format are unchanged. The model never writes
+# ``tools``, ``approval`` or ``max_seconds`` (call-only fields: they are not in the schema and
+# ``meta/builder/roles.py`` refuses them), and ``model`` is an enum of the connection names of
+# the facts (a name outside the list cannot be written).
 ROLE_RULES = (
     "Optionally give a phase its own role. roles is a list of at most "
     f"{MetaDefaults.MAX_ROLES} objects {{name, persona, instructions, model, context_scope: "
@@ -251,8 +244,6 @@ def artifact_schema(
 ) -> dict[str, Any]:
     """Return a fresh copy of the extraction schema for ``artifact_type``.
 
-    The schema of the artifact spec the build call asks for (FSM states and
-    transitions, workflow steps that run an executable, an agent preset over a pattern).
     ``roles`` (the operator's ``RoleFacts``, FSM only; ``None`` changes nothing) adds the
     ``roles`` list and ``state.role``. Never raises for an ``ArtifactType`` member.
     """
@@ -269,11 +260,9 @@ def build_response_format(
 ) -> dict[str, Any]:
     """Return the response format of the meta FSM's ``build`` llm state.
 
-    ``{"type": "json_schema", "json_schema": {"name", "schema"}}`` around
-    :func:`artifact_schema`. For a workflow or an agent the ids of ``targets`` become the enum of
-    ``run`` (every step) or of ``extends``, the grammar that steers a small model off an id that is
-    not on the allow-list (no enum when there are no targets). Never raises for an
-    ``ArtifactType`` member. ``roles`` as in :func:`artifact_schema`.
+    A ``json_schema`` format around :func:`artifact_schema`. For a workflow or an agent the
+    ids of ``targets`` become the enum of ``run`` (every step) or of ``extends`` (no enum when
+    there are no targets).
     """
     # The enum of ids is the grammar that steers the model; never a free string, which lets the model invent an id that fails only later in the check.
     schema = artifact_schema(artifact_type, roles)
@@ -389,11 +378,9 @@ def build_artifact_prompt(
 ) -> str:
     """Return the user turn of the build call for ``requirement``.
 
-    Names the artifact type, embeds the requirement text verbatim, gives a per-type example and,
-    for a workflow or agent, the allow-list of ``targets``; asks for a JSON object with actual
-    values, not a schema. ``roles`` (the operator's ``RoleFacts``; ``None``
-    adds no byte) adds, for an FSM, ``ROLE_RULES`` and the allowed-model block. Never raises for
-    an ``ArtifactType`` member.
+    It embeds the requirement text verbatim, a per-type example and, for a workflow or agent,
+    the allow-list of ``targets``. ``roles`` (``None`` adds no byte) adds, for an FSM,
+    ``ROLE_RULES`` and the allowed-model block.
     """
     type_label = artifact_type.value.upper()
     hint = _type_example(artifact_type, targets)
@@ -420,9 +407,8 @@ REPAIR_BUILD_ENDING = (
 
 def _fit_lines(lines: list[str], limit: int) -> str:
     """The lines joined, whole lines kept while they fit ``limit`` and a closing line counting the
-    rest (a line cut in the middle lost the fix a model needs; a long line pushed the later
-    findings out with no word of it). The first line is always kept, cut to ``limit`` if it
-    alone is longer."""
+    rest (never a line cut in the middle: it would lose the fix a model needs). The first line is
+    always kept, cut to ``limit`` if it alone is longer."""
     joined = "\n".join(lines)
     if len(joined) <= limit:
         return joined
@@ -453,16 +439,11 @@ def repair_turn(
 def repair_message(report_text: str, *, ending: str = REPAIR_BUILD_ENDING) -> str:
     """Return the user turn that asks the model to repair its last reply.
 
-    ``report_text`` is one finding per line (the lines of ``CheckReport.repair_text`` and the
-    assembly errors); they quote names the model wrote, so each line is control-stripped and
-    its ``[ ] < >`` defanged (``fsm_llm.text.safe_text``: ``CODE [state]`` reads ``CODE (state)``)
-    and kept to ``REPAIR_LINE_CHARS``, the longest line ``CheckReport.repair_text`` writes (the default
-    300 cut a long message or fix a second time),
-    the lot is capped at ``MetaDefaults.REPAIR_REPORT_CHARS`` and set between two marker lines
-    no finding line can equal. ``ending`` is the closing instruction after the report: the default is
-    the build path's (answer with the corrected JSON object, byte for byte as before); the op lane
-    passes its own, because its reply is an operation list and nothing of the last one was applied.
-    Steering text only: nothing in it is sent as a schema or a setting. Never raises.
+    ``report_text`` is one finding per line. The lines quote names the model wrote, so each
+    is defanged by ``safe_text`` and capped, the lot is capped at
+    ``MetaDefaults.REPAIR_REPORT_CHARS`` and set between two marker lines no finding line can
+    equal. ``ending`` is the closing instruction: the build path's by default, the op lane
+    passes its own. Steering text only: nothing in it is sent as a schema or a setting.
     """
     lines = [
         safe_text(line, REPAIR_LINE_CHARS)
@@ -487,11 +468,10 @@ def build_meta_collect_response_instructions() -> str:
 
     The reply reads the artifact type and the requirements gathered so far
     from context (and the last build's validation errors, if any) and ends
-    with the build prompt the driver's keyword trigger listens for. The
-    instructions end with that exact sentence: live on qwen3.5:4b, an "End
-    with" clause followed by a length rule was dropped in 13 of 15 replies,
-    and core's transition note made the first reply talk about the
-    initial state, hence the no-internals rule.
+    with the build prompt the driver's keyword trigger listens for. Keep that
+    exact sentence LAST in the instructions (a small model drops an "End
+    with" clause that another rule follows), and keep the no-internals rule
+    (without it the first reply talks about the initial state).
     """
     return (
         "You are helping the user design an FSM-LLM artifact. The context "

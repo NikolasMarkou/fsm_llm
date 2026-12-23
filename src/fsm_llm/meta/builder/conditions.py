@@ -23,7 +23,7 @@ _NUMBER = re.compile(r"[+-]?[0-9]+(\.[0-9]+)?")
 _ORDERED = frozenset({">", ">=", "<", "<="})
 
 # The fix each refusal teaches, in the words of the ``when`` grammar (the model reads them in
-# the repair turn). A 9b given only "needs a value" kept the same gate two rounds running.
+# the repair turn): a refusal that names no fix tends to get the same gate back.
 _IN_HINT = "write value as a comma separated list of the allowed values, such as low,medium,high"
 _VALUE_HINT = (
     "exists takes no value, and the other branch of a decision is an edge with no when "
@@ -67,18 +67,13 @@ def _members(value: str) -> list[str]:
 def compile_when(when: Mapping[str, Any]) -> dict[str, Any]:
     """Compile ``{key, op, value}`` to one condition dict, or raise.
 
-    The model writes ``key``, ``op`` and ``value`` and code writes the logic: never accept raw JsonLogic,
-    widen the op list, nest, or parse a number out of text for ``==``.
-
-    Contract: ``when`` is the parsed ``when`` object of a transition (``key`` and ``op``
-    strings, ``value`` a string or a number). Returns
-    ``{"description", "requires_context_keys": [key], "logic"}`` (no ``logic`` for
-    ``exists``): the key is required, so the edge cannot pass before the data is there.
-    ``==`` and ``!=`` keep the value as text (the evaluator compares loosely), the ordered
-    ops need a number, ``in`` takes a comma list, ``exists`` ignores ``value``. Raises
-    ``BuilderError`` for a bad key and ``ConditionError`` for an op outside
-    ``META_WHEN_OPS`` or a blank, over-long or non-numeric value. Any other entry of
-    ``when`` (a raw ``logic`` included) is ignored.
+    The model writes ``key``, ``op`` and ``value`` and code writes the logic: never accept
+    raw JsonLogic, widen the op list, nest, or parse a number out of text for ``==``. The
+    condition requires the key, so the edge cannot pass before the data is there. ``==``
+    and ``!=`` keep the value as text, the ordered ops need a number, ``in`` takes a comma
+    list and ``exists`` ignores ``value``. Raises ``BuilderError`` for a bad key and
+    ``ConditionError`` for an op outside ``META_WHEN_OPS`` or a bad value. Any other entry
+    of ``when`` (a raw ``logic`` included) is ignored.
     """
     key = check_context_key(when.get("key"))
     op = when.get("op")

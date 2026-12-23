@@ -2,34 +2,9 @@
 
 No model call. ``suggestions_from(check)`` turns the findings of a ``DraftCheck`` into numbered
 ``Suggestion`` records; ``change_for(suggestions, which)`` turns a choice of them into ONE change
-text for the edit path (``/fix 2``, ``/fix all``). The words come from one table, ``TEMPLATES``,
-with an entry for EVERY check code; the finding's own message is echoed (defanged and capped) and
-never trusted as an instruction.
-
-Interface contract
-------------------
-``suggestions_from(check, *, cap=SUGGESTION_CAP) -> tuple[Suggestion, ...]``
-  numbered from 1 in a stable order: errors, then warnings, then notes (a finding the checker never
-  asks a model to repair is severity ``info``), each group in report order. Findings of one
-  ``(code, where)`` are one suggestion (a document-level finding, ``where == ""``, is kept apart by
-  its message, so two refused executables stay two). For an agent, the ``contract`` findings and
-  the shared call result ``body`` warning belong to the base pattern and are left out. At most
-  ``cap``; ``ValueError`` for a ``cap`` below 1.
-``change_for(suggestions, which) -> str``
-  ``which`` is ``"all"`` (every error and warning; the notes only once none is left, so one
-  ``/fix all`` after another reaches them) or an iterable of suggestion numbers. One line of at
-  most ``CHANGE_CHARS`` characters with no control character, ``[ ] < >`` or backtick, so it cannot
-  spell a fence or marker line of a prompt. When the items do not all fit, the first are kept and a
-  closing clause counts the rest. ``ValueError`` (a plain message) for no suggestions, an unknown
-  number, an empty choice or a non-number.
-``Suggestion`` (frozen)
-  ``number``, ``severity`` (``error``, ``warning`` or ``info``), ``code``, ``where``, ``title`` (a
-  templated plain sentence), ``detail`` (the finding's message, defanged), ``change`` (the sentence
-  sent to the edit).
-``TEMPLATES``
-  ``code -> (title, change)``, ``str.format`` strings over ``at`` (``state 'x'`` or ``the draft``),
-  ``detail`` and ``hint``. A code with no entry gets ``GENERIC``; a test fails when a code the
-  checker can emit has none.
+text for the edit path (``/fix 2``, ``/fix all``). The words come from one table, ``TEMPLATES``
+(a check code with no entry gets ``GENERIC``); the finding's own message is echoed (defanged
+and capped) and never trusted as an instruction.
 """
 
 from __future__ import annotations
@@ -165,7 +140,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "narration-state": (
         "{at} moves on at once",
         # no `{detail}`: it repeats the two ids the hint names, and with a long id it would push
-        # the end of the hint (the fix) past the cap of one change (plan fbd481b2 step 8.1)
+        # the end of the hint (the fix) past the cap of one change
         "In {at}, let the user talk first. {hint}.",
     ),
     "redundant-gate": (
@@ -245,7 +220,11 @@ GENERIC = (
 
 @dataclass(frozen=True)
 class Suggestion:
-    """One numbered thing to fix; see the module contract. Every text is defanged."""
+    """One numbered thing to fix. Every text is defanged.
+
+    ``severity`` is ``error``, ``warning`` or ``info``; ``title`` is a templated plain sentence,
+    ``detail`` the finding's message and ``change`` the sentence sent to the edit.
+    """
 
     number: int
     severity: str
@@ -297,7 +276,12 @@ def _suggestion(
 def suggestions_from(
     check: DraftCheck, *, cap: int = SUGGESTION_CAP
 ) -> tuple[Suggestion, ...]:
-    """The numbered suggestions of ``check``; see the module contract."""
+    """The suggestions of ``check``, numbered from 1 in a stable order, at most ``cap``.
+
+    Errors, then warnings, then notes (a finding the checker never asks a model to repair is
+    severity ``info``). Findings of one ``(code, where)`` are one suggestion; a document-level
+    finding is kept apart by its message. ``ValueError`` for a ``cap`` below 1.
+    """
     if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
         raise ValueError(f"cap must be an int of at least 1, got {cap!r}")
     groups: dict[tuple[str, str, str], list[DraftFinding]] = {}
@@ -332,7 +316,7 @@ def _numbers(which: str | Iterable[int], by_number: dict[int, Suggestion]) -> li
                 f"say 'all' or a list of suggestion numbers, not {plain(which, 30)!r}"
             )
         wanted = [n for n, s in by_number.items() if s.severity != "info"]
-        # With no error or warning left, "all" is every note: refusing it made the user name each number.
+        # With no error or warning left, "all" is every note, so the user need not name each number.
         return wanted or list(by_number)
     chosen: list[int] = []
     for n in which:
@@ -351,7 +335,13 @@ def _numbers(which: str | Iterable[int], by_number: dict[int, Suggestion]) -> li
 
 
 def change_for(suggestions: Iterable[Suggestion], which: str | Iterable[int]) -> str:
-    """ONE change text for the suggestions chosen by ``which``; see the module contract."""
+    """ONE change text for the suggestions chosen by ``which``.
+
+    ``which`` is ``"all"`` (every error and warning; the notes only once none is left) or an
+    iterable of suggestion numbers. The result is one defanged line of at most
+    ``CHANGE_CHARS``; when the items do not all fit, the first are kept and a closing clause
+    counts the rest. ``ValueError`` (a plain message) for a choice that names nothing.
+    """
     items = {s.number: s for s in suggestions}
     if not items:
         raise ValueError("there is nothing to fix: the draft has no suggestions")

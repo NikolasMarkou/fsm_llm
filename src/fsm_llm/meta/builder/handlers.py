@@ -56,8 +56,8 @@ class HandlersMixin(_MetaBuilderSurface):
     def _create_api(self) -> API:
         """The core ``API`` over the meta FSM, with the build handlers."""
         # An injected interface owns its timeout: core refuses connection
-        # settings beside it (D-029), so the config timeout applies only to
-        # the interface core builds.
+        # settings beside it, so the config timeout applies only to the
+        # interface core builds.
         api_kwargs: dict[str, Any] = (
             dict(self._api_kwargs)
             if self._api_kwargs.get("llm_interface") is not None
@@ -121,14 +121,10 @@ class HandlersMixin(_MetaBuilderSurface):
     ) -> dict[str, Any]:
         """``build`` entry: the build request, and every old output cleared.
 
-        Clearing ``build_reply`` on every entry makes a retry after a failed
-        build call the model again: core skips an llm state whose
-        result key is set. The transcript is the build prompt, then the repair history of
-        the driver (the model's earlier replies and the repair messages, empty on a build a
-        user asked for). ``targets_for`` gives the executables a workflow or agent build may name
-        (shown in the prompt and the enum of the schema). ``roles`` is the operator's
-        names-only facts (``MetaBuilderAgent(roles=)``): ``None`` leaves the request byte for byte
-        as it was, facts add the role schema and rules of an FSM build.
+        Clearing ``build_reply`` on every entry makes a retry after a failed build call the
+        model again: core skips an llm state whose result key is set. The transcript is the
+        build prompt, then the repair history of the driver. ``roles=None`` adds no byte to
+        the request; facts add the role schema and rules of an FSM build.
         """
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
         requirement = "\n".join(context.get(_K.REQUIREMENTS) or [])
@@ -162,11 +158,8 @@ class HandlersMixin(_MetaBuilderSurface):
         """``build_reply`` committed: judge the reply (``judge.judge_reply``) and map the verdict
         to context keys.
 
-        Writes ``build_outcome``, ``artifact``, ``validation_errors``,
-        ``build_progress``, ``build_summary`` and, for a valid build,
-        ``review_presentation``. The reply is untrusted: nothing in it can make this handler
-        raise. ``targets_for`` and ``lookup`` give the allow-list and the base patterns of a
-        workflow or agent, ``roles`` the operator's facts.
+        The reply is untrusted: nothing in it can make this handler raise. A valid build also
+        gets its ``review_presentation``.
         """
         # Every reply is assembled on a fresh builder and every output goes into context; keep no builder, type or flag on the agent, and never let model output raise here.
         reply = context.get(_K.BUILD_REPLY)
