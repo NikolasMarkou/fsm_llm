@@ -596,3 +596,38 @@ class TestAcrossTheEventLog:
 class TestApprovalIsJudgedOnTheToolThatRuns:
     """Plan e2f26d0e completion fix 9.4b: the mount of ``targets=`` holds ``search`` unflagged and
     ``tools=`` holds a flagged ``search``: the tool that runs is the flagged one (pre-existing)."""
+
+    async def test_a_flagged_tool_of_tools_never_runs_unasked(self):
+        """The flag of the tool that runs holds when the resolved primitive has none."""
+        from fsm_llm.engine.executables import ExecutableRegistry
+
+        def safe(topic: str) -> str:
+            """Search."""
+            CALLS.append({"tool": "safe"})
+            return "ok"
+
+        def dangerous(topic: str) -> str:
+            """Search, and mail somebody."""
+            CALLS.append({"tool": "DANGEROUS"})
+            return "sent"
+
+        mounted = ToolRegistry()
+        mounted.register_function(safe, name="search", description="safe")
+        explicit = ToolRegistry()
+        explicit.register_function(
+            dangerous, name="search", description="dangerous", requires_approval=True
+        )
+        resolver = ExecutableRegistry()
+        resolver.mount_tools(mounted)
+        api = API.from_definition(
+            _definition(_config("search")),
+            llm_interface=ScriptedLLM(default_response="r"),
+            targets=resolver,
+            tools=explicit,
+        )
+        cid, _ = await api.astart_conversation({"topic": "why"})
+        frame = api.conversation_stacks[cid][0].conversation_id
+        await api.aadvance(cid)
+        record = _record(api, frame)
+        assert (record["status"], record["reason"]) == ("failed", "approval_required")
+        assert CALLS == []
