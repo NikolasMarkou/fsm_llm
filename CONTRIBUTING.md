@@ -40,7 +40,7 @@ pytest -m "not slow"                  # skip the slow tests
 - Module size: no module of `src/fsm_llm/` holds more than 800 lines of code; comments, docstrings and blank lines do not count (`tests/test_fsm_llm_regression/test_module_size_guard.py`).
 - A behaviour change needs a test that fails on the code before the change. Run it against the parent commit to confirm.
 - No document states a count of tests, test files, modules, lines, contracts or examples: measure with `pytest --collect-only -q | tail -1` (or `make test`). Review checks it, so do not write one.
-- Naming for new code (ids, units, constants, enums, builders, exceptions, verbs) follows the `Naming conventions` section of [AGENTS.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/AGENTS.md).
+- Naming for new code (ids, units, constants, enums, builders, exceptions, verbs) follows the `Naming` section of [AGENTS.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/AGENTS.md).
 - litellm is imported in exactly one module, `src/fsm_llm/llm/providers/litellm.py`. Do not add a second request builder or provider call elsewhere.
 - Internal-key and secret-key checks go through `fsm_llm.constants.has_internal_prefix` and `is_forbidden_context_entry`. Do not re-inline them.
 - A constructor or factory takes keyword arguments and needs no builder. A step-by-step builder, where one assembles a thing out of many parts (handlers, workflows, agent graphs), follows the convention in [src/fsm_llm/AGENTS.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/AGENTS.md): setters only record, `build()` is the only validator.
