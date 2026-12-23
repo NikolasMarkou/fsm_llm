@@ -21,6 +21,7 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.outcome import OutcomeMixin, RunTrace
 from fsm_llm.agents.recording import artifact_text
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, DEFAULT_CALL_RESULT_KEY
+from fsm_llm.core.definitions.results import llm_reply
 from fsm_llm.logging import logger
 
 __all__ = [
@@ -199,8 +200,7 @@ def native_clean(final_context: dict[str, Any]) -> None:
     becomes ``agent_trace``, the carried cut-off record of the answering turn becomes
     the run's, and the graph's own keys leave the result.
     """
-    reply = final_context.get(_N.MODEL_REPLY)
-    if isinstance(reply, dict) and reply.get("calls"):
+    if llm_reply(final_context.get(_N.MODEL_REPLY)).get("calls"):
         del final_context[_N.MODEL_REPLY]
     final_context.setdefault(ContextKeys.AGENT_TRACE, final_context.get(_N.TRACE, []))
     if cut := final_context.get(_N.CUT):

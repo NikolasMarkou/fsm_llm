@@ -234,7 +234,7 @@ _INTENTS = {
     "intents": [{"name": "x", "description": "d"}, {"name": "y", "description": "d"}],
     "fallback_intent": "y",
 }
-_FINAL = {"==": [{"var": "completion_result.kind"}, "final"]}
+_FINAL = {"==": [{"var": "completion_result.status"}, "ok"]}
 _NOT_GUARANTEED = "return-key-not-guaranteed"
 _UNDECLARED = "return-key-undeclared"
 

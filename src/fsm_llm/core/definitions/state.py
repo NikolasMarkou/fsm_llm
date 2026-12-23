@@ -146,7 +146,7 @@ class State(BaseModel):
         description=(
             "LLM state: Pass 1 is one LLM completion (tool calling or a "
             "structured turn) over a consumer-owned transcript in context; the "
-            "result {kind, text, calls} is written to its result_key. Excludes "
+            "record is written to its result_key. Excludes "
             "field_extractions, classification_extractions, "
             "required_context_keys and extraction_instructions."
         ),

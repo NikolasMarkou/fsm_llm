@@ -280,7 +280,7 @@ def _judged(text: str, repair_open: bool) -> dict[str, Any]:
     their order, ``None`` for no review text, and the progress without the totals of the run."""
     from fsm_llm.meta.constants import MetaContextKeys as K
 
-    reply = {"kind": "final", "text": text, "calls": []}
+    reply = {"status": "ok", "value": {"text": text, "calls": []}}
     out = _agent()._judge_build("fsm", reply, [], 0.0, repair_open, {})
     del out["verdict"], out["messages"]
     out[K.REVIEW_PRESENTATION] = out[K.REVIEW_PRESENTATION] or None

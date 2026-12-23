@@ -188,7 +188,7 @@ def _asking() -> dict[str, Any]:
         "a",
         _state(
             "a",
-            _edge("b", {"==": [{"var": "completion_result.kind"}, "calls"]}),
+            _edge("b", {"!!": [{"var": "completion_result.value.calls"}]}),
             llm={"tools": [_TOOL_SCHEMA]},
         ),
         _state("b"),

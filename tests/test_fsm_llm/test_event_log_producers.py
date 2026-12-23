@@ -104,7 +104,7 @@ _FINAL_KIND = [
     {
         "description": "The model answered",
         "requires_context_keys": ["completion_result"],
-        "logic": {"==": [{"var": "completion_result.kind"}, "final"]},
+        "logic": {"==": [{"var": "completion_result.status"}, "ok"]},
     }
 ]
 _FSM: dict[str, Any] = {

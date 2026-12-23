@@ -24,6 +24,7 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     SynthesizeConfig,
 )
+from fsm_llm.core.definitions.results import llm_reply
 from fsm_llm.core.state_kinds import declared_tool_names
 from fsm_llm.core.visualize import build_fsm_graph, to_mermaid
 from fsm_llm.llm import EmbedTextsFn
@@ -422,12 +423,12 @@ class _Run:
             isinstance(messages, list) and isinstance(reply, dict),
             "a 'messages' list and a 'reply' object",
         )
-        text = reply.get("text")
+        text = llm_reply(reply).get("text")
         # the call input wraps the record (`{"v": record}`): a bare null is a missing input
         cut = cut_off.get("v") if isinstance(cut_off, dict) else cut_off
         # A reply cut off at `max_tokens` is a failed round and is never parsed; an outage is no round (raised to the host, no retry); no model text in an error message.
         response = CompletionResponse(
-            kind="final" if reply.get("kind") == "final" else "malformed",
+            kind="final" if reply.get("status") == Status.OK.value else "malformed",
             text=text if isinstance(text, str) else None,
             finish_reason="length" if cut else "stop",
         )
@@ -473,7 +474,7 @@ class _Run:
         return {
             "status": Status.OK.value,
             "codes": list(dict.fromkeys(f.code for f in report.findings)),
-            "messages": _round(messages, reply.get("text"), report),
+            "messages": _round(messages, llm_reply(reply).get("text"), report),
         }
 
     # A spent simulation bound is not repairable: the document's `sim_repair` state ends the compile on it and on either round bound (`attempts`, `sim_rounds`).

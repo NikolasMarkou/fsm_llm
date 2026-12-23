@@ -280,7 +280,7 @@ class TestAnLlmStateOfTheFrameTakesTheConnection:
 
     @staticmethod
     def _llm_child() -> dict[str, Any]:
-        final = kc._when("turn", {"==": [{"var": "turn.kind"}, "final"]})
+        final = kc._when("turn", {"==": [{"var": "turn.status"}, "ok"]})
         return kc._fsm(
             "LlmKid",
             "ask",

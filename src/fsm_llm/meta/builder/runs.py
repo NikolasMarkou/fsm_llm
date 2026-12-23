@@ -13,11 +13,11 @@ from typing import Any
 
 from fsm_llm import API
 from fsm_llm.aio import aoffload
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import LLMResponseError, RunBudgetExceededError
-from fsm_llm.core.definitions.results import last_failure_reason
+from fsm_llm.core.definitions.results import form_record, last_failure_reason
 from fsm_llm.logging import logger
 from fsm_llm.meta.constants import (
-    META_BUILD_CALL_FAILED,
     MetaBuildOutcome,
     MetaLogMessages,
 )
@@ -144,19 +144,19 @@ class RunMixin(_MetaBuilderSurface):
     ) -> None:
         """Route a build that ``error`` stopped to ``build_failed``.
 
-        The failure becomes the ``build`` state's result (``kind`` ``call_failed``), so a
+        The failure becomes the ``build`` state's record (reason ``provider_error``), so a
         conversation still in ``build`` makes no call and takes that edge. With no ``judged``
         build to stand, the failure is also the verdict.
         """
         # The failure is recorded as the build state's own record so the document's edge goes to `build_failed` and the next build blanks it; never jump with `set_conversation_state`.
         message = str(error)
         delta: dict[str, Any] = {
-            _K.BUILD_REPLY: {
-                "kind": META_BUILD_CALL_FAILED,
-                "text": message,
-                "calls": [],
-                "state": _S.BUILD,
-            }
+            _K.BUILD_REPLY: form_record(
+                _S.BUILD,
+                Status.FAILED,
+                Reason.PROVIDER_ERROR,
+                {"text": message, "calls": []},
+            )
         }
         if not judged:
             delta[_K.BUILD_OUTCOME] = MetaBuildOutcome.INVALID

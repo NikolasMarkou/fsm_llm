@@ -19,7 +19,9 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.agents.recording import call_label, next_step_number, trace_entry
 from fsm_llm.agents.tools import refuse_flagged_tools
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
+from fsm_llm.core.definitions.results import llm_reply
 from fsm_llm.llm import tool_exchange
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolCall, ToolRegistry, ToolResult, redact_secret_entries
@@ -57,13 +59,18 @@ def _shown_call(call: ToolCall) -> ToolCall:
     )
 
 
-def _turn_calls(reply: Any) -> list[dict[str, Any]] | None:
-    """The calls of a completion result, or ``None`` when any is unrunnable.
+def _ok_reply(record: Any) -> dict[str, Any]:
+    """The ``{text, calls}`` of an llm record, or ``{}`` for a failed or missing one."""
+    reply = llm_reply(record)
+    return reply if reply and record.get("status") == Status.OK.value else {}
+
+
+def _turn_calls(calls: Any) -> list[dict[str, Any]] | None:
+    """The *calls* of an llm record, or ``None`` when any is unrunnable.
 
     A runnable call is a dict with a non-empty ``name`` and dict ``arguments``.
     """
     # A call with an empty tool name is malformed: the whole turn runs nothing and the loop ends `malformed`; never run it as an unknown tool and continue.
-    calls = reply.get("calls") if isinstance(reply, dict) else None
     if not isinstance(calls, list) or not calls:
         return None
     for call in calls:
@@ -135,13 +142,13 @@ def run_turn(
     and the repair turn and builds their transcripts and the stop reason.
     """
     # A malformed tool turn ends the loop, not the run: the trace and answer so far survive and the post-loop turns still run; never route it back to `call_model`, never raise.
-    reply: Any = context.get(_K.MODEL_REPLY)
-    kind = reply.get("kind") if isinstance(reply, dict) else None
+    reply = _ok_reply(context.get(_K.MODEL_REPLY))
     transcript = list(context.get(_K.TRANSCRIPT) or [])
     trace = list(context.get(_K.TRACE) or [])
-    calls = _turn_calls(reply) if kind == "calls" else None
+    asked = bool(reply.get("calls"))
+    calls = _turn_calls(reply["calls"]) if asked else None
     how, answer = "", ""
-    if kind == "final":
+    if reply and not asked:
         how, answer = NativeLoopEnd.FINAL, reply.get("text") or ""
     elif calls is None:
         logger.warning(
@@ -180,7 +187,7 @@ def run_turn(
         _K.FORCE_PENDING: force,
         _K.REPAIR_PENDING: repair,
         _K.STOP: _stop_reason(how, answer) if how else "",
-        _K.CUT: {} if kind == "calls" else context.get(CONTEXT_KEY_CUT_OFF) or {},
+        _K.CUT: {} if asked else context.get(CONTEXT_KEY_CUT_OFF) or {},
     }
 
 
@@ -190,11 +197,11 @@ def run_forced(context: dict[str, Any], *, tools: ToolRegistry) -> dict[str, Any
     A malformed reply runs nothing and keeps the rest.
     """
     # The forced write is the model's call, made at most once after the loop and run through `tools.execute`; never synthesise it or loop, and a malformed forced turn never touches the answer.
-    reply = context.get(_K.FORCED_REPLY)
-    kind = reply.get("kind") if isinstance(reply, dict) else None
-    calls = _turn_calls(reply) if kind == "calls" else None
+    reply = _ok_reply(context.get(_K.FORCED_REPLY))
+    asked = bool(reply.get("calls"))
+    calls = _turn_calls(reply["calls"]) if asked else None
     trace = list(context.get(_K.TRACE) or [])
-    if calls is None and kind != "final":
+    if calls is None and (asked or not reply):
         logger.warning(
             "Forced-write turn was malformed; keeping the trace and answer gathered so far."
         )
@@ -214,8 +221,7 @@ def check_repair(
 
     A run that had a usable answer is never regressed.
     """
-    reply = context.get(_K.REPAIR_REPLY)
-    text = (reply.get("text") if isinstance(reply, dict) else None) or ""
+    text = llm_reply(context.get(_K.REPAIR_REPLY)).get("text") or ""
     answer = context.get(_K.ANSWER) or ""
     if parse_structured is not None and parse_structured(text) is not None:
         answer = text

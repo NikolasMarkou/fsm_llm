@@ -817,10 +817,7 @@ class TestVerifierHooks:
 
     @staticmethod
     def _old_kind_warnings(fsm_data: dict[str, Any]) -> list[str]:
-        """Frozen oracle: the warnings `FSMValidator._validate_completion_states`
-        added before the hooks, in order."""
-        results = ("calls", "final", "malformed")
-        structured = ("final", "malformed")
+        """Oracle: the warnings the validator's kind stage adds, in order."""
 
         def literals(node: Any) -> set[str]:
             if isinstance(node, str):
@@ -839,7 +836,6 @@ class TestVerifierHooks:
             if not isinstance(completion, dict):
                 continue
             result_keys.add(completion.get("result_key") or "completion_result")
-            kinds = results if completion.get("tools") else structured
             transitions = state.get("transitions") or []
             if any(not t.get("conditions") for t in transitions):
                 continue
@@ -847,11 +843,11 @@ class TestVerifierHooks:
             for transition in transitions:
                 for condition in transition.get("conditions") or []:
                     named |= literals(condition.get("logic"))
-            missing = [kind for kind in kinds if kind not in named]
+            missing = [status for status in ("ok", "failed") if status not in named]
             if missing:
                 out.append(
                     f"LLM state '{state_id}' has no transition for result "
-                    f"kind(s) {missing} and no unconditional transition: such a "
+                    f"status(es) {missing} and no unconditional transition: such a "
                     "turn stays in the state and makes no further call"
                 )
         handler_only = set(fsm_data.get("handler_only_keys") or [])
@@ -1007,8 +1003,8 @@ class TestVerifierHooks:
                     "description": "g",
                     "logic": {
                         "or": [
-                            {"==": [{"var": "completion_result.kind"}, "final"]},
-                            {"==": [{"var": "completion_result.kind"}, "malformed"]},
+                            {"==": [{"var": "completion_result.status"}, "ok"]},
+                            {"==": [{"var": "completion_result.reason"}, "x"]},
                         ]
                     },
                 }
@@ -1021,8 +1017,8 @@ class TestVerifierHooks:
                     "description": "g",
                     "logic": {
                         "in": [
-                            {"var": "completion_result.kind"},
-                            ["calls", "final", "malformed"],
+                            {"var": "completion_result.status"},
+                            ["ok", "failed"],
                         ]
                     },
                 }
@@ -1637,7 +1633,7 @@ class TestTheWaitKind:
 
     def test_the_raw_result_key_reads_the_raw_dict(self):
         services = sk.RawLintServices(
-            result_kinds=(), default_result_key="r", string_literals=lambda node: set()
+            default_result_key="r", string_literals=lambda node: set()
         )
         assert sk.WAIT.raw_result_key({"wait": {}}, services) == "wait_result"
         assert sk.WAIT.raw_result_key({"wait": {"result_key": "k"}}, services) == "k"

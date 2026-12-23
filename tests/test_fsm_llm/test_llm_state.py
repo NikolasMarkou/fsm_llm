@@ -3,8 +3,8 @@
 
 An llm state's Pass-1 work is one ``LLMInterface.complete`` call over
 ``[system(instructions)] + context[messages_key]`` (tools, or a structured
-turn); the result ``{kind, text, calls}`` lands in a public result key that
-transitions read as ``<result_key>.kind``. Core runs no tool: while a conversation
+turn); the record (``value`` ``{text, calls}``) lands in a public result key that
+transitions read as ``<result_key>.status``. Core runs no tool: while a conversation
 rests in ``run_tools`` the host here runs the calls and appends a ``tool_exchange``
 to the transcript (``update_context``), and the engine blanks the result when
 the llm state is entered again. Every FSM starts in a plain
@@ -47,7 +47,7 @@ from fsm_llm.testing import (
     final_reply,
     tool_call_reply,
 )
-from tests.test_fsm_llm.kind_corpus import advance_with_tools, run_tools
+from tests.test_fsm_llm.kind_corpus import advance_with_tools, run_tools, turn_logic
 from tests.test_fsm_llm.support import _state
 from tests.test_fsm_llm.test_llm_complete import _call, _Provider, _reply
 
@@ -97,7 +97,7 @@ def _kind_is(kind: str, result_key: str = _RESULT) -> list[dict[str, Any]]:
         {
             "description": f"The model turn was {kind}",
             "requires_context_keys": [result_key],
-            "logic": {"==": [{"var": f"{result_key}.kind"}, kind]},
+            "logic": turn_logic(kind, result_key),
         }
     ]
 
@@ -450,17 +450,19 @@ class TestCompletionTurn:
         api.advance(conv_id)
         assert api.get_current_state(conv_id) == "run_tools"
         assert _context(api, conv_id)[_RESULT] == {
-            "kind": "calls",
-            "text": None,
-            "calls": [{"id": "call_1", "name": "add", "arguments": {"a": 2, "b": 3}}],
             "status": "ok",
             "state": "call_model",
-            "value": [{"id": "call_1", "name": "add", "arguments": {"a": 2, "b": 3}}],
+            "value": {
+                "text": None,
+                "calls": [
+                    {"id": "call_1", "name": "add", "arguments": {"a": 2, "b": 3}}
+                ],
+            },
         }
 
     def test_result_keeps_the_documented_shape_beside_a_finish_reason(self):
         """D-024: the provider's ``finish_reason`` is on the CompletionResponse
-        and in the WARNING, never in the committed ``{kind, text, calls}``."""
+        and in the WARNING, never in the committed record."""
         reply = CompletionResponse(kind="final", text="5", finish_reason="length")
         llm = _ScriptedLLM(reply)
         api = API.from_definition(_tool_fsm(), llm_interface=llm)
@@ -468,12 +470,9 @@ class TestCompletionTurn:
         _to_call_model(api, conv_id)
         api.advance(conv_id)
         assert _context(api, conv_id)[_RESULT] == {
-            "kind": "final",
-            "text": "5",
-            "calls": [],
             "status": "ok",
             "state": "call_model",
-            "value": "5",
+            "value": {"text": "5", "calls": []},
         }
 
     def test_malformed_turn_carries_no_calls_and_runs_none(self):
@@ -484,12 +483,10 @@ class TestCompletionTurn:
         _to_call_model(api, conv_id)
         advance_with_tools(api, conv_id, log=tool_log)
         assert api.get_data(conv_id)[_RESULT] == {
-            "kind": "malformed",
-            "text": "garbled",
-            "calls": [],
             "status": "failed",
             "state": "call_model",
             "reason": "malformed_output",
+            "value": {"text": "garbled", "calls": []},
         }
         assert tool_log == []
 
@@ -517,7 +514,9 @@ class TestCompletionTurn:
         api = _api(_tool_fsm(), llm)
         conv_id = _start(api)
         _to_call_model(api, conv_id)
-        api.update_context(conv_id, {_RESULT: {"kind": "final", "text": "set"}})
+        api.update_context(
+            conv_id, {_RESULT: {"status": "ok", "value": {"text": "set"}}}
+        )
         step = api.advance(conv_id)
         assert llm.requests == []
         assert step.state_after == "done"
@@ -529,7 +528,7 @@ class TestCompletionTurn:
         conv_id = _start(api)
         _to_call_model(api, conv_id)
         api.advance(conv_id)
-        result = _context(api, conv_id)[_RESULT]
+        result = _context(api, conv_id)[_RESULT]["value"]
         assert result["text"] is None
         assert result["calls"][0]["arguments"] == {
             "_id": 1,
@@ -635,7 +634,7 @@ class TestOwnedKeysAreNeverMinted:
             {"target_state": "call_model", "description": "Ask", "priority": 20},
         ]
         fsm["states"]["intake"]["extraction_instructions"] = "Extract anything."
-        llm = MockLLM2Interface(extraction_data={"answer_turn": {"kind": "final"}})
+        llm = MockLLM2Interface(extraction_data={"answer_turn": {"status": "ok"}})
         api = API.from_definition(fsm, llm_interface=llm)
         conv_id, _ = api.start_conversation()
         api.converse("my answer is final", conv_id)
@@ -688,12 +687,9 @@ class TestEntryPoints:
         ]
         assert tool_log == ["add", "lookup"]
         assert api.get_data(conv_id)[_RESULT] == {
-            "kind": "final",
-            "text": "2 + 3 = 5",
-            "calls": [],
             "status": "ok",
             "state": "call_model",
-            "value": "2 + 3 = 5",
+            "value": {"text": "2 + 3 = 5", "calls": []},
         }
         second = llm.requests[1].messages
         assert second[:2] == [
@@ -791,7 +787,7 @@ class TestThroughLiteLLMInterface:
         last = sent["messages"][-1]["content"]
         assert last.startswith("/nothink\nWhat is 2 + 3?")
         assert "Respond in JSON matching this schema" in last
-        assert api.get_data(conv_id)[_RESULT]["text"] == '{"answer": "5"}'
+        assert api.get_data(conv_id)[_RESULT]["value"]["text"] == '{"answer": "5"}'
 
     def test_provider_malformed_tool_call_is_a_malformed_result(self):
         llm = LiteLLMInterface("ollama_chat/qwen3.5:4b")
@@ -802,12 +798,10 @@ class TestThroughLiteLLMInterface:
             steps = api.run_until_terminal(conv_id, max_steps=5)
         assert steps[-1].state_after == "failed"
         assert api.get_data(conv_id)[_RESULT] == {
-            "kind": "malformed",
-            "text": None,
-            "calls": [],
             "status": "failed",
             "state": "call_model",
             "reason": "malformed_output",
+            "value": {"text": None, "calls": []},
         }
         assert llm.usage().errors == 1
 
@@ -833,7 +827,7 @@ class TestPushedChildOwnsItsCompletionResult:
         conv_id = _start(api, "parent task")
         api.advance(conv_id)
         api.advance(conv_id)
-        assert api.get_data(conv_id)[_RESULT]["text"] == "parent answer"
+        assert api.get_data(conv_id)[_RESULT]["value"]["text"] == "parent answer"
 
         api.push_fsm(conv_id, child, inputs=[_RESULT])
         assert _RESULT not in api.get_data(conv_id)
@@ -848,7 +842,7 @@ class TestPushedChildOwnsItsCompletionResult:
             "role": "user",
             "content": "child task",
         }
-        assert api.get_data(conv_id)[_RESULT]["text"] == "child answer"
+        assert api.get_data(conv_id)[_RESULT]["value"]["text"] == "child answer"
 
 
 class TestToolTurnWithoutATaskIsRefused:

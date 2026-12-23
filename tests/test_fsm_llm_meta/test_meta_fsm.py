@@ -171,8 +171,8 @@ class TestThroughCore:
             S.BUILD_FAILED,
         ]
         data = api.get_data(conv)
-        assert data[K.BUILD_REPLY]["kind"] == "final"
-        assert data[K.BUILD_REPLY]["text"] == _SPEC
+        assert data[K.BUILD_REPLY]["status"] == "ok"
+        assert data[K.BUILD_REPLY]["value"]["text"] == _SPEC
         assert data[K.BUILD_OUTCOME] == MetaBuildOutcome.INVALID
         assert "_build_messages" not in data
         # `request` dropped the flag, so a step with no user message stays in build_failed
@@ -224,7 +224,7 @@ def _judged(reply: str, **inputs: Any) -> dict[str, Any]:
 
     given: dict[str, Any] = {
         "artifact_type": "fsm",
-        "reply": {"kind": "final", "text": reply},
+        "reply": {"status": "ok", "value": {"text": reply}},
         "messages": [{"role": "user", "content": "build a bot"}],
         "started": 0.0,
         "repair_open": False,
@@ -423,7 +423,7 @@ class TestRepairLoop:
         api, conversation_id = agent._session()
         data = api.get_data(conversation_id)
         # the `build` record is `failed` for the engine, and the judge still judged the reply
-        assert data[K.BUILD_REPLY]["kind"] == "malformed"
+        assert data[K.BUILD_REPLY]["reason"] == "malformed_output"
         assert data[K.BUILD_OUTCOME] == MetaBuildOutcome.INVALID
 
     def test_an_outage_of_the_first_call_still_raises(self):

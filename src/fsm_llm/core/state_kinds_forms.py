@@ -17,10 +17,9 @@ from typing import Any
 class RawLintServices:
     """The facts a raw lint needs and the leaves may not import.
 
-    The reply kinds of a completion, the default result key of an ``llm`` state and
+    The default result key of an ``llm`` state and
     the reader of the string literals of a JsonLogic node.
     """
 
-    result_kinds: tuple[str, ...]
     default_result_key: str
     string_literals: Callable[[Any], set[str]]

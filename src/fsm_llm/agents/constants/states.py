@@ -63,7 +63,7 @@ class NativeFCContextKeys:
     # post-loop forced-tool and repair turns only.
     FORCE_MESSAGES = "_native_force_messages"
     REPAIR_MESSAGES = "_native_repair_messages"
-    # Completion results ({kind, text, calls}).
+    # Records of llm states.
     MODEL_REPLY = "model_reply"
     FORCED_REPLY = "forced_reply"
     REPAIR_REPLY = "repair_reply"

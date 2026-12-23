@@ -28,7 +28,6 @@ from fsm_llm.meta.builders.executables import (
     AGENT_CLOSING,
 )
 from fsm_llm.meta.constants import (
-    META_BUILD_CALL_FAILED,
     META_BUILD_PROMPT,
     MetaBuilderStates,
     MetaBuildOutcome,
@@ -342,10 +341,10 @@ class TestOutages:
         # edge took the session to build_failed.
         assert _state(agent) == S.BUILD_FAILED
         data = _data(agent)
-        assert data[K.BUILD_REPLY]["kind"] == META_BUILD_CALL_FAILED
-        assert data[K.BUILD_REPLY]["calls"] == []
+        assert data[K.BUILD_REPLY]["reason"] == "provider_error"
+        assert data[K.BUILD_REPLY]["value"]["calls"] == []
         assert data[K.BUILD_OUTCOME] == MetaBuildOutcome.INVALID
-        assert data[K.VALIDATION_ERRORS] == [data[K.BUILD_REPLY]["text"]]
+        assert data[K.VALIDATION_ERRORS] == [data[K.BUILD_REPLY]["value"]["text"]]
 
         assert "Build complete!" in agent.send("build it")
         assert len(llm.build_requests()) == 2

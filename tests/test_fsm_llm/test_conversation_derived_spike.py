@@ -492,7 +492,7 @@ class TestOrderHistoryAndData:
         assert native.api.get_data(native.conversation_id) == {"item": "lamp"}
         data = derived.api.get_data(derived.conversation_id)
         assert not {"item", "user_intent"} & set(data)
-        assert json.loads(data["item_result"]["text"]) == {"item": "lamp"}
+        assert json.loads(data["item_result"]["value"]["text"]) == {"item": "lamp"}
 
 
 # --------------------------------------------------------------
@@ -560,7 +560,9 @@ class TestClassification:
         assert "user_intent" not in native.api.get_data(native.conversation_id)
 
         derived = _derived_choose_run()
-        text = derived.api.get_data(derived.conversation_id)["intent_result"]["text"]
+        text = derived.api.get_data(derived.conversation_id)["intent_result"]["value"][
+            "text"
+        ]
         assert json.loads(text) == {"intent": "buy", "confidence": 0.2}
         # no gate can read the intent: the state moved on only because a reply came back
         assert derived.api.get_current_state(derived.conversation_id) == "choose_wait"
@@ -706,7 +708,9 @@ class TestTheWireBytes:
             "test-model", ['{"oops":1}', '{"message":"Hello"}'], derived_drive
         )
         assert len(derived) == 1
-        assert records[0]["status"] == "ok" and records[0]["text"] == '{"oops":1}'
+        assert (
+            records[0]["status"] == "ok" and records[0]["value"]["text"] == '{"oops":1}'
+        )
 
 
 # --------------------------------------------------------------

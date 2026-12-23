@@ -186,9 +186,9 @@
               "logic": {
                 "===": [
                   {
-                    "var": "build_reply.kind"
+                    "var": "build_reply.reason"
                   },
-                  "call_failed"
+                  "provider_error"
                 ]
               }
             }

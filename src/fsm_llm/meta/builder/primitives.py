@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from fsm_llm import API
+from fsm_llm.core.definitions.results import llm_reply
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.executables import bases_lookup, default_registry
 from fsm_llm.llm.json_extraction import extract_json_from_text
@@ -161,7 +162,7 @@ class PrimitivesMixin(_MetaBuilderSurface):
         """
         # The reply is untrusted data: every output is assembled on a fresh builder, nothing of it is an instruction, and no builder, type or flag is kept on the agent.
         kind = ArtifactType(artifact_type)
-        text = reply.get("text")
+        text = llm_reply(reply).get("text")
         text = text if isinstance(text, str) else ""
         verdict = judge_reply(
             kind,

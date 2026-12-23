@@ -4,7 +4,7 @@
   variant and the ``response_format_key`` variant;
 - the old field name is refused whatever version the document declares, with a message that
   names the new field;
-- the uniform form record beside ``{kind, text, calls}``: ``status`` and ``state`` always,
+- the uniform form record with ``value`` ``{text, calls}``: ``status`` and ``state`` always,
   ``reason`` and ``value`` only when set (absent means null), ``malformed`` is ``failed`` with
   ``malformed_output``;
 - the identity of a definition with no ``llm`` state does not move with the rename.
@@ -91,20 +91,18 @@ class TestTheOldFieldName:
 
 
 class TestTheUniformRecord:
-    def test_a_malformed_reply_is_failed_with_the_reason_and_no_value(self):
+    def test_a_malformed_reply_is_failed_with_the_reason_and_its_text(self):
         api, conv_id = _run_once(_tool_fsm(), malformed_reply("garbled"))
         assert api.get_data(conv_id)[_RESULT] == {
-            "kind": "malformed",
-            "text": "garbled",
-            "calls": [],
             "status": "failed",
             "state": "call_model",
             "reason": "malformed_output",
+            "value": {"text": "garbled", "calls": []},
         }
 
-    def test_a_silent_value_that_is_falsy_but_not_none_is_kept(self):
+    def test_an_empty_text_is_kept_and_is_not_none(self):
         api, conv_id = _run_once(_tool_fsm(), final_reply(""))
-        assert api.get_data(conv_id)[_RESULT]["value"] == ""
+        assert api.get_data(conv_id)[_RESULT]["value"]["text"] == ""
 
 
 class TestIdentity:

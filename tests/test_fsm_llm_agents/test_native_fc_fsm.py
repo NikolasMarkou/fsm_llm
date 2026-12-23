@@ -227,7 +227,10 @@ class TestRunTurn:
 
     def _context(self, *calls: Any, turns: int = 1) -> dict[str, Any]:
         return {
-            _K.MODEL_REPLY: {"kind": "calls", "text": None, "calls": list(calls)},
+            _K.MODEL_REPLY: {
+                "status": "ok",
+                "value": {"text": None, "calls": list(calls)},
+            },
             _K.TRANSCRIPT: [{"role": "user", "content": "task"}],
             _K.TRACE: [],
             "turns": turns,

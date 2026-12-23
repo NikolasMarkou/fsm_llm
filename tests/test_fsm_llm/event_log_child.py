@@ -105,12 +105,24 @@ def _state(state_id: str, **extra: Any) -> dict[str, Any]:
     }
 
 
+def _turn_logic(kind: str) -> dict[str, Any]:
+    """The condition on an llm record: ``calls`` (it asks for tools), ``final`` (it answers)
+    or ``malformed``."""
+    status = {"var": f"{RESULT}.status"}
+    calls = {"var": f"{RESULT}.value.calls"}
+    return {
+        "calls": {"!!": [calls]},
+        "final": {"and": [{"==": [status, "ok"]}, {"!": [calls]}]},
+        "malformed": {"==": [status, "failed"]},
+    }[kind]
+
+
 def _kind_is(kind: str) -> list[dict[str, Any]]:
     return [
         {
             "description": f"The model turn was {kind}",
             "requires_context_keys": [RESULT],
-            "logic": {"==": [{"var": f"{RESULT}.kind"}, kind]},
+            "logic": _turn_logic(kind),
         }
     ]
 
@@ -237,7 +249,7 @@ def drive_exchange(
     done()
     api.advance(cid)  # the model asks for a tool: call_model -> run_tools
     done()
-    result = api.get_data(cid)[RESULT]
+    result = api.get_data(cid)[RESULT]["value"]
     outputs: list[str] = []
     for call in result["calls"]:
         with log.tool_call(

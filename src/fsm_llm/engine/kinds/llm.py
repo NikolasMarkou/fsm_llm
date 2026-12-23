@@ -267,7 +267,7 @@ class LLMExecutor(AsyncExtractExecutor):
         )
         if was_cut_off(reply):
             record_cut_off(instance, field=config.result_key)
-        # `finish_reason` stays out of the committed result: its shape is {kind, text, calls}.
+        # `finish_reason` stays out of the committed result: its value is {text, calls}.
         extracted: dict[str, Any] = {
             config.result_key: _result_record(instance.current_state, reply)
         }
@@ -485,19 +485,12 @@ def _role_section(role: Role | None) -> str | None:
 
 
 def _result_record(state_id: str, reply: CompletionResponse) -> dict[str, Any]:
-    """The record an llm state writes to its ``result_key``: ``{kind, text, calls}`` first, then
-    the uniform form record of ``form_record``. ``finish_reason`` stays out.
+    """The record an llm state writes to its ``result_key``: ``value`` is ``{text, calls}``.
 
-    ``calls`` and ``final`` are status ``ok`` with ``value`` the text (``final``, omitted when
-    the text is ``None``) or a deep copy of the calls (``calls``); ``malformed`` is status
-    ``failed`` with reason ``malformed_output`` and no value. Key order: ``kind``, ``text``,
-    ``calls``, ``status``, ``state``, then ``reason`` and ``value`` only when set.
+    ``calls`` is empty unless the model asked for tools. A malformed reply is ``failed`` with
+    reason ``malformed_output``, its text kept. ``finish_reason`` stays out.
     """
-    record: dict[str, Any] = reply.model_dump(mode="json", exclude={"finish_reason"})
+    value = reply.model_dump(mode="json", include={"text", "calls"})
     if reply.kind == "malformed":
-        form = form_record(state_id, Status.FAILED, Reason.MALFORMED_OUTPUT)
-    else:
-        value = copy.deepcopy(record["calls"]) if reply.kind == "calls" else reply.text
-        form = form_record(state_id, Status.OK, value=value)
-    record.update(form)
-    return record
+        return form_record(state_id, Status.FAILED, Reason.MALFORMED_OUTPUT, value)
+    return form_record(state_id, Status.OK, value=value)

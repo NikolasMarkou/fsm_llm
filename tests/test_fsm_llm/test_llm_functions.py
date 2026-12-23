@@ -53,7 +53,7 @@ def _fsm(*names: str) -> dict[str, Any]:
                                 "description": "final",
                                 "requires_context_keys": ["completion_result"],
                                 "logic": {
-                                    "==": [{"var": "completion_result.kind"}, "final"]
+                                    "==": [{"var": "completion_result.status"}, "ok"]
                                 },
                             }
                         ],

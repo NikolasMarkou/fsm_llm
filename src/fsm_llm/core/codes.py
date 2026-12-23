@@ -138,7 +138,7 @@ SUSPENSION_REASONS: frozenset[Reason] = frozenset(
 
 
 class CompletionKind(str, Enum):
-    """The ``kind`` of a ``CompletionResponse``, and of an llm-state result."""
+    """The ``kind`` of a ``CompletionResponse``."""
 
     CALLS = "calls"
     FINAL = "final"

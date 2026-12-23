@@ -155,10 +155,22 @@ def _fsm(
     }
 
 
+def turn_logic(kind: str, result_key: str = "completion_result") -> dict[str, Any]:
+    """The condition on an llm record: ``calls`` (it asks for tools), ``final`` (it answers)
+    or ``malformed``."""
+    status = {"var": f"{result_key}.status"}
+    calls = {"var": f"{result_key}.value.calls"}
+    return {
+        "calls": {"!!": [calls]},
+        "final": {"and": [{"==": [status, "ok"]}, {"!": [calls]}]},
+        "malformed": {"==": [status, "failed"]},
+    }[kind]
+
+
 def _kind_is(kind: str, result_key: str = "completion_result") -> list[dict[str, Any]]:
     return _when(
         result_key,
-        {"==": [{"var": f"{result_key}.kind"}, kind]},
+        turn_logic(kind, result_key),
         f"The model turn was {kind}",
     )
 
@@ -970,7 +982,7 @@ def run_tools(
     context = api.fsm_manager.copy_raw_context_data(
         api.get_sub_conversation_id(conversation_id)
     )
-    result = context[result_key]
+    result = context[result_key]["value"]
     outputs = [str(functions[c["name"]](**c["arguments"])) for c in result["calls"]]
     if log is not None:
         log.extend(c["name"] for c in result["calls"])

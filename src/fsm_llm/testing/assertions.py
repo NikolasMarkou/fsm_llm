@@ -276,8 +276,7 @@ def _field_of(result: object, name: str) -> tuple[bool, object]:
             return True, result.kind
         return False, None
     raise TypeError(
-        "assert_result reads a result mapping ({kind, text, calls} of a completion "
-        "state or {status, procedure_id, version, reason} of a synthesis state) or a "
+        "assert_result reads a result mapping ({status, reason, value} of a form) or a "
         f"CompletionResponse, got {type(result).__name__}"
     )
 
@@ -292,9 +291,8 @@ def assert_result(
     """Assert the ``kind``, ``status`` and ``reason`` of a run result.
 
     Interface contract:
-        - ``result``: the value a state wrote to its result key (an llm state's
-          ``{kind, text, calls}``, a record with ``status`` and ``reason``), or
-          a ``CompletionResponse`` (``kind`` only).
+        - ``result``: the value a state wrote to its result key (a record with
+          ``status`` and ``reason``), or a ``CompletionResponse`` (``kind`` only).
         - ``kind``, ``status``: a member of ``CompletionKind`` or ``Status`` or
           its string; ``None`` (default) does not check it.
         - ``reason``: a ``Reason`` member or string; ``None`` asserts the result

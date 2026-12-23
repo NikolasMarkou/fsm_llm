@@ -32,10 +32,9 @@ class LLMStateConfig(BaseModel):
     tool-calling turn (``tools``) or a structured turn (``response_format_key``
     names the context key holding a provider response format), never both.
     The reply is written to ``context[result_key]`` as
-    ``{"kind": "calls" | "final" | "malformed", "text": str | None,
-    "calls": [{"id", "name", "arguments"}]}`` followed by the uniform form record
-    (``status``, ``state`` and, only when set, ``reason`` and ``value``; see
-    ``engine/kinds/llm.py``); transitions read ``<result_key>.kind``. The call is made
+    the uniform form record with ``value`` ``{"text": str | None,
+    "calls": [{"id", "name", "arguments"}]}``: transitions read ``<result_key>.status``
+    and, for a tool turn, ``<result_key>.value.calls`` (empty when the model answered). The call is made
     only while ``result_key`` is unset (skip-if-set): the consumer clears it once it has
     acted on the result, and a transition INTO the state blanks the record it wrote itself.
 
@@ -54,7 +53,7 @@ class LLMStateConfig(BaseModel):
         next tool turn loudly instead of sending a request with no task;
       - a structured turn's response format is missing or not a dict.
     A reply whose tool call has no id, no tool name or arguments that are not
-    a JSON object is ``kind: "malformed"`` with no calls (none of them runs).
+    a JSON object is ``failed`` with reason ``malformed_output`` and no calls (none of them runs).
 
     Fields:
       - ``tools``: OpenAI function schemas (``{"type": "function",
@@ -89,8 +88,8 @@ class LLMStateConfig(BaseModel):
       - ``purpose`` (5.0): the ``Purpose`` label the event log writes for the call (a label
         only, it never reaches a request).
       - ``say`` (5.0): the reply to the user is this state's OWN call text. Pass 2 of a turn
-        that ends (stays) on the state speaks the record's ``final`` text with no model call,
-        exactly as a state-level ``say`` does; a record that is not a ``final`` with text leaves
+        that ends (stays) on the state speaks the record's text with no model call,
+        exactly as a state-level ``say`` does; a record that failed, asks for tools or holds no text leaves
         Pass 2 as it was. A model never writes it.
 
     Frozen; unknown fields are refused.
@@ -140,7 +139,7 @@ class LLMStateConfig(BaseModel):
     result_key: str = Field(
         default=DEFAULT_COMPLETION_RESULT_KEY,
         min_length=1,
-        description="Public context key the result {kind, text, calls} is written to",
+        description="Public context key the record is written to",
     )
     plain: bool = Field(
         default=False,

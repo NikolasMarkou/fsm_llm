@@ -40,6 +40,12 @@ def form_record(
     return record
 
 
+def llm_reply(record: Any) -> dict[str, Any]:
+    """The ``{text, calls}`` an llm record holds as its value, or ``{}`` when it holds none."""
+    value = record.get("value") if isinstance(record, Mapping) else None
+    return dict(value) if isinstance(value, Mapping) else {}
+
+
 def last_failure_reason(
     data: Mapping[str, Any], *, entered_from: Collection[str] = ()
 ) -> Reason | None:

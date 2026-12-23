@@ -106,13 +106,6 @@ class MetaBuildOutcome:
     MALFORMED = "malformed"
 
 
-# ``kind`` of the ``build_reply`` record the driver writes when a build call did
-# not answer (a provider outage, a spent seconds budget): a ``build`` state whose
-# result key is set makes no call, and its edge on this kind goes to ``build_failed``.
-# Never a ``CompletionResponse`` kind (``calls``, ``final``, ``malformed``).
-META_BUILD_CALL_FAILED = "call_failed"
-
-
 # The build prompt that closes every ``collect`` reply: the last sentence of
 # the collect instructions (``meta.prompts``) and the line the driver appends
 # when the model dropped it (``MetaBuilderAgent``). It carries a phrase

@@ -117,7 +117,7 @@ def _classified(**extra: Any) -> dict[str, Any]:
 
 
 def _llm(**llm: Any) -> dict[str, Any]:
-    result = {"var": "completion_result.kind"}
+    calls = {"!!": [{"var": "completion_result.value.calls"}]}
     return {
         "name": "Turn",
         "description": "an llm turn",
@@ -126,9 +126,7 @@ def _llm(**llm: Any) -> dict[str, Any]:
             "w": state(
                 "w",
                 llm=llm,
-                transitions=[
-                    edge("end", 1, {"==": [result, "calls"]}, key="completion_result")
-                ],
+                transitions=[edge("end", 1, calls, key="completion_result")],
             ),
             "end": state("end"),
         },

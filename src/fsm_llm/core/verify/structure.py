@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
@@ -13,7 +13,6 @@ from fsm_llm.constants import (
 from fsm_llm.core.definitions import (
     SYNTHESIZE_ORIGIN,
     ClassificationExtractionConfig,
-    CompletionResponse,
     FieldExtractionConfig,
     FSMDefinition,
     IntentDefinition,
@@ -33,12 +32,6 @@ if TYPE_CHECKING:
 #: The code of the warning "required keys declared and no edge gates on anything". ``check_fsm``
 #: reports it as ``validator-warning`` and drops it where its own ``hollow-state`` says the same.
 NO_GATING_EDGE = "no-gating-edge"
-
-# The result kinds an llm state can produce, read off the one model
-# that defines them: every kind with tools, all but ``calls`` without.
-_RESULT_KINDS: tuple[str, ...] = get_args(
-    CompletionResponse.model_fields["kind"].annotation
-)
 
 
 def _entries(value: Any) -> list[Any]:
@@ -257,7 +250,6 @@ class StructureMixin:
         only: the loader accepts these shapes.
         """
         services = RawLintServices(
-            result_kinds=_RESULT_KINDS,
             default_result_key=DEFAULT_COMPLETION_RESULT_KEY,
             string_literals=_string_literals,
         )

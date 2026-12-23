@@ -339,7 +339,7 @@ def _tool_fsm(valid_fsm: dict[str, Any]) -> dict[str, Any]:
                     {
                         "description": "final",
                         "requires_context_keys": ["completion_result"],
-                        "logic": {"==": [{"var": "completion_result.kind"}, "final"]},
+                        "logic": {"==": [{"var": "completion_result.status"}, "ok"]},
                     }
                 ],
             }

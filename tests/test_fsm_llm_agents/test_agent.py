@@ -610,4 +610,4 @@ class TestNativeFcOnAgent:
         assert not graph_keys & set(result.outputs)
         assert "call_result" not in result.outputs
         reply = result.outputs.get("model_reply")
-        assert not (isinstance(reply, dict) and reply.get("calls"))
+        assert not (isinstance(reply, dict) and reply["value"]["calls"])

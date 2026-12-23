@@ -271,8 +271,8 @@ CONTEXT_KEY_RESPONSE_TEMPERATURE = "_response_temperature"
 
 # Completion state (`State.llm`, `LLMStateConfig`): the default
 # context key of the consumer-owned transcript (internal-prefixed, so it never
-# reaches a prompt or `get_data`) and of the public result `{kind, text, calls}`
-# that transitions read as `<result_key>.kind`.
+# reaches a prompt or `get_data`) and of the public record, whose `value` is
+# `{text, calls}`: transitions read `<result_key>.status` and `<result_key>.value.calls`.
 DEFAULT_COMPLETION_MESSAGES_KEY = "_completion_messages"
 DEFAULT_COMPLETION_RESULT_KEY = "completion_result"
 # `LLMStateConfig.tool_choice` values that are sent as given; any other

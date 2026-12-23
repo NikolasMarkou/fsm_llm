@@ -14,18 +14,12 @@ from typing import Any
 def _llm_lint_raw(
     state_id: str, state: dict[str, Any], fsm_data: dict[str, Any], services: Any
 ) -> list[str]:
-    """Warn when the transitions do not cover every result kind the state can produce.
+    """Warn when the transitions do not cover both statuses of the record.
 
-    The kinds are ``calls``, ``final`` and ``malformed`` with tools, ``final`` and
-    ``malformed`` otherwise. Covered means an unconditional transition, or every
-    kind named as a string literal in some condition. An uncovered kind stalls the
-    state: skip-if-set makes no further call, so the step budget burns.
+    Covered means an unconditional transition, or ``ok`` and ``failed`` each named as a
+    string literal in some condition. An uncovered status stalls the state: skip-if-set
+    makes no further call, so the step budget burns.
     """
-    kinds = (
-        services.result_kinds
-        if state["llm"].get("tools")
-        else tuple(k for k in services.result_kinds if k != "calls")
-    )
     transitions = state.get("transitions") or []
     if any(not t.get("conditions") for t in transitions):
         return []
@@ -33,12 +27,12 @@ def _llm_lint_raw(
     for transition in transitions:
         for condition in transition.get("conditions") or []:
             named |= services.string_literals(condition.get("logic"))
-    missing = [kind for kind in kinds if kind not in named]
+    missing = [status for status in ("ok", "failed") if status not in named]
     if not missing:
         return []
     return [
         f"LLM state '{state_id}' has no transition for result "
-        f"kind(s) {missing} and no unconditional transition: such a "
+        f"status(es) {missing} and no unconditional transition: such a "
         "turn stays in the state and makes no further call"
     ]
 
@@ -82,8 +76,8 @@ def _llm_check_state(state: Any) -> str | None:
 def _llm_say_text(state: Any, data: Any) -> str | None:
     """The reply text an ``llm`` state with ``say`` speaks, else ``None``.
 
-    The text is the non-empty ``text`` of the ``final`` record under the state's
-    ``result_key``, and only when ``llm.say`` is true. Never raises.
+    The text is the non-empty ``value.text`` of the ``ok`` record with no calls under the
+    state's ``result_key``, and only when ``llm.say`` is true. Never raises.
     """
     config = getattr(state, "llm", None)
     if config is None or not getattr(config, "say", False):
@@ -91,7 +85,10 @@ def _llm_say_text(state: Any, data: Any) -> str | None:
     if not isinstance(data, dict):
         return None
     record = data.get(getattr(config, "result_key", None))
-    if not isinstance(record, dict) or record.get("kind") != "final":
+    if not isinstance(record, dict) or record.get("status") != "ok":
         return None
-    text = record.get("text")
+    value = record.get("value")
+    if not isinstance(value, dict) or value.get("calls"):
+        return None
+    text = value.get("text")
     return text if isinstance(text, str) and text else None
