@@ -13,13 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.agents.constants import (
-    ContextKeys,
-    ErrorMessages,
-    HandlerNames,
-    HandlerPriorities,
-    NativeFCStates,
-)
+from fsm_llm.agents.constants import ContextKeys, ErrorMessages, NativeFCStates
 from fsm_llm.agents.fsm_definitions.native_fc import native_seed
 from fsm_llm.agents.outcome import (
     _output_response_format,
@@ -28,26 +22,16 @@ from fsm_llm.agents.outcome import (
 )
 from fsm_llm.agents.pattern_specs import spec_of
 from fsm_llm.agents.settings import AgentSettings
-from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
-from fsm_llm.context import ContextCompactor
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import CancelToken, RunContext
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolRegistry
 
-#: The keys of one step that are dropped before the next (a run's compactor, and a frame's upkeep).
-TRANSIENT_KEYS = (
-    ContextKeys.TOOL_RESULT,
-    ContextKeys.TOOL_STATUS,
-    ContextKeys.TOOL_ERROR,
-)
-
-__all__ = ["TRANSIENT_KEYS", "AgentRunContext", "HostObjects"]
+__all__ = ["AgentRunContext", "HostObjects"]
 
 
 @dataclass(frozen=True)
@@ -236,38 +220,3 @@ class AgentRunContext:
         seed.update(copy.deepcopy(dict(spec_of(self.envelope).seed)))
         seed.update(copy.deepcopy(dict(self.envelope.body.agent_block.context_seed)))
         return native_seed(seed, task) if spec_of(self.envelope).native else seed
-
-    def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:
-        """Register the ERROR, context-compactor and summarizer handlers on *api*."""
-
-        def _error_handler(ctx: dict[str, Any]) -> dict[str, Any]:
-            logger.warning(
-                f"Agent error in {agent_type}: state={ctx.get('_current_state', '?')}"
-            )
-            return {}
-
-        api.register_handler(
-            api.create_handler(HandlerNames.ERROR)
-            .with_priority(HandlerPriorities.ERROR)
-            .at(HandlerTiming.ERROR)
-            .do(_error_handler)
-        )
-
-        compactor = ContextCompactor(transient_keys=set(TRANSIENT_KEYS))
-        api.register_handler(
-            api.create_handler(HandlerNames.CONTEXT_COMPACTOR)
-            .with_priority(HandlerPriorities.END_CONVERSATION)
-            .at(HandlerTiming.PRE_PROCESSING)
-            .do(compactor.compact)
-        )
-
-        # Opt-in observation summarization (config.auto_summarize_after).
-        # No-op for agents that don't accumulate observations.
-        if self.config.auto_summarize_after:
-            summarizer = make_observation_summarizer(self.config.auto_summarize_after)
-            api.register_handler(
-                api.create_handler(HandlerNames.OBSERVATION_SUMMARIZER)
-                .with_priority(HandlerPriorities.END_CONVERSATION)
-                .at(HandlerTiming.PRE_PROCESSING)
-                .do(summarizer)
-            )

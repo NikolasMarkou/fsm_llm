@@ -1,30 +1,31 @@
 """
-Handler Hooks Example -- All 8 Handler Timing Points
-=====================================================
+Event Log Observer Example -- Watching a Conversation Through Its Event Log
+===========================================================================
 
-Demonstrates registering handlers for all 8 timing points:
-START_CONVERSATION, PRE_PROCESSING, POST_PROCESSING,
-PRE_TRANSITION, POST_TRANSITION, CONTEXT_UPDATE,
-END_CONVERSATION, ERROR.
+Demonstrates observing a conversation with no code inside the turn: the
+API writes an event log, and after the run the script reads back the
+start, every turn, every context write, every hop, a failed turn and
+the end of the conversation.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
-    python examples/advanced/handler_hooks/run.py
+    python examples/advanced/event_log_observer/run.py
 """
 
 import os
 import sys
-import time
+from collections import Counter
+from datetime import datetime
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
+from fsm_llm.runtime import EventLog
 
 
 def build_fsm() -> dict:
-    """Simple 3-state FSM for testing hooks."""
+    """Simple 3-state FSM to observe."""
     return {
-        "name": "HookTestBot",
-        "description": "Test all handler timing hooks",
+        "name": "ObservedBot",
+        "description": "A short conversation to observe through the event log",
         "initial_state": "ask_name",
         "persona": "A friendly bot collecting your name and favorite color",
         "states": {
@@ -80,20 +81,57 @@ def build_fsm() -> dict:
     }
 
 
-# Track all hook invocations
-hook_log: list[dict] = []
+# The kinds of observation the report counts, in the order a conversation meets them
+OBSERVATIONS = [
+    "START",
+    "TURN_START",
+    "CONTEXT_WRITE",
+    "HOP",
+    "TURN_END",
+    "ERROR",
+    "END",
+]
 
 
-def log_hook(timing: str, context: dict, extra: str = ""):
-    """Record a hook invocation."""
-    entry = {
-        "timing": timing,
-        "time": time.strftime("%H:%M:%S"),
-        "state": context.get("_current_state", "?"),
-        "extra": extra,
-    }
-    hook_log.append(entry)
-    print(f"  [{timing}] state={entry['state']} {extra}")
+def observe(log: EventLog, conv_id: str) -> list[dict]:
+    """The observations of one conversation, read from its event log in ``seq`` order.
+
+    Each entry holds the kind, the local time of the line, the state it is about and
+    a short detail. A line of another type (a model request, a reply) is skipped.
+    """
+    observed: list[dict] = []
+    state = "?"
+
+    def note(kind: str, event: dict, extra: str = "") -> None:
+        time = datetime.fromisoformat(event["ts"]).astimezone().strftime("%H:%M:%S")
+        observed.append({"kind": kind, "time": time, "state": state, "extra": extra})
+
+    for event in log.read(conv_id):
+        kind = event["type"]
+        if kind == "context/record" and event.get("source") == "start":
+            state = event["state"]
+            note("START", event)
+        elif kind == "turn/start":
+            state = event["state"]
+            # the user's message is a blob the event names, as the model saw it
+            ref = event.get("user_message_ref")
+            message = log.get_json(ref) if ref else ""
+            note("TURN_START", event, f"input='{message[:40]}'")
+        elif kind == "extraction":
+            note("CONTEXT_WRITE", event, f"keys={event['keys']}")
+        elif kind == "transition" and event["executed"]:
+            note("HOP", event, f"target={event['to_state']}")
+            state = event["to_state"]
+        elif kind == "turn/end" and "error_type" in event:
+            # a failed turn names the type of its error, never the text
+            note("ERROR", event, f"error={event['error_type']}")
+        elif kind == "turn/end":
+            keys = sorted(log.get_json(event["state_ref"])["context_data"])
+            note("TURN_END", event, f"outcome={event['outcome']} keys={keys}")
+        elif kind == "context/record" and event.get("source") == "end":
+            state = event["state"]
+            note("END", event)
+    return observed
 
 
 def main():
@@ -110,72 +148,19 @@ def main():
         return
 
     print("=" * 60)
-    print("Handler Hooks -- All 8 Timing Points")
+    print("Event Log Observer -- Watching a Conversation")
     print("=" * 60)
     print(f"Model: {model}\n")
 
+    # A log the host passes outlives the conversation: it is read after the end.
+    log = EventLog()
     fsm_def = build_fsm()
     fsm = API.from_definition(
-        definition=fsm_def, model=model, api_key=api_key, temperature=0.7
-    )
-
-    # Register handlers for ALL 8 timing points
-    fsm.create_handler(
-        name="on_start",
-        timing=HandlerTiming.START_CONVERSATION,
-        action=lambda ctx: log_hook("START_CONVERSATION", ctx),
-    )
-
-    fsm.create_handler(
-        name="on_pre_process",
-        timing=HandlerTiming.PRE_PROCESSING,
-        action=lambda ctx: log_hook(
-            "PRE_PROCESSING", ctx, f"input='{ctx.get('_user_message', '')[:40]}'"
-        ),
-    )
-
-    fsm.create_handler(
-        name="on_post_process",
-        timing=HandlerTiming.POST_PROCESSING,
-        action=lambda ctx: log_hook("POST_PROCESSING", ctx),
-    )
-
-    fsm.create_handler(
-        name="on_pre_transition",
-        timing=HandlerTiming.PRE_TRANSITION,
-        action=lambda ctx: log_hook(
-            "PRE_TRANSITION", ctx, f"target={ctx.get('_target_state', '?')}"
-        ),
-    )
-
-    fsm.create_handler(
-        name="on_post_transition",
-        timing=HandlerTiming.POST_TRANSITION,
-        action=lambda ctx: log_hook(
-            "POST_TRANSITION", ctx, f"from={ctx.get('_previous_state', '?')}"
-        ),
-    )
-
-    fsm.create_handler(
-        name="on_context_update",
-        timing=HandlerTiming.CONTEXT_UPDATE,
-        action=lambda ctx: log_hook(
-            "CONTEXT_UPDATE", ctx, f"keys={[k for k in ctx if not k.startswith('_')]}"
-        ),
-    )
-
-    fsm.create_handler(
-        name="on_end",
-        timing=HandlerTiming.END_CONVERSATION,
-        action=lambda ctx: log_hook("END_CONVERSATION", ctx),
-    )
-
-    fsm.create_handler(
-        name="on_error",
-        timing=HandlerTiming.ERROR,
-        action=lambda ctx: log_hook(
-            "ERROR", ctx, f"error={ctx.get('_error', 'unknown')}"
-        ),
+        definition=fsm_def,
+        model=model,
+        api_key=api_key,
+        temperature=0.7,
+        event_log=log,
     )
 
     # Run the conversation
@@ -216,28 +201,26 @@ def main():
     )
     print(f"Final state: {fsm.get_current_state(conv_id)}")
 
+    # What the log says happened, line by line
+    observed = observe(log, conv_id)
+    print("\n" + "=" * 60)
+    print("WHAT THE EVENT LOG RECORDED")
+    print("=" * 60)
+    for entry in observed:
+        print(
+            f"  {entry['time']} [{entry['kind']}] state={entry['state']} {entry['extra']}"
+        )
+
     # Summary
     print("\n" + "=" * 60)
-    print("HOOK INVOCATION SUMMARY")
+    print("OBSERVATION SUMMARY")
     print("=" * 60)
-    from collections import Counter
-
-    counts = Counter(h["timing"] for h in hook_log)
-    all_timings = [
-        "START_CONVERSATION",
-        "PRE_PROCESSING",
-        "POST_PROCESSING",
-        "PRE_TRANSITION",
-        "POST_TRANSITION",
-        "CONTEXT_UPDATE",
-        "END_CONVERSATION",
-        "ERROR",
-    ]
-    for timing in all_timings:
-        count = counts.get(timing, 0)
-        status = "FIRED" if count > 0 else "not triggered"
-        print(f"  {timing:25s} : {count:2d}x  ({status})")
-    print(f"\n  Total hook invocations: {len(hook_log)}")
+    counts = Counter(entry["kind"] for entry in observed)
+    for kind in OBSERVATIONS:
+        count = counts.get(kind, 0)
+        status = "SEEN" if count > 0 else "not seen"
+        print(f"  {kind:25s} : {count:2d}x  ({status})")
+    print(f"\n  Total observations: {len(observed)}")
 
 
 if __name__ == "__main__":

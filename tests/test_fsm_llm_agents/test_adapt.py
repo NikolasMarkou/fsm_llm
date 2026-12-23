@@ -359,13 +359,13 @@ class TestADaPTStructuredOutputAndLifecycle:
 
     def _run(self, monkeypatch, **extra):
         calls: list[str] = []
-        original = Agent._register_lifecycle_handlers
+        original = Agent._setup_run
 
-        def spy(self, api, agent_type):
+        def spy(self, api, agent_type, **kwargs):
             calls.append(agent_type)
-            return original(self, api, agent_type)
+            return original(self, api, agent_type, **kwargs)
 
-        monkeypatch.setattr(Agent, "_register_lifecycle_handlers", spy)
+        monkeypatch.setattr(Agent, "_setup_run", spy)
         llm = PromptGroundedLLM(
             facts={
                 "attempt_result": ('{"answer": "x"}', "Plan the trip"),

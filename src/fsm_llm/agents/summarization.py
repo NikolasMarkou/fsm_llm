@@ -27,7 +27,7 @@ def make_observation_summarizer(
     keep_last: int | None = None,
     summarize_fn: SummarizeFn | None = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Build a PRE_PROCESSING handler that condenses old observations.
+    """Build the function that condenses old observations: ``f(context) -> updates``.
 
     When ``len(observations) > threshold``, all but the most recent *keep_last* entries
     (default ``max(1, threshold // 2)``) are replaced by one summary entry made by

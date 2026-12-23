@@ -1,10 +1,11 @@
 """
-Customer Feedback Pipeline -- Multi-Stage Feedback with Handler Analytics
-=========================================================================
+Customer Feedback Pipeline -- Multi-Stage Feedback with Event Log Analytics
+===========================================================================
 
-Demonstrates a multi-stage customer feedback collection pipeline with
-handler hooks tracking sentiment progression, response times, and
-engagement metrics across a detailed product feedback scenario.
+Demonstrates a multi-stage customer feedback collection pipeline and
+reads its event log after the run to track sentiment progression,
+response times, and engagement metrics across a detailed product
+feedback scenario.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -15,17 +16,10 @@ import os
 import sys
 import time
 from collections import Counter
+from typing import Any
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
-
-# Metrics tracked by handlers
-metrics: dict = {
-    "state_visits": [],
-    "extractions_per_state": {},
-    "processing_times": [],
-    "total_context_keys": [],
-}
+from fsm_llm.runtime import EventLog
 
 
 def build_fsm() -> dict:
@@ -132,6 +126,33 @@ def build_fsm() -> dict:
     }
 
 
+def read_metrics(log: EventLog, conv_id: str) -> dict[str, Any]:
+    """The analytics of one conversation, read from its event log after the run.
+
+    The lines are read in ``seq`` order: an executed ``transition`` is a hop, an
+    ``extraction`` names the blob of the values a turn extracted, and ``turn/start``
+    and ``turn/end`` name the blob of the state before and after a turn.
+    """
+    metrics: dict[str, Any] = {
+        "state_visits": [],
+        "extractions_per_state": {},
+        "total_context_keys": [],
+    }
+    context: dict[str, Any] = {}  # the extracted values so far
+    for event in log.read(conv_id):
+        if event["type"] == "transition" and event["executed"]:
+            metrics["state_visits"].append(event["to_state"])
+        elif event["type"] == "extraction":
+            context.update(log.get_json(event["delta_ref"]))
+            metrics["total_context_keys"].append(len(context))
+        elif event["type"] == "turn/end":
+            state = log.get_json(event["state_ref"])
+            metrics["extractions_per_state"][state["current_state"]] = len(
+                state["context_data"]
+            )
+    return metrics
+
+
 def main():
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():
@@ -146,41 +167,18 @@ def main():
         return
 
     print("=" * 60)
-    print("Customer Feedback Pipeline -- Handler Analytics")
+    print("Customer Feedback Pipeline -- Event Log Analytics")
     print("=" * 60)
     print(f"Model: {model}\n")
 
+    # The API writes this log; the analytics below are read from it after the run.
+    log = EventLog()
     fsm = API.from_definition(
-        definition=build_fsm(), model=model, api_key=api_key, temperature=0.5
-    )
-
-    # Register handlers
-    fsm.create_handler(
-        name="state_tracker",
-        timing=HandlerTiming.POST_TRANSITION,
-        action=lambda ctx: metrics["state_visits"].append(
-            ctx.get("_current_state", "?")
-        ),
-    )
-
-    fsm.create_handler(
-        name="extraction_counter",
-        timing=HandlerTiming.POST_PROCESSING,
-        action=lambda ctx: metrics["extractions_per_state"].update(
-            {
-                ctx.get("_current_state", "?"): len(
-                    [k for k in ctx if not k.startswith("_")]
-                )
-            }
-        ),
-    )
-
-    fsm.create_handler(
-        name="context_monitor",
-        timing=HandlerTiming.CONTEXT_UPDATE,
-        action=lambda ctx: metrics["total_context_keys"].append(
-            len([k for k in ctx if not k.startswith("_")])
-        ),
+        definition=build_fsm(),
+        model=model,
+        api_key=api_key,
+        temperature=0.5,
+        event_log=log,
     )
 
     conv_id, response = fsm.start_conversation()
@@ -204,12 +202,13 @@ def main():
         "purchase_frequency",
     ]
 
+    processing_times: list[float] = []
     for msg in messages:
         print(f"\nYou: {msg}")
         t0 = time.time()
         response = fsm.converse(msg, conv_id)
         elapsed = time.time() - t0
-        metrics["processing_times"].append(elapsed)
+        processing_times.append(elapsed)
         print(f"Bot: {response}")
         state = fsm.get_current_state(conv_id)
         print(f"  State: {state} ({elapsed:.1f}s)")
@@ -234,14 +233,15 @@ def main():
         f"\nExtraction rate: {extracted}/{len(expected_keys)} ({100 * extracted / len(expected_keys):.0f}%)"
     )
 
-    # Handler metrics
+    # Event log metrics
+    metrics = read_metrics(log, conv_id)
     print("\n" + "=" * 60)
-    print("HANDLER ANALYTICS")
+    print("EVENT LOG ANALYTICS")
     print("=" * 60)
     print(f"  State visits: {metrics['state_visits']}")
-    print(f"  Processing times: {[f'{t:.1f}s' for t in metrics['processing_times']]}")
+    print(f"  Processing times: {[f'{t:.1f}s' for t in processing_times]}")
     print(
-        f"  Avg processing time: {sum(metrics['processing_times']) / max(len(metrics['processing_times']), 1):.1f}s"
+        f"  Avg processing time: {sum(processing_times) / max(len(processing_times), 1):.1f}s"
     )
     print(f"  Context growth: {metrics['total_context_keys']}")
     state_counts = Counter(metrics["state_visits"])

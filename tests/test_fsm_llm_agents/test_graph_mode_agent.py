@@ -47,7 +47,7 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
-from tests.agent_reads import tool_calls, watch
+from tests.agent_reads import spied, tool_calls, watch
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 from tests.host_tools_support import with_evaluator
 from tests.test_fsm_llm.kind_corpus import _frozen_today
@@ -176,44 +176,18 @@ class TestDetection:
         del envelope.body.fsm["template"]
         assert not pg.is_graph_pattern(envelope)
 
-    def test_a_graph_agent_registers_no_handler_of_the_pattern(self):
-        seen: list[API] = []
-        original = Agent._register_lifecycle_handlers
-
-        def spy(self: Any, api: Any, *args: Any, **kw: Any) -> None:
-            original(self, api, *args, **kw)
-            seen.append(api)
-
-        with mock.patch.object(Agent, "_register_lifecycle_handlers", spy):
-            _graph_run("react")
-        names = [h.name for h in seen[0].handler_system.handlers]
-        # the lifecycle handlers every agent run registers, and nothing the pattern file binds
-        assert names == ["AgentError", "AgentContextCompactor"]
-
     def test_the_api_of_a_graph_run_gets_the_tools_and_the_approver(self):
         seen: list[API] = []
-        original = Agent._register_lifecycle_handlers
-
-        def spy(self: Any, api: Any, *args: Any, **kw: Any) -> None:
-            original(self, api, *args, **kw)
-            seen.append(api)
-
         hitl, _ = _counting_hitl()
         registry = runs._tools(flagged=True)
-        with mock.patch.object(Agent, "_register_lifecycle_handlers", spy):
+        with spied(on_api=seen.append):
             _agent(tools=registry, approver=hitl).run("go")
         assert seen[0]._tools._registry is registry  # a view that shortens results
         assert seen[0]._approver is hitl
 
     def test_no_hitl_means_no_approver_on_the_api(self):
         seen: list[API] = []
-        original = Agent._register_lifecycle_handlers
-
-        def spy(self: Any, api: Any, *args: Any, **kw: Any) -> None:
-            original(self, api, *args, **kw)
-            seen.append(api)
-
-        with mock.patch.object(Agent, "_register_lifecycle_handlers", spy):
+        with spied(on_api=seen.append):
             _agent().run("go")
         assert seen[0]._approver is None
 

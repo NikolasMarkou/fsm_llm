@@ -1,10 +1,10 @@
 """
-Budget Review -- Financial Review with Handler Analytics
-========================================================
+Budget Review -- Financial Review with Event Log Analytics
+==========================================================
 
-Demonstrates a departmental budget review process with handler hooks
-tracking financial data collection, variance analysis, and approval
-workflow across a detailed corporate finance scenario.
+Demonstrates a departmental budget review process and reads its event
+log after the run to track financial data collection, variance analysis,
+and approval workflow across a detailed corporate finance scenario.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -17,13 +17,7 @@ import time
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
-
-metrics: dict[str, Any] = {
-    "review_stages": [],
-    "financial_data": [],
-    "context_growth": [],
-}
+from fsm_llm.runtime import EventLog
 
 
 def build_fsm() -> dict:
@@ -130,6 +124,38 @@ def build_fsm() -> dict:
     }
 
 
+def read_metrics(log: EventLog, conv_id: str) -> dict[str, Any]:
+    """The analytics of one conversation, read from its event log after the run.
+
+    The lines are read in ``seq`` order: an executed ``transition`` is a hop, an
+    ``extraction`` names the blob of the values a turn extracted, and ``turn/start``
+    and ``turn/end`` name the blob of the state before and after a turn.
+    """
+    metrics: dict[str, Any] = {
+        "review_stages": [],
+        "financial_data": [],
+        "context_growth": [],
+    }
+    context: dict[str, Any] = {}  # the extracted values so far
+    for event in log.read(conv_id):
+        if event["type"] == "transition" and event["executed"]:
+            metrics["review_stages"].append(event["to_state"])
+        elif event["type"] == "extraction":
+            context.update(log.get_json(event["delta_ref"]))
+            metrics["financial_data"].append(
+                {
+                    k: v
+                    for k, v in context.items()
+                    if any(term in k for term in ["revenue", "expense", "forecast"])
+                }
+            )
+        elif event["type"] == "turn/end":
+            metrics["context_growth"].append(
+                len(log.get_json(event["state_ref"])["context_data"])
+            )
+    return metrics
+
+
 def main():
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():
@@ -144,42 +170,18 @@ def main():
         return
 
     print("=" * 60)
-    print("Budget Review -- Financial Review with Handler Analytics")
+    print("Budget Review -- Financial Review with Event Log Analytics")
     print("=" * 60)
     print(f"Model: {model}\n")
 
+    # The API writes this log; the analytics below are read from it after the run.
+    log = EventLog()
     fsm = API.from_definition(
-        definition=build_fsm(), model=model, api_key=api_key, temperature=0.5
-    )
-
-    # Register handlers
-    fsm.create_handler(
-        name="review_stage_tracker",
-        timing=HandlerTiming.POST_TRANSITION,
-        action=lambda ctx: metrics["review_stages"].append(
-            ctx.get("_current_state", "?")
-        ),
-    )
-
-    fsm.create_handler(
-        name="financial_data_monitor",
-        timing=HandlerTiming.CONTEXT_UPDATE,
-        action=lambda ctx: metrics["financial_data"].append(
-            {
-                k: v
-                for k, v in ctx.items()
-                if any(term in k for term in ["revenue", "expense", "forecast"])
-                and not k.startswith("_")
-            }
-        ),
-    )
-
-    fsm.create_handler(
-        name="context_tracker",
-        timing=HandlerTiming.POST_PROCESSING,
-        action=lambda ctx: metrics["context_growth"].append(
-            len([k for k in ctx if not k.startswith("_")])
-        ),
+        definition=build_fsm(),
+        model=model,
+        api_key=api_key,
+        temperature=0.5,
+        event_log=log,
     )
 
     conv_id, response = fsm.start_conversation()
@@ -231,8 +233,9 @@ def main():
         f"\nExtraction rate: {extracted}/{len(expected_keys)} ({100 * extracted / len(expected_keys):.0f}%)"
     )
 
+    metrics = read_metrics(log, conv_id)
     print("\n" + "=" * 60)
-    print("HANDLER ANALYTICS")
+    print("EVENT LOG ANALYTICS")
     print("=" * 60)
     print(f"  Review stages: {metrics['review_stages']}")
     print(f"  Financial data updates: {len(metrics['financial_data'])}")

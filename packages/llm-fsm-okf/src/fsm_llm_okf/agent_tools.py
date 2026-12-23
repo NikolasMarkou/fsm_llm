@@ -51,7 +51,7 @@ from fsm_llm_okf.constants import (
     OKF_SUMMARY_MAX_ITEMS,
 )
 from fsm_llm_okf.errors import OKFError
-from fsm_llm_okf.handler import bundle_from_memory_entries
+from fsm_llm_okf.memory_export import bundle_from_memory_entries
 
 __all__ = [
     "OKFMemoryBackend",

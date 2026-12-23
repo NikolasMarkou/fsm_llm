@@ -100,7 +100,6 @@ class OpenFrame(Protocol):
     - ``seed``: engine-side context laid over the call's inputs.
     - ``max_steps``, ``max_seconds``: bound the frame (the call state's own limits narrow
       them); in a state of ``seconds_exempt`` a spent clock does not stop it.
-    - ``transient_keys``: deleted before each turn of the frame.
     - ``before_step(view, step)``: runs before each turn (``step`` is 1 for the first); an
       exception there ends the frame with ``failure(error)``.
     - ``finish(view, end)``: the result of a frame that ended or spent its budget.
@@ -119,7 +118,6 @@ class OpenFrame(Protocol):
     max_steps: int | None
     max_seconds: float | None
     seconds_exempt: frozenset[str]
-    transient_keys: tuple[str, ...]
     #: ``None`` from ``build``; the engine sets it to the result of a frame whose upkeep raised
     failed: FrameResult | None
 

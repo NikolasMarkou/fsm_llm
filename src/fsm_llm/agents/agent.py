@@ -553,8 +553,13 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         if register:
             for handler in self._host.handlers:
                 api.register_handler(handler)
-            self._register_lifecycle_handlers(api, agent_type)
-        hook = graph_upkeep(api, self.envelope, hitl=self.hitl, scope=self._scope)
+        hook = graph_upkeep(
+            api,
+            self.envelope,
+            hitl=self.hitl,
+            scope=self._scope,
+            summarize_after=self.config.auto_summarize_after,
+        )
         if is_swarm(self.envelope):
             return swarm_upkeep(api, hook, self._team_memory)
         return hook

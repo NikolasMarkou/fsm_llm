@@ -1,7 +1,7 @@
 """
 Export of memory entries to Open Knowledge Format: ``bundle_from_memory_entries``.
 
-It imports this package and the kernel, never the engine or ``handlers``, so
+It imports this package and the kernel, never the engine, so
 ``fsm-llm-okf export`` needs no engine module. Not re-exported by ``fsm_llm_okf``:
 import it by this module's name.
 """

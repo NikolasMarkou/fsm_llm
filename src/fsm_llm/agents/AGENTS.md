@@ -56,6 +56,7 @@ Structure:
 - No module here imports `fsm_llm.reasoning`, `fsm_llm.meta` or `litellm` (`.importlinter`). `reasoning_react` reaches `reasoning.solve` by name through an `ExecutableRegistry`.
 - The loop, the step cap and the clock are the engine's `run_until_terminal`. Do not add a loop, a step counter or a synthetic user turn here.
 - A pattern is data and binds no handler. What a graph cannot express is a private primitive in `pattern_primitives._PRIMITIVES`.
+- A run registers nothing on its `API`. A key that lives for one step is dropped by the document (`clear` on the state that follows, as `parallel_react` drops `tool_status`) or never leaves the primitive that reads it (`check_step` of `plan_execute`). `auto_summarize_after` is a step of the run's upkeep between two steps (`pattern_graph.graph_upkeep`), so a frame carries it too.
 - Per-run state lives in a `RunScope` on a shallow copy of the agent, never on the shared agent.
 - Read the Python-side facts of a pattern through `spec_of(envelope)`, never by `envelope.id`: a preset has an id of its own.
 - A frame (`as_executable`) is memory only. A new per-run duty of `Agent` is given to the frame or refused in `refuse_unframeable`.

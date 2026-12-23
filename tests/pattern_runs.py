@@ -1,26 +1,21 @@
 """Scripted runs of the built-in agent patterns (plan a555dcfe, step 8).
 
-One harness serves two goldens that guard the conversion of the pattern builders to files
-(E4.2, steps 9 to 18): the handlers each pattern registers, read through the run's
-``HandlerSystem`` (``handler_order()``), and the bytes of every request each pattern sends to a
-scripted model (``request_bytes()``). Both come from the same runs, so one fixture drift shows in
-both. Held by ``tests/test_fsm_llm_agents/test_pattern_handler_order.py`` and
-``test_pattern_request_bytes.py``; the fixtures are written by ``python -m tests.executables_corpus
---write`` (never to make a failure go away: a difference is a pattern that now registers or sends
-something else).
+One harness serves the golden that guards the pattern files: the bytes of every request each
+pattern sends to a scripted model (``request_bytes()``). Held by
+``tests/test_fsm_llm_agents/test_pattern_request_bytes.py``; the fixture is written by
+``python -m tests.executables_corpus --write`` (never to make a failure go away: a difference is a
+pattern that now sends something else).
 
 Interface contract:
 
 - ``CASES``: ``{case name: Case}``, built lazily; ``Case(build, task, native)`` where ``build()``
   returns a fresh agent wired to a fresh ``ScriptedModel`` (the second item of the pair), so no
   state is shared between cases or runs.
-- ``run_case(name)``: ``{"handlers": [...], "requests": [...], "outcome": {...}}`` for one run.
-  ``handlers`` are tuples of the registered handlers in execution order (name, timings, states,
-  target states, watched keys, priority); ``requests`` one ``{"call", "label", "sha256"}`` per
-  request the model got, hashed over its JSON with the clock frozen and timestamps and uuids
+- ``run_case(name)``: ``{"requests": [...], "outcome": {...}}`` for one run. ``requests`` is one
+  ``{"call", "label", "sha256"}`` per request the model got, hashed over its JSON with the clock frozen and timestamps and uuids
   normalised; ``outcome`` is the agent result's answer, status and tool trace. Failure mode: a
   pattern that raises is recorded as ``{"raised": <type name>}``, never propagated.
-- ``handler_order()`` and ``request_bytes()``: the two fixtures as plain dicts.
+- ``request_bytes()``: the fixture as a plain dict.
 - ``graph_agent(pattern, *, tools, approver, model, ...)`` and ``run_graph_case(pattern, *, tools,
   approver, script, ...)`` (plan 31d45e86 steps 1 and 10): the seam of the graph conversion. ``pattern`` is
   the name of a shipped pattern file, the ``Path`` of a pattern document, or the ``Path`` of a graph
@@ -81,7 +76,7 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolRegistry
-from tests.agent_reads import spied, tool_calls
+from tests.agent_reads import tool_calls
 from tests.host_tools_support import gate_name, gate_tools, with_evaluator
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
@@ -849,18 +844,6 @@ def _native_agent() -> Any:
 CASES = _cases
 
 
-def handler_tuple(handler: Any) -> list[Any]:
-    """The comparable shape of one registered handler (JSON friendly, sorted sets)."""
-    return [
-        handler.name,
-        sorted(t.value for t in (handler.timings or ())),
-        sorted(handler.states),
-        sorted(handler.target_states),
-        sorted(handler.updated_keys),
-        handler.priority,
-    ]
-
-
 def _label(call: str, request: dict[str, Any]) -> str:
     """A short readable name of one request, for a diff of the fixture."""
     if call == "extract_field":
@@ -905,26 +888,17 @@ def make_model(case: Case) -> ScriptedModel:
 
 
 def _run(case: Case) -> dict[str, Any]:
-    """Run *case* once: handlers, request hashes and outcome (the body of ``run_case``).
-
-    The handlers are the ones the run registered on its ``API`` (one list per ``API`` built, read through
-    ``spied(on_api=)``)."""
+    """Run *case* once: request hashes and outcome (the body of ``run_case``)."""
     model = make_model(case)
-    seen: list[list[Any]] = []
     with _frozen_today():
         if case.native:
-            result_or_error, agent = _run_native(case, seen)
+            result_or_error, agent = _run_native(case)
             requests: list[dict[str, str]] = []
             texts: list[dict[str, Any]] = []
         else:
             agent = case.build(model)
             try:
-                with spied(
-                    on_api=lambda api: seen.append(
-                        [handler_tuple(h) for h in api.handler_system.handlers]
-                    )
-                ):
-                    result_or_error = agent.run(case.task)
+                result_or_error = agent.run(case.task)
             except Exception as exc:  # recorded, never propagated
                 result_or_error = {"raised": type(exc).__name__}
             requests = [_request_row(call, req) for call, req in model.log]
@@ -937,7 +911,6 @@ def _run(case: Case) -> dict[str, Any]:
     if case.extra is not None and not case.native:
         outcome = {**outcome, **case.extra(agent)}
     return {
-        "handlers": seen[0] if len(seen) == 1 else seen,
         "requests": requests,
         "outcome": outcome,
         "texts": texts,
@@ -1106,7 +1079,7 @@ def graph_request_bytes() -> dict[str, Any]:
     return out
 
 
-def _run_native(case: Case, seen: list[list[Any]]) -> tuple[Any, Any]:
+def _run_native(case: Case) -> tuple[Any, Any]:
     from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
     recorder = golden._Recorder(
@@ -1116,19 +1089,9 @@ def _run_native(case: Case, seen: list[list[Any]]) -> tuple[Any, Any]:
     with (
         mock.patch(golden._BINDINGS[0], recorder),
         mock.patch(golden._BINDINGS[1], recorder),
-        spied(
-            on_api=lambda api: seen.append(
-                [handler_tuple(h) for h in api.handler_system.handlers]
-            )
-        ),
     ):
         result = agent.run("What is the weather in Paris?")
     return result, agent
-
-
-def handler_order() -> dict[str, Any]:
-    """``case -> the handlers of one run in execution order``: the handler-order fixture."""
-    return {name: run_case(name)["handlers"] for name in _cases()}
 
 
 def request_bytes() -> dict[str, Any]:

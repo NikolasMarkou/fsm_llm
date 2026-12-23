@@ -20,10 +20,6 @@ class TestDefaults:
         assert Defaults.TIMEOUT_SECONDS > 0
 
 
-class TestHandlerNames:
-    """Tests for HandlerNames constants."""
-
-
 class TestErrorMessages:
     """Tests for ErrorMessages templates."""
 

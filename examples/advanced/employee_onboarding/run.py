@@ -1,10 +1,10 @@
 """
-Employee Onboarding Flow -- Handler-Tracked Onboarding Pipeline
-===============================================================
+Employee Onboarding Flow -- Onboarding Pipeline Tracked in the Event Log
+========================================================================
 
-Demonstrates an employee onboarding process with handler hooks
-tracking completion status, document verification, and orientation
-scheduling across a detailed HR scenario.
+Demonstrates an employee onboarding process and reads its event log
+after the run to track completion status, document verification, and
+orientation scheduling across a detailed HR scenario.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -14,16 +14,11 @@ Run:
 import os
 import sys
 import time
+from datetime import datetime
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
-
-metrics: dict[str, Any] = {
-    "steps_completed": [],
-    "time_per_step": [],
-    "context_snapshots": [],
-}
+from fsm_llm.runtime import EventLog
 
 
 def build_fsm() -> dict:
@@ -130,6 +125,31 @@ def build_fsm() -> dict:
     }
 
 
+def clock(ts: str) -> str:
+    """The local wall-clock time of a log line (``ts`` is ISO 8601 UTC and orders nothing)."""
+    return datetime.fromisoformat(ts).astimezone().strftime("%H:%M:%S")
+
+
+def read_metrics(log: EventLog, conv_id: str) -> dict[str, Any]:
+    """The analytics of one conversation, read from its event log after the run.
+
+    The lines are read in ``seq`` order: an executed ``transition`` is a hop, an
+    ``extraction`` names the blob of the values a turn extracted, and ``turn/start``
+    and ``turn/end`` name the blob of the state before and after a turn.
+    """
+    metrics: dict[str, Any] = {"steps_completed": [], "context_snapshots": []}
+    context: dict[str, Any] = {}  # the extracted values so far
+    for event in log.read(conv_id):
+        if event["type"] == "transition" and event["executed"]:
+            metrics["steps_completed"].append(
+                {"state": event["to_state"], "time": clock(event["ts"])}
+            )
+        elif event["type"] == "extraction":
+            context.update(log.get_json(event["delta_ref"]))
+            metrics["context_snapshots"].append(len(context))
+    return metrics
+
+
 def main():
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():
@@ -144,29 +164,18 @@ def main():
         return
 
     print("=" * 60)
-    print("Employee Onboarding -- Handler-Tracked Pipeline")
+    print("Employee Onboarding -- Pipeline Tracked in the Event Log")
     print("=" * 60)
     print(f"Model: {model}\n")
 
+    # The API writes this log; the analytics below are read from it after the run.
+    log = EventLog()
     fsm = API.from_definition(
-        definition=build_fsm(), model=model, api_key=api_key, temperature=0.5
-    )
-
-    # Register handlers
-    fsm.create_handler(
-        name="step_tracker",
-        timing=HandlerTiming.POST_TRANSITION,
-        action=lambda ctx: metrics["steps_completed"].append(
-            {"state": ctx.get("_current_state", "?"), "time": time.strftime("%H:%M:%S")}
-        ),
-    )
-
-    fsm.create_handler(
-        name="context_snapshot",
-        timing=HandlerTiming.CONTEXT_UPDATE,
-        action=lambda ctx: metrics["context_snapshots"].append(
-            len([k for k in ctx if not k.startswith("_")])
-        ),
+        definition=build_fsm(),
+        model=model,
+        api_key=api_key,
+        temperature=0.5,
+        event_log=log,
     )
 
     conv_id, response = fsm.start_conversation()
@@ -190,12 +199,13 @@ def main():
         "emergency_contact",
     ]
 
+    time_per_step: list[float] = []
     for msg in messages:
         print(f"\nYou: {msg}")
         t0 = time.time()
         response = fsm.converse(msg, conv_id)
         elapsed = time.time() - t0
-        metrics["time_per_step"].append(elapsed)
+        time_per_step.append(elapsed)
         print(f"Bot: {response}")
         state = fsm.get_current_state(conv_id)
         print(f"  State: {state} ({elapsed:.1f}s)")
@@ -219,13 +229,14 @@ def main():
         f"\nExtraction rate: {extracted}/{len(expected_keys)} ({100 * extracted / len(expected_keys):.0f}%)"
     )
 
+    metrics = read_metrics(log, conv_id)
     print("\n" + "=" * 60)
-    print("HANDLER METRICS")
+    print("EVENT LOG METRICS")
     print("=" * 60)
     print(f"  Steps completed: {len(metrics['steps_completed'])}")
     for step in metrics["steps_completed"]:
         print(f"    -> {step['state']} at {step['time']}")
-    print(f"  Processing times: {[f'{t:.1f}s' for t in metrics['time_per_step']]}")
+    print(f"  Processing times: {[f'{t:.1f}s' for t in time_per_step]}")
     print(f"  Context growth: {metrics['context_snapshots']}")
 
     fsm.end_conversation(conv_id)

@@ -560,7 +560,8 @@
           "clear": [
             "calls",
             "batch",
-            "batch_results"
+            "batch_results",
+            "tool_status"
           ],
           "set": {
             "agent_feedback": {

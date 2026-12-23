@@ -121,7 +121,6 @@ class _CompileFrame:
     issued: Callable[[str, Any], None]
     failed: FrameResult | None = None
     seconds_exempt: frozenset[str] = frozenset({"approve", "store"})
-    transient_keys: tuple[str, ...] = ()
     instance_identity: str | None = field(init=False)
     #: every tool of a compile is its own step and runs no tool of the host
     private_steps: Mapping[str, frozenset[str]] = field(init=False)

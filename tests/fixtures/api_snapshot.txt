@@ -1861,9 +1861,8 @@ fsm_llm_okf.agent_tools.OKFMemoryBackend class
 fsm_llm_okf.agent_tools.create_okf_tools def(bundle: OKFBundle, *, registry: ToolRegistry | None = None, include_deprecated: bool = False) -> ToolRegistry
 fsm_llm_okf.agent_tools.export_agent_result def(result: RunResult, directory: str | Path, *, task: str | None = None, overwrite: bool = False) -> Path
 fsm_llm_okf.agent_tools.export_semantic_memory def(store: SemanticMemoryStore, directory: str | Path, *, overwrite: bool = False) -> list[Path]
-# fsm_llm_okf.handler
-fsm_llm_okf.handler.bundle_from_memory_entries def(entries: Iterable[Any], *, generated_by: str | None = None, now: datetime | str | None = None) -> OKFBundle
-fsm_llm_okf.handler.create_okf_handler def(bundle: OKFBundle, *, context_key: str = 'okf_concepts', timing: HandlerTiming = HandlerTiming.PRE_PROCESSING, states: Iterable[str] = (), query_key: str | None = None, max_items: int = 20, include_deprecated: bool = False, name: str = 'OKFContext') -> BaseHandler
+# fsm_llm_okf.summaries
+fsm_llm_okf.summaries.create_okf_tool def(bundle: OKFBundle, *, name: str = 'okf_concepts', max_items: int = 20, include_deprecated: bool = False) -> ToolDefinition
 # fsm_llm_skills
 fsm_llm_skills.AgentSkill class(BaseModel)
   field name: str required

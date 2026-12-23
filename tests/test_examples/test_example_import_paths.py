@@ -204,7 +204,7 @@ class TestTheRealExamples:
         assert len(list(EXAMPLES.rglob("*.py"))) > 100 and len(files) > 80
         assert len(imports) > 200
         assert {
-            ("fsm_llm.handlers", "HandlerTiming"),
+            ("fsm_llm.runtime", "EventLog"),
             ("fsm_llm.memory", "WorkingMemory"),
         } <= {(i.module, i.name) for i in imports}
 
@@ -230,7 +230,7 @@ def _write(root: Path, name: str, text: str) -> Path:
 class TestMutations:
     """The mutation proofs: bogus imports in scratch copies, `examples/` untouched."""
 
-    GOOD = "import fsm_llm.handlers\nfrom fsm_llm.handlers import HandlerTiming\nfrom fsm_llm import agents\n"
+    GOOD = "import fsm_llm.runtime\nfrom fsm_llm.runtime import EventLog\nfrom fsm_llm import agents\n"
 
     def _copy(self, tmp_path: Path) -> Path:
         copy = tmp_path / "examples"
@@ -249,7 +249,7 @@ class TestMutations:
         "line, needle",
         [
             (
-                "from fsm_llm.handlers import NoSuchName\n",
+                "from fsm_llm.runtime import NoSuchName\n",
                 "`NoSuchName` is not an attribute",
             ),
             (
@@ -283,11 +283,11 @@ class TestMutations:
         assert import_problems(tmp_path) == ([], 0)
 
     def test_relative_and_star_imports_are_noticed(self, tmp_path: Path) -> None:
-        _write(tmp_path, "a/run.py", "from fsm_llm.handlers import *\n")
+        _write(tmp_path, "a/run.py", "from fsm_llm.runtime import *\n")
         _write(tmp_path, "b/run.py", "from . import sibling\nimport os\n")
         problems, _ = import_problems(tmp_path)
         assert [p.split(" (")[0] for p in problems] == [
-            "a/run.py:1: `from fsm_llm.handlers import *`",
+            "a/run.py:1: `from fsm_llm.runtime import *`",
             "b/run.py:1: relative import",
         ]
 

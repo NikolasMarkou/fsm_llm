@@ -1,10 +1,10 @@
 """
-Compliance Audit -- Checklist Flow with Handler Tracking
-========================================================
+Compliance Audit -- Checklist Flow with Event Log Tracking
+==========================================================
 
-Demonstrates a compliance audit checklist process with handler hooks
-tracking audit progress, findings severity, and remediation status
-across a detailed regulatory compliance scenario.
+Demonstrates a compliance audit checklist process and reads its event
+log after the run to track audit progress, findings severity, and
+remediation status across a detailed regulatory compliance scenario.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -14,16 +14,11 @@ Run:
 import os
 import sys
 import time
+from datetime import datetime
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
-
-metrics: dict[str, Any] = {
-    "audit_phases": [],
-    "findings_count": [],
-    "timestamps": [],
-}
+from fsm_llm.runtime import EventLog
 
 
 def build_fsm() -> dict:
@@ -131,6 +126,35 @@ def build_fsm() -> dict:
     }
 
 
+def clock(ts: str) -> str:
+    """The local wall-clock time of a log line (``ts`` is ISO 8601 UTC and orders nothing)."""
+    return datetime.fromisoformat(ts).astimezone().strftime("%H:%M:%S")
+
+
+def read_metrics(log: EventLog, conv_id: str) -> dict[str, Any]:
+    """The analytics of one conversation, read from its event log after the run.
+
+    The lines are read in ``seq`` order: an executed ``transition`` is a hop, an
+    ``extraction`` names the blob of the values a turn extracted, and ``turn/start``
+    and ``turn/end`` name the blob of the state before and after a turn.
+    """
+    metrics: dict[str, Any] = {
+        "audit_phases": [],
+        "findings_count": [],
+        "timestamps": [],
+    }
+    for event in log.read(conv_id):
+        if event["type"] == "transition" and event["executed"]:
+            metrics["audit_phases"].append(event["to_state"])
+        elif event["type"] == "turn/start":
+            metrics["timestamps"].append(clock(event["ts"]))
+        elif event["type"] == "turn/end":
+            metrics["findings_count"].append(
+                len(log.get_json(event["state_ref"])["context_data"])
+            )
+    return metrics
+
+
 def main():
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():
@@ -145,35 +169,18 @@ def main():
         return
 
     print("=" * 60)
-    print("Compliance Audit -- Checklist with Handler Tracking")
+    print("Compliance Audit -- Checklist with Event Log Tracking")
     print("=" * 60)
     print(f"Model: {model}\n")
 
+    # The API writes this log; the analytics below are read from it after the run.
+    log = EventLog()
     fsm = API.from_definition(
-        definition=build_fsm(), model=model, api_key=api_key, temperature=0.5
-    )
-
-    # Register handlers
-    fsm.create_handler(
-        name="audit_phase_tracker",
-        timing=HandlerTiming.POST_TRANSITION,
-        action=lambda ctx: metrics["audit_phases"].append(
-            ctx.get("_current_state", "?")
-        ),
-    )
-
-    fsm.create_handler(
-        name="findings_counter",
-        timing=HandlerTiming.POST_PROCESSING,
-        action=lambda ctx: metrics["findings_count"].append(
-            len([k for k in ctx if not k.startswith("_")])
-        ),
-    )
-
-    fsm.create_handler(
-        name="timestamp_logger",
-        timing=HandlerTiming.PRE_PROCESSING,
-        action=lambda ctx: metrics["timestamps"].append(time.strftime("%H:%M:%S")),
+        definition=build_fsm(),
+        model=model,
+        api_key=api_key,
+        temperature=0.5,
+        event_log=log,
     )
 
     conv_id, response = fsm.start_conversation()
@@ -225,8 +232,9 @@ def main():
         f"\nExtraction rate: {extracted}/{len(expected_keys)} ({100 * extracted / len(expected_keys):.0f}%)"
     )
 
+    metrics = read_metrics(log, conv_id)
     print("\n" + "=" * 60)
-    print("HANDLER ANALYTICS")
+    print("EVENT LOG ANALYTICS")
     print("=" * 60)
     print(f"  Audit phases: {metrics['audit_phases']}")
     print(f"  Findings growth: {metrics['findings_count']}")

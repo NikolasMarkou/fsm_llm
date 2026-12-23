@@ -1,16 +1,21 @@
 """
-Adaptive Quiz Example — Core FSM + Handlers
-=============================================
+Adaptive Quiz Example: `set` and `clear` on arrival
+====================================================
 
-Demonstrates using custom handlers to track quiz scores, adjust difficulty
-dynamically, and log state transitions. Shows the HandlerBuilder fluent API
-with multiple handler timing points.
+The quiz keeps its own score: every count is a `set` binding (a JsonLogic
+expression over the context) that a state applies when the quiz arrives in it.
+No Python runs between two states.
 
 Key Concepts:
-    - HandlerBuilder fluent API (.at(), .on_state(), .do())
-    - HandlerTiming: CONTEXT_UPDATE, POST_TRANSITION, END_CONVERSATION
-    - Runtime context mutation from handlers
-    - Adaptive behavior driven by handler logic
+    - `set`: bind a context key on arrival (count a question, add a point,
+      extend a history, move the difficulty one step)
+    - `clear`: drop a key on arrival, so the state extracts it again
+    - Routing reads the same keys (`questions_asked` decides when the quiz ends)
+    - JsonLogic numbers are floats: the script prints them as whole numbers
+
+The bindings are added to the document of `fsm.json` below, where they are easy
+to read. An answer is graded while the quiz master gives the feedback; its point
+is added when the quiz moves on, so the feedback reply sees the score so far.
 
 Usage:
     export OPENAI_API_KEY="your-key-here"
@@ -21,11 +26,119 @@ Usage:
     python run.py
 """
 
+import json
 import os
 import sys
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
+
+# True when an answer was counted that the history does not hold yet, and it was graded
+# (false on the first question, and for an answer the model could not grade).
+_GRADED = {
+    "and": [
+        {"!=": [{"var": "answer_correct"}, None]},
+        {
+            ">": [
+                {"var": ["questions_asked", 0]},
+                {
+                    "reduce": [
+                        {"var": ["answer_history", []]},
+                        {"+": [{"var": "accumulator"}, 1]},
+                        0,
+                    ]
+                },
+            ]
+        },
+    ]
+}
+_RIGHT = {"!!": [{"var": "answer_correct"}]}
+_STREAK = {"var": ["streak", 0]}
+_LEVEL = {"var": ["difficulty", "medium"]}
+# "Every one of the last three answers" (of all of them while fewer were given).
+_WINDOW = {"min": [3, {"var": ["questions_asked", 0]}]}
+
+
+def _when_graded(updated: dict, key: str, default: object) -> dict:
+    """*updated* once an answer was graded, else the key as it is (or *default*)."""
+    return {"if": [_GRADED, updated, {"var": [key, default]}]}
+
+
+# Applied in order on arrival, each binding seeing the ones before it.
+TALLY = {
+    "score": _when_graded(
+        {"+": [{"var": ["score", 0]}, {"if": [_RIGHT, 1, 0]}]}, "score", 0
+    ),
+    # above zero: correct answers in a row; below zero: wrong answers in a row
+    "streak": _when_graded(
+        {
+            "if": [
+                _RIGHT,
+                {"+": [{"max": [_STREAK, 0]}, 1]},
+                {"-": [{"min": [_STREAK, 0]}, 1]},
+            ]
+        },
+        "streak",
+        0,
+    ),
+}
+
+# Bound last: the guard counts this list, so the bindings before it must see it unchanged.
+HISTORY = {
+    "answer_history": _when_graded(
+        {"merge": [{"var": ["answer_history", []]}, _RIGHT]}, "answer_history", []
+    ),
+}
+
+# One step harder after a window of correct answers, one step easier after a window
+# of wrong ones.
+ADAPT = {
+    "difficulty": _when_graded(
+        {
+            "if": [
+                {">=": [_STREAK, _WINDOW]},
+                {"if": [{"==": [_LEVEL, "easy"]}, "medium", "hard"]},
+                {">=": [{"-": [0, _STREAK]}, _WINDOW]},
+                {"if": [{"==": [_LEVEL, "hard"]}, "medium", "easy"]},
+                _LEVEL,
+            ]
+        },
+        "difficulty",
+        "medium",
+    ),
+    "difficulty_history": _when_graded(
+        {"merge": [{"var": ["difficulty_history", []]}, {"var": "difficulty"}]},
+        "difficulty_history",
+        [],
+    ),
+}
+
+
+def build_definition(path: str) -> dict:
+    """The quiz of *path* with its arrival bindings."""
+    with open(path, encoding="utf-8") as handle:
+        definition = json.load(handle)
+    states = definition["states"]
+    # A new question: forget the last one so the state writes another, count the
+    # answer just graded and adapt the difficulty.
+    states["ask_question"]["clear"] = ["current_question", "correct_answer"]
+    states["ask_question"]["set"] = {**TALLY, **ADAPT, **HISTORY}
+    # A new answer: forget the last grading so this one is extracted, count it.
+    states["evaluate_answer"]["clear"] = ["user_answer", "answer_correct"]
+    states["evaluate_answer"]["set"] = {
+        "questions_asked": {"+": [{"var": ["questions_asked", 0]}, 1]}
+    }
+    # The end: count the last answer.
+    states["quiz_summary"]["set"] = {**TALLY, **HISTORY}
+    return definition
+
+
+def best_streak(history: list) -> int:
+    """The longest run of correct answers in *history*."""
+    best = run = 0
+    for correct in history:
+        run = run + 1 if correct else 0
+        best = max(best, run)
+    return best
 
 
 def main():
@@ -45,42 +158,9 @@ def main():
     current_dir = os.path.dirname(os.path.abspath(__file__))
     fsm_path = os.path.join(current_dir, "fsm.json")
 
-    fsm = API.from_file(path=fsm_path, model=model, api_key=api_key, temperature=0.7)
-
-    # ------------------------------------------------------------------
-    # Handler 1: Score Tracker — runs after each answer evaluation
-    # Updates score, question count, and adjusts difficulty.
-    # ------------------------------------------------------------------
-    score_tracker = (
-        fsm.create_handler("ScoreTracker")
-        .at(HandlerTiming.CONTEXT_UPDATE)
-        .on_state("evaluate_answer")
-        .do(lambda ctx: _update_score(ctx))
+    fsm = API.from_definition(
+        build_definition(fsm_path), model=model, api_key=api_key, temperature=0.7
     )
-    fsm.register_handler(score_tracker)
-
-    # ------------------------------------------------------------------
-    # Handler 2: Difficulty Adjuster — runs after transitioning from evaluate_answer
-    # Adjusts difficulty based on recent performance (last 3 answers).
-    # ------------------------------------------------------------------
-    difficulty_adjuster = (
-        fsm.create_handler("DifficultyAdjuster")
-        .at(HandlerTiming.POST_TRANSITION)
-        .on_state("ask_question")
-        .do(lambda ctx: _adjust_difficulty(ctx))
-    )
-    fsm.register_handler(difficulty_adjuster)
-
-    # ------------------------------------------------------------------
-    # Handler 3: Session Logger — runs when conversation ends
-    # Prints a performance breakdown.
-    # ------------------------------------------------------------------
-    session_logger = (
-        fsm.create_handler("SessionLogger")
-        .at(HandlerTiming.END_CONVERSATION)
-        .do(lambda ctx: _log_session(ctx))
-    )
-    fsm.register_handler(session_logger)
 
     # ------------------------------------------------------------------
     # Start the quiz
@@ -91,6 +171,7 @@ def main():
         "difficulty": "medium",
         "answer_history": [],  # list of booleans
         "difficulty_history": [],  # tracks difficulty changes
+        "streak": 0,  # above zero: correct in a row; below zero: wrong in a row
     }
 
     print("Adaptive Trivia Quiz")
@@ -112,7 +193,8 @@ def main():
         state = fsm.get_current_state(conversation_id)
         if state == "ask_question":
             print(
-                f"  [Score: {ctx.get('score', 0)}/{ctx.get('questions_asked', 0)} | "
+                f"  [Score: {int(ctx.get('score', 0))}/"
+                f"{int(ctx.get('questions_asked', 0))} | "
                 f"Difficulty: {ctx.get('difficulty', 'medium')}]"
             )
 
@@ -120,8 +202,8 @@ def main():
 
     # Final summary
     ctx = fsm.get_data(conversation_id)
-    asked = ctx.get("questions_asked", 0)
-    score = ctx.get("score", 0)
+    asked = int(ctx.get("questions_asked", 0))
+    score = int(ctx.get("score", 0))
 
     print("\n" + "=" * 50)
     print("FINAL RESULTS")
@@ -131,6 +213,7 @@ def main():
     if asked > 0:
         print(f"  Accuracy:          {score / asked * 100:.0f}%")
     print(f"  Difficulty history: {' -> '.join(ctx.get('difficulty_history', []))}")
+    print(f"  Best streak:        {best_streak(ctx.get('answer_history', []))}")
 
     # ------------------------------------------------------------------
     # Verification
@@ -166,67 +249,6 @@ def main():
     print(f"Final state: {fsm.get_current_state(conversation_id)}")
 
     fsm.end_conversation(conversation_id)
-
-
-# ------------------------------------------------------------------
-# Handler helper functions
-# ------------------------------------------------------------------
-
-
-def _update_score(ctx: dict) -> dict:
-    """Update score based on whether the answer was correct."""
-    correct = ctx.get("answer_correct", False)
-    ctx["questions_asked"] = ctx.get("questions_asked", 0) + 1
-    if correct:
-        ctx["score"] = ctx.get("score", 0) + 1
-
-    history = ctx.get("answer_history", [])
-    history.append(bool(correct))
-    return {
-        "answer_history": history,
-        "score": ctx.get("score", 0),
-        "questions_asked": ctx["questions_asked"],
-    }
-
-
-def _adjust_difficulty(ctx: dict) -> dict:
-    """Adjust difficulty based on the last 3 answers."""
-    history = ctx.get("answer_history", [])
-    current = ctx.get("difficulty", "medium")
-
-    # Look at last 3 answers
-    recent = history[-3:] if len(history) >= 3 else history
-    if not recent:
-        return {}
-
-    correct_ratio = sum(recent) / len(recent)
-
-    if correct_ratio >= 0.8 and current != "hard":
-        new_difficulty = {"easy": "medium", "medium": "hard"}.get(current, current)
-    elif correct_ratio <= 0.3 and current != "easy":
-        new_difficulty = {"hard": "medium", "medium": "easy"}.get(current, current)
-    else:
-        new_difficulty = current
-
-    diff_history = ctx.get("difficulty_history", [])
-    diff_history.append(new_difficulty)
-    return {"difficulty": new_difficulty, "difficulty_history": diff_history}
-
-
-def _log_session(ctx: dict) -> dict:
-    """Log session statistics (printed by the handler)."""
-    history = ctx.get("answer_history", [])
-    if history:
-        streak = 0
-        max_streak = 0
-        for correct in history:
-            if correct:
-                streak += 1
-                max_streak = max(max_streak, streak)
-            else:
-                streak = 0
-        print(f"\n  [Session Stats] Best streak: {max_streak} correct in a row")
-    return {}
 
 
 if __name__ == "__main__":

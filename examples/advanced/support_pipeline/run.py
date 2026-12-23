@@ -1,22 +1,21 @@
 """
-Support Pipeline Example — Classification + Core FSM + Stacking + Handlers
-============================================================================
+Support Pipeline Example: Classification + Core FSM + Stacking + Event Log
+==========================================================================
 
 Demonstrates a full integration of multiple FSM-LLM sub-packages in a single
 application: classification for triage, core FSM for conversation management,
-FSM stacking for specialist handoffs, and handlers for metrics tracking.
+FSM stacking for specialist handoffs, and the event log for session metrics.
 
 Combines:
     - fsm_llm_classification: Classifier for initial intent triage
     - fsm_llm: Core FSM + FSM stacking (push_fsm/pop_fsm)
-    - fsm_llm handlers: HandlerBuilder for metrics and logging
+    - fsm_llm.runtime: EventLog, read after the run for the session metrics
 
 Key Concepts:
     - Classification-driven FSM selection
     - FSM stacking: push specialist FSMs, pop back to main
-    - Handlers at multiple timing points for analytics
+    - Session metrics read from the event log (start, turns, hops, pushes)
     - Named inputs and returns for context flow between FSMs
-    - Shared context keys across stacked FSMs
 
 Usage:
     export OPENAI_API_KEY="your-key-here"
@@ -29,7 +28,6 @@ Usage:
 
 import os
 import sys
-from datetime import UTC, datetime
 from typing import Any
 
 from fsm_llm import (
@@ -39,19 +37,7 @@ from fsm_llm import (
     Classifier,
     IntentDefinition,
 )
-from fsm_llm.handlers import HandlerTiming
-
-# ------------------------------------------------------------------
-# Metrics collector (populated by handlers)
-# ------------------------------------------------------------------
-
-metrics: dict[str, Any] = {
-    "conversation_start": None,
-    "state_transitions": [],
-    "specialist_sessions": [],
-    "total_turns": 0,
-}
-
+from fsm_llm.runtime import EventLog
 
 # ------------------------------------------------------------------
 # Classification schema
@@ -334,25 +320,36 @@ SPECIALIST_TERMINAL_STATES = {
 
 
 # ------------------------------------------------------------------
-# Handler helper functions
+# Session metrics, read from the event log
 # ------------------------------------------------------------------
 
 
-def _track_transition(ctx: dict) -> dict:
-    """Track state transitions for analytics."""
-    metrics["state_transitions"].append(
-        {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "total_turns": metrics["total_turns"],
-        }
-    )
-    return {}
+def read_metrics(log: EventLog, conv_id: str) -> dict[str, Any]:
+    """The metrics of one session, read from its event log after the run.
 
-
-def _count_turn(ctx: dict) -> dict:
-    """Count conversation turns."""
-    metrics["total_turns"] += 1
-    return {}
+    One log holds the whole tree: the main FSM is frame 0 and a pushed specialist
+    writes its turns and hops at frame 1, between its ``stack/push`` and ``stack/pop``.
+    """
+    metrics: dict[str, Any] = {
+        "conversation_start": None,
+        "state_transitions": [],
+        "specialist_sessions": [],
+        "total_turns": 0,
+    }
+    for event in log.read(conv_id):
+        if event["type"] == "context/record" and event.get("source") == "start":
+            metrics["conversation_start"] = event["ts"]
+        elif event["type"] == "turn/end" and event["outcome"] == "committed":
+            metrics["total_turns"] += 1
+        elif event["type"] == "transition" and event["executed"]:
+            metrics["state_transitions"].append(
+                {"timestamp": event["ts"], "total_turns": metrics["total_turns"]}
+            )
+        elif event["type"] == "stack/push":
+            metrics["specialist_sessions"].append(
+                {"type": event["fsm_id"], "started": event["ts"]}
+            )
+    return metrics
 
 
 # ------------------------------------------------------------------
@@ -381,28 +378,14 @@ def main():
         config=ClassificationPromptConfig(temperature=0.0),
     )
 
-    # Build main FSM
+    # Build main FSM; it writes this log, which the session metrics are read from
     main_fsm_def = create_main_fsm()
+    log = EventLog()
     api = API.from_definition(
-        main_fsm_def, model=model, temperature=0.7, max_tokens=500
+        main_fsm_def, model=model, temperature=0.7, max_tokens=500, event_log=log
     )
 
-    # Register handlers
-    # Handler 1: Track state transitions
-    api.register_handler(
-        api.create_handler("TransitionTracker")
-        .at(HandlerTiming.POST_TRANSITION)
-        .do(lambda ctx: _track_transition(ctx))
-    )
-
-    # Handler 2: Count conversation turns
-    api.register_handler(
-        api.create_handler("TurnCounter")
-        .at(HandlerTiming.POST_PROCESSING)
-        .do(lambda ctx: _count_turn(ctx))
-    )
-
-    print("Support Pipeline (Classification + FSM + Stacking + Handlers)")
+    print("Support Pipeline (Classification + FSM + Stacking + Event Log)")
     print("=" * 60)
     print("Describe your issue and the system will triage and route you.\n")
 
@@ -420,8 +403,6 @@ def main():
         print(f"  [Triage] Entities: {result.entities}")
 
     # Step 2: Start main FSM with classification context
-    metrics["conversation_start"] = datetime.now(UTC).isoformat()
-
     initial_context = {
         "classified_intent": intent,
         "classification_confidence": confidence,
@@ -460,13 +441,6 @@ def main():
                 conv_id,
                 specialist_fsm,
                 inputs=["customer_name", "issue_summary", "classified_intent"],
-            )
-
-            metrics["specialist_sessions"].append(
-                {
-                    "type": intent,
-                    "started": datetime.now(UTC).isoformat(),
-                }
             )
 
             print(f"\nSpecialist: {specialist_response}")
@@ -548,8 +522,9 @@ def main():
     print(f"Final state: {api.get_current_state(conv_id)}")
 
     # Print metrics
+    metrics = read_metrics(log, conv_id)
     print("\n" + "=" * 60)
-    print("SESSION METRICS (collected by handlers)")
+    print("SESSION METRICS (read from the event log)")
     print("=" * 60)
     print(f"  Started:              {metrics['conversation_start']}")
     print(f"  Total turns:          {metrics['total_turns']}")

@@ -1,7 +1,6 @@
 {
  "CHANGELOG.md": 63,
  "constraints.txt": 4,
- "examples/advanced/support_pipeline/run.py": 1,
  "examples/agents/adapt_with_memory/run.py": 1,
  "examples/agents/agent_memory_chain/run.py": 3,
  "examples/agents/architecture_review/run.py": 1,
@@ -36,7 +35,6 @@
  "examples/classification/classified_transitions/run_manual.py": 3,
  "examples/classification/multi_intent/run.py": 1,
  "examples/classification/smart_helpdesk/run.py": 3,
- "examples/intermediate/adaptive_quiz/run.py": 4,
  "examples/meta/build_agent/run.py": 1,
  "examples/meta/meta_from_spec/run.py": 3,
  "examples/reasoning/math_tutor/fsm.json": 4,

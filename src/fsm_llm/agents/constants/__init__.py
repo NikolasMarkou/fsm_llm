@@ -16,10 +16,6 @@ from .core import (
     ErrorMessages,
     LogMessages,
 )
-from .handler_names import (
-    HandlerNames,
-    HandlerPriorities,
-)
 from .keys import (
     CONFIG_OWNED_KWARGS,
     FRAMEWORK_ONLY_KEYS,
@@ -46,8 +42,6 @@ __all__ = [
     "ErrorMessages",
     "FORCED_STOP_REASONS",
     "FRAMEWORK_ONLY_KEYS",
-    "HandlerNames",
-    "HandlerPriorities",
     "LogMessages",
     "MISPLACED_AGENT_KWARGS",
     "MakerCheckerStates",

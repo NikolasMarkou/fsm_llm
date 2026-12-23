@@ -1,10 +1,10 @@
 """
-Quality Inspection -- QA Flow with Handler Metrics
-===================================================
+Quality Inspection -- QA Flow with Event Log Metrics
+=====================================================
 
-Demonstrates a manufacturing quality inspection process with handler
-hooks tracking inspection stages, defect counts, and pass/fail rates
-across a detailed manufacturing QA scenario.
+Demonstrates a manufacturing quality inspection process and reads its
+event log after the run to track inspection stages, defect counts, and
+pass/fail rates across a detailed manufacturing QA scenario.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -17,13 +17,7 @@ import time
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
-
-metrics: dict[str, Any] = {
-    "inspection_stages": [],
-    "findings_log": [],
-    "stage_times": [],
-}
+from fsm_llm.runtime import EventLog
 
 
 def build_fsm() -> dict:
@@ -130,6 +124,30 @@ def build_fsm() -> dict:
     }
 
 
+def read_metrics(log: EventLog, conv_id: str) -> dict[str, Any]:
+    """The analytics of one conversation, read from its event log after the run.
+
+    The lines are read in ``seq`` order: an executed ``transition`` is a hop, an
+    ``extraction`` names the blob of the values a turn extracted, and ``turn/start``
+    and ``turn/end`` name the blob of the state before and after a turn.
+    """
+    metrics: dict[str, Any] = {"inspection_stages": [], "findings_log": []}
+    context: dict[str, Any] = {}  # the extracted values so far
+    for event in log.read(conv_id):
+        if event["type"] == "transition" and event["executed"]:
+            metrics["inspection_stages"].append(event["to_state"])
+        elif event["type"] == "extraction":
+            context.update(log.get_json(event["delta_ref"]))
+            metrics["findings_log"].append(
+                {
+                    k: v
+                    for k, v in context.items()
+                    if "result" in k or "disposition" in k
+                }
+            )
+    return metrics
+
+
 def main():
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():
@@ -144,33 +162,18 @@ def main():
         return
 
     print("=" * 60)
-    print("Quality Inspection -- QA Flow with Handler Metrics")
+    print("Quality Inspection -- QA Flow with Event Log Metrics")
     print("=" * 60)
     print(f"Model: {model}\n")
 
+    # The API writes this log; the analytics below are read from it after the run.
+    log = EventLog()
     fsm = API.from_definition(
-        definition=build_fsm(), model=model, api_key=api_key, temperature=0.5
-    )
-
-    # Register handlers
-    fsm.create_handler(
-        name="stage_tracker",
-        timing=HandlerTiming.POST_TRANSITION,
-        action=lambda ctx: metrics["inspection_stages"].append(
-            ctx.get("_current_state", "?")
-        ),
-    )
-
-    fsm.create_handler(
-        name="findings_logger",
-        timing=HandlerTiming.CONTEXT_UPDATE,
-        action=lambda ctx: metrics["findings_log"].append(
-            {
-                k: v
-                for k, v in ctx.items()
-                if ("result" in k or "disposition" in k) and not k.startswith("_")
-            }
-        ),
+        definition=build_fsm(),
+        model=model,
+        api_key=api_key,
+        temperature=0.5,
+        event_log=log,
     )
 
     conv_id, response = fsm.start_conversation()
@@ -194,12 +197,13 @@ def main():
         "overall_disposition",
     ]
 
+    stage_times: list[float] = []
     for msg in messages:
         print(f"\nYou: {msg}")
         t0 = time.time()
         response = fsm.converse(msg, conv_id)
         elapsed = time.time() - t0
-        metrics["stage_times"].append(elapsed)
+        stage_times.append(elapsed)
         print(f"Bot: {response}")
         state = fsm.get_current_state(conv_id)
         print(f"  State: {state} ({elapsed:.1f}s)")
@@ -223,11 +227,12 @@ def main():
         f"\nExtraction rate: {extracted}/{len(expected_keys)} ({100 * extracted / len(expected_keys):.0f}%)"
     )
 
+    metrics = read_metrics(log, conv_id)
     print("\n" + "=" * 60)
-    print("HANDLER METRICS")
+    print("EVENT LOG METRICS")
     print("=" * 60)
     print(f"  Inspection stages: {metrics['inspection_stages']}")
-    print(f"  Stage times: {[f'{t:.1f}s' for t in metrics['stage_times']]}")
+    print(f"  Stage times: {[f'{t:.1f}s' for t in stage_times]}")
     print(f"  Findings logged: {len(metrics['findings_log'])} entries")
 
     fsm.end_conversation(conv_id)

@@ -16,7 +16,6 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from fsm_llm.agents.agent_context import TRANSIENT_KEYS
 from fsm_llm.agents.debate_position import POSITION_TOOL, applies_position_tool
 from fsm_llm.agents.pattern_primitives import (
     DISPATCHING_STEPS,
@@ -45,7 +44,6 @@ __all__ = ["frame_program", "refuse_unframeable"]
 _TASK = "task"
 #: The settings of an agent that live on its run's ``API``: a frame runs on the caller's.
 _API_SETTINGS = (
-    "auto_summarize_after",
     "enable_prompt_cache",
     "max_history_size",
     "transition_config",
@@ -170,8 +168,6 @@ class _AgentFrame:
         self.max_steps: int | None = plan.ceiling
         self.max_seconds: float | None = attempt.config.timeout_seconds
         self.seconds_exempt: frozenset[str] = plan.seconds_exempt
-        # what the run's compactor does: a frame registers no handler on its host
-        self.transient_keys: tuple[str, ...] = TRANSIENT_KEYS
 
     def before_step(self, view: FrameView, step: int) -> None:
         conversation_id = view.list_active_conversations()[0]

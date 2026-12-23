@@ -2,9 +2,9 @@
 Vendor Evaluation -- Scoring Pipeline with Context Tracking
 ============================================================
 
-Demonstrates a vendor evaluation process with handler hooks tracking
-scoring criteria, comparison metrics, and decision progression
-across a detailed procurement scenario.
+Demonstrates a vendor evaluation process and reads its event log after
+the run to track scoring criteria, comparison metrics, and decision
+progression across a detailed procurement scenario.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -17,13 +17,7 @@ import time
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
-
-metrics: dict[str, Any] = {
-    "evaluation_stages": [],
-    "scores_tracked": [],
-    "context_size": [],
-}
+from fsm_llm.runtime import EventLog
 
 
 def build_fsm() -> dict:
@@ -129,6 +123,34 @@ def build_fsm() -> dict:
     }
 
 
+def read_metrics(log: EventLog, conv_id: str) -> dict[str, Any]:
+    """The analytics of one conversation, read from its event log after the run.
+
+    The lines are read in ``seq`` order: an executed ``transition`` is a hop, an
+    ``extraction`` names the blob of the values a turn extracted, and ``turn/start``
+    and ``turn/end`` name the blob of the state before and after a turn.
+    """
+    metrics: dict[str, Any] = {
+        "evaluation_stages": [],
+        "scores_tracked": [],
+        "context_size": [],
+    }
+    context: dict[str, Any] = {}  # the extracted values so far
+    for event in log.read(conv_id):
+        if event["type"] == "transition" and event["executed"]:
+            metrics["evaluation_stages"].append(event["to_state"])
+        elif event["type"] == "extraction":
+            context.update(log.get_json(event["delta_ref"]))
+            metrics["scores_tracked"].append(
+                {k: v for k, v in context.items() if k.endswith("_score")}
+            )
+        elif event["type"] == "turn/end":
+            metrics["context_size"].append(
+                len(log.get_json(event["state_ref"])["context_data"])
+            )
+    return metrics
+
+
 def main():
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():
@@ -147,37 +169,14 @@ def main():
     print("=" * 60)
     print(f"Model: {model}\n")
 
+    # The API writes this log; the analytics below are read from it after the run.
+    log = EventLog()
     fsm = API.from_definition(
-        definition=build_fsm(), model=model, api_key=api_key, temperature=0.5
-    )
-
-    # Register handlers
-    fsm.create_handler(
-        name="stage_tracker",
-        timing=HandlerTiming.POST_TRANSITION,
-        action=lambda ctx: metrics["evaluation_stages"].append(
-            ctx.get("_current_state", "?")
-        ),
-    )
-
-    fsm.create_handler(
-        name="score_tracker",
-        timing=HandlerTiming.CONTEXT_UPDATE,
-        action=lambda ctx: metrics["scores_tracked"].append(
-            {
-                k: v
-                for k, v in ctx.items()
-                if k.endswith("_score") and not k.startswith("_")
-            }
-        ),
-    )
-
-    fsm.create_handler(
-        name="context_monitor",
-        timing=HandlerTiming.POST_PROCESSING,
-        action=lambda ctx: metrics["context_size"].append(
-            len([k for k in ctx if not k.startswith("_")])
-        ),
+        definition=build_fsm(),
+        model=model,
+        api_key=api_key,
+        temperature=0.5,
+        event_log=log,
     )
 
     conv_id, response = fsm.start_conversation()
@@ -229,8 +228,9 @@ def main():
         f"\nExtraction rate: {extracted}/{len(expected_keys)} ({100 * extracted / len(expected_keys):.0f}%)"
     )
 
+    metrics = read_metrics(log, conv_id)
     print("\n" + "=" * 60)
-    print("HANDLER ANALYTICS")
+    print("EVENT LOG ANALYTICS")
     print("=" * 60)
     print(f"  Evaluation stages: {metrics['evaluation_stages']}")
     print(f"  Scores tracked: {len(metrics['scores_tracked'])} updates")

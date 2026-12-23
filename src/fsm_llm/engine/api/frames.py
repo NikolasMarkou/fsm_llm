@@ -259,7 +259,7 @@ def before_turn(api: _ApiSurface, root_id: str) -> bool:
         return False
     step = (api.fsm_manager.turn_budget_steps(top.conversation_id) or 0) + 1
     # a frame another thread is reading refuses this turn, as the turn itself would
-    with api.fsm_manager._upkeep_hold(top.conversation_id, opened.transient_keys):
+    with api.fsm_manager._upkeep_hold(top.conversation_id):
         try:
             with event_scope(api, root_id):
                 opened.before_step(_FrameView(api, root_id, top), step)

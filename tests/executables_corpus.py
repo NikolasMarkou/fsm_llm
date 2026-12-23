@@ -12,7 +12,7 @@ hash goldens (``sort_keys=True``) cannot see state order. ``index.json`` holds
 ``wrap(case)`` puts a case in its executable envelope (plan ace7a8c8, C7); ``--write`` also
 writes the shipped JSON Schema of the envelope. Regenerate with
 ``python -m tests.executables_corpus --write`` and review the diff. The same command writes the
-handler-order and request-byte goldens of the pattern runs (``tests/pattern_runs.py``) and the graph
+request-byte golden of the pattern runs (``tests/pattern_runs.py``) and the graph
 twins' own request-byte golden (``pattern_graph_request_bytes.json``).
 """
 
@@ -46,9 +46,7 @@ from tests.host_tools_support import gate_name
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "executables"
 INDEX_PATH = FIXTURES / "index.json"
-#: The handlers each pattern registers and the requests each sends to a scripted model
-#: (``tests/pattern_runs.py``, plan a555dcfe step 8).
-HANDLER_ORDER_PATH = FIXTURES / "pattern_handler_order.json"
+#: The requests each pattern sends to a scripted model (``tests/pattern_runs.py``).
 REQUEST_BYTES_PATH = FIXTURES / "pattern_request_bytes.json"
 #: The graph twins' own golden (plan 984b4c50, D-002): the requests each graph row sends to a scripted
 #: model. The handler-path goldens above are never rewritten to make a graph row pass.
@@ -267,14 +265,10 @@ def index_text() -> str:
 
 
 def pattern_run_texts() -> dict[Path, str]:
-    """``fixture path -> text`` of the three pattern-run goldens (sorted keys, one final newline)."""
+    """``fixture path -> text`` of the two pattern-run goldens (sorted keys, one final newline)."""
     from tests import pattern_runs
 
     return {
-        HANDLER_ORDER_PATH: json.dumps(
-            pattern_runs.handler_order(), indent=1, sort_keys=True, ensure_ascii=True
-        )
-        + "\n",
         REQUEST_BYTES_PATH: json.dumps(
             pattern_runs.request_bytes(), indent=1, sort_keys=True, ensure_ascii=True
         )

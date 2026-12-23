@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -22,8 +22,6 @@ from fsm_llm.constants import (
     DEFAULT_MAX_FSM_CACHE_SIZE,
     DEFAULT_MAX_HISTORY_SIZE,
     DEFAULT_MAX_MESSAGE_LENGTH,
-    PROVENANCE_METADATA_KEY,
-    RESERVED_CONTEXT_KEYS,
 )
 from fsm_llm.context import commit_with_key_rollback
 from fsm_llm.context.layout import (
@@ -301,15 +299,14 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         return self._pipeline.get_state(instance, conversation_id)
 
     @contextmanager
-    def _upkeep_hold(self, conversation_id: str, drop: Iterable[str]) -> Iterator[None]:
-        """Hold a conversation between two turns for the upkeep of a program frame, after
-        deleting the keys of *drop* and their provenance digests (reserved keys stay).
+    def _upkeep_hold(self, conversation_id: str) -> Iterator[None]:
+        """Hold a conversation between two turns for the upkeep of a program frame.
 
         Taken without waiting, so a conversation another thread holds is refused
         (``FSMError``) before anything is touched.
         """
         with self._lock:
-            instance, conv_lock = _conversation_entry(
+            _, conv_lock = _conversation_entry(
                 self, conversation_id, missing_lock="raise"
             )
             if not conv_lock.acquire(blocking=False):
@@ -318,11 +315,6 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
                     "by another thread"
                 )
         try:
-            provenance = instance.context.metadata.get(PROVENANCE_METADATA_KEY) or {}
-            for key in drop:
-                if key not in RESERVED_CONTEXT_KEYS:
-                    instance.context.data.pop(key, None)
-                    provenance.pop(key, None)
             yield
         finally:
             conv_lock.release()

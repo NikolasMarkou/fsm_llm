@@ -1,10 +1,10 @@
 """
-Loan Assessment -- Context Tracking with Handler Analytics
-==========================================================
+Loan Assessment -- Context Tracking with Event Log Analytics
+============================================================
 
-Demonstrates a comprehensive loan assessment process with handler
-hooks monitoring risk scoring, document verification progress,
-and decision tracking across a detailed financial scenario.
+Demonstrates a comprehensive loan assessment process and reads its
+event log after the run to monitor risk scoring, document verification
+progress, and decision tracking across a detailed financial scenario.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -17,13 +17,7 @@ import time
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
-
-metrics: dict[str, Any] = {
-    "risk_signals": [],
-    "state_transitions": [],
-    "extraction_counts": [],
-}
+from fsm_llm.runtime import EventLog
 
 
 def build_fsm() -> dict:
@@ -130,6 +124,38 @@ def build_fsm() -> dict:
     }
 
 
+def read_metrics(log: EventLog, conv_id: str) -> dict[str, Any]:
+    """The analytics of one conversation, read from its event log after the run.
+
+    The lines are read in ``seq`` order: an executed ``transition`` is a hop, an
+    ``extraction`` names the blob of the values a turn extracted, and ``turn/start``
+    and ``turn/end`` name the blob of the state before and after a turn.
+    """
+    metrics: dict[str, Any] = {
+        "risk_signals": [],
+        "state_transitions": [],
+        "extraction_counts": [],
+    }
+    context: dict[str, Any] = {}  # the extracted values so far
+    for event in log.read(conv_id):
+        if event["type"] == "transition" and event["executed"]:
+            metrics["state_transitions"].append(event["to_state"])
+        elif event["type"] == "extraction":
+            context.update(log.get_json(event["delta_ref"]))
+            metrics["risk_signals"].append(
+                {
+                    "credit": context.get("credit_score_range", "unknown"),
+                    "income": context.get("annual_income", "unknown"),
+                }
+            )
+        elif event["type"] == "turn/end":
+            state = log.get_json(event["state_ref"])
+            metrics["extraction_counts"].append(
+                {"state": state["current_state"], "keys": len(state["context_data"])}
+            )
+    return metrics
+
+
 def main():
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():
@@ -144,43 +170,18 @@ def main():
         return
 
     print("=" * 60)
-    print("Loan Assessment -- Context Tracking with Handlers")
+    print("Loan Assessment -- Context Tracking with the Event Log")
     print("=" * 60)
     print(f"Model: {model}\n")
 
+    # The API writes this log; the analytics below are read from it after the run.
+    log = EventLog()
     fsm = API.from_definition(
-        definition=build_fsm(), model=model, api_key=api_key, temperature=0.5
-    )
-
-    # Register handlers
-    fsm.create_handler(
-        name="transition_logger",
-        timing=HandlerTiming.POST_TRANSITION,
-        action=lambda ctx: metrics["state_transitions"].append(
-            ctx.get("_current_state", "?")
-        ),
-    )
-
-    fsm.create_handler(
-        name="extraction_monitor",
-        timing=HandlerTiming.POST_PROCESSING,
-        action=lambda ctx: metrics["extraction_counts"].append(
-            {
-                "state": ctx.get("_current_state", "?"),
-                "keys": len([k for k in ctx if not k.startswith("_")]),
-            }
-        ),
-    )
-
-    fsm.create_handler(
-        name="risk_monitor",
-        timing=HandlerTiming.CONTEXT_UPDATE,
-        action=lambda ctx: metrics["risk_signals"].append(
-            {
-                "credit": ctx.get("credit_score_range", "unknown"),
-                "income": ctx.get("annual_income", "unknown"),
-            }
-        ),
+        definition=build_fsm(),
+        model=model,
+        api_key=api_key,
+        temperature=0.5,
+        event_log=log,
     )
 
     conv_id, response = fsm.start_conversation()
@@ -232,8 +233,9 @@ def main():
         f"\nExtraction rate: {extracted}/{len(expected_keys)} ({100 * extracted / len(expected_keys):.0f}%)"
     )
 
+    metrics = read_metrics(log, conv_id)
     print("\n" + "=" * 60)
-    print("HANDLER ANALYTICS")
+    print("EVENT LOG ANALYTICS")
     print("=" * 60)
     print(f"  State transitions: {metrics['state_transitions']}")
     print(f"  Extraction progression: {metrics['extraction_counts']}")

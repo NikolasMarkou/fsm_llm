@@ -1,10 +1,10 @@
 """
-Project Planning Intake -- Handler-Tracked Project Assessment
-=============================================================
+Project Planning Intake -- Project Assessment Tracked in the Event Log
+======================================================================
 
-Demonstrates a project planning intake process with handler hooks
-tracking scope assessment, resource estimation, and risk identification
-across a detailed project management scenario.
+Demonstrates a project planning intake process and reads its event log
+after the run to track scope assessment, resource estimation, and risk
+identification across a detailed project management scenario.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -17,13 +17,7 @@ import time
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.handlers import HandlerTiming
-
-metrics: dict[str, Any] = {
-    "phases": [],
-    "data_points_collected": [],
-    "processing_times": [],
-}
+from fsm_llm.runtime import EventLog
 
 
 def build_fsm() -> dict:
@@ -129,6 +123,24 @@ def build_fsm() -> dict:
     }
 
 
+def read_metrics(log: EventLog, conv_id: str) -> dict[str, Any]:
+    """The analytics of one conversation, read from its event log after the run.
+
+    The lines are read in ``seq`` order: an executed ``transition`` is a hop, an
+    ``extraction`` names the blob of the values a turn extracted, and ``turn/start``
+    and ``turn/end`` name the blob of the state before and after a turn.
+    """
+    metrics: dict[str, Any] = {"phases": [], "data_points_collected": []}
+    for event in log.read(conv_id):
+        if event["type"] == "transition" and event["executed"]:
+            metrics["phases"].append(event["to_state"])
+        elif event["type"] == "turn/end":
+            metrics["data_points_collected"].append(
+                len(log.get_json(event["state_ref"])["context_data"])
+            )
+    return metrics
+
+
 def main():
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():
@@ -143,27 +155,18 @@ def main():
         return
 
     print("=" * 60)
-    print("Project Planning -- Handler-Tracked Assessment")
+    print("Project Planning -- Assessment Tracked in the Event Log")
     print("=" * 60)
     print(f"Model: {model}\n")
 
+    # The API writes this log; the analytics below are read from it after the run.
+    log = EventLog()
     fsm = API.from_definition(
-        definition=build_fsm(), model=model, api_key=api_key, temperature=0.5
-    )
-
-    # Register handlers
-    fsm.create_handler(
-        name="phase_tracker",
-        timing=HandlerTiming.POST_TRANSITION,
-        action=lambda ctx: metrics["phases"].append(ctx.get("_current_state", "?")),
-    )
-
-    fsm.create_handler(
-        name="data_counter",
-        timing=HandlerTiming.POST_PROCESSING,
-        action=lambda ctx: metrics["data_points_collected"].append(
-            len([k for k in ctx if not k.startswith("_")])
-        ),
+        definition=build_fsm(),
+        model=model,
+        api_key=api_key,
+        temperature=0.5,
+        event_log=log,
     )
 
     conv_id, response = fsm.start_conversation()
@@ -187,12 +190,13 @@ def main():
         "key_dependency",
     ]
 
+    processing_times: list[float] = []
     for msg in messages:
         print(f"\nYou: {msg}")
         t0 = time.time()
         response = fsm.converse(msg, conv_id)
         elapsed = time.time() - t0
-        metrics["processing_times"].append(elapsed)
+        processing_times.append(elapsed)
         print(f"Bot: {response}")
         state = fsm.get_current_state(conv_id)
         print(f"  State: {state} ({elapsed:.1f}s)")
@@ -216,12 +220,13 @@ def main():
         f"\nExtraction rate: {extracted}/{len(expected_keys)} ({100 * extracted / len(expected_keys):.0f}%)"
     )
 
+    metrics = read_metrics(log, conv_id)
     print("\n" + "=" * 60)
-    print("HANDLER METRICS")
+    print("EVENT LOG METRICS")
     print("=" * 60)
     print(f"  Phases tracked: {metrics['phases']}")
     print(f"  Data points growth: {metrics['data_points_collected']}")
-    print(f"  Processing times: {[f'{t:.1f}s' for t in metrics['processing_times']]}")
+    print(f"  Processing times: {[f'{t:.1f}s' for t in processing_times]}")
 
     fsm.end_conversation(conv_id)
 

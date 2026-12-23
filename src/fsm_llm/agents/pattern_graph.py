@@ -42,6 +42,7 @@ from fsm_llm.agents.pattern_primitives import (
     with_private_steps_unasked,
 )
 from fsm_llm.agents.pattern_tools import ShownResults, records_results
+from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.agents.verify_steps import VERIFY_RESULT_KEY
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -352,24 +353,32 @@ def graph_upkeep(
     *,
     hitl: Any = None,
     scope: RunScope | None = None,
+    summarize_after: int | None = None,
 ) -> Callable[[str, int], None]:
     """The before-step hook of one graph run: ``hook(conversation_id, step)``.
 
-    The error of a failed critical primitive is raised after the rest of the upkeep.
+    With *summarize_after* the observations past that count are condensed into one
+    entry. The error of a failed critical primitive is raised after the rest of the
+    upkeep.
     """
     records = records_results(envelope)
     primitives = (*applied_primitives(envelope), *step_primitives(envelope))
     verifies = verify_primitives(envelope)
     gates = is_chain(envelope)
     keepers: dict[str, Callable[[], None]] = {}
+    condense = make_observation_summarizer(summarize_after) if summarize_after else None
 
     def upkeep(conversation_id: str, step: int) -> None:
         if records:
             cut_observations(api, conversation_id)
-            if hitl is not None:
-                if conversation_id not in keepers:
-                    keepers[conversation_id] = refusal_keeper(api, conversation_id)
-                keepers[conversation_id]()
+        if condense is not None:
+            condensed = condense(raw_context(api, conversation_id))
+            if condensed:
+                api.update_context(conversation_id, condensed)
+        if records and hitl is not None:
+            if conversation_id not in keepers:
+                keepers[conversation_id] = refusal_keeper(api, conversation_id)
+            keepers[conversation_id]()
         failed = None
         if primitives:
             drop_record_value(api, conversation_id, primitives)

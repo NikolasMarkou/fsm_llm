@@ -44,6 +44,13 @@ PLAN_RUN = "plan_run"
 TRACE_LENGTH = "trace_length"
 REPLANS = "replans"
 
+#: What ``StepTools.execute_tool`` writes for the checker of the same step only.
+_STEP_ONLY = (
+    ContextKeys.TOOL_RESULT,
+    ContextKeys.TOOL_STATUS,
+    ContextKeys.TOOL_ERROR,
+)
+
 _Body = Callable[[dict[str, Any]], dict[str, Any]]
 
 
@@ -306,6 +313,9 @@ def check_step(
     updates[ContextKeys.ITERATION_COUNT] = (
         context.get(ContextKeys.ITERATION_COUNT, 0) + 2
     )
+    # The tool's result, status and error are read by the checker above and never leave this step: a later step must not meet a stale one.
+    for key in _STEP_ONLY:
+        updates.pop(key, None)
     return {PLAN_RUN: updates}
 
 

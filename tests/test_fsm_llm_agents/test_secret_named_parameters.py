@@ -28,22 +28,22 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import pytest
 
 from fsm_llm import API
 from fsm_llm.agents.agent import Agent
+from fsm_llm.agents.pattern_chain import raw_context
 from fsm_llm.core.definitions import CallStateConfig
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.kinds.call_inputs import call_inputs
-from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.logging import logger
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.agent_reads import spied
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_executor import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _parent
@@ -92,30 +92,15 @@ def _logs() -> Iterator[list[tuple[str, str]]]:
 
 @contextmanager
 def _context_spy(seen: set[str]) -> Iterator[None]:
-    """Record every context key a handler sees the secret under."""
+    """Record every context key that holds the secret when a step begins."""
 
-    def spy(context: dict[str, Any]) -> dict[str, Any]:
+    def look(api: Any, conversation_id: str, step: int) -> None:
+        context = raw_context(api, conversation_id)
         seen.update(
             k for k, v in context.items() if _SECRET in json.dumps(v, default=str)
         )
-        return {}
 
-    original = Agent._register_lifecycle_handlers
-
-    def prepare(self: Any, api: Any, *args: Any, **kwargs: Any) -> None:
-        original(self, api, *args, **kwargs)
-        for timing in (
-            HandlerTiming.PRE_PROCESSING,
-            HandlerTiming.CONTEXT_UPDATE,
-            HandlerTiming.PRE_TRANSITION,
-            HandlerTiming.POST_TRANSITION,
-            HandlerTiming.POST_PROCESSING,
-        ):
-            api.register_handler(
-                create_handler(f"spy_{timing.value}").at(timing).do(spy)
-            )
-
-    with mock.patch.object(Agent, "_register_lifecycle_handlers", prepare):
+    with spied(on_step=look):
         yield
 
 

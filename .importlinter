@@ -563,7 +563,7 @@ forbidden_modules =
     fsm_llm_skills
 
 # The file-format modules of OKF and Skills read plain files: no model, no engine, no agent. Only
-# `agent_tools` (the tools an agent gets) and `fsm_llm_okf.handler` sit on the engine and agents.
+# `agent_tools` (the tools an agent gets) and `fsm_llm_okf.summaries` (a tool for a `call` state) sit on the agents and tools layers.
 [importlinter:contract:plain-file-formats-import-no-engine]
 name = the file-format modules of fsm_llm_okf and fsm_llm_skills import no llm, engine or agents module
 type = forbidden

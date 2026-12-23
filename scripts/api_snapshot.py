@@ -71,7 +71,7 @@ MODULES = (
     "fsm_llm_monitor",
     "fsm_llm_okf",
     "fsm_llm_okf.agent_tools",
-    "fsm_llm_okf.handler",
+    "fsm_llm_okf.summaries",
     "fsm_llm_skills",
     "fsm_llm_skills.agent_tools",
 )
