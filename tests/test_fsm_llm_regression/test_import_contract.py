@@ -48,17 +48,19 @@ needs_linter = pytest.mark.skipif(
 
 # `a.** -> a.**` lines: the modules of one package importing each other. They are tagged
 # `permanent` like every other ignore (the tag check has no special case for them). A
-# wildcard is allowed for these two edges and the four monitor lines below, no other.
+# wildcard is allowed for these two edges and the monitor lines below, no other.
 PACKAGE_OWN_IGNORES = {
     "fsm_llm.core.** -> fsm_llm.core.**",
     "fsm_llm.security.** -> fsm_llm.security.**",
 }
 
-# The one wildcard debt across a package boundary: the dashboard reads both file formats
-# for its Knowledge page. These four lines, in this contract only, until the monitor
-# leaves the kernel wheel. Do not add a fifth: name the two modules instead.
+# The one wildcard debt across a package boundary: the dashboard hosts the design chat and
+# reads both file formats for its Knowledge page. These lines, in this contract only, until
+# the monitor leaves the kernel wheel. Do not add another: name the two modules instead.
 KERNEL_WHEEL = "kernel-wheel-imports-no-application"
 MONITOR_APPLICATION_IGNORES = {
+    "fsm_llm.monitor.** -> fsm_llm_design",
+    "fsm_llm.monitor.** -> fsm_llm_design.**",
     "fsm_llm.monitor.** -> fsm_llm_okf",
     "fsm_llm.monitor.** -> fsm_llm_okf.**",
     "fsm_llm.monitor.** -> fsm_llm_skills",
@@ -384,7 +386,7 @@ class TestTheDebts:
 
     def test_no_ignore_line_is_a_blanket(self) -> None:
         """A debt names its two modules. A wildcard is only a package importing its
-        own modules, or one of the four pinned monitor lines of the kernel wheel."""
+        own modules, or one of the pinned monitor lines of the kernel wheel."""
         assert _blanket_ignores() == []
 
     def test_a_wildcard_from_another_package_is_still_a_blanket(
@@ -425,7 +427,12 @@ class TestTheLayersContract:
 
     def test_the_global_settings(self) -> None:
         fields = _sections()["importlinter"]["fields"]
-        assert fields["root_packages"] == ["fsm_llm", "fsm_llm_okf", "fsm_llm_skills"]
+        assert fields["root_packages"] == [
+            "fsm_llm",
+            "fsm_llm_design",
+            "fsm_llm_okf",
+            "fsm_llm_skills",
+        ]
         assert "root_package" not in fields
         assert fields["include_external_packages"] == ["True"]
         assert fields["exclude_type_checking_imports"] == ["True"]
@@ -559,7 +566,7 @@ class TestTheKernelWheel:
             "forbidden_modules": set(),
         }
 
-    def test_the_ignores_of_the_contract_are_the_four_monitor_lines(self) -> None:
+    def test_the_ignores_of_the_contract_are_the_monitor_lines(self) -> None:
         edges = {edge for edge, _ in _contracts()[KERNEL_WHEEL]["ignores"]}
         assert edges == MONITOR_APPLICATION_IGNORES
 

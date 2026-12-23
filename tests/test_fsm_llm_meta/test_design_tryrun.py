@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.meta.design.tryrun``: ``RunReport``, ``validate_request``, ``FsmTryPort``.
+"""Tests for ``fsm_llm_design.tryrun``: ``RunReport``, ``validate_request``, ``FsmTryPort``.
 
 No network and no real model: the FSM runs on a ``ScriptedLLM`` double. Every ``test_mutant_*`` row
 names one wrong implementation and fails on it.
@@ -13,13 +13,13 @@ from typing import Any
 import pytest
 
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.meta.design import FsmTryPort, RunReport
-from fsm_llm.meta.design.tryrun import (
+from fsm_llm.testing import ScriptedLLM
+from fsm_llm_design import FsmTryPort, RunReport
+from fsm_llm_design.tryrun import (
     MAX_MESSAGES,
     STATUSES,
     public_data,
 )
-from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.support import _state
 
 
@@ -105,7 +105,7 @@ class TestFsmTry:
         assert doc == before
 
     def test_a_spent_time_bound_between_turns_is_a_timeout(self, monkeypatch):
-        import fsm_llm.meta.design.tryrun as module
+        import fsm_llm_design.tryrun as module
 
         clock = iter([0.0, 0.0, 100.0, 100.0, 100.0, 100.0, 100.0])
         monkeypatch.setattr(module.time, "monotonic", lambda: next(clock, 100.0))

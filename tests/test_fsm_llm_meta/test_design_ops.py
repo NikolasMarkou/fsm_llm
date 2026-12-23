@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.meta.design.ops``: the closed op list and its applier (no model call).
+"""Tests for ``fsm_llm_design.ops``: the closed op list and its applier (no model call).
 
 The op lane is how an FSM is edited (D-017 of plan 030aea07): the model writes operations against
 the decompiled spec and code applies them. These rows hold, from six sides:
@@ -26,9 +26,9 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.meta.design import ApplyResult, apply_ops, decompile
-from fsm_llm.meta.design.decompile import spec_text
-from fsm_llm.meta.design.ops import (
+from fsm_llm_design import ApplyResult, apply_ops, decompile
+from fsm_llm_design.decompile import spec_text
+from fsm_llm_design.ops import (
     MAX_ID_CHARS,
     MAX_KEYS,
     MAX_OPS,
@@ -38,7 +38,7 @@ from fsm_llm.meta.design.ops import (
     edit_prompt,
 )
 
-_MODULE = sys.modules["fsm_llm.meta.design.ops"]
+_MODULE = sys.modules["fsm_llm_design.ops"]
 
 DESIGN = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "design"
 

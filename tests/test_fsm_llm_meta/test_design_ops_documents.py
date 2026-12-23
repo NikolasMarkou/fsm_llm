@@ -18,10 +18,10 @@ from typing import Any
 import pytest
 
 from fsm_llm.meta.builders.executables import Target
-from fsm_llm.meta.design import EditLane, EditOutcome, apply_ops
-from fsm_llm.meta.design.decompile import spec_text
-from fsm_llm.meta.design.ops import MAX_OPS, edit_prompt
 from fsm_llm.testing import ScriptedLLM
+from fsm_llm_design import EditLane, EditOutcome, apply_ops
+from fsm_llm_design.decompile import spec_text
+from fsm_llm_design.ops import MAX_OPS, edit_prompt
 
 WORKFLOW: dict[str, Any] = {
     "name": "Flow",

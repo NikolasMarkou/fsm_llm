@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.meta.design.suggest``: no model call.
+"""Tests for ``fsm_llm_design.suggest``: no model call.
 
 One suggestion per check code. The set of codes is read from the SOURCE of the checker (the
 flow analyses, the rules of ``check_fsm``, the load steps of ``load_executable``), so a new code
@@ -25,7 +25,7 @@ from fsm_llm.core.verify.check import (
 from fsm_llm.core.verify.executable import _TAGS
 from fsm_llm.engine.executables import default_registry
 from fsm_llm.meta.builders.executables import compile_agent, compile_workflow
-from fsm_llm.meta.design import (
+from fsm_llm_design import (
     DraftCheck,
     Suggestion,
     change_for,

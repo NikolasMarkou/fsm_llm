@@ -31,7 +31,7 @@ import pytest
 from fsm_llm.core.fsm_library import MAX_FSM_BYTES
 from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.definitions import MetaBuilderConfig
-from fsm_llm.meta.design import (
+from fsm_llm_design import (
     DesignSession,
     ReplyKind,
     session_library,

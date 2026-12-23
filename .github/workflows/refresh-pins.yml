@@ -126,7 +126,7 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           # The same line as every job of python-package.yml (a test compares them).
-          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-okf -e packages/llm-fsm-skills
+          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,design,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-design -e packages/llm-fsm-okf -e packages/llm-fsm-skills
       - name: Audit for suspicious .pth files
         if: steps.refresh.outputs.changed == 'true'
         run: python scripts/audit_pth.py
@@ -136,7 +136,7 @@ jobs:
         run: pip-audit --skip-editable
       - name: Type check with mypy
         if: steps.refresh.outputs.changed == 'true'
-        run: python -m mypy -p fsm_llm -p fsm_llm_okf -p fsm_llm_skills
+        run: python -m mypy -p fsm_llm -p fsm_llm_design -p fsm_llm_okf -p fsm_llm_skills
       - name: Test with pytest
         if: steps.refresh.outputs.changed == 'true'
         # The whole non-slow suite, every extra installed so the real stdio MCP tests run: the gate that

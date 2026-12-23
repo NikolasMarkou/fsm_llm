@@ -58,7 +58,9 @@ agents = []          # No additional deps; included in core install
 # The meta-builder (fsm_llm.meta) is stdlib plus core deps and the agents package only.
 meta = []
 monitor = [
-    # The Knowledge page of the dashboard reads both plain-file formats.
+    # The Builder page of the dashboard hosts the design chat; the Knowledge page reads both
+    # plain-file formats.
+    "llm-fsm-design==0.16.0",
     "llm-fsm-okf==0.16.0",
     "llm-fsm-skills==0.16.0",
     "fastapi>=0.100.0,<1",
@@ -79,6 +81,8 @@ eval = []
 synthesis = []
 # Open Knowledge Format bundles and Agent Skills folders are their own distributions
 # (`packages/`); the extras keep `pip install llm-fsm[okf]` and `llm-fsm[all]` working.
+# The design chat around the meta-builder (`fsm-llm-design`).
+design = ["llm-fsm-design==0.16.0"]
 okf = ["llm-fsm-okf==0.16.0"]
 skills = ["llm-fsm-skills==0.16.0"]
 # Public test doubles and assertions (fsm_llm.testing) are stdlib plus core deps only
@@ -125,6 +129,7 @@ all = [
     "llm-fsm[eval]",
     "llm-fsm[synthesis]",
     "llm-fsm[testing]",
+    "llm-fsm[design]",
     "llm-fsm[okf]",
     "llm-fsm[skills]",
     "llm-fsm[mcp]",
@@ -208,7 +213,7 @@ markers = [
 # tox coverage env still pass `--cov=fsm_llm --cov-branch` explicitly.
 [tool.coverage.run]
 branch = true
-source = ["fsm_llm", "fsm_llm_okf", "fsm_llm_skills"]
+source = ["fsm_llm", "fsm_llm_design", "fsm_llm_okf", "fsm_llm_skills"]
 
 [tool.coverage.report]
 precision = 2
@@ -267,12 +272,12 @@ ignore = [
 "src/fsm_llm/monitor/*" = ["RUF012"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["fsm_llm", "fsm_llm_okf", "fsm_llm_skills"]
+known-first-party = ["fsm_llm", "fsm_llm_design", "fsm_llm_okf", "fsm_llm_skills"]
 
 [tool.mypy]
 python_version = "3.11"
 # `mypy -p <name>` finds the kernel under src/ and each distribution of packages/ through this path.
-mypy_path = "src:packages/llm-fsm-okf/src:packages/llm-fsm-skills/src"
+mypy_path = "src:packages/llm-fsm-design/src:packages/llm-fsm-okf/src:packages/llm-fsm-skills/src"
 warn_return_any = true
 warn_unused_configs = true
 warn_unused_ignores = true

@@ -28,15 +28,15 @@ import pytest
 
 from fsm_llm.core.fsm_library import LibraryError, load_fsm, save_fsm
 from fsm_llm.meta.definitions import MetaBuilderConfig
-from fsm_llm.meta.design import (
+from fsm_llm.testing import MockLLM2Interface
+from fsm_llm_design import (
     DesignSession,
     FsmTryPort,
     ReplyKind,
     RunReport,
     find_design,
 )
-from fsm_llm.meta.design.tryrun import TurnRecord
-from fsm_llm.testing import MockLLM2Interface
+from fsm_llm_design.tryrun import TurnRecord
 from tests.conftest import skip_if_root
 
 from .conftest import ScriptedMetaLLM
@@ -117,7 +117,7 @@ def _write_design(lib: Path, name: str, doc: dict[str, Any]) -> None:
 
 class TestAStoredSpecIsKeptOnlyWhenItIsTheArtifacts:
     def test_spec_matches_is_false_for_garbage_and_never_raises(self):
-        from fsm_llm.meta.design.decompile import spec_matches
+        from fsm_llm_design.decompile import spec_matches
 
         doc = json.loads(_clean())
         for junk in (None, 5, "{", "[]", {"states": 1}, {}):
@@ -366,7 +366,7 @@ class TestATimeBoundIsNoDefectOfTheDraft:
         assert session.fix_run().kind is ReplyKind.EDIT
 
     def test_a_workflow_that_spent_its_budget_is_not_fixed(self):
-        from fsm_llm.meta.design import RunReport as Report
+        from fsm_llm_design import RunReport as Report
 
         spent = Report(kind="workflow", status="failed", reason="budget_spent")
         llm = CountingLLM(builds=[_wf()])

@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.meta.design.run_port.SubprocessRunPort``.
+"""Tests for ``fsm_llm_design.run_port.SubprocessRunPort``.
 
 Most rows use a FAKE child (a ``popen`` stand-in with scripted pipes, exit code and hang); the last
 class starts the real ``python -m fsm_llm.run_cli`` on a document that needs no model. No row calls a
@@ -18,9 +18,9 @@ from typing import Any
 
 import pytest
 
-import fsm_llm.meta.design.run_port as run_port_module
-from fsm_llm.meta.design import RunReport, SubprocessRunPort
-from fsm_llm.meta.design.run_port import (
+import fsm_llm_design.run_port as run_port_module
+from fsm_llm_design import RunReport, SubprocessRunPort
+from fsm_llm_design.run_port import (
     MAX_COPIED_FILES,
 )
 from tests.conftest import symlink_or_skip

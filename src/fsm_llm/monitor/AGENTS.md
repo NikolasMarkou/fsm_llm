@@ -6,7 +6,7 @@ Purpose: The web dashboard of FSM-LLM (`fsm-llm-monitor`): a FastAPI server (RES
 ## Scope
 
 - Here: the CLI, the HTTP layer, the in-process manager of launched instances, the event and log buffers, the Steps mode of the Builder, the Knowledge replies, the read-only event log views, the front end.
-- Not here: the engine (`fsm_llm.engine`), agent patterns (`fsm_llm.agents`), the design session (`fsm_llm.meta.design`), the file rules of OKF and Skills (`fsm_llm_okf`, `fsm_llm_skills`), the event log format (`fsm_llm.runtime`).
+- Not here: the engine (`fsm_llm.engine`), agent patterns (`fsm_llm.agents`), the design session (`fsm_llm_design`), the file rules of OKF and Skills (`fsm_llm_okf`, `fsm_llm_skills`), the event log format (`fsm_llm.runtime`).
 - Imported by name (`fsm_llm.monitor`), never by `import fsm_llm`; no layer below imports it. The import needs the `monitor` extra (fastapi, uvicorn, jinja2); constructing `OTELExporter` needs the `otel` extra.
 - `static/**/*` and `templates/*` ship as package data. No bundler, npm or transpile: the files are served as written.
 

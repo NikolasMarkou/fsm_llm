@@ -1,10 +1,10 @@
-"""Tests for the draft version list (``fsm_llm.meta.design.history``): no model call."""
+"""Tests for the draft version list (``fsm_llm_design.history``): no model call."""
 
 from __future__ import annotations
 
 import pytest
 
-from fsm_llm.meta.design import DraftHistory, DraftVersion
+from fsm_llm_design import DraftHistory, DraftVersion
 
 
 def _add(history: DraftHistory, tag: str, **kw) -> DraftVersion:

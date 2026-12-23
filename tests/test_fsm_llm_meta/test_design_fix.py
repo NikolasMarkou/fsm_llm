@@ -23,7 +23,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from fsm_llm.meta.design import (
+from fsm_llm_design import (
     DesignSession,
     ReplyKind,
     change_for,

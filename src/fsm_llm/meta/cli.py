@@ -4,13 +4,11 @@ CLI entry point for the meta-builder agent (``fsm-llm-meta``).
 Usage:
     fsm-llm-meta --request "a bot that books a doctor visit" --type fsm --json \\
         --library ./library --name appointment
-    fsm-llm-meta --chat --library ./library          # a design chat: build, then keep adjusting
-    fsm-llm-meta --edit appointment --library ./library    # open a saved artifact in that chat
-    fsm-llm-meta --resume appointment --library ./library  # reopen a kept design session
+    fsm-llm-meta                                     # answer its questions on stdin
 
-Nothing is saved unasked: a one-shot build writes only with ``--library DIR --name N`` or
-``--output``, the design chat only on ``/save`` and ``/save-session``. With ``--json`` stdout
-holds exactly one JSON object and the prose goes to stderr; an error prints no object.
+One build per run. Nothing is saved unasked: a build writes only with
+``--library DIR --name N`` or ``--output``. With ``--json`` stdout holds exactly one JSON
+object and the prose goes to stderr; an error prints no object.
 """
 
 from __future__ import annotations
@@ -20,10 +18,7 @@ import contextlib
 import json
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-from pydantic import ValidationError
 
 from fsm_llm.cli_support import (
     add_env_file,
@@ -32,26 +27,27 @@ from fsm_llm.cli_support import (
     report_error,
     run_cli,
 )
-from fsm_llm.constants import (
-    CLI_EXIT_FAILURE,
-    CLI_EXIT_OK,
-    ENV_LLM_MODEL,
-)
-from fsm_llm.core.definitions import ModelNotConfiguredError
+from fsm_llm.constants import CLI_EXIT_FAILURE, CLI_EXIT_OK
 from fsm_llm.core.executable_library import (
     executable_path,
     refuse_reserved,
     save_executable,
 )
 from fsm_llm.core.fsm_library import LibraryError, fsm_path, save_fsm
-from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import default_registry
-from fsm_llm.llm import PLACEHOLDER_MODEL, resolve_model
-from fsm_llm.meta.constants import META_NOTES, MetaDefaults
+from fsm_llm.llm import PLACEHOLDER_MODEL
+from fsm_llm.meta.constants import META_NOTES
 
 from .builder import MetaBuilderAgent
-from .definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
-from .design import DesignSession, ReplyKind, run_chat, save_policy
+from .builders.executables import save_policy
+from .cli_support import (
+    BUILDER_CLI_ERRORS,
+    add_builder_flags,
+    build_config,
+    role_facts,
+    user_registry,
+)
+from .definitions import ArtifactType, MetaBuilderResult
 from .exceptions import MetaBuilderError
 from .output import build_report, format_summary, save_artifact, strict_failed
 
@@ -61,32 +57,31 @@ if TYPE_CHECKING:
 _PROG = "fsm-llm-meta"
 
 
-def _rounds(text: str) -> int:
-    """An integer of 0 or more, else a usage error (exit 2, not the config's pydantic text)."""
-    if not text.isdecimal():
-        raise argparse.ArgumentTypeError(f"{text!r} is not an integer of 0 or more")
-    return int(text)
-
-
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=_PROG,
         description="Build an FSM, a workflow or an agent preset, checked by the real "
-        "validators, interactively, from one --request, or in a design chat (--chat, "
-        "--edit) that keeps adjusting the draft after the first build",
-        epilog="design chat (--chat, or --edit NAME to open a saved artifact): say what to "
-        "build, then say what to change; a line that starts with / is a command (/help "
-        "lists them: /show, /diff, /check, /fix, /undo, /redo, /try, /save, /load, /quit). "
-        "The artifact is written only by /save; /save-session NAME keeps the session itself "
-        "(--resume NAME reopens it). Not combinable with --request, --json, "
-        "--output, --strict or --name.",
+        "validators, interactively or from one --request",
+        epilog="One build per run. To keep changing a build after the first one, use the "
+        "design chat: the command fsm-llm-design of the distribution llm-fsm-design.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    add_builder_flags(parser)
     parser.add_argument(
-        "--model",
-        type=str,
-        default=None,
-        help=f"LLM model to use (default: env {ENV_LLM_MODEL}; there is no built-in model)",
+        "--request",
+        metavar="TEXT",
+        help="build once from this text, no prompts and no terminal needed ('-' reads stdin)",
+    )
+    parser.add_argument(
+        "--type",
+        choices=[t.value for t in ArtifactType],
+        help="with --request: the artifact type, fsm when not given (nothing chooses it "
+        "for you)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print one JSON object on stdout and all prose on stderr",
     )
     parser.add_argument(
         "--output",
@@ -96,72 +91,9 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Output file path for the artifact JSON",
     )
     parser.add_argument(
-        "--temperature",
-        type=float,
-        default=None,
-        help=f"LLM temperature (default: {MetaDefaults.TEMPERATURE})",
-    )
-    parser.add_argument(
-        "--max-turns",
-        type=int,
-        default=None,
-        help=f"Maximum conversation turns (default: {MetaDefaults.MAX_TURNS})",
-    )
-    parser.add_argument(
-        "--executables",
-        type=Path,
-        metavar="DIR",
-        help="directory of executable documents (*.json): each is a workflow step target "
-        "or an agent base beside the built-in ones when it qualifies (a file named like a "
-        "built-in is refused; the files are read as operator input, not as model output)",
-    )
-    parser.add_argument(
-        "--allow-executable",
-        action="append",
-        default=[],
-        metavar="ID",
-        help="a workflow step may run only the executables named by this flag (repeat it; "
-        "default: every built-in or --executables executable that needs no callables and "
-        "takes one text input)",
-    )
-    parser.add_argument(
-        "--allow-roles",
-        action="store_true",
-        help="let an FSM build write roles (a persona, instructions and a context scope for a "
-        "phase, named by state.role); no connection is offered, so no role names a model "
-        "(--role-catalog FILE offers its connections). Roles are off without this flag or "
-        "--role-catalog: nothing in a prompt or a build changes",
-    )
-    parser.add_argument(
-        "--role-catalog",
-        type=Path,
-        metavar="FILE",
-        help="a role file (the data-only JSON of fsm-llm-monitor --roles; only its NAMES are "
-        "read, never a model id, URL or key) naming the connections a role may use; implies "
-        "--allow-roles. An unreadable or invalid file is one stderr line and exit 1",
-    )
-    parser.add_argument(
-        "--request",
-        metavar="TEXT",
-        help="build once from this text, no prompts and no terminal needed ('-' reads stdin)",
-    )
-    parser.add_argument(
-        "--type",
-        choices=[t.value for t in ArtifactType],
-        help="the artifact type, fsm when not given (nothing chooses it for you): with "
-        "--request, with --chat (the type of the build) or with --edit (which kind of NAME "
-        "to open)",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        help="print one JSON object on stdout and all prose on stderr",
-    )
-    parser.add_argument(
         "--library",
         metavar="DIR",
-        help="save a valid build into this library as --name (with --chat or --edit: the "
-        "library /save, /load and /list use, no --name): an FSM (run it with "
+        help="save a valid build into this library as --name: an FSM (run it with "
         "fsm-llm --library DIR --name NAME) or a workflow or agent (run it with "
         "fsm-llm-run NAME --library DIR; a workflow may name your own documents only "
         "when --executables points at DIR/executables)",
@@ -170,29 +102,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="with --library: replace an artifact of that name (default: refuse; in the "
-        "design chat /save NAME may then replace any existing NAME, otherwise only a name "
-        "the session loaded or saved itself)",
-    )
-    parser.add_argument(
-        "--chat",
-        action="store_true",
-        help="open the design chat: talk to the builder, then keep changing the draft "
-        "(/help lists the commands; needs a model; --library DIR enables /save, /load, /list)",
-    )
-    parser.add_argument(
-        "--edit",
-        metavar="NAME",
-        help="open the saved artifact NAME of --library as version 1 of a design chat "
-        "(implies --chat; --type picks fsm, workflow or agent when NAME is ambiguous; "
-        "a document the builder cannot write again opens read-only with the reason)",
-    )
-    parser.add_argument(
-        "--resume",
-        metavar="NAME",
-        help="reopen the design session NAME kept in --library DIR/design by /save-session "
-        "(implies --chat; the versions, the undo and redo position and the names it owned "
-        "come back; every document is checked again; not combinable with --edit or --type)",
+        help="with --library: replace an artifact of that name (default: refuse)",
     )
     parser.add_argument(
         "--strict",
@@ -200,43 +110,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="exit 1 on any warning of the build (the verifier's or the check's, the role "
         "warnings unused-role, role-side-effect-unapproved and role-taint included), save "
         "nothing and show them in --json (one shot: to change a build, rerun with a "
-        "changed --request, or use --chat)",
-    )
-    parser.add_argument(
-        "--repair-rounds",
-        type=_rounds,
-        metavar="N",
-        help="extra build calls to fix a faulty FSM "
-        f"(default: {MetaDefaults.MAX_REPAIR_ROUNDS}, 0 turns repair off)",
+        "changed --request)",
     )
     add_env_file(parser)
     parser.set_defaults(func=_run, parser=parser)
     return parser
 
 
-def _user_registry(
-    directory: Path | None, builtins: ExecutableRegistry
-) -> ExecutableRegistry | None:
-    """``builtins`` plus the documents of ``--executables DIR`` (``None`` for no directory).
-
-    ``FileNotFoundError`` for a directory that does not exist; each refused file is one stderr
-    warning (``load_directory_registry``); a built-in id is never replaced.
-    """
-    if directory is None:
-        return None
-    from fsm_llm.engine.executables.directory import load_directory_registry
-
-    return load_directory_registry(directory, builtins.list(), prog=_PROG)
-
-
 def _check_flags(args: argparse.Namespace) -> None:
     """Usage errors (exit 2): flags that only make sense together."""
     parser: argparse.ArgumentParser = args.parser
-    if args.edit is not None or args.resume is not None:
-        args.chat = True
-    if args.chat:
-        _check_chat_flags(args)
-        return
     if args.type and args.request is None:
         parser.error("--type needs --request")
     if bool(args.library) != bool(args.name):
@@ -245,56 +128,6 @@ def _check_flags(args: argparse.Namespace) -> None:
         parser.error("--overwrite needs --library")
     if args.library and args.output:
         parser.error("--library and --output are two ways to save; give one")
-
-
-def _check_chat_flags(args: argparse.Namespace) -> None:
-    """Usage errors (exit 2) of the design chat: it takes none of the one-shot flags."""
-    parser: argparse.ArgumentParser = args.parser
-    for flag, given in (
-        ("--request", args.request is not None),
-        ("--json", args.json),
-        ("--output", bool(args.output)),
-        ("--strict", args.strict),
-        ("--name", bool(args.name)),
-    ):
-        if given:
-            parser.error(
-                f"--chat and --edit do not combine with {flag} (in the chat, "
-                "/save NAME writes the library)"
-            )
-    if args.edit is not None and not args.edit.strip():
-        parser.error("--edit needs a name")
-    if args.edit is not None and not args.library:
-        parser.error("--edit needs --library")
-    if args.resume is not None:
-        if not args.resume.strip():
-            parser.error("--resume needs a name")
-        if not args.library:
-            parser.error("--resume needs --library")
-        if args.edit is not None:
-            parser.error("--resume and --edit open different things; give one")
-        if args.type:
-            parser.error("--resume reads the type from the saved session; drop --type")
-    if args.overwrite and not args.library:
-        parser.error("--overwrite needs --library")
-
-
-def _role_facts(args: argparse.Namespace) -> RoleFacts | None:
-    """The names-only facts the OPERATOR gave (``--role-catalog``, else ``--allow-roles``), else ``None``.
-
-    This is the only source: no reply or request field enables roles. ``MetaBuilderError``
-    for a role file that cannot be read or is invalid: ONE line that names the flag and the
-    class of the problem, never the file's content. ``--allow-roles`` alone offers no
-    connection, so no role may name a model.
-    """
-    if args.role_catalog is not None:
-        try:
-            return RoleFacts.from_json(args.role_catalog)
-        except ValueError as exc:
-            raise MetaBuilderError(f"--role-catalog: {exc}") from None
-    if args.allow_roles:
-        return RoleFacts.allow_list()
-    return None
 
 
 def _preflight(args: argparse.Namespace, reserved: list[str]) -> None:
@@ -318,7 +151,7 @@ def _preflight(args: argparse.Namespace, reserved: list[str]) -> None:
 
 
 def _build(args: argparse.Namespace, agent: MetaBuilderAgent) -> MetaBuilderResult:
-    """The result of one build: from ``--request`` (``-`` is stdin), else a chat on stdin."""
+    """The result of one build: from ``--request`` (``-`` is stdin), else questions and answers on stdin."""
     if args.request is None:
         return agent.run_interactive()
     task = sys.stdin.read() if args.request == "-" else args.request
@@ -337,7 +170,7 @@ def _save(
     """Write the artifact where ``--output`` or ``--library`` says; the path, or ``None``.
 
     Nothing is written for an invalid build or one that fails ``--strict``. A workflow or
-    agent goes through ``save_executable`` with ``meta.design.save_policy``, the one
+    agent goes through ``save_executable`` with ``builders.executables.save_policy``, the one
     construction the design chat's ``LibrarySavePort`` and its draft checker use too. Raises
     ``LibraryError`` when the library refuses.
     """
@@ -367,111 +200,29 @@ def _save(
     return None
 
 
-def _config(args: argparse.Namespace) -> MetaBuilderConfig:
-    """The builder's config from the flags that were given (the others keep their defaults)."""
-    config_kwargs: dict = {}
-    if args.model:
-        config_kwargs["model"] = args.model
-    if args.temperature is not None:
-        config_kwargs["temperature"] = args.temperature
-    if args.max_turns is not None:
-        config_kwargs["max_turns"] = args.max_turns
-    if args.repair_rounds is not None:
-        config_kwargs["max_repair_rounds"] = args.repair_rounds
-    return MetaBuilderConfig(**config_kwargs)
-
-
-def _chat_read(prompt: str) -> str:
-    """One line of the chat input. On a terminal ``input`` (line editing); on a pipe the prompt and
-    the line are echoed so a piped transcript reads like a session. ``EOFError`` at the end."""
-    if sys.stdin.isatty():
-        return input(prompt)
-    line = sys.stdin.readline()
-    if not line:
-        raise EOFError
-    line = line.rstrip("\r\n")
-    print(f"{prompt}{line}", flush=True)
-    return line
-
-
-def _chat_write(text: str) -> None:
-    print(text, flush=True)
-
-
-def _chat_notice(text: str) -> None:
-    print(text, file=sys.stderr, flush=True)
-
-
-def _run_chat(args: argparse.Namespace) -> int:
-    """``--chat`` and ``--edit NAME``: the design chat on stdin and stdout (exit 0, 1 or 130).
-
-    Needs a model (``ModelNotConfiguredError``, exit 1, before the prompt) and, for ``--edit``, an
-    entry the library can open: a refusal is exit 1 with the plain reason, before any model call.
-    The library is written only by the chat's ``/save``.
-    """
-    builtins = default_registry()
-    registry = _user_registry(args.executables, builtins) or builtins
-    config = _config(args)
-    resolve_model(config.model)
-    session = DesignSession(
-        roles=_role_facts(args),
-        config=config,
-        registry=registry,
-        allow_executables=args.allow_executable,
-        executables_dir=args.executables,
-        library_dir=args.library,
-        env_file=args.env_file,
-    )
-    if args.edit is not None or args.resume is not None:
-        opened = (
-            session.resume(args.resume)
-            if args.resume is not None
-            else session.load(args.edit, args.type)
-        )
-        if opened.kind is ReplyKind.REFUSED:
-            raise MetaBuilderError(
-                opened.text
-            )  # main prints it as one error line, exit 1
-    else:
-        opened = session.start(artifact_type=args.type)
-    return run_chat(
-        session,
-        read=_chat_read,
-        write=_chat_write,
-        notice=_chat_notice,
-        opening=opened.text,
-        library=args.library,
-        model=config.model if config.model != PLACEHOLDER_MODEL else None,
-        overwrite=args.overwrite,
-        show_working=sys.stdin.isatty(),
-    )
-
-
 def _run(args: argparse.Namespace) -> int:
     """The session and its report: summary and artifact to stdout (with ``--json``: one object
     on stdout and everything else on stderr), problems to stderr."""
     _check_flags(args)
-    roles = _role_facts(args)  # before any model call; a bad file is exit 1
+    roles = role_facts(args)  # before any model call; a bad file is exit 1
     apply_env_file(
         args
     )  # before the model is resolved (a missing file: OSError, exit 1)
-    if args.chat:
-        return _run_chat(args)
     # the built-ins, loaded once: the base of `--executables`, the agent's registry and `reserved`
     builtins = default_registry()
     reserved = [e.id for e in builtins.list()]
     _preflight(args, reserved)
-    config = _config(args)
+    config = build_config(args)
     # a flag that was not given passes no keyword (the agent keeps its defaults), but the registry
     agent_kwargs: dict[str, Any] = {}
-    registry = _user_registry(args.executables, builtins) or builtins
+    registry = user_registry(args.executables, builtins, prog=_PROG) or builtins
     agent_kwargs["registry"] = registry
     if args.allow_executable:
         agent_kwargs["allow_executables"] = args.allow_executable
     if roles is not None:
         agent_kwargs["roles"] = roles
     agent = MetaBuilderAgent(config=config, **agent_kwargs)
-    # --json: whatever the build prints (the chat prompts included) goes to stderr.
+    # --json: whatever the build prints (its prompts included) goes to stderr.
     with (
         contextlib.redirect_stdout(sys.stderr)
         if args.json
@@ -539,12 +290,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _build_parser(),
         argv,
         prog=_PROG,
-        errors=(
-            MetaBuilderError,
-            ModelNotConfiguredError,
-            ValidationError,
-            LibraryError,
-        ),
+        errors=BUILDER_CLI_ERRORS,
     )
 
 

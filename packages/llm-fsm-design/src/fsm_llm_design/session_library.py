@@ -26,10 +26,11 @@ from fsm_llm.core.fsm_library import (
 )
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.meta.builders.executables import save_policy
 from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.output import format_artifact_json
 
-from .checks import KINDS, DraftCheck, plain, save_policy
+from .checks import KINDS, DraftCheck, plain
 from .decompile import decompile
 from .reply import DesignReply, ReplyKind
 from .session_surface import NO_DRAFT, _SessionSurface, canon, count

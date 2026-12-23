@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.meta.design.progress`` and the stages it carries (plan 030aea07, step 21).
+"""Tests for ``fsm_llm_design.progress`` and the stages it carries (plan 030aea07, step 21).
 
 The progress channel is the stage of the call a design session makes, readable by another thread
 while the call runs. The model is a scripted double that records the stage it was asked under (no
@@ -24,9 +24,9 @@ from typing import Any
 import pytest
 
 from fsm_llm.meta.definitions import MetaBuilderConfig
-from fsm_llm.meta.design import DesignSession, ReplyKind
-from fsm_llm.meta.design.editlane import EditLane
-from fsm_llm.meta.design.progress import Progress
+from fsm_llm_design import DesignSession, ReplyKind
+from fsm_llm_design.editlane import EditLane
+from fsm_llm_design.progress import Progress
 
 from .test_design_chat import BUILD, Chat
 from .test_design_session import CountingLLM, _ops, say
@@ -233,7 +233,7 @@ class TestTheChatPrintsStages:
 
 class TestTheEditLaneObserver:
     def test_a_lane_reports_each_round_to_its_observer_and_none_without_one(self):
-        from fsm_llm.meta.design.decompile import decompile
+        from fsm_llm_design.decompile import decompile
 
         session, _ = _built()
         spec = decompile("fsm", session.current.artifact).spec  # type: ignore[union-attr]

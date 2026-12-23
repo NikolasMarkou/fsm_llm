@@ -26,7 +26,8 @@ import pytest
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.meta.definitions import MetaBuilderConfig
-from fsm_llm.meta.design import (
+from fsm_llm.testing import ScriptedLLM
+from fsm_llm_design import (
     DesignSession,
     EditLane,
     EditOutcome,
@@ -35,10 +36,9 @@ from fsm_llm.meta.design import (
     decompile,
     ops_roles,
 )
-from fsm_llm.meta.design.ops import edit_prompt
-from fsm_llm.meta.design.save_port import LibrarySavePort
-from fsm_llm.meta.design.tryrun import FsmTryPort
-from fsm_llm.testing import ScriptedLLM
+from fsm_llm_design.ops import edit_prompt
+from fsm_llm_design.save_port import LibrarySavePort
+from fsm_llm_design.tryrun import FsmTryPort
 
 from .conftest import ScriptedMetaLLM
 from .test_design_editlane import CLEAN, reply

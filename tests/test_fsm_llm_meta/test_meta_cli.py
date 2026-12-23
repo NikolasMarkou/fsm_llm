@@ -171,6 +171,17 @@ def cli(monkeypatch, capsys):
     return make
 
 
+class TestRemovedFlags:
+    def test_a_design_chat_flag_is_a_usage_error(self, capsys):
+        for argv in (["--chat"], ["--edit", "x"], ["--resume", "x"]):
+            with pytest.raises(SystemExit) as info:
+                meta_cli.main(["--model", _MODEL, *argv])
+            assert info.value.code == 2
+            assert (
+                "unrecognized arguments: " + " ".join(argv) in capsys.readouterr().err
+            )
+
+
 class TestRequestAndJson:
     def test_an_empty_request_is_one_stderr_line_and_exit_1(self, cli):
         llm = ScriptedMetaLLM()

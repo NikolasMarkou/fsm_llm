@@ -16,8 +16,9 @@ from fsm_llm.core.fsm_library import load_fsm, save_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry, bases_lookup
-from fsm_llm.meta.design import check_draft, find_saved, save_policy
-from fsm_llm.meta.design.session_library import (
+from fsm_llm.meta.builders.executables import save_policy
+from fsm_llm_design import check_draft, find_saved
+from fsm_llm_design.session_library import (
     editable_fields,
     library_rows,
     read_row,

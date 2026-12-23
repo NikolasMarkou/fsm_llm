@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fsm_llm.meta.design import show_draft
+from fsm_llm_design import show_draft
 
 DESIGN = Path(__file__).resolve().parents[1] / "fixtures" / "design"
 

@@ -27,8 +27,8 @@ import pytest
 
 from fsm_llm.core.design_library import save_design
 from fsm_llm.core.fsm_library import LibraryError
-from fsm_llm.meta.design import DesignSession, ReplyKind
-from fsm_llm.meta.design import session_durable as durable_module
+from fsm_llm_design import DesignSession, ReplyKind
+from fsm_llm_design import session_durable as durable_module
 from tests.conftest import symlink_or_skip
 
 from .test_design_load import (
@@ -224,7 +224,7 @@ class TestResume:
         assert [v.number for v in fresh.history] == [1]
 
     def test_a_resume_forgets_the_try_of_the_draft_it_replaced(self, tmp_path):
-        from fsm_llm.meta.design import RunReport
+        from fsm_llm_design import RunReport
 
         class Port:
             def run(self, kind, document, **kw):

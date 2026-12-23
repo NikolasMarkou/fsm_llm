@@ -20,8 +20,9 @@ from fsm_llm.core.executable_library import save_executable
 from fsm_llm.core.fsm_library import save_fsm
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry, default_registry
+from fsm_llm.meta.builders.executables import save_policy
 
-from .checks import KINDS, save_policy
+from .checks import KINDS
 
 __all__ = ["LibrarySavePort", "SavePort", "SaveResult", "library_folder"]
 

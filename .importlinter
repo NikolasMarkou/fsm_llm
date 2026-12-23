@@ -30,6 +30,7 @@
 [importlinter]
 root_packages =
     fsm_llm
+    fsm_llm_design
     fsm_llm_okf
     fsm_llm_skills
 include_external_packages = True
@@ -421,7 +422,7 @@ forbidden_modules =
     fsm_llm.agents.tool_registries
     fsm_llm.meta.builder
     fsm_llm.meta.cli
-    fsm_llm.meta.design
+    fsm_llm.meta.cli_support
     fsm_llm.meta.output
     fsm_llm.meta.prompts
 
@@ -459,7 +460,7 @@ forbidden_modules =
     fsm_llm.agents.semantic_tools
     fsm_llm.agents.tool_registries
     fsm_llm.meta.cli
-    fsm_llm.meta.design
+    fsm_llm.meta.cli_support
 
 [importlinter:contract:meta-builder-mixins-do-not-import-the-shell]
 name = the mixins, specs, names and surface of fsm_llm.meta.builder do not import its shell (agent.py)
@@ -480,18 +481,13 @@ source_modules =
 forbidden_modules =
     fsm_llm.meta.builder.agent
 
-# Plan 030aea07 step 5 (D-002). The design session of the meta-builder (history, diff, session,
-# suggestions, run ports and chat loop) is a CONSUMER of `MetaBuilderAgent`, so it sits in a
-# sibling package and not in `meta.builder` (whose contract keeps it free of its consumers):
-# design imports builder, never the reverse (the forbidden lists above name `meta.design` for
-# that). It may read `builder`, `builders`, `output`, `prompts`, `agents.outcome`, the sibling
-# support modules (`constants`, `definitions`, `exceptions`) and the layers below `meta`; it imports
-# no agent pattern, no transport and not `meta.cli` (the entry module imports it).
+# The design chat (`fsm_llm_design`, its own distribution) is a consumer of `MetaBuilderAgent`: it
+# reads the builder, never the reverse. It imports no agent pattern and no transport.
 [importlinter:contract:meta-design-imports-no-pattern]
-name = fsm_llm.meta.design imports no agent pattern, transport or consumer of itself
+name = fsm_llm_design imports no agent pattern or transport
 type = forbidden
 source_modules =
-    fsm_llm.meta.design
+    fsm_llm_design
 forbidden_modules =
     fsm_llm.agents.agent
     fsm_llm.agents.mcp
@@ -501,7 +497,6 @@ forbidden_modules =
     fsm_llm.agents.semantic_memory
     fsm_llm.agents.semantic_tools
     fsm_llm.agents.tool_registries
-    fsm_llm.meta.cli
 
 # Step 93 (monitor/instance_manager.py became the package monitor/instance_manager/, InstanceManager as
 # mixins over a shell). The shell composes the mixins, so no mixin, helper or surface module may import it
@@ -569,10 +564,14 @@ type = forbidden
 source_modules =
     fsm_llm
 forbidden_modules =
+    fsm_llm_design
     fsm_llm_okf
     fsm_llm_skills
 ignore_imports =
-    # retired by: the monitor leaving the wheel (it reads both formats for its Knowledge page)
+    # retired by: the monitor leaving the wheel (its Builder page hosts the design chat and its
+    # Knowledge page reads both formats)
+    fsm_llm.monitor.** -> fsm_llm_design
+    fsm_llm.monitor.** -> fsm_llm_design.**
     fsm_llm.monitor.** -> fsm_llm_okf
     fsm_llm.monitor.** -> fsm_llm_okf.**
     fsm_llm.monitor.** -> fsm_llm_skills

@@ -1,10 +1,10 @@
 """Tests for ``/save-session``, ``/sessions``, ``/resume`` and ``--resume NAME`` of the design chat (plan 030aea07, step 22).
 
 The command line over a scripted model and piped stdin, as ``test_design_cli.py`` does it. Two processes
-are two ``meta_cli.main`` calls over the same library directory. The rows hold:
+are two ``design_cli.main`` calls over the same library directory. The rows hold:
 
 (a) usage errors (exit 2): ``--resume`` needs a library and a name, does not combine with ``--edit`` or
-    ``--type``, and implies the chat;
+    ``--type``;
 (b) a kept session reopened by a SECOND process: versions, the undo position, the names, ``/redo``,
     ``/save`` over the artifact the first process loaded, an edit that numbers on;
 (c) a missing, corrupt or foreign session is one error line and exit 1, before any prompt or model call;
@@ -94,9 +94,7 @@ class TestASecondProcessResumes:
         assert "Forward to version 2." in out
         assert "   1  load" in out and "*  2  refine" in out
 
-    def test_resume_implies_the_chat_and_needs_no_model_call_to_open(
-        self, chat, tmp_path
-    ):
+    def test_resume_opens_the_chat_and_needs_no_model_call(self, chat, tmp_path):
         _library(tmp_path, pizza="pizza")
         _first_process(chat, tmp_path)
         llm = CountingLLM()
@@ -148,7 +146,7 @@ class TestARefusedResume:
             "--resume", "nope", "--library", str(tmp_path)
         )
         assert code == 1 and out == ""
-        assert err.startswith("fsm-llm-meta: error: Cannot resume 'nope' (not_found)")
+        assert err.startswith("fsm-llm-design: error: Cannot resume 'nope' (not_found)")
         assert llm.calls == 0 and llm.requests == []
         assert err.count("\n") == 1  # one line
 
@@ -220,7 +218,7 @@ class TestCommandsInTheChat:
             CountingLLM(builds=[]),
             "/sessions\n/resume x\n/save-session x\n",
         )
-        code, out, _ = run("--chat")
+        code, out, _ = run()
         assert code == 0
         assert "There is no library: start the chat with --library DIR." in out
         assert "no library to resume from" in out

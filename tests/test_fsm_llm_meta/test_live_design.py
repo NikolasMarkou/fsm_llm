@@ -30,7 +30,7 @@ from typing import Any
 import pytest
 
 from fsm_llm.meta.definitions import MetaBuilderConfig
-from fsm_llm.meta.design import DesignSession, ReplyKind
+from fsm_llm_design import DesignSession, ReplyKind
 
 _MODEL = os.environ.get("FSM_LLM_LIVE_DESIGN_MODEL", "")
 REQUEST = (

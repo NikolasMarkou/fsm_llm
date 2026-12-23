@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.meta.design.editlane``: the op lane over a scripted model.
+"""Tests for ``fsm_llm_design.editlane``: the op lane over a scripted model.
 
 ``EditLane.edit`` asks the model for an op list, applies it, judges the result as a build is judged
 (the real assembly and ``check_fsm``) and repairs at most twice. The model is a ``ScriptedLLM``
@@ -25,16 +25,16 @@ import pytest
 
 from fsm_llm.core.definitions import CompletionResponse, LLMResponseError
 from fsm_llm.meta.constants import MetaDefaults
-from fsm_llm.meta.design import (
+from fsm_llm.meta.prompts import REPAIR_BEGIN, REPAIR_END
+from fsm_llm.testing import ScriptedLLM
+from fsm_llm_design import (
     EditLane,
     EditOutcome,
 )
-from fsm_llm.meta.prompts import REPAIR_BEGIN, REPAIR_END
-from fsm_llm.testing import ScriptedLLM
 
 # read at import: the meta conftest sets the rounds to 0 for the rows written for one build call
 PRODUCT_ROUNDS = MetaDefaults.MAX_REPAIR_ROUNDS
-_MODULE = sys.modules["fsm_llm.meta.design.editlane"]
+_MODULE = sys.modules["fsm_llm_design.editlane"]
 
 CLEAN: dict[str, Any] = {
     "name": "Booker",

@@ -8,7 +8,7 @@ document, with a model. The model writes a compact spec and code compiles and ch
     result = agent.run("A support bot that takes an order number and reports the status")
     print(result.artifact_json)
 
-``fsm_llm.meta.design`` (the design session) and ``fsm_llm.meta.executable`` are imported by
+``fsm_llm_design`` (the design session) and ``fsm_llm.meta.executable`` are imported by
 name. This package sits above ``fsm_llm.agents``, which imports nothing of it.
 """
 

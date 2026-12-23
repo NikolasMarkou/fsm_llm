@@ -68,6 +68,7 @@ MODULES = (
     "fsm_llm.testing",
     "fsm_llm.workflows",
     # the distributions of packages/
+    "fsm_llm_design",
     "fsm_llm_okf",
     "fsm_llm_okf.agent_tools",
     "fsm_llm_okf.handler",

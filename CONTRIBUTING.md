@@ -72,12 +72,12 @@ fsm_llm/
 │   ├── reasoning/             # Reasoning strategies as stacked FSMs
 │   ├── workflows/             # The workflow builder: writes an FSM and its tools
 │   ├── agents/                # Agent patterns, tools, HITL, MCP, A2A
-│   ├── meta/                  # The meta-builder and its design session
+│   ├── meta/                  # The meta-builder
 │   ├── monitor/               # FastAPI dashboard, OTEL exporter
 │   ├── eval/                  # Conversation cases
 │   ├── synthesis/             # Runtime FSM synthesis: compile, gates, library, runner
 │   └── testing/               # Public test doubles, scripted user, assertions
-├── packages/                  # Distributions released with the kernel: llm-fsm-okf (Open Knowledge Format), llm-fsm-skills (Agent Skills)
+├── packages/                  # Distributions released with the kernel: llm-fsm-design (the design chat), llm-fsm-okf (Open Knowledge Format), llm-fsm-skills (Agent Skills)
 ├── tests/                     # One folder per subpackage plus root-level files
 ├── examples/                  # Runnable examples by category (scored by scripts/eval_examples.py)
 ├── docs/                      # idea.md, the vision
@@ -145,7 +145,7 @@ python scripts/changelog_check.py extract X.Y.Z --link-base https://github.com/N
 Owner steps, in this order (the commands need `gh` logged in as the owner). Steps 1 and 2 are done once:
 
 1. In any other clone or virtualenv, after the layout move of 0.13.0: `pip uninstall fsm-llm`, delete a leftover `src/fsm_llm.egg-info`, then `pip install -e .` once (console scripts and the distribution name moved; `python scripts/audit_pth.py` flags a stale code-bearing finder).
-2. On PyPI, confirm `llm-fsm` is in "Your projects" and add a Trusted Publisher with exactly these names: owner `NikolasMarkou`, repository `fsm_llm`, workflow `release.yml`, environment `pypi`. Each distribution under `packages/` is its own PyPI project and needs the same publisher before the first tag that ships it (a pending publisher for a project that does not exist yet): `llm-fsm-okf`, `llm-fsm-skills`. (A TestPyPI pending publisher with the same names is an optional dry run of the whole path before the real tag.)
+2. On PyPI, confirm `llm-fsm` is in "Your projects" and add a Trusted Publisher with exactly these names: owner `NikolasMarkou`, repository `fsm_llm`, workflow `release.yml`, environment `pypi`. Each distribution under `packages/` is its own PyPI project and needs the same publisher before the first tag that ships it (a pending publisher for a project that does not exist yet): `llm-fsm-design`, `llm-fsm-okf`, `llm-fsm-skills`. (A TestPyPI pending publisher with the same names is an optional dry run of the whole path before the real tag.)
 3. Create the GitHub environment `pypi` with a required reviewer (you, with two-factor authentication on) and restrict it to tags `v*`. Without the reviewer `publish` runs unattended on any pushed `v*` tag; without the tag restriction a branch can deploy to the environment. One `PUT` sets the reviewer and the restriction to custom policies, then one `POST` adds the tag pattern. The environments API takes `reviewers` as an array of objects, which `gh api` field flags cannot express (they document scalar arrays only), so the `PUT` body is JSON on standard input, with real JSON booleans: the booleans as `-f` fields would be sent as the strings `"true"` and `"false"` and the API refuses them (422); with `-F` they would be booleans, but the reviewer would still be missing. The `type` of the `POST` is a string, so `-f` is right there:
 
    ```bash

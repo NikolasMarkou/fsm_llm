@@ -22,12 +22,8 @@ from fsm_llm.core.verify.check import (
     with_fix,
 )
 from fsm_llm.core.verify.roles import RoleFacts
-from fsm_llm.engine.executables import (
-    ExecutableRegistry,
-    bases_lookup,
-    default_registry,
-)
-from fsm_llm.meta.builders.executables import agent_bases, workflow_targets
+from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.meta.builders.executables import save_policy
 from fsm_llm.text import capped_lines, safe_text
 
 __all__ = [
@@ -37,7 +33,6 @@ __all__ = [
     "DraftFinding",
     "check_draft",
     "plain",
-    "save_policy",
 ]
 
 KINDS = ("fsm", "workflow", "agent")
@@ -177,37 +172,6 @@ class DraftCheck:
             "warnings": [f.as_dict() for f in self.warnings],
             "info": list(self.info),
         }
-
-
-def save_policy(
-    kind: str,
-    registry: ExecutableRegistry | None = None,
-    only: Iterable[str] = (),
-) -> dict[str, Any]:
-    """The ``allow`` and ``bases`` keywords of a save of ``kind``.
-
-    A workflow may name the targets the build was offered (``workflow_targets``, narrowed by
-    ``only``), an agent extends the bases (``agent_bases``); callables and tools are never allowed.
-    ``{}`` for an FSM. ``ValueError`` for an unknown kind or an ``only`` id that does not qualify.
-    """
-    if kind not in KINDS:
-        raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
-    if kind == "fsm":
-        return {}
-    registry = default_registry() if registry is None else registry
-    targets = (
-        workflow_targets(registry, only)
-        if kind == "workflow"
-        else agent_bases(registry)
-    )
-    return {
-        "allow": {
-            "executables": [t.id for t in targets],
-            "callables": [],
-            "tools": [],
-        },
-        "bases": bases_lookup(registry),
-    }
 
 
 def check_draft(

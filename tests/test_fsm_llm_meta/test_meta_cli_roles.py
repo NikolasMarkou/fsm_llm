@@ -121,12 +121,6 @@ def _roles_of(out: str) -> Any:
 
 
 class TestBadFile:
-    def test_the_chat_refuses_it_before_any_model_call(self, cli, tmp_path):
-        llm = ScriptedMetaLLM()
-        code, _, err = cli(llm)("--chat", "--role-catalog", str(tmp_path / "no.json"))
-
-        assert code == 1 and "--role-catalog:" in err and llm.requests == []
-
     def test_a_bad_file_is_refused_before_the_first_model_call(self, cli, tmp_path):
         llm = ScriptedMetaLLM(builds=[_reply()])
         cli(llm)(*_ONE_SHOT, "--role-catalog", str(tmp_path / "no.json"))
@@ -183,24 +177,3 @@ class TestStrict:
         assert any("ghost" in w for w in report["validation_warnings"])
         assert not (tmp_path / "fsms" / "bot.json").exists()
         assert "--strict" in err
-
-
-class TestChat:
-    """``--chat`` and ``--edit`` give the design session the same facts as a one-shot build
-    (plan 32019baf, step 31): the flags are the operator's, the session never takes them from a
-    reply."""
-
-    @pytest.fixture
-    def sessions(self, monkeypatch):
-        from fsm_llm.meta.design import DesignSession
-
-        seen: list[dict[str, Any]] = []
-        llm = ScriptedMetaLLM()
-
-        def factory(**kwargs: Any) -> DesignSession:
-            seen.append(kwargs)
-            return DesignSession(llm_interface=llm, **kwargs)
-
-        monkeypatch.setattr(meta_cli, "DesignSession", factory)
-        monkeypatch.setattr(sys, "stdin", io.StringIO("/quit\n"))
-        return seen

@@ -27,7 +27,7 @@ import pytest
 
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.meta.definitions import MetaBuilderConfig
-from fsm_llm.meta.design import (
+from fsm_llm_design import (
     DesignSession,
     LibrarySavePort,
     ReplyKind,

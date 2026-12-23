@@ -1,14 +1,14 @@
 """The design session of the meta-builder: edit a draft by talking.
 
 A sibling of ``meta.builder`` and a consumer of ``MetaBuilderAgent``. The direction is
-design imports builder, never the reverse: ``meta.cli`` and the monitor import this package and no
+design imports builder, never the reverse: the monitor imports this package and no
 ``meta.builder`` or ``meta.builders`` module does (import contracts of ``.importlinter``).
 """
 
 from __future__ import annotations
 
 from .chat import run_chat
-from .checks import DraftCheck, DraftFinding, check_draft, save_policy
+from .checks import DraftCheck, DraftFinding, check_draft
 from .decompile import Decompiled, decompile
 from .diff import ArtifactDiff, Change, FieldChange, diff_artifacts
 from .editlane import EditLane, EditOutcome, EditResult
@@ -80,7 +80,6 @@ __all__ = [
     "list_saved_sessions",
     "run_change",
     "run_chat",
-    "save_policy",
     "show_draft",
     "suggestions_from",
 ]

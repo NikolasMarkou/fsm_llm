@@ -17,7 +17,7 @@ from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 from fsm_llm.meta.builder.agent import MetaBuilderAgent as _RealMetaBuilderAgent
 from fsm_llm.meta.definitions import ArtifactType
-from fsm_llm.meta.design import (
+from fsm_llm_design import (
     DesignSession,
     ReplyKind,
     SavedDesign,

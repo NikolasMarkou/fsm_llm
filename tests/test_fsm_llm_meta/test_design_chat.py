@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.meta.design.chat``: the slash-command loop (plan 030aea07, step 12).
+"""Tests for ``fsm_llm_design.chat``: the slash-command loop (plan 030aea07, step 12).
 
 ``run_chat`` is a loop over a ``DesignSession`` with injected ``read``, ``write`` and ``notice``
 callables, so it runs here with no terminal. The model is a scripted double (no network). The rows
@@ -25,8 +25,8 @@ from pathlib import Path
 from typing import Any
 
 from fsm_llm.meta.definitions import MetaBuilderConfig
-from fsm_llm.meta.design import DesignSession, RunReport
-from fsm_llm.meta.design.chat import run_chat
+from fsm_llm_design import DesignSession, RunReport
+from fsm_llm_design.chat import run_chat
 
 from .conftest import ScriptedMetaLLM, agent_reply
 from .test_design_session import CountingLLM

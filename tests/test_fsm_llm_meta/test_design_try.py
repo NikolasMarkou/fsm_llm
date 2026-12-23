@@ -23,12 +23,12 @@ from __future__ import annotations
 from typing import Any
 
 from fsm_llm.meta.definitions import MetaBuilderConfig
-from fsm_llm.meta.design import (
+from fsm_llm_design import (
     DesignSession,
     ReplyKind,
     RunReport,
 )
-from fsm_llm.meta.design.tryrun import TurnRecord
+from fsm_llm_design.tryrun import TurnRecord
 
 from .conftest import workflow_reply
 from .test_design_session import CountingLLM, _ops, _prompt, say

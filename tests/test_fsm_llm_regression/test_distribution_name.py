@@ -1,10 +1,10 @@
 """The distribution is published as `llm-fsm` (step 113 of plan d454fd62, D-020, roadmap row 0.1).
 
 `fsm-llm` on PyPI is another project, so only the DISTRIBUTION name moves. The import package
-`fsm_llm`, the nine console scripts `fsm-llm*`, the GitHub URLs and the OKF product string
+`fsm_llm`, the console scripts `fsm-llm*`, the GitHub URLs and the OKF product string
 `fsm-llm/<version>` (a protocol identifier written into bundles) stay as they were.
 
-Two of the nine scripts, `fsm-llm-okf` and `fsm-llm-skills`, are declared by the
+Three scripts, `fsm-llm-design`, `fsm-llm-okf` and `fsm-llm-skills`, are declared by the
 distributions under `packages/` that ship their modules; every `pyproject.toml` is read.
 
 `tests/test_packaging.py` holds the build-level facts (wheel, sdist and `.dist-info` names, the
@@ -29,9 +29,9 @@ SRC = REPO / "src" / "fsm_llm"
 #: each distribution under `packages/`.
 SOURCE_TREES = [REPO / "src", *sorted((REPO / "packages").glob("*/src"))]
 
-#: The nine console scripts: command names, not the distribution. A rename of the
+#: The console scripts: command names, not the distribution. A rename of the
 #: distribution must leave this table byte-identical. Seven are declared by the root
-#: `pyproject.toml`, `fsm-llm-okf` and `fsm-llm-skills` by their own distribution.
+#: `pyproject.toml`, the others by their own distribution under `packages/`.
 SCRIPTS = {
     "fsm-llm": "fsm_llm.__main__:main_cli",
     "fsm-llm-visualize": "fsm_llm.core.visualize.cli:main_cli",
@@ -40,6 +40,7 @@ SCRIPTS = {
     "fsm-llm-meta": "fsm_llm.meta.cli:main_cli",
     "fsm-llm-run": "fsm_llm.run_cli:main_cli",
     "fsm-llm-eval": "fsm_llm.eval.__main__:run",
+    "fsm-llm-design": "fsm_llm_design.cli:main_cli",
     "fsm-llm-okf": "fsm_llm_okf.cli:main_cli",
     "fsm-llm-skills": "fsm_llm_skills.cli:main_cli",
 }

@@ -130,7 +130,7 @@ class _Chat:
 
     def slow(self, call: Callable[[], DesignReply]) -> DesignReply:
         """``call()`` printed, with the elapsed time after a call that took a while."""
-        # Stage lines go to stderr only when ``show_working`` is on, timed by the session clock; never to stdout, never for a pipe, no second printer in ``meta.cli``.
+        # Stage lines go to stderr only when ``show_working`` is on, timed by the session clock; never to stdout, never for a pipe, no second printer in ``cli``.
         stop = None
         if self.show_working:
             self.error(_WORKING)

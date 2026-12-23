@@ -1683,6 +1683,147 @@ fsm_llm.workflows.Workflow class
   def wait(self, id: str, notice: str, *, correlation_key: str, gives: Mapping[str, str] | None = None, next: str | None = None, on_error: str = 'failed', timeout_seconds: float | None = None, on_timeout: str | None = None, after: Sequence[str] = ()) -> Workflow
 fsm_llm.workflows.WorkflowDefinitionError class(WorkflowError)
 fsm_llm.workflows.WorkflowError class(FSMError)
+# fsm_llm_design
+fsm_llm_design.ApplyResult class
+  def __init__(self, spec: dict[str, Any], applied: int, errors: tuple[str, ...], already: tuple[str, ...] = ()) -> None
+fsm_llm_design.ArtifactDiff class
+  def __init__(self, kind: str, changes: tuple[Change, ...] = ()) -> None
+  def as_dict(self) -> dict[str, Any]
+  property is_empty
+  def render(self, max_chars: int = 4000) -> str
+fsm_llm_design.Change class
+  def __init__(self, area: str, op: str, key: str, fields: tuple[FieldChange, ...] = ()) -> None
+fsm_llm_design.Decompiled class
+  def __init__(self, kind: str, spec: dict[str, Any], editable: bool, editable_reason: str) -> None
+fsm_llm_design.DesignReply class
+  def __init__(self, text: str, kind: ReplyKind, design: dict[str, Any], version: int | None = None, reason: str = '') -> None
+fsm_llm_design.DesignSession class(DurableMixin, EditMixin, FixMixin, TryMixin, LibraryMixin, SaveMixin)
+  def __init__(self, llm_interface: LLMInterface | None = None, *, config: MetaBuilderConfig | None = None, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), executables_dir: str | Path | None = None, banner: str = '', run_ports: Mapping[str, RunPort] | None = None, save_port: SavePort | None = None, library_dir: str | Path | None = None, env_file: str | Path | None = None, overwrite_names: Iterable[str] = (), try_seconds: float | None = None, history_cap: int = 20, clock: Callable[[], float] = time, agent: MetaBuilderAgent | None = None, roles: RoleFacts | None = None) -> None
+  def check(self) -> DesignReply
+  property current
+  def diff(self, a: int | None = None, b: int | None = None) -> DesignReply
+  def get_internal_state(self) -> dict[str, Any]
+  def goto(self, number: int) -> DesignReply
+  property history
+  def is_complete(self) -> bool
+  def redo(self) -> DesignReply
+  def send(self, message: str) -> DesignReply
+  def show(self) -> DesignReply
+  def snapshot(self) -> DesignSnapshot
+  def start(self, first_message: str = '', *, artifact_type: str | None = None) -> DesignReply
+  def undo(self) -> DesignReply
+  def versions(self) -> DesignReply
+fsm_llm_design.DesignSnapshot class
+  def __init__(self, active: bool = False, kind: str | None = None, loaded_name: str | None = None, session_name: str | None = None, editable: bool = False, editable_reason: str = '', model_label: str = '', banner: str = '', versions: list[dict[str, Any]] = <factory>, can_undo: bool = False, can_redo: bool = False, suggestions: list[dict[str, Any]] = <factory>, check: dict[str, Any] | None = None, diff: dict[str, Any] | None = None, run: dict[str, Any] | None = None, progress: dict[str, Any] | None = None) -> None
+  def as_dict(self) -> dict[str, Any]
+fsm_llm_design.DraftCheck class
+  def __init__(self, kind: str, report: CheckReport) -> None
+  def as_dict(self) -> dict[str, Any]
+  property errors
+  property findings
+  property info
+  property is_valid
+  property needs_repair
+  def render(self, cap: int = 2000) -> str
+  property warnings
+fsm_llm_design.DraftFinding class
+  def __init__(self, severity: str, code: str, where: str, message: str, fix: str, repairable: bool) -> None
+  def as_dict(self) -> dict[str, Any]
+  def line(self) -> str
+fsm_llm_design.DraftHistory class
+  def __init__(self, cap: int = 20, clock: Callable[[], float] = time) -> None
+  def append(self, *, kind: str, artifact: Mapping[str, Any], spec: str | None = None, requirements: Iterable[str] = (), change: str = '', source: str = 'build', warnings: Iterable[str] = (), is_valid: bool = True) -> DraftVersion
+  property can_redo
+  property can_undo
+  property cap
+  property current
+  def entries(self) -> tuple[VersionEntry, ...]
+  def get(self, number: int) -> DraftVersion | None
+  def goto(self, number: int) -> DraftVersion | None
+  def redo(self) -> DraftVersion | None
+  def render(self) -> str
+  def reset(self) -> None
+  def restore(self, versions: Iterable[DraftVersion], current_number: int) -> None
+  property revision
+  def undo(self) -> DraftVersion | None
+  property versions
+fsm_llm_design.DraftVersion class
+  def __init__(self, *, number: int, kind: str, artifact: Mapping[str, Any], spec: str | None = None, requirements: Iterable[str] = (), change: str = '', source: str = 'build', warnings: Iterable[str] = (), is_valid: bool = True, created: float = 0.0) -> None
+  property artifact
+fsm_llm_design.EditLane class
+  def __init__(self, llm: LLMInterface, *, temperature: float | None = None, max_tokens: int | None = None, clock: Any = monotonic, on_stage: Callable[[str, int, int], None] | None = None, roles: RoleFacts | None = None) -> None
+  def edit(self, spec: dict[str, Any], change: str, *, kind: str = 'fsm', max_rounds: int = 2, max_seconds: float = 300.0, registry: ExecutableRegistry | None = None, only: Iterable[str] = (), requirement: str = '') -> EditResult
+fsm_llm_design.EditOutcome class(str, Enum)
+  EditOutcome.APPLIED = 'applied'
+  EditOutcome.UNCHANGED = 'unchanged'
+  EditOutcome.REFUSED = 'refused'
+  EditOutcome.INVALID = 'invalid'
+  EditOutcome.OUTAGE = 'outage'
+fsm_llm_design.EditResult class
+  def __init__(self, outcome: EditOutcome, artifact: dict[str, Any] | None, spec: dict[str, Any] | None, note: str, ops_applied: int, errors: tuple[str, ...], rounds_used: int, seconds: float, warnings: tuple[str, ...], inherited_errors: tuple[str, ...] = (), already: tuple[str, ...] = (), ops_listed: int = 0) -> None
+  property applied
+fsm_llm_design.FieldChange class
+  def __init__(self, name: str, summary: str) -> None
+fsm_llm_design.FsmTryPort class
+  def __init__(self, llm_interface: LLMInterface | None = None, *, model: str | None = None) -> None
+  def run(self, kind: str, document: Any, *, name: str = '', messages: Sequence[str] = (), inputs: Mapping[str, str] | None = None, max_seconds: float) -> RunReport
+fsm_llm_design.HISTORY_CAP = 20
+fsm_llm_design.LibrarySavePort class
+  def __init__(self, library_dir: str | os.PathLike[str], *, registry: ExecutableRegistry | None = None, only: Iterable[str] = (), reserved: Iterable[str] | None = None, roles: RoleFacts | None = None) -> None
+  def save(self, kind: str, name: str, document: Any, *, overwrite: bool) -> SaveResult
+fsm_llm_design.MAX_ADOPT_CHARS = 2097152
+fsm_llm_design.MAX_LIBRARY_ENTRIES = 100
+fsm_llm_design.ReplyKind class(str, Enum)
+  ReplyKind.COLLECT = 'collect'
+  ReplyKind.BUILD = 'build'
+  ReplyKind.EDIT = 'edit'
+  ReplyKind.NO_CHANGE = 'no_change'
+  ReplyKind.NOT_APPLIED = 'not_applied'
+  ReplyKind.COMMAND = 'command'
+  ReplyKind.REFUSED = 'refused'
+fsm_llm_design.RunPort class(Protocol)
+  def __init__(self, *args, **kwargs)
+  def run(self, kind: str, document: Any, *, name: str, messages: Sequence[str] = (), inputs: Mapping[str, str] | None = None, max_seconds: float) -> RunReport
+fsm_llm_design.RunReport class
+  def __init__(self, kind: str, status: str, seconds: float = 0.0, reason: str = '', error: str = '', model: str = '', greeting: str = '', turns: tuple[TurnRecord, ...] = (), states: tuple[str, ...] = (), final_state: str = '', terminal: bool = False, data: tuple[tuple[str, str], ...] = (), outputs: tuple[tuple[str, str], ...] = (), answer: str = '', cut: bool = False) -> None
+  def as_dict(self) -> dict[str, Any]
+  def digest(self, cap: int = 600) -> str
+  classmethod def errored(cls, kind: str, error: str, seconds: float = 0.0, *, status: str = 'error') -> RunReport
+  classmethod def refused(cls, kind: str, reason: str) -> RunReport
+  def render(self, cap: int = 2000) -> str
+fsm_llm_design.SavePort class(Protocol)
+  def __init__(self, *args, **kwargs)
+  def save(self, kind: str, name: str, document: Any, *, overwrite: bool) -> SaveResult
+fsm_llm_design.SaveResult class
+  def __init__(self, path: Path, name: str, kind: str, warnings: tuple[str, ...] = ()) -> None
+fsm_llm_design.SavedDesign class
+  def __init__(self, name: str, kind: str, saved_at: float, loaded_name: str | None, last_saved: str | None, owned: tuple[SavedOwned, ...], current: int, versions: tuple[SavedVersion, ...]) -> None
+fsm_llm_design.SavedDocument class(tuple)
+fsm_llm_design.SubprocessRunPort class
+  def __init__(self, *, library_dir: str | os.PathLike[str] | None = None, extra_executables_dir: str | os.PathLike[str] | None = None, python: str = '/media/arxwn/data_fast/repositories/fsm_llm/.venv/bin/python', model: str | None = None, env_file: str | os.PathLike[str] | None = None, grace_seconds: float = 15.0, max_output_bytes: int = 262144, popen: Callable[..., Any] = Popen, kill_group: Callable[[int], None] = _kill_process_group) -> None
+  def run(self, kind: str, document: Any, *, name: str = '', messages: Sequence[str] = (), inputs: Mapping[str, str] | None = None, max_seconds: float) -> RunReport
+fsm_llm_design.Suggestion class
+  def __init__(self, number: int, severity: str, code: str, where: str, title: str, detail: str, change: str) -> None
+  def as_dict(self) -> dict[str, object]
+fsm_llm_design.TRY_SECONDS dict
+fsm_llm_design.TurnRecord class
+  def __init__(self, message: str, reply: str, state: str, keys: tuple[str, ...] = ()) -> None
+  def as_dict(self) -> dict[str, Any]
+fsm_llm_design.VersionEntry class
+  def __init__(self, number: int, source: str, change: str, is_valid: bool, is_current: bool, created: float) -> None
+fsm_llm_design.apply_ops def(spec: dict[str, Any], ops: Any, roles: RoleFacts | None = None, kind: str = 'fsm') -> ApplyResult
+fsm_llm_design.change_for def(suggestions: Iterable[Suggestion], which: str | Iterable[int]) -> str
+fsm_llm_design.check_draft def(kind: str, document: Any, *, registry: ExecutableRegistry | None = None, only: Iterable[str] = (), roles: RoleFacts | None = None) -> DraftCheck
+fsm_llm_design.decompile def(kind: str, document: Any, *, registry: ExecutableRegistry | None = None, roles: RoleFacts | None = None) -> Decompiled
+fsm_llm_design.diff_artifacts def(kind: str, old: Mapping[str, Any], new: Mapping[str, Any]) -> ArtifactDiff
+fsm_llm_design.find_design def(root: str | os.PathLike[str], name: str, *, cap: int = 20) -> SavedDesign
+fsm_llm_design.find_saved def(root: str | Path, name: str, kind: str | None = None) -> SavedDocument
+fsm_llm_design.library_folder def(kind: str) -> str
+fsm_llm_design.list_saved_sessions def(root: str | os.PathLike[str]) -> list[dict[str, Any]]
+fsm_llm_design.run_change def(report: RunReport) -> str
+fsm_llm_design.run_chat def(session: DesignSession, *, read: Callable[[str], str], write: Callable[[str], None], notice: Callable[[str], None] | None = None, opening: str = '', library: str | None = None, model: str | None = None, overwrite: bool = False, show_working: bool = False, clock: Callable[[], float] = monotonic) -> int
+fsm_llm_design.show_draft def(kind: str, document: Any) -> str
+fsm_llm_design.suggestions_from def(check: DraftCheck, *, cap: int = 12) -> tuple[Suggestion, ...]
 # fsm_llm_okf
 fsm_llm_okf.INCOMPLETE_CODES = ('max-total-bytes', 'max-files', 'load-deadline', 'check-deadline')
 fsm_llm_okf.OKFBundle class

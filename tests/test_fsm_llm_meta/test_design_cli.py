@@ -1,18 +1,15 @@
-"""Tests for ``fsm-llm-meta --chat`` and ``--edit NAME`` (plan 030aea07, step 12).
+"""Tests for the ``fsm-llm-design`` command (``fsm_llm_design.cli``).
 
 The command line over a scripted model and piped stdin (the ``_Cli`` pattern of ``test_meta_cli.py``,
-with ``meta_cli.DesignSession`` replaced by a factory that injects the scripted interface). The rows
+with ``design_cli.DesignSession`` replaced by a factory that injects the scripted interface). The rows
 hold the entry from these sides:
 
-(a) usage errors (exit 2): the one-shot flags do not combine with the chat, ``--edit`` needs a library;
-(b) ``--chat``: a piped session end to end, the library written only by ``/save``, the type hint, the
-    exit codes (0 after ``/quit`` or the end of the input, 130 for Ctrl-C, 1 for no model);
-(c) ``--edit NAME``: a saved FSM opens as version 1, a missing or ambiguous name exits 1 before any
-    model call, a read-only document opens with its reason, ``--overwrite``;
-(d) ``--help`` lists the new flags; ``MetaBuilderAgent.start(artifact_type=)`` and
-    ``DesignSession.save(overwrite=)`` (the two small additions the chat needs);
-(e) the one-shot modes stay as they were: ``_save`` shares the draft checker's policy;
-(f) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
+(a) usage errors (exit 2): a flag of the one-shot build is no flag here, a bad ``--type``;
+(b) the chat with no mode flag: the exit codes, a missing env file, the role flags;
+(c) ``--edit NAME``: a missing or refused name exits 1 before any model call, a document with
+    errors opens and ``/save`` asks for ``/save!``;
+(d) ``MetaBuilderAgent.start(artifact_type=)``, the small addition the chat needs;
+(e) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
 """
 
 from __future__ import annotations
@@ -25,11 +22,12 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.meta import cli as meta_cli
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.meta.builder import MetaBuilderAgent
 from fsm_llm.meta.definitions import MetaBuilderConfig
-from fsm_llm.meta.design import DesignSession
 from fsm_llm.meta.exceptions import MetaBuilderError
+from fsm_llm_design import DesignSession
+from fsm_llm_design import cli as design_cli
 
 from .conftest import ScriptedMetaLLM, workflow_reply
 from .test_design_chat import GREETING_FSM
@@ -47,7 +45,7 @@ def _say_start(text: str) -> str:
 
 
 class _Chat:
-    """Runs ``meta_cli.main`` with a chat flag against a scripted model and piped stdin."""
+    """Runs ``design_cli.main`` against a scripted model and piped stdin."""
 
     def __init__(
         self, monkeypatch, capsys, llm: ScriptedMetaLLM, stdin: str = ""
@@ -58,12 +56,12 @@ class _Chat:
         def factory(**kwargs: Any) -> DesignSession:
             return real(llm_interface=llm, **kwargs)
 
-        monkeypatch.setattr(meta_cli, "DesignSession", factory)
+        monkeypatch.setattr(design_cli, "DesignSession", factory)
         monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
 
     def __call__(self, *argv: str, model: bool = True) -> tuple[int, str, str]:
         args = ["--model", _MODEL, *argv] if model else list(argv)
-        code = meta_cli.main(args)
+        code = design_cli.main(args)
         captured = self.capsys.readouterr()
         return code, captured.out, captured.err
 
@@ -78,7 +76,7 @@ def chat(monkeypatch, capsys):
 
 def _usage_exit(capsys, *argv: str) -> str:
     with pytest.raises(SystemExit) as info:
-        meta_cli.main(["--model", _MODEL, *argv])
+        design_cli.main(["--model", _MODEL, *argv])
     assert info.value.code == 2
     return capsys.readouterr().err
 
@@ -88,18 +86,53 @@ def _usage_exit(capsys, *argv: str) -> str:
 
 class TestUsageErrors:
     def test_a_bad_type_is_still_refused_by_argparse(self, capsys):
-        assert "invalid choice" in _usage_exit(capsys, "--chat", "--type", "robot")
+        assert "invalid choice" in _usage_exit(capsys, "--type", "robot")
+
+    def test_a_flag_of_the_one_shot_build_is_a_usage_error(self, capsys):
+        err = _usage_exit(capsys, "--request", "x")
+        assert "unrecognized arguments: --request x" in err
 
 
-# --------------------------------------------------------------------------- (b) --chat
+# --------------------------------------------------------------------------- (b) the chat
 
 
 class TestChat:
     def test_a_missing_env_file_exits_one(self, chat, tmp_path):
-        code, out, err = chat(CountingLLM())(
-            "--chat", "--env-file", str(tmp_path / "no")
-        )
-        assert code == 1 and out == "" and "fsm-llm-meta: error:" in err
+        code, out, err = chat(CountingLLM())("--env-file", str(tmp_path / "no"))
+        assert code == 1 and out == "" and "fsm-llm-design: error:" in err
+
+    def test_a_bad_role_file_is_refused_before_any_model_call(self, chat, tmp_path):
+        llm = ScriptedMetaLLM()
+        code, _, err = chat(llm)("--role-catalog", str(tmp_path / "no.json"))
+
+        assert code == 1 and "--role-catalog:" in err and llm.requests == []
+
+
+class TestRoleFlags:
+    """The design session gets the same facts as a one-shot build: the flags are the
+    operator's, the session never takes them from a reply."""
+
+    @pytest.fixture
+    def sessions(self, monkeypatch):
+        seen: list[dict[str, Any]] = []
+        llm = ScriptedMetaLLM()
+
+        def factory(**kwargs: Any) -> DesignSession:
+            seen.append(kwargs)
+            return DesignSession(llm_interface=llm, **kwargs)
+
+        monkeypatch.setattr(design_cli, "DesignSession", factory)
+        monkeypatch.setattr(sys, "stdin", io.StringIO("/quit\n"))
+        return seen
+
+    def test_no_flag_gives_no_facts_and_allow_roles_gives_facts_with_no_connection(
+        self, sessions
+    ):
+        assert design_cli.main(["--model", _MODEL]) == 0
+        assert design_cli.main(["--model", _MODEL, "--allow-roles"]) == 0
+        off, on = sessions
+        assert off["roles"] is None
+        assert on["roles"] == RoleFacts.allow_list()
 
 
 def _say(text: str) -> dict[str, Any]:
@@ -118,7 +151,7 @@ class TestEdit:
             "--edit", "nope", "--library", str(tmp_path)
         )
         assert code == 1 and out == ""
-        assert err == "fsm-llm-meta: error: There is no 'nope' in the library.\n"
+        assert err == "fsm-llm-design: error: There is no 'nope' in the library.\n"
         assert llm.calls == 0 and llm.requests == []
 
     def test_a_name_the_library_refuses_exits_one(self, chat, tmp_path):
@@ -138,10 +171,10 @@ class TestEdit:
         assert (tmp_path / "fsms" / "copy.json").is_file()
 
 
-# --------------------------------------------------------------------------- (d) help and small additions
+# --------------------------------------------------------------------------- (d) small additions
 
 
-class TestHelpAndAdditions:
+class TestAdditions:
     def test_the_agent_start_refuses_an_unknown_type_and_stays_unstarted(self):
         agent = MetaBuilderAgent(
             MetaBuilderConfig(model="m"), llm_interface=CountingLLM()
@@ -151,10 +184,7 @@ class TestHelpAndAdditions:
         assert "Welcome" in agent.start()  # nothing was started: a retry works
 
 
-# --------------------------------------------------------------------------- (e) the one-shot modes
-
-
-# --------------------------------------------------------------------------- (f) planted mutants
+# --------------------------------------------------------------------------- (e) planted mutants
 
 
 class TestMutants:

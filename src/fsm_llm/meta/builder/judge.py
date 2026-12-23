@@ -3,7 +3,7 @@
 ``judge_reply`` assembles a reply (``assembly.assemble_reply``) and checks what it assembled;
 ``repair_text`` is what a repair round tells the model about a verdict that did not stand. Both
 are plain functions of their arguments: the meta FSM's handler (``handlers.py``) maps a verdict to
-context keys, and the op lane of ``fsm_llm.meta.design`` reads it directly.
+context keys, and the op lane of ``fsm_llm_design`` reads it directly.
 """
 
 from __future__ import annotations

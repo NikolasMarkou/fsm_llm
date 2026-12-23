@@ -23,8 +23,12 @@ from fsm_llm.core.definitions.call_chain import DONE, FAILED, ChainStep, call_ch
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.core.verify.check import CheckReport, check_executable
-from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.meta.definitions import BuildProgress
+from fsm_llm.engine.executables import (
+    ExecutableRegistry,
+    bases_lookup,
+    default_registry,
+)
+from fsm_llm.meta.definitions import ArtifactType, BuildProgress
 from fsm_llm.meta.exceptions import BuilderError
 from fsm_llm.text import safe_text
 
@@ -481,3 +485,35 @@ def assemble_agent(
         [] if base else ["Pattern not set"],
         required or check_document(document, allowed, lookup).errors,
     )
+
+
+def save_policy(
+    kind: str,
+    registry: ExecutableRegistry | None = None,
+    only: Iterable[str] = (),
+) -> dict[str, Any]:
+    """The ``allow`` and ``bases`` keywords of a save of ``kind``.
+
+    A workflow may name the targets the build was offered (``workflow_targets``, narrowed by
+    ``only``), an agent extends the bases (``agent_bases``); callables and tools are never allowed.
+    ``{}`` for an FSM. ``ValueError`` for an unknown kind or an ``only`` id that does not qualify.
+    """
+    kinds = tuple(t.value for t in ArtifactType)
+    if kind not in kinds:
+        raise ValueError(f"kind must be one of {kinds}, got {kind!r}")
+    if kind == "fsm":
+        return {}
+    registry = default_registry() if registry is None else registry
+    targets = (
+        workflow_targets(registry, only)
+        if kind == "workflow"
+        else agent_bases(registry)
+    )
+    return {
+        "allow": {
+            "executables": [t.id for t in targets],
+            "callables": [],
+            "tools": [],
+        },
+        "bases": bases_lookup(registry),
+    }

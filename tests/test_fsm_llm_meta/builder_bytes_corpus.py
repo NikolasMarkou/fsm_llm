@@ -305,7 +305,7 @@ def _assembly_cases(record: dict[str, str]) -> None:
 def _decompiled_cases(record: dict[str, str]) -> None:
     from fsm_llm.meta.builder import assembly
     from fsm_llm.meta.definitions import ArtifactType
-    from fsm_llm.meta.design import decompile
+    from fsm_llm_design import decompile
 
     for folder in ("meta_builds", "design"):
         for path in sorted((ROOT / "tests" / "fixtures" / folder).glob("*.json")):
@@ -357,16 +357,16 @@ def _design_cases(record: dict[str, str]) -> None:
     edit prompt and the op refusals, the scripted op lane (the request it sends and what it
     returns) and ``show`` and ``diff`` of the three design fixtures. Only calls the PARENT of step
     31 accepts, so the golden is written from it."""
-    from fsm_llm.meta.design import (
+    from fsm_llm.testing import ScriptedLLM
+    from fsm_llm_design import (
         EditLane,
         apply_ops,
         decompile,
         diff_artifacts,
     )
-    from fsm_llm.meta.design import ops as ops_module
-    from fsm_llm.meta.design.decompile import spec_text
-    from fsm_llm.meta.design.show import show_draft
-    from fsm_llm.testing import ScriptedLLM
+    from fsm_llm_design import ops as ops_module
+    from fsm_llm_design.decompile import spec_text
+    from fsm_llm_design.show import show_draft
 
     record["design/ops"] = _safe(lambda: list(ops_module.OPS))
     record["design/response-format"] = _safe(lambda: ops_module.RESPONSE_FORMAT)

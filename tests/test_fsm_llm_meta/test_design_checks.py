@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.meta.design.checks``: no model call.
+"""Tests for ``fsm_llm_design.checks``: no model call.
 
 The draft is judged in ONE place. These rows hold that a workflow or agent document is judged
 with the allow-list and bases a library save uses (compared against the real
@@ -22,14 +22,14 @@ from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.core.verify.check import CheckFinding, CheckReport
 from fsm_llm.engine.executables import default_registry
 from fsm_llm.meta import cli as meta_cli
-from fsm_llm.meta.builders.executables import compile_agent, compile_workflow
-from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
-from fsm_llm.meta.design import (
-    DraftCheck,
-    check_draft,
+from fsm_llm.meta.builders.executables import (
+    compile_agent,
+    compile_workflow,
     save_policy,
 )
-from fsm_llm.meta.design.checks import plain
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
+from fsm_llm_design import DraftCheck, check_draft
+from fsm_llm_design.checks import plain
 
 
 @pytest.fixture(scope="module")
