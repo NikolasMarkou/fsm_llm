@@ -46,17 +46,14 @@ import typing
 
 MODULES = (
     "fsm_llm",
-    "fsm_llm.skills",
     "fsm_llm.core.codes",
     "fsm_llm.core.names",
     "fsm_llm.core.results",
     "fsm_llm.core.verify.executable",
     "fsm_llm.core.verify.flow",
     "fsm_llm.frontmatter",
-    "fsm_llm.okf",
     "fsm_llm.engine.context",
     "fsm_llm.engine.executables",
-    "fsm_llm.engine.okf_bridge",
     "fsm_llm.core.definitions.executable",
     "fsm_llm.core.definitions.executable_instance",
     "fsm_llm.core.definitions.executable_pattern",
@@ -70,6 +67,12 @@ MODULES = (
     "fsm_llm.synthesis",
     "fsm_llm.testing",
     "fsm_llm.workflows",
+    # the distributions of packages/
+    "fsm_llm_okf",
+    "fsm_llm_okf.agent_tools",
+    "fsm_llm_okf.handler",
+    "fsm_llm_skills",
+    "fsm_llm_skills.agent_tools",
 )
 
 # Modules with no `__all__`: the public names are listed here.

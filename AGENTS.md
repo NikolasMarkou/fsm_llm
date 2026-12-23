@@ -7,9 +7,9 @@ The target design is `docs/idea.md` (one page, eight laws). Read it before desig
 
 ## Scope
 
-One distribution: `llm-fsm` on PyPI (`pip install llm-fsm`; `fsm-llm` on PyPI is a different project, never install that name). The import package `fsm_llm` is `src/fsm_llm/` (setuptools, src layout). Always use the project virtualenv: `.venv/bin/python`.
+The kernel and its library are one distribution: `llm-fsm` on PyPI (`pip install llm-fsm`; `fsm-llm` on PyPI is a different project, never install that name). Its import package `fsm_llm` is `src/fsm_llm/` (setuptools, src layout). What `docs/idea.md` does not name is a distribution of its own under `packages/`, released with the kernel at the same version and pinned to it: `llm-fsm-okf` (import `fsm_llm_okf`) and `llm-fsm-skills` (import `fsm_llm_skills`). `fsm_llm` imports none of them. Always use the project virtualenv: `.venv/bin/python`.
 
-- In: `src/fsm_llm/`, `tests/`, `examples/`, `docs/idea.md`, `scripts/`, `evaluation/`, `.github/workflows/`, root build and policy files.
+- In: `src/fsm_llm/`, `packages/`, `tests/`, `examples/`, `docs/idea.md`, `scripts/`, `evaluation/`, `.github/workflows/`, root build and policy files.
 - Out: `build/`, `dist/`, `logs/`, `src/fsm_llm.egg-info/`. `plans/` is gitignored.
 
 ## Architecture
@@ -32,7 +32,7 @@ flowchart TD
         handlers[handlers]
         policy[policy: approval, HITL]
         tools[tools]
-        siblings[context, okf, skills: independent siblings]
+        siblings[context]
         runtime[runtime: event log, JSONL and blob stores, turn scope]
         llm[llm: LLMInterface, the one litellm import]
         core[core: definitions, expressions, verify, visualize]
@@ -83,7 +83,6 @@ Each package has one `AGENTS.md` with its rules. Read it, and the one-line rule 
 | `engine/` | `API`, `FSMManager`, the turn pipeline, the state kinds (`kinds/`), settle of `call`, `parallel` and `wait` (`api/`), executables, the registry and the `Runner` (`executables/`) |
 | `simulation/` | The generic simulator and its statistics |
 | `security/`, `constants.py`, `aio.py`, `env.py`, `fileio.py`, `logging.py`, `memory.py`, `text.py`, `frontmatter.py`, `cli_support.py` | The kernel: standard library only, importable from anywhere |
-| `okf/`, `skills/` | Open Knowledge Format bundles and Agent Skills folders: loaders and one-file editors |
 | `agents/` | Agent patterns as JSON files (`patterns/`) plus their primitives, MCP, A2A, memory |
 | `reasoning/`, `workflows/`, `synthesis/` | Strategies as JSON files; the workflow builder; runtime FSM synthesis behind gates G1 to G7 |
 | `meta/`, `monitor/`, `eval/`, `testing/` | The meta-builder and design chat; the FastAPI dashboard; conversation evals; public test doubles |
@@ -104,8 +103,8 @@ fsm-llm-visualize --fsm <path.json> [--format ascii|mermaid|dot]
 fsm-llm-meta [--request TEXT --type fsm|workflow|agent | --chat | --edit NAME | --resume NAME]
 fsm-llm-monitor [--library DIR] [--event-log DIR] [--okf DIR] [--skills DIR]   # dashboard at http://127.0.0.1:8420
 fsm-llm-eval run <dataset>                                # run conversation evals
-fsm-llm-okf <validate|list|show|search|export>            # Open Knowledge Format bundles
-fsm-llm-skills <validate|list|show> PATH...               # Agent Skills folders
+fsm-llm-okf <validate|list|show|search|export>            # Open Knowledge Format bundles (distribution llm-fsm-okf)
+fsm-llm-skills <validate|list|show> PATH...               # Agent Skills folders (distribution llm-fsm-skills)
 ```
 
 Exit codes: 0 ok, 1 failure, 2 usage error (argparse; `fsm-llm-eval` exits 1 for it and 2 only below `--fail-under`), 130 Ctrl-C. Every command prints its flags with `--help`.
@@ -191,15 +190,15 @@ FSM definition (JSON, default `version` 5.0):
 
 ## Dependencies
 
-Core: loguru, litellm, pydantic (>=2.11), python-dotenv, pyyaml, tenacity (needed by litellm, do not remove). Extras add third-party packages only: `monitor`, `mcp`, `otel`, `a2a`, `dev`, `all`; every subpackage ships in every install. `constraints.txt` pins every direct dependency exactly and `tests/test_packaging.py` holds the ranges to the pins.
+Core: loguru, litellm, pydantic (>=2.11), python-dotenv, pyyaml, tenacity (needed by litellm, do not remove). Extras add third-party packages (`monitor`, `mcp`, `otel`, `a2a`, `dev`) or a sibling distribution at the exact version (`okf`, `skills`); `all` is their union. Every subpackage under `src/fsm_llm/` ships in every install. `constraints.txt` pins every direct dependency exactly and `tests/test_packaging.py` holds the ranges to the pins.
 
 ## Working here
 
 ```bash
 make test           # pytest -v
-make lint           # ruff check src/ tests/
+make lint           # ruff check src/ packages/ tests/
 make format         # ruff format src/ tests/
-make type-check     # python -m mypy -p fsm_llm
+make type-check     # mypy over fsm_llm and every package of packages/
 make lint-imports   # the import contracts of .importlinter
 make api-snapshot   # regenerate tests/fixtures/api_snapshot.txt
 make changelog-check
@@ -214,6 +213,7 @@ pytest -m "not slow"
 - A behaviour change needs a test that fails on the parent commit.
 - Style: ruff (py311, line 88), mypy with the pydantic plugin, `from fsm_llm.logging import logger`, one static `__all__` per `__init__.py`. No emoji and no em dash in text this repository writes.
 - New subpackage: under `src/fsm_llm/`, add it to `_EXPECTED_SUBPACKAGES` in `tests/test_packaging.py`, give it a same-named extra, never import it from `fsm_llm/__init__.py`. A new layer package goes into `LAYER_PACKAGES` and `.importlinter` instead.
+- New distribution: `packages/<name>/pyproject.toml` and `packages/<name>/src/<import_name>/`, pinned to `llm-fsm==<version>`, with a same-named extra in the root `pyproject.toml`. Name it in the install lines, the mypy and coverage lines, `.importlinter` (`root_packages` and the contract that keeps `fsm_llm` off it) and `MODULES` of `scripts/api_snapshot.py`; `tests/test_packaging.py` fails on a miss. It imports no underscore name of `fsm_llm`.
 - CI (`.github/workflows/python-package.yml`): a `lint` job, a `supply-chain` job, a `dependency-review` job and a `test` matrix (Linux on Python 3.11 to 3.15, Windows on 3.11 and 3.15); every leg runs pytest `-m "not slow and not real_llm and not integration"` with no deselect. Every `uses:` is a 40-hex commit SHA with its release tag in a trailing comment.
 - Release: one pushed tag `vX.Y.Z` runs `.github/workflows/release.yml`; the version is in `pyproject.toml` and `src/fsm_llm/__version__.py`. The steps are in `CONTRIBUTING.md`, "Releasing". Add an `Unreleased` entry to `CHANGELOG.md` for every public removal or rename.
 - The examples scorer is `scripts/eval_examples.py` (`make eval-examples`), not in the wheel. Its scores are comparable only within one scorer version and one model; the run log is `EVALUATE.md`.

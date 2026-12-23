@@ -6,7 +6,7 @@ Purpose: The web dashboard of FSM-LLM (`fsm-llm-monitor`): a FastAPI server (RES
 ## Scope
 
 - Here: the CLI, the HTTP layer, the in-process manager of launched instances, the event and log buffers, the Steps mode of the Builder, the Knowledge replies, the read-only event log views, the front end.
-- Not here: the engine (`fsm_llm.engine`), agent patterns (`fsm_llm.agents`), the design session (`fsm_llm.meta.design`), the file rules of OKF and Skills (`fsm_llm.okf`, `fsm_llm.skills`), the event log format (`fsm_llm.runtime`).
+- Not here: the engine (`fsm_llm.engine`), agent patterns (`fsm_llm.agents`), the design session (`fsm_llm.meta.design`), the file rules of OKF and Skills (`fsm_llm_okf`, `fsm_llm_skills`), the event log format (`fsm_llm.runtime`).
 - Imported by name (`fsm_llm.monitor`), never by `import fsm_llm`; no layer below imports it. The import needs the `monitor` extra (fastapi, uvicorn, jinja2); constructing `OTELExporter` needs the `otel` extra.
 - `static/**/*` and `templates/*` ship as package data. No bundler, npm or transpile: the files are served as written.
 
@@ -19,7 +19,7 @@ Purpose: The web dashboard of FSM-LLM (`fsm-llm-monitor`): a FastAPI server (RES
 | `instance_manager/` | `InstanceManager`: the shell `manager.py` plus the mixins of `fsm.py`, `agent.py`, `pipeline.py`, `lifecycle.py`, `snapshots.py`; `managed.py` (`ManagedFSM`, `ManagedAgent`, `PipelineRun`), `handlers.py` (observer handlers), `registry.py` (`build_executable_registry`), `roles.py` (`build_role_catalog`), `examples.py` (presets), `surface.py` (type declarations of the names the mixins share) |
 | `collector.py` | `EventCollector` (bounded buffers, cursor readers for `/ws`) and `redact_context` |
 | `eventlog.py` | Read-only functions over an `EventLog`: `list_logs`, `timeline`, `runs` |
-| `knowledge.py` | The replies of the Knowledge routes over `fsm_llm.okf` and `fsm_llm.skills`: list, view, validate, save, create, delete |
+| `knowledge.py` | The replies of the Knowledge routes over `fsm_llm_okf` and `fsm_llm_skills`: list, view, validate, save, create, delete |
 | `pipeline.py` | Steps mode: `load_tools`, `catalog`, `compile_pipeline`, `read_pipeline`, `tool_preset`, `check_preset`, `pipeline_targets` |
 | `otel.py` | `OTELExporter` |
 | `definitions.py`, `constants.py`, `exceptions.py` | Request, snapshot and config models; event names and bounds; `MonitorError` and its subclasses |
@@ -53,7 +53,7 @@ What the dashboard shows and writes:
 
 - Everything shown from a context, a trace or a run result goes through `collector.redact_context` (it uses `has_internal_prefix` and `is_forbidden_context_entry`): never re-inline a key filter, never call `str(value)` before it. `/ws` serializes with `redacting_json_default`, never `default=str`. `show_internal_keys=True` still hides secret-looking entries, and `snapshot_from_api` hides internal keys unless told otherwise.
 - The event log is read only: `eventlog.py` never appends, forks, resumes, prunes or locks, and a reply carries shape fields only (no blob, ref, prompt, reply or user text).
-- Knowledge files are written only by the writers of `fsm_llm.okf` and `fsm_llm.skills`, which confine the names; never join a request value onto a root here. A save carries `expected_digest` (null is an exclusive create) and a delete carries `digest`; a stale digest is a 409 and there is no overwrite path. The editor text is the stored file byte for byte.
+- Knowledge files are written only by the writers of `fsm_llm_okf` and `fsm_llm_skills`, which confine the names; never join a request value onto a root here. A save carries `expected_digest` (null is an exclusive create) and a delete carries `digest`; a stale digest is a 409 and there is no overwrite path. The editor text is the stored file byte for byte.
 - An error body is `{"detail": ...}`. A message that may name a path is logged and answered with a fixed text; never widen `_raise_http` to return exception `details`.
 - Usage is read through `usage()` only; never call `reset_usage()`.
 

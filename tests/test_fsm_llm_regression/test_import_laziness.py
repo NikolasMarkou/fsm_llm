@@ -3,9 +3,11 @@
 Plan d454fd62, step 96; merged into one child process by plan ace7a8c8, step 3 (D-037). The
 package is lazy on purpose: `fsm_llm/__init__.py` never imports a subpackage (they import
 `from fsm_llm import API`, and `monitor` would drag fastapi into a core install), and the layer
-packages above the core (`okf`, `skills`, `tools`, `policy`) and the shared kernel modules that
+packages above the core (`tools`, `policy`, `simulation`) and the shared kernel modules that
 only they use (`text`, `frontmatter`, `cli_support`) load when a caller imports them by name.
-The public API needs the core layers, so those load.
+The public API needs the core layers, so those load. The distributions under `packages/`
+(import names `fsm_llm_*`) sit on top of the kernel wheel: neither `import fsm_llm` nor
+`import fsm_llm.agents` loads one.
 
 The allowed set is measured, not argued: `EAGER` is what `import fsm_llm` loads in a fresh
 `python -I` process (first-level names below `fsm_llm`). The test pins it exactly, so a new
@@ -77,8 +79,6 @@ SUBPACKAGES = (
 )
 #: Layer packages and kernel modules that load only on request.
 ON_REQUEST = (
-    "okf",
-    "skills",
     "tools",
     "policy",
     "simulation",
@@ -88,6 +88,9 @@ ON_REQUEST = (
     "run_cli",
     "runner",
 )
+#: The prefix of every import package of a distribution under `packages/`. The check is
+#: by prefix, not by a list, so a new distribution is covered the day it is created.
+APPLICATION_PREFIX = "fsm_llm_"
 #: Third-party packages a core import must not pull in (the extras bring them).
 HEAVY_THIRD_PARTY = ("pytest", "fastapi", "uvicorn", "mcp", "opentelemetry")
 #: Dotted modules (a package name stands for itself and everything below it) that must not be
@@ -149,16 +152,8 @@ _PROBE = (
 )
 
 
-def loaded_by_import(src_root: Path = REPO / "src") -> dict[str, list[str]]:
-    """What `import fsm_llm` loads from the tree whose `src` directory is *src_root*.
-
-    Interface contract: *src_root* contains the `fsm_llm` package directory. Runs one
-    `python -I` child (so no user site, no `PYTHONPATH`, no cwd on the path) with the model-server
-    variables on a closed port and a 120 s timeout; raises `AssertionError` with the child's stderr
-    when the import fails. Returns `{"modules": [...], "heavy": [...]}`: every loaded dotted
-    `fsm_llm` module (sorted) and the heavy third-party packages that were loaded.
-    """
-    code = _PROBE.format(root=str(src_root), heavy=HEAVY_THIRD_PARTY)
+def _child(code: str) -> dict[str, list[str]]:
+    """Run *code* in one `python -I` child and return the JSON object it prints."""
     done = subprocess.run(
         [sys.executable, "-I", "-c", code],
         capture_output=True,
@@ -180,6 +175,19 @@ def loaded_by_import(src_root: Path = REPO / "src") -> dict[str, list[str]]:
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
+
+
+def loaded_by_import(src_root: Path = REPO / "src") -> dict[str, list[str]]:
+    """What `import fsm_llm` loads from the tree whose `src` directory is *src_root*.
+
+    Interface contract: *src_root* contains the `fsm_llm` package directory. Runs one
+    `python -I` child (so no user site, no `PYTHONPATH`, no cwd on the path) with the model-server
+    variables on a closed port and a 120 s timeout; raises `AssertionError` with the child's stderr
+    when the import fails. Returns `{"modules": [...], "heavy": [...]}`: every loaded dotted
+    `fsm_llm` module (sorted) and the heavy third-party packages that were loaded.
+    """
+    code = _PROBE.format(root=str(src_root), heavy=HEAVY_THIRD_PARTY)
+    return _child(code)
 
 
 # The same child for `import <module>`: what a subpackage pulls in with it (plan c720601d,
@@ -204,26 +212,30 @@ def loaded_by_import_of(module: str, src_root: Path = REPO / "src") -> list[str]
     fails. Returns the sorted module names.
     """
     code = _PROBE_SUBPACKAGE.format(root=str(src_root), module=module)
-    done = subprocess.run(
-        [sys.executable, "-I", "-c", code],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=REPO,
-        env={
-            "PATH": os.environ.get("PATH", ""),
-            "OLLAMA_API_BASE": "http://127.0.0.1:9",
-            "OLLAMA_HOST": "http://127.0.0.1:9",
-            "LITELLM_LOCAL_MODEL_COST_MAP": "True",
-            **(
-                {"SYSTEMROOT": os.environ["SYSTEMROOT"]}
-                if "SYSTEMROOT" in os.environ
-                else {}
-            ),
-        },
+    return _child(code)["modules"]
+
+
+# The child for the distributions under `packages/`: the kernel tree and every
+# `packages/*/src` go on the path, so an application package is importable whether or
+# not it is installed, and a guarded import of one would load it.
+_PROBE_APPLICATIONS = (
+    "import json, sys\n"
+    "sys.path[:0] = {roots!r}\n"
+    "import {modules}\n"
+    "mods = sorted(m for m in sys.modules if m.startswith({prefix!r}))\n"
+    "print(json.dumps({{'modules': mods}}))\n"
+)
+
+
+def application_modules_loaded_by(*modules: str) -> list[str]:
+    """Every loaded module named `fsm_llm_*` after importing *modules* in one child."""
+    roots = [REPO / "src", *sorted((REPO / "packages").glob("*/src"))]
+    code = _PROBE_APPLICATIONS.format(
+        roots=[str(root) for root in roots],
+        modules=", ".join(modules),
+        prefix=APPLICATION_PREFIX,
     )
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)["modules"]
+    return _child(code)["modules"]
 
 
 def first_level(modules: list[str]) -> set[str]:
@@ -302,6 +314,27 @@ class TestImportFsmLlmIsLazy:
         )
 
         assert unclassified == set(), unclassified
+
+
+class TestTheKernelLoadsNoApplicationPackage:
+    """`import fsm_llm` and `import fsm_llm.agents` load no `fsm_llm_*` module.
+
+    The distributions under `packages/` import the kernel wheel, never the reverse:
+    an agent gets their tools when the host imports the application package by name.
+    """
+
+    @pytest.mark.parametrize("module", ["fsm_llm", "fsm_llm.agents"])
+    def test_the_import_loads_no_application_module(self, module: str) -> None:
+        assert application_modules_loaded_by(module) == []
+
+    def test_the_probe_reports_an_application_package_that_is_imported(self) -> None:
+        """The check above is not vacuous: every package on disk shows when imported."""
+        on_disk = sorted(
+            path.parent.name for path in (REPO / "packages").glob("*/src/*/__init__.py")
+        )
+        assert on_disk, "no distribution found under packages/"
+        assert all(name.startswith(APPLICATION_PREFIX) for name in on_disk), on_disk
+        assert set(on_disk) <= set(application_modules_loaded_by(*on_disk))
 
 
 @pytest.fixture(scope="module")

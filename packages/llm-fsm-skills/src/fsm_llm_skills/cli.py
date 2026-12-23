@@ -35,14 +35,14 @@ from fsm_llm.constants import (
     CLI_EXIT_FAILURE,
     CLI_EXIT_OK,
 )
-from fsm_llm.core.definitions import SkillError
-from fsm_llm.skills.constants import (
+from fsm_llm.text import capped_line, strip_unsafe_text, text_page
+from fsm_llm_skills.constants import (
     SKILL_CATALOG_DESCRIPTION_CHARS,
     SKILL_LIST_MAX_ITEMS,
     SKILL_MAX_LOAD_SECONDS,
     SKILL_READ_PAGE_CHARS,
 )
-from fsm_llm.text import capped_line, strip_unsafe_text, text_page
+from fsm_llm_skills.errors import SkillError
 
 from .catalog import SkillCatalog, SkillLimits, incomplete_note, load_skills
 

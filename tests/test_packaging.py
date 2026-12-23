@@ -103,8 +103,31 @@ def _package_dirs() -> dict[str, pathlib.Path]:
 #: construction.
 PACKAGE_DIRS: dict[str, pathlib.Path] = _package_dirs()
 
-#: Every importable top-level package name.
+#: Every importable top-level package name of the kernel wheel.
 SRC_PACKAGES: frozenset[str] = frozenset(PACKAGE_DIRS)
+
+
+def _distribution_dirs() -> dict[str, pathlib.Path]:
+    """Distribution name -> its directory, for every `packages/<name>/pyproject.toml`."""
+    return {
+        p.parent.name: p.parent
+        for p in sorted((_REPO_ROOT / "packages").glob("*/pyproject.toml"))
+    }
+
+
+#: The distributions that sit on the kernel wheel, by directory name.
+DISTRIBUTIONS: dict[str, pathlib.Path] = _distribution_dirs()
+
+#: Import name -> source directory of the one package of each distribution.
+APP_PACKAGE_DIRS: dict[str, pathlib.Path] = {
+    child.name: child
+    for directory in DISTRIBUTIONS.values()
+    for child in sorted((directory / "src").iterdir())
+    if (child / "__init__.py").is_file()
+}
+
+#: Every package the repository's tools (ruff, mypy, coverage) must be told about.
+ALL_PACKAGES: frozenset[str] = SRC_PACKAGES | frozenset(APP_PACKAGE_DIRS)
 
 #: Every package directly under `src/fsm_llm/`, derived from disk.
 _ON_DISK_PACKAGES: frozenset[str] = _packages_under(PACKAGE_DIRS["fsm_llm"])
@@ -124,12 +147,10 @@ LAYER_PACKAGES: frozenset[str] = frozenset(
         "engine",
         "handlers",
         "llm",
-        "okf",
         "policy",
         "runtime",
         "security",
         "simulation",
-        "skills",
         "tools",
     }
 )
@@ -186,7 +207,8 @@ def _slot_pyproject_isort() -> set[str]:
 
 def _slot_type_check(rel: str, needle: str) -> set[str]:
     """Packages type-checked by a build file: the `-p` names of its mypy line."""
-    return set(re.findall(rf"\bmypy\b.*?-p {_PKG}\b", _one_line(rel, needle)))
+    line = _one_line(rel, needle)
+    return set(re.findall(rf"-p {_PKG}\b", line[line.index("mypy") :]))
 
 
 def _slot_makefile_type_check() -> set[str]:
@@ -228,6 +250,11 @@ _SLOTS = {
     "manifest.in:recursive-include": _slot_manifest,
 }
 
+#: The slots that describe the kernel wheel only (its package data, its sdist).
+_KERNEL_WHEEL_SLOTS = frozenset(
+    {"pyproject:package-data", "manifest.in:recursive-include"}
+)
+
 
 class TestEveryPackageIsWired:
     """The one package under `src/` appears in every slot that names packages."""
@@ -262,11 +289,13 @@ class TestEveryPackageIsWired:
 
     @pytest.mark.parametrize("slot_id", sorted(_SLOTS))
     def test_slot_enumerates_every_package(self, slot_id: str):
+        # The two slots of the kernel wheel name its one package; a tool line names them all.
+        wanted = SRC_PACKAGES if slot_id in _KERNEL_WHEEL_SLOTS else ALL_PACKAGES
         actual = _SLOTS[slot_id]()
-        assert actual == SRC_PACKAGES, (
-            f"slot {slot_id} is out of sync with src/: "
-            f"missing {sorted(SRC_PACKAGES - actual)}, "
-            f"stale {sorted(actual - SRC_PACKAGES)}"
+        assert actual == wanted, (
+            f"slot {slot_id} is out of sync: "
+            f"missing {sorted(wanted - actual)}, "
+            f"stale {sorted(actual - wanted)}"
         )
 
     def test_every_package_ships_a_py_typed_marker(self):
@@ -356,6 +385,97 @@ class TestMonitorPackageData:
         assert not missing, f"monitor files not covered by package-data: {missing}"
 
 
+class TestTheDistributionsOfPackages:
+    """Each distribution under `packages/` is released with the kernel, at its version."""
+
+    def test_there_is_at_least_one(self):
+        assert DISTRIBUTIONS and len(APP_PACKAGE_DIRS) == len(DISTRIBUTIONS)
+
+    @pytest.mark.parametrize("name", sorted(DISTRIBUTIONS))
+    def test_its_metadata_follows_the_kernel(self, name: str):
+        kernel = _pyproject()["project"]
+        data = tomllib.loads(
+            (DISTRIBUTIONS[name] / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        project = data["project"]
+        assert project["name"] == name
+        assert project["version"] == kernel["version"]
+        assert project["requires-python"] == kernel["requires-python"]
+        assert project["license"] == kernel["license"]
+        assert f"{kernel['name']}=={kernel['version']}" in project["dependencies"]
+        assert data["build-system"] == _pyproject()["build-system"]
+        assert (DISTRIBUTIONS[name] / project["readme"]).is_file()
+
+    @pytest.mark.parametrize("name", sorted(DISTRIBUTIONS))
+    def test_it_ships_one_typed_package(self, name: str):
+        data = tomllib.loads(
+            (DISTRIBUTIONS[name] / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        packages = [
+            child.name
+            for child in sorted((DISTRIBUTIONS[name] / "src").iterdir())
+            if (child / "__init__.py").is_file()
+        ]
+        assert len(packages) == 1, packages
+        (package,) = packages
+        assert package == name.replace("llm-fsm", "fsm_llm").replace("-", "_")
+        find = data["tool"]["setuptools"]["packages"]["find"]
+        assert find == {
+            "where": ["src"],
+            "include": [f"{package}*"],
+            "namespaces": False,
+        }
+        assert (DISTRIBUTIONS[name] / "src" / package / "py.typed").is_file()
+        assert "py.typed" in data["tool"]["setuptools"]["package-data"][package]
+
+    @pytest.mark.parametrize("name", sorted(DISTRIBUTIONS))
+    def test_its_console_scripts_import(self, name: str):
+        data = tomllib.loads(
+            (DISTRIBUTIONS[name] / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        for target in data["project"].get("scripts", {}).values():
+            module, attr = target.split(":")
+            assert callable(getattr(importlib.import_module(module), attr))
+
+    @pytest.mark.parametrize("name", sorted(DISTRIBUTIONS))
+    def test_the_kernel_has_an_extra_that_pins_it(self, name: str):
+        kernel = _pyproject()["project"]
+        extra = name.removeprefix("llm-fsm-")
+        assert kernel["optional-dependencies"][extra] == [
+            f"{name}=={kernel['version']}"
+        ]
+        assert extra in _self_referenced_extras()
+
+    def test_every_sibling_requirement_is_an_exact_pin_of_the_one_version(self):
+        kernel = _pyproject()["project"]
+        siblings = {_normalized(name) for name in DISTRIBUTIONS}
+        for extra, entries in kernel["optional-dependencies"].items():
+            for entry in entries:
+                requirement = Requirement(entry)
+                if _normalized(requirement.name) in siblings:
+                    assert str(requirement.specifier) == f"=={kernel['version']}", (
+                        extra,
+                        entry,
+                    )
+
+    def test_every_install_line_names_every_distribution(self):
+        lines = [
+            (rel, line)
+            for rel in (
+                ".github/workflows/python-package.yml",
+                ".github/workflows/refresh-pins.yml",
+                "Makefile",
+                "tox.ini",
+            )
+            for line in _read(rel).splitlines()
+            if re.search(r'pip install -c \S*constraints\.txt -e "\.\[', line)
+        ]
+        assert len(lines) == 6, lines
+        for rel, line in lines:
+            named = set(re.findall(r"-e packages/([a-z-]+)", line))
+            assert named == set(DISTRIBUTIONS), (rel, line)
+
+
 class TestPackageBackedExtrasAreInstalled:
     """Each subpackage has an extra, and every install list requests it."""
 
@@ -373,7 +493,11 @@ class TestPackageBackedExtrasAreInstalled:
         [
             ("pyproject:all", "pyproject.toml", None),
             ("makefile:install-dev", "Makefile", "pip install -c constraints.txt -e"),
-            ("tox:testenv-extras", "tox.ini", "extras = dev,"),
+            (
+                "tox:testenv-install",
+                "tox.ini",
+                "pip install -c {toxinidir}/constraints.txt -e",
+            ),
         ],
     )
     def test_install_list_requests_every_package_extra(
@@ -410,8 +534,9 @@ def declared_extras() -> set[str]:
 
 
 def requested_extras(line: str) -> set[str]:
-    """The extras an install line names: `.[a,b]` (pip) or `extras = a,b` (tox)."""
-    return set(re.findall(r"(?:[\[,]|=\s*)([a-z0-9_]+)", line))
+    """The extras an install line names: the names inside `.[a,b]`."""
+    listed = re.search(r'"\.\[([a-z0-9_,]+)\]"', line)
+    return set(listed.group(1).split(",")) if listed else set()
 
 
 class TestEveryInstallListRequestsEveryDeclaredExtra:
@@ -457,7 +582,11 @@ class TestEveryInstallListRequestsEveryDeclaredExtra:
         "label,rel,needle",
         [
             ("makefile:install-dev", "Makefile", "pip install -c constraints.txt -e"),
-            ("tox:testenv-extras", "tox.ini", "extras = dev,"),
+            (
+                "tox:testenv-install",
+                "tox.ini",
+                "pip install -c {toxinidir}/constraints.txt -e",
+            ),
         ],
     )
     def test_the_local_install_lists_request_every_declared_extra_but_mcp(
@@ -644,8 +773,9 @@ def _declared_requirements() -> list[tuple[str, Requirement]]:
     for group, reqs in data.get("dependency-groups", {}).items():
         found += [(f"group:{group}", r) for r in reqs if isinstance(r, str)]
     out = [(where, Requirement(text)) for where, text in found]
-    own = _normalized(data["project"]["name"])
-    return [(w, r) for w, r in out if _normalized(r.name) != own]
+    # The project itself and its sibling distributions are released together, not pinned.
+    ours = {_normalized(data["project"]["name"]), *map(_normalized, DISTRIBUTIONS)}
+    return [(w, r) for w, r in out if _normalized(r.name) not in ours]
 
 
 def _constraint_pins() -> dict[str, list[str]]:

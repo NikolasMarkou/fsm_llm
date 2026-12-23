@@ -44,7 +44,7 @@ Purpose: Runtime FSM synthesis: a model compiles a goal into an FSM, gates judge
 - A finding reaches a prompt only through `GateReport.repair_text`, which defangs model text. The fixed ASCII notes and the operator list are never defanged, and the operator list is never hand-copied.
 - G6b findings and errors hold no scenario turn, reply or provider text. Keep it so.
 - No `litellm` import and no provider call here: every request goes through an `LLMInterface` the caller supplied (`SynthesisRegistry(model=)` builds a `LiteLLMInterface`).
-- Imports: `core`, `llm`, `runtime`, `tools`, `policy`, `okf` (text helpers), `engine`, `simulation` and the kernel. Never `fsm_llm.agents` or `fsm_llm.eval`; none of the layers imports this package.
+- Imports: `core`, `llm`, `runtime`, `tools`, `policy`, `engine`, `simulation` and the kernel. Never `fsm_llm.agents` or `fsm_llm.eval`; none of the layers imports this package.
 - The synthesis names live in `synthesis/constants.py` and `core/definitions/`, never in `fsm_llm/constants.py`.
 - Approval fails closed. The approval of a compile is the fact that the flagged `approve_procedure` body ran in that compile's private tools, kept in memory and read by `compile_store`. Never unflag the tool or carry the approval in a context key, a record or a call input.
 - The reviewer of a registry is asked for a compile; the approver of the host `API` never is. A stored hit that the policy needs approved and whose record has no approver is skipped, never reused, and the reviewer is not asked again for it.

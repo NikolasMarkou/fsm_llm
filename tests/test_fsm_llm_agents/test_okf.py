@@ -1,4 +1,4 @@
-"""Tests for fsm_llm.agents.okf: read tools, memory backend, exporters.
+"""Tests for fsm_llm_okf.agent_tools: read tools, memory backend, exporters.
 
 All offline (the agents suite refuses network connects). OKF text is untrusted:
 the injection tests check that a hostile bundle never reaches a tool
@@ -18,33 +18,16 @@ from typing import Any
 import pytest
 
 from fsm_llm.__version__ import __version__
-from fsm_llm.agents import (
-    OKFMemoryBackend,
-    SemanticMemoryStore,
-    ToolRegistry,
-    create_agent,
-    create_okf_tools,
-    export_agent_result,
-    export_semantic_memory,
-)
-from fsm_llm.agents import __all__ as agents_all
-from fsm_llm.agents import okf as okf_module
+from fsm_llm.agents import SemanticMemoryStore, ToolRegistry, create_agent
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
-from fsm_llm.agents.okf import (
-    OKF_TOOL_DESCRIPTIONS,
-    OKF_TOOL_PARAMETERS,
-    OKF_UNTRUSTED_LABEL,
-)
 from fsm_llm.agents.plan_execute_steps import StepTools
-from fsm_llm.constants import (
-    OKF_SUMMARY_MAX_ITEMS,
-)
 from fsm_llm.core.codes import status_of_stop_reason
-from fsm_llm.core.definitions import OKFError
 from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
-from fsm_llm.okf import (
+from fsm_llm.testing import final_reply, tool_call_reply
+from fsm_llm.tools import ToolCall
+from fsm_llm_okf import (
     OKFBundle,
     OKFConcept,
     OKFIssue,
@@ -54,13 +37,23 @@ from fsm_llm.okf import (
     parse_okf_datetime,
     strip_unsafe_text,
 )
-from fsm_llm.okf import cli as okf_cli
-from fsm_llm.okf.constants import (
+from fsm_llm_okf import agent_tools as okf_module
+from fsm_llm_okf import cli as okf_cli
+from fsm_llm_okf.agent_tools import (
+    OKF_TOOL_DESCRIPTIONS,
+    OKF_TOOL_PARAMETERS,
+    OKF_UNTRUSTED_LABEL,
+    OKFMemoryBackend,
+    create_okf_tools,
+    export_agent_result,
+    export_semantic_memory,
+)
+from fsm_llm_okf.constants import (
     OKF_LIST_MAX_ITEMS,
     OKF_READ_PAGE_CHARS,
+    OKF_SUMMARY_MAX_ITEMS,
 )
-from fsm_llm.testing import final_reply, tool_call_reply
-from fsm_llm.tools import ToolCall
+from fsm_llm_okf.errors import OKFError
 from tests.pattern_fsms import build_native_fc_fsm
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
@@ -163,14 +156,7 @@ class TestRegistration:
                 registry.get(name).parameter_schema
             )
 
-    def test_public_names_are_exported_and_litellm_free(self):
-        for name in (
-            "OKFMemoryBackend",
-            "create_okf_tools",
-            "export_agent_result",
-            "export_semantic_memory",
-        ):
-            assert name in agents_all
+    def test_the_tools_module_imports_no_litellm(self):
         source = Path(create_okf_tools.__code__.co_filename).read_text(encoding="utf-8")
         assert not re.search(r"^\s*(import|from)\s+litellm", source, re.MULTILINE)
 
@@ -306,7 +292,9 @@ class TestCapsAndPaging:
         head_and_row = _run(registry, "okf_list").splitlines()[:3]
         # Room for head + one row + the footer, but not the reserve the fit uses.
         budget = sum(len(ln) + 1 for ln in head_and_row) + 20
-        monkeypatch.setattr("fsm_llm.agents.okf.reply_budget", lambda *a, **k: budget)
+        monkeypatch.setattr(
+            "fsm_llm_okf.agent_tools.reply_budget", lambda *a, **k: budget
+        )
         offset = 0
         for _ in range(5):
             out = _run(registry, "okf_list", offset=offset)
@@ -323,7 +311,7 @@ class TestCapsAndPaging:
     def test_read_room_has_a_floor(self, monkeypatch):
         # A head as long as the whole budget left a zero or negative page size
         # (an empty page whose `next offset` repeated or moved backwards).
-        monkeypatch.setattr("fsm_llm.agents.okf.reply_budget", lambda *a, **k: 250)
+        monkeypatch.setattr("fsm_llm_okf.agent_tools.reply_budget", lambda *a, **k: 250)
         sizes: list[int] = []
         real = okf_module.body_page
 
@@ -1154,8 +1142,8 @@ class TestIncompleteBundleSignal:
     def test_okf_list_keeps_the_note_when_errors_outnumber_the_issue_cap(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        import fsm_llm.okf.checker as checker_module
-        import fsm_llm.okf.models as models_module
+        import fsm_llm_okf.checker as checker_module
+        import fsm_llm_okf.models as models_module
 
         monkeypatch.setattr(models_module, "OKF_MAX_ISSUES", 10)
         monkeypatch.setattr(checker_module, "OKF_MAX_ISSUES", 10)

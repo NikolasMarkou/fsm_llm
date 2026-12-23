@@ -1,4 +1,4 @@
-"""Tests for ``fsm-llm-okf`` (``fsm_llm.okf.cli``): commands, exit codes, wiring."""
+"""Tests for ``fsm-llm-okf`` (``fsm_llm_okf.cli``): commands, exit codes, wiring."""
 
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
-import fsm_llm.okf.cli as okf_cli
-import fsm_llm.okf.loader as loader_module
-from fsm_llm import okf as okf_module
-from fsm_llm.okf.cli import main
-from fsm_llm.okf.constants import (
+import fsm_llm_okf as okf_module
+import fsm_llm_okf.cli as okf_cli
+import fsm_llm_okf.loader as loader_module
+from fsm_llm_okf.cli import main
+from fsm_llm_okf.constants import (
     OKF_LIST_MAX_ITEMS,
 )
 from tests.conftest import write_if_creatable
@@ -341,7 +341,7 @@ class TestUsageAndExit:
 
     def test_python_dash_m_runs_the_tool(self, clean_bundle: Path) -> None:
         result = subprocess.run(
-            [sys.executable, "-I", "-m", "fsm_llm.okf.cli", "list", str(clean_bundle)],
+            [sys.executable, "-I", "-m", "fsm_llm_okf.cli", "list", str(clean_bundle)],
             capture_output=True,
             text=True,
             timeout=60,
@@ -358,7 +358,7 @@ class TestUsageAndExit:
 
 
 def _pyproject() -> dict[str, Any]:
-    with open(_REPO / "pyproject.toml", "rb") as handle:
+    with open(_REPO / "packages/llm-fsm-okf/pyproject.toml", "rb") as handle:
         return tomllib.load(handle)
 
 
@@ -366,7 +366,7 @@ class TestWiring:
     def test_the_console_script_is_declared_and_its_target_imports(self) -> None:
         scripts = _pyproject()["project"]["scripts"]
 
-        assert scripts["fsm-llm-okf"] == "fsm_llm.okf.cli:main_cli"
+        assert scripts["fsm-llm-okf"] == "fsm_llm_okf.cli:main_cli"
         module, attr = scripts["fsm-llm-okf"].split(":")
         assert callable(getattr(importlib.import_module(module), attr))
 

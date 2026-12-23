@@ -8,7 +8,7 @@ keys are kept. The trust tier is a CLAIM the bundle makes about itself (a free
 ``verified[].by`` string), advisory only, never authorization.
 
 ``bundle_from_memory_entries`` is not re-exported here: import it from
-``fsm_llm.okf.memory_export``. The text helpers (``strip_unsafe_text``,
+``fsm_llm_okf.memory_export``. The text helpers (``strip_unsafe_text``,
 ``capped_line`` and the others) live in ``fsm_llm.text`` and are re-exported here.
 
 This ``__init__`` is the one import surface of the package (a static ``__all__``);
@@ -17,7 +17,6 @@ a private name is imported from the module that defines it.
 
 from __future__ import annotations
 
-from fsm_llm.core.definitions import OKFError
 from fsm_llm.text import (
     capped_issues,
     capped_line,
@@ -26,6 +25,7 @@ from fsm_llm.text import (
     strip_unsafe_text,
     text_page,
 )
+from fsm_llm_okf.errors import OKFError
 
 from .bundle import OKFBundle, incomplete_note
 from .checker import check_bundle

@@ -4,7 +4,7 @@ Constants for fsm_llm.monitor package.
 
 from __future__ import annotations
 
-from fsm_llm.okf.constants import (
+from fsm_llm_okf.constants import (
     OKF_MAX_BUNDLES_LISTED,
 )
 

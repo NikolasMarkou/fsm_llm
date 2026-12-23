@@ -19,19 +19,19 @@ import pytest
 import yaml
 
 import fsm_llm.frontmatter as frontmatter
-import fsm_llm.okf as okf_module
-import fsm_llm.okf.parser as okf_parser
-from fsm_llm.core.definitions import OKFError
+import fsm_llm_okf as okf_module
+import fsm_llm_okf.parser as okf_parser
 from fsm_llm.fileio import read_bytes
 from fsm_llm.frontmatter import (
     load_yaml,
     lone_surrogate,
     split_frontmatter,
 )
-from fsm_llm.okf.constants import (
+from fsm_llm_okf.constants import (
     OKF_MAX_FRONTMATTER_BYTES,
     OKF_MAX_YAML_DEPTH,
 )
+from fsm_llm_okf.errors import OKFError
 from tests.conftest import symlink_or_skip
 
 _REPO = Path(__file__).resolve().parents[2]

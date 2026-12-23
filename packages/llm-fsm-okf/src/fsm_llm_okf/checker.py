@@ -8,7 +8,7 @@ import time
 from functools import partial
 from typing import Literal
 
-from fsm_llm.okf.constants import (
+from fsm_llm_okf.constants import (
     OKF_MAX_ISSUES,
 )
 

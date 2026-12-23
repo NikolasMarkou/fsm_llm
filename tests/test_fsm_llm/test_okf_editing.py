@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.okf.editing``: byte-faithful editing of one OKF concept file.
+"""Tests for ``fsm_llm_okf.editing``: byte-faithful editing of one OKF concept file.
 
 Every refusal row asserts the code, a message that names no path, and a directory tree
 that is byte-identical afterwards (no temp file, no new folder). Every accepted save is
@@ -20,13 +20,12 @@ from typing import Any
 
 import pytest
 
-import fsm_llm.okf.editing as okf_editing
-import fsm_llm.okf.writer as okf_writer
+import fsm_llm_okf.editing as okf_editing
+import fsm_llm_okf.writer as okf_writer
 from fsm_llm.constants import (
     FILE_EDIT_CODES,
 )
-from fsm_llm.core.definitions import OKFError
-from fsm_llm.okf import (
+from fsm_llm_okf import (
     bundle_path,
     check_bundle,
     check_concept_text,
@@ -37,9 +36,10 @@ from fsm_llm.okf import (
     read_concept_file,
     save_concept_file,
 )
-from fsm_llm.okf.constants import (
+from fsm_llm_okf.constants import (
     OKF_MAX_FILE_BYTES,
 )
+from fsm_llm_okf.errors import OKFError
 from tests.conftest import (
     posix_only,
     run_unless_fifo_blocks,

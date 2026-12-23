@@ -1,7 +1,7 @@
 """`fsm_llm.testing` is a leaf of the package: wired in, never loaded by the library.
 
 The module is imported by name (`from fsm_llm.testing import ...`), like
-`fsm_llm.okf`: `import fsm_llm` never loads it, no library module imports it,
+`fsm_llm_okf`: `import fsm_llm` never loads it, no library module imports it,
 and it imports the core only, never `pytest`, `litellm` or another subpackage.
 The checks read the source with `ast` and run one child process per import
 probe, so a test session that already holds the module cannot hide a leak.

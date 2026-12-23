@@ -14,7 +14,6 @@ Every user message is one turn. Pass 1 asks the model to extract data from the m
 | `context/`, `handlers/` | Context filters and prompt builders; your own functions run at fixed points of a turn |
 | `tools/`, `policy/` | `@tool` and `ToolRegistry`; `HumanInTheLoop`, which asks a person before a tool call runs |
 | `engine/` | `API`, the class you normally use, the turn pipeline, sessions and the runner of executables |
-| `okf/`, `skills/` | Open Knowledge Format bundles and Agent Skills folders: read, check, edit |
 | `simulation/` | Scripted users played against an FSM, and pass-rate statistics |
 | `agents/`, `reasoning/`, `workflows/` | Agent patterns and reasoning strategies as JSON files; a builder that writes a workflow as an FSM |
 | `synthesis/`, `meta/` | A model writes an FSM at run time, behind checks; an FSM built from a description or a chat |

@@ -21,15 +21,15 @@ from fsm_llm import frontmatter as _fm
 from fsm_llm.constants import (
     OKF_SUMMARY_FIELD_CHARS,
 )
-from fsm_llm.core.definitions import OKFError
 from fsm_llm.fileio import atomic_write
-from fsm_llm.okf.constants import (
+from fsm_llm.security import resolve_within
+from fsm_llm.text import id_key, iso_utc, strip_unsafe_text
+from fsm_llm_okf.constants import (
     OKF_MAX_FILE_BYTES,
     OKF_MAX_FRONTMATTER_BYTES,
     OKF_MAX_YAML_DEPTH,
 )
-from fsm_llm.security import resolve_within
-from fsm_llm.text import id_key, iso_utc, strip_unsafe_text
+from fsm_llm_okf.errors import OKFError
 
 from .bundle import OKFBundle
 from .links import _id_problem

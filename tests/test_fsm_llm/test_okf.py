@@ -22,23 +22,24 @@ from unittest.mock import MagicMock
 import pytest
 import yaml
 
-import fsm_llm.okf as okf_module
-import fsm_llm.okf.bundle as bundle_module
-import fsm_llm.okf.checker as checker_module
-import fsm_llm.okf.links as links_module
-import fsm_llm.okf.loader as loader_module
-import fsm_llm.okf.models as models_module
-import fsm_llm.okf.parser as parser_module
-import fsm_llm.okf.reading as reading_module
-import fsm_llm.okf.writer as writer_module
+import fsm_llm_okf as okf_module
+import fsm_llm_okf.bundle as bundle_module
+import fsm_llm_okf.checker as checker_module
+import fsm_llm_okf.links as links_module
+import fsm_llm_okf.loader as loader_module
+import fsm_llm_okf.models as models_module
+import fsm_llm_okf.parser as parser_module
+import fsm_llm_okf.reading as reading_module
+import fsm_llm_okf.writer as writer_module
 from fsm_llm.constants import (
     OKF_SUMMARY_FIELD_CHARS,
 )
 from fsm_llm.context.layout import ResponseGenerationPromptBuilder
-from fsm_llm.core.definitions import FSMError, OKFError
+from fsm_llm.core.definitions import FSMError
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.engine.okf_bridge import bundle_from_memory_entries, create_okf_handler
-from fsm_llm.okf import (
+from fsm_llm.security import resolve_within
+from fsm_llm.testing import MockLLM2Interface
+from fsm_llm_okf import (
     OKFBundle,
     OKFConcept,
     OKFIssue,
@@ -50,7 +51,7 @@ from fsm_llm.okf import (
     strip_unsafe_text,
     write_bundle,
 )
-from fsm_llm.okf.constants import (
+from fsm_llm_okf.constants import (
     OKF_MAX_DEPTH,
     OKF_MAX_FILE_BYTES,
     OKF_MAX_FILES,
@@ -58,8 +59,8 @@ from fsm_llm.okf.constants import (
     OKF_MAX_LOAD_SECONDS,
     OKF_MAX_TOTAL_BYTES,
 )
-from fsm_llm.security import resolve_within
-from fsm_llm.testing import MockLLM2Interface
+from fsm_llm_okf.errors import OKFError
+from fsm_llm_okf.handler import bundle_from_memory_entries, create_okf_handler
 from tests.conftest import cpu_timer, symlink_or_skip
 
 
@@ -937,40 +938,31 @@ class TestInteropFixture:
         ]
 
 
-_SRC_ROOT = Path(__file__).parents[2] / "src" / "fsm_llm"
-_MOVED = frozenset({"bundle_from_memory_entries", "create_okf_handler"})
+_OKF_ROOT = Path(__file__).parents[2] / "packages/llm-fsm-okf/src/fsm_llm_okf"
 
 
 def _imported_from_okf(tree: ast.AST) -> list[tuple[str, int]]:
-    """``(name, line)`` of every ``from fsm_llm.okf import`` / ``from .okf import``."""
+    """``(name, line)`` of every ``from fsm_llm_okf import`` / ``from .okf import``."""
     found: list[tuple[str, int]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and (
-            (node.level == 0 and node.module == "fsm_llm.okf")
+            (node.level == 0 and node.module == "fsm_llm_okf")
             or (node.level > 0 and node.module == "okf")
         ):
             found += [(alias.name, node.lineno) for alias in node.names]
     return found
 
 
-_BRIDGE = _SRC_ROOT / "engine" / "okf_bridge.py"
+_BRIDGE = _OKF_ROOT / "handler.py"
 
 
 class TestBridgeLayering:
-    """``engine.okf_bridge`` sits on top of ``okf`` and obeys the same core-module rules."""
+    """``fsm_llm_okf.handler`` reads the loader through its public names only."""
 
     def test_no_private_name_crosses_the_bridge_boundary(self) -> None:
         tree = ast.parse(_BRIDGE.read_text(encoding="utf-8"))
 
         assert [n for n, _ in _imported_from_okf(tree) if n.startswith("_")] == []
-
-
-_MEMORY_EXPORT = _SRC_ROOT / "okf" / "memory_export.py"
-
-
-class TestMemoryExportLayering:
-    """Step 95 (D-042): ``bundle_from_memory_entries`` is defined in ``okf/memory_export.py``,
-    so ``okf.cli`` reaches it without an engine module; the bridge re-exports it."""
 
 
 # --------------------------------------------------------------
@@ -1715,7 +1707,7 @@ _OKF_MODULES = (
 )
 
 # A patch aims at the module that performs the lookup, never at the package facade:
-# `fsm_llm.okf` is a package of modules (step 83), so a name read by several modules is
+# `fsm_llm_okf` is a package of modules (step 83), so a name read by several modules is
 # patched in each of them. Each tuple holds the modules whose lookup a test observes, and
 # every entry is mutation-proved live (drop one and a test fails); `_check_timestamps` is
 # read by `parser` too, but no test sees that lookup, so it is patched in `checker` only.
@@ -2141,7 +2133,7 @@ def _block_nested(depth: int) -> str:
 
 class TestLoadedImpliesWritable:
     def test_a_just_too_deep_block_value_is_flagged_just_inside_is_not(self) -> None:
-        from fsm_llm.okf.constants import (
+        from fsm_llm_okf.constants import (
             OKF_MAX_YAML_DEPTH,
         )
 

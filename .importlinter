@@ -1,39 +1,37 @@
-# Import contracts for the `fsm_llm` package, run by `make lint-imports`
-# (`lint-imports`, from import-linter; the engine is grimp) and, as one pytest test, by
-# tests/test_fsm_llm_regression/test_import_contract.py (so pytest gates it).
-#
-# Plan d454fd62, step 95: the layered Section 5.2 contract of the 2026 roadmap (D-016, amended
-# by D-042), written for the real tree. The file holds, in this order:
-#   1. `layers-section-5-2`: a layer package imports only the layers below it. It replaces the
-#      per-package "imports no higher layer" lists of steps 69 to 86 (`llm`, `context`,
-#      `handlers`, `okf`, `skills`, `tools`, `policy` and the layer part of `engine`).
+# Import contracts of the kernel package `fsm_llm` and of the distributions under `packages/`,
+# run by `make lint-imports` (import-linter) and, as one pytest test, by
+# tests/test_fsm_llm_regression/test_import_contract.py. The file holds, in this order:
+#   1. `layers-section-5-2`: a layer package imports only the layers below it.
 #   2. `kernel-imports-no-layer`: the kernel modules import no layer package.
-#   3. What the layers contract cannot say: the L3 layers read no `llm`, `policy` is independent
-#      of the other L3 layers, `core` reads no `memory`, `engine` reads no `okf` or `skills`
-#      outside the one bridge module.
+#   3. What the layers contract cannot say: `tools` and `policy` read no `llm`, `policy` reads no
+#      `context`, `core` reads no `memory`.
 #   4. litellm, testing, pytest, the entry modules, `reasoning` and `security`.
 #   5. The order of the modules INSIDE one layer package (`engine`, `agents`, `workflows`,
-#      `monitor`): the roadmap's contract orders packages, not the modules in them.
-# A contract is never weakened to pass: a debt is an `ignore_imports` line that names the row
-# retiring it (`# retired by: <row>`) or the written reason it stays (`# permanent: <reason>`);
-# the test pins the whole set of debts, so adding one is a visible diff. import-linter fails on
-# an ignore that matches no import, so a stale entry is caught.
+#      `monitor`).
+#   6. The distributions of `packages/`: `fsm_llm` imports none of them, and their file-format
+#      modules import no engine.
+# A contract is never weakened to pass: a debt is an `ignore_imports` line that names what retires
+# it (`# retired by: ...`) or the reason it stays (`# permanent: ...`); the test pins the whole set
+# of debts, so adding one is a visible diff. import-linter fails on an ignore that matches no
+# import, so a stale entry is caught.
 #
 # No `forbidden` contract here uses `allow_indirect_imports`: a chain through another module
 # counts, so a re-export cannot launder an import.
 #
-# Source `fsm_llm.*` (every direct child, so a new module is covered with no edit) or an explicit
-# module list is used where the forbidden module is itself inside `fsm_llm`: with the bare root
-# as source import-linter treats the forbidden module as part of the source and reports nothing
-# (measured at step 61: a planted import was missed). The root `fsm_llm/__init__.py` is not a
-# child: `TestPackageInitImportsNoSubpackage` in tests/test_packaging.py covers it.
+# Source `fsm_llm.*` (every direct child) or an explicit module list is used where the forbidden
+# module is itself inside `fsm_llm`: with the bare root as source import-linter treats the
+# forbidden module as part of the source and reports nothing. The root `fsm_llm/__init__.py` is
+# not a child: `TestPackageInitImportsNoSubpackage` in tests/test_packaging.py covers it.
 #
-# A new layer package: add it to the `layers` contract (an absent package stays optional there,
-# in parentheses) and to the forbidden list of the kernel contract; the test cross-checks both
-# against the directories of `src/fsm_llm/`.
+# A new layer package: add it to the `layers` contract and to the forbidden list of the kernel
+# contract. A new distribution: add its import name to `root_packages` and to the forbidden list
+# of `kernel-wheel-imports-no-application`. The test cross-checks both against the disk.
 
 [importlinter]
-root_package = fsm_llm
+root_packages =
+    fsm_llm
+    fsm_llm_okf
+    fsm_llm_skills
 include_external_packages = True
 # An import under `if TYPE_CHECKING:` costs nothing at run time.
 exclude_type_checking_imports = True
@@ -51,7 +49,7 @@ exclude_type_checking_imports = True
 #   handlers                                    L4  below the engine: the engine imports it, never the reverse
 #                                                   (D-016 wrote `engine : handlers`; this is stricter and holds)
 #   policy                                      L3  above `tools` (D-037, D-042): it gates a tool call
-#   context | retrieval | okf | skills | tools L3  independent siblings
+#   context | retrieval | tools               L3  independent siblings
 #   runtime                                     L2  the event log: imports core, llm and the kernel only
 #   llm                                         L1
 #   core                                        L0
@@ -75,7 +73,7 @@ layers =
     engine
     handlers
     policy
-    context | (retrieval) | okf | skills | tools
+    context | (retrieval) | tools
     runtime
     llm
     core
@@ -110,45 +108,39 @@ forbidden_modules =
     fsm_llm.llm
     fsm_llm.meta
     fsm_llm.monitor
-    fsm_llm.okf
     fsm_llm.policy
     fsm_llm.reasoning
     fsm_llm.run_cli
     fsm_llm.runner
     fsm_llm.runtime
     fsm_llm.simulation
-    fsm_llm.skills
     fsm_llm.synthesis
     fsm_llm.testing
     fsm_llm.tools
     fsm_llm.workflows
 
 # 3. What the layers contract cannot say. The L3 layers sit above `llm` in the table, so they MAY
-# import it by that contract; only `context` needs it (the compactor's summary call). `okf`,
-# `skills`, `tools` and `policy` read the kernel and `core` and nothing else (steps 83 to 86).
+# import it by that contract; only `context` needs it (the compactor's summary call). `tools`
+# and `policy` read the kernel and `core` and nothing else.
 [importlinter:contract:l3-layers-import-no-llm]
-name = fsm_llm.okf, skills, tools and policy import no llm module
+name = fsm_llm.tools and policy import no llm module
 type = forbidden
 source_modules =
-    fsm_llm.okf
-    fsm_llm.skills
     fsm_llm.tools
     fsm_llm.policy
 forbidden_modules =
     fsm_llm.llm
 
 # `policy` sits above `tools` (it wraps a tool call; D-037), which the layers contract expresses by
-# giving it a row of its own above the L3 row. That row would let it import `context`, `okf` and
-# `skills` too; it reads none of them (measured at step 86) and stays independent of them.
+# giving it a row of its own above the L3 row. That row would let it import `context` too; it
+# does not read it and stays independent of it.
 [importlinter:contract:policy-imports-no-sibling-layer]
-name = fsm_llm.policy imports no context, okf or skills module
+name = fsm_llm.policy imports no context module
 type = forbidden
 source_modules =
     fsm_llm.policy
 forbidden_modules =
     fsm_llm.context
-    fsm_llm.okf
-    fsm_llm.skills
 
 [importlinter:contract:litellm-one-module]
 name = litellm is imported by one module, fsm_llm.llm.providers.litellm
@@ -257,7 +249,7 @@ ignore_imports =
 # this list stays whole for what that contract cannot see, `fsm_llm.memory` (a kernel module the
 # core does not read) and the entry and testing modules.
 [importlinter:contract:core-imports-no-higher-layer]
-name = fsm_llm.core imports no engine, llm, context, okf, skills, tools, policy or subpackage module
+name = fsm_llm.core imports no engine, llm, context, tools, policy or subpackage module
 type = forbidden
 source_modules =
     fsm_llm.core
@@ -271,13 +263,11 @@ forbidden_modules =
     fsm_llm.memory
     fsm_llm.meta
     fsm_llm.monitor
-    fsm_llm.okf
     fsm_llm.policy
     fsm_llm.reasoning
     fsm_llm.run_cli
     fsm_llm.runner
     fsm_llm.simulation
-    fsm_llm.skills
     fsm_llm.synthesis
     fsm_llm.testing
     fsm_llm.tools
@@ -285,31 +275,6 @@ forbidden_modules =
 ignore_imports =
     # permanent: the package's own modules import each other
     fsm_llm.core.** -> fsm_llm.core.**
-
-# Step 78 (fsm.py split into the layer package `engine/fsm/`, the first module of the `engine`
-# layer, L4 of D-016): `engine` reads the kernel (`constants`, `logging`, `security`), `core`, `llm`,
-# `context`, `handlers` and `policy`, plus the modules that moved into it (`api` is `engine/api/`
-# since step 81; `classification` and `session` are `engine/*.py` since step 82). Step 95:
-# the layers contract keeps the engine off every subpackage and the entry modules; this contract
-# keeps it off `okf` and `skills`, which the layers contract would allow (they sit below the
-# engine). Step 83 moved `okf_bridge` into `engine/`: it is the engine's one module on `okf` (two
-# ignore lines below: the package and `okf.memory_export`, from which it re-exports
-# `bundle_from_memory_entries`), and two contracts further down keep it isolated both ways.
-[importlinter:contract:engine-imports-no-okf-or-skills]
-name = fsm_llm.engine imports no okf or skills module
-type = forbidden
-source_modules =
-    fsm_llm.engine
-forbidden_modules =
-    fsm_llm.okf
-    fsm_llm.skills
-ignore_imports =
-    # permanent (D-033): the bridge between memory, plain FSMs and OKF is the one engine module
-    # that reads `okf` (the engine layer sits above it); every other engine module stays forbidden.
-    fsm_llm.engine.okf_bridge -> fsm_llm.okf
-    # permanent (D-033, D-042): the same bridge re-exports `bundle_from_memory_entries`, defined in
-    # `okf/memory_export.py` since step 95.
-    fsm_llm.engine.okf_bridge -> fsm_llm.okf.memory_export
 
 # Step 79 (pipeline.py split into the layer package `engine/turn/`): the per-turn engine sits
 # below the conversation manager (`engine/fsm`, which builds a `MessagePipeline`), the `API`
@@ -378,38 +343,6 @@ forbidden_modules =
     fsm_llm.engine.kinds
     fsm_llm.engine.turn
 
-# Step 83: the OKF bridge sits in the engine layer (it needs `handlers`) but is isolated from the
-# rest of the engine in both directions: it imports no engine peer, and no engine peer imports it.
-# The second contract is what keeps the engine off `okf` (the ignore lines of the engine contract
-# above hide the bridge's own `okf` edges, so a chain through the bridge would otherwise be missed).
-[importlinter:contract:engine-okf-bridge-imports-no-engine-peer]
-name = fsm_llm.engine.okf_bridge imports no engine peer
-type = forbidden
-source_modules =
-    fsm_llm.engine.okf_bridge
-forbidden_modules =
-    fsm_llm.engine.api
-    fsm_llm.engine.classification
-    fsm_llm.engine.fsm
-    fsm_llm.engine.kinds
-    fsm_llm.engine.session
-    fsm_llm.engine.turn
-
-[importlinter:contract:engine-imports-no-okf-bridge]
-name = no engine peer imports fsm_llm.engine.okf_bridge
-type = forbidden
-source_modules =
-    fsm_llm.engine.api
-    fsm_llm.engine.classification
-    fsm_llm.engine.events
-    fsm_llm.engine.fsm
-    fsm_llm.engine.kinds
-    fsm_llm.engine.roles
-    fsm_llm.engine.session
-    fsm_llm.engine.turn
-forbidden_modules =
-    fsm_llm.engine.okf_bridge
-
 # Plan ace7a8c8 step 22 (D-059): `engine/context.py` (the run context) and `engine/executables/`
 # (the executable protocol, the FSM-body adapter, the registry) sit ABOVE the API. The engine
 # packages below them import neither, so `import fsm_llm` can never load them through the engine
@@ -425,7 +358,6 @@ source_modules =
     fsm_llm.engine.events
     fsm_llm.engine.fsm
     fsm_llm.engine.kinds
-    fsm_llm.engine.okf_bridge
     fsm_llm.engine.roles
     fsm_llm.engine.session
     fsm_llm.engine.turn
@@ -459,9 +391,7 @@ source_modules =
     fsm_llm.agents.untrusted_reply
 forbidden_modules =
     fsm_llm.agents.agent
-    fsm_llm.agents.agent_skills
     fsm_llm.agents.mcp
-    fsm_llm.agents.okf
     fsm_llm.agents.python_tools
     fsm_llm.agents.reasoning_tool
     fsm_llm.agents.remote
@@ -481,9 +411,7 @@ source_modules =
     fsm_llm.meta.builders
 forbidden_modules =
     fsm_llm.agents.agent
-    fsm_llm.agents.agent_skills
     fsm_llm.agents.mcp
-    fsm_llm.agents.okf
     fsm_llm.agents.outcome
     fsm_llm.agents.python_tools
     fsm_llm.agents.reasoning_tool
@@ -523,9 +451,7 @@ source_modules =
     fsm_llm.meta.builder
 forbidden_modules =
     fsm_llm.agents.agent
-    fsm_llm.agents.agent_skills
     fsm_llm.agents.mcp
-    fsm_llm.agents.okf
     fsm_llm.agents.python_tools
     fsm_llm.agents.reasoning_tool
     fsm_llm.agents.remote
@@ -568,9 +494,7 @@ source_modules =
     fsm_llm.meta.design
 forbidden_modules =
     fsm_llm.agents.agent
-    fsm_llm.agents.agent_skills
     fsm_llm.agents.mcp
-    fsm_llm.agents.okf
     fsm_llm.agents.python_tools
     fsm_llm.agents.reasoning_tool
     fsm_llm.agents.remote
@@ -636,3 +560,53 @@ layers =
     fsm_llm.monitor.server.builder_sessions
     fsm_llm.monitor.server.support
     fsm_llm.monitor.server.application
+
+# The distributions under `packages/` sit on top of the kernel wheel: `fsm_llm` imports none of them,
+# directly or through another module.
+[importlinter:contract:kernel-wheel-imports-no-application]
+name = fsm_llm imports no distribution of packages/
+type = forbidden
+source_modules =
+    fsm_llm
+forbidden_modules =
+    fsm_llm_okf
+    fsm_llm_skills
+ignore_imports =
+    # retired by: the monitor leaving the wheel (it reads both formats for its Knowledge page)
+    fsm_llm.monitor.** -> fsm_llm_okf
+    fsm_llm.monitor.** -> fsm_llm_okf.**
+    fsm_llm.monitor.** -> fsm_llm_skills
+    fsm_llm.monitor.** -> fsm_llm_skills.**
+
+# The file-format modules of OKF and Skills read plain files: no model, no engine, no agent. Only
+# `agent_tools` (the tools an agent gets) and `fsm_llm_okf.handler` sit on the engine and agents.
+[importlinter:contract:plain-file-formats-import-no-engine]
+name = the file-format modules of fsm_llm_okf and fsm_llm_skills import no llm, engine or agents module
+type = forbidden
+source_modules =
+    fsm_llm_okf.bundle
+    fsm_llm_okf.checker
+    fsm_llm_okf.cli
+    fsm_llm_okf.constants
+    fsm_llm_okf.editing
+    fsm_llm_okf.errors
+    fsm_llm_okf.links
+    fsm_llm_okf.loader
+    fsm_llm_okf.memory_export
+    fsm_llm_okf.models
+    fsm_llm_okf.parser
+    fsm_llm_okf.reading
+    fsm_llm_okf.writer
+    fsm_llm_skills.catalog
+    fsm_llm_skills.cli
+    fsm_llm_skills.constants
+    fsm_llm_skills.editing
+    fsm_llm_skills.errors
+forbidden_modules =
+    fsm_llm.agents
+    fsm_llm.engine
+    fsm_llm.handlers
+    fsm_llm.llm
+    fsm_llm.policy
+    fsm_llm.runtime
+    fsm_llm.tools

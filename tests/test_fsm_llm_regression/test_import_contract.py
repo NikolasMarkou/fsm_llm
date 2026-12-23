@@ -5,7 +5,7 @@ only the layers below it), the kernel contract and the contracts that say what t
 contract cannot. ``make lint-imports`` runs it by hand; this module runs the same command as one
 test, so pytest gates it: a layer violation fails the default non-slow selection.
 
-Four things are held here:
+Five things are held here:
 
 * the command itself: it exits 0, and the number of kept contracts it prints equals the number of
   ``[importlinter:contract:*]`` sections of the file (read from the file, never a literal);
@@ -15,6 +15,8 @@ Four things are held here:
   import, so a stale line is caught by the run);
 * the shape of the layers contract (the roadmap rows, the amendment of D-037: ``policy`` above
   ``tools``) and that no package on disk is left out of the layers or the kernel contract;
+* the kernel wheel imports no distribution of ``packages/``: every import package found
+  under ``packages/*/src`` is a root package and is forbidden to ``fsm_llm``;
 * the mechanism is not vacuous: a forbidden import planted in a copy of the tree makes the same
   command fail, naming the contract.
 
@@ -36,6 +38,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / ".importlinter"
 SRC = ROOT / "src" / "fsm_llm"
+PACKAGES = ROOT / "packages"
 
 NO_LINTER = importlib.util.find_spec("importlinter") is None
 needs_linter = pytest.mark.skipif(
@@ -44,25 +47,36 @@ needs_linter = pytest.mark.skipif(
 )
 
 # `a.** -> a.**` lines: the modules of one package importing each other. They are tagged
-# `permanent` like every other ignore (the tag check has no special case for them), and the
-# wildcard is allowed for these two edges only (`test_no_ignore_line_is_a_blanket`).
+# `permanent` like every other ignore (the tag check has no special case for them). A
+# wildcard is allowed for these two edges and the four monitor lines below, no other.
 PACKAGE_OWN_IGNORES = {
     "fsm_llm.core.** -> fsm_llm.core.**",
     "fsm_llm.security.** -> fsm_llm.security.**",
 }
 
+# The one wildcard debt across a package boundary: the dashboard reads both file formats
+# for its Knowledge page. These four lines, in this contract only, until the monitor
+# leaves the kernel wheel. Do not add a fifth: name the two modules instead.
+KERNEL_WHEEL = "kernel-wheel-imports-no-application"
+MONITOR_APPLICATION_IGNORES = {
+    "fsm_llm.monitor.** -> fsm_llm_okf",
+    "fsm_llm.monitor.** -> fsm_llm_okf.**",
+    "fsm_llm.monitor.** -> fsm_llm_skills",
+    "fsm_llm.monitor.** -> fsm_llm_skills.**",
+}
+MONITOR_APPLICATION_TAG = "retired by: the monitor leaving the wheel"
+
 # The named debts: every ignore line of `.importlinter`, the two own-package lines included.
 # Edge -> how it ends. A new line is a new debt: it needs a row that retires it or a written
 # reason, and an entry here, in the same commit.
 NAMED_DEBTS = {
-    # D-033, D-042: the engine's one module on OKF
-    "fsm_llm.engine.okf_bridge -> fsm_llm.okf": "permanent",
-    "fsm_llm.engine.okf_bridge -> fsm_llm.okf.memory_export": "permanent",
     # the one LLM layer, and the one entry that hands over to the runner
     "fsm_llm.llm.providers.litellm -> litellm": "permanent",
     "fsm_llm.__main__ -> fsm_llm.runner": "permanent",
     # a package's own modules import each other
     **dict.fromkeys(sorted(PACKAGE_OWN_IGNORES), "permanent"),
+    # the monitor reads the OKF and Skills distributions
+    **dict.fromkeys(sorted(MONITOR_APPLICATION_IGNORES), MONITOR_APPLICATION_TAG),
 }
 
 # Kernel modules (D-014, D-016), entry modules and the test doubles: the top-level names that are
@@ -143,6 +157,14 @@ def _on_disk() -> set[str]:
     return names - IGNORED_NAMES
 
 
+def _application_packages() -> dict[str, Path]:
+    """The import packages of the distributions under ``packages/``, by name."""
+    return {
+        path.parent.name: path.parent
+        for path in sorted(PACKAGES.glob("*/src/*/__init__.py"))
+    }
+
+
 def _contracts() -> dict[str, dict]:
     return {n: s for n, s in _sections().items() if n != "importlinter"}
 
@@ -170,6 +192,16 @@ def _run(cwd: Path, extra_path: Path | None = None) -> subprocess.CompletedProce
     )
 
 
+def _is_reported_broken(contract: str, stdout: str) -> bool:
+    """Whether the status after the contract's name in the listing is BROKEN.
+
+    The listing wraps a long name over two lines, so the output is read as one line;
+    a name followed by KEPT does not count, whatever is broken after it."""
+    flat = " ".join(stdout.split())
+    status = re.escape(contract) + r"(?:(?! KEPT| BROKEN).)* BROKEN"
+    return re.search(status, flat) is not None
+
+
 @needs_linter
 class TestTheContractRuns:
     def test_lint_imports_exits_zero_and_every_contract_is_kept(self) -> None:
@@ -189,65 +221,80 @@ class TestTheContractRuns:
         one forbidden import per contract family fails, and names that contract."""
         tree = tmp_path / "tree"
         tree.mkdir()
-        shutil.copytree(
-            SRC, tree / "fsm_llm", ignore=shutil.ignore_patterns("__pycache__", "*.pyc")
-        )
+        # every root package of the contract file, so the copy needs no installed one
+        for name, source in {"fsm_llm": SRC, **_application_packages()}.items():
+            shutil.copytree(
+                source,
+                tree / name,
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            )
         shutil.copy(CONFIG, tree / ".importlinter")
         plants = [
             # (file, line, the contract that must be named)
             (
-                "core/coerce.py",
+                "fsm_llm/core/coerce.py",
                 "import fsm_llm.agents  # planted",
                 "Section 5.2 layers",
             ),
             (
-                "tools/limits.py",
+                "fsm_llm/tools/limits.py",
                 "import fsm_llm.context  # planted",
                 "Section 5.2 layers",
             ),
             (
-                "constants.py",
+                "fsm_llm/constants.py",
                 "import fsm_llm.core  # planted",
                 "kernel modules import no layer package",
             ),
             (
-                "runtime/events.py",
+                "fsm_llm/runtime/events.py",
                 "import fsm_llm.engine  # planted",
                 "Section 5.2 layers",
             ),
             (
-                "runtime/constants.py",
+                "fsm_llm/runtime/constants.py",
                 "import fsm_llm.tools  # planted",
                 "Section 5.2 layers",
             ),
             (
-                "okf/models.py",
+                "fsm_llm/tools/limits.py",
                 "import fsm_llm.llm  # planted",
-                "okf, skills, tools and policy import no llm module",
+                "fsm_llm.tools and policy import no llm module",
             ),
             (
-                "policy/approval.py",
-                "import fsm_llm.skills  # planted",
-                "policy imports no context, okf or skills module",
+                "fsm_llm/policy/approval.py",
+                "import fsm_llm.context  # planted",
+                "fsm_llm.policy imports no context module",
             ),
             (
-                "engine/api/helpers.py",
+                "fsm_llm/policy/approval.py",
+                "import fsm_llm_skills  # planted",
+                "fsm_llm imports no distribution of packages/",
+            ),
+            (
+                "fsm_llm_okf/models.py",
+                "import fsm_llm.engine  # planted",
+                "the file-format modules of fsm_llm_okf and fsm_llm_skills import no "
+                "llm, engine or agents module",
+            ),
+            (
+                "fsm_llm/engine/api/helpers.py",
                 "import fsm_llm.engine.executables  # planted",
                 "engine peers import no executables or run context",
             ),
             (
-                "engine/turn/driver.py",
+                "fsm_llm/engine/turn/driver.py",
                 "import fsm_llm.engine.context  # planted",
                 "engine peers import no executables or run context",
             ),
             (
-                "engine/executables/adapters.py",
+                "fsm_llm/engine/executables/adapters.py",
                 "import fsm_llm.agents  # planted",
                 "Section 5.2 layers",
             ),
         ]
         for rel, line, contract in plants:
-            path = tree / "fsm_llm" / rel
+            path = tree / rel
             original = path.read_text(encoding="utf-8")
             marker = "from __future__ import annotations\n"
             at = original.index(marker) + len(marker) if marker in original else 0
@@ -259,14 +306,26 @@ class TestTheContractRuns:
             finally:
                 path.write_text(original, encoding="utf-8")
             assert result.returncode == 1, (rel, result.stdout[-1500:])
-            broken = [ln for ln in result.stdout.splitlines() if "BROKEN" in ln]
-            assert any(contract in ln or contract in result.stdout for ln in broken), (
+            assert _is_reported_broken(contract, result.stdout), (
                 rel,
-                broken,
+                contract,
+                [ln for ln in result.stdout.splitlines() if "BROKEN" in ln],
             )
             assert re.search(r"Contracts: \d+ kept, [1-9]\d* broken", result.stdout), (
                 rel
             )
+
+
+def _blanket_ignores() -> list[tuple[str, str]]:
+    """Every ignore line with a wildcard that is not one of the pinned exceptions."""
+    return [
+        (name, edge)
+        for name, section in _contracts().items()
+        for edge, _ in section["ignores"]
+        if "*" in edge
+        and edge not in PACKAGE_OWN_IGNORES
+        and not (name == KERNEL_WHEEL and edge in MONITOR_APPLICATION_IGNORES)
+    ]
 
 
 def _untagged_ignores() -> list[tuple[str, str, str]]:
@@ -324,15 +383,25 @@ class TestTheDebts:
         assert found == PACKAGE_OWN_IGNORES
 
     def test_no_ignore_line_is_a_blanket(self) -> None:
-        """A debt names its two modules: a wildcard on either side is only a package importing
-        its own modules."""
-        blanket = [
-            (name, edge)
-            for name, section in _contracts().items()
-            for edge, _ in section["ignores"]
-            if "*" in edge and edge not in PACKAGE_OWN_IGNORES
+        """A debt names its two modules. A wildcard is only a package importing its
+        own modules, or one of the four pinned monitor lines of the kernel wheel."""
+        assert _blanket_ignores() == []
+
+    def test_a_wildcard_from_another_package_is_still_a_blanket(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mutant of the blanket check: the exception covers no other source."""
+        text = CONFIG.read_text(encoding="utf-8")
+        edge = "fsm_llm.monitor.** -> fsm_llm_okf\n"
+        assert text.count(edge) == 1
+        mutated = tmp_path / ".importlinter"
+        mutated.write_text(
+            text.replace(edge, "fsm_llm.agents.** -> fsm_llm_okf\n"), encoding="utf-8"
+        )
+        monkeypatch.setattr(sys.modules[__name__], "CONFIG", mutated)
+        assert _blanket_ignores() == [
+            (KERNEL_WHEEL, "fsm_llm.agents.** -> fsm_llm_okf")
         ]
-        assert blanket == []
 
     def test_no_forbidden_contract_allows_indirect_imports(self) -> None:
         # a chain through another module counts, so a re-export cannot launder an import
@@ -356,7 +425,8 @@ class TestTheLayersContract:
 
     def test_the_global_settings(self) -> None:
         fields = _sections()["importlinter"]["fields"]
-        assert fields["root_package"] == ["fsm_llm"]
+        assert fields["root_packages"] == ["fsm_llm", "fsm_llm_okf", "fsm_llm_skills"]
+        assert "root_package" not in fields
         assert fields["include_external_packages"] == ["True"]
         assert fields["exclude_type_checking_imports"] == ["True"]
         assert _contracts()["layers-section-5-2"]["fields"]["containers"] == ["fsm_llm"]
@@ -370,7 +440,7 @@ class TestTheLayersContract:
             ["engine"],
             ["handlers"],
             ["policy"],
-            ["context", "retrieval", "okf", "skills", "tools"],
+            ["context", "retrieval", "tools"],
             ["runtime"],
             ["llm"],
             ["core"],
@@ -422,12 +492,11 @@ class TestTheLayersContract:
 
 
 #: The engine modules a whole-engine contract must name: every module and subpackage of
-#: `src/fsm_llm/engine` except the package `__init__`, the isolated `okf_bridge`, the run context
-#: `context` and `executables/` (which sit above the engine peers in the running story). A new
-#: engine module or subpackage must join these lists.
+#: `src/fsm_llm/engine` except the package `__init__`, the run context `context` and
+#: `executables/` (which sit above the engine peers in the running story). A new engine
+#: module or subpackage must join the list.
 _ENGINE_MODULES_SKIP = {
     "__init__.py",
-    "okf_bridge.py",
     "context.py",
     "executables",
 }
@@ -449,14 +518,68 @@ def _engine_modules_on_disk() -> set[str]:
 
 
 class TestEngineModuleListsAreComplete:
-    """`engine-imports-no-okf-bridge` names engine modules by hand: a new one could import the
-    bridge unseen. `events.py` and `roles.py` were missing before this check."""
+    """The contract that keeps the engine peers off `executables` and the run context
+    names its sources by hand: a new engine module could import either unseen."""
 
-    def test_every_engine_module_is_in_the_no_okf_bridge_contract(self) -> None:
-        sources = set(
-            _contracts()["engine-imports-no-okf-bridge"]["fields"]["source_modules"]
-        )
+    def test_every_engine_module_is_in_the_no_executables_contract(self) -> None:
+        name = "engine-below-executables-imports-no-executables-or-context"
+        sources = set(_contracts()[name]["fields"]["source_modules"])
         on_disk = _engine_modules_on_disk()
         assert on_disk, "no engine modules found"
         assert on_disk <= sources, sorted(on_disk - sources)
         assert sources <= on_disk, sorted(sources - on_disk)
+
+
+def _unforbidden_applications() -> dict[str, set[str]]:
+    """The import packages under ``packages/*/src`` that `.importlinter` leaves out: of
+    the root packages, and of what the kernel wheel contract forbids to ``fsm_llm``."""
+    on_disk = set(_application_packages())
+    section = _contracts()[KERNEL_WHEEL]
+    roots = set(_sections()["importlinter"]["fields"]["root_packages"])
+    return {
+        "root_packages": on_disk - roots,
+        "forbidden_modules": on_disk - set(section["fields"]["forbidden_modules"]),
+    }
+
+
+class TestTheKernelWheel:
+    """`fsm_llm` imports no distribution of ``packages/``, and a new one cannot be
+    forgotten: the contract is checked against the directories on disk."""
+
+    def test_the_contract_forbids_every_application_package_on_disk(self) -> None:
+        on_disk = set(_application_packages())
+        # spelled out once, so an empty glob cannot pass on nothing
+        assert {"fsm_llm_okf", "fsm_llm_skills"} <= on_disk
+        section = _contracts()[KERNEL_WHEEL]
+        assert section["type"] == "forbidden"
+        assert section["fields"]["source_modules"] == ["fsm_llm"]
+        assert set(section["fields"]["forbidden_modules"]) == on_disk
+        assert _unforbidden_applications() == {
+            "root_packages": set(),
+            "forbidden_modules": set(),
+        }
+
+    def test_the_ignores_of_the_contract_are_the_four_monitor_lines(self) -> None:
+        edges = {edge for edge, _ in _contracts()[KERNEL_WHEEL]["ignores"]}
+        assert edges == MONITOR_APPLICATION_IGNORES
+
+    @pytest.mark.parametrize("field", ["root_packages", "forbidden_modules"])
+    def test_a_package_left_out_of_the_contract_file_is_reported(
+        self, field: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mutant of the check above: one name dropped from one list."""
+        text = CONFIG.read_text(encoding="utf-8")
+        start = text.index(
+            "[importlinter]"
+            if field == "root_packages"
+            else f"[importlinter:contract:{KERNEL_WHEEL}]"
+        )
+        at = text.index("    fsm_llm_skills\n", text.index(field + " =", start))
+        mutated = tmp_path / ".importlinter"
+        mutated.write_text(
+            text[:at] + text[at + len("    fsm_llm_skills\n") :], encoding="utf-8"
+        )
+        monkeypatch.setattr(sys.modules[__name__], "CONFIG", mutated)
+        missing = _unforbidden_applications()
+        assert missing[field] == {"fsm_llm_skills"}
+        assert all(not names for key, names in missing.items() if key != field)

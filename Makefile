@@ -8,19 +8,19 @@ test: ## Run test suite
 	python -m pytest tests/ -v
 
 lint: ## Run linter (ruff)
-	python -m ruff check src/ tests/
+	python -m ruff check src/ packages/ tests/
 
 format: ## Format code with ruff
-	python -m ruff format src/ tests/
+	python -m ruff format src/ packages/ tests/
 
 type-check: ## Run type checker (mypy)
-	python -m mypy -p fsm_llm
+	python -m mypy -p fsm_llm -p fsm_llm_okf -p fsm_llm_skills
 
 lint-imports: ## Check the import contracts in .importlinter (import-linter)
 	lint-imports
 
 coverage: ## Run tests with coverage report
-	python -m pytest tests/ --cov=fsm_llm --cov-branch --cov-report=term-missing --cov-report=html
+	python -m pytest tests/ --cov=fsm_llm --cov=fsm_llm_okf --cov=fsm_llm_skills --cov-branch --cov-report=term-missing --cov-report=html
 
 build: ## Build wheel and sdist
 	@echo "Building package..."
@@ -39,7 +39,7 @@ clean: ## Remove build artifacts and caches
 	find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
 install-dev: ## Install package in development mode with all extras
-	pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,otel,a2a]"
+	pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,okf,skills,otel,a2a]" -e packages/llm-fsm-okf -e packages/llm-fsm-skills
 	pre-commit install
 
 audit: ## Audit site-packages for suspicious .pth files

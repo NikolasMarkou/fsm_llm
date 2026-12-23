@@ -400,7 +400,11 @@ class TestCoverageConfiguration:
     def test_run_section_turns_branch_on_for_the_package(self):
         run = self._pyproject()["tool"]["coverage"]["run"]
         assert run["branch"] is True
-        assert run["source"] == ["fsm_llm"]
+        # the kernel package and the one package of every distribution under packages/
+        packages = sorted(
+            init.parent.name for init in ROOT.glob("packages/*/src/*/__init__.py")
+        )
+        assert run["source"] == ["fsm_llm", *packages]
 
     def test_report_section_shows_two_places_and_missing_lines(self):
         report = self._pyproject()["tool"]["coverage"]["report"]

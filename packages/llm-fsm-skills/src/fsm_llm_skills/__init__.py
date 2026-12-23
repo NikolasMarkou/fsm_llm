@@ -13,7 +13,7 @@ a private name is imported from the module that defines it.
 
 from __future__ import annotations
 
-from fsm_llm.core.definitions import SkillError
+from fsm_llm_skills.errors import SkillError
 
 from .catalog import (
     AgentSkill,

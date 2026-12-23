@@ -98,6 +98,22 @@ _INSTALL = re.compile(r'pip install -c constraints\.txt -e "\.\[(?P<extras>[^\]]
 #: MCP tests run, `otel` the OpenTelemetry exporter tests (the coverage baseline is measured with
 #: them), `a2a` the httpx client; `pip-audit` then audits all of them (final REFLECT concern 7).
 _BEYOND_PACKAGES = frozenset({"mcp", "otel", "a2a"})
+_EDITABLE_PATH = re.compile(r"-e (packages/[\w.-]+)")
+#: The distributions under `packages/`, read from disk: every CI install line installs
+#: each of them from the checkout, so a new one is never left to the copy PyPI serves.
+_PACKAGE_PATHS = frozenset(
+    path.parent.relative_to(_ROOT).as_posix()
+    for path in (_ROOT / "packages").glob("*/pyproject.toml")
+)
+#: Their import packages, read from disk: mypy checks each beside `fsm_llm`.
+_PACKAGE_IMPORT_NAMES = sorted(
+    path.parent.name for path in (_ROOT / "packages").glob("*/src/*/__init__.py")
+)
+_RUFF_CHECK = "ruff check src/ packages/ tests/"
+_RUFF_FORMAT = "ruff format --check src/ packages/ tests/"
+_MYPY = "python -m mypy -p fsm_llm" + "".join(
+    f" -p {name}" for name in _PACKAGE_IMPORT_NAMES
+)
 
 
 # --------------------------------------------------------------------------------------
@@ -157,6 +173,16 @@ def _install_extras(job: dict[str, Any]) -> list[set[str]]:
                 match = _INSTALL.search(line)
                 found.append(set(match["extras"].split(",")) if match else set())
     return found
+
+
+def _install_distributions(job: dict[str, Any]) -> list[set[str]]:
+    """The `-e packages/<name>` paths of every editable install line of a job."""
+    return [
+        set(_EDITABLE_PATH.findall(line))
+        for run in _runs(job)
+        for line in run.splitlines()
+        if "pip install -c constraints.txt -e" in line
+    ]
 
 
 def workflow_problems(text: str) -> set[str]:
@@ -303,9 +329,9 @@ def workflow_problems(text: str) -> set[str]:
         if "allow-prereleases" in with_:
             found.add("prereleases")
 
-    # One install line per job that needs the package, naming `dev` and the extras beyond the
-    # subpackages (`mcp`, `otel`, `a2a`) in the three jobs that install it;
-    # the `.pth` audit after it in the two jobs that run it.
+    # One install line per job that needs the package, naming `dev`, the extras beyond
+    # the subpackages (`mcp`, `otel`, `a2a`) and every distribution under `packages/` in
+    # the three jobs that install it; the `.pth` audit after it in the two that run it.
     for name in ("lint", "test", "supply-chain"):
         job = jobs.get(name) or {}
         extras = _install_extras(job)
@@ -313,6 +339,8 @@ def workflow_problems(text: str) -> set[str]:
             found.add("install")
         if not (extras and _BEYOND_PACKAGES <= extras[0]):
             found.add("extras-beyond")
+        if _install_distributions(job) != [set(_PACKAGE_PATHS)]:
+            found.add("install-distributions")
         if name == "supply-chain":
             continue
         audit = _runs(job).count(_AUDIT)
@@ -348,9 +376,9 @@ def workflow_problems(text: str) -> set[str]:
     # The lint job: every command, once.
     lint_runs = _runs(lint)
     for label, command in (
-        ("ruff-check", "ruff check src/ tests/"),
-        ("ruff-format", "ruff format --check src/ tests/"),
-        ("mypy", "python -m mypy -p fsm_llm"),
+        ("ruff-check", _RUFF_CHECK),
+        ("ruff-format", _RUFF_FORMAT),
+        ("mypy", _MYPY),
         ("import-contract", _IMPORT_CONTRACT),
         ("changelog-check", _CHANGELOG_CHECK),
         ("linters-install", _LINTERS_INSTALL),
@@ -596,6 +624,13 @@ class TestTheRealWorkflow:
         for name in ("lint", "test", "supply-chain"):
             assert _BEYOND_PACKAGES <= _install_extras(jobs[name])[0], name
 
+    def test_each_install_line_names_every_distribution_under_packages(self):
+        # Read from disk, and spelled out once so an empty glob cannot pass on nothing.
+        assert {"packages/llm-fsm-okf", "packages/llm-fsm-skills"} <= _PACKAGE_PATHS
+        jobs = _load(_real_text())["jobs"]
+        for name in ("lint", "test", "supply-chain"):
+            assert _install_distributions(jobs[name]) == [set(_PACKAGE_PATHS)], name
+
     def test_the_pth_audit_runs_after_the_install_in_the_lint_and_test_jobs(self):
         for name, job in _load(_real_text())["jobs"].items():
             if name not in ("lint", "test"):
@@ -644,7 +679,11 @@ class TestTheRealWorkflow:
     def test_mypy_and_the_import_contracts_run_once_in_the_lint_job_only(self):
         wf = _load(_real_text())
         lint, test = _runs(wf["jobs"]["lint"]), _runs(wf["jobs"]["test"])
-        assert lint.count("python -m mypy -p fsm_llm") == 1
+        # mypy checks `fsm_llm` and the import package of every distribution under
+        # `packages/` (read from disk; two spelled out so an empty glob cannot pass).
+        assert {"fsm_llm_okf", "fsm_llm_skills"} <= set(_PACKAGE_IMPORT_NAMES)
+        assert lint.count(_MYPY) == 1
+        assert lint.count(_RUFF_CHECK) == 1 and lint.count(_RUFF_FORMAT) == 1
         assert _IMPORT_CONTRACT in lint
         assert not [r for r in test if "mypy" in r or "ruff" in r]
 
@@ -712,6 +751,26 @@ def _sub(pattern: str, repl: str, flags: int = re.MULTILINE) -> Any:
         mutated, n = re.subn(pattern, repl, text, count=1, flags=flags)
         assert n == 1, f"{pattern!r} not found"
         return mutated
+
+    return mutate
+
+
+def _drop_distribution(nth: int) -> Any:
+    """Remove the first `-e packages/<name>` of the `nth` (0-based) install line."""
+
+    def mutate(text: str) -> str:
+        lines = text.splitlines(keepends=True)
+        installs = [
+            i
+            for i, line in enumerate(lines)
+            if "pip install -c constraints.txt -e" in line
+            and not line.lstrip().startswith("#")
+        ]
+        assert len(installs) > nth, f"no editable install line number {nth}"
+        at = installs[nth]
+        lines[at], n = re.subn(" " + _EDITABLE_PATH.pattern, "", lines[at], count=1)
+        assert n == 1, "the install line names no distribution of packages/"
+        return "".join(lines)
 
     return mutate
 
@@ -1014,7 +1073,7 @@ MUTANTS: list[tuple[str, Any, str]] = [
     ),
     (
         "mcp missing from the matrix install",
-        _edit_nth("testing,mcp,otel,a2a]", "testing,otel,a2a]", 1),
+        _edit_nth(",mcp,otel,a2a]", ",otel,a2a]", 1),
         "extras-beyond",
     ),
     (
@@ -1036,6 +1095,16 @@ MUTANTS: list[tuple[str, Any, str]] = [
         "a2a missing from the audited install",
         _edit_nth(",mcp,otel,a2a]", ",mcp,otel]", 2),
         "extras-beyond",
+    ),
+    (
+        "a distribution of packages/ missing from the matrix install",
+        _drop_distribution(1),
+        "install-distributions",
+    ),
+    (
+        "a distribution of packages/ missing from the audited install",
+        _drop_distribution(2),
+        "install-distributions",
     ),
     (
         "a second install line in the matrix job",
@@ -1091,6 +1160,21 @@ MUTANTS: list[tuple[str, Any, str]] = [
         "lint-ruff-format",
     ),
     ("mypy removed from the lint job", _drop_step("Type check with mypy"), "lint-mypy"),
+    (
+        "a distribution of packages/ missing from the mypy line",
+        _sub(r"(python -m mypy -p fsm_llm(?: -p \w+)*?) -p fsm_llm_\w+", r"\1"),
+        "lint-mypy",
+    ),
+    (
+        "packages/ missing from the ruff check",
+        _edit(_RUFF_CHECK, "ruff check src/ tests/"),
+        "lint-ruff-check",
+    ),
+    (
+        "packages/ missing from the ruff format check",
+        _edit(_RUFF_FORMAT, "ruff format --check src/ tests/"),
+        "lint-ruff-format",
+    ),
     (
         "the import contracts removed",
         _drop_step("Check the import contracts"),

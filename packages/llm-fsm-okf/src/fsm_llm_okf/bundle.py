@@ -13,11 +13,11 @@ import time
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-from fsm_llm.okf.constants import (
+from fsm_llm.text import strip_unsafe_text
+from fsm_llm_okf.constants import (
     OKF_INCOMPLETE_NOTE,
     OKF_INDEX_MAX_CHARS,
 )
-from fsm_llm.text import strip_unsafe_text
 
 from .links import _body_links, _Ids, _link_candidates
 from .models import INCOMPLETE_CODES, OKFConcept, OKFIssue

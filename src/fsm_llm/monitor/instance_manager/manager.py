@@ -85,7 +85,7 @@ class InstanceManager(
         # The FSM library root given by `--library DIR` (the files are `core.fsm_library`'s)
         self._library: Path | None = None
         # The Knowledge page roots given by `--okf DIR` and `--skills DIR` (the files are
-        # `fsm_llm.okf.editing`'s and `fsm_llm.skills.editing`'s; a request never names a path)
+        # `fsm_llm_okf.editing`'s and `fsm_llm_skills.editing`'s; a request never names a path)
         self._okf_root: Path | None = None
         self._skills_root: Path | None = None
         # The role catalog given by `--roles FILE` or `attach_roles` (a launch passes it to its API)

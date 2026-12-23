@@ -15,15 +15,17 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.definitions import FSMError, OKFError, SkillError
-from fsm_llm.okf import editing as okf_editing
-from fsm_llm.okf.constants import (
+from fsm_llm.core.definitions import FSMError
+from fsm_llm_okf import editing as okf_editing
+from fsm_llm_okf.constants import (
     OKF_MAX_FILE_BYTES,
 )
-from fsm_llm.skills import editing as skills_editing
-from fsm_llm.skills.constants import (
+from fsm_llm_okf.errors import OKFError
+from fsm_llm_skills import editing as skills_editing
+from fsm_llm_skills.constants import (
     SKILL_MAX_FILE_BYTES,
 )
+from fsm_llm_skills.errors import SkillError
 
 _TEXT = "---\ntype: Concept\n---\nbody\n"
 _EDITED = "---\ntype: Concept\n---\nedited\n"

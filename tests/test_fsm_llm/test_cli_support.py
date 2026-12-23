@@ -17,8 +17,8 @@ from typing import Any
 import pytest
 
 import fsm_llm
-import fsm_llm.okf.cli as okf_cli
-import fsm_llm.skills.cli as skills_cli
+import fsm_llm_okf.cli as okf_cli
+import fsm_llm_skills.cli as skills_cli
 from fsm_llm import cli_support
 
 _CLIS = pytest.mark.parametrize("mod", [okf_cli, skills_cli], ids=["okf", "skills"])

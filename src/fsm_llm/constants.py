@@ -491,15 +491,11 @@ MAX_TIMED_HANDLER_STRAGGLERS = 4
 # Open Knowledge Format and Agent Skills
 # --------------------------------------------------------------
 
-# The limits of the two formats live in `fsm_llm.okf.constants` and
-# `fsm_llm.skills.constants`. Here are only the names read from outside the two
-# layers: by `text`, by both editors (the layers are independent siblings) or by
-# `engine.okf_bridge` (whose one allowed edge into `okf` is the package).
-OKF_SUMMARY_MAX_ITEMS = 20
+# Read by `text` and by both plain-file editors; the limits of the two formats live in their own packages.
 OKF_SUMMARY_FIELD_CHARS = 200
 
-# The `details["code"]` of a refused single-file edit (`fsm_llm.okf.editing` and
-# `fsm_llm.skills.editing`): one vocabulary for both formats and their callers.
+# The `details["code"]` of a refused single-file edit (`fsm_llm_okf.editing` and
+# `fsm_llm_skills.editing`): one vocabulary for both formats and their callers.
 FILE_EDIT_CODES = (
     "bad_name",
     "invalid",

@@ -19,13 +19,13 @@ from pydantic import (
 )
 
 from fsm_llm import LLMUsage
-from fsm_llm.okf.constants import (
+from fsm_llm.text import capped_line
+from fsm_llm_okf.constants import (
     OKF_MAX_FILE_BYTES,
 )
-from fsm_llm.skills.constants import (
+from fsm_llm_skills.constants import (
     SKILL_MAX_FILE_BYTES,
 )
-from fsm_llm.text import capped_line
 
 from .constants import (
     DEFAULT_AGENT_MAX_ITERATIONS,

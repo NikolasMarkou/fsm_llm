@@ -403,7 +403,6 @@ fsm_llm.MultiClassificationResult class(BaseModel)
   field reasoning: str required
   field intents: list[IntentScore] required
   property primary
-fsm_llm.OKFError class(FSMError)
 fsm_llm.ResponseGenerationPromptBuilder class(BasePromptBuilder)
   def __init__(self, config: ResponsePromptConfig | None = None)
   def build_response_prompt(self, instance: FSMInstance, state: State, fsm_definition: FSMDefinition, extracted_data: dict[str, Any] | None = None, transition_occurred: bool = False, previous_state: str | None = None, user_message: str | None = '', plain_text_response: bool = False, context: dict[str, Any] | None = None, rejected_corrections: dict[str, Any] | None = None, extraction_failed: bool = False, nested_frame: bool = False, role: Role | None = None) -> str
@@ -446,7 +445,6 @@ fsm_llm.SessionStore class(ABC)
   def list_sessions(self) -> list[str]
   def load(self, session_id: str) -> SessionState | None
   def save(self, session_id: str, state: SessionState) -> None
-fsm_llm.SkillError class(FSMError)
 fsm_llm.State class(BaseModel)
   field id: str required
   field description: str required
@@ -542,50 +540,6 @@ fsm_llm.typed_field_extraction def(field_name: str, field_type: TypedFieldType, 
 fsm_llm.validate_fsm_from_file def(json_file: str) -> FSMValidationResult
 fsm_llm.visualize_fsm_ascii def(fsm_data: dict[str, Any]) -> str
 fsm_llm.visualize_fsm_from_file def(json_file: str, *, output_format: str = 'ascii') -> str
-# fsm_llm.skills
-fsm_llm.skills.AgentSkill class(BaseModel)
-  field name: str required
-  field description: str required
-  field directory: Path | None = None
-  field skill_md: str = 'SKILL.md'
-  field license: str | None = None
-  field compatibility: str | None = None
-  field metadata: dict[str, str] = factory
-  field allowed_tools: tuple[str, ...] = ()
-  field extra_keys: tuple[str, ...] = ()
-  field line_count: int = 0
-  field resources: tuple[str, ...] = ()
-fsm_llm.skills.SkillCatalog class
-  def __init__(self, skills: Iterable[AgentSkill], *, issues: Iterable[SkillIssue] = (), max_file_bytes: int = 262144) -> None
-  def closest(self, name: object, n: int = 5) -> list[str]
-  def files_under(self, name: object, path: object) -> tuple[str, ...]
-  def get(self, name: object) -> AgentSkill | None
-  property incomplete
-  property names
-  def read_body(self, name: str, offset: Any = 0, *, size: int = 1500) -> tuple[str, int | None, int]
-  def read_resource(self, name: str, path: Any, offset: Any = 0, *, size: int = 1500) -> tuple[str, int | None, int]
-  def render_catalog(self, *, max_items: int = 50, description_chars: int = 250) -> str
-fsm_llm.skills.SkillError class(FSMError)
-fsm_llm.skills.SkillIssue class(BaseModel)
-  field severity: Literal['error', 'warning', 'info'] required
-  field code: str required
-  field message: str required
-  field path: str | None = None
-fsm_llm.skills.SkillLimits class(BaseModel)
-  field max_skills: int = 500
-  field max_file_bytes: int = 262144
-  field max_resources_per_skill: int = 1000
-  field max_seconds: float = 60.0
-fsm_llm.skills.check_skill_file def(folder: str, path: str, text: str, *, root: str | os.PathLike[str] | None = None) -> list[SkillIssue]
-fsm_llm.skills.create_skill def(root: str | os.PathLike[str], folder: str) -> Path
-fsm_llm.skills.delete_skill_file def(root: str | os.PathLike[str], folder: str, path: str, *, expected_digest: str) -> None
-fsm_llm.skills.incomplete_note def(catalog: SkillCatalog) -> str
-fsm_llm.skills.load_skills def(path_or_paths: str | os.PathLike[str] | Iterable[str | os.PathLike[str]], *, limits: SkillLimits | None = None) -> SkillCatalog
-fsm_llm.skills.parse_skill_text def(text: str, folder_name: str, *, directory: Path | None = None, skill_md: str = 'SKILL.md', resources: tuple[str, ...] = ()) -> tuple[AgentSkill | None, list[SkillIssue]]
-fsm_llm.skills.read_skill_file def(root: str | os.PathLike[str], folder: str, path: str) -> dict[str, Any]
-fsm_llm.skills.save_skill_file def(root: str | os.PathLike[str], folder: str, path: str, text: str, *, expected_digest: str | None) -> str
-fsm_llm.skills.skill_path def(root: str | os.PathLike[str], folder: str) -> Path
-fsm_llm.skills.skipped_note def(catalog: SkillCatalog) -> str
 # fsm_llm.core.codes
 fsm_llm.core.codes.CompletionKind class(str, Enum)
   CompletionKind.CALLS = 'calls'
@@ -714,78 +668,6 @@ fsm_llm.frontmatter.load_yaml def(raw: str, note: Note, *, max_bytes: int, max_d
 fsm_llm.frontmatter.lone_surrogate def(value: Any, *, max_depth: int, max_nodes: int) -> bool
 fsm_llm.frontmatter.read_bytes def(path: Path, limit: int, *, regular_only: bool = False) -> bytes
 fsm_llm.frontmatter.split_frontmatter def(text: str) -> tuple[str | None, str, str | None]
-# fsm_llm.okf
-fsm_llm.okf.INCOMPLETE_CODES = ('max-total-bytes', 'max-files', 'load-deadline', 'check-deadline')
-fsm_llm.okf.OKFBundle class
-  def __init__(self, concepts: Iterable[OKFConcept] = (), *, root: Path | None = None, issues: Iterable[OKFIssue] = (), okf_version: str | None = None, index_text: str = '', max_seconds: float | None = None) -> None
-  def backlinks(self, concept_id: str) -> _Ids
-  def get(self, concept_id: str) -> OKFConcept | None
-  property incomplete
-  def list(self, type: str | None = None, prefix: str | None = None, include_deprecated: bool = False) -> _Concepts
-  def outgoing(self, concept_id: str) -> _Ids
-  def put(self, concept: OKFConcept) -> None
-  def resolve_link(self, target: object, from_id: str) -> str | None
-  def search(self, query: str, limit: int = 5, include_deprecated: bool = False) -> _Hits
-fsm_llm.okf.OKFConcept class(BaseModel)
-  field id: str required
-  field type: str = ''
-  field title: str | None = None
-  field description: str | None = None
-  field resource: str | None = None
-  field tags: list[str] = factory
-  field sources: list[dict[Any, Any]] = factory
-  field generated: dict[Any, Any] | None = None
-  field verified: list[dict[Any, Any]] = factory
-  field status: str | None = None
-  field stale_after: str | datetime | None = None
-  field extra: dict[str, Any] = factory
-  field body: str = ''
-  property display_title
-  def flags(self, now: datetime | None = None) -> list[str]
-  property is_deprecated
-  property is_draft
-  def is_stale(self, now: datetime | None = None) -> bool
-  property trust
-fsm_llm.okf.OKFError class(FSMError)
-fsm_llm.okf.OKFIssue class(BaseModel)
-  field severity: Literal['error', 'warning', 'info'] required
-  field code: str required
-  field message: str required
-  field path: str | None = None
-  field id: str | None = None
-fsm_llm.okf.OKFLimits class(BaseModel)
-  field max_files: int = 5000
-  field max_file_bytes: int = 262144
-  field max_total_bytes: int = 33554432
-  field max_depth: int = 16
-  field max_seconds: float = 120.0
-fsm_llm.okf.TrustTier class(str, Enum)
-  TrustTier.UNVERIFIED = 'unverified'
-  TrustTier.MACHINE_CONFIRMED = 'machine-confirmed'
-  TrustTier.HUMAN_REVIEWED = 'human-reviewed'
-fsm_llm.okf.body_page def(concept: OKFConcept, offset: Any, size: int) -> tuple[str, int | None, int]
-fsm_llm.okf.bundle_path def(root: str | os.PathLike[str], name: str) -> Path
-fsm_llm.okf.capped_issues def(issues: list[Any], cap: int, stops: Container[str], kind: Callable[..., Any]) -> list[Any]
-fsm_llm.okf.capped_line def(value: object, cap: int = 200) -> str
-fsm_llm.okf.capped_note def(emit: Callable[..., None], cap: int, what: str) -> _fm.Note
-fsm_llm.okf.check_bundle def(bundle: OKFBundle) -> list[OKFIssue]
-fsm_llm.okf.check_concept_text def(concept_id: str, text: str) -> list[OKFIssue]
-fsm_llm.okf.close_ids def(bundle: OKFBundle, wanted: str, *, include_deprecated: bool = False, n: int = 5) -> list[str]
-fsm_llm.okf.create_bundle def(root: str | os.PathLike[str], name: str) -> Path
-fsm_llm.okf.delete_concept_file def(bundle: str | os.PathLike[str], concept_id: str, *, expected_digest: str) -> None
-fsm_llm.okf.has_lone_surrogate def(value: Any) -> bool
-fsm_llm.okf.incomplete_note def(bundle: OKFBundle) -> str
-fsm_llm.okf.iso_utc def(value: datetime) -> str
-fsm_llm.okf.list_bundles def(root: str | os.PathLike[str], *, limit: int = 500) -> tuple[list[str], int]
-fsm_llm.okf.load_bundle def(path: str | os.PathLike[str], *, limits: OKFLimits | None = None) -> OKFBundle
-fsm_llm.okf.parse_concept_text def(concept_id: str, text: str) -> tuple[OKFConcept, list[OKFIssue]]
-fsm_llm.okf.parse_okf_datetime def(value: object) -> tuple[datetime | None, str | None]
-fsm_llm.okf.read_concept_file def(bundle: str | os.PathLike[str], concept_id: str) -> dict[str, Any]
-fsm_llm.okf.save_concept_file def(bundle: str | os.PathLike[str], concept_id: str, text: str, *, expected_digest: str | None) -> str
-fsm_llm.okf.strip_unsafe_text def(text: str, *, multiline: bool = False) -> str
-fsm_llm.okf.text_page def(text: str, offset: Any, size: int) -> tuple[str, int | None, int]
-fsm_llm.okf.write_bundle def(bundle: OKFBundle, path: str | os.PathLike[str], *, overwrite: bool = False, write_index: bool = True) -> list[Path]
-fsm_llm.okf.writes_within_caps def(concept: OKFConcept) -> bool
 # fsm_llm.engine.context
 fsm_llm.engine.context.CancelToken class
   def __init__(self, parent: CancelToken | None = None) -> None
@@ -913,9 +795,6 @@ fsm_llm.engine.executables.Runner class
 fsm_llm.engine.executables.adapter_for def(kind: str, kinds: NameRegistry[Callable[..., Any]] | None = None) -> Callable[..., Any]
 fsm_llm.engine.executables.bases_lookup def(registry: ExecutableRegistry) -> Callable[[str], Any]
 fsm_llm.engine.executables.default_registry def() -> ExecutableRegistry
-# fsm_llm.engine.okf_bridge
-fsm_llm.engine.okf_bridge.bundle_from_memory_entries def(entries: Iterable[Any], *, generated_by: str | None = None, now: datetime | str | None = None) -> OKFBundle
-fsm_llm.engine.okf_bridge.create_okf_handler def(bundle: OKFBundle, *, context_key: str = 'okf_concepts', timing: HandlerTiming = HandlerTiming.PRE_PROCESSING, states: Iterable[str] = (), query_key: str | None = None, max_items: int = 20, include_deprecated: bool = False, name: str = 'OKFContext') -> BaseHandler
 # fsm_llm.core.definitions.executable
 fsm_llm.core.definitions.executable.Capability class(str, Enum)
   Capability.TOOLS = 'tools'
@@ -1118,12 +997,6 @@ fsm_llm.agents.MemorySessionStore class(SessionStore)
   def save(self, session_id: str, state: SessionState) -> None
   def save_memory(self, session_id: str, memory: WorkingMemory) -> None
   def save_session_with_memory(self, session_id: str, state: SessionState, memory: WorkingMemory) -> None
-fsm_llm.agents.OKFMemoryBackend class
-  def __init__(self, bundle: OKFBundle, *, store: SemanticMemoryStore | None = None, include_deprecated: bool = False) -> None
-  def add(self, text: str, *args: Any, **kwargs: Any) -> None
-  property incomplete
-  def reindex(self) -> int
-  def search(self, query: str, k: int = 5) -> list[tuple[str, float, dict[str, Any]]]
 fsm_llm.agents.PythonToolDefinition class
   def __init__(self, name: str, description: str, execute: Callable[..., Any], parameter_schema: dict[str, Any] = <factory>, category: str = 'general', requires_approval: bool = False, metadata: dict[str, Any] = <factory>, annotations: ToolAnnotations = <factory>, timeout_seconds: float | None = None, args_model: type[BaseModel] | None = None) -> None
   def to_tool_definition(self) -> ToolDefinition
@@ -1231,11 +1104,7 @@ fsm_llm.agents.augment_task_with_memories def(task: str, memory: MemoryBackend, 
 fsm_llm.agents.create_agent def(pattern: str = 'react', tools: list | ToolRegistry | None = None, *, registry: ExecutableRegistry | None = None, **settings)
 fsm_llm.agents.create_aggregation_tools def() -> list[ToolDefinition]
 fsm_llm.agents.create_memory_tools def(memory: WorkingMemory) -> list[ToolDefinition]
-fsm_llm.agents.create_okf_tools def(bundle: OKFBundle, *, registry: ToolRegistry | None = None, include_deprecated: bool = False) -> ToolRegistry
 fsm_llm.agents.create_semantic_memory_tools def(store: SemanticMemoryStore, top_k: int = 5) -> list[ToolDefinition]
-fsm_llm.agents.create_skill_tools def(catalog: SkillCatalog, *, registry: ToolRegistry | None = None) -> ToolRegistry
-fsm_llm.agents.export_agent_result def(result: RunResult, directory: str | Path, *, task: str | None = None, overwrite: bool = False) -> Path
-fsm_llm.agents.export_semantic_memory def(store: SemanticMemoryStore, directory: str | Path, *, overwrite: bool = False) -> list[Path]
 fsm_llm.agents.load_working_memory def(path: str) -> WorkingMemory
 fsm_llm.agents.make_observation_summarizer def(threshold: int, keep_last: int | None = None, summarize_fn: SummarizeFn | None = None) -> Callable[[dict[str, Any]], dict[str, Any]]
 fsm_llm.agents.remember_interaction def(memory: MemoryBackend, task: str, answer: str, metadata: dict[str, Any] | None = None) -> None
@@ -1814,3 +1683,134 @@ fsm_llm.workflows.Workflow class
   def wait(self, id: str, notice: str, *, correlation_key: str, gives: Mapping[str, str] | None = None, next: str | None = None, on_error: str = 'failed', timeout_seconds: float | None = None, on_timeout: str | None = None, after: Sequence[str] = ()) -> Workflow
 fsm_llm.workflows.WorkflowDefinitionError class(WorkflowError)
 fsm_llm.workflows.WorkflowError class(FSMError)
+# fsm_llm_okf
+fsm_llm_okf.INCOMPLETE_CODES = ('max-total-bytes', 'max-files', 'load-deadline', 'check-deadline')
+fsm_llm_okf.OKFBundle class
+  def __init__(self, concepts: Iterable[OKFConcept] = (), *, root: Path | None = None, issues: Iterable[OKFIssue] = (), okf_version: str | None = None, index_text: str = '', max_seconds: float | None = None) -> None
+  def backlinks(self, concept_id: str) -> _Ids
+  def get(self, concept_id: str) -> OKFConcept | None
+  property incomplete
+  def list(self, type: str | None = None, prefix: str | None = None, include_deprecated: bool = False) -> _Concepts
+  def outgoing(self, concept_id: str) -> _Ids
+  def put(self, concept: OKFConcept) -> None
+  def resolve_link(self, target: object, from_id: str) -> str | None
+  def search(self, query: str, limit: int = 5, include_deprecated: bool = False) -> _Hits
+fsm_llm_okf.OKFConcept class(BaseModel)
+  field id: str required
+  field type: str = ''
+  field title: str | None = None
+  field description: str | None = None
+  field resource: str | None = None
+  field tags: list[str] = factory
+  field sources: list[dict[Any, Any]] = factory
+  field generated: dict[Any, Any] | None = None
+  field verified: list[dict[Any, Any]] = factory
+  field status: str | None = None
+  field stale_after: str | datetime | None = None
+  field extra: dict[str, Any] = factory
+  field body: str = ''
+  property display_title
+  def flags(self, now: datetime | None = None) -> list[str]
+  property is_deprecated
+  property is_draft
+  def is_stale(self, now: datetime | None = None) -> bool
+  property trust
+fsm_llm_okf.OKFError class(FSMError)
+fsm_llm_okf.OKFIssue class(BaseModel)
+  field severity: Literal['error', 'warning', 'info'] required
+  field code: str required
+  field message: str required
+  field path: str | None = None
+  field id: str | None = None
+fsm_llm_okf.OKFLimits class(BaseModel)
+  field max_files: int = 5000
+  field max_file_bytes: int = 262144
+  field max_total_bytes: int = 33554432
+  field max_depth: int = 16
+  field max_seconds: float = 120.0
+fsm_llm_okf.TrustTier class(str, Enum)
+  TrustTier.UNVERIFIED = 'unverified'
+  TrustTier.MACHINE_CONFIRMED = 'machine-confirmed'
+  TrustTier.HUMAN_REVIEWED = 'human-reviewed'
+fsm_llm_okf.body_page def(concept: OKFConcept, offset: Any, size: int) -> tuple[str, int | None, int]
+fsm_llm_okf.bundle_path def(root: str | os.PathLike[str], name: str) -> Path
+fsm_llm_okf.capped_issues def(issues: list[Any], cap: int, stops: Container[str], kind: Callable[..., Any]) -> list[Any]
+fsm_llm_okf.capped_line def(value: object, cap: int = 200) -> str
+fsm_llm_okf.capped_note def(emit: Callable[..., None], cap: int, what: str) -> _fm.Note
+fsm_llm_okf.check_bundle def(bundle: OKFBundle) -> list[OKFIssue]
+fsm_llm_okf.check_concept_text def(concept_id: str, text: str) -> list[OKFIssue]
+fsm_llm_okf.close_ids def(bundle: OKFBundle, wanted: str, *, include_deprecated: bool = False, n: int = 5) -> list[str]
+fsm_llm_okf.create_bundle def(root: str | os.PathLike[str], name: str) -> Path
+fsm_llm_okf.delete_concept_file def(bundle: str | os.PathLike[str], concept_id: str, *, expected_digest: str) -> None
+fsm_llm_okf.has_lone_surrogate def(value: Any) -> bool
+fsm_llm_okf.incomplete_note def(bundle: OKFBundle) -> str
+fsm_llm_okf.iso_utc def(value: datetime) -> str
+fsm_llm_okf.list_bundles def(root: str | os.PathLike[str], *, limit: int = 500) -> tuple[list[str], int]
+fsm_llm_okf.load_bundle def(path: str | os.PathLike[str], *, limits: OKFLimits | None = None) -> OKFBundle
+fsm_llm_okf.parse_concept_text def(concept_id: str, text: str) -> tuple[OKFConcept, list[OKFIssue]]
+fsm_llm_okf.parse_okf_datetime def(value: object) -> tuple[datetime | None, str | None]
+fsm_llm_okf.read_concept_file def(bundle: str | os.PathLike[str], concept_id: str) -> dict[str, Any]
+fsm_llm_okf.save_concept_file def(bundle: str | os.PathLike[str], concept_id: str, text: str, *, expected_digest: str | None) -> str
+fsm_llm_okf.strip_unsafe_text def(text: str, *, multiline: bool = False) -> str
+fsm_llm_okf.text_page def(text: str, offset: Any, size: int) -> tuple[str, int | None, int]
+fsm_llm_okf.write_bundle def(bundle: OKFBundle, path: str | os.PathLike[str], *, overwrite: bool = False, write_index: bool = True) -> list[Path]
+fsm_llm_okf.writes_within_caps def(concept: OKFConcept) -> bool
+# fsm_llm_okf.agent_tools
+fsm_llm_okf.agent_tools.OKFMemoryBackend class
+  def __init__(self, bundle: OKFBundle, *, store: SemanticMemoryStore | None = None, include_deprecated: bool = False) -> None
+  def add(self, text: str, *args: Any, **kwargs: Any) -> None
+  property incomplete
+  def reindex(self) -> int
+  def search(self, query: str, k: int = 5) -> list[tuple[str, float, dict[str, Any]]]
+fsm_llm_okf.agent_tools.create_okf_tools def(bundle: OKFBundle, *, registry: ToolRegistry | None = None, include_deprecated: bool = False) -> ToolRegistry
+fsm_llm_okf.agent_tools.export_agent_result def(result: RunResult, directory: str | Path, *, task: str | None = None, overwrite: bool = False) -> Path
+fsm_llm_okf.agent_tools.export_semantic_memory def(store: SemanticMemoryStore, directory: str | Path, *, overwrite: bool = False) -> list[Path]
+# fsm_llm_okf.handler
+fsm_llm_okf.handler.bundle_from_memory_entries def(entries: Iterable[Any], *, generated_by: str | None = None, now: datetime | str | None = None) -> OKFBundle
+fsm_llm_okf.handler.create_okf_handler def(bundle: OKFBundle, *, context_key: str = 'okf_concepts', timing: HandlerTiming = HandlerTiming.PRE_PROCESSING, states: Iterable[str] = (), query_key: str | None = None, max_items: int = 20, include_deprecated: bool = False, name: str = 'OKFContext') -> BaseHandler
+# fsm_llm_skills
+fsm_llm_skills.AgentSkill class(BaseModel)
+  field name: str required
+  field description: str required
+  field directory: Path | None = None
+  field skill_md: str = 'SKILL.md'
+  field license: str | None = None
+  field compatibility: str | None = None
+  field metadata: dict[str, str] = factory
+  field allowed_tools: tuple[str, ...] = ()
+  field extra_keys: tuple[str, ...] = ()
+  field line_count: int = 0
+  field resources: tuple[str, ...] = ()
+fsm_llm_skills.SkillCatalog class
+  def __init__(self, skills: Iterable[AgentSkill], *, issues: Iterable[SkillIssue] = (), max_file_bytes: int = 262144) -> None
+  def closest(self, name: object, n: int = 5) -> list[str]
+  def files_under(self, name: object, path: object) -> tuple[str, ...]
+  def get(self, name: object) -> AgentSkill | None
+  property incomplete
+  property names
+  def read_body(self, name: str, offset: Any = 0, *, size: int = 1500) -> tuple[str, int | None, int]
+  def read_resource(self, name: str, path: Any, offset: Any = 0, *, size: int = 1500) -> tuple[str, int | None, int]
+  def render_catalog(self, *, max_items: int = 50, description_chars: int = 250) -> str
+fsm_llm_skills.SkillError class(FSMError)
+fsm_llm_skills.SkillIssue class(BaseModel)
+  field severity: Literal['error', 'warning', 'info'] required
+  field code: str required
+  field message: str required
+  field path: str | None = None
+fsm_llm_skills.SkillLimits class(BaseModel)
+  field max_skills: int = 500
+  field max_file_bytes: int = 262144
+  field max_resources_per_skill: int = 1000
+  field max_seconds: float = 60.0
+fsm_llm_skills.check_skill_file def(folder: str, path: str, text: str, *, root: str | os.PathLike[str] | None = None) -> list[SkillIssue]
+fsm_llm_skills.create_skill def(root: str | os.PathLike[str], folder: str) -> Path
+fsm_llm_skills.delete_skill_file def(root: str | os.PathLike[str], folder: str, path: str, *, expected_digest: str) -> None
+fsm_llm_skills.incomplete_note def(catalog: SkillCatalog) -> str
+fsm_llm_skills.load_skills def(path_or_paths: str | os.PathLike[str] | Iterable[str | os.PathLike[str]], *, limits: SkillLimits | None = None) -> SkillCatalog
+fsm_llm_skills.parse_skill_text def(text: str, folder_name: str, *, directory: Path | None = None, skill_md: str = 'SKILL.md', resources: tuple[str, ...] = ()) -> tuple[AgentSkill | None, list[SkillIssue]]
+fsm_llm_skills.read_skill_file def(root: str | os.PathLike[str], folder: str, path: str) -> dict[str, Any]
+fsm_llm_skills.save_skill_file def(root: str | os.PathLike[str], folder: str, path: str, text: str, *, expected_digest: str | None) -> str
+fsm_llm_skills.skill_path def(root: str | os.PathLike[str], folder: str) -> Path
+fsm_llm_skills.skipped_note def(catalog: SkillCatalog) -> str
+# fsm_llm_skills.agent_tools
+fsm_llm_skills.agent_tools.create_skill_tools def(catalog: SkillCatalog, *, registry: ToolRegistry | None = None) -> ToolRegistry

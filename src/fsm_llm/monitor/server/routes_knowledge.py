@@ -18,7 +18,8 @@ from fastapi import HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
-from fsm_llm.core.definitions import OKFError, SkillError
+from fsm_llm_okf.errors import OKFError
+from fsm_llm_skills.errors import SkillError
 
 from .. import knowledge
 from ..constants import (

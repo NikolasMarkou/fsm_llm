@@ -30,15 +30,23 @@ def package_dir(repo: Path = REPO) -> Path:
     return repo / "src" / PACKAGE
 
 
+def package_dirs(repo: Path = REPO) -> dict[str, Path]:
+    """Import name -> directory of the kernel package and of every package under packages/."""
+    found = {PACKAGE: package_dir(repo)}
+    for init in sorted((repo / "packages").glob("*/src/*/__init__.py")):
+        found[init.parent.name] = init.parent
+    return found
+
+
 def source_modules(repo: Path = REPO) -> dict[str, Path]:
-    root = package_dir(repo)
     found: dict[str, Path] = {}
-    for path in sorted(root.rglob("*.py")):
-        rel = path.relative_to(root)
-        if any(p == "__pycache__" or p.startswith(".") for p in rel.parts):
-            continue
-        parts = list(rel.with_suffix("").parts)
-        if parts[-1] == "__init__":
-            parts.pop()
-        found[".".join([PACKAGE, *parts])] = path
+    for package, root in package_dirs(repo).items():
+        for path in sorted(root.rglob("*.py")):
+            rel = path.relative_to(root)
+            if any(p == "__pycache__" or p.startswith(".") for p in rel.parts):
+                continue
+            parts = list(rel.with_suffix("").parts)
+            if parts[-1] == "__init__":
+                parts.pop()
+            found[".".join([package, *parts])] = path
     return found

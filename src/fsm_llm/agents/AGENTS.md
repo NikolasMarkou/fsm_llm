@@ -5,8 +5,8 @@ Purpose: the agent library of FSM-LLM. An agent pattern is a JSON document (a gr
 
 ## Scope
 
-- Here: the pattern and team documents, the `Agent` facade and `create_agent`, the private primitives a `call` or `parallel` state of a pattern applies, tool and memory adapters (MCP, A2A over HTTP, OKF, Agent Skills, semantic and working memory, a Python tool loader), and the patterns served as executables of kind `pattern`.
-- Not here: the engine and its run loop (`fsm_llm.engine`), `ToolRegistry` and `@tool` (`fsm_llm.tools`), `HumanInTheLoop` and the approval vocabulary (`fsm_llm.policy`), the approval gate and the grant (`engine/api/primitive_approval.py`), the OKF and Agent Skills formats (`fsm_llm.okf`, `fsm_llm.skills`), the meta-builder (`fsm_llm.meta`).
+- Here: the pattern and team documents, the `Agent` facade and `create_agent`, the private primitives a `call` or `parallel` state of a pattern applies, tool and memory adapters (MCP, A2A over HTTP, semantic and working memory, a Python tool loader), and the patterns served as executables of kind `pattern`.
+- Not here: the engine and its run loop (`fsm_llm.engine`), `ToolRegistry` and `@tool` (`fsm_llm.tools`), `HumanInTheLoop` and the approval vocabulary (`fsm_llm.policy`), the approval gate and the grant (`engine/api/primitive_approval.py`), the OKF and Agent Skills formats and their agent tools (the distributions `llm-fsm-okf` and `llm-fsm-skills`, which import this package), the meta-builder (`fsm_llm.meta`).
 - Imported by name (`from fsm_llm.agents import create_agent`); `import fsm_llm` never loads it. It adds no dependency of its own: `mcp.py` needs the extra `mcp`, `RemoteAgentTool` needs `a2a` (httpx), `AgentServer` needs fastapi and uvicorn.
 - No console script. `python -m fsm_llm.agents` only prints information (`--info`, `--version`).
 
@@ -28,7 +28,7 @@ Purpose: the agent library of FSM-LLM. An agent pattern is a JSON document (a gr
 | `teams/*.json`, `team_documents.py` | The shipped team (`agents.team`, `agents.team_member`) and `add_team_executables(registry)`; run on a `Runner(team=True)` |
 | `tools.py`, `tool_registries.py`, `semantic_tools.py` | Tool helpers (input recovery, `flagged_tool_names`, the `gated=` contract, `register_agent`); `CachingToolRegistry`, `RetryingToolRegistry`, `OverlayToolRegistry`; `SemanticToolRegistry` |
 | `mcp.py`, `remote.py` | Adapters: `MCPToolProvider` (MCP servers as tools); `AgentServer` and `RemoteAgentTool` (A2A over HTTP) |
-| `okf.py`, `agent_skills.py`, `untrusted_reply.py` | Adapters: read-only OKF tools, `OKFMemoryBackend` and the exporters; read-only Agent Skills tools; the sizing and labelling both share |
+| `untrusted_reply.py` | The sizing and labelling of a tool reply that carries untrusted text; the OKF and Agent Skills tools of `packages/` read it |
 | `memory_tools.py`, `semantic_memory.py`, `memory_persistence.py`, `summarization.py` | Adapters: working-memory tools (bodies in `fsm_llm.tools.memory`), `SemanticMemoryStore`, save and load of a `WorkingMemory`, the observation summarizer |
 | `python_tools.py` | Adapter: `PythonToolLoader`, tools from folders of Python files |
 | `constants/` | `ContextKeys`, `Defaults`, message templates, state ids, `StopReason`, `FORCED_STOP_REASONS`, and the key sets of the trust boundary (`RUN_OUTPUT_KEYS`, `FRAMEWORK_ONLY_KEYS`, `RESULT_DROPPED_CONTEXT_KEYS`) |
@@ -47,7 +47,6 @@ Approval:
 Caller input and untrusted text:
 - A caller's `initial_context` passes `filter_caller_inputs` and never sets `RUN_OUTPUT_KEYS`, the pattern's `run_outputs` or a key the graph writes for itself. A new key that decides the answer or the success goes into the pattern's `run_outputs` or the document's `handler_only_keys`. `AgentServer` filters with the `REMOTE` side, which also drops internal-prefixed keys.
 - Never fold a pattern's keys into `RUN_OUTPUT_KEYS`, and never add the whole internal-prefix family to it. `final_answer` stays in it and is never an answer source.
-- From this package OKF text reaches a model only as tool output under `OKF_UNTRUSTED_LABEL` or as an `OKFMemoryBackend` summary under `OKF_SUMMARY_LABEL`; Agent Skills text only as tool output under `SKILL_UNTRUSTED_LABEL`. Neither is ever a tool description, `instructions`, a persona or a state instruction, and nothing in a bundle or a skill folder is executed.
 - A remote peer's reply is data: `RemoteAgentTool` keeps a peer's `stop_reason` as text and never parses it into `StopReason`. `AgentServer` compares its API key only through `security.api_key_matches`.
 - `PythonToolLoader` executes the files it loads. Load from trusted folders only.
 - `prompts.py` interpolates personas and maker and checker instructions unsanitized: that text is the developer's, never live end-user input.

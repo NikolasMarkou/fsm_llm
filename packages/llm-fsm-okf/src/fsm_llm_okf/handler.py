@@ -2,13 +2,13 @@
 
 ``create_okf_handler`` puts capped concept summaries of a bundle into a plain FSM's
 context. ``bundle_from_memory_entries`` (memory entries to an in-memory ``OKFBundle``) is
-defined in ``fsm_llm.okf.memory_export`` and importable from here too. OKF text is
+defined in ``fsm_llm_okf.memory_export`` and importable from here too. OKF text is
 untrusted third-party prose: summaries are control-stripped and capped, and nothing a
 bundle names is executed.
 
 The one engine module on OKF: it imports no subpackage, no provider SDK and no other engine
 module, and ``fsm_llm/__init__.py`` does not load it. Import it by name:
-``from fsm_llm.engine.okf_bridge import ...``.
+``from fsm_llm_okf.handler import ...``.
 """
 
 from __future__ import annotations
@@ -17,13 +17,14 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from fsm_llm.constants import OKF_SUMMARY_MAX_ITEMS, RESERVED_CONTEXT_KEYS
-from fsm_llm.core.definitions import OKFError
+from fsm_llm.constants import RESERVED_CONTEXT_KEYS
 from fsm_llm.handlers import BaseHandler, HandlerTiming, create_handler
-from fsm_llm.okf import OKFBundle
-from fsm_llm.okf.memory_export import bundle_from_memory_entries
 from fsm_llm.security import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.text import capped_line, strip_unsafe_text
+from fsm_llm_okf import OKFBundle
+from fsm_llm_okf.constants import OKF_SUMMARY_MAX_ITEMS
+from fsm_llm_okf.errors import OKFError
+from fsm_llm_okf.memory_export import bundle_from_memory_entries
 
 __all__ = ["bundle_from_memory_entries", "create_okf_handler"]
 

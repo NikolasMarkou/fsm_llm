@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.skills.editing``: byte-faithful editing of one file of a skill.
+"""Tests for ``fsm_llm_skills.editing``: byte-faithful editing of one file of a skill.
 
 Every refusal row asserts the code, a message that names no path, and a directory tree
 that is byte-identical afterwards (no temp file, no new folder). Every accepted save is
@@ -22,13 +22,12 @@ from typing import Any
 
 import pytest
 
-import fsm_llm.skills.editing as editing
+import fsm_llm_skills.editing as editing
 from fsm_llm import fileio
 from fsm_llm.constants import (
     FILE_EDIT_CODES,
 )
-from fsm_llm.core.definitions import SkillError
-from fsm_llm.skills import (
+from fsm_llm_skills import (
     check_skill_file,
     create_skill,
     delete_skill_file,
@@ -37,9 +36,10 @@ from fsm_llm.skills import (
     save_skill_file,
     skill_path,
 )
-from fsm_llm.skills.constants import (
+from fsm_llm_skills.constants import (
     SKILL_MAX_FILE_BYTES,
 )
+from fsm_llm_skills.errors import SkillError
 from tests.conftest import (
     posix_only,
     run_unless_fifo_blocks,

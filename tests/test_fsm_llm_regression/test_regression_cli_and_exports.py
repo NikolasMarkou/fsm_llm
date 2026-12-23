@@ -224,14 +224,20 @@ class TestConsolidatedAll:
             "__all__ should not be appended to dynamically"
         )
 
-    def test_okf_and_skill_errors_are_exported_with_the_other_exceptions(self):
+    def test_okf_and_skill_errors_belong_to_their_own_distributions(self):
+        """The kernel exports neither error: each is the error of the package that
+        raises it, and both stay `FSMError` subclasses so one `except` catches them."""
         import fsm_llm
+        import fsm_llm_okf
+        import fsm_llm_skills
         from fsm_llm.core import definitions
 
         for name in ("OKFError", "SkillError"):
-            assert name in fsm_llm.__all__
-            assert getattr(fsm_llm, name) is getattr(definitions, name)
-            assert issubclass(getattr(fsm_llm, name), fsm_llm.FSMError)
+            assert name not in fsm_llm.__all__
+            assert name not in definitions.__all__
+            assert not hasattr(fsm_llm, name)
+        assert issubclass(fsm_llm_okf.OKFError, fsm_llm.FSMError)
+        assert issubclass(fsm_llm_skills.SkillError, fsm_llm.FSMError)
 
 
 class TestNoDeadToxDocs:

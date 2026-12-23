@@ -319,8 +319,8 @@ class TestNoModelClisHaveNoFlag:
     def _help(module: str, argv: list[str], monkeypatch, capsys) -> str:
         import fsm_llm.core.verify.cli as validator
         import fsm_llm.core.visualize.cli as visualizer
-        import fsm_llm.okf.cli as okf
-        import fsm_llm.skills.cli as skills
+        import fsm_llm_okf.cli as okf
+        import fsm_llm_skills.cli as skills
 
         with pytest.raises(SystemExit) as stop:
             if module == "okf_cli":

@@ -38,6 +38,8 @@ git rev-parse --git-dir >/dev/null 2>&1 || die "$ROOT is not a git work tree"
 
 unset LLM_MODEL
 export PATH="$VENV/bin:$PATH"
+# The kernel and every distribution of packages/ are imported from THIS checkout.
+for src_dir in "$ROOT"/packages/*/src; do PYTHONPATH="$src_dir${PYTHONPATH:+:$PYTHONPATH}"; done
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONUTF8=1 OLLAMA_API_BASE=http://127.0.0.1:9 OLLAMA_HOST=http://127.0.0.1:9
 
@@ -131,7 +133,7 @@ no_wrong_install_hint() {
   [ -z "$hits" ] || { echo "$hits"; echo "say pip install llm-fsm (the PyPI project fsm-llm is another one)"; return 1; }
 }
 
-any_src_py() { local f; for f in "${TOUCHED[@]}"; do case $f in src/*.py) return 0 ;; esac; done; return 1; }
+any_src_py() { local f; for f in "${TOUCHED[@]}"; do case $f in src/*.py|packages/*.py) return 0 ;; esac; done; return 1; }
 
 # The generated fixture comes from its writer. Step mode writes and prints the diff for the
 # eye of the person running the gate (an unexpected change is theirs to read before the commit).
@@ -208,6 +210,8 @@ build_step_args() {
       src/fsm_llm/monitor/*) ARGS+=(tests/test_fsm_llm_monitor) ;;
       src/fsm_llm/eval/* | scripts/eval_examples.py) ARGS+=(tests/test_fsm_llm_eval) ;;
       src/fsm_llm/testing/*) ARGS+=(tests/test_fsm_llm_testing) ;;
+      packages/llm-fsm-okf/*) ARGS+=(tests/test_fsm_llm/test_okf.py tests/test_fsm_llm/test_okf_cli.py tests/test_fsm_llm/test_okf_editing.py tests/test_fsm_llm_agents/test_okf.py) ;;
+      packages/llm-fsm-skills/*) ARGS+=(tests/test_fsm_llm/test_agent_skills.py tests/test_fsm_llm/test_agent_skills_cli.py tests/test_fsm_llm/test_skills_editing.py tests/test_fsm_llm_agents/test_agent_skills.py) ;;
       tests/fixtures/*) ;;
       tests/*.py)
         # `*` also matches `/` in a case pattern, so decide on the base name
@@ -242,7 +246,7 @@ common_checks() {
   check "no new em dash" em_dash_gain "$base"
   check "whitespace (git diff --check)" git --no-pager diff --check "$base" --
   check "import contracts" lint-imports
-  if [ "${ALWAYS_MYPY:-0}" = 1 ] || any_src_py; then check "mypy" "$PY" -m mypy -p fsm_llm; fi
+  if [ "${ALWAYS_MYPY:-0}" = 1 ] || any_src_py; then check "mypy" "$PY" -m mypy -p fsm_llm -p fsm_llm_okf -p fsm_llm_skills; fi
   check "no pip install fsm-llm hint" no_wrong_install_hint
   if [ "$mode" = push ]; then
     check "generated fixtures match their writers" verify_fixtures
@@ -281,8 +285,8 @@ mode_push() {
   git rev-parse --verify --quiet "$base" >/dev/null || die "no ref $base (set GATE_BASE)"
   assert_checkout
   ALWAYS_MYPY=1 common_checks "$base"
-  check "ruff (everything)" ruff check src/ tests/
-  check "ruff format (everything)" ruff format --check src/ tests/
+  check "ruff (everything)" ruff check src/ packages/ tests/
+  check "ruff format (everything)" ruff format --check src/ packages/ tests/
   check "changelog form" "$PY" scripts/changelog_check.py check
   check "site-packages .pth audit" "$PY" scripts/audit_pth.py
   if [ "$FAILS" -eq 0 ]; then

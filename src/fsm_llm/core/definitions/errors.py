@@ -120,25 +120,6 @@ class ModelNotConfiguredError(FSMError, ValueError):
         super().__init__(self.DEFAULT_MESSAGE if message is None else message, details)
 
 
-class OKFError(FSMError):
-    """An Open Knowledge Format operation was refused (``fsm_llm.okf``).
-
-    Raised for a missing or unreadable bundle root and for a write that would
-    leave the target directory or replace a file unasked. Bundle content never
-    raises it: a malformed concept becomes an ``OKFIssue`` instead.
-    """
-
-
-class SkillError(FSMError):
-    """An Agent Skills operation was refused (``fsm_llm.skills``).
-
-    Raised for caller misuse: a missing or non-directory skills root, no path
-    given, an unknown skill name, or a body or resource read that is refused
-    (a path that leaves the skill folder, a binary or oversize file). Skill
-    content never raises it: a malformed skill becomes a ``SkillIssue`` instead.
-    """
-
-
 class AgentError(FSMError):
     """Base exception for all agent-related errors."""
 

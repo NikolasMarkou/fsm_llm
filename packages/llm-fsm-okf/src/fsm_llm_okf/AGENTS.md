@@ -1,19 +1,22 @@
-# okf
+# fsm_llm_okf
 
-Path: `src/fsm_llm/okf`
+Path: `packages/llm-fsm-okf/src/fsm_llm_okf` (distribution `llm-fsm-okf`, released with `llm-fsm` at the same version)
 Purpose: The format layer for Open Knowledge Format bundles (OKF v0.2, pre-1.0 and mutable): a directory of markdown files with YAML frontmatter, loaded, checked, searched, written and edited one file at a time.
 
 ## Scope
 
 - In: the models, a tolerant parser, a bounded loader, the in-memory bundle, the conformance checker, the bundle writer, the one-file editor, the export of memory entries, the `fsm-llm-okf` CLI.
-- Out: the agent tools (`agents/okf.py`), the plain-FSM handler (`engine/okf_bridge.py`, the one engine module that imports this package), the monitor's Knowledge page, text hygiene (`fsm_llm/text.py`), YAML frontmatter (`fsm_llm/frontmatter.py`), `OKFError` (defined in `core/definitions/errors.py`).
-- A layer package that ships with the core; `import fsm_llm` does not load it. No model call, no `llm` import, no engine import, no subpackage import.
+- Out: the monitor's Knowledge page, text hygiene (`fsm_llm/text.py`), YAML frontmatter (`fsm_llm/frontmatter.py`).
+- `fsm_llm` never imports this package. The file-format modules make no model call and import no `llm`, engine or agents module (`.importlinter`); only `agent_tools.py` and `handler.py` sit on the engine and `fsm_llm.agents`.
 
 ## Layout
 
 | Path | Holds |
 | --- | --- |
 | `__init__.py` | The import surface (static `__all__`); re-exports text helpers of `fsm_llm.text` and `OKFError` |
+| `errors.py` | `OKFError` |
+| `agent_tools.py` | The tools an agent gets: `create_okf_tools` (read-only), `OKFMemoryBackend`, `export_agent_result`, `export_semantic_memory` |
+| `handler.py` | `create_okf_handler`: concept summaries into the context of a plain FSM |
 | `constants.py` | The `OKF_*` limits and `OKF_INCOMPLETE_NOTE` |
 | `models.py` | `TrustTier`, `OKFIssue`, `OKFLimits`, `OKFConcept`, `parse_okf_datetime`, `INCOMPLETE_CODES` |
 | `parser.py` | `parse_concept_text`: text to a concept and its issues, total on content |
@@ -32,6 +35,7 @@ Purpose: The format layer for Open Knowledge Format bundles (OKF v0.2, pre-1.0 a
 - OKF text is untrusted third-party prose. It reaches a model only as capped, control-stripped tool output or as a labelled summary; never as a tool description, `instructions`, a persona or a state instruction.
 - Nothing a bundle names is executed, imported or fetched: an `executor` or `attester` resource is data. The trust tier is a claim of the bundle, never authorization.
 - Bundle content never raises: a content problem is an `OKFIssue`. `OKFError` is for a root that cannot be read, a refused write and a refused edit.
+- OKF text reaches a model only as tool output under `OKF_UNTRUSTED_LABEL` or as an `OKFMemoryBackend` summary under `OKF_SUMMARY_LABEL`. It is never a tool description, `instructions`, a persona or a state instruction, and nothing in a bundle is executed. The handler writes capped, control-stripped summaries into the context, never a concept body.
 - Every file the loader reads and every target of the writer and the editor passes `security.resolve_within`. A write or an edit also requires the resolved path to equal the lexical path: do not relax that to plain containment, or a symlinked directory inside the root is written through.
 - The loader never follows a symlink. Hardlinked files are loaded on purpose: do not add an `st_nlink` skip.
 - `index.md` and `log.md` (any case, any level) are reserved: never a concept, never saved or deleted by the editor.

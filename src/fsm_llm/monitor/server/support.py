@@ -12,10 +12,12 @@ from typing import Any, NoReturn, TypeVar
 from fastapi import Depends, HTTPException
 from starlette.requests import Request
 
-from fsm_llm.core.definitions import ConversationBusyError, OKFError, SkillError
+from fsm_llm.core.definitions import ConversationBusyError
 from fsm_llm.core.fsm_library import LibraryError, LibraryFailure
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.logging import logger
+from fsm_llm_okf.errors import OKFError
+from fsm_llm_skills.errors import SkillError
 
 from ..exceptions import (
     ConversationEndingError,

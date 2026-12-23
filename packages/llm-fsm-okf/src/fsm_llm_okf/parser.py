@@ -15,11 +15,11 @@ from typing import Any
 
 from fsm_llm import frontmatter as _fm
 from fsm_llm.logging import logger
-from fsm_llm.okf.constants import (
+from fsm_llm.text import capped_note
+from fsm_llm_okf.constants import (
     OKF_MAX_FRONTMATTER_BYTES,
     OKF_MAX_YAML_DEPTH,
 )
-from fsm_llm.text import capped_note
 
 from .models import _STRICT_TS_RE, OKFConcept, OKFIssue, parse_okf_datetime
 

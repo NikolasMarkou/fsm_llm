@@ -42,7 +42,7 @@ dependencies = [
     "python-dotenv>=1.0.0,<2",
     # Never remove as unused: litellm's sync retry path imports tenacity without declaring it, and `num_retries` silently does nothing without it.
     "tenacity>=9.0,<10",
-    # fsm_llm.frontmatter (shared by okf and skills) parses YAML frontmatter
+    # fsm_llm.frontmatter (read by llm-fsm-okf and llm-fsm-skills) parses YAML frontmatter
     # with a SafeLoader subclass. PyYAML was only installed transitively (litellm
     # -> tokenizers -> huggingface-hub), so it is declared here like tenacity.
     "pyyaml>=6.0,<7",
@@ -58,6 +58,9 @@ agents = []          # No additional deps; included in core install
 # The meta-builder (fsm_llm.meta) is stdlib plus core deps and the agents package only.
 meta = []
 monitor = [
+    # The Knowledge page of the dashboard reads both plain-file formats.
+    "llm-fsm-okf==0.16.0",
+    "llm-fsm-skills==0.16.0",
     "fastapi>=0.100.0,<1",
     "uvicorn>=0.20.0,<1",
     "jinja2>=3.1.0,<4",
@@ -74,6 +77,10 @@ eval = []
 # Runtime FSM synthesis (fsm_llm.synthesis) is stdlib plus core deps and the agents
 # package only; listed as an extra so it appears in `all` and the install lists.
 synthesis = []
+# Open Knowledge Format bundles and Agent Skills folders are their own distributions
+# (`packages/`); the extras keep `pip install llm-fsm[okf]` and `llm-fsm[all]` working.
+okf = ["llm-fsm-okf==0.16.0"]
+skills = ["llm-fsm-skills==0.16.0"]
 # Public test doubles and assertions (fsm_llm.testing) are stdlib plus core deps only
 # and never import pytest; listed as an extra so it appears in `all` and the install lists.
 testing = []
@@ -118,6 +125,8 @@ all = [
     "llm-fsm[eval]",
     "llm-fsm[synthesis]",
     "llm-fsm[testing]",
+    "llm-fsm[okf]",
+    "llm-fsm[skills]",
     "llm-fsm[mcp]",
     "llm-fsm[otel]",
     "llm-fsm[a2a]",
@@ -136,8 +145,6 @@ fsm-llm-monitor = "fsm_llm.monitor.__main__:main_cli"
 fsm-llm-meta = "fsm_llm.meta.cli:main_cli"
 fsm-llm-run = "fsm_llm.run_cli:main_cli"
 fsm-llm-eval = "fsm_llm.eval.__main__:run"
-fsm-llm-okf = "fsm_llm.okf.cli:main_cli"
-fsm-llm-skills = "fsm_llm.skills.cli:main_cli"
 
 # The executable sources a registry reads without importing their package (plan e2f26d0e step 6.6):
 # the `reasoning_react` pattern runs `reasoning.solve` by name and `fsm_llm.agents` imports no
@@ -201,7 +208,7 @@ markers = [
 # tox coverage env still pass `--cov=fsm_llm --cov-branch` explicitly.
 [tool.coverage.run]
 branch = true
-source = ["fsm_llm"]
+source = ["fsm_llm", "fsm_llm_okf", "fsm_llm_skills"]
 
 [tool.coverage.report]
 precision = 2
@@ -260,12 +267,12 @@ ignore = [
 "src/fsm_llm/monitor/*" = ["RUF012"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["fsm_llm"]
+known-first-party = ["fsm_llm", "fsm_llm_okf", "fsm_llm_skills"]
 
 [tool.mypy]
 python_version = "3.11"
-# The package is src/fsm_llm/: `mypy -p fsm_llm` finds it through this path.
-mypy_path = "src"
+# `mypy -p <name>` finds the kernel under src/ and each distribution of packages/ through this path.
+mypy_path = "src:packages/llm-fsm-okf/src:packages/llm-fsm-skills/src"
 warn_return_any = true
 warn_unused_configs = true
 warn_unused_ignores = true

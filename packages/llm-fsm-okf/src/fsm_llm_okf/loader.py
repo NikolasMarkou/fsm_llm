@@ -16,11 +16,11 @@ from pathlib import Path
 from typing import Literal
 
 from fsm_llm import frontmatter as _fm
-from fsm_llm.core.definitions import OKFError
 from fsm_llm.fileio import read_bytes as _read_bytes
 from fsm_llm.logging import logger
 from fsm_llm.security import resolve_within
 from fsm_llm.text import id_key
+from fsm_llm_okf.errors import OKFError
 
 from .bundle import OKFBundle, _Concepts
 from .links import _id_problem, _is_reserved

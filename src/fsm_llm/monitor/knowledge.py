@@ -1,6 +1,6 @@
 """The replies of the Knowledge routes (``fsm-llm-monitor --okf DIR --skills DIR``).
 
-Pure functions over ``fsm_llm.okf`` and ``fsm_llm.skills``: no route, no state, no cache.
+Pure functions over ``fsm_llm_okf`` and ``fsm_llm_skills``: no route, no state, no cache.
 Each takes the configured root (never a path from a request) and names that the package
 rules check before any file is read. A refusal is the package's ``OKFError`` or
 ``SkillError`` with ``details["code"]``.
@@ -20,9 +20,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from fsm_llm.core.definitions import OKFError
 from fsm_llm.frontmatter import load_yaml, split_frontmatter
-from fsm_llm.okf import (
+from fsm_llm.text import capped_line, strip_unsafe_text
+from fsm_llm_okf import (
     OKFBundle,
     OKFConcept,
     bundle_path,
@@ -37,7 +37,8 @@ from fsm_llm.okf import (
     read_concept_file,
     save_concept_file,
 )
-from fsm_llm.skills import (
+from fsm_llm_okf.errors import OKFError
+from fsm_llm_skills import (
     SkillError,
     SkillLimits,
     check_skill_file,
@@ -50,13 +51,12 @@ from fsm_llm.skills import (
     skill_path,
     skipped_note,
 )
-from fsm_llm.skills import incomplete_note as skills_incomplete_note
-from fsm_llm.skills.catalog import SKILL_MD, skill_candidates
-from fsm_llm.skills.constants import (
+from fsm_llm_skills import incomplete_note as skills_incomplete_note
+from fsm_llm_skills.catalog import SKILL_MD, skill_candidates
+from fsm_llm_skills.constants import (
     SKILL_MAX_FRONTMATTER_BYTES,
     SKILL_MAX_YAML_DEPTH,
 )
-from fsm_llm.text import capped_line, strip_unsafe_text
 
 from .constants import (
     MAX_KNOWLEDGE_DIFF_INPUT_LINES,

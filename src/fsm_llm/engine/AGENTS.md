@@ -24,13 +24,12 @@ Purpose: The one evaluator of `fsm_llm`: `API`, `FSMManager`, the 2-pass turn, t
 | `classification.py` | `Classifier` |
 | `context.py` | `RunContext`, `RunBudget`, `CancelToken`; `API` reads a context by attribute and never imports this module |
 | `events.py` | The state blob, the turn boundary of the event log, `declared_internal_keys` |
-| `session.py`, `roles.py`, `okf_bridge.py` | `SessionState` and the session stores; `RoleCatalog`, `AmbientRole`; `create_okf_handler` |
+| `session.py`, `roles.py` | `SessionState` and the session stores; `RoleCatalog`, `AmbientRole` |
 
 ## Rules
 
 Layering:
 - Inside the engine a module imports only downward: `executables` and `context.py`, then `api`, `fsm`, `turn`, `kinds`. `classification`, `roles` and `session` import none of those packages (`.importlinter`). The contracts do not see `TYPE_CHECKING` imports: keep those out of `kinds` by hand.
-- Only `okf_bridge` imports `fsm_llm.okf`; it imports no engine peer and no engine peer imports it.
 - `import fsm_llm` must not load `executables/`, `context.py`, `fsm_llm.tools`, `fsm_llm.policy` or `fsm_llm.text`: keep the in-function imports lazy.
 - Kind-agnostic code never reads a kind's config field (`state.llm`, `state.call`): ask `kind_of(state)`. A new kind is a `KindSpec` in core, an executor in `kinds/`, a settle side in `api/`.
 
@@ -78,7 +77,6 @@ Trust boundaries:
 - A `run` notice gets `RUN_UNTRUSTED_LABEL` in `notice_payload.taken_payload` only, and is refused while the conversation awaits approval.
 - `RoleCatalog`: the approval mode is derived from the object, never declared. A factory error carries the exception class only, raised `from None` (the text may quote a credential). One lock per connection name with a bounded wait.
 - `Classifier` uses an injected `llm_interface` as is: never merge settings into it. Only `LLMResponseError` becomes `ClassificationError`.
-- The OKF bridge writes capped, control-stripped summaries into the context, never a concept body.
 
 Executables and `Runner`:
 - A run owns its `API` and conversation, released once in the `finally` of `FsmInstance._drive`. Never catch `BaseException` there and never let `_release` raise.

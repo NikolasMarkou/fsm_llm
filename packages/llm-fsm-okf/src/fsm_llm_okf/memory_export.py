@@ -2,7 +2,7 @@
 Export of memory entries to Open Knowledge Format: ``bundle_from_memory_entries``.
 
 It imports this package and the kernel, never the engine or ``handlers``, so
-``fsm-llm-okf export`` needs no engine module. Not re-exported by ``fsm_llm.okf``:
+``fsm-llm-okf export`` needs no engine module. Not re-exported by ``fsm_llm_okf``:
 import it by this module's name.
 """
 
@@ -17,12 +17,12 @@ from typing import Any
 
 from fsm_llm.__version__ import __version__
 from fsm_llm.frontmatter import SURROGATE_RE
-from fsm_llm.okf.constants import (
+from fsm_llm.security import has_internal_prefix, is_forbidden_context_entry
+from fsm_llm.text import capped_line, iso_utc
+from fsm_llm_okf.constants import (
     OKF_EXPORT_TEXT_MAX_CHARS,
     OKF_MAX_FRONTMATTER_BYTES,
 )
-from fsm_llm.security import has_internal_prefix, is_forbidden_context_entry
-from fsm_llm.text import capped_line, iso_utc
 
 from .bundle import OKFBundle
 from .models import OKFConcept, OKFIssue

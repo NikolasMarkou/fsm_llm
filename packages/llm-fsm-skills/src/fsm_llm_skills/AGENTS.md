@@ -1,19 +1,21 @@
-# skills
+# fsm_llm_skills
 
-Path: `src/fsm_llm/skills`
+Path: `packages/llm-fsm-skills/src/fsm_llm_skills` (distribution `llm-fsm-skills`, released with `llm-fsm` at the same version)
 Purpose: The format layer for Agent Skills folders (the agentskills.io format, unversioned and mutable): a tolerant parser, a bounded loader and catalog, confined reads, the one writer of skill files and the `fsm-llm-skills` CLI.
 
 ## Scope
 
 - In: reading folders that hold a `SKILL.md` (YAML frontmatter plus a markdown body), editing one file of such a folder, the CLI.
-- Out: the model-facing tools `skill_list`, `skill_load` and `skill_read` (`agents/agent_skills.py`), the monitor's Knowledge page, YAML parsing (`fsm_llm/frontmatter.py`), `SkillError` (defined in `core/definitions/errors.py`).
-- A layer package that ships with the core; `import fsm_llm` does not load it. It imports no `okf`, `llm`, engine or subpackage module.
+- Out: the monitor's Knowledge page, YAML parsing (`fsm_llm/frontmatter.py`).
+- `fsm_llm` never imports this package. The file-format modules import no `fsm_llm_okf`, `llm`, engine or agents module (`.importlinter`); only `agent_tools.py` sits on `fsm_llm.agents`. Skill text reaches a model only as tool output under `SKILL_UNTRUSTED_LABEL`, never as a tool description, `instructions`, a persona or a state instruction, and nothing in a skill folder is executed.
 
 ## Layout
 
 | Path | Holds |
 | --- | --- |
 | `__init__.py` | The import surface (static `__all__`) |
+| `errors.py` | `SkillError` |
+| `agent_tools.py` | The tools an agent gets: `create_skill_tools` (`skill_list`, `skill_load`, `skill_read`, all read-only) |
 | `catalog.py` | `parse_skill_text`, `load_skills`, `SkillCatalog` (`get`, `closest`, `files_under`, `render_catalog`, `read_body`, `read_resource`, `incomplete`), `AgentSkill`, `SkillIssue`, `SkillLimits`, `incomplete_note`, `skipped_note`, the confinement helpers |
 | `editing.py` | The one writer: `skill_path`, `create_skill`, `read_skill_file`, `check_skill_file`, `save_skill_file`, `delete_skill_file` |
 | `cli.py` | `fsm-llm-skills`: `validate`, `list`, `show` |

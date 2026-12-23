@@ -1,4 +1,4 @@
-"""Tests for ``fsm-llm-skills`` (``fsm_llm.skills.cli``): commands, exit
+"""Tests for ``fsm-llm-skills`` (``fsm_llm_skills.cli``): commands, exit
 codes, output hygiene, wiring. Control, bidi and non-ASCII characters are built
 with ``chr`` or YAML escapes: this file stays pure ASCII."""
 
@@ -16,11 +16,11 @@ from typing import Any
 
 import pytest
 
-import fsm_llm.skills.cli as skills_cli
-from fsm_llm.core.definitions import SkillError
-from fsm_llm.skills import AgentSkill, SkillCatalog, SkillIssue
-from fsm_llm.skills import catalog as skills_catalog
-from fsm_llm.skills.cli import main
+import fsm_llm_skills.cli as skills_cli
+from fsm_llm_skills import AgentSkill, SkillCatalog, SkillIssue
+from fsm_llm_skills import catalog as skills_catalog
+from fsm_llm_skills.cli import main
+from fsm_llm_skills.errors import SkillError
 from tests.conftest import EveryReadLater, symlink_or_skip
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -329,7 +329,7 @@ class TestExitCodes:
                 sys.executable,
                 "-I",
                 "-m",
-                "fsm_llm.skills.cli",
+                "fsm_llm_skills.cli",
                 "list",
                 str(clean),
             ],
@@ -370,9 +370,9 @@ class TestPathLimitProbe:
 
 class TestWiring:
     def test_the_console_script_is_declared_and_its_target_imports(self) -> None:
-        with open(_REPO / "pyproject.toml", "rb") as handle:
+        with open(_REPO / "packages/llm-fsm-skills/pyproject.toml", "rb") as handle:
             scripts = tomllib.load(handle)["project"]["scripts"]
 
-        assert scripts["fsm-llm-skills"] == "fsm_llm.skills.cli:main_cli"
+        assert scripts["fsm-llm-skills"] == "fsm_llm_skills.cli:main_cli"
         module, attr = scripts["fsm-llm-skills"].split(":")
         assert callable(getattr(importlib.import_module(module), attr))

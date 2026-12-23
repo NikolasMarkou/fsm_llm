@@ -27,15 +27,15 @@ from fsm_llm import fileio
 from fsm_llm.constants import (
     FILE_EDIT_CODES,
 )
-from fsm_llm.core.definitions import SkillError
 from fsm_llm.frontmatter import SURROGATE_RE
 from fsm_llm.security import resolve_within
-from fsm_llm.skills.constants import (
+from fsm_llm.text import lookalike_taken, strip_unsafe_text
+from fsm_llm_skills.constants import (
     SKILL_MAX_DEPTH,
     SKILL_MAX_FILE_BYTES,
     SKILL_NAME_MAX_CHARS,
 )
-from fsm_llm.text import lookalike_taken, strip_unsafe_text
+from fsm_llm_skills.errors import SkillError
 
 from .catalog import (
     _NAME_RE,

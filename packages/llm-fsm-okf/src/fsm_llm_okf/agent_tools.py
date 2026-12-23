@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from fsm_llm.__version__ import __version__
+from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.agents.untrusted_reply import (
     clamp_int,
     finish,
@@ -30,16 +31,13 @@ from fsm_llm.agents.untrusted_reply import (
     reply_budget,
     with_next_offset,
 )
-from fsm_llm.constants import (
-    OKF_SUMMARY_MAX_ITEMS,
-)
 from fsm_llm.context.filtering import redacting_json_default
 from fsm_llm.context.layout import sanitize_text_for_prompt
-from fsm_llm.core.definitions import OKFError
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.okf_bridge import bundle_from_memory_entries
 from fsm_llm.logging import logger
-from fsm_llm.okf import (
+from fsm_llm.text import capped_line, strip_unsafe_text
+from fsm_llm.tools import ToolRegistry, redact_secret_entries
+from fsm_llm_okf import (
     OKFBundle,
     OKFConcept,
     body_page,
@@ -47,14 +45,13 @@ from fsm_llm.okf import (
     incomplete_note,
     write_bundle,
 )
-from fsm_llm.okf.constants import (
+from fsm_llm_okf.constants import (
     OKF_LIST_MAX_ITEMS,
     OKF_READ_PAGE_CHARS,
+    OKF_SUMMARY_MAX_ITEMS,
 )
-from fsm_llm.text import capped_line, strip_unsafe_text
-from fsm_llm.tools import ToolRegistry, redact_secret_entries
-
-from .semantic_memory import SemanticMemoryStore
+from fsm_llm_okf.errors import OKFError
+from fsm_llm_okf.handler import bundle_from_memory_entries
 
 __all__ = [
     "OKFMemoryBackend",

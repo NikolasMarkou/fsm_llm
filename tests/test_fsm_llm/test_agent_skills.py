@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.skills.catalog``: the parse and validate half.
+"""Tests for ``fsm_llm_skills.catalog``: the parse and validate half.
 
 Skill text is untrusted, so the parser is pinned as a total function: every
 frontmatter value shape and every YAML constructor tag gives ``(skill | None,
@@ -21,9 +21,9 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from fsm_llm.core.definitions import FSMError, SkillError
-from fsm_llm.okf import strip_unsafe_text, text_page
-from fsm_llm.skills import (
+from fsm_llm.core.definitions import FSMError
+from fsm_llm_okf import strip_unsafe_text, text_page
+from fsm_llm_skills import (
     AgentSkill,
     SkillCatalog,
     SkillIssue,
@@ -33,8 +33,8 @@ from fsm_llm.skills import (
     parse_skill_text,
     skipped_note,
 )
-from fsm_llm.skills import catalog as skills_module
-from fsm_llm.skills.constants import (
+from fsm_llm_skills import catalog as skills_module
+from fsm_llm_skills.constants import (
     SKILL_CATALOG_END,
     SKILL_MAX_FILE_BYTES,
     SKILL_MAX_ISSUES_PER_SKILL,
@@ -44,6 +44,7 @@ from fsm_llm.skills.constants import (
     SKILL_SKIPPED_NOTE,
     SKILL_UNTRUSTED_LABEL,
 )
+from fsm_llm_skills.errors import SkillError
 from tests.conftest import (
     posix_only,
     skip_if_root,
@@ -51,8 +52,9 @@ from tests.conftest import (
 )
 from tests.test_fsm_llm.support import _isolated
 
-_SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
-_SKILLS_DIR = _SRC / "skills"
+_SKILLS_DIR = (
+    Path(__file__).resolve().parents[2] / "packages/llm-fsm-skills/src/fsm_llm_skills"
+)
 _CATALOG = _SKILLS_DIR / "catalog.py"
 _ESC, _BIDI, _ZWSP = chr(0x1B), chr(0x202E), chr(0x200B)
 _BOM, _LONE = chr(0xFEFF), chr(0xD800)
@@ -257,9 +259,9 @@ class TestLayering:
     def test_importing_fsm_llm_loads_none_of_the_skills_or_okf_modules(self) -> None:
         _isolated(
             "import sys, fsm_llm\n"
-            "mods = ('frontmatter', 'text', 'okf', 'okf.cli', 'engine.okf_bridge', "
-            "'skills', 'skills.catalog', 'skills.cli', 'cli_support')\n"
-            "bad = [m for m in mods if f'fsm_llm.{m}' in sys.modules]\n"
+            "mods = ('fsm_llm.frontmatter', 'fsm_llm.text', 'fsm_llm.cli_support', "
+            "'fsm_llm_okf', 'fsm_llm_skills')\n"
+            "bad = [m for m in mods if m in sys.modules]\n"
             "assert not bad, bad\n"
         )
 
@@ -307,7 +309,7 @@ def _load_codes(catalog: SkillCatalog) -> dict[str, str]:
 
 
 class _FakeClock:
-    """Stand-in for the ``time`` module inside ``fsm_llm.skills.catalog``."""
+    """Stand-in for the ``time`` module inside ``fsm_llm_skills.catalog``."""
 
     def __init__(self) -> None:
         self.now = 0.0

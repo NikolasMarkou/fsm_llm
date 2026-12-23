@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77,<85"]
+build-backend = "setuptools.build_meta"
+
+[project]
+# Released together with `llm-fsm`, at the same version, and pinned to it exactly.
+name = "llm-fsm-okf"
+version = "0.16.0"
+description = "Open Knowledge Format bundles for FSM-LLM: loader, checker, writer and agent tools"
+readme = "README.md"
+authors = [{name = "Nikolas Markou", email = "nikolasmarkou@gmail.com"}]
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = ["llm-fsm==0.16.0"]
+
+[project.urls]
+"Homepage" = "https://github.com/NikolasMarkou/fsm_llm"
+
+[project.scripts]
+fsm-llm-okf = "fsm_llm_okf.cli:main_cli"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["fsm_llm_okf*"]
+namespaces = false
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.package-data]
+fsm_llm_okf = ["py.typed"]

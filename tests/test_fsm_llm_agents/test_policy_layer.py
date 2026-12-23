@@ -158,8 +158,8 @@ class TestTheLayerIsBelowTheAgents:
             "fsm_llm.engine",
             "fsm_llm.handlers",
             "fsm_llm.llm",
-            "fsm_llm.okf",
-            "fsm_llm.skills",
+            "fsm_llm_okf",
+            "fsm_llm_skills",
             "fsm_llm.synthesis",
         )
         for path in sorted((SRC / "policy").glob("*.py")):

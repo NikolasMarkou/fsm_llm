@@ -26,16 +26,16 @@ from fsm_llm import frontmatter as _fm
 from fsm_llm.constants import (
     FILE_EDIT_CODES,
 )
-from fsm_llm.core.definitions import OKFError
 from fsm_llm.core.fsm_library import LibraryError, safe_name
-from fsm_llm.okf.constants import (
+from fsm_llm.security import resolve_within
+from fsm_llm.text import lookalike_taken, strip_unsafe_text
+from fsm_llm_okf.constants import (
     OKF_MAX_BUNDLES_LISTED,
     OKF_MAX_DEPTH,
     OKF_MAX_FILE_BYTES,
     OKF_MAX_FILES,
 )
-from fsm_llm.security import resolve_within
-from fsm_llm.text import lookalike_taken, strip_unsafe_text
+from fsm_llm_okf.errors import OKFError
 
 from .links import _id_problem, _is_reserved
 from .models import OKFIssue

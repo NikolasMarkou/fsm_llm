@@ -10,13 +10,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import (
-    ToolRegistry,
-    create_agent,
-    create_skill_tools,
-    untrusted_reply,
-)
-from fsm_llm.agents.agent_skills import SKILL_TOOL_DESCRIPTIONS, SKILL_TOOL_PARAMETERS
+from fsm_llm.agents import ToolRegistry, create_agent, untrusted_reply
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
 from fsm_llm.agents.plan_execute_steps import StepTools
@@ -29,14 +23,19 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.frontmatter import split_frontmatter
 from fsm_llm.llm import LLMInterface
-from fsm_llm.skills import SkillLimits, load_skills
-from fsm_llm.skills.constants import (
+from fsm_llm.tools import ToolCall
+from fsm_llm.tools.constants import Defaults as ToolDefaults
+from fsm_llm_skills import SkillLimits, load_skills
+from fsm_llm_skills.agent_tools import (
+    SKILL_TOOL_DESCRIPTIONS,
+    SKILL_TOOL_PARAMETERS,
+    create_skill_tools,
+)
+from fsm_llm_skills.constants import (
     SKILL_READ_HINT,
     SKILL_READ_PAGE_CHARS,
     SKILL_UNTRUSTED_LABEL,
 )
-from fsm_llm.tools import ToolCall
-from fsm_llm.tools.constants import Defaults as ToolDefaults
 from tests.pattern_fsms import build_native_fc_fsm
 from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 

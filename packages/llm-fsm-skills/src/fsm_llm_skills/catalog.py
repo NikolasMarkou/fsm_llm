@@ -31,11 +31,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from fsm_llm.constants import (
     SKILL_DEFANG,
 )
-from fsm_llm.core.definitions import SkillError
 from fsm_llm.fileio import read_bytes
 from fsm_llm.frontmatter import Note, load_yaml, split_frontmatter
 from fsm_llm.security import resolve_within
-from fsm_llm.skills.constants import (
+from fsm_llm.text import (
+    capped_issues,
+    capped_line,
+    capped_note,
+    strip_unsafe_text,
+    text_page,
+)
+from fsm_llm_skills.constants import (
     SKILL_BODY_MAX_LINES,
     SKILL_CATALOG_DESCRIPTION_CHARS,
     SKILL_CATALOG_END,
@@ -61,13 +67,7 @@ from fsm_llm.skills.constants import (
     SKILL_TEXT_MAX_CHARS,
     SKILL_UNTRUSTED_LABEL,
 )
-from fsm_llm.text import (
-    capped_issues,
-    capped_line,
-    capped_note,
-    strip_unsafe_text,
-    text_page,
-)
+from fsm_llm_skills.errors import SkillError
 
 __all__ = [
     "SKILL_MD",

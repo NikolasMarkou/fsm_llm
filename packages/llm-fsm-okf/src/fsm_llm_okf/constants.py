@@ -1,9 +1,10 @@
-"""Limits and fixed texts of Open Knowledge Format bundles, read by ``fsm_llm.okf`` and by
-the consumers of the layer. The names ``text`` and ``engine.okf_bridge`` read stay in
-``fsm_llm.constants``."""
+"""Limits and fixed texts of Open Knowledge Format bundles. The one name ``fsm_llm.text``
+reads, ``OKF_SUMMARY_FIELD_CHARS``, stays in ``fsm_llm.constants``."""
 
 from __future__ import annotations
 
+# The most summaries one call puts in a context or a tool reply.
+OKF_SUMMARY_MAX_ITEMS = 20
 # Resource bounds for reading an untrusted bundle (`OKFLimits` defaults).
 OKF_MAX_FILES = 5_000
 OKF_MAX_FILE_BYTES = 262_144

@@ -76,11 +76,9 @@ from .core.definitions import (
     ModelNotConfiguredError,
     ModelToolCall,
     MultiClassificationResult,
-    OKFError,
     ResponseGenerationRequest,
     ResponseGenerationResponse,
     RunBudgetExceededError,
-    SkillError,
     # Core FSM models
     State,
     StateNotFoundError,
@@ -316,8 +314,6 @@ __all__ = [
     "ClassificationResponseError",
     "HandlerSystemError",
     "HandlerExecutionError",
-    "OKFError",
-    "SkillError",
     # Logging
     "setup_logging",
     # Debug helpers

@@ -4,6 +4,9 @@
 `fsm_llm`, the nine console scripts `fsm-llm*`, the GitHub URLs and the OKF product string
 `fsm-llm/<version>` (a protocol identifier written into bundles) stay as they were.
 
+Two of the nine scripts, `fsm-llm-okf` and `fsm-llm-skills`, are declared by the
+distributions under `packages/` that ship their modules; every `pyproject.toml` is read.
+
 `tests/test_packaging.py` holds the build-level facts (wheel, sdist and `.dist-info` names, the
 `all` extra extraction, the ban of the other project's install hint). This file holds the
 rest: the name in `pyproject.toml`, what did NOT change, and the install hints that
@@ -22,9 +25,13 @@ from packaging.requirements import Requirement
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SRC = REPO / "src" / "fsm_llm"
+#: The source trees of every distribution of the repository: the kernel wheel, then
+#: each distribution under `packages/`.
+SOURCE_TREES = [REPO / "src", *sorted((REPO / "packages").glob("*/src"))]
 
 #: The nine console scripts: command names, not the distribution. A rename of the
-#: distribution must leave this table byte-identical.
+#: distribution must leave this table byte-identical. Seven are declared by the root
+#: `pyproject.toml`, `fsm-llm-okf` and `fsm-llm-skills` by their own distribution.
 SCRIPTS = {
     "fsm-llm": "fsm_llm.__main__:main_cli",
     "fsm-llm-visualize": "fsm_llm.core.visualize.cli:main_cli",
@@ -33,8 +40,8 @@ SCRIPTS = {
     "fsm-llm-meta": "fsm_llm.meta.cli:main_cli",
     "fsm-llm-run": "fsm_llm.run_cli:main_cli",
     "fsm-llm-eval": "fsm_llm.eval.__main__:run",
-    "fsm-llm-okf": "fsm_llm.okf.cli:main_cli",
-    "fsm-llm-skills": "fsm_llm.skills.cli:main_cli",
+    "fsm-llm-okf": "fsm_llm_okf.cli:main_cli",
+    "fsm-llm-skills": "fsm_llm_skills.cli:main_cli",
 }
 
 #: `(module path, extras its install hint must name)`; the extra a hint names is the one
@@ -51,6 +58,38 @@ HINTS: list[tuple[str, tuple[str, ...]]] = [
 
 def _pyproject() -> dict:
     return tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def _pyprojects() -> dict[str, dict]:
+    """Every `pyproject.toml` of the repository by its path: the root, `packages/*`."""
+    paths = [REPO / "pyproject.toml", *sorted(REPO.glob("packages/*/pyproject.toml"))]
+    return {
+        path.relative_to(REPO).as_posix(): tomllib.loads(
+            path.read_text(encoding="utf-8")
+        )
+        for path in paths
+    }
+
+
+def _declared_scripts() -> list[tuple[str, str, str]]:
+    """`(pyproject path, script name, target)` for every console script declared."""
+    return [
+        (rel, name, target)
+        for rel, data in _pyprojects().items()
+        for name, target in data["project"].get("scripts", {}).items()
+    ]
+
+
+def _misplaced_scripts() -> list[tuple[str, str, str]]:
+    """The scripts whose target package is not in the tree of the declaring project."""
+    misplaced = []
+    for rel, name, target in _declared_scripts():
+        find = _pyprojects()[rel]["tool"]["setuptools"]["packages"]["find"]
+        package = target.split(".")[0]
+        trees = [(REPO / rel).parent / where for where in find["where"]]
+        if not any((tree / package / "__init__.py").is_file() for tree in trees):
+            misplaced.append((rel, name, target))
+    return misplaced
 
 
 def _hint(extra: str) -> re.Pattern[str]:
@@ -82,12 +121,15 @@ class TestTheProjectName:
         assert requested == set(extras) - {"all", "dev"}
 
     def test_the_old_name_is_not_a_requirement_anywhere(self):
-        data = _pyproject()
-        found: list[str] = list(data["project"].get("dependencies", []))
-        for reqs in data["project"].get("optional-dependencies", {}).values():
-            found += reqs
-        for reqs in data.get("dependency-groups", {}).values():
-            found += [r for r in reqs if isinstance(r, str)]
+        # every distribution of the repository: the ones under `packages/` require the
+        # kernel wheel by its distribution name
+        found: list[str] = []
+        for data in _pyprojects().values():
+            found += data["project"].get("dependencies", [])
+            for reqs in data["project"].get("optional-dependencies", {}).values():
+                found += reqs
+            for reqs in data.get("dependency-groups", {}).values():
+                found += [r for r in reqs if isinstance(r, str)]
         assert [r for r in found if Requirement(r).name == "fsm-llm"] == []
 
     def test_the_urls_still_point_at_the_github_repository(self):
@@ -100,7 +142,15 @@ class TestTheProjectName:
 
 class TestWhatDidNotChange:
     def test_the_console_scripts_keep_their_names_and_targets(self):
-        assert _pyproject()["project"]["scripts"] == SCRIPTS
+        declared = _declared_scripts()
+        names = [name for _, name, _ in declared]
+        # one distribution per command: a second would overwrite it on install
+        assert sorted(names) == sorted(set(names)), names
+        assert {name: target for _, name, target in declared} == SCRIPTS
+
+    def test_a_script_is_declared_by_the_distribution_that_ships_its_module(self):
+        # the kernel wheel alone must not install a command whose module it lacks
+        assert _misplaced_scripts() == []
 
     def test_the_import_package_is_still_fsm_llm(self):
         find = _pyproject()["tool"]["setuptools"]["packages"]["find"]
@@ -109,7 +159,11 @@ class TestWhatDidNotChange:
         assert not (REPO / "src" / "llm_fsm").exists()
 
     @pytest.mark.parametrize(
-        "rel", ["src/fsm_llm/agents/okf.py", "src/fsm_llm/okf/memory_export.py"]
+        "rel",
+        [
+            "packages/llm-fsm-okf/src/fsm_llm_okf/agent_tools.py",
+            "packages/llm-fsm-okf/src/fsm_llm_okf/memory_export.py",
+        ],
     )
     def test_the_okf_product_string_is_untouched(self, rel: str):
         # `generated.by` is `fsm-llm/<version>`: a product identifier in written bundles,
@@ -139,7 +193,8 @@ class TestTheInstallHints:
     def test_no_python_source_still_says_to_install_from_a_clone(self):
         hits = [
             f"{p.relative_to(REPO)}:{n}"
-            for p in sorted(SRC.rglob("*.py"))
+            for tree in SOURCE_TREES
+            for p in sorted(tree.rglob("*.py"))
             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
             if "From a clone" in line or "pip install -e" in line
         ]

@@ -1,5 +1,5 @@
-"""Limits and fixed texts of Agent Skills folders, read by ``fsm_llm.skills`` and by the
-consumers of the layer. ``SKILL_DEFANG``, which ``text`` reads, stays in ``fsm_llm.constants``."""
+"""Limits and fixed texts of Agent Skills folders. ``SKILL_DEFANG``, which ``fsm_llm.text``
+reads, stays in ``fsm_llm.constants``."""
 
 from __future__ import annotations
 

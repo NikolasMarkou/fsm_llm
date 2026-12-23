@@ -30,7 +30,7 @@ Purpose: The import package of the distribution `llm-fsm`. The repository root `
 
 ## Rules
 
-- `__init__.py` imports no subpackage and none of `okf`, `skills`, `tools`, `policy`: no eager import and no module `__getattr__` loader. `tests/test_fsm_llm_regression/test_import_laziness.py` pins the loaded set.
+- `__init__.py` imports no subpackage, neither `tools` nor `policy`, and no distribution of `packages/`: no eager import and no module `__getattr__` loader. `tests/test_fsm_llm_regression/test_import_laziness.py` pins the loaded set.
 - A kernel module imports no layer package, subpackage, `testing` or entry module (`.importlinter`, contract `kernel-imports-no-layer`). Nothing imports an entry module (`__main__`, `runner`, `run_cli`).
 - Never put this folder itself on `sys.path`: its `logging.py` would shadow the standard library module.
 - `aio.py`: the async body is the one body and the sync name is the `run_sync` or `iterate_sync` wrapper, never the reverse. A coroutine that really suspends in sync mode raises `SuspendedInSyncModeError`. `aoffload_all` is the one fan-out of the library.
