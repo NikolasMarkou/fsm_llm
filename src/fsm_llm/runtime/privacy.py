@@ -147,7 +147,6 @@ SHAPE_FIELDS: Mapping[EventType, frozenset[str]] = MappingProxyType(
                 "child_conversation_id",
                 "fsm_id",
                 "depth",
-                "shared_context_keys",
                 "preserve_history",
                 "restored",
                 "max_steps",
@@ -158,7 +157,6 @@ SHAPE_FIELDS: Mapping[EventType, frozenset[str]] = MappingProxyType(
             {
                 "child_conversation_id",
                 "fsm_id",
-                "merge_strategy",
                 "merged_key_count",
                 "depth",
             }

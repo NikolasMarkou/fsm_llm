@@ -89,7 +89,7 @@ Scope:
 
 Recovery, trust and retention:
 - A `tool/call` with no `tool/result` of the same `call_id` is `unknown`; nothing executes or retries it. A `run/start` with no later `run/end` is an open run. A `notice/send` that no `notice/deliver` names by `send_seq` is undelivered, so delivery is at least once.
-- A log is a file and may be forged. The fold drops internal-prefixed keys of `context_data`, of a frame's `return_context` and of its `shared_context_keys` (two stored fields no restore applies any more), at the one reader, never in the callers. `definition_ref` is only checked to be a JSON object here: the restore loads it and compares the `fsm_id`.
+- A log is a file and may be forged. The fold drops internal-prefixed keys of `context_data` at the one reader, never in the callers. `definition_ref` is only checked to be a JSON object here: the restore loads it and compares the `fsm_id`.
 - `fold_stack` is the one fold: depth-indexed in `seq` order, and a `stack/push` is the only commit of a frame. Never count pushes and pops or guess a lost push. A rule for a state-carrying event belongs in `session.apply_state`.
 - An observer reads the log, never a hook: `API.end_conversation` appends a `context/record` with `source: "end"` and the `state` the top frame ended in (no reference, so no fold reads it; not written to the `API`'s own log in memory, which forgets the conversation), and a `turn/end` of a turn an exception ended carries `error_type`, the type name and never the text.
 - A new event type goes into `EventType`, into `PRODUCED_TYPES` once a product path writes it, into `SHAPE_FIELDS`, into `CHECKPOINT_TYPES` if it announces an act, and into `stack.NON_MOVING_TYPES` if it can arrive below the top frame without implying a pop.

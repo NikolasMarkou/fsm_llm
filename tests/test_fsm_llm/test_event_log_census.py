@@ -773,7 +773,7 @@ class TestAnAsyncPush:
     async def test_the_async_totals_and_the_event_order_equal_the_sync_push(
         self, tmp_path: Path
     ) -> None:
-        """G3. The durability moved to a lane and none was dropped (three blobs, one checkpoint
+        """G3. The durability moved to a lane and none was dropped (two blobs, one checkpoint
         line), and after the drain the log holds the sync run's types in the sync order."""
         asynchronous, synchronous = Census(), Census()
         api = _push_api(tmp_path / "a")
@@ -782,7 +782,7 @@ class TestAnAsyncPush:
         await asyncio.to_thread(_sync_push, other, synchronous)
         api.close()
         other.close()
-        assert synchronous.total["replace"] == 3 and synchronous.total["fsync"] >= 3
+        assert synchronous.total["replace"] == 2 and synchronous.total["fsync"] >= 2
         assert asynchronous.durable() == synchronous.durable()
         assert _types(api) == _types(other)
         # the last line is the end record `close` writes for the conversation
@@ -800,7 +800,7 @@ class TestAnAsyncPush:
         api = _push_api(tmp_path)
         with mock.patch.object(Lanes, "after", inline):
             await _async_push(api, census)
-        assert census.on_loop["replace"] == 3 and census.on_loop["fsync"] >= 3
+        assert census.on_loop["replace"] == 2 and census.on_loop["fsync"] >= 2
         api.close()
 
     async def test_a_parked_fsync_of_the_push_does_not_stop_the_loop(

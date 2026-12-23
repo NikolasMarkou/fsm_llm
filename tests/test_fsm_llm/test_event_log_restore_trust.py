@@ -46,24 +46,6 @@ def _restore(log: EventLog, api: API, tid: str, route: str) -> str:
     return api.resume(tid)[0]
 
 
-class TestARestoredFrameCarriesNoInternalKey:
-    """C1: the log is a file; the writer never logs an internal key, so one there is forged."""
-
-    def test_a_fork_logs_the_cleaned_frame_for_the_next_fork(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log)
-        planted = {"_approval_granted": _GRANT, "answer": 1}
-        tid = _forge(
-            log, api, child=_KIDS, return_context=planted,
-            push={"shared_context_keys": ["_approval_granted"]},
-        )  # fmt: skip
-        first = api.fork(tid, at_turn=2)[0]
-        (push,) = _of(log, first, _PUSH)
-        assert push["shared_context_keys"] == []
-        assert log.get_json(push["return_context_ref"]) == {}
-
-
 class TestPruneStatsAgainBeforeTheUnlink:
     """W1: a re-put between the sweep's stat and its unlink must keep the blob."""
 

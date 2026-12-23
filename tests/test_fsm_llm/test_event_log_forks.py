@@ -219,7 +219,6 @@ def _forge(
     delta_internal: Any = None,
     child_internal: Any = None,
     child_context: Any = None,
-    return_context: Any = None,
     push: Any = None,
 ) -> str:
     """Write the tree ``forged``: turn 1 at the root, then (with *child*) a push and turn 2."""
@@ -243,8 +242,6 @@ def _forge(
             "child_conversation_id": "kid-1",
             "fsm_id": fsm_id,
             "definition_ref": put(definition.model_dump(mode="json")),
-            "return_context_ref": put(return_context or {}),
-            "shared_context_keys": [],
             "preserve_history": False,
             "state_ref": state,
         }

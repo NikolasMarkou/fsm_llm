@@ -96,8 +96,6 @@ class _Tape:
             "child_conversation_id": child,
             "fsm_id": f"fsm_{child}",
             "definition_ref": self.log.put_json({"name": child}),
-            "return_context_ref": self.log.put_json({}),
-            "shared_context_keys": [],
             "preserve_history": False,
         }
         if state is not None:
@@ -227,10 +225,11 @@ class TestADefinitionTheLogCannotGiveBack:
         with pytest.raises(LogCorruptError, match="not a JSON object"):
             tape.fold()
 
-    def test_a_return_context_that_is_not_an_object_is_corrupt(self, log: EventLog):
-        tape = self._frame(log, return_context_ref=log.put_json([1]))
-        with pytest.raises(LogCorruptError, match="malformed"):
-            tape.fold()
+    def test_the_fields_an_older_log_wrote_are_read_past(self, log: EventLog):
+        tape = self._frame(
+            log, return_context_ref=log.put_json([1]), shared_context_keys=["_x"]
+        )
+        assert len(tape.fold().frames) == 1
 
 
 class TestTheTurnCut:
@@ -327,10 +326,7 @@ class TestTheLiveStackRecords:
         state = log.get_json(first["state_ref"])
         assert state["current_state"] == "hello"
         assert state["context_data"] == {"topic": "x"}  # the named input, nothing else
-        # the stored fields of a push keep their names; a host push writes them empty
-        for push in (first, second):
-            assert push["shared_context_keys"] == [] and not push["preserve_history"]
-            assert log.get_json(push["return_context_ref"]) == {}
+        assert not first["preserve_history"] and not second["preserve_history"]
         assert log.get_json(second["definition_ref"])["name"] == "Kid"
 
 

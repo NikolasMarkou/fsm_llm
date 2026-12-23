@@ -359,8 +359,6 @@ class ForkMixin(_ApiSurface):
             fsm_id,
             prepared.definition,
             depth,
-            return_context={},
-            shared_context_keys=(),
             preserve_history=prepared.frame.preserve_history,
             limits=budget,
         )

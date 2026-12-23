@@ -462,7 +462,7 @@ class TestTheProducers:
             1,
             child_id,
         )
-        assert (pop["merge_strategy"], pop["merged_key_count"]) == ("update", 1)
+        assert pop["merged_key_count"] == 1
         assert pop["fsm_id"] == push["fsm_id"]
 
     def test_a_pushed_childs_greeting_is_logged_under_its_own_frame(
@@ -844,7 +844,7 @@ class TestFailClosedAtTheSites:
             log.release(cid)
         (push,) = _events(log, cid, "stack/push")
         assert push["definition_unrecorded"] is True and "definition_ref" not in push
-        assert "state_ref" in push and "return_context_ref" in push
+        assert "state_ref" in push
         message = warned.warning.call_args.args[0]
         assert "definition" in message and "not recorded (OSError)" in message
 

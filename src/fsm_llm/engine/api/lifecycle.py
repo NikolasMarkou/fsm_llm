@@ -24,10 +24,6 @@ from .surface import _ApiSurface
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
 
-# The ``merge_strategy`` of the ``stack/pop`` of a frame an ``end_conversation`` dropped: it merged
-# nothing (the fold never reads the field; a pop writes ``update``).
-_DROPPED_MERGE = "none"
-
 # Bound of the per-API cache of ended-conversation snapshots (oldest evicted).
 MAX_ENDED_CONVERSATIONS_CACHE = 10_000
 
@@ -181,7 +177,6 @@ class LifecycleMixin(_ApiSurface):
                             conversation_id,
                             frame.conversation_id,
                             frame.fsm_id,
-                            _DROPPED_MERGE,
                             0,
                             depth,
                             parent_id=parent.conversation_id,

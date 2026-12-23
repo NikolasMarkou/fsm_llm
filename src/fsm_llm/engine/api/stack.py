@@ -54,10 +54,6 @@ class FSMStackFrame(BaseModel):
     model_config = {"arbitrary_types_allowed": True, "extra": "forbid"}
 
 
-# The ``merge_strategy`` a ``stack/pop`` logs for a pop that merged: a stored field, never renamed.
-_MERGE = "update"
-
-
 class StackMixin(PushSupportMixin):
     """The FSM stack of one ``API``: push, pop and the top-of-stack lookups."""
 
@@ -227,8 +223,6 @@ class StackMixin(PushSupportMixin):
                 processed_fsm_id,
                 processed_fsm_def,
                 stack_depth,
-                return_context={},
-                shared_context_keys=(),
                 preserve_history=preserve_history,
                 limits=budget,
             )
@@ -363,7 +357,6 @@ class StackMixin(PushSupportMixin):
                 conversation_id,
                 current_frame.conversation_id,
                 current_frame.fsm_id,
-                _MERGE,
                 len(merged or {}),
                 stack_depth,
                 parent_id=previous_frame.conversation_id,

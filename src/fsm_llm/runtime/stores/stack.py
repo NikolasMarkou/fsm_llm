@@ -7,8 +7,7 @@ survives to the final stack is read: the blobs of a popped frame never are.
 A ``FrameProjection`` holds ``depth`` (the stack length with the frame on top, 2 for the
 first child), ``definition_ref`` (a blob checked to be a JSON object, NOT yet loaded as a
 definition), ``state`` (its ``completion_context`` is not checked against a definition
-here) and what its push logged: ``return_context``, ``shared_context_keys``,
-``preserve_history`` and the lifetime turn limits ``max_steps`` and ``max_seconds``.
+here) and what its push logged: ``preserve_history`` and the lifetime turn limits ``max_steps`` and ``max_seconds``.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
-from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH, has_internal_prefix
+from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
 from fsm_llm.runtime.events import EventType, LogCorruptError
 from fsm_llm.runtime.privacy import refuse_shape
 from fsm_llm.runtime.stores.session import (
@@ -29,7 +28,6 @@ from fsm_llm.runtime.stores.session import (
     build_projection,
     carries_state,
     event_ref,
-    public_context,
 )
 
 _TOOL_TYPES = (EventType.TOOL_CALL.value, EventType.TOOL_RESULT.value)
@@ -67,8 +65,6 @@ class FrameProjection(BaseModel):
     fsm_id: str
     definition_ref: str
     state: SessionProjection
-    return_context: dict[str, Any]
-    shared_context_keys: list[str]
     preserve_history: StrictBool
     max_steps: int | None = None
     max_seconds: float | None = None
@@ -202,16 +198,6 @@ def _frame_projection(
         raise LogCorruptError(
             f"{where} has a definition blob that is not a JSON object"
         )
-    return_ref = event_ref(push, "return_context_ref")
-    if return_ref is None:
-        raise LogCorruptError(f"{where} has no recorded return context")
-    # The return context and shared key names come from a file: drop every internal-prefixed key here, at the one reader `fork` and `resume` use, never in the callers.
-    return_context = public_context(load_blob(return_ref))
-    shared = push.get("shared_context_keys")
-    if isinstance(shared, list):
-        shared = [
-            k for k in shared if not (isinstance(k, str) and has_internal_prefix(k))
-        ]
     child_id = push.get("child_conversation_id")
     state = build_projection(frame.ref, frame.deltas, load_blob, child_id, last_seq, [])
     try:
@@ -222,8 +208,6 @@ def _frame_projection(
                 "fsm_id": push.get("fsm_id"),
                 "definition_ref": definition_ref,
                 "state": state,
-                "return_context": return_context,
-                "shared_context_keys": shared,
                 "preserve_history": push.get("preserve_history"),
                 "max_steps": _lifetime_limit(push, "max_steps", where),
                 "max_seconds": _lifetime_limit(push, "max_seconds", where),
@@ -256,7 +240,6 @@ def stack_refs(frames: list[ReplayFrame]) -> set[str]:
         refs.update((frame.ref, frame.turn_start, *frame.deltas))
         if frame.push is not None:
             refs.add(event_ref(frame.push, "definition_ref"))
-            refs.add(event_ref(frame.push, "return_context_ref"))
     return {ref for ref in refs if ref}
 
 

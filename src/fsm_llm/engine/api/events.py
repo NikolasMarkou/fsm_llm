@@ -168,8 +168,6 @@ def record_push(
     definition: FSMDefinition,
     depth: int,
     *,
-    return_context: Mapping[str, Any],
-    shared_context_keys: Sequence[str],
     preserve_history: bool,
     limits: Mapping[str, Any] | None = None,
 ) -> None:
@@ -185,7 +183,6 @@ def record_push(
     fields: dict[str, Any] = {
         "child_conversation_id": child_id,
         "fsm_id": fsm_id,
-        "shared_context_keys": list(shared_context_keys),
         "preserve_history": bool(preserve_history),
         **logged_limits(limits),
     }
@@ -198,11 +195,6 @@ def record_push(
         except Exception as exc:
             logger.warning(f"event log: definition not recorded ({type(exc).__name__})")
             fields["definition_unrecorded"] = True
-        _optional_field(
-            stores,
-            "return_context_ref",
-            lambda: _later(log, RedactionKind.DELTA, filter_context(return_context)),
-        )
         _optional_field(
             stores,
             "state_ref",
@@ -231,7 +223,6 @@ def record_pop(
     conversation_id: str,
     child_id: str,
     fsm_id: str | None,
-    merge_strategy: str,
     merged_keys: int,
     depth: int,
     *,
@@ -246,7 +237,6 @@ def record_pop(
     fields: dict[str, Any] = {
         "child_conversation_id": child_id,
         "fsm_id": fsm_id,
-        "merge_strategy": merge_strategy,
         "merged_key_count": merged_keys,
     }
     if log.stores_values and read_parent_state:
@@ -303,8 +293,6 @@ def record_restored_frame(
     definition: FSMDefinition,
     depth: int,
     *,
-    return_context: Mapping[str, Any],
-    shared_context_keys: Sequence[str],
     preserve_history: bool,
     limits: Mapping[str, Any] | None = None,
 ) -> None:
@@ -318,9 +306,6 @@ def record_restored_frame(
             "definition_ref": log.put_json(
                 definition.model_dump(mode="json"), kind=RedactionKind.DEFINITION
             ),
-            "return_context_ref": log.put_json(
-                filter_context(return_context), kind=RedactionKind.DELTA
-            ),
             "state_ref": state_ref_of(api.fsm_manager, log, child_id),
         }
     log.append(
@@ -331,7 +316,6 @@ def record_restored_frame(
         restored=True,
         child_conversation_id=child_id,
         fsm_id=fsm_id,
-        shared_context_keys=list(shared_context_keys),
         preserve_history=bool(preserve_history),
         **logged_limits(limits),
         **refs,
