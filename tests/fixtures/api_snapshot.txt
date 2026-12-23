@@ -1539,7 +1539,7 @@ fsm_llm_design.SavedDesign class
   def __init__(self, name: str, kind: str, saved_at: float, loaded_name: str | None, last_saved: str | None, owned: tuple[SavedOwned, ...], current: int, versions: tuple[SavedVersion, ...]) -> None
 fsm_llm_design.SavedDocument class(tuple)
 fsm_llm_design.SubprocessRunPort class
-  def __init__(self, *, library_dir: str | os.PathLike[str] | None = None, extra_executables_dir: str | os.PathLike[str] | None = None, python: str = '/media/arxwn/data_fast/repositories/fsm_llm/.venv/bin/python', model: str | None = None, env_file: str | os.PathLike[str] | None = None, grace_seconds: float = 15.0, max_output_bytes: int = 262144, popen: Callable[..., Any] = Popen, kill_group: Callable[[int], None] = _kill_process_group) -> None
+  def __init__(self, *, library_dir: str | os.PathLike[str] | None = None, extra_executables_dir: str | os.PathLike[str] | None = None, python: str | None = None, model: str | None = None, env_file: str | os.PathLike[str] | None = None, grace_seconds: float = 15.0, max_output_bytes: int = 262144, popen: Callable[..., Any] = Popen, kill_group: Callable[[int], None] = _kill_process_group) -> None
   def run(self, kind: str, document: Any, *, name: str = '', messages: Sequence[str] = (), inputs: Mapping[str, str] | None = None, max_seconds: float) -> RunReport
 fsm_llm_design.Suggestion class
   def __init__(self, number: int, severity: str, code: str, where: str, title: str, detail: str, change: str) -> None

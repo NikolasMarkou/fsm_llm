@@ -82,6 +82,12 @@ class TestApiSnapshot:
         ):
             assert header in text.splitlines(), header
 
+    def test_snapshot_holds_no_path_of_this_machine(self):
+        """A default written as a local path (``sys.executable``) differs on every machine."""
+        text = _SNAPSHOT.read_text(encoding="utf-8")
+        for local in (sys.executable, sys.prefix, str(_SNAPSHOT.parents[2])):
+            assert local not in text, local
+
     def test_snapshot_names_no_private_base(self):
         """A mixin is a part of its class: its name is never printed as a base."""
         assert _SNAPSHOT.is_file(), f"{_SNAPSHOT} is missing: {_HINT}"

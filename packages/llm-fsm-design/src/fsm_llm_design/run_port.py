@@ -187,7 +187,7 @@ class SubprocessRunPort:
         *,
         library_dir: str | os.PathLike[str] | None = None,
         extra_executables_dir: str | os.PathLike[str] | None = None,
-        python: str = sys.executable,
+        python: str | None = None,
         model: str | None = None,
         env_file: str | os.PathLike[str] | None = None,
         grace_seconds: float = 15.0,
@@ -199,7 +199,8 @@ class SubprocessRunPort:
         self._extra = (
             Path(extra_executables_dir) if extra_executables_dir is not None else None
         )
-        self._python = python
+        # None is the running interpreter: a default written as a path would differ per machine.
+        self._python = sys.executable if python is None else python
         self._model = model
         self._env_file = env_file
         self._grace = max(0.0, float(grace_seconds))
