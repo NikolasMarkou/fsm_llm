@@ -39,6 +39,9 @@ from .parser import _KNOWN_KEYS
 _INDEX_BUDGET = OKF_MAX_FILE_BYTES * 3 // 4  # room for the last line, so it loads back
 _MAX_CLASHES_SHOWN = 5
 _MAX_PATH_BYTES = 4_000  # Linux PATH_MAX is 4,096; room left for the temp sibling
+_TEMP_SUFFIX = (
+    ".okf-tmp"  # of the temp sibling of every file written here and by the editor
+)
 
 
 class _OKFDumper(yaml.SafeDumper):
@@ -196,28 +199,6 @@ def _target_problem(root: Path, rel: str) -> str | None:
     return None
 
 
-# The write is `fileio.atomic_write`: do NOT write a local temp-file body here again.
-# A create publishes with `os.link`, never `os.replace` after an `exists()` check (the last writer silently wins); keep `mode` on a replace.
-def _atomic_write(
-    path: Path, data: bytes, *, exclusive: bool = False, mode: int | None = None
-) -> None:
-    """Write *data* to *path* with ``fileio.atomic_write``.
-
-    ``mode=None`` is a ``mkstemp`` temp file (0600, what ``write_bundle`` writes).
-    With a ``mode``, a create applies the umask to it and a replace (not
-    ``exclusive``) sets the bits exactly, so the replaced file keeps its
-    permission bits. ``FileExistsError`` for an ``exclusive`` write onto an existing
-    *path*; ``OSError`` on any failure."""
-    atomic_write(
-        path,
-        data,
-        mode=mode,
-        chmod=None if exclusive else mode,
-        exclusive=exclusive,
-        temp_suffix=".okf-tmp",
-    )
-
-
 def write_bundle(
     bundle: OKFBundle,
     path: str | os.PathLike[str],
@@ -295,7 +276,8 @@ def write_bundle(
     for cid, target, data in plan:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            _atomic_write(target, data)
+            # The write is `fileio.atomic_write`: do NOT write a local temp-file body here again.
+            atomic_write(target, data, temp_suffix=_TEMP_SUFFIX)
         except OSError as exc:
             raise OKFError(
                 f"cannot write {cid[:80]!r}: {type(exc).__name__}; "

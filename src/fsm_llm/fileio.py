@@ -183,6 +183,7 @@ def atomic_write(
 
 _Refuse = Callable[..., Exception]
 _NOT_REGULAR = (errno.ELOOP, errno.EINVAL, errno.ENXIO, errno.EISDIR, errno.ENOTDIR)
+_CREATE_MODE = 0o666  # the umask decides, as for any file the user writes
 
 
 def _digest(data: bytes) -> str:
@@ -395,23 +396,6 @@ def _remove_folders(made: list[Path]) -> None:
             break
 
 
-def _write_in_folders(
-    base: Path, target: Path, write: Callable[[], None], refuse: _Refuse
-) -> None:
-    """Run *write* (the atomic write of *target*) with its missing folders made; on an
-    ``OSError`` they are removed again and it is ``exists`` or ``io``."""
-    made: list[Path] = []
-    try:
-        made = _make_parents(base, target, refuse)
-        write()
-    except FileExistsError as exc:
-        _remove_folders(made)
-        raise refuse("exists") from exc
-    except OSError as exc:
-        _remove_folders(made)
-        raise refuse("io") from exc
-
-
 def _save_stored(
     base: Path,
     target: Path,
@@ -419,25 +403,52 @@ def _save_stored(
     expected_digest: str | None,
     refuse: _Refuse,
     *,
-    read: Callable[[Path], bytes],
-    lookalike: Callable[[], None],
-    write: Callable[[bool, int], None],
-    create_mode: int,
+    cap: int,
+    lookalike: Callable[[], bool],
+    lookalike_message: str | None = None,
+    temp_suffix: str,
     nul_is_text: bool,
 ) -> str:
-    """Create (``expected_digest=None``: ``exists`` when taken or *lookalike* refuses) or
-    replace *target* through ``write(exclusive, mode)``; return the digest of *data*."""
+    """Create (``expected_digest=None``: ``exists`` when taken or *lookalike* says so) or
+    replace *target*, a stored file of at most *cap* bytes; return the digest of *data*.
+
+    The write goes through a dot-named temp file. A create makes the missing folders
+    (removed again on an ``OSError``, which is ``exists`` or ``io``) and the umask
+    decides its mode; a replace sets the bits of the replaced file exactly."""
     create = expected_digest is None
     if create:
         if os.path.lexists(target):
             raise refuse("exists")
-        lookalike()
-        mode = create_mode
+        try:
+            taken = lookalike()
+        except OSError as exc:
+            raise refuse("io") from exc
+        if taken:
+            raise refuse("exists", lookalike_message)
+        mode = _CREATE_MODE
     else:
+        stored = _read_stored(target, cap, refuse, missing="conflict")
         mode = _replaceable_mode(
-            target, read(target), expected_digest, refuse, nul_is_text=nul_is_text
+            target, stored, expected_digest, refuse, nul_is_text=nul_is_text
         )
-    _write_in_folders(base, target, lambda: write(create, mode), refuse)
+    made: list[Path] = []
+    try:
+        made = _make_parents(base, target, refuse)
+        # A create publishes with `os.link`, never `os.replace` after an `exists()` check (the last writer silently wins); keep `chmod` on a replace.
+        atomic_write(
+            target,
+            data,
+            mode=mode,
+            chmod=None if create else mode,
+            exclusive=create,
+            temp_suffix=temp_suffix,
+        )
+    except FileExistsError as exc:
+        _remove_folders(made)
+        raise refuse("exists") from exc
+    except OSError as exc:
+        _remove_folders(made)
+        raise refuse("io") from exc
     return _digest(data)
 
 

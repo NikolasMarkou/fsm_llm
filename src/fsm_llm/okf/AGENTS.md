@@ -21,7 +21,7 @@ Purpose: The format layer for Open Knowledge Format bundles (OKF v0.2, pre-1.0 a
 | `bundle.py` | `OKFBundle` (`get`, `list`, `search`, `resolve_link`, `outgoing`, `backlinks`, `put`, `incomplete`), `incomplete_note`; no file access |
 | `loader.py` | `load_bundle`: a sorted, bounded walk |
 | `checker.py` | `check_bundle` |
-| `writer.py` | `write_bundle`, `writes_within_caps`, `has_lone_surrogate`, the target check and the atomic write the editor reuses |
+| `writer.py` | `write_bundle`, `writes_within_caps`, `has_lone_surrogate`, the target check the editor reuses |
 | `editing.py` | The one-file editor: `bundle_path`, `list_bundles`, `create_bundle`, `read_concept_file`, `check_concept_text`, `save_concept_file`, `delete_concept_file` |
 | `memory_export.py` | `bundle_from_memory_entries` (imported by module name) |
 | `reading.py` | `body_page`, `close_ids`, shared by the CLI and the agent tools |

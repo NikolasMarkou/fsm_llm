@@ -23,6 +23,7 @@ from typing import Any
 import pytest
 
 import fsm_llm.skills.editing as editing
+from fsm_llm import fileio
 from fsm_llm.constants import (
     FILE_EDIT_CODES,
 )
@@ -615,14 +616,14 @@ class TestSaveRefusals:
         The stored read is slowed, so without the lock both saves read the old
         digest before either writes and both succeed (the lock mutant fails here)."""
         got = read_skill_file(root, "pdf-tools", "reference.md")
-        real = editing._read_stored_for_change
+        real = fileio._read_stored
 
-        def slow(target: Path) -> bytes:
-            data = real(target)
+        def slow(*args: Any, **kwargs: Any) -> bytes:
+            data = real(*args, **kwargs)
             time.sleep(0.2)
             return data
 
-        monkeypatch.setattr(editing, "_read_stored_for_change", slow)
+        monkeypatch.setattr(fileio, "_read_stored", slow)
         start = threading.Barrier(2)
         results: list[str] = []
 
@@ -746,29 +747,38 @@ class TestDelete:
         assert _snapshot(elsewhere) == before
 
 
-class TestAtomicWrite:
-    """The local copy of the atomic write (D-010 of plan d7719b03: one per store)."""
+class TestTheWriteOfASave:
+    """The write of ``save_skill_file``: an exclusive create, a replace that keeps the bits."""
 
     def test_an_exclusive_write_never_replaces_an_existing_file(
-        self, tmp_path: Path
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        path = tmp_path / "doc.md"
-        path.write_bytes(b"first")
-        with pytest.raises(FileExistsError):
-            editing._atomic_write(path, b"second", exclusive=True, mode=0o666)
+        path = root / "notes" / "doc.md"
+
+        def racer(directory: Path, parts: Any) -> bool:
+            path.write_bytes(b"first")  # another writer, after the name was found free
+            return False
+
+        monkeypatch.setattr(editing, "_lookalike_taken", racer)
+        with pytest.raises(SkillError) as caught:
+            save_skill_file(root, "notes", "doc.md", _TEXT, expected_digest=None)
+        assert caught.value.details["code"] == "exists"
         assert path.read_bytes() == b"first"
-        assert sorted(p.name for p in tmp_path.iterdir()) == ["doc.md"]
+        assert [p for p in root.rglob("*") if p.name.endswith(".skill-tmp")] == []
 
     @posix_only("POSIX permission bits")
     def test_a_replace_with_a_mode_sets_it_exactly(
-        self, tmp_path: Path, umask_022: None
+        self, root: Path, umask_022: None
     ) -> None:
         skip_if_root()
-        path = tmp_path / "run.py"
-        path.write_bytes(b"old")
-        editing._atomic_write(path, b"new", exclusive=False, mode=0o775)
+        path = root / "pdf-tools" / "reference.md"
+        os.chmod(path, 0o775)
+        got = read_skill_file(root, "pdf-tools", "reference.md")
+        save_skill_file(
+            root, "pdf-tools", "reference.md", _TEXT, expected_digest=got["digest"]
+        )
         assert stat.S_IMODE(os.lstat(path).st_mode) == 0o775
-        assert path.read_bytes() == b"new"
+        assert path.read_bytes() == _TEXT.encode()
 
 
 class TestReviewFixes:

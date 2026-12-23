@@ -40,7 +40,7 @@ from fsm_llm.text import _lookalike_taken, strip_unsafe_text
 from .links import _id_problem, _is_reserved
 from .models import OKFIssue
 from .parser import parse_concept_text
-from .writer import _atomic_write, _target_problem
+from .writer import _TEMP_SUFFIX, _target_problem
 
 _MESSAGES = {
     "bad_name": "the name or id is not allowed",
@@ -54,7 +54,6 @@ _MESSAGES = {
     "conflict": "the file changed since it was read",
     "io": "the file system refused the operation",
 }
-_CREATE_MODE = 0o666  # the umask decides, as for any file the user writes
 
 # ONE module lock holds the digest check AND the write or unlink; never check and act under separate holds, and add no overwrite flag.
 _LOCK = threading.Lock()
@@ -254,16 +253,6 @@ _ISSUE_CODES = {
 }
 
 
-def _refuse_lookalike(base: Path, concept_id: str) -> None:
-    """``exists`` when the first missing part of the path has a lookalike entry."""
-    try:
-        taken = _lookalike_taken(base, f"{concept_id}.md".split("/"))
-    except OSError as exc:
-        raise _refuse("io") from exc
-    if taken:
-        raise _refuse("exists")
-
-
 def save_concept_file(
     bundle: str | os.PathLike[str],
     concept_id: str,
@@ -306,19 +295,11 @@ def save_concept_file(
             data,
             expected_digest,
             _refuse,
-            read=_read_stored_for_change,
-            lookalike=lambda: _refuse_lookalike(base, concept_id),
-            write=lambda exclusive, mode: _atomic_write(
-                target, data, exclusive=exclusive, mode=mode
-            ),
-            create_mode=_CREATE_MODE,
+            cap=OKF_MAX_FILE_BYTES,
+            lookalike=lambda: _lookalike_taken(base, f"{concept_id}.md".split("/")),
+            temp_suffix=_TEMP_SUFFIX,
             nul_is_text=True,
         )
-
-
-def _read_stored_for_change(target: Path) -> bytes:
-    """The stored bytes before a replace: a file gone since it was read is a ``conflict``."""
-    return fileio._read_stored(target, OKF_MAX_FILE_BYTES, _refuse, missing="conflict")
 
 
 def delete_concept_file(

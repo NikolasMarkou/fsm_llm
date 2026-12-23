@@ -26,10 +26,10 @@ from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.engine.session import EventLogSessionStore, FileSessionStore
 from fsm_llm.eval.config import EvalConfig
 from fsm_llm.eval.examples import discover_examples
+from fsm_llm.fileio import atomic_write
 from fsm_llm.meta.exceptions import OutputError
 from fsm_llm.meta.output import save_artifact
 from fsm_llm.monitor.instance_manager.examples import read_json_file
-from fsm_llm.okf.writer import _atomic_write as okf_atomic_write
 from fsm_llm.runtime import EventLog, LogCorruptError
 from tests.conftest import symlink_or_skip
 
@@ -186,12 +186,13 @@ def _meta(path: Path) -> None:
     save_artifact({"v": "new"}, path)
 
 
-def _okf_default(path: Path) -> None:
-    okf_atomic_write(path, b'{\n  "v": "new"\n}')
+def _okf_default(path: Path) -> None:  # the write of ``okf.write_bundle``
+    atomic_write(path, b'{\n  "v": "new"\n}', temp_suffix=".okf-tmp")
 
 
-def _okf_mode(path: Path) -> None:
-    okf_atomic_write(path, b'{\n  "v": "new"\n}', mode=0o644)
+def _okf_mode(path: Path) -> None:  # the replace of the OKF and Skills editors
+    data = b'{\n  "v": "new"\n}'
+    atomic_write(path, data, mode=0o644, chmod=0o644, temp_suffix=".okf-tmp")
 
 
 _SITES = [_meta, _okf_default, _okf_mode]

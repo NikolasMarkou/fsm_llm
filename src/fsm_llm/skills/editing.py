@@ -72,7 +72,7 @@ _MESSAGES = {
     "io": "the file system refused the operation",
 }
 _ERROR_INVALID_NAME = 123  # the Windows error of a name with a reserved character
-_CREATE_MODE = 0o666  # the umask decides, as for any file the user writes
+_TEMP_SUFFIX = ".skill-tmp"  # of a dot-named temp file (the loader skips dot entries)
 _MAX_BYTES = SKILL_MAX_FILE_BYTES  # the default ``SkillLimits().max_file_bytes``
 # view-only reasons of ``read_skill_file`` (a folder the loader follows is shown)
 _LINKED = "the skill folder is a symbolic link"
@@ -162,16 +162,6 @@ def skill_path(root: str | os.PathLike[str], folder: str) -> Path:
     return fileio._unlinked_child(base, folder, resolve_within, _refuse)
 
 
-def _refuse_lookalike(directory: Path, parts: tuple[str, ...]) -> None:
-    """``exists`` when the first missing part of the path has a lookalike entry."""
-    try:
-        taken = _lookalike_taken(directory, parts)
-    except OSError as exc:
-        raise _refuse("io") from exc
-    if taken:
-        raise _refuse("exists", "a file or folder with a lookalike of that name exists")
-
-
 def _claimed_earlier(base: Path, folder: str) -> bool:
     """True when a skill folder the loader reads before *folder* declares the name
     *folder*: the loader's duplicate rule would then skip this one. The loader's own
@@ -213,7 +203,13 @@ def create_skill(root: str | os.PathLike[str], folder: str) -> Path:
         except OSError as exc:
             raise _refuse("io") from exc
         try:
-            _atomic_write(path / _SKILL_MD, data, exclusive=True, mode=_CREATE_MODE)
+            fileio.atomic_write(
+                path / _SKILL_MD,
+                data,
+                mode=fileio._CREATE_MODE,
+                exclusive=True,
+                temp_suffix=_TEMP_SUFFIX,
+            )
         except OSError as exc:
             with suppress(OSError):
                 os.rmdir(path)
@@ -449,12 +445,10 @@ def save_skill_file(
             data,
             expected_digest,
             _refuse,
-            read=_read_stored_for_change,
-            lookalike=lambda: _refuse_lookalike(directory, parts),
-            write=lambda exclusive, mode: _atomic_write(
-                target, data, exclusive=exclusive, mode=mode
-            ),
-            create_mode=_CREATE_MODE,
+            cap=_MAX_BYTES,
+            lookalike=lambda: _lookalike_taken(directory, parts),
+            lookalike_message="a file or folder with a lookalike of that name exists",
+            temp_suffix=_TEMP_SUFFIX,
             nul_is_text=parts == (_SKILL_MD,),
         )
 
@@ -476,23 +470,3 @@ def delete_skill_file(
         _refuse_no_skill(directory, parts)
         target = _target(directory, parts)
         fileio._delete_stored(target, expected_digest, _MAX_BYTES, _refuse)
-
-
-def _read_stored_for_change(target: Path) -> bytes:
-    """The stored bytes before a replace: a file gone since it was read is a ``conflict``."""
-    return fileio._read_stored(target, _MAX_BYTES, _refuse, missing="conflict")
-
-
-def _atomic_write(path: Path, data: bytes, *, exclusive: bool, mode: int) -> None:
-    """Write *data* to *path* with ``fileio.atomic_write``, through a dot-named temp
-    file (the loader skips dot entries). On a create the umask applies to *mode*; a
-    replace sets the bits exactly, so the replaced file keeps them. ``OSError`` on any
-    failure, ``FileExistsError`` for an *exclusive* write onto an existing *path*."""
-    fileio.atomic_write(
-        path,
-        data,
-        mode=mode,
-        chmod=None if exclusive else mode,
-        exclusive=exclusive,
-        temp_suffix=".skill-tmp",
-    )

@@ -640,29 +640,37 @@ class TestDelete:
         assert outside.read_text(encoding="utf-8") == _DOC
 
 
-class TestAtomicWriteOptions:
-    """``okf.writer._atomic_write`` keywords of D-012 (``write_bundle`` keeps the defaults)."""
+class TestTheWriteOfASave:
+    """The write of ``save_concept_file``: an exclusive create, a replace that keeps the bits."""
 
     def test_an_exclusive_write_never_replaces_an_existing_file(
-        self, tmp_path: Path
+        self, bundle: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        path = tmp_path / "doc.md"
-        path.write_bytes(b"first")
+        path = bundle / "doc.md"
 
-        with pytest.raises(FileExistsError):
-            okf_writer._atomic_write(path, b"second", exclusive=True)
+        def racer(base: Path, parts: Any) -> bool:
+            path.write_bytes(b"first")  # another writer, after the name was found free
+            return False
 
+        monkeypatch.setattr(okf_editing, "_lookalike_taken", racer)
+        with pytest.raises(OKFError) as caught:
+            save_concept_file(bundle, "doc", _DOC, expected_digest=None)
+
+        assert caught.value.details["code"] == "exists"
         assert path.read_bytes() == b"first"
-        assert sorted(p.name for p in tmp_path.iterdir()) == ["doc.md"]
+        assert [p for p in bundle.rglob("*") if p.name.endswith(".okf-tmp")] == []
 
     @posix_only("POSIX permission bits")
     def test_a_replace_with_a_mode_sets_it_exactly(
-        self, tmp_path: Path, umask_022: None
+        self, bundle: Path, umask_022: None
     ) -> None:
         skip_if_root()
-        path = tmp_path / "run.py"
-        path.write_bytes(b"old")
-        okf_writer._atomic_write(path, b"new", mode=0o775)
+        path = bundle / "concepts" / "alpha.md"
+        os.chmod(path, 0o775)
+        got = read_concept_file(bundle, "concepts/alpha")
+        save_concept_file(
+            bundle, "concepts/alpha", got["text"] + "x\n", expected_digest=got["digest"]
+        )
         assert stat.S_IMODE(os.lstat(path).st_mode) == 0o775
 
 
