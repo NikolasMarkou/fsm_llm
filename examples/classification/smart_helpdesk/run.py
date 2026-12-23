@@ -6,7 +6,7 @@ Demonstrates using fsm_llm_classification to classify the user's initial
 message, then routing them into the appropriate FSM conversation flow.
 
 Combines:
-    - fsm_llm_classification: Classifier + IntentRouter for initial triage
+    - fsm_llm_classification: Classifier for initial triage
     - fsm_llm: Core FSM for guided conversation flows
 
 Key Concepts:

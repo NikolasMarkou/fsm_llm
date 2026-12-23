@@ -22,7 +22,6 @@ from fsm_llm import (
     ClassificationSchema,
     Classifier,
     IntentDefinition,
-    IntentRouter,
 )
 
 # ------------------------------------------------------------------
@@ -116,19 +115,20 @@ def main():
         config=ClassificationPromptConfig(temperature=0.0),
     )
 
-    router = IntentRouter(
-        schema,
-        clarification_handler=handle_clarification,
-    )
-    router.register_many(
-        {
-            "order_status": handle_order_status,
-            "product_info": handle_product_info,
-            "payment_issue": handle_payment_issue,
-            "return_request": handle_return_request,
-            "general_support": handle_general_support,
-        }
-    )
+    handlers = {
+        "order_status": handle_order_status,
+        "product_info": handle_product_info,
+        "payment_issue": handle_payment_issue,
+        "return_request": handle_return_request,
+        "general_support": handle_general_support,
+    }
+
+    def route(message: str, result) -> str:
+        """Dispatch on the classified intent; ask again when the model was unsure."""
+        if result.confidence < schema.confidence_threshold:
+            return handle_clarification(message, result.entities)
+        handler = handlers.get(result.intent, handlers[schema.fallback_intent])
+        return handler(message, result.entities)
 
     # ------------------------------------------------------------------
     # 4. Test cases with expected intents
@@ -158,7 +158,7 @@ def main():
             if result.entities:
                 print(f"  Entities:   {result.entities}")
 
-            response = router.route(msg, result)
+            response = route(msg, result)
             print(f"\nBot: {response}")
 
             results.append((expected, actual))

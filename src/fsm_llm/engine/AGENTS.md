@@ -21,7 +21,7 @@ Purpose: The one evaluator of `fsm_llm`: `API`, `FSMManager`, the 2-pass turn, t
 | `kinds/` | `base.py` (`StateExecutor`, `RecordExecutor`), `registry.py` (`executor_for`), `llm.py`, `call.py`, `call_records.py`, `call_inputs.py`, `parallel.py` (`branch_plan`), `wait.py`, `targets.py` (`TargetResolver`, `EvalScope`), `primitives.py` (`ToolSource`, `needs_approval`, `narrow_scope`), `frames.py` (`FrameProgram`), `bindings.py` (`FrameBindings`), `records.py`, `services.py` (`_PipelineServices`) |
 | `kinds/conversation/` | Pass 1 of the default kind: `executor.py`, `extraction.py` (`_bulk_verdict`), `fields.py`, `bulk.py`, `classification.py`, `post_transition.py` |
 | `executables/` | `protocol.py`, `adapters.py` (`GraphExecutable`, `FsmInstance`), `run_outcome.py`, `code_backed.py`, `primitives.py` (`ToolExecutable`, `ToolMount`), `registry.py` with `reading.py`, `resolution.py`, `namespaces.py`, `directory.py`; `runner.py` with `runner_table.py`, `runner_children.py`, `runner_sites.py`, `runner_ends.py`, `runner_trees.py`; `team.py` |
-| `classification.py`, `intent_router.py` | `Classifier`, `HierarchicalClassifier`, `IntentRouter` |
+| `classification.py` | `Classifier` |
 | `context.py` | `RunContext`, `RunBudget`, `CancelToken`; `API` reads a context by attribute and never imports this module |
 | `events.py` | The state blob, the turn boundary of the event log, `declared_internal_keys` |
 | `session.py`, `roles.py`, `okf_bridge.py` | `SessionState` and the session stores; `RoleCatalog`, `AmbientRole`; `create_okf_handler` |
@@ -29,7 +29,7 @@ Purpose: The one evaluator of `fsm_llm`: `API`, `FSMManager`, the 2-pass turn, t
 ## Rules
 
 Layering:
-- Inside the engine a module imports only downward: `executables` and `context.py`, then `api`, `fsm`, `turn`, `kinds`. `classification`, `intent_router`, `roles` and `session` import none of those packages (`.importlinter`). The contracts do not see `TYPE_CHECKING` imports: keep those out of `kinds` by hand.
+- Inside the engine a module imports only downward: `executables` and `context.py`, then `api`, `fsm`, `turn`, `kinds`. `classification`, `roles` and `session` import none of those packages (`.importlinter`). The contracts do not see `TYPE_CHECKING` imports: keep those out of `kinds` by hand.
 - Only `okf_bridge` imports `fsm_llm.okf`; it imports no engine peer and no engine peer imports it.
 - `import fsm_llm` must not load `executables/`, `context.py`, `fsm_llm.tools`, `fsm_llm.policy` or `fsm_llm.text`: keep the in-function imports lazy.
 - Kind-agnostic code never reads a kind's config field (`state.llm`, `state.call`): ask `kind_of(state)`. A new kind is a `KindSpec` in core, an executor in `kinds/`, a settle side in `api/`.

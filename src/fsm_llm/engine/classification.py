@@ -1,5 +1,5 @@
 """
-Core classification runtime: Classifier and HierarchicalClassifier (IntentRouter lives in ``engine/intent_router.py``).
+Core classification runtime: ``Classifier``.
 
 Provides LLM-backed intent classification for both standalone use and
 as the transition resolution mechanism within the FSM pipeline.
@@ -8,7 +8,6 @@ as the transition resolution mechanism within the FSM pipeline.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -31,8 +30,6 @@ from fsm_llm.core.definitions import (
     ClassificationSchema,
     CompletionRequest,
     CompletionResponse,
-    HierarchicalResult,
-    HierarchicalSchema,
     IntentScore,
     LLMResponseError,
     MultiClassificationResult,
@@ -49,9 +46,6 @@ from fsm_llm.llm import (
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
-
-# Type alias for intent handler functions
-HandlerFn = Callable[[str, dict[str, str | None]], Any]
 
 
 def _reasoning_text(value: Any) -> str:
@@ -472,91 +466,4 @@ class Classifier:
         return MultiClassificationResult(
             reasoning=_reasoning_text(data.get("reasoning")),
             intents=scored,
-        )
-
-
-# --------------------------------------------------------------
-# Hierarchical Classifier
-# --------------------------------------------------------------
-
-
-class HierarchicalClassifier:
-    """
-    Two-stage classifier for large intent sets (>15 classes).
-
-    Stage 1 classifies the domain, stage 2 classifies the intent within
-    that domain using a domain-specific schema. Every stage is a
-    ``Classifier`` with the same ``model``, ``llm_interface``, ``api_key``,
-    ``config`` and ``llm_kwargs`` (same rules and errors as ``Classifier``) and
-    all of them send through ONE interface: the injected ``llm_interface``, or
-    the one built for ``model`` (default env ``LLM_MODEL``; unset raises
-    ``ModelNotConfiguredError``).
-    """
-
-    def __init__(
-        self,
-        schema: HierarchicalSchema,
-        model: str | None = None,
-        *,
-        llm_interface: LLMInterface | None = None,
-        api_key: str | None = None,
-        config: ClassificationPromptConfig | None = None,
-        **llm_kwargs,
-    ) -> None:
-        _refuse_old_llm_keyword("HierarchicalClassifier", llm_kwargs)
-        self.schema = schema
-        self._domain_classifier = Classifier(
-            schema=schema.domain_schema,
-            model=model,
-            llm_interface=llm_interface,
-            api_key=api_key,
-            config=config,
-            **llm_kwargs,
-        )
-        # One interface (one connection, one usage meter) for every stage: the
-        # intent stages send through the one the domain stage built or was given.
-        self._intent_classifiers: dict[str, Classifier] = {
-            domain: Classifier(
-                schema=intent_schema,
-                llm_interface=self._domain_classifier._llm,
-                config=self._domain_classifier.config,
-            )
-            for domain, intent_schema in schema.intent_schemas.items()
-        }
-
-    def classify(
-        self, user_message: str | None, context: dict[str, Any] | None = None
-    ) -> HierarchicalResult:
-        """
-        Run two-stage classification: domain then intent.
-
-        If the domain result maps to the fallback and no sub-classifier exists,
-        the intent result mirrors the domain result. ``context`` is forwarded
-        to both stages (see ``Classifier.classify``).
-        """
-        return run_sync(self.aclassify(user_message, context))
-
-    async def aclassify(
-        self, user_message: str | None, context: dict[str, Any] | None = None
-    ) -> HierarchicalResult:
-        """The async twin of ``classify`` and the one body."""
-        domain_result = await acall(
-            self._domain_classifier, "classify", user_message, context
-        )
-
-        sub = self._intent_classifiers.get(domain_result.intent)
-        if sub is None:
-            logger.warning(
-                f"No sub-classifier for domain '{domain_result.intent}', "
-                f"mirroring domain result as intent"
-            )
-            return HierarchicalResult(
-                domain=domain_result,
-                intent=domain_result,
-            )
-
-        intent_result = await acall(sub, "classify", user_message, context)
-        return HierarchicalResult(
-            domain=domain_result,
-            intent=intent_result,
         )

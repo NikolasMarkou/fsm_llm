@@ -64,8 +64,6 @@ from .core.definitions import (
     FSMDefinitionNotFoundError,
     FSMError,
     FSMInstance,
-    HierarchicalResult,
-    HierarchicalSchema,
     IntentDefinition,
     IntentScore,
     InvalidTransitionError,
@@ -140,11 +138,8 @@ from .engine.api.stack import ContextMergeStrategy
 # --------------------------------------------------------------
 from .engine.classification import (
     Classifier,
-    HandlerFn,
-    HierarchicalClassifier,
 )
 from .engine.fsm.manager import FSMManager
-from .engine.intent_router import IntentRouter
 
 # --------------------------------------------------------------
 # Session Persistence
@@ -233,16 +228,11 @@ __all__ = [
     # Classification (first-class)
     "ClassificationExtractionConfig",
     "Classifier",
-    "HierarchicalClassifier",
-    "IntentRouter",
-    "HandlerFn",
     "IntentDefinition",
     "ClassificationSchema",
     "ClassificationResult",
     "IntentScore",
     "MultiClassificationResult",
-    "HierarchicalSchema",
-    "HierarchicalResult",
     "ClassificationPromptConfig",
     "build_classification_json_schema",
     "build_classification_system_prompt",

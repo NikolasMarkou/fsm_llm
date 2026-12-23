@@ -263,32 +263,3 @@ class MultiClassificationResult(BaseModel):
     @property
     def primary(self) -> IntentScore:
         return self.intents[0]
-
-
-class HierarchicalSchema(BaseModel):
-    """Top-level schema for two-stage hierarchical classification."""
-
-    domain_schema: ClassificationSchema = Field(
-        description="Stage 1: domain-level classification schema"
-    )
-    intent_schemas: dict[str, ClassificationSchema] = Field(
-        description="Stage 2: domain -> intent schema mapping"
-    )
-
-    @model_validator(mode="after")
-    def validate_domain_coverage(self) -> HierarchicalSchema:
-        domain_names = set(self.domain_schema.intent_names)
-        schema_keys = set(self.intent_schemas.keys())
-        missing = domain_names - schema_keys - {self.domain_schema.fallback_intent}
-        if missing:
-            raise ValueError(f"Missing intent schemas for domains: {missing}")
-        return self
-
-
-class HierarchicalResult(BaseModel):
-    """Result of a hierarchical (two-stage) classification."""
-
-    domain: ClassificationResult = Field(description="Stage 1 domain classification")
-    intent: ClassificationResult = Field(
-        description="Stage 2 intent classification within the domain"
-    )

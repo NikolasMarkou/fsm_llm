@@ -370,7 +370,6 @@ name = fsm_llm.engine classification, session and roles import no engine peer
 type = forbidden
 source_modules =
     fsm_llm.engine.classification
-    fsm_llm.engine.intent_router
     fsm_llm.engine.roles
     fsm_llm.engine.session
 forbidden_modules =
@@ -392,7 +391,6 @@ forbidden_modules =
     fsm_llm.engine.api
     fsm_llm.engine.classification
     fsm_llm.engine.fsm
-    fsm_llm.engine.intent_router
     fsm_llm.engine.kinds
     fsm_llm.engine.session
     fsm_llm.engine.turn
@@ -405,7 +403,6 @@ source_modules =
     fsm_llm.engine.classification
     fsm_llm.engine.events
     fsm_llm.engine.fsm
-    fsm_llm.engine.intent_router
     fsm_llm.engine.kinds
     fsm_llm.engine.roles
     fsm_llm.engine.session
@@ -427,7 +424,6 @@ source_modules =
     fsm_llm.engine.classification
     fsm_llm.engine.events
     fsm_llm.engine.fsm
-    fsm_llm.engine.intent_router
     fsm_llm.engine.kinds
     fsm_llm.engine.okf_bridge
     fsm_llm.engine.roles

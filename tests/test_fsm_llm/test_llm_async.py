@@ -33,11 +33,9 @@ from fsm_llm.core.definitions import (
     ClassificationSchema,
     CompletionRequest,
     FieldExtractionRequest,
-    HierarchicalSchema,
     IntentDefinition,
     ResponseGenerationRequest,
 )
-from fsm_llm.engine.classification import Classifier, HierarchicalClassifier
 from fsm_llm.llm import LiteLLMEmbedder, LiteLLMInterface
 from fsm_llm.llm import observer as obs
 from fsm_llm.logging import logger
@@ -522,30 +520,9 @@ def _one(intent: str) -> str:
 
 
 _MANY = json.dumps({"intents": [{"intent": "buy", "confidence": 0.9}]})
-_HIERARCHY = HierarchicalSchema(
-    domain_schema=_schema("sales", "support"),
-    intent_schemas={"sales": _schema("buy", "browse")},
-)
 # (method, the replies of a success, the requests a success sends)
 _CLASSIFIERS = {
     "classify": (_one("buy"),),
     "classify_multi": (_MANY,),
     "hierarchical": (_one("sales"), _one("buy")),
 }
-
-
-def _classify_call(
-    method: str, llm: LiteLLMInterface, transport: str
-) -> Awaitable[Any]:
-    if method == "hierarchical":
-        hier = HierarchicalClassifier(_HIERARCHY, llm_interface=llm)
-        name, owner = "classify", hier
-    else:
-        name, owner = method, Classifier(_schema("buy", "browse"), llm_interface=llm)
-    if transport == "async":
-        return getattr(owner, "a" + name)("hi")
-
-    async def now() -> Any:
-        return getattr(owner, name)("hi")
-
-    return now()

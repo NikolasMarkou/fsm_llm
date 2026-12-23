@@ -3,7 +3,7 @@ Method 6: Classification Router for Multi-Agent Dispatch
 ==========================================================
 
 Uses ``Classifier`` to classify task type (research, analysis,
-creative, factual) and ``IntentRouter`` to dispatch to the most
+creative, factual) and a plain intent table to dispatch to the most
 appropriate agent pattern: react, debate, or
 prompt_chain.
 
@@ -23,7 +23,6 @@ from fsm_llm import (
     ClassificationSchema,
     Classifier,
     IntentDefinition,
-    IntentRouter,
 )
 from fsm_llm.agents import Agent, ChainStep, ToolRegistry
 
@@ -219,7 +218,7 @@ def main() -> None:
 
     classifier = Classifier(schema, model=model)
 
-    # Build intent router
+    # Build the intent table
     def handle_research(message: str, entities: dict) -> str:
         agent = _build_research_agent(model)
         result = agent.run(message)
@@ -240,11 +239,19 @@ def main() -> None:
         result = agent.run(message)
         return result.answer
 
-    router = IntentRouter(schema)
-    router.register("research", handle_research)
-    router.register("analysis", handle_analysis)
-    router.register("creative", handle_creative)
-    router.register("general", handle_general)
+    handlers = {
+        "research": handle_research,
+        "analysis": handle_analysis,
+        "creative": handle_creative,
+        "general": handle_general,
+    }
+
+    def route(message: str, result) -> str:
+        """Dispatch on the classified intent; ask again when the model was unsure."""
+        if result.confidence < schema.confidence_threshold:
+            return "I'm not sure I understand your request. Could you please rephrase or provide more details?"
+        handler = handlers.get(result.intent, handlers[schema.fallback_intent])
+        return handler(message, result.entities)
 
     print("=" * 60)
     print("Method 6: Classification Router for Multi-Agent Dispatch")
@@ -275,7 +282,7 @@ def main() -> None:
             print(f"\nDispatching to {result.intent} agent...")
             print("-" * 40)
 
-            answer = router.route(task, result)
+            answer = route(task, result)
             print(f"\nAnswer: {answer}")
             last_answer = answer
             last_intent = result.intent

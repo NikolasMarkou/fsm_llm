@@ -41,7 +41,6 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     FSMError,
     FSMInstance,
-    HierarchicalSchema,
     IntentDefinition,
     LLMResponseError,
     ResponseGenerationRequest,
@@ -54,7 +53,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.engine.classification import Classifier, HierarchicalClassifier
+from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 from fsm_llm.handlers import HandlerSystem, HandlerTiming
@@ -809,20 +808,6 @@ class TestClassifierParameterIsLlmInterface:
         with pytest.raises(TypeError, match="llm_interface"):
             Classifier(_schema("a", "b"), llm=_RecordingInterface())
 
-    def test_hierarchical_classifier_refuses_the_old_llm_keyword(self):
-        with pytest.raises(TypeError, match="llm_interface"):
-            HierarchicalClassifier(_hierarchical_schema(), llm=_RecordingInterface())
-
-
-def _hierarchical_schema() -> HierarchicalSchema:
-    return HierarchicalSchema(
-        domain_schema=_schema("shop", "other"),
-        intent_schemas={
-            "shop": _schema("buy", "browse"),
-            "other": _schema("misc", "chat"),
-        },
-    )
-
 
 # ---------------------------------------------------------------------------
 # Tests: tie sets the classifier schema cannot hold (F-DV-01)
@@ -1165,25 +1150,6 @@ class _CountingInterface(LiteLLMInterface):
         super().__init__(*args, **kwargs)
 
 
-class TestHierarchicalClassifierBuildsOneInterface:
-    """F-LL-10: one model, one interface, one usage meter."""
-
-    def _schema(self) -> HierarchicalSchema:
-        def schema(*names: str) -> ClassificationSchema:
-            return ClassificationSchema(
-                intents=[IntentDefinition(name=n, description=n) for n in names],
-                fallback_intent=names[-1],
-            )
-
-        return HierarchicalSchema(
-            domain_schema=schema("shop", "help", "other"),
-            intent_schemas={
-                "shop": schema("buy", "browse"),
-                "help": schema("refund", "faq"),
-            },
-        )
-
-
 def _no_such_attribute(request: Any) -> Any:
     return request.no_such_attribute
 
@@ -1250,29 +1216,6 @@ class TestTieWithAnInterfaceWithoutCompleteStays:
     leave the state. D-020: the classification fails with
     ``ClassificationError``, the tie stays, and a later turn that is not a tie
     still transitions. Fails on the parent f85e07a (``FSMError``)."""
-
-
-class TestHierarchicalClassifierTakesAnInterface:
-    """Review area 3, concern 5: ``HierarchicalClassifier`` had no ``llm_interface=``
-    and built one private interface per stage."""
-
-    def _schema(self) -> HierarchicalSchema:
-        return HierarchicalSchema(
-            domain_schema=ClassificationSchema(
-                intents=[
-                    IntentDefinition(name="shop", description="shopping"),
-                    IntentDefinition(name="other", description="anything else"),
-                ],
-                fallback_intent="other",
-            ),
-            intent_schemas={"shop": _INTENTS},
-        )
-
-    def test_settings_beside_the_interface_are_refused(self):
-        with pytest.raises(ValueError, match="no api_key"):
-            HierarchicalClassifier(
-                self._schema(), llm_interface=_Custom(_outage), api_key="k"
-            )
 
 
 def _raising(error: BaseException) -> Any:

@@ -1,8 +1,8 @@
 """
-Method 5: HierarchicalClassifier for Large Tool Sets
-=====================================================
+Method 5: Two-Stage Classification for Large Tool Sets
+======================================================
 
-Demonstrates using ``HierarchicalClassifier`` for agents with many
+Demonstrates two ``Classifier`` stages for agents with many
 tools (12+). Two-stage classification: first classify the domain
 (data, communication, analysis), then the specific tool within
 that domain.
@@ -21,8 +21,7 @@ import sys
 
 from fsm_llm import (
     ClassificationSchema,
-    HierarchicalClassifier,
-    HierarchicalSchema,
+    Classifier,
     IntentDefinition,
 )
 from fsm_llm.agents import Agent, ToolRegistry
@@ -118,7 +117,7 @@ def compare_datasets(params: dict) -> str:
 # ──────────────────────────────────────────────
 
 
-def _build_hierarchical_schema() -> HierarchicalSchema:
+def _build_schemas() -> tuple[ClassificationSchema, dict[str, ClassificationSchema]]:
     """Build a two-stage classification schema for 12 tools across 3 domains."""
     # Stage 1: Domain classification
     domain_schema = ClassificationSchema(
@@ -201,14 +200,11 @@ def _build_hierarchical_schema() -> HierarchicalSchema:
         confidence_threshold=0.4,
     )
 
-    return HierarchicalSchema(
-        domain_schema=domain_schema,
-        intent_schemas={
-            "data": data_schema,
-            "communication": comm_schema,
-            "analysis": analysis_schema,
-        },
-    )
+    return domain_schema, {
+        "data": data_schema,
+        "communication": comm_schema,
+        "analysis": analysis_schema,
+    }
 
 
 # ──────────────────────────────────────────────
@@ -249,11 +245,15 @@ def main() -> None:
         registry.register_function(fn, name=name, description=desc)
 
     # Build hierarchical classifier
-    h_schema = _build_hierarchical_schema()
-    classifier = HierarchicalClassifier(h_schema, model=model)
+    domain_schema, tool_schemas = _build_schemas()
+    domain_classifier = Classifier(domain_schema, model=model)
+    tool_classifiers = {
+        domain: Classifier(schema, model=model)
+        for domain, schema in tool_schemas.items()
+    }
 
     print("=" * 60)
-    print("Method 5: HierarchicalClassifier for Large Tool Sets")
+    print("Method 5: Two-Stage Classification for Large Tool Sets")
     print("=" * 60)
     print(f"Model: {model}")
     print(f"Tools ({len(registry)}): {', '.join(registry.tool_names)}")
@@ -273,19 +273,18 @@ def main() -> None:
 
         print("\nHierarchical classification...")
         try:
-            h_result = classifier.classify(task)
-            print(
-                f"  Domain: {h_result.domain.intent} (confidence: {h_result.domain.confidence:.2f})"
-            )
-            print(
-                f"  Tool: {h_result.intent.intent} (confidence: {h_result.intent.confidence:.2f})"
-            )
+            domain = domain_classifier.classify(task)
+            # Stage 2 runs only when the domain has tools of its own.
+            stage_two = tool_classifiers.get(domain.intent)
+            tool = stage_two.classify(task) if stage_two else domain
+            print(f"  Domain: {domain.intent} (confidence: {domain.confidence:.2f})")
+            print(f"  Tool: {tool.intent} (confidence: {tool.confidence:.2f})")
 
             initial_context = {
-                "suggested_domain": h_result.domain.intent,
-                "suggested_tool": h_result.intent.intent,
-                "domain_confidence": h_result.domain.confidence,
-                "tool_confidence": h_result.intent.confidence,
+                "suggested_domain": domain.intent,
+                "suggested_tool": tool.intent,
+                "domain_confidence": domain.confidence,
+                "tool_confidence": tool.confidence,
             }
         except Exception as e:
             print(f"  Classification failed: {e}")

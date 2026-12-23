@@ -31,7 +31,6 @@ import litellm
 
 from fsm_llm.core.definitions import (
     ClassificationSchema,
-    HierarchicalSchema,
     IntentDefinition,
 )
 from fsm_llm.engine.classification import Classifier
@@ -185,28 +184,6 @@ def _support_schema() -> ClassificationSchema:
         ],
         fallback_intent="other_support",
         confidence_threshold=0.6,
-    )
-
-
-def _hierarchical_schema() -> HierarchicalSchema:
-    domain = ClassificationSchema(
-        intents=[
-            IntentDefinition(
-                name="banking",
-                description="Money, accounts, balances, transfers, fraud",
-            ),
-            IntentDefinition(
-                name="support",
-                description="Login, passwords, app errors, technical help",
-            ),
-            IntentDefinition(name="unknown", description="Anything else"),
-        ],
-        fallback_intent="unknown",
-        confidence_threshold=0.6,
-    )
-    return HierarchicalSchema(
-        domain_schema=domain,
-        intent_schemas={"banking": _banking_schema(), "support": _support_schema()},
     )
 
 

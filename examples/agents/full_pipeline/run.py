@@ -27,7 +27,6 @@ from fsm_llm import (
     ClassificationSchema,
     Classifier,
     IntentDefinition,
-    IntentRouter,
 )
 from fsm_llm.agents import Agent, ToolRegistry
 
@@ -254,7 +253,7 @@ def main() -> None:
 
     classifier = Classifier(schema, model=model)
 
-    # Step 2: Build intent router with agent dispatch
+    # Step 2: Build the intent table with agent dispatch
     def handle_research(message: str, entities: dict) -> str:
         print("  -> Dispatching to: Research Agent (with search + lookup)")
         agent = _build_research_agent(model, with_reasoning=False)
@@ -282,11 +281,19 @@ def main() -> None:
         result = agent.run(message)
         return result.answer
 
-    router = IntentRouter(schema)
-    router.register("research", handle_research)
-    router.register("analytical", handle_analytical)
-    router.register("factual", handle_factual)
-    router.register("general", handle_general)
+    handlers = {
+        "research": handle_research,
+        "analytical": handle_analytical,
+        "factual": handle_factual,
+        "general": handle_general,
+    }
+
+    def route(message: str, result) -> str:
+        """Dispatch on the classified intent; ask again when the model was unsure."""
+        if result.confidence < schema.confidence_threshold:
+            return "I'm not sure I understand your request. Could you please rephrase or provide more details?"
+        handler = handlers.get(result.intent, handlers[schema.fallback_intent])
+        return handler(message, result.entities)
 
     print("=" * 60)
     print("Method 7: Full Pipeline (Classification + Agent + Reasoning)")
@@ -317,7 +324,7 @@ def main() -> None:
             )
 
             print("\n[2] Routing to agent...")
-            answer = router.route(task, classification)
+            answer = route(task, classification)
 
             print("\n[3] Result:")
             print(f"    {answer}")

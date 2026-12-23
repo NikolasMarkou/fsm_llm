@@ -304,7 +304,6 @@ fsm_llm.HandlerErrorMode class(str, Enum)
   HandlerErrorMode.RAISE = 'raise'
 fsm_llm.HandlerExecutionError class(HandlerSystemError)
   def __init__(self, handler_name: str, original_error: Exception)
-fsm_llm.HandlerFn alias Callable[[str, dict[str, str | None]], Any]
 fsm_llm.HandlerSystem class
   def __init__(self, handler_error_mode: HandlerErrorMode | str = HandlerErrorMode.CONTINUE, handler_timeout: float | None = None)
   def execute_handlers(self, timing: HandlerTiming, current_state: str, target_state: str | None, context: dict[str, Any], updated_keys: set[str] | None = None) -> dict[str, Any]
@@ -320,28 +319,10 @@ fsm_llm.HandlerTiming class(str, Enum)
   HandlerTiming.CONTEXT_UPDATE = 'context_update'
   HandlerTiming.END_CONVERSATION = 'end_conversation'
   HandlerTiming.ERROR = 'error'
-fsm_llm.HierarchicalClassifier class
-  def __init__(self, schema: HierarchicalSchema, model: str | None = None, *, llm_interface: LLMInterface | None = None, api_key: str | None = None, config: ClassificationPromptConfig | None = None, **llm_kwargs) -> None
-  def aclassify(self, user_message: str | None, context: dict[str, Any] | None = None) -> HierarchicalResult
-  def classify(self, user_message: str | None, context: dict[str, Any] | None = None) -> HierarchicalResult
-fsm_llm.HierarchicalResult class(BaseModel)
-  field domain: ClassificationResult required
-  field intent: ClassificationResult required
-fsm_llm.HierarchicalSchema class(BaseModel)
-  field domain_schema: ClassificationSchema required
-  field intent_schemas: dict[str, ClassificationSchema] required
-  def validate_domain_coverage(self) -> HierarchicalSchema
 fsm_llm.IntentDefinition class(BaseModel)
   field name: str required
   field description: str required
   def validate_name_format(self) -> IntentDefinition
-fsm_llm.IntentRouter class
-  def __init__(self, schema: ClassificationSchema, *, clarification_handler: HandlerFn | None = None) -> None
-  def register(self, intent: str, handler: HandlerFn) -> IntentRouter
-  def register_many(self, mapping: dict[str, HandlerFn]) -> IntentRouter
-  def route(self, user_message: str, result: ClassificationResult) -> Any
-  def route_multi(self, user_message: str, result: MultiClassificationResult) -> list[Any]
-  def validate(self) -> list[str]
 fsm_llm.IntentScore class(BaseModel)
   field intent: str required
   field confidence: float required

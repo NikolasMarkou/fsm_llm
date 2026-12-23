@@ -12,12 +12,11 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm import Classifier, HierarchicalClassifier, ModelNotConfiguredError
+from fsm_llm import Classifier, ModelNotConfiguredError
 from fsm_llm.agents import ToolRegistry, create_agent, tool
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.definitions import (
     ClassificationSchema,
-    HierarchicalSchema,
     IntentDefinition,
 )
 from fsm_llm.llm import CompletionRequest, CompletionResponse
@@ -35,13 +34,6 @@ def _schema(*names: str) -> ClassificationSchema:
             IntentDefinition(name=n, description=f"the {n} intent") for n in names
         ],
         fallback_intent=names[0],
-    )
-
-
-def _hierarchical() -> HierarchicalSchema:
-    return HierarchicalSchema(
-        domain_schema=_schema("sales", "support"),
-        intent_schemas={"support": _schema("buy", "browse")},
     )
 
 
@@ -69,10 +61,6 @@ class TestClassifierResolvesThroughResolveModel:
     def test_unset_raises(self, unset):
         with pytest.raises(ModelNotConfiguredError):
             Classifier(_schema("a", "b"))
-
-    def test_hierarchical_unset_raises(self, unset):
-        with pytest.raises(ModelNotConfiguredError):
-            HierarchicalClassifier(_hierarchical())
 
     def test_explicit_wins_over_env(self, monkeypatch):
         monkeypatch.setenv(ENV_LLM_MODEL, "env/model")
