@@ -43,7 +43,6 @@ from fsm_llm.engine.kinds.conversation.executor import (
     ConversationPass1,
 )
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
-from fsm_llm.handlers import HandlerSystem
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.logging import logger
 from tests.test_fsm_llm.support import (
@@ -142,7 +141,6 @@ def _make_pipeline(
         data_extraction_prompt_builder=DataExtractionPromptBuilder(),
         response_generation_prompt_builder=ResponseGenerationPromptBuilder(),
         transition_evaluator=TransitionEvaluator(),
-        handler_system=HandlerSystem(),
         fsm_resolver=lambda fid: fsm,
         field_extraction_prompt_builder=FieldExtractionPromptBuilder(),
     )

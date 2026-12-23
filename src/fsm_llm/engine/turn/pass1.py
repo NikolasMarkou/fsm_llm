@@ -6,11 +6,10 @@ executor, the context commit, transition evaluation and execution, then the new 
 from __future__ import annotations
 
 from fsm_llm.aio import acall
-from fsm_llm.context import clean_context_keys, commit_with_key_rollback
+from fsm_llm.context import clean_context_keys
 from fsm_llm.core.definitions import DataExtractionResponse, FSMInstance
 from fsm_llm.engine.kinds import executor_for
 from fsm_llm.engine.kinds.records import _is_agent_managed, _record_provenance
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.logging import logger
 
 from .events import (
@@ -73,23 +72,7 @@ class Pass1Mixin(_PipelineSurface):
                 committed = extraction_response.extracted_data
                 await arecord_extraction(source_state, committed)
 
-                # Roll back only the keys this commit wrote, then re-raise; never deep-copy all of `context.data`, that discards the deltas of handlers that succeeded.
-                commit_with_key_rollback(
-                    instance.context,
-                    committed,
-                    lambda: self.execute_handlers(
-                        instance,
-                        HandlerTiming.CONTEXT_UPDATE,
-                        current_state=instance.current_state,
-                        updated_keys=set(committed.keys()),
-                    ),
-                    lambda handler_err: log.warning(
-                        f"CONTEXT_UPDATE handler failed "
-                        f"({type(handler_err).__name__}: {handler_err}), rolling back "
-                        f"extracted keys {sorted(committed)}"
-                    ),
-                )
-                # Record provenance only after the handlers succeeded, so a rollback leaves no stale provenance.
+                instance.context.update(committed)
                 _record_provenance(instance, committed)
 
         record_extraction_miss(source_state, instance, self.fsm_resolver)

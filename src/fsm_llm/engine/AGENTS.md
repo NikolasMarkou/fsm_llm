@@ -6,7 +6,7 @@ Purpose: The one evaluator of `fsm_llm`: `API`, `FSMManager`, the 2-pass turn, t
 ## Scope
 
 - In: running a conversation or an executable on a validated definition: turn entries, run loops, the FSM stack, settle, notices, `fork` and `resume`, the executable registry, hosted runs, the classifier, the run context, the role catalog.
-- Out: definition models, JsonLogic, the static `KindSpec` table and the checkers (`fsm_llm.core`); provider calls (`fsm_llm.llm`); the event log store and its folds (`fsm_llm.runtime`); prompt text (`fsm_llm.context.layout`); `HandlerSystem`; `ToolRegistry` and `HumanInTheLoop` (reached lazily or by duck type).
+- Out: definition models, JsonLogic, the static `KindSpec` table and the checkers (`fsm_llm.core`); provider calls (`fsm_llm.llm`); the event log store and its folds (`fsm_llm.runtime`); prompt text (`fsm_llm.context.layout`); `ToolRegistry` and `HumanInTheLoop` (reached lazily or by duck type).
 - The engine imports no subpackage. `agents`, `reasoning`, `synthesis` and `meta` reach it through `API`, `Executable.run` and the namespaces `EXECUTABLE_KINDS` and `EXECUTABLE_SOURCES` (entry-point groups `fsm_llm.executable_kinds`, `fsm_llm.executable_sources`).
 - Terms: a turn is one step of a conversation (a user message or a message-free `advance`). A frame is one FSM on a conversation's stack, with its own manager conversation id. A record is the dict a `call`, `parallel` or `wait` state keeps under its `result_key`. Settle applies a record after the turn committed. A leg is one stretch of work on a hosted run between two stops.
 
@@ -42,13 +42,13 @@ Locks and turns:
 - A turn is charged only in `FSMManager._enter_turn`, after the claim. The count lives only in `_turn_budgets`, never in context or a snapshot.
 - A stream claims its gate at its first step, inside the nested closure: never hoist the acquire (an abandoned generator must hold nothing). Never run settle in a stream's `finally`.
 - `_TurnSnapshot` is the one list of what a turn rolls back: a new field a turn mutates on the instance goes there. An `Exception` in Pass 1 keeps Pass 1's own commits; a failure in POST_PROCESSING or Pass 2, a cancel or an interrupt restores the whole snapshot; an abandoned stream keeps its partial reply. The manager pops the user message, the pipeline never does.
-- The order of the `except` arms in `FSMManager._turn_arms`, `_run_turn`, `_stream_turn` and `_stream_response_generation_pass` is the mechanism. Never wrap a cancel or an interrupt, and never run ERROR handlers for one.
+- The order of the `except` arms in `FSMManager._turn_arms`, `_run_turn`, `_stream_turn` and `_stream_response_generation_pass` is the mechanism. Never wrap a cancel or an interrupt.
 - `_run_turn` and `_stream_turn` each serve the message and the message-free form: never copy either for the no-message case and never merge them.
 - The transition gate reads the committed context only: never pass `extracted_data` to `evaluate_transitions`. "Stay" from the tie-break is `None`, never the current state, so a declared self-loop still fires.
 - The classifier uses the conversation's own interface, never `llm_for`. Its soft failure is `_CLASSIFICATION_SOFT_FAIL_EXCEPTIONS` only: never widen a site to `except Exception`.
-- A handler delta never sets or deletes a key of `RESERVED_CONTEXT_KEYS`, and an ERROR handler's delta is never merged.
+- No hook: the engine runs no host code at a timing of a turn. An effect is a form (`call` on a primitive) or an arrival binding (`set`, `clear`); what happened is in the event log (`turn/end` with `error_type` for a failed turn, the `end` record of `end_conversation`). A handler keyword is refused by name through `turn/message_pipeline.refuse_handler_keywords`.
 - Context reaches a prompt or a classifier only through `_apply_context_scope` (`read_keys` first, `context_keys` only narrows), never as raw `context.data`.
-- Arrival effects (`clear`, `set`, the visit count) run on a transition and for the initial state at start, never at a restore, `fork` or `resume`. `blank_stale_record` sets the state's own stamped record to `None` in place, after the POST_TRANSITION handlers.
+- Arrival effects (`clear`, `set`, the visit count) run on a transition and for the initial state at start, never at a restore, `fork` or `resume`. `blank_stale_record` sets the state's own stamped record to `None` in place, after the arrival effects.
 - The async body is the one body; the sync name wraps it and reaches a model through `acall`. Kept apart on purpose: the sync `ConversationExecutor.extract` and `after_transition`, and `Runner.close` beside `aclose`.
 
 Kinds and settle:

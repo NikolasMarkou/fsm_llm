@@ -45,8 +45,6 @@ from tests.test_fsm_llm.test_call_log import _api as _call_api
 from tests.test_fsm_llm.test_call_log import _play as _call_play
 from tests.test_fsm_llm.test_event_log_extraction import _llm as extraction_llm
 from tests.test_fsm_llm.test_event_log_extraction import _turn as extraction_turn
-from tests.test_fsm_llm.test_event_log_handlers import _ok as handler_ok
-from tests.test_fsm_llm.test_event_log_handlers import _turn as handler_turn
 from tests.test_fsm_llm.test_event_log_producers import (
     _CHAT,
     _CHILD,
@@ -234,7 +232,6 @@ class TestAShapeLog:
                 pass
             _call_play(_call_api(log))  # executable/resolve of a frame call
             extraction_turn(log, extraction_llm(data={}))  # miss and out_of_scope (5a)
-            handler_turn(log, handler_ok())  # a handler event (5b)
             _scenario_resumable_run(log)  # the run pair (plan 9ee64bbc step 7)
             # the notice pair (plan 9ee64bbc step 10): names and sizes, no payload blob
             _scenario_notice(log)

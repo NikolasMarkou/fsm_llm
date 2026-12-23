@@ -39,7 +39,6 @@ from fsm_llm.engine.kinds.records import (
     _CLASSIFICATION_SOFT_FAIL_EXCEPTIONS,
     _classification_record,
 )
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import implements_complete
 from fsm_llm.llm.purpose import purpose_scope
 from fsm_llm.logging import logger
@@ -98,7 +97,7 @@ class TransitionsMixin(_PipelineSurface):
 
         previous_state_id = instance.current_state
 
-        # The gate reads the committed context only; never pass `extracted_data` as a third argument, it would re-apply the model's value over a handler's overwrite.
+        # The gate reads the committed context only; never pass `extracted_data` as a third argument, it would re-apply the model's value over what the context holds.
         evaluation = self.transition_evaluator.evaluate_transitions(
             current_state, instance.context
         )
@@ -261,7 +260,7 @@ class TransitionsMixin(_PipelineSurface):
             _record_transition_classification(
                 instance, {"error": str(e), "fallback": True}
             )
-            # "Stay" is None, not the current state (that ran the transition handlers); never guard with `target != current_state`, declared self-loops must fire.
+            # "Stay" is None, not the current state (that would run its arrival effects); never guard with `target != current_state`, declared self-loops must fire.
             return None
 
         log.debug(
@@ -394,18 +393,11 @@ class TransitionsMixin(_PipelineSurface):
     def _execute_state_transition(
         self, instance: FSMInstance, target_state: str, conversation_id: str
     ) -> None:
-        """Execute state transition with PRE/POST handler integration and rollback."""
+        """Move to *target_state* and apply its arrival effects; a failed arrival is rolled back."""
         log = logger.bind(conversation_id=conversation_id)
         old_state = instance.current_state
 
-        self.execute_handlers(
-            instance,
-            HandlerTiming.PRE_TRANSITION,
-            current_state=old_state,
-            target_state=target_state,
-        )
-
-        # Snapshot and restore metadata with data: a None-delta deletion also pops the provenance digest, so a data-only rollback would desync them.
+        # Snapshot and restore metadata with data: a `clear` also pops the provenance digest, so a data-only rollback would desync them.
         snapshot = _TurnSnapshot.capture(instance, whole_turn=False)
 
         instance.current_state = target_state
@@ -418,8 +410,7 @@ class TransitionsMixin(_PipelineSurface):
         )
 
         # The arrival effects of the new state sit inside this snapshot: a failed arrival is a
-        # failed transition and is restored like a failing POST_TRANSITION handler. They run
-        # BEFORE those handlers, which then see their writes.
+        # failed transition and is restored.
         try:
             self.apply_arrival(instance, conversation_id)
         except Exception as arrival_err:
@@ -431,22 +422,7 @@ class TransitionsMixin(_PipelineSurface):
             snapshot.restore(instance)
             raise
 
-        try:
-            self.execute_handlers(
-                instance,
-                HandlerTiming.POST_TRANSITION,
-                current_state=target_state,
-                target_state=target_state,
-            )
-        except Exception as handler_err:
-            log.warning(
-                f"POST_TRANSITION handler failed ({type(handler_err).__name__}: {handler_err}), rolling back state from {target_state} to {old_state}"
-            )
-            snapshot.restore(instance)
-            raise
-
-        # A call or llm state entered again starts a new call: blank after the handlers, so a
-        # handler that cleared the record leaves nothing to blank.
+        # A call or llm state entered again starts a new call.
         self.blank_stale_record(instance, conversation_id)
 
         log.info(f"State transition executed: {old_state} -> {target_state}")

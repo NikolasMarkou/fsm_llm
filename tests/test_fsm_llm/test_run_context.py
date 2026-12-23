@@ -67,7 +67,7 @@ class TestRunContextFields:
 
 class TestApiSettings:
     """``RunContext.api_settings`` (plan f2de25c6 step 1.1, D-003, D-020): the allow-listed settings of the
-    run's own ``API`` (``max_history_size``, ``transition_config``, ``handler_timeout``), frozen, carried
+    run's own ``API`` (``max_history_size``, ``transition_config``), frozen, carried
     by ``derive``."""
 
     def test_a_bare_context_has_none(self) -> None:
@@ -105,6 +105,7 @@ class TestApiSettings:
             "model",
             "caching",
             "handlers",
+            "handler_timeout",  # there are no handlers: the setting is refused like any other
             "roles",
             "context",
             "",
@@ -155,19 +156,6 @@ class TestApiSettings:
             with subtests.test(bad=bad):
                 with pytest.raises(ValueError, match="max_history_size"):
                     RunContext(api_settings={"max_history_size": bad})
-
-    def test_a_handler_timeout_is_kept(self) -> None:
-        context = RunContext(api_settings={"handler_timeout": 0.5})
-        assert dict(context.api_settings or {}) == {"handler_timeout": 0.5}
-        assert dict(
-            RunContext(api_settings={"handler_timeout": 3}).api_settings or {}
-        ) == {"handler_timeout": 3}
-
-    def test_a_bad_handler_timeout_is_refused(self, subtests) -> None:
-        for bad in [0, -1, 0.0, True, float("inf"), float("nan"), "5", None]:
-            with subtests.test(bad=bad):
-                with pytest.raises(ValueError, match="handler_timeout"):
-                    RunContext(api_settings={"handler_timeout": bad})
 
     def test_a_transition_config_that_is_none_of_the_evaluator_config_is_refused(
         self, subtests
@@ -668,12 +656,23 @@ class TestStepHookInTheRunLoop:
     def test_the_async_loop_awaits_the_same_sync_hook(self) -> None:
         import asyncio
 
+        from tests.test_fsm_llm.test_run_until_terminal import _sub_fsm
+
         api, conv_id = self._pushing_run()
         ledger = RunBudget(max_steps=10)
         seen: list[int] = []
         hook = self._popping(api, conv_id, RunContext(budget=ledger).step_hook(), seen)
+
+        def pushing(step: int) -> None:
+            # the push of `_pushing_run` rides the sync loop only: push here, once, in `plan`
+            if api.get_stack_depth(conv_id) == 1 and not pushed:  # type: ignore[attr-defined]
+                if api.get_current_state(conv_id) == "plan":  # type: ignore[attr-defined]
+                    pushed.append(api.push_fsm(conv_id, _sub_fsm()))  # type: ignore[attr-defined]
+            hook(step)
+
+        pushed: list[str] = []
         results = asyncio.run(
-            api.arun_until_terminal(conv_id, max_steps=10, before_step=hook)  # type: ignore[attr-defined]
+            api.arun_until_terminal(conv_id, max_steps=10, before_step=pushing)  # type: ignore[attr-defined]
         )
         assert seen == [1, 2, 3, 3]
         assert len(results) == 3

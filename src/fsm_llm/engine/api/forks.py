@@ -11,7 +11,6 @@ path. A frame above the root is untrusted data, checked before anything is start
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -277,7 +276,7 @@ class ForkMixin(_ApiSurface):
             self._restore_conversation(state, record, conversation_id=conversation_id)
             resumed = True
         finally:
-            # a no-op when the restore teardown already ended the conversation and freed it
+            # a no-op when the restore teardown already dropped the conversation and freed it
             if not resumed:
                 log.release(conversation_id)
         with self._stack_lock:
@@ -302,7 +301,6 @@ class ForkMixin(_ApiSurface):
         )
         child_id: str | None = None
         pending: str | None = None  # the id THIS call counted in flight
-        interrupted = False
         try:
             with self._stack_lock:
                 register_pending_push(self, fsm_id, prepared.definition)
@@ -344,13 +342,9 @@ class ForkMixin(_ApiSurface):
                 release_pending_push(self, fsm_id)
                 pending = None
                 depth = len(stack)
-        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
-            interrupted = True
-            raise
         finally:
             if pending is not None:
-                # An interrupt or cancel cleans the half-built child without END handlers; an ordinary Exception still ends it through `end_conversation`.
-                self._rollback_push(pending, child_id, run_end_handlers=not interrupted)
+                self._rollback_push(pending, child_id)
         # the ambient role is derived AGAIN from the call state below the frame, never read from
         # the log (a frame is never rebuilt wider than the role that pushed it), and the bound of
         # an evaluated graph the same way, from the value below the frame

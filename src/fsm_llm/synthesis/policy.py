@@ -529,7 +529,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                 )
         judge_names(sid, _key_names(state))
         # a key the document lists handler-only is closed to a model, whichever way the state
-        # would write it: only a handler or the host writes it
+        # would write it: only the host writes it
         arrival = {
             use.name
             for use in key_uses(state, lambda _position, _expression: ())

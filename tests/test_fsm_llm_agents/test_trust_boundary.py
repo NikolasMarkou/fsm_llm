@@ -7,7 +7,7 @@ A caller (or a remote ``AgentServer`` client) passing the driver-only
 ``_approval_granted`` plus a preset ``tool_name``/``tool_input`` ran a gated
 tool with the approval callback never asked; forged ``observation_count``/
 ``should_terminate``/``final_answer`` gave the forged answer with no tool run.
-Every test below drives the real path (real FSM, handlers and pipeline, a mock
+Every test below drives the real path (real FSM and pipeline, a mock
 LLM only) and counts real tool invocations through a tool with a named
 parameter, so a parameter-mapping miss cannot make a test pass vacuously.
 """

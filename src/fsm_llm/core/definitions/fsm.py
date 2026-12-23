@@ -147,8 +147,8 @@ class FSMDefinition(BaseModel):
     handler_only_keys: list[str] = Field(
         default_factory=list,
         description=(
-            "Context keys only handlers, update_context and initial_context may "
-            "write; never extracted from user text (opt-in, default empty)"
+            "Context keys only the graph (set, a call record), update_context and "
+            "initial_context may write; never extracted from user text (opt-in, default empty)"
         ),
     )
 
@@ -423,8 +423,7 @@ class FSMContext(BaseModel):
     without internal keys) feeds the Pass-1 per-field extraction prompt (a
     field whose ``context_keys`` is left at its default) and both classifier
     call sites (through ``MessagePipeline._build_classifier_context``). The
-    bulk extraction pass sees ``data`` only. ``update_context`` and handlers
-    write ``data`` only. See
+    bulk extraction pass sees ``data`` only. ``update_context`` writes ``data`` only. See
     ``fsm_llm.memory.WorkingMemory`` for the full statement.
     """
 

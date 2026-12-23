@@ -2,7 +2,7 @@
 
 Every row asks through PRODUCT code: a real ``react agent`` run whose engine asks after the turn
 that arrived at the flagged call, ``HumanInTheLoop.request_approval`` called inside ``API.event_scope`` or
-inside a turn (a handler), never through ``EventLog.append``. The rows pin: the order (the request
+inside a turn (from the model double), never through ``EventLog.append``. The rows pin: the order (the request
 is on disk BEFORE the callback runs), the reasons, the memory versus directory equality of every verdict
 and grant, the best effort rule (a failed write changes no verdict, the callback runs once), that
 no event can hold a grant or an internal key, and that the approver still sees the RAW arguments.
@@ -22,7 +22,7 @@ from unittest import mock
 
 import pytest
 
-from fsm_llm import API, HandlerTiming, create_handler
+from fsm_llm import API
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.constants import has_internal_prefix
@@ -234,24 +234,21 @@ class TestTheReasons:
         hitl = HumanInTheLoop(approval_callback=lambda request: True)
         verdicts: list[Any] = []
 
-        def ask(_: dict[str, Any]) -> dict[str, Any]:
-            call = ToolCall(tool_name="send", parameters={"to": "a"})
-            verdicts.append(hitl.request_approval(call, {}))
-            return {}
+        class Asking(child.ChildLLM):
+            """Asks from inside the model call of a turn: the scope bound is the turn's own."""
+
+            def complete(self, request: Any) -> Any:
+                call = ToolCall(tool_name="send", parameters={"to": "a"})
+                verdicts.append(hitl.request_approval(call, {}))
+                return super().complete(request)
 
         api = API.from_definition(
             child.tool_fsm(),
-            llm_interface=child.ChildLLM(child.scripted_replies()),
+            llm_interface=Asking(child.scripted_replies()),
             event_log=log,
-            handlers=[
-                create_handler("ask")
-                .at(HandlerTiming.PRE_PROCESSING)
-                .on_state("run_tools")
-                .do(ask)
-            ],
         )
         cid = child.start(api)
-        for _ in range(3):
+        for _ in range(2):  # intake -> call_model, then the model call that asks
             api.advance(cid)
         assert verdicts == [True]
         kinds = [e["type"] for e in log.read(cid)]
@@ -410,7 +407,7 @@ class TestNoEventCanHoldAGrantOrBeReadAsOne:
         reads = re.compile(r"\bAPPROVAL_(REQUEST|OUTCOME)\b|approval/(request|outcome)")
         offenders = [
             str(path.relative_to(root))
-            for folder in ("policy", "handlers", "agents")
+            for folder in ("policy", "agents")
             for path in (root / folder).rglob("*.py")
             if reads.search(_code_of(path))
         ]

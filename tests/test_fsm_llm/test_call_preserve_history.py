@@ -16,12 +16,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fsm_llm import API, create_handler
+from fsm_llm import API
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm.test_call_settle import (
     _TARGET,
+    _answering,
     _child_definition,
     _flow,
     _initial_call,
@@ -131,16 +132,11 @@ class TestAToolHasNoHistory:
 
 def _api(log: EventLog) -> API:
     """A parent that begins in the call state; a fresh one is the 'other process' of a resume."""
-    answer = (
-        create_handler("answer")
-        .on_state_entry("c3")
-        .do(lambda ctx: {"solution": f"solved {ctx.get('topic')}"})
-    )
+    child = _answering(_child_definition(2, None, "c-speaks"), "c3")
     return API.from_definition(
         _initial_call(_parent(_call(preserve_history=True), response_instructions="")),
         llm_interface=ScriptedLLM(default_response="r"),
-        targets=_Resolver({_TARGET: _child_definition(2, None, "c-speaks")}),
-        handlers=[answer],
+        targets=_Resolver({_TARGET: child}),
         event_log=log,
     )
 

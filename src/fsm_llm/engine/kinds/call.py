@@ -191,7 +191,7 @@ def _request_body(
     """The ``request`` of a running record: the target, the declared inputs as recorded values
     and the budgets of the call.
 
-    A parameter with a secret-looking NAME is recorded as ``REDACTED``: handlers, a session
+    A parameter with a secret-looking NAME is recorded as ``REDACTED``: a session
     snapshot and the caller read the record, and it must not be a second copy of a secret.
     """
     return {

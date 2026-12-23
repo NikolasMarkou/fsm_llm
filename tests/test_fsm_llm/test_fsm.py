@@ -9,6 +9,7 @@ import pytest
 from fsm_llm.core.definitions import (
     FSMContext,
     FSMDefinition,
+    FSMError,
     FSMInstance,
     ResponseGenerationResponse,
 )
@@ -254,16 +255,9 @@ class TestGetConversationDataNestedFiltering:
         assert "<redacted>" not in repr(data)
 
 
-class TestFsmHandlerContractTwins:
-    """A ``critical=True`` handler's raise must not vanish inside ``engine/fsm/``.
-
-    Two sites, one contract (D-009 of plan-2026-07-20T040150-876e7164):
-
-    * ``_process_message_locked``'s ERROR-timing pass — the handler failure is
-      promoted, chained from the failure it was reporting on.
-    * ``update_conversation_context``'s CONTEXT_UPDATE pass — the keys the call
-      committed are rolled back before the failure propagates.
-    """
+class TestAFailedTurnAndAHostWrite:
+    """A failed turn is re-raised with its cause, and ``update_conversation_context``
+    writes the keys itself."""
 
     def _manager(self, fsm_definition, llm_interface):
         return FSMManager(
@@ -272,156 +266,85 @@ class TestFsmHandlerContractTwins:
             transition_evaluator=TransitionEvaluator(fsm_definition),
         )
 
-    @staticmethod
-    def _raising_handler(name, timing, exc):
-        from fsm_llm.handlers import HandlerBuilder
-
-        def _boom(context):
-            raise exc
-
-        return HandlerBuilder(name).at(timing).critical().do(_boom)
-
-    # -- SC-12: ERROR-timing handler ------------------------------------
-
-    def test_critical_error_handler_failure_reaches_caller_with_cause_and_log(
+    def test_an_unexpected_turn_failure_is_an_fsm_error_chained_from_it(
         self, sample_fsm_definition_v2, mock_llm2_interface
     ):
-        """All three clauses at once.
-
-        Surfacing the handler error ALONE would be strictly worse than the old
-        swallow: it would destroy the diagnosis of the failure being reported,
-        which is exactly what the original deferral feared. ``raise X from Y``
-        plus an explicit ``log.error`` keeps both, so all three are asserted
-        together and none of them may be dropped.
-        """
-        from fsm_llm.handlers import HandlerExecutionError, HandlerTiming
-        from fsm_llm.logging import logger
-
         manager = self._manager(sample_fsm_definition_v2, mock_llm2_interface)
         conv_id, _ = manager.start_conversation("test-fsm")
-
         original = RuntimeError("pipeline exploded")
 
         def _explode(*args, **kwargs):
             raise original
 
         manager._pipeline.process = _explode
-        manager.register_handler(
-            self._raising_handler(
-                "BoomOnError",
-                HandlerTiming.ERROR,
-                ValueError("error handler exploded"),
-            )
-        )
+        with pytest.raises(FSMError) as exc_info:
+            manager.process_message(conv_id, "hello")
 
-        records: list[str] = []
-        sink_id = logger.add(
-            lambda m: records.append(m.record["message"]), level="ERROR"
-        )
-        logger.enable("fsm_llm")
-        try:
-            with pytest.raises(HandlerExecutionError) as exc_info:
-                manager.process_message(conv_id, "hello")
-        finally:
-            logger.remove(sink_id)
-            # Restore the library default (logging.py disables on import).
-            logger.disable("fsm_llm")
-
-        # (1) the critical handler's failure reaches the caller -- it is NOT
-        #     relabelled as the generic FSMError("Failed to process message").
-        assert "error handler exploded" in str(exc_info.value)
-
-        # (2) the failure being unwound survives as __cause__.
         assert exc_info.value.__cause__ is original
+        # the user message of the failed turn is not left in the history
+        history = manager.instances[conv_id].context.conversation.exchanges
+        assert not any("hello" in str(exchange) for exchange in history)
 
-        # (3) a single log.error line names BOTH failures, because a traceback
-        #     is not guaranteed to reach the operator.
-        both = [
-            line
-            for line in records
-            if "error handler exploded" in line and "pipeline exploded" in line
-        ]
-        assert both, (
-            "no single ERROR log line named both the handler failure and the "
-            f"original failure; captured: {records}"
-        )
-
-    # -- SC-13: CONTEXT_UPDATE-timing handler ---------------------------
-
-    def test_context_update_is_rolled_back_when_critical_handler_raises(
+    def test_update_context_writes_the_keys_and_keeps_the_others(
         self, sample_fsm_definition_v2, mock_llm2_interface
     ):
-        """The keys this call committed are restored before the raise escapes."""
-        from fsm_llm.handlers import HandlerExecutionError, HandlerTiming
-
         manager = self._manager(sample_fsm_definition_v2, mock_llm2_interface)
         conv_id, _ = manager.start_conversation("test-fsm")
         manager.instances[conv_id].context.data["existing_key"] = "pre_call_value"
+        manager.instances[conv_id].context.data["untouched"] = 1
 
-        manager.register_handler(
-            self._raising_handler(
-                "BoomOnContextUpdate",
-                HandlerTiming.CONTEXT_UPDATE,
-                ValueError("context handler exploded"),
-            )
+        manager.update_conversation_context(
+            conv_id, {"existing_key": "post_call_value", "brand_new_key": "added"}
         )
 
-        with pytest.raises(HandlerExecutionError):
-            manager.update_conversation_context(
-                conv_id, {"existing_key": "post_call_value", "brand_new_key": "added"}
-            )
-
         data = manager.get_conversation_data(conv_id)
-        # Overwritten key restored to its pre-call value...
-        assert data["existing_key"] == "pre_call_value"
-        # ...and a key the call introduced is removed entirely.
-        assert "brand_new_key" not in data
+        assert data["existing_key"] == "post_call_value"
+        assert data["brand_new_key"] == "added"
+        assert data["untouched"] == 1
 
-    def test_shallow_snapshot_boundary_in_place_mutation_is_not_restored(
-        self, sample_fsm_definition_v2, mock_llm2_interface
+
+class TestAMismatchedGateReleaseSurfaces:
+    def test_a_mismatched_release_in_update_context_surfaces(self, monkeypatch):
+        """The gate is ticket-owned, so a release that raises is a defect: it is no longer
+        swallowed (``except RuntimeError: pass``)."""
+        from fsm_llm.testing import MockLLM2Interface
+        from tests.test_fsm_llm.support import _TWO_STATE
+
+        api = API.from_definition(_TWO_STATE, llm_interface=MockLLM2Interface())
+        cid, _ = api.start_conversation()
+        gate = api.fsm_manager._conversation_locks[cid]
+        real_release = gate.release
+
+        def mismatched(*args, **kwargs):
+            real_release(*args, **kwargs)
+            raise RuntimeError("mismatched release")
+
+        monkeypatch.setattr(gate, "release", mismatched)
+        with pytest.raises(RuntimeError, match="mismatched release"):
+            api.fsm_manager.update_conversation_context(cid, {"k": 1})
+
+
+class TestTheManagerTakesNoHandlerKeyword:
+    @pytest.mark.parametrize("keyword", ["handler_system", "handler_error_mode"])
+    def test_a_handler_keyword_is_refused_by_name_with_what_replaces_it(
+        self, keyword, mock_llm2_interface
     ):
-        """Pins the KNOWN, DELIBERATE limit of the scoped rollback.
+        with pytest.raises(TypeError) as refused:
+            FSMManager(llm_interface=mock_llm2_interface, **{keyword: None})
 
-        ``pre_commit`` holds the same objects as ``context.data``, so a handler
-        that mutates a pre-existing dict/list value IN PLACE before failing is
-        NOT restored. This test documents that boundary rather than leaving it
-        latent -- it is not a bug report. Do not "fix" it with a deep copy;
-        D-005/D-020 rejected that deliberately (handlers are contractually
-        supposed to return a delta, not reach into ``context.data``).
-        """
-        from fsm_llm.handlers import (
-            HandlerBuilder,
-            HandlerExecutionError,
-            HandlerTiming,
-        )
+        message = str(refused.value)
+        assert f"FSMManager() takes no '{keyword}' argument" in message
+        assert "event log" in message and "`call`" in message
 
-        manager = self._manager(sample_fsm_definition_v2, mock_llm2_interface)
-        conv_id, _ = manager.start_conversation("test-fsm")
+    def test_any_other_unknown_keyword_is_a_plain_type_error(self, mock_llm2_interface):
+        with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
+            FSMManager(llm_interface=mock_llm2_interface, bogus=1)
 
-        shared = {"kept": "yes"}
-        manager.instances[conv_id].context.data["profile"] = shared
+    def test_the_manager_has_no_handler_registration(self, mock_llm2_interface):
+        manager = FSMManager(llm_interface=mock_llm2_interface)
 
-        def _mutate_then_raise(context):
-            manager.instances[conv_id].context.data["profile"]["injected"] = "leaked"
-            raise ValueError("context handler exploded")
-
-        manager.register_handler(
-            HandlerBuilder("MutateThenBoom")
-            .at(HandlerTiming.CONTEXT_UPDATE)
-            .critical()
-            .do(_mutate_then_raise)
-        )
-
-        with pytest.raises(HandlerExecutionError):
-            manager.update_conversation_context(
-                conv_id, {"profile": shared, "brand_new_key": "added"}
-            )
-
-        data = manager.get_conversation_data(conv_id)
-        # Key-level rollback still works for the key the call introduced.
-        assert "brand_new_key" not in data
-        # But the in-place mutation of the pre-existing value survives.
-        assert data["profile"]["injected"] == "leaked"
+        assert not hasattr(manager, "register_handler")
+        assert not hasattr(manager, "handler_system")
 
 
 class TestManagerNeedsAnInterface:

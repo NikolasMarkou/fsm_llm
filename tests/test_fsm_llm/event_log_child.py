@@ -7,7 +7,7 @@ so the child and the in-process sweep drive the same conversation.
 
 Interface contract:
     - ``tool_fsm()`` -> the definition dict: ``intake -> call_model (completion, tools) ->
-      run_tools -> call_model -> ... -> done``. No handler runs a tool: the consumer does, around
+      run_tools -> call_model -> ... -> done``. The consumer runs a tool, around
       ``EventLog.tool_call``.
     - ``ChildLLM(replies, *, block_at=None)``: a ``ScriptedLLM`` (a custom interface, so the
       engine fallback writes the request events) whose ``complete`` call number *block_at*
@@ -24,7 +24,7 @@ Interface contract:
       kill inside a tool leaves (no product path writes ``tool/call`` yet, plan 3f4530d3 step 3):
       the SETUP of a scenario whose product event is the ``unknown`` ``tool/result`` of ``API.resume``.
     - ``registry_main(argv)`` (``main`` with ``registry`` as its third argument): a tool of a
-      ``ToolRegistry`` run by a handler of the ``run_tools`` state, so the product path
+      ``ToolRegistry`` the host runs in the ``run_tools`` state under ``API.event_scope``, so the product path
       (``ToolRegistry.execute`` -> ``core.tool_observer`` -> the log scope) writes ``tool/call``;
       the tool BODY announces itself by writing *ready_file* and blocks, and the parent kills it
       there (plan 3f4530d3 step 3, the done-when of roadmap row 1.3).
@@ -54,7 +54,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from fsm_llm import API, HandlerTiming, create_handler, tool_exchange
+from fsm_llm import API, tool_exchange
 from fsm_llm.constants import (
     DEFAULT_COMPLETION_MESSAGES_KEY,
     DEFAULT_COMPLETION_RESULT_KEY,
@@ -358,28 +358,15 @@ def registry_main(argv: list[str]) -> None:
         raise SystemExit("nobody killed the blocked child")
 
     registry = ToolRegistry().register_function(charge, name="charge")
-    run_it = (
-        create_handler("run-registry-tool")
-        .at(HandlerTiming.PRE_PROCESSING)
-        .on_state("run_tools")
-        .do(
-            lambda ctx: (
-                registry.execute(ToolCall(tool_name="charge", parameters={"n": 5}))
-                and {}
-            )
-        )
-    )
     with open_log(directory) as log:
         api = API.from_definition(
-            tool_fsm(),
-            llm_interface=ChildLLM(scripted_replies()),
-            event_log=log,
-            handlers=[run_it],
+            tool_fsm(), llm_interface=ChildLLM(scripted_replies()), event_log=log
         )
         where["cid"] = cid = start(api)
         api.advance(cid)  # intake -> call_model, silent
         api.advance(cid)  # the model asks for a tool: call_model -> run_tools
-        api.advance(cid)  # the handler of run_tools runs the registry tool and blocks
+        with api.event_scope(cid):  # the host runs the registry tool, which blocks
+            registry.execute(ToolCall(tool_name="charge", parameters={"n": 5}))
 
 
 def async_main(argv: list[str]) -> None:

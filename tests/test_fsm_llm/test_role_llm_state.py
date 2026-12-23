@@ -19,7 +19,6 @@ from tests.test_fsm_llm.test_llm_state import (
     _start,
     _to_call_model,
     _tool_fsm,
-    _tool_runner,
     tool_call_reply,
 )
 
@@ -68,7 +67,6 @@ def test_a_role_that_offers_none_of_the_functions_refuses_the_turn():
     api = API.from_definition(
         fsm, llm_interface=base, roles=RoleCatalog({}, tools=tools)
     )
-    api.register_handler(_tool_runner())
     conv_id = _start(api)
     _to_call_model(api, conv_id)
     with pytest.raises(LLMResponseError, match="offers none of them"):

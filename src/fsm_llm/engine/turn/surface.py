@@ -24,7 +24,6 @@ from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
-from fsm_llm.handlers import HandlerSystem, HandlerTiming
 from fsm_llm.llm import LLMInterface
 
 from .records import _TurnRecord
@@ -41,7 +40,6 @@ class _PipelineSurface:
         data_extraction_prompt_builder: DataExtractionPromptBuilder
         response_generation_prompt_builder: ResponseGenerationPromptBuilder
         transition_evaluator: TransitionEvaluator
-        handler_system: HandlerSystem
         fsm_resolver: Callable[[str], FSMDefinition]
         field_extraction_prompt_builder: FieldExtractionPromptBuilder
         _classifier_cache: dict[str, Classifier]
@@ -114,17 +112,6 @@ class _PipelineSurface:
             previous_state: str | None,
             conversation_id: str,
         ) -> AsyncGenerator[str, None]: ...
-
-        def execute_handlers(
-            self,
-            instance: FSMInstance,
-            timing: HandlerTiming,
-            *,
-            current_state: str | None = None,
-            target_state: str | None = None,
-            updated_keys: set[str] | None = None,
-            error_context: dict[str, Any] | None = None,
-        ) -> None: ...
 
         def get_state(
             self, instance: FSMInstance, conversation_id: str | None = None

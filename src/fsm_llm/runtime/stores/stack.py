@@ -48,7 +48,6 @@ NON_MOVING_TYPES = frozenset(
         EventType.EXTRACTION,
         EventType.EXTRACTION_MISS,
         EventType.INTENT_OUT_OF_SCOPE,
-        EventType.HANDLER,
         EventType.EXECUTABLE_RESOLVE,
         EventType.RUN_START,
         EventType.RUN_END,

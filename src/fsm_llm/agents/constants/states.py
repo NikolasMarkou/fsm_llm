@@ -5,7 +5,7 @@ from __future__ import annotations
 # ---------------------------------------------------------------------------
 # Agent FSM state names
 # ---------------------------------------------------------------------------
-# Each class names every state of its pattern's FSM; never write a state id as a string literal in a builder or handler registration (a rename leaves a handler that never fires).
+# Each class names every state of its pattern's FSM; never write a state id as a string literal in a builder (a rename leaves a reader of the old id).
 
 
 class MakerCheckerStates:

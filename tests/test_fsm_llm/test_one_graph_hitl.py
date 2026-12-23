@@ -17,7 +17,7 @@ Where each behaviour of the old suites went (old test file and class -> class he
   ``TestThePolicyDecidesAlone``; ``TestEmptyThenFilledCall`` -> ``TestTheGrantIsBoundToOneCall``
   (the call that changed during the ask is asked again).
 - ``test_trust_boundary``: ``TestForgedDriverGrant`` and ``TestForgedRunOutputs`` ->
-  ``TestNothingForgesAGrant`` (a forged key, record, handler write and seed never run the tool);
+  ``TestNothingForgesAGrant`` (a forged key, record, host write and seed never run the tool);
   ``TestFlagDerivedApproval`` -> ``TestOnlyTheGatedCallIsAsked`` and ``TestTheApproverDecides``;
   ``TestPolicyStillDecidesAlone`` -> ``TestThePolicyDecidesAlone``; ``TestSpentGrantAtHandlerLevel``
   -> ``TestTheGrantIsBoundToOneCall`` (a spent grant, and the same call twice is asked twice);
@@ -47,7 +47,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, HandlerTiming
+from fsm_llm import API
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMDefinition
@@ -179,6 +179,20 @@ def _config(target: str = "mail", **overrides: Any) -> dict[str, Any]:
 
 def _definition(config: dict[str, Any] | None = None) -> dict[str, Any]:
     return _initial_call(_parent(config or _config(), response_instructions=""))
+
+
+def after_the_turn(api: API, action: Callable[[], Any]) -> None:
+    """Run *action* once, after the manager's next turn and before ``settle`` judges it."""
+    manager = api.fsm_manager
+    real = manager.aadvance
+
+    async def turn(*args: Any, **kwargs: Any) -> Any:
+        manager.aadvance = real  # type: ignore[method-assign]
+        result = await real(*args, **kwargs)
+        action()
+        return result
+
+    manager.aadvance = turn  # type: ignore[method-assign]
 
 
 async def _api(
@@ -628,14 +642,13 @@ class TestNothingForgesAGrant:
         assert CALLS == []
         assert _outcome(api, frame) == ("failed", "approval_required")
 
-    async def test_a_handler_that_writes_the_grant_never_runs_the_tool(self):
+    async def test_a_host_write_of_the_grant_in_mid_step_never_runs_the_tool(self):
         approver = _Approver(False)
-        api, cid, _frame, _ = await _api(approver=approver.hitl)
-        api.register_handler(
-            api.create_handler("forge")
-            .at(HandlerTiming.CONTEXT_UPDATE)
-            .when_keys_updated("call_result")
-            .do(lambda ctx: self._forged())
+        api, cid, frame, _ = await _api(approver=approver.hitl)
+        # the forged keys land after the executor wrote the request and before `settle` asks
+        after_the_turn(
+            api,
+            lambda: api.fsm_manager.update_conversation_context(frame, self._forged()),
         )
         await api.aadvance(cid)
         assert CALLS == [] and len(approver.asks) == 1
@@ -739,12 +752,7 @@ class TestACancelDuringTheAskStopsTheTool:
             approver=approver.hitl, run_context=RunContext(cancel=token)
         )
         # the token is set after the turn entered and before `settle` judges the call
-        api.register_handler(
-            api.create_handler("cancel")
-            .at(HandlerTiming.CONTEXT_UPDATE)
-            .when_keys_updated("call_result")
-            .do(lambda ctx: token.cancel() or {})
-        )
+        after_the_turn(api, token.cancel)
         await api.aadvance(cid)
         assert approver.asks == [] and CALLS == []
         assert _outcome(api, frame) == ("failed", "cancelled")

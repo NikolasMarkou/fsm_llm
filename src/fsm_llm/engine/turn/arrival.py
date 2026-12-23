@@ -22,14 +22,11 @@ from fsm_llm.constants import (
     has_internal_prefix,
     is_forbidden_context_entry,
 )
-from fsm_llm.context import commit_with_key_rollback
 from fsm_llm.core.definitions import FSMInstance, State, TransitionEvaluationError
 from fsm_llm.core.definitions.arrival import definition_counts_visits, visit_overlay
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.core.state_kinds import StateKindName, kind_of
 from fsm_llm.engine.kinds.call_records import is_own_record
-from fsm_llm.handlers import HandlerTiming
-from fsm_llm.logging import logger
 
 from .surface import _PipelineSurface
 
@@ -64,9 +61,8 @@ class ArrivalMixin(_PipelineSurface):
         """Start a new call: blank the record that the call, parallel, wait or llm state
         *instance* is in now stamped on an earlier visit.
 
-        The record is set to ``None`` IN PLACE (the key keeps its slot and no handler is told),
-        so the executor decides again and ``settle`` applies the call again. Called AFTER the
-        POST_TRANSITION handlers. A record of another state, an unstamped one and a record met
+        The record is set to ``None`` IN PLACE (the key keeps its slot),
+        so the executor decides again and ``settle`` applies the call again. A record of another state, an unstamped one and a record met
         by a turn that begins in the state (a start, a restore, a fork) are untouched.
         """
         state = self.get_state(instance, conversation_id)
@@ -147,23 +143,7 @@ class ArrivalMixin(_PipelineSurface):
             data.pop(key, None)
             if provenance is not None:
                 provenance.pop(key, None)
-        touched = {*dropped, *committed}
-        if touched:
-            log = logger.bind(conversation_id=conversation_id)
-            commit_with_key_rollback(
-                context,
-                committed,
-                lambda: self.execute_handlers(
-                    instance,
-                    HandlerTiming.CONTEXT_UPDATE,
-                    current_state=instance.current_state,
-                    updated_keys=set(touched),
-                ),
-                lambda error: log.warning(
-                    f"CONTEXT_UPDATE handler failed ({type(error).__name__}: {error}), "
-                    f"rolling back the arrival writes of state '{state.id}'"
-                ),
-            )
+        context.update(committed)
 
         # 3. The visit counter (copy-on-write: a snapshot someone holds never changes).
         if counting:

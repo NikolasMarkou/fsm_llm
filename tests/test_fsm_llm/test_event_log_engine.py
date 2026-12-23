@@ -21,7 +21,6 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.core.redaction import REDACTED
-from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.runtime import (
     EventLog,
     EventType,
@@ -71,7 +70,7 @@ _FSM = {
 # The same FSM, but the first turn always moves chat -> done (so the next turn is refused).
 _FSM_GO = copy.deepcopy(_FSM)
 _FSM_GO["states"]["chat"]["transitions"][0]["conditions"][0]["logic"] = {"==": [1, 1]}
-# A message turn extracts `name` (committed), then a critical PRE_TRANSITION handler fails.
+# A message turn extracts `name` (committed), then the arrival at `done` fails.
 _FSM_PARTIAL = copy.deepcopy(_FSM_GO)
 _FSM_PARTIAL["states"]["chat"]["extraction_instructions"] = "Extract the name"
 _FSM_PARTIAL["states"]["chat"]["required_context_keys"] = ["name"]
@@ -217,18 +216,20 @@ class TestTurnBoundary:
         llm = ScriptedLLM(
             extraction_data={"name": "Bo"}, responses={"chat": "ok", "done": "bye"}
         )
-        boom = (
-            create_handler("boom")
-            .at(HandlerTiming.PRE_TRANSITION)
-            .critical()
-            .do(lambda ctx: (_ for _ in ()).throw(RuntimeError("handler failed")))
-        )
-        api = _api(log, llm, _FSM_PARTIAL, handlers=[boom])
+        api = _api(log, llm, _FSM_PARTIAL)
         cid, _ = api.start_conversation()
-        with pytest.raises(FSMError):
+        with (
+            patch.object(
+                api.fsm_manager._pipeline,
+                "apply_arrival",
+                side_effect=RuntimeError("arrival failed"),
+            ),
+            pytest.raises(FSMError),
+        ):
             api.converse("I am Bo", cid)
         start, end = _of(log, cid, START, END)
         assert end["outcome"] == "abandoned"
+        assert end["error_type"] == "FSMError"  # the failure as the turn raised it
         assert _state(log, end)["context_data"].get("name") == "Bo"
         assert "name" not in _state(log, start)["context_data"]
 

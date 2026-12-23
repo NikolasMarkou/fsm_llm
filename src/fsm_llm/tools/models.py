@@ -111,7 +111,7 @@ def handler_tool(
     description: str,
     timeout_seconds: float | None = None,
 ) -> ToolDefinition:
-    """The tool form of the handler-shaped *body*, ``f(context) -> updates``.
+    """The tool form of a *body* of the shape ``f(context) -> updates``.
 
     The tool has one parameter per name of *reads*, each a one-entry object
     ``{"v": value}`` (so an absent key is a value like any other and never

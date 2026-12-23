@@ -7,7 +7,7 @@ Purpose: The pytest tree of the repository: one suite folder per part of the `fs
 
 | Path | Holds |
 | --- | --- |
-| `test_fsm_llm/` | The core and the layer packages: `core`, `llm`, `runtime`, `context`, `handlers`, `engine`, `simulation`, `security`, the kernel modules and the `fsm-llm` and `fsm-llm-run` commands; also the distributions `llm-fsm-okf` and `llm-fsm-skills` (the `test_okf*`, `test_agent_skills*`, `test_skills_editing` and `test_editing_shared_rules` files) |
+| `test_fsm_llm/` | The core and the layer packages: `core`, `llm`, `runtime`, `context`, `engine`, `simulation`, `security`, the kernel modules and the `fsm-llm` and `fsm-llm-run` commands; also the distributions `llm-fsm-okf` and `llm-fsm-skills` (the `test_okf*`, `test_agent_skills*`, `test_skills_editing` and `test_editing_shared_rules` files) |
 | `test_fsm_llm_agents/` | `fsm_llm.agents`, and the `tools` and `policy` layers (registry, timeouts, HITL) |
 | `test_fsm_llm_meta/`, `test_fsm_llm_monitor/`, `test_fsm_llm_reasoning/`, `test_fsm_llm_workflows/`, `test_fsm_llm_eval/`, `test_fsm_llm_synthesis/`, `test_fsm_llm_testing/` | The subpackage of the same name; `test_fsm_llm_eval/` also tests the examples scorer `scripts/eval_examples.py`, loaded by its `support.py` |
 | `test_fsm_llm_regression/` | Repository-wide safety nets: the API snapshot, import contracts and laziness, the module size cap, patch targets, the em dash ratchet, the release version, CI and supply-chain pins, and regressions by behaviour |

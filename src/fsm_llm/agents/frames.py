@@ -52,8 +52,8 @@ _API_SETTINGS = (
 
 def refuse_unframeable(agent: Agent) -> None:
     """``AgentError`` naming every setting of *agent* a frame cannot carry."""
-    # of the host's keywords for a run's `API`, a frame honours `handler_timeout` alone
-    unframeable = sorted(set(agent._host.api_kwargs()) - {"handler_timeout"})
+    # a keyword for a run's own `API` (a seed, a role catalog) has no `API` to go to
+    unframeable = sorted(agent._host.api_kwargs())
     unframeable += [name for name in _API_SETTINGS if getattr(agent.config, name)]
     if agent._context is not None:
         unframeable.append("context")
@@ -66,7 +66,7 @@ def refuse_unframeable(agent: Agent) -> None:
     if unframeable:
         raise AgentError(
             f"Agent({agent.envelope.id!r}) cannot run as a frame of another run, which "
-            f"has one interface, log, history and handler set: {unframeable}"
+            f"has one interface, log and history: {unframeable}"
         )
 
 
@@ -172,9 +172,7 @@ class _AgentFrame:
     def before_step(self, view: FrameView, step: int) -> None:
         conversation_id = view.list_active_conversations()[0]
         if self._hook is None:
-            self._hook = self._attempt._setup_run(
-                view, self._plan.agent_type, register=False
-            )
+            self._hook = self._attempt._setup_run(view, self._plan.agent_type)
         self._hook(conversation_id, step)
 
     def failure(self, error: Exception) -> FrameResult:

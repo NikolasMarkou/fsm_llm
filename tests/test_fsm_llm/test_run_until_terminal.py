@@ -20,10 +20,8 @@ import fsm_llm
 from fsm_llm import (
     API,
     FSMError,
-    HandlerTiming,
     RunBudgetExceededError,
     constants,
-    create_handler,
 )
 from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResponse
 from fsm_llm.llm import LiteLLMInterface
@@ -346,40 +344,14 @@ class TestBeforeStep:
 
 
 class TestRunStack:
-    def _api_with_push_and_pop_handlers(self) -> tuple[API, str, list[str]]:
+    def test_loop_follows_a_sub_fsm_pushed_and_popped_between_steps(self):
         api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-        events: list[str] = []
+        _push_sub_on_entry(api, conv_id, "plan")
 
-        def _push(context: dict[str, Any]) -> dict[str, Any]:
-            events.append("push")
-            api.push_fsm(conv_id, _sub_fsm())
-            return {}
-
-        def _pop(context: dict[str, Any]) -> dict[str, Any]:
-            events.append("pop")
-            api.pop_fsm(conv_id)
-            return {}
-
-        api.register_handler(
-            create_handler("push_sub")
-            .at(HandlerTiming.POST_TRANSITION)
-            .on_target_state("plan")
-            .do(_push)
+        results = api.run_until_terminal(
+            conv_id, max_steps=10, before_step=_PopEndedSub(api, conv_id)
         )
-        api.register_handler(
-            create_handler("pop_sub")
-            .at(HandlerTiming.POST_TRANSITION)
-            .on_target_state("sub_done")
-            .do(_pop)
-        )
-        return api, conv_id, events
 
-    def test_loop_follows_a_sub_fsm_pushed_and_popped_by_handlers(self):
-        api, conv_id, events = self._api_with_push_and_pop_handlers()
-
-        results = api.run_until_terminal(conv_id, max_steps=10)
-
-        assert events == ["push", "pop"]
         assert _path(results) == [
             ("collect", "plan"),
             ("sub_work", "sub_done"),
@@ -393,18 +365,7 @@ class TestRunStack:
 
     def test_stream_loop_follows_the_stack_too(self):
         api, conv_id = _start(_trip_fsm(), _StreamingLLM({"city": "Paris"}))
-        pushed: list[str] = []
-
-        def _push(context: dict[str, Any]) -> dict[str, Any]:
-            pushed.append(api.push_fsm(conv_id, _sub_fsm()))
-            return {}
-
-        api.register_handler(
-            create_handler("push_sub")
-            .at(HandlerTiming.POST_TRANSITION)
-            .on_target_state("plan")
-            .do(_push)
-        )
+        _push_sub_on_entry(api, conv_id, "plan")
         states: list[str] = []
 
         def _hook(step: int) -> None:
@@ -438,19 +399,33 @@ class TestRunStack:
 
 
 def _push_sub_on_entry(api: API, conv_id: str, target: str) -> None:
-    """Register a handler that pushes ``_sub_fsm`` when the root enters
-    ``target`` (nobody pops it on the sub's terminal)."""
+    """Make every run of *api* push ``_sub_fsm`` once, before the step that begins with
+    the root standing in ``target`` (nobody pops it on the sub's terminal). The push is the
+    first thing its ``before_step`` does, so a hook of the test sees the pushed frame."""
+    pushed: list[str] = []
 
-    def _push(context: dict[str, Any]) -> dict[str, Any]:
-        api.push_fsm(conv_id, _sub_fsm())
-        return {}
+    def pushing(hook: Any) -> Any:
+        def before(step: int) -> None:
+            if (
+                not pushed
+                and api.get_stack_depth(conv_id) == 1
+                and api.get_current_state(conv_id) == target
+            ):
+                pushed.append(api.push_fsm(conv_id, _sub_fsm()))
+            if hook is not None:
+                hook(step)
 
-    api.register_handler(
-        create_handler(f"push_sub_on_{target}")
-        .at(HandlerTiming.POST_TRANSITION)
-        .on_target_state(target)
-        .do(_push)
-    )
+        return before
+
+    for name in ("run_until_terminal", "run_until_terminal_stream"):
+        real = getattr(api, name)
+
+        def run(cid: str, *, _real: Any = real, before_step: Any = None, **kw: Any):
+            # once the sub is pushed a run with no hook of its own gets none
+            hook = None if pushed and before_step is None else pushing(before_step)
+            return _real(cid, before_step=hook, **kw)
+
+        setattr(api, name, run)
 
 
 class _PopEndedSub:
@@ -557,11 +532,13 @@ class TestBeforeStepPopsEndedFrame:
         assert api.get_current_state(conv_id) == "sub_done"
 
     def test_without_a_hook_the_run_returns_at_the_sub_terminal(self):
-        api, conv_id = self._api()
+        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
+        api.advance(conv_id)  # collect -> plan
+        api.push_fsm(conv_id, _sub_fsm())
 
         results = api.run_until_terminal(conv_id, max_steps=10)
 
-        assert _path(results) == [("collect", "plan"), ("sub_work", "sub_done")]
+        assert _path(results) == [("sub_work", "sub_done")]
         assert api.get_stack_depth(conv_id) == 2
 
     def test_stream_form_pops_and_continues(self):
@@ -598,18 +575,16 @@ class TestBeforeStepPopsEndedFrame:
         assert conv_id not in api.fsm_manager._active_turns
 
     def test_a_pop_onto_an_ended_root_returns(self):
-        # The sub-FSM is pushed as the root enters its terminal ``done``.
-        api, conv_id = self._api(target="done")
+        # The sub-FSM is pushed onto a root that stands in its terminal ``done``.
+        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
+        api.run_until_terminal(conv_id, max_steps=10)
+        api.push_fsm(conv_id, _sub_fsm())
         hook = _PopEndedSub(api, conv_id)
 
         results = api.run_until_terminal(conv_id, max_steps=10, before_step=hook)
 
-        assert _path(results) == [
-            ("collect", "plan"),
-            ("plan", "done"),
-            ("sub_work", "sub_done"),
-        ]
-        assert hook.calls[-1] == (4, "sub_done", 2)
+        assert _path(results) == [("sub_work", "sub_done")]
+        assert hook.calls[-1] == (2, "sub_done", 2)
         assert api.get_stack_depth(conv_id) == 1
         assert api.get_current_state(conv_id) == "done"
 

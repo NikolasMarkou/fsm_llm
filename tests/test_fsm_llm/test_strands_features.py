@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from fsm_llm import API, FSMError, HandlerTiming, WorkingMemory
+from fsm_llm import API, FSMError, WorkingMemory
 from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
@@ -179,38 +179,18 @@ class TestResumeRoundTrip:
         assert len(api.conversation_stacks) == 0
         assert len(api.fsm_manager.instances) == 0
 
-    def test_a_failed_restore_fires_end_conversation_once(self):
-        """The teardown of a failed restore fires END_CONVERSATION handlers exactly once, as
-        any failed conversation setup does, and the original ``FSMError`` propagates."""
-        api = API(fsm_definition=_minimal_fsm_dict(), llm_interface=MockLLM())
-        end_calls: list[int] = []
-        api.register_handler(
-            api.create_handler("count_end")
-            .at(HandlerTiming.END_CONVERSATION)
-            .do(lambda ctx: end_calls.append(1) or {})
-        )
-        with pytest.raises(FSMError):
-            api._restore_conversation(_bad_state(api), lambda new_id: None)
-        assert end_calls == [1]
-        assert len(api.conversation_stacks) == 0
-
     def test_resume_has_no_side_effects(self, tmp_path: Path):
-        """A resume fires NO START_CONVERSATION handler and makes NO Pass-2 greeting call."""
+        """A resume writes no second start record and makes NO Pass-2 greeting call."""
         api, conv_id = _advance_off_start(tmp_path)
         api.close()
 
-        start_calls: list[int] = []
         resume_llm = MockLLM("GREETING")
         api2 = _api(tmp_path, llm=resume_llm)
-        api2.register_handler(
-            api2.create_handler("count_start")
-            .at(HandlerTiming.START_CONVERSATION)
-            .do(lambda ctx: start_calls.append(1) or {})
-        )
         resume_llm.last_request = None  # greeting spy baseline
         api2.resume(conv_id)
 
-        assert start_calls == []
+        records = api2.event_log.query(conv_id, types=["context/record"])
+        assert [r["source"] for r in records].count("start") == 1
         assert resume_llm.last_request is None
 
     def test_a_hidden_buffer_stays_hidden_after_a_resume(self, tmp_path: Path):

@@ -209,9 +209,8 @@ TRANSITION_CLASSIFICATION_THRESHOLD_KEY = "confidence_threshold"
 TRANSITION_CLASSIFICATION_FALLBACK_INTENT = "_stay_in_state"
 CONTEXT_KEY_AGENT_TRACE = "agent_trace"
 
-# Framework-seeded context keys a handler delta may neither set nor delete
-# (MessagePipeline.execute_handlers merge_delta). Closed on purpose: other
-# internal-prefixed keys a handler owns (agents' `_replan_count`) still merge.
+# Framework-seeded context keys no write from outside the engine may set or delete.
+# Closed on purpose: other internal-prefixed keys have their own owners.
 RESERVED_CONTEXT_KEYS: frozenset[str] = frozenset(
     {
         "_conversation_id",
@@ -479,13 +478,6 @@ LOG_DEFAULT_CONVERSATION_ID = "GENERAL"
 # --------------------------------------------------------------
 # Timeout Defaults
 # --------------------------------------------------------------
-
-# Per-HandlerSystem cap on timed-handler threads still running after their
-# timeout (stragglers). At the cap a new timed call fails like a timeout
-# instead of starting another thread.
-# One HandlerSystem serves every conversation of an `API`, so the cap is
-# shared API-wide, not per conversation.
-MAX_TIMED_HANDLER_STRAGGLERS = 4
 
 # --------------------------------------------------------------
 # Open Knowledge Format and Agent Skills

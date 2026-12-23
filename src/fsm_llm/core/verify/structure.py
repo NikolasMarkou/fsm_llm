@@ -219,8 +219,8 @@ class StructureMixin:
         accepted and guards no key. Never an error. A listed key that is a
         ``classification_extractions`` field name is a WARNING (the list does not
         cover the classification channel). A listed key no state references is an
-        INFO line: a key only a handler writes looks the same, and the validator
-        cannot see handlers.
+        INFO line: a key only the host writes looks the same, and the validator
+        cannot see the host.
         """
         listed = self.fsm_data.get("handler_only_keys") or []
         if not listed:
@@ -244,15 +244,14 @@ class StructureMixin:
             elif key not in referenced:
                 self.result.add_info(
                     f"handler_only_keys lists '{key}' and no state references it "
-                    "(expected for a key only a handler writes; otherwise check "
+                    "(expected for a key only the host writes; otherwise check "
                     "for a typo)"
                 )
 
     def _validate_kind_states(self) -> None:
         """Warn on kind-specific designs that fail silently at run time.
 
-        Each kind's own raw lint, and an extraction channel naming a handler-owned
-        key, which the pipeline never extracts: a kind's result key (closed to
+        Each kind's own raw lint, and an extraction channel naming a key the model may not write, which the pipeline never extracts: a kind's result key (closed to
         every channel) or a ``handler_only_keys`` entry (classification may write
         one, so ``_validate_handler_only_keys`` reports that channel). WARNINGs
         only: the loader accepts these shapes.
@@ -296,7 +295,7 @@ class StructureMixin:
                     writer = result_keys.get(key, LLM.writer_label)
                     self.result.add_warning(
                         f"State '{state_id}' {channel} names '{key}', a key only "
-                        f"handlers or {writer} write: it is never extracted"
+                        f"the host or {writer} writes: it is never extracted"
                     )
 
     def _validate_unknown_keys(self):

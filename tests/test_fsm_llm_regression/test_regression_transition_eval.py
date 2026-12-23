@@ -158,19 +158,16 @@ class TestResponseGenDictFallthrough:
         assert len(result.message) > 0
 
 
-# ── B1: Context cleaning fires handlers with empty updated_keys ────
+# ── B1: an extraction cleaned to nothing commits nothing ────
 
 
-class TestContextCleaningEmptyHandlers:
-    """B1: CONTEXT_UPDATE handlers should not fire when all extracted data is cleaned away."""
+class TestContextCleaningEmptyCommit:
+    """B1: nothing is committed when all extracted data is cleaned away."""
 
-    def test_handlers_not_called_after_cleaning_empties_data(self):
-        """If clean_context_keys removes all keys, CONTEXT_UPDATE handlers should not fire."""
+    def test_nothing_is_committed_after_cleaning_empties_data(self):
+        """If clean_context_keys removes all keys, the context gains none of them."""
         from fsm_llm.core.definitions import FSMContext, FSMDefinition, FSMInstance
         from fsm_llm.engine.fsm.manager import FSMManager
-        from fsm_llm.handlers import HandlerSystem, HandlerTiming
-
-        handler_system = HandlerSystem(handler_error_mode="continue")
 
         mock_llm = MagicMock()
         fsm_definition = FSMDefinition.model_validate(
@@ -198,10 +195,7 @@ class TestContextCleaningEmptyHandlers:
             }
         )
 
-        manager = FSMManager(
-            llm_interface=mock_llm,
-            handler_system=handler_system,
-        )
+        manager = FSMManager(llm_interface=mock_llm)
         manager.fsm_cache["test_id"] = fsm_definition
 
         instance = FSMInstance(
@@ -210,16 +204,6 @@ class TestContextCleaningEmptyHandlers:
             context=FSMContext(max_history_size=5, max_message_length=1000),
         )
         manager.instances["conv1"] = instance
-
-        # Track _execute_handlers calls
-        handler_calls = []
-        original_execute = manager._execute_handlers
-
-        def tracking_execute(timing, *args, **kwargs):
-            handler_calls.append(timing)
-            return original_execute(timing, *args, **kwargs)
-
-        manager._execute_handlers = tracking_execute
 
         # Create extraction response where ALL data will be cleaned away (only None values)
         extraction_response = DataExtractionResponse(
@@ -238,7 +222,7 @@ class TestContextCleaningEmptyHandlers:
             return_value=(False, None)
         )
 
-        handler_calls.clear()
+        before = dict(instance.context.data)
 
         # Call the actual code path that has the bug
         with extract as spy:
@@ -250,15 +234,11 @@ class TestContextCleaningEmptyHandlers:
         spy.assert_called_once()
         assert spy.call_args.args[1:4] == (instance, "hello", "conv1")
 
-        # BUG: Without fix, CONTEXT_UPDATE handler fires with empty updated_keys
-        # With fix: handler should NOT fire because all extracted data was cleaned away
-        # Note: empty strings and empty dicts are now preserved as semantically valid data
-        context_update_calls = [
-            c for c in handler_calls if c == HandlerTiming.CONTEXT_UPDATE
-        ]
-        assert len(context_update_calls) == 0, (
-            f"Expected 0 CONTEXT_UPDATE handler calls (data cleaned to empty), got {len(context_update_calls)}"
-        )
+        # All three values were None, so the cleaning left nothing to commit
+        # (empty strings and empty dicts are kept as valid data, None is not).
+        assert extraction_response.extracted_data == {}
+        assert not {"key1", "key2", "key3"} & set(instance.context.data)
+        assert instance.context.data == before
 
 
 # ── B2: pop_fsm stack.pop() before end_conversation() ────
@@ -304,7 +284,6 @@ class TestPopFsmStackOrder:
         api.llm_interface = mock_llm
         api.fsm_definition = fsm_def
         api.fsm_id = "test_id"
-        api.handler_system = MagicMock()
         api.fsm_manager = MagicMock()
         api._temp_fsm_definitions = {}
         # Hand-built API (no __init__), so the idle-eviction map must be seeded like the

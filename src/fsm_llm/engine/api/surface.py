@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from fsm_llm.engine.kinds.primitives import ToolSource
     from fsm_llm.engine.kinds.targets import TargetResolver
     from fsm_llm.engine.roles import RoleCatalog
-    from fsm_llm.handlers import HandlerSystem
     from fsm_llm.llm import LLMInterface
     from fsm_llm.runtime import EventLog
     from fsm_llm.runtime.stores import SessionProjection
@@ -38,7 +37,6 @@ class _ApiSurface:
         llm_interface: LLMInterface
         fsm_definition: FSMDefinition
         fsm_id: str
-        handler_system: HandlerSystem
         fsm_manager: FSMManager
         _targets: TargetResolver | None
         _roles: RoleCatalog | None
@@ -71,8 +69,6 @@ class _ApiSurface:
             self,
             pending_id: str | None,
             new_conversation_id: str | None,
-            *,
-            run_end_handlers: bool = True,
         ) -> None: ...
 
         def _restore_conversation(

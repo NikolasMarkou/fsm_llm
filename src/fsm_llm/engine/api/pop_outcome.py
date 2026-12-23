@@ -151,7 +151,7 @@ def declared_returns(
 
 def _handler_written(definition: FSMDefinition) -> frozenset[str]:
     """The ``handler_only_keys`` of *definition* that no ``classification_extractions`` entry
-    names: the listed keys only a handler (never a model) can write. A listed key stays
+    names: the listed keys only host code and the graph (never a model) can write. A listed key stays
     classifiable, so a classified one is a model's value like any other.
     """
     classified = {
@@ -173,7 +173,7 @@ def _mapped_returns(
 ) -> dict[str, Any]:
     """The tolerant merge of the target's own output map: every non-None child value under its
     parent key. A parent key that is internal-prefixed, a secret-looking entry, the call's own
-    result key, or one the parent owns with a child key no handler wrote is dropped with one
+    result key, or one the parent owns with a child key a model could write is dropped with one
     WARNING per key (the map is registry text, never an engine key).
     """
     merged: dict[str, Any] = {}

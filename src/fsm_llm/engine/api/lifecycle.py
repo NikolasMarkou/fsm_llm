@@ -12,7 +12,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.core.definitions import ConversationBusyError, FSMError
-from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
 
 from .events import record_ended, record_pop, release_event_writer
@@ -132,9 +131,6 @@ class LifecycleMixin(_ApiSurface):
             ConversationBusyError: a turn holds a frame's lock past
                 ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS``. The conversation stays
                 active with its remaining frames; retry after the turn.
-            HandlerExecutionError: an END handler raised (a critical one, or
-                ``handler_error_mode="raise"``). It is raised AFTER the teardown:
-                every frame is ended and the log writer is released.
 
         Any other failure of a frame's end is a WARNING and the end proceeds. An id
         with no stack (unknown, already ended, or held by another API on a shared
@@ -165,7 +161,6 @@ class LifecycleMixin(_ApiSurface):
         stack = frame_stacks(self).snapshot(conversation_id)
         frame_ids = [f.conversation_id for f in reversed(stack)] or [conversation_id]
         ended: set[str] = set()
-        end_error: Exception | None = None
         unstacked_error: Exception | None = None
         for frame_id in frame_ids:
             try:
@@ -194,9 +189,7 @@ class LifecycleMixin(_ApiSurface):
                         )
                     raise
                 ended.add(frame_id)
-                if isinstance(e, HandlerExecutionError) and end_error is None:
-                    end_error = e  # raised after the teardown below
-                elif not stack:
+                if not stack:
                     unstacked_error = e  # no stack: raised below
                 else:
                     logger.warning(f"Error ending FSM {frame_id}: {e!s}")
@@ -225,22 +218,20 @@ class LifecycleMixin(_ApiSurface):
         # The event log: a finished root conversation holds no writer, file or lock.
         record_ended(self, conversation_id, (ended_cache or {}).get("state"))
         release_event_writer(self, conversation_id)
-        if end_error is not None:
-            raise end_error
 
-    # Detach lets go without ending: no END handlers, no stack/pop or turn/end, the writer released and the lines kept, refused with a shape log, frames dropped in one lock hold.
+    # Detach lets go without ending: no end record, no stack/pop or turn/end, the writer released and the lines kept, refused with a shape log, frames dropped in one lock hold.
     def detach(self, conversation_id: str) -> None:
         """Let go of a conversation without ending it: its event log keeps the continuation.
 
         For a run that stopped to wait: ``API.resume`` of an ``API`` on the same log continues it
         (in another process too when the log is a directory). The whole stack of *conversation_id* (a root id) leaves this
-        ``API`` and the log writer is released. No END handler runs, nothing is written and no
+        ``API`` and the log writer is released. No end record and nothing else is written and no
         ended snapshot is cached: the conversation did not end, it is only not here any more (a
         reader raises not found, and ``has_conversation_ended`` is False).
 
         Raises ``FSMError``, at once and with nothing changed, for: a log at level ``shape``
         (nothing could continue the conversation); an id with no stack in this
-        ``API``; a settle in progress; a turn, a handler or a reader holding one of its frames.
+        ``API``; a settle in progress; a turn or a reader holding one of its frames.
         """
         if not self._event_log.stores_values:
             raise FSMError(
@@ -297,8 +288,8 @@ class LifecycleMixin(_ApiSurface):
                 logger.warning(
                     f"Failed to clean up stale conversation {conv_id}: {e!s}"
                 )
-                # An END handler that raised did so AFTER the teardown: the conversation is
-                # gone and counts as cleaned up (a refusal or a real failure keeps it listed).
+                # An end that failed AFTER the teardown left no conversation: it counts as
+                # cleaned up (a refusal or a real failure keeps it listed).
                 if conv_id not in self.list_active_conversations():
                     cleaned.append(conv_id)
 

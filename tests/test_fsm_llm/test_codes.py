@@ -211,8 +211,7 @@ class TestFromString:
                     assert str([m.value for m in enum]) in message
                     assert f"{enum.__name__}." not in message
 
-    def test_the_runtime_and_handler_vocabularies_refuse_with_the_same_text(self):
-        from fsm_llm.handlers.protocol import HandlerErrorMode
+    def test_the_runtime_vocabularies_refuse_with_the_same_text(self):
         from fsm_llm.runtime.events import EventType, TurnOutcome
         from fsm_llm.runtime.privacy import PrivacyLevel, RedactionKind
 
@@ -221,7 +220,6 @@ class TestFromString:
             (TurnOutcome, "turn outcome"),
             (PrivacyLevel, "privacy level"),
             (RedactionKind, "redaction kind"),
-            (HandlerErrorMode, "handler_error_mode"),
         ):
             for bad in ("bogus", None, 3):
                 with pytest.raises(ValueError) as exc:

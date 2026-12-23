@@ -30,7 +30,6 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.engine import events as engine_events
-from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.runtime import EventLog, LogWriteError
 from fsm_llm.runtime import scope as scope_module
@@ -333,66 +332,53 @@ class TestTheSweepOfTheStartHops:
                 api.close()
 
 
-class TestAnAbandonedStartRunsNoEndHandler:
-    """A3 (plan d8354ea3): a cancel or an interrupt at the record hop of a logged start leaves
-    nothing registered and runs no END handler, as the greeting hop and a restore do; a plain
-    ``Exception`` of the log keeps the ``end_conversation`` of ``arecord_started``."""
+class TestAnAbandonedStartIsNotEnded:
+    """A cancel, an interrupt or a log that cannot be written at the record hop of a logged
+    start leaves nothing registered and ends no conversation (no ended snapshot is cached),
+    as the greeting hop and a restore do."""
 
     @staticmethod
-    def _api(root: Path) -> tuple[API, list[int]]:
-        calls: list[int] = []
-        api = _plain_start_api(root)
-        api.register_handler(
-            create_handler("end_recorder")
-            .at(HandlerTiming.END_CONVERSATION)
-            .do(lambda context: calls.append(1) or {})
-        )
-        return api, calls
-
-    @staticmethod
-    def _nothing_is_left(api: API, calls: list[int]) -> None:
+    def _nothing_is_left(api: API) -> None:
         manager = api.fsm_manager
-        assert calls == []
-        assert api._ended_conversations == {}
+        assert api._ended_conversations == {}  # never ended: abandoned
         assert manager.instances == {}
         assert manager._conversation_locks == {}
         assert manager._turn_budgets == {}
         assert api.conversation_stacks == {}
         assert api._last_accessed == {}
 
-    async def test_a_cancel_parked_at_the_record_hop_runs_no_end_handler(
+    async def test_a_cancel_parked_at_the_record_hop_ends_no_conversation(
         self, tmp_path: Path
     ) -> None:
-        """Kills: ``except (Exception, CancelledError)`` ending the conversation, which ran
-        the END handler and left an entry in ``_ended_conversations`` for a conversation the
-        caller never got."""
+        """Kills: ``except (Exception, CancelledError)`` ending the conversation, which
+        left an entry in ``_ended_conversations`` for a conversation the caller never got."""
         hops = Hops()
         with hops.installed():
-            api, calls = self._api(tmp_path / "count")
+            api = _plain_start_api(tmp_path / "count")
             hops.arm(-1)
             await api.astart_conversation()
             n = hops.count
             api.close()
             assert n == 3, n  # the greeting request, its reply, the start record
-            api, calls = self._api(tmp_path / "k")
+            api = _plain_start_api(tmp_path / "k")
             hops.arm(n)
             task = await _cancel_at(hops, api.astart_conversation())
             assert task.cancelled()
             assert await asyncio.to_thread(hops.ran.wait, CAP_SECONDS)
             (root,) = api.event_log.conversation_ids()
             await _barrier(api.event_log, root)
-            self._nothing_is_left(api, calls)
+            self._nothing_is_left(api)
             assert not api.event_log.has_writer(root)
             hops.arm(-1)
             await api.astart_conversation()  # the API is usable again
             api.close()
 
-    async def test_a_log_that_cannot_be_written_still_ends_the_conversation(
+    async def test_a_log_that_cannot_be_written_leaves_nothing(
         self, tmp_path: Path
     ) -> None:
-        """Pins the unchanged arm: an ``Exception`` at the record hop ends the conversation
-        (the END handler runs once) and raises."""
-        api, calls = self._api(tmp_path / "log")
+        """An ``Exception`` at the record hop raises, and the caller never got an id: nothing
+        is registered and nothing looks ended."""
+        api = _plain_start_api(tmp_path / "log")
 
         async def unwritable(*args: Any, **kwargs: Any) -> None:
             raise LogWriteError("the log is unwritable")
@@ -402,9 +388,7 @@ class TestAnAbandonedStartRunsNoEndHandler:
             pytest.raises(LogWriteError),
         ):
             await api.astart_conversation()
-        assert calls == [1]
-        assert api.fsm_manager.instances == {}
-        assert api.conversation_stacks == {}
+        self._nothing_is_left(api)
         api.close()
 
 

@@ -719,13 +719,6 @@ class TestTheApiSettingsOfTheContext:
         assert manager.max_history_size == 3
         assert manager.transition_evaluator.config is config
 
-    def test_the_handler_timeout_reaches_the_handler_system_of_the_api(
-        self, recorded: list[_RecordingAPI]
-    ) -> None:
-        context = _context(api_settings={"handler_timeout": 7.5})
-        assert _executable().run({"topic": "t"}, context=context).success
-        assert recorded[0].handler_system.handler_timeout == 7.5
-
     def test_no_settings_leave_the_api_defaults(
         self, recorded: list[_RecordingAPI]
     ) -> None:
@@ -733,7 +726,6 @@ class TestTheApiSettingsOfTheContext:
         manager = recorded[0].fsm_manager
         assert manager.max_history_size == 5
         assert manager.transition_evaluator.config == TransitionEvaluatorConfig()
-        assert recorded[0].handler_system.handler_timeout is None
 
     def test_one_setting_leaves_the_other_at_its_default(
         self, recorded: list[_RecordingAPI]
@@ -899,9 +891,9 @@ class TestTheSetupSeam:
         llm = _llm()
 
         def setup(api: Any) -> None:
-            raise RuntimeError("no handler can be registered")
+            raise RuntimeError("the setup failed")
 
-        with pytest.raises(RuntimeError, match="no handler"):
+        with pytest.raises(RuntimeError, match="the setup failed"):
             _arun(_instance(), _context(llm), setup=setup)
         assert llm.call_history == [] and recorded[0].ended == []
 

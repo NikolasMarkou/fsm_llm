@@ -17,7 +17,7 @@ no test reads or asserts on ``ts``):
    and the restored conversation is the last committed state (the pre-turn state inside an
    open turn), never a half state.
 3. The product paths (plan 3f4530d3 step 9): the same sweep over a scripted run that goes through
-   the producers (a registry tool, an approval, the extraction family, a handler, the greeting),
+   the producers (a registry tool, an approval, the extraction family, a host write, the greeting),
    through the sync and the async entry points (in async mode a death lands in a lane thread), and
    over a spent turn budget. The golden is the LIVE view at each boundary and equals what the parent
    archive showed with the default log in memory (``fixtures/event_log_parity_golden.json``).
@@ -328,7 +328,10 @@ def _products(use_async: bool) -> _Scenario:
     return _Scenario(
         name=f"the product paths, {'async' if use_async else 'sync'} entry points",
         make_llm=cells.product_llm,
-        play=lambda log, llm, record: cells.product_play(log, llm, record, use_async),
+        # a host write between two turns is a boundary a death can land after: record it too
+        play=lambda log, llm, record: cells.product_play(
+            log, llm, record, use_async, written=record
+        ),
         resume=lambda log, llm: API(
             cells.product_fsm(), llm_interface=llm, event_log=log
         ),
@@ -338,16 +341,16 @@ def _products(use_async: bool) -> _Scenario:
 
 PRODUCTS, PRODUCTS_ASYNC = _products(False), _products(True)
 #: what the product scenario writes besides the turn plumbing: a registry tool, an approval,
-#: the extraction family, a handler and the greeting (plan 3f4530d3 step 9)
+#: the extraction family, a host context write and the greeting
 _PRODUCT_TYPES = {
-    "tool/call", "tool/result", "approval/request", "approval/outcome", "handler",
+    "tool/call", "tool/result", "approval/request", "approval/outcome", "context/record",
     "extraction", "extraction/miss", "intent/out_of_scope", "llm/request", "llm/response",
 }  # fmt: skip
 
 
 class TestTheProductPaths:
     """Every death offset of a run through the producers of plan 3f4530d3: a registry tool, an
-    approval, the extraction family, a handler and the greeting, through the sync and the async
+    approval, the extraction family, a host write and the greeting, through the sync and the async
     entry points (in async mode every boundary write is a job of a lane thread, so a death lands
     in a lane thread and reaches the awaiting turn as the same ``_Dead``). The golden view is the
     LIVE view at each boundary and equals the view the PARENT archive showed with the default log
@@ -375,9 +378,14 @@ class TestTheProductPaths:
         ]
         assert outcomes == [True, True]
         assert golden.view_after(golden.writes)["current_state"] == "talk"
-        # the golden is the parent's live view at the same boundaries, state for state
+        # the golden is the parent's live view at the turn boundaries, state for state; the two
+        # views in between are the host writes before the turns in `ask` (start, write, turn,
+        # write, turn, turn)
         wanted = cells.golden_views()["async" if scenario is PRODUCTS_ASYNC else "sync"]
-        assert [view for _, view in golden.views] == wanted
+        views = [view for _, view in golden.views]
+        assert len(views) == 6
+        assert [views[i] for i in (0, 2, 4, 5)] == wanted
+        assert views[1] == {**views[0], "data": {"tools_ran": True}}
 
     def test_the_sync_entry_points_die_at_every_offset_and_restore_a_whole_state(
         self, tmp_path: Path

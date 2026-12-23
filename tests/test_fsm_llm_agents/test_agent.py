@@ -242,6 +242,15 @@ class TestReflexionAndRewooConstruction:
         )
         assert agent.run("find it").status is Status.OK
 
+    def test_the_handlers_keyword_is_refused_by_name(self) -> None:
+        with pytest.raises(TypeError, match=r"Agent\(\) takes no 'handlers' argument"):
+            Agent("react", _registry([]), llm_interface=ScriptedModel(), handlers=[])
+
+    def test_the_host_objects_hand_the_api_a_seed_and_roles_only(self) -> None:
+        agent = Agent("react", _registry([]), handler_timeout=2.0, seed=7)
+        assert agent._host.handler_timeout == 2.0
+        assert agent._host.api_kwargs() == {"seed": 7}
+
 
 def _passes(output: str, context: dict[str, Any]) -> Any:
     from fsm_llm.agents import EvaluationResult

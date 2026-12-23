@@ -108,10 +108,10 @@ class TestOneRestoreBody:
         api = _api()
         _, state = _saved(api)
 
-        def refuse_end(conversation_id: str) -> None:
+        def refuse_teardown(conversation_id: str, *, ended: bool = True) -> None:
             raise FSMError("teardown refused")
 
-        with patch.object(api, "end_conversation", refuse_end):
+        with patch.object(api, "_abandon_half_restored", refuse_teardown):
             with pytest.raises(RuntimeError, match="record boom"):
                 api._restore_conversation(
                     state,
@@ -485,10 +485,9 @@ class TestAFailureAfterTheLockFreesIt:
 
 
 class TestAFailedRestoreLeavesTheEndedCacheAsItWas:
-    """A2 (engine audit 2.3): the teardown of a half-built restore ends the conversation, and
-    ending caches it. A failed ``fork`` or ``resume`` must not leave an
-    "ended" entry that answers for an id that was never restored, and must not overwrite an
-    entry the id legitimately had."""
+    """A half-built restore is dropped, not ended. A failed ``fork`` or ``resume`` must not
+    leave an "ended" entry or an ``end`` record for an id that was never restored, and must
+    not overwrite an entry the id legitimately had."""
 
     @staticmethod
     def _fail(target: str) -> Any:
@@ -510,6 +509,20 @@ class TestAFailedRestoreLeavesTheEndedCacheAsItWas:
         with pytest.raises(ValueError, match="Unknown conversation ID"):
             second.get_data(cid)
         _nothing_left(second, log, writers=frozenset({cid}))
+
+    @pytest.mark.parametrize("own_log", [False, True])
+    def test_a_failed_resume_records_no_end_and_can_be_tried_again(
+        self, log: EventLog, own_log: bool
+    ) -> None:
+        api = _api() if own_log else _logged_api(log)
+        cid, _ = api.start_conversation()
+        api.detach(cid)
+        with self._fail("fsm_llm.engine.api.forks.record_resumed"):
+            with pytest.raises(FSMError, match="injected"):
+                api.resume(cid)
+        assert "end" not in {e.get("source") for e in api.event_log.read(cid)}
+        assert api.resume(cid)[0] == cid
+        assert not api.has_conversation_ended(cid)
 
     def test_a_failed_resume_keeps_the_entry_the_id_already_had(
         self, log: EventLog

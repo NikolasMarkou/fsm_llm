@@ -14,7 +14,6 @@ and ``engine/__init__.py`` import nothing of it.
 from __future__ import annotations
 
 import dataclasses
-import math
 import os
 import threading
 from collections.abc import Callable, Mapping
@@ -386,7 +385,7 @@ class RunContext:
 #: The settings of the run's own ``API`` a context may carry. Everything else an ``API`` takes
 #: is either another field of the context or host authority (``tools``, ``approver``), never a
 #: context's.
-API_SETTINGS = ("max_history_size", "transition_config", "handler_timeout")
+API_SETTINGS = ("max_history_size", "transition_config")
 
 
 def _checked_api_settings(settings: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -410,17 +409,6 @@ def _checked_api_settings(settings: Mapping[str, Any]) -> Mapping[str, Any]:
         raise ValueError(
             f"api_settings max_history_size must be an int of at least 1, got {size!r}"
         )
-    if "handler_timeout" in copy:
-        seconds = copy["handler_timeout"]
-        if (
-            isinstance(seconds, bool)
-            or not isinstance(seconds, (int, float))
-            or not math.isfinite(seconds)
-            or seconds <= 0
-        ):
-            raise ValueError(
-                f"api_settings handler_timeout must be finite seconds above 0, got {seconds!r}"
-            )
     if "transition_config" in copy and not isinstance(
         copy["transition_config"], TransitionEvaluatorConfig
     ):

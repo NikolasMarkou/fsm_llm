@@ -48,7 +48,7 @@ class AgentSettings(BaseModel):
     reflect_every_n: int | None = None
     """Think turns between reflection notes of the ``react`` family (its ``reflect`` variant); ``None`` disables it."""
     auto_summarize_after: int | None = None
-    """Observation count after which the summarizer handler condenses them; below ``MAX_OBSERVATIONS``."""
+    """Observation count after which the run's upkeep condenses them; below ``MAX_OBSERVATIONS``."""
     verification_fn: Callable[..., Any] | None = Field(default=None, exclude=True)
     """``(answer, context) -> bool | dict``, read by the ``verify`` state of ``verified_react`` (``verify_steps``); ``None`` accepts every answer."""
     force_final_tool: str | None = None

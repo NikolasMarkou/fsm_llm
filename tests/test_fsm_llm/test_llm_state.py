@@ -4,9 +4,10 @@
 An llm state's Pass-1 work is one ``LLMInterface.complete`` call over
 ``[system(instructions)] + context[messages_key]`` (tools, or a structured
 turn); the result ``{kind, text, calls}`` lands in a public result key that
-transitions read as ``<result_key>.kind``. Core runs no tool: the FSMs here
-run tools in a ``run_tools`` entry handler that appends a ``tool_exchange``
-to the transcript and clears the result key. Every FSM starts in a plain
+transitions read as ``<result_key>.kind``. Core runs no tool: while a conversation
+rests in ``run_tools`` the host here runs the calls and appends a ``tool_exchange``
+to the transcript (``update_context``), and the engine blanks the result when
+the llm state is entered again. Every FSM starts in a plain
 ``intake`` state, so the completion state is never the initial state.
 
 On the parent commit (9c34d2f) the field does not exist: pydantic ignores
@@ -39,7 +40,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
-from fsm_llm.handlers import create_handler
 from fsm_llm.llm import LiteLLMInterface, LLMInterface, check_tool_transcript
 from fsm_llm.testing import (
     MockLLM2Interface,
@@ -47,6 +47,7 @@ from fsm_llm.testing import (
     final_reply,
     tool_call_reply,
 )
+from tests.test_fsm_llm.kind_corpus import advance_with_tools, run_tools
 from tests.test_fsm_llm.support import _state
 from tests.test_fsm_llm.test_llm_complete import _call, _Provider, _reply
 
@@ -88,10 +89,6 @@ _FORMAT: dict[str, Any] = {
             "required": ["answer"],
         },
     },
-}
-_TOOL_FUNCTIONS = {
-    "add": lambda a, b: a + b,
-    "lookup": lambda word: f"{word}: a word",
 }
 
 
@@ -189,31 +186,19 @@ class _ScriptedLLM(ScriptedLLM):
         return [name for name, _ in self.call_history if name != "complete"]
 
 
-def _tool_runner(log: list[str] | None = None, result_key: str = _RESULT) -> Any:
-    """The consumer's ``run_tools`` entry handler: run every call of the
-    result, append the paired exchange, clear the result key."""
+def _tool_loop(api: API, conv_id: str, tool_log: list[str] | None = None) -> Any:
+    """The ``before_step`` of the consumer's tool loop: while the conversation rests in
+    ``run_tools`` the host runs the calls of the result and appends the paired exchange."""
 
-    def run(context: dict[str, Any]) -> dict[str, Any]:
-        result = context[result_key]
-        outputs = [
-            str(_TOOL_FUNCTIONS[call["name"]](**call["arguments"]))
-            for call in result["calls"]
-        ]
-        if log is not None:
-            log.extend(call["name"] for call in result["calls"])
-        transcript = list(context.get(_MESSAGES) or [])
-        transcript.extend(tool_exchange(result["text"], result["calls"], outputs))
-        return {_MESSAGES: transcript, result_key: None}
+    def before(step: int) -> None:
+        if api.get_current_state(conv_id) == "run_tools":
+            run_tools(api, conv_id, log=tool_log)
 
-    return create_handler("run_tools").on_state_entry("run_tools").do(run)
+    return before
 
 
-def _api(
-    fsm: dict[str, Any], llm: LLMInterface, *, tool_log: list[str] | None = None
-) -> API:
-    api = API.from_definition(fsm, llm_interface=llm)
-    api.register_handler(_tool_runner(tool_log))
-    return api
+def _api(fsm: dict[str, Any], llm: LLMInterface) -> API:
+    return API.from_definition(fsm, llm_interface=llm)
 
 
 def _start(api: API, question: str = "What is 2 + 3?", **extra: Any) -> str:
@@ -494,10 +479,10 @@ class TestCompletionTurn:
     def test_malformed_turn_carries_no_calls_and_runs_none(self):
         llm = _ScriptedLLM(CompletionResponse(kind="malformed", text="garbled"))
         tool_log: list[str] = []
-        api = _api(_tool_fsm(), llm, tool_log=tool_log)
+        api = _api(_tool_fsm(), llm)
         conv_id = _start(api)
         _to_call_model(api, conv_id)
-        api.advance(conv_id)
+        advance_with_tools(api, conv_id, log=tool_log)
         assert api.get_data(conv_id)[_RESULT] == {
             "kind": "malformed",
             "text": "garbled",
@@ -680,6 +665,7 @@ class TestEntryPoints:
         assert list(api.advance_stream(conv_id)) == []
         assert api.get_current_state(conv_id) == "run_tools"
         assert len(llm.requests) == 1
+        run_tools(api, conv_id)
         transcript = _context(api, conv_id)[_MESSAGES]
         assert [m["role"] for m in transcript] == ["user", "assistant", "tool"]
 
@@ -689,9 +675,11 @@ class TestEntryPoints:
             final_reply("2 + 3 = 5"),
         )
         tool_log: list[str] = []
-        api = _api(_tool_fsm(), llm, tool_log=tool_log)
+        api = _api(_tool_fsm(), llm)
         conv_id = _start(api)
-        steps = api.run_until_terminal(conv_id, max_steps=10)
+        steps = api.run_until_terminal(
+            conv_id, max_steps=10, before_step=_tool_loop(api, conv_id, tool_log)
+        )
         assert [s.state_after for s in steps] == [
             "call_model",
             "run_tools",
@@ -728,7 +716,11 @@ class TestEntryPoints:
         llm = _ScriptedLLM(tool_call_reply(("add", {"a": 2, "b": 3})), final_reply("5"))
         api = _api(_tool_fsm(done_speaks=True), llm)
         conv_id = _start(api)
-        chunks = list(api.run_until_terminal_stream(conv_id, max_steps=10))
+        chunks = list(
+            api.run_until_terminal_stream(
+                conv_id, max_steps=10, before_step=_tool_loop(api, conv_id)
+            )
+        )
         assert "".join(chunks)
         assert api.has_conversation_ended(conv_id)
         assert len(llm.requests) == 2
@@ -742,7 +734,9 @@ class TestThroughLiteLLMInterface:
         with _Provider(*replies) as provider:
             api = _api(_tool_fsm(), llm)
             conv_id = _start(api)
-            api.run_until_terminal(conv_id, max_steps=10)
+            api.run_until_terminal(
+                conv_id, max_steps=10, before_step=_tool_loop(api, conv_id)
+            )
         return llm, provider
 
     def test_usage_is_counted_once_per_model_turn(self):
@@ -985,7 +979,9 @@ class TestToolTurnNeedsAUserMessage:
         llm = _ScriptedLLM(tool_call_reply(("add", {"a": 2, "b": 3})), final_reply("5"))
         api = _api(_tool_fsm(), llm)
         conv_id = _start(api)
-        api.run_until_terminal(conv_id, max_steps=6)
+        api.run_until_terminal(
+            conv_id, max_steps=6, before_step=_tool_loop(api, conv_id)
+        )
         assert api.get_current_state(conv_id) == "done"
         assert [m["role"] for m in llm.requests[1].messages] == [
             "system",

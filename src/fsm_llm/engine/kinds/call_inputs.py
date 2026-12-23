@@ -139,7 +139,7 @@ def filter_caller_inputs(
 
     - every side: a name in ``owned``, what the receiver writes for itself.
     - ``IN_PROCESS`` (a host seeding its own agent run): nothing else. Internal-prefixed and
-      secret-looking names pass, because the host's approval policy and handlers read them.
+      secret-looking names pass, because the host's approval policy reads them.
     - ``REMOTE`` (a client of ``AgentServer``): also every internal-prefixed name.
     - ``FRAME`` (a child graph, a host push included; not the inputs of a tool): also an
       internal-prefixed name, a secret-looking NAME, a result key of ``definition`` (the

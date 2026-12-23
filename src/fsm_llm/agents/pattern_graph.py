@@ -1,4 +1,4 @@
-"""Graph mode of ``Agent``: a handler-free pattern run on the one engine body.
+"""Graph mode of ``Agent``: a pattern run on the one engine body.
 
 A pattern whose ``body.fsm`` is a template, or that applies a private primitive, is a
 graph pattern. This module holds what such a run adds: the tools and the approver of

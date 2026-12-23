@@ -248,7 +248,7 @@ class CallChoose(BaseModel):
     """Which target a call state calls, picked from a closed list by a context key.
 
     ``key`` names the context key whose value is a target id (it may be a handler-only
-    key: a handler or an earlier state writes it, a call state declares no extraction).
+    key: the host or an earlier state writes it, a call state declares no extraction).
     ``targets`` is the CLOSED list (at least one id): a value outside it is never called.
     ``targets_from`` is a declaration kept beside the resolved list (see
     ``CallTargetsFrom``). ``fallback``, when given, is one of ``targets`` and is called

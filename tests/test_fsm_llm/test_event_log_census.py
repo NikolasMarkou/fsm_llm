@@ -8,7 +8,7 @@ is ZERO on the loop. The total across ALL threads equals the sync run (non-vacui
 is moved, not dropped). A parked fsync plus a loop task that ticks shows the loop stays free with
 no clock: inline, the stub can never be released and the row fails by assertion.
 
-A tool, approval or handler body that runs inline on the loop still fsyncs there: the tool row
+A tool or approval body that runs inline on the loop still fsyncs there: the tool row
 pins that known limit as exactly the ``tool/call`` fsync.
 """
 
@@ -30,7 +30,7 @@ from unittest import mock
 
 import pytest
 
-from fsm_llm import API, HandlerTiming, create_handler
+from fsm_llm import API
 from fsm_llm.runtime import EventLog, blobs
 from fsm_llm.runtime.lanes import Lanes
 from fsm_llm.runtime.stores import jsonl
@@ -242,22 +242,10 @@ class TestTheKnownLimit:
         one fsync, no blob, no directory, nothing else (the stated known limit)."""
         registry = ToolRegistry()
         registry.register_function(lambda n: n, name="charge")
-        run_it = (
-            create_handler("run-registry-tool")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .on_state("run_tools")
-            .do(
-                lambda ctx: (
-                    registry.execute(ToolCall(tool_name="charge", parameters={"n": 5}))
-                    and {}
-                )
-            )
-        )
         api = API.from_definition(
             child.tool_fsm(),
             llm_interface=child.ChildLLM(child.scripted_replies()),
             event_log=EventLog(tmp_path),
-            handlers=[run_it],
         )
         census = Census()
         census.loop_ident = threading.get_ident()
@@ -270,7 +258,9 @@ class TestTheKnownLimit:
             await api.aadvance(cid)  # intake -> call_model
             await api.aadvance(cid)  # the model asks for a tool: -> run_tools
             before = dict(census.on_loop)
-            await api.aadvance(cid)  # the handler runs the tool
+            with api.event_scope(cid):  # the host runs the tool on the loop
+                registry.execute(ToolCall(tool_name="charge", parameters={"n": 5}))
+            await api.aadvance(cid)  # run_tools -> call_model
         assert before == {}, before
         assert dict(census.on_loop) == {"fsync": 1}, dict(census.on_loop)
         kinds = [e["type"] for e in api.event_log.read(cid)]

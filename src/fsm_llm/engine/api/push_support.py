@@ -73,27 +73,16 @@ class PushSupportMixin(_ApiSurface):
         self,
         pending_id: str | None,
         new_conversation_id: str | None,
-        *,
-        run_end_handlers: bool = True,
     ) -> None:
         """Clean up after a failed push; *pending_id* is the id THIS attempt counted in flight.
 
-        The child (if any) is ended with its END handlers or, with ``run_end_handlers=False``
-        (a rebuild after an interrupt), dropped with no handler. Either way the in-flight count
-        of *pending_id* is released and the unreferenced temporary definitions go, even when
-        the cleanup is itself interrupted. Only an ``Exception`` of the end is swallowed.
+        The child (if any) is dropped, the in-flight count of *pending_id* is released and the
+        unreferenced temporary definitions go, even when the cleanup is itself interrupted.
         """
         # Release the temp definition by reference, never by an unconditional pop: a live frame of another conversation may share the content-hash id.
         try:
-            if new_conversation_id and not run_end_handlers:
+            if new_conversation_id:
                 self.fsm_manager._cleanup_conversation_resources(new_conversation_id)
-            elif new_conversation_id:
-                try:
-                    self.fsm_manager.end_conversation(new_conversation_id)
-                except Exception as cleanup_err:
-                    logger.debug(
-                        f"Failed to clean up orphaned conversation {new_conversation_id}: {cleanup_err}"
-                    )
         finally:
             # A failed push never appended a frame: uncount ITS in-flight mark (and only that one:
             # the count is shared with other pushes of the same id) so the id can be released

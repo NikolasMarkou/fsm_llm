@@ -145,22 +145,6 @@ from .engine.roles import RoleCatalog
 from .env import load_env
 
 # --------------------------------------------------------------
-# Handler System Components
-# --------------------------------------------------------------
-from .handlers import (
-    BaseHandler,
-    FSMHandler,
-    HandlerBuilder,
-    HandlerErrorMode,
-    HandlerExecutionError,
-    HandlerSystem,
-    HandlerSystemError,
-    HandlerTiming,
-    clear_keys_on_entry,
-    create_handler,
-)
-
-# --------------------------------------------------------------
 # LLM Interface Components
 # --------------------------------------------------------------
 from .llm import LiteLLMEmbedder, LiteLLMInterface, LLMInterface, tool_exchange
@@ -247,15 +231,6 @@ __all__ = [
     # Transition evaluation
     "TransitionEvaluator",
     "TransitionEvaluatorConfig",
-    # Handler system
-    "HandlerSystem",
-    "FSMHandler",
-    "BaseHandler",
-    "HandlerBuilder",
-    "HandlerTiming",
-    "HandlerErrorMode",
-    "create_handler",
-    "clear_keys_on_entry",
     # Context utilities
     "ContextCompactor",
     # Working memory
@@ -301,8 +276,6 @@ __all__ = [
     "TransitionEvaluationError",
     "ClassificationError",
     "ClassificationResponseError",
-    "HandlerSystemError",
-    "HandlerExecutionError",
     # Logging
     "setup_logging",
     # Debug helpers

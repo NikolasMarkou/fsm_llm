@@ -28,7 +28,7 @@ from .exceptions import EvalConfigError
 
 #: ``API`` arguments that ``llm_kwargs`` may not set: the evaluation owns them
 #: (the first six), or they take Python objects a JSON config cannot express
-#: (``handlers``, ``transition_config``).
+#: (``transition_config``).
 _RESERVED_LLM_KWARGS = frozenset(
     {
         "fsm_definition",
@@ -38,7 +38,6 @@ _RESERVED_LLM_KWARGS = frozenset(
         "model",
         "temperature",
         "max_tokens",
-        "handlers",
         "transition_config",
     }
 )

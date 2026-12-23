@@ -87,42 +87,6 @@ class TestHandleConversationErrors:
         assert FakeAPI.my_method.__name__ == "my_method"
 
 
-class TestHandlerCriticalFlag:
-    """Tests for the critical handler flag added in step 7."""
-
-    def test_critical_handler_raises_in_continue_mode(self):
-        """Critical handlers should raise even when handler_error_mode='continue'."""
-        from fsm_llm.handlers import (
-            BaseHandler,
-            HandlerExecutionError,
-            HandlerSystem,
-            HandlerTiming,
-        )
-
-        class FailingHandler(BaseHandler):
-            def __init__(self):
-                super().__init__(name="Failing", critical=True)
-
-            def should_execute(
-                self, timing, current_state, target_state, context, updated_keys=None
-            ):
-                return True
-
-            def execute(self, context):
-                raise RuntimeError("critical failure")
-
-        system = HandlerSystem(handler_error_mode="continue")
-        system.register_handler(FailingHandler())
-
-        with pytest.raises(HandlerExecutionError, match="critical failure"):
-            system.execute_handlers(
-                timing=HandlerTiming.PRE_PROCESSING,
-                current_state="start",
-                target_state=None,
-                context={},
-            )
-
-
 @pytest.fixture
 def _c5_clean_logging():
     """Snapshot and restore every piece of global logging state C5 touches."""

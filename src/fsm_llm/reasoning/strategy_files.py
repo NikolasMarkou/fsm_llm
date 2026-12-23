@@ -73,7 +73,7 @@ def load_document(name: str) -> dict[str, Any]:
 # Keep ``context_scope.read_keys`` on every chat strategy state: do NOT strip or widen it or raise ``PROMPT_MAX_CHARS`` (unscoped prompts exceed the cap).
 # The orchestrator's verdict, retry counters, confidence and strategy choice stay in ``handler_only_keys``: a model reply could otherwise open the gate.
 # ``record_calculation`` sets the calculator keys from ``call_result`` with ``set``, never through ``returns``; a call that did not run is a refused one.
-# The orchestrator has no handler: no model key picks the strategy, ``execute_reasoning`` clears on every entry, a failed primitive ends in ``solve_failed``.
+# No model key picks the strategy, ``execute_reasoning`` clears on every entry, a failed primitive ends in ``solve_failed``.
 # A refused calculation is NO solution: ``final_answer`` sets the fixed refusal or the numeric result over the model's text; both keys stay handler-only.
 # ``identify_components`` of ``hybrid`` clears its keys on EVERY entry and the back edge is bounded by ``visits``; do NOT ask the model to count.
 def load_fsm(name: str) -> dict[str, Any]:

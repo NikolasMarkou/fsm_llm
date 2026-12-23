@@ -103,7 +103,6 @@ class TestTheArgument:
                 pipeline.data_extraction_prompt_builder,
                 pipeline.response_generation_prompt_builder,
                 pipeline.transition_evaluator,
-                pipeline.handler_system,
                 pipeline.fsm_resolver,
                 roles={"writer": 1},  # type: ignore[arg-type]
             )

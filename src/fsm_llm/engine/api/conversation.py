@@ -1,9 +1,9 @@
 """``API``: the public conversation interface over ``FSMManager``.
 
 An ``API`` runs one FSM definition: it starts conversations, takes 2-pass turns (extraction and
-transition, then the reply), stacks sub-FSMs, saves, restores and forks sessions and registers
-handlers. This module is the shell (the constructor, the factories, ``close``); the other
-methods live in the mixins of the modules beside it.
+transition, then the reply), stacks sub-FSMs, and forks and resumes from the event log. This
+module is the shell (the constructor, the factories, ``close``); the other methods live in the
+mixins of the modules beside it.
 
 .. code-block:: python
 
@@ -49,11 +49,7 @@ from fsm_llm.engine.kinds.primitives import (
 )
 from fsm_llm.engine.kinds.targets import TargetResolver, check_targets
 from fsm_llm.engine.roles import RoleCatalog, check_roles
-from fsm_llm.handlers import (
-    FSMHandler,
-    HandlerErrorMode,
-    HandlerSystem,
-)
+from fsm_llm.engine.turn.message_pipeline import refuse_handler_keywords
 from fsm_llm.llm import (
     DEFAULT_MAX_TOKENS,
     LiteLLMInterface,
@@ -79,7 +75,6 @@ from .helpers import (
 )
 from .lifecycle import MAX_ENDED_CONVERSATIONS_CACHE, LifecycleMixin
 from .notices import NoticesMixin
-from .registration import HandlerRegistrationMixin
 from .run import RunMixin
 from .sessions import SessionsMixin
 from .stack import FSMStackFrame, StackMixin
@@ -97,7 +92,6 @@ class API(
     StackMixin,
     LifecycleMixin,
     SessionsMixin,
-    HandlerRegistrationMixin,
     ForkMixin,
 ):
     """The public entry point: runs one FSM definition as conversations.
@@ -116,10 +110,7 @@ class API(
         max_tokens: int | None = None,
         max_history_size: int = DEFAULT_MAX_HISTORY_SIZE,
         max_message_length: int = DEFAULT_MAX_MESSAGE_LENGTH,
-        handlers: list[FSMHandler] | None = None,
-        handler_error_mode: HandlerErrorMode | str = HandlerErrorMode.CONTINUE,
         transition_config: TransitionEvaluatorConfig | None = None,
-        handler_timeout: float | None = None,
         max_fsm_cache_size: int = DEFAULT_MAX_FSM_CACHE_SIZE,
         *,
         targets: TargetResolver | None = None,
@@ -142,10 +133,6 @@ class API(
                 interface, built when no ``llm_interface`` is given.
             max_history_size: Exchanges stored per conversation; the prompt shows the
                 last ``max_history_size`` messages.
-            handler_error_mode: What a failing handler does: ``HandlerErrorMode``
-                or its string (``"continue"``, the default, or ``"raise"``).
-            handler_timeout: Seconds a handler may run (``None``: no timeout). A
-                timed-out handler's thread keeps running.
             targets: ``TargetResolver`` (an object with
                 ``resolve_target(target_id, *, conversation_id=None)``, for example an
                 ``ExecutableRegistry``): how a ``call`` state resolves its target id.
@@ -177,8 +164,9 @@ class API(
             **llm_kwargs: More settings of the default interface.
 
         Raises:
-            TypeError: ``executors`` or ``session_store`` given; ``targets``, ``roles``,
-                ``tools`` or ``approver`` of the wrong shape.
+            TypeError: ``executors``, ``session_store`` or a handler keyword
+                (``handlers``, ``handler_error_mode``, ``handler_timeout``): there are
+                none. ``targets``, ``roles``, ``tools`` or ``approver`` of the wrong shape.
             MissingExecutorError: the definition holds a state of a kind that has no
                 executor, a ``call`` state with no resolver, or a role the catalog
                 cannot serve. The same check runs at ``push_fsm``, ``fork`` and
@@ -194,6 +182,9 @@ class API(
                 "API() takes no 'session_store' argument: pass event_log=<directory> "
                 "and continue a conversation with resume(conversation_id)"
             )
+        refuse_handler_keywords(
+            "API", {k: v for k, v in llm_kwargs.items() if k.startswith("handler")}
+        )
         self._context = context
         llm_interface, event_log, targets = adopt_run_context(
             context, llm_interface=llm_interface, event_log=event_log, targets=targets
@@ -277,11 +268,6 @@ class API(
             else:
                 return load_fsm_definition(fsm_id)
 
-        # Initialize handler system (single instance shared with FSMManager)
-        self.handler_system = HandlerSystem(
-            handler_error_mode=handler_error_mode, handler_timeout=handler_timeout
-        )
-
         # Initialize enhanced FSM manager with the 2-pass architecture
         self.fsm_manager = FSMManager(
             fsm_loader=custom_fsm_loader,
@@ -289,17 +275,11 @@ class API(
             transition_evaluator=transition_evaluator,
             max_history_size=max_history_size,
             max_message_length=max_message_length,
-            handler_system=self.handler_system,
             max_fsm_cache_size=max_fsm_cache_size,
             targets=self._targets,
             roles=self._roles,
             tools=explicit_tools,
         )
-
-        # Register provided handlers
-        if handlers:
-            for handler in handlers:
-                self.register_handler(handler)
 
         # FSM stacking support
         self._stack_lock = threading.Lock()

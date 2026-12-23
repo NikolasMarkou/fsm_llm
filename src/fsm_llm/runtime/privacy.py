@@ -116,9 +116,6 @@ SHAPE_FIELDS: Mapping[EventType, frozenset[str]] = MappingProxyType(
         EventType.INTENT_OUT_OF_SCOPE: frozenset(
             {"state", "field", "intent", "confidence", "low_confidence"}
         ),
-        EventType.HANDLER: frozenset(
-            {"name", "timing", "outcome", "error_type", "keys"}
-        ),
         EventType.EXECUTABLE_RESOLVE: frozenset(
             {
                 "target",

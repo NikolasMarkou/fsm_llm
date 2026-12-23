@@ -24,21 +24,55 @@ from fsm_llm.context.layout import (
     ResponseGenerationPromptBuilder,
     ResponsePromptConfig,
 )
-from fsm_llm.core.definitions import FieldExtractionConfig, FSMError, LLMResponseError
+from fsm_llm.core.definitions import (
+    FieldExtractionConfig,
+    FSMDefinition,
+    FSMError,
+    LLMResponseError,
+)
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.handlers import HandlerExecutionError, HandlerTiming, create_handler
 from fsm_llm.logging import logger
 from fsm_llm.testing import MockLLM2Interface
 
-# Deliberate reuse: ``test_pipeline_handler_contract`` already owns the minimal
-# two-state FSM, the ``API.from_definition`` wiring, and the "always raises at
-# this timing" handler these tests need. Copying a 60-line FSM dict or a second
-# exploding handler here would be a second source of truth for the same fixture.
-from tests.test_fsm_llm.test_pipeline_handler_contract import (
-    _ExplodingHandler,
-    _fsm_definition,
-    _make_api,
-)
+
+def _fsm_definition() -> FSMDefinition:
+    """Two states with no declared extraction (keeps the model double trivial)."""
+    return FSMDefinition.model_validate(
+        {
+            "name": "start_failure_fsm",
+            "description": "FSM for the failed start tests",
+            "version": "4.1",
+            "initial_state": "start",
+            "states": {
+                "start": {
+                    "id": "start",
+                    "description": "Start state",
+                    "purpose": "Greet",
+                    "response_instructions": "Reply politely",
+                    "transitions": [
+                        {
+                            "target_state": "done",
+                            "description": "User is finished",
+                            "priority": 100,
+                            "conditions": [
+                                {
+                                    "description": "finished flag present",
+                                    "requires_context_keys": ["finished"],
+                                }
+                            ],
+                        }
+                    ],
+                },
+                "done": {
+                    "id": "done",
+                    "description": "Terminal state",
+                    "purpose": "Say goodbye",
+                    "transitions": [],
+                },
+            },
+        }
+    )
+
 
 # Deliberate reuse: test_prompts_unit.py already owns the minimal State /
 # FSMInstance / FSMDefinition factories these tests need. Re-declaring them
@@ -85,69 +119,6 @@ class TestStreamSinkReentrancyGuard:
     a flag of its own; the stderr/stdout branch was not, so every
     call appended another handler and each log line was emitted once per call.
     """
-
-
-# ══════════════════════════════════════════════════════════════
-# D-1 — LambdaHandler must not wrap its own failures
-# ══════════════════════════════════════════════════════════════
-
-
-def _critical_lambda_handler(name, execution):
-    """Build a ``create_handler()`` handler that fires at PRE_PROCESSING.
-
-    Built entirely through the public fluent chain: ``.critical()`` sets the flag
-    that ``execute_handlers`` reads via ``getattr(handler, "critical", False)``.
-    This used to require reaching into the built instance post-hoc (F-14).
-    """
-    return (
-        create_handler(name).at(HandlerTiming.PRE_PROCESSING).critical().do(execution)
-    )
-
-
-class TestLambdaHandlerSingleWrapSite:
-    """``create_handler().do()`` failures must have the same shape as ``BaseHandler`` ones.
-
-    Driven through ``API.converse``, never through ``execute_handlers`` directly:
-    a critical-handler suite once passed while production was broken precisely
-    because it called the inner method.
-    """
-
-    def test_one_failure_emits_one_error_record_from_handlers(
-        self, mock_llm2_interface
-    ):
-        """The handler system (the old ``handlers.py``) used to log the SAME failure twice.
-
-        Scoped to ``fsm_llm.handlers`` on purpose: the turn pipeline (``engine/turn/``) also logs the
-        escaping error at its own layer, and that record is not this step's
-        business. Counting every ERROR record would make the assertion depend on
-        an unrelated module.
-        """
-        api, conv_id = _make_api(
-            mock_llm2_interface,
-            [_critical_lambda_handler("noisy_handler", lambda ctx: 1 / 0)],
-        )
-
-        records = []
-        sink_id = logger.add(
-            lambda message: records.append(message.record), level="ERROR"
-        )
-        # The package calls ``logger.disable("fsm_llm")`` at import so it stays
-        # silent for hosts that never opt in. Without this, the sink above
-        # receives nothing and the test passes for the wrong reason.
-        logger.enable("fsm_llm")
-        try:
-            with pytest.raises(HandlerExecutionError):
-                api.converse("hello", conv_id)
-        finally:
-            logger.disable("fsm_llm")
-            logger.remove(sink_id)
-
-        from_handlers = [r for r in records if r["name"].startswith("fsm_llm.handlers")]
-        assert len(from_handlers) == 1, (
-            f"expected exactly 1 handlers error record for 1 failure, got "
-            f"{len(from_handlers)}:\n"
-            + "\n---\n".join(str(r["message"]) for r in from_handlers)
-        )
 
 
 class TestRunnerContextLoggingRedaction:
@@ -353,23 +324,20 @@ class TestFieldExtractionContextIsBounded:
 
 
 # ══════════════════════════════════════════════════════════════
-# F-07 — critical END_CONVERSATION handler swallowed in
-#        start_conversation's two cleanup arms
+# The cleanup arms of a failed start_conversation
 # ══════════════════════════════════════════════════════════════
 
 
-def _failing_start(failure, handlers, handler_error_mode="continue"):
-    """Drive ``start_conversation`` to failure with ``handlers`` registered.
+def _failing_start(failure, **api_kwargs):
+    """Drive ``start_conversation`` to failure.
 
-    ``failure`` is raised from the initial-response LLM call, which is what
-    selects the cleanup arm under test: an ``FSMError`` subclass takes the
-    ``except FSMError`` arm, anything else takes the general ``except Exception``
-    arm.
+    ``failure`` is raised from the greeting call, which selects the cleanup arm under
+    test: an ``FSMError`` subclass, an interrupt or a cancel is re-raised as it is,
+    anything else is wrapped.
 
-    Returns:
-        ``(manager, raised)`` -- the ``FSMManager`` (so the caller can assert on
-        ``instances`` / ``_conversation_locks``) and the exception that reached
-        the caller, or ``None`` if ``start_conversation`` returned.
+    Returns ``(manager, raised)``: the ``FSMManager`` (so the caller can read
+    ``instances``, ``_conversation_locks`` and ``_turn_budgets``) and the exception
+    that reached the caller, or ``None`` if ``start_conversation`` returned.
     """
     llm = MockLLM2Interface()
 
@@ -377,12 +345,7 @@ def _failing_start(failure, handlers, handler_error_mode="continue"):
         raise failure
 
     llm.generate_response = _explode
-    api = API.from_definition(
-        _fsm_definition(),
-        llm_interface=llm,
-        handler_error_mode=handler_error_mode,
-        handlers=list(handlers),
-    )
+    api = API.from_definition(_fsm_definition(), llm_interface=llm, **api_kwargs)
 
     raised = None
     try:
@@ -392,123 +355,51 @@ def _failing_start(failure, handlers, handler_error_mode="continue"):
     return api.fsm_manager, raised
 
 
-def _critical_end_handler():
-    """Reuse: ``_ExplodingHandler`` already is 'raises at this timing'."""
-    return _ExplodingHandler(
-        "critical_end", HandlerTiming.END_CONVERSATION, critical=True
-    )
-
-
-class TestCriticalEndHandlerDuringFailedStart:
-    """A ``critical=True`` END_CONVERSATION handler must not be swallowed.
-
-    ``start_conversation`` fires a best-effort END_CONVERSATION pass from both
-    of its failure arms. Both used to log the handler's exception at WARNING and
-    discard it -- the only one of the eight handler firing sites where the
-    "a critical handler always raises" contract did not hold.
-
-    Every test asserts three properties, not just "it raised": the handler's
-    exception SURFACES, the original failure is still diagnosable via the
-    exception chain, and both resource dicts are still emptied. Asserting only
-    the raise would be satisfied by the strictly worse outcome of losing the
-    original diagnosis or leaking the conversation lock.
-    """
+class TestAFailedStartLeavesNothingRegistered:
+    """``start_conversation`` registers the instance, its lock and its lifetime budget
+    before the greeting. Whatever ends the greeting, none of the three may stay registered
+    for an id nobody holds, and the original failure stays diagnosable."""
 
     _ORIGINAL_FSM_ERROR = "simulated LLM outage on initial response"
     _ORIGINAL_PLAIN = "simulated non-FSM outage on initial response"
 
-    def test_fsm_error_arm_surfaces_the_critical_handler_failure(self):
-        """The arm probed as SUSPECTED-by-shape; CONFIRMED identical to its twin."""
-        manager, raised = _failing_start(
-            LLMResponseError(self._ORIGINAL_FSM_ERROR), [_critical_end_handler()]
-        )
-
-        assert isinstance(raised, HandlerExecutionError), (
-            "the critical handler's failure must reach the caller, got "
-            f"{type(raised).__name__}: {raised}"
-        )
-        assert "critical_end" in str(raised)
-        assert isinstance(raised.__cause__, LLMResponseError), (
-            "the original failure must stay diagnosable through the chain, got "
-            f"{type(raised.__cause__).__name__}"
-        )
-        assert self._ORIGINAL_FSM_ERROR in str(raised.__cause__)
-        assert manager.instances == {}
-        assert manager._conversation_locks == {}
-
-    def test_general_exception_arm_surfaces_the_critical_handler_failure(self):
-        manager, raised = _failing_start(
-            RuntimeError(self._ORIGINAL_PLAIN), [_critical_end_handler()]
-        )
-
-        assert isinstance(raised, HandlerExecutionError), (
-            "the critical handler's failure must reach the caller, got "
-            f"{type(raised).__name__}: {raised}"
-        )
-        assert "critical_end" in str(raised)
-        assert isinstance(raised.__cause__, RuntimeError), (
-            "the original failure must stay diagnosable through the chain, got "
-            f"{type(raised.__cause__).__name__}"
-        )
-        assert self._ORIGINAL_PLAIN in str(raised.__cause__)
-        assert manager.instances == {}
-        assert manager._conversation_locks == {}
-
-
-class _StartHandler(_ExplodingHandler):
-    """Raises ``failure`` at START_CONVERSATION."""
-
-    def __init__(self, failure):
-        super().__init__("failing_start", HandlerTiming.START_CONVERSATION)
-        self._failure = failure
-
-    def execute(self, context):
-        raise self._failure
-
-
-class _EndRecorder(_ExplodingHandler):
-    """Counts its END_CONVERSATION runs in ``calls``."""
-
-    def __init__(self, calls):
-        super().__init__("end_recorder", HandlerTiming.END_CONVERSATION)
-        self._calls = calls
-
-    def execute(self, context):
-        self._calls.append(1)
-        return {}
-
-
-class TestAnInterruptDuringStartLeavesNothingRegistered:
-    """A4 (engine audit 2.5): ``start_conversation`` registers the instance, its lock and its
-    lifetime budget before the handler pass and the greeting. Both of its failure arms catch
-    ``Exception`` only, so a ``KeyboardInterrupt`` or ``SystemExit`` left all three registered
-    for an id nobody holds (the ``API`` registers its stack only after the manager returns).
-    The interrupt itself still propagates bare, and no END handler runs on it."""
-
     @staticmethod
-    def _api(site, failure, end_calls):
-        llm = MockLLM2Interface()
-        handlers = [_EndRecorder(end_calls)]
-        if site == "start_handler":
-            handlers.append(_StartHandler(failure))
-        else:
-
-            def fail(_request):
-                raise failure
-
-            llm.generate_response = fail
-        return API.from_definition(
-            _fsm_definition(), llm_interface=llm, handlers=handlers, max_steps=3
+    def _nothing_registered(manager) -> bool:
+        return (
+            manager.instances == {}
+            and manager._conversation_locks == {}
+            and manager._turn_budgets == {}
         )
 
-    def test_an_ordinary_failure_still_fires_the_end_handlers(self):
-        """The negative control: the new arm is for the two interrupts only."""
-        end_calls = []
-        api = self._api("greeting", RuntimeError("kaput"), end_calls)
-        with pytest.raises(FSMError):
-            api.start_conversation()
-        assert end_calls == [1]
-        assert api.fsm_manager.instances == {}
+    def test_an_fsm_error_of_the_greeting_is_re_raised_as_it_is(self):
+        original = LLMResponseError(self._ORIGINAL_FSM_ERROR)
+        manager, raised = _failing_start(original, max_steps=3)
+
+        assert isinstance(raised, FSMError)
+        chain = [raised, raised.__cause__]
+        assert original in chain
+        assert self._ORIGINAL_FSM_ERROR in str(raised)
+        assert self._nothing_registered(manager)
+
+    def test_an_unexpected_error_of_the_greeting_is_wrapped_with_its_cause(self):
+        manager, raised = _failing_start(
+            RuntimeError(self._ORIGINAL_PLAIN), max_steps=3
+        )
+
+        assert isinstance(raised, FSMError)
+        assert self._ORIGINAL_PLAIN in str(raised)
+        cause = raised.__cause__
+        while cause is not None and not isinstance(cause, RuntimeError):
+            cause = cause.__cause__
+        assert isinstance(cause, RuntimeError), "the original failure left the chain"
+        assert self._nothing_registered(manager)
+
+    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+    def test_an_interrupt_of_the_greeting_propagates_bare(self, interrupt):
+        manager, raised = _failing_start(interrupt(), max_steps=3)
+
+        assert type(raised) is interrupt
+        assert self._nothing_registered(manager)
 
 
 # ══════════════════════════════════════════════════════════════
@@ -595,8 +486,8 @@ class TestReadConcurrency:
     Pre-fix, ``get_data`` / ``get_conversation_history`` read
     ``instance.context.data`` / ``.exchanges`` with NO per-conversation lock
     while an in-flight ``process_message`` on the SAME conversation resizes
-    ``context.data`` (a PRE_PROCESSING handler delta merged key-by-key via
-    ``merge_delta`` + the extraction commit). A reader iterating the dict then
+    ``context.data`` (the extraction commit and every write of the turn, key by
+    key). A reader iterating the dict then
     raises ``RuntimeError: dictionary changed size during iteration``.
 
     This test was authored RED-first: run against the unfixed ``fsm.py`` (now ``engine/fsm/``) it
@@ -625,27 +516,22 @@ class TestReadConcurrency:
     _STARVED_MIN_READS = 100
 
     def _make_api(self):
-        api = API.from_definition(
-            _self_loop_fsm(),
-            llm_interface=_SlowMockLLM2(delay=0.01),
-        )
-        # PRE_PROCESSING handler that GROWS context.data every turn. Each unique
-        # key is merged one-by-one via merge_delta (engine/turn/message_pipeline.py), so a single
-        # turn resizes the dict _GROWTH_PER_TURN times, spread across its ~10ms
-        # window — maximizing the chance a resize lands while a reader is
-        # mid-iteration over the (already large, seeded) dict.
-        grow = (
-            create_handler("grow")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .do(
-                lambda ctx: {
-                    f"g_{uuid.uuid4().hex}": "v" for _ in range(self._GROWTH_PER_TURN)
-                }
-            )
-        )
-        api.register_handler(grow)
+        llm = _SlowMockLLM2(delay=0.01)
+        api = API.from_definition(_self_loop_fsm(), llm_interface=llm)
         seed = {f"seed_{i:04d}": f"value_{i:04d}" for i in range(self._SEED_KEYS)}
         conv_id, _ = api.start_conversation(seed)
+        reply = llm.generate_response
+
+        # Code inside the turn that GROWS context.data, one key at a time: a single turn
+        # resizes the dict _GROWTH_PER_TURN times before the reply sleeps, so a resize
+        # can land while a reader is mid-iteration over the (already large, seeded) dict.
+        def grow_then_reply(request):
+            data = api.fsm_manager.instances[conv_id].context.data
+            for _ in range(self._GROWTH_PER_TURN):
+                data[f"g_{uuid.uuid4().hex}"] = "v"
+            return reply(request)
+
+        llm.generate_response = grow_then_reply
         return api, conv_id
 
     def test_concurrent_reads_never_tear_or_crash(self, timing_factor):
@@ -995,14 +881,12 @@ class TestSnapshotAtomicityDiscriminates:
 
 
 def _prune_provenance_fsm() -> dict:
-    """Two states; ``email`` and ``advance`` are both extracted (and both get
-    real provenance recorded, D-015) in the SAME turn that transitions
-    ``start`` -> ``done``. A ``ContextCompactor.prune`` handler is registered
-    (by the test, not the fixture) to delete ``email`` on entry to ``done``.
-    """
+    """Two states; ``email`` and ``advance`` are both extracted (and both get real
+    provenance recorded) in the SAME turn that moves ``start`` -> ``done``, and ``done``
+    clears ``email`` on arrival."""
     return {
         "name": "prune_provenance_fsm",
-        "description": "2-state FSM whose entry-state prunes an extracted key",
+        "description": "2-state FSM whose entry state clears an extracted key",
         "version": "4.1",
         "initial_state": "start",
         "states": {
@@ -1030,158 +914,188 @@ def _prune_provenance_fsm() -> dict:
                 "id": "done",
                 "description": "Terminal state",
                 "purpose": "Say goodbye",
+                "clear": ["email"],
                 "transitions": [],
             },
         },
     }
 
 
-def _prune_provenance_fsm_nonterminal_middle() -> dict:
-    """Three states, for ``compact()`` (PRE_PROCESSING fires every turn,
-    regardless of state) -- unlike ``_prune_provenance_fsm()``'s ``done``,
-    ``middle`` is deliberately NON-terminal (it carries a transitions list
-    whose condition never fires in this test) so a SECOND turn is legal:
-    ``has_conversation_ended``/``_process_message_locked`` reject a turn
-    once ``current_state.transitions`` is empty (``engine/fsm/turns.py``,
-    ``engine/fsm/manager.py``), so the two-state ``done``-terminal fixture cannot be
-    reused here.
-    """
-    return {
-        "name": "prune_provenance_fsm_nonterminal_middle",
-        "description": "3-state FSM; middle stays open for a second turn",
-        "version": "4.1",
-        "initial_state": "start",
-        "states": {
-            "start": {
-                "id": "start",
-                "description": "Collects an email and the advance signal",
-                "purpose": "Collect email and advance flag",
-                "required_context_keys": ["advance", "email"],
-                "response_instructions": "Acknowledge",
-                "transitions": [
-                    {
-                        "target_state": "middle",
-                        "description": "advance flag present",
-                        "priority": 100,
-                        "conditions": [
-                            {
-                                "description": "advance flag present",
-                                "requires_context_keys": ["advance"],
-                            }
-                        ],
-                    }
-                ],
-            },
-            "middle": {
-                "id": "middle",
-                "description": "Open state; never auto-transitions in this test",
-                "purpose": "Stay put for a second turn",
-                "response_instructions": "Acknowledge",
-                "transitions": [
-                    {
-                        "target_state": "done",
-                        "description": "never fires -- requires an unset key",
-                        "priority": 100,
-                        "conditions": [
-                            {
-                                "description": "finish flag present",
-                                "requires_context_keys": ["finish"],
-                            }
-                        ],
-                    }
-                ],
-            },
-            "done": {
-                "id": "done",
-                "description": "Terminal state",
-                "purpose": "Say goodbye",
-                "transitions": [],
-            },
-        },
-    }
+def _provenance_api() -> API:
+    llm = MockLLM2Interface(
+        extraction_data={"advance": "yes", "email": "user@example.com"}
+    )
+    return API.from_definition(_prune_provenance_fsm(), llm_interface=llm)
 
 
-class TestPostTransitionRollbackRestoresMetadata:
-    """D-024 (iter-3 completion-fix) / verifier's own live-repro finding.
+class TestClearDropsTheProvenanceDigest:
+    """A ``clear`` on arrival deletes a plaintext context key and its provenance digest
+    in ``context.metadata[PROVENANCE_METADATA_KEY]`` together: the digest of a low-entropy
+    value must not outlive its plaintext in a persisted session."""
 
-    D-018 made ``merge_delta`` ALSO pop a deleted key's provenance digest out
-    of ``context.metadata[PROVENANCE_METADATA_KEY]`` on a None-delta deletion (the
-    fix in ``TestContextCompactorPruneClearsProvenance`` above). But
-    ``_execute_state_transition``'s POST_TRANSITION rollback
-    (``engine/turn/``) snapshotted and restored ONLY ``context.data``, never
-    ``context.metadata`` -- a gap D-018's OWN fix introduced (pre-D-018,
-    ``merge_delta`` never touched metadata, so the data-only snapshot was
-    safe).
-
-    Reproduces the verifier's exact scenario: a POST_TRANSITION handler chain
-    where an EARLIER handler deletes a provenanced key (clearing its digest
-    via ``merge_delta``) and a LATER handler at the SAME timing raises. Before
-    D-024's fix, the rollback restored the plaintext key but left its
-    provenance digest permanently gone -- data and metadata desynced. After
-    the fix, both come back together (or would both stay gone together --
-    the invariant is that they can never desync).
-    """
-
-    def _make_api(self):
-        llm = MockLLM2Interface(
-            extraction_data={"advance": "yes", "email": "user@example.com"}
-        )
-        api = API.from_definition(_prune_provenance_fsm(), llm_interface=llm)
-        # Priority 10 (runs FIRST): deletes "email" via the standard
-        # None-delta convention -- the same convention
-        # ContextCompactor.prune uses (D-018's fix site), but here a plain
-        # lambda handler so this test does not depend on ContextCompactor at
-        # all.
-        api.register_handler(
-            create_handler("deleter")
-            .at(HandlerTiming.POST_TRANSITION)
-            .with_priority(10)
-            .do(lambda ctx: {"email": None})
-        )
-        # Priority 20 (runs SECOND, AFTER the deletion already landed):
-        # always raises, critical=True so it propagates and forces
-        # _execute_state_transition's rollback to fire.
-        api.register_handler(
-            _ExplodingHandler(
-                "exploder",
-                HandlerTiming.POST_TRANSITION,
-                priority=20,
-                critical=True,
-            )
-        )
-        return api
-
-    def test_rollback_restores_both_plaintext_and_provenance_digest_together(self):
-        api = self._make_api()
+    def test_the_cleared_key_leaves_data_and_provenance(self):
+        api = _provenance_api()
         conv_id, _ = api.start_conversation()
         try:
-            with pytest.raises(HandlerExecutionError, match="exploder"):
+            api.converse("please advance", conv_id)
+            assert api.get_current_state(conv_id) == "done"
+            instance = api.fsm_manager.instances[conv_id]
+            prov = instance.context.metadata.get(PROVENANCE_METADATA_KEY) or {}
+            assert "email" not in instance.context.data
+            assert "email" not in prov
+            # the sibling key the state does not clear keeps both
+            assert instance.context.data.get("advance") == "yes"
+            assert "advance" in prov
+        finally:
+            api.close()
+
+
+class TestAFailedArrivalRestoresMetadata:
+    """The rollback of a failed transition restores ``context.data`` AND
+    ``context.metadata``: an arrival that cleared a provenanced key (dropping its digest)
+    and then failed must bring the plaintext and the digest back together, never one
+    without the other."""
+
+    def test_rollback_restores_both_plaintext_and_provenance_digest_together(self):
+        api = _provenance_api()
+        conv_id, _ = api.start_conversation()
+        pipeline = api.fsm_manager._pipeline
+        arrive = pipeline.apply_arrival
+
+        def arrive_then_fail(instance, conversation_id):
+            arrive(instance, conversation_id)  # the clear already landed
+            raise RuntimeError("arrival exploded")
+
+        pipeline.apply_arrival = arrive_then_fail
+        try:
+            with pytest.raises(FSMError, match="arrival exploded"):
                 api.converse("please advance", conv_id)
 
-            # 1. The state transition never completed -- rolled back to "start".
+            # 1. The state transition never completed: rolled back to "start".
             assert api.get_current_state(conv_id) == "start"
 
             instance = api.fsm_manager.instances[conv_id]
             data = instance.context.data
             prov = instance.context.metadata.get(PROVENANCE_METADATA_KEY) or {}
 
-            # 2. The deleter's None-delta deletion of "email" is fully undone
-            #    by the rollback: plaintext AND digest are BOTH back. Before
-            #    D-024, this next assertion is exactly where the bug showed:
-            #    "email" was back in `data` but permanently missing from
-            #    `prov` -- a desync a caller could never observe just by
-            #    checking `get_data()`.
+            # 2. The clear of "email" is fully undone: plaintext AND digest are back.
             assert "email" in data, "plaintext key was not restored by rollback"
             assert data["email"] == "user@example.com"
             assert "email" in prov, (
-                "provenance digest for a deleted-then-rolled-back key stayed "
+                "provenance digest for a cleared-then-rolled-back key stayed "
                 f"gone after rollback -- data/metadata desync: {prov!r}"
             )
 
-            # 3. The sibling key (never touched by the deleter) is unaffected
-            #    -- this is a targeted restore of the real pre-POST_TRANSITION
-            #    snapshot, not some broader accidental side effect.
+            # 3. The sibling key the arrival never touched is unaffected.
             assert data.get("advance") == "yes"
             assert "advance" in prov
         finally:
             api.close()
+
+
+# ══════════════════════════════════════════════════════════════
+# Small hardening rows: the JSON log line, the runner's exit code, a diagram of
+# null transitions, a refused end
+# ══════════════════════════════════════════════════════════════
+
+
+def _c9_fsm_data(name: str = "C9", end_transitions=None) -> dict:
+    return {
+        "name": name,
+        "description": "C9",
+        "initial_state": "start",
+        "states": {
+            "start": {
+                "description": "Start",
+                "purpose": "Begin",
+                "transitions": [{"target_state": "end", "description": "Finish"}],
+            },
+            "end": {
+                "description": "End",
+                "purpose": "Stop",
+                "transitions": end_transitions,
+            },
+        },
+    }
+
+
+def _c8_mock_api(converse_effect) -> MagicMock:
+    api = MagicMock()
+    api.start_conversation.return_value = ("conv-1", "Hello!")
+    api.has_conversation_ended.side_effect = [False, True]
+    api.converse.side_effect = converse_effect
+    api.get_data.return_value = {}
+    return api
+
+
+def _c8_run(api: MagicMock):
+    from fsm_llm.runner import main
+
+    with (
+        patch.dict(os.environ, {"LLM_MODEL": "test-model"}, clear=True),
+        patch("fsm_llm.runner.load_env_file"),
+        patch("fsm_llm.runner.API.from_file", return_value=api),
+        patch("fsm_llm.runner.setup_file_logging"),
+        patch("builtins.input", return_value="hi"),
+    ):
+        return main("/tmp/c8.json", 5, 1000)
+
+
+class TestStep14C7C12:
+    def test_c7_json_log_never_str_of_unknown_objects(self):
+        import datetime as dt
+        import json
+
+        from fsm_llm.logging import _record_to_json
+
+        class _Creds:
+            def __str__(self) -> str:
+                return "SECRET-TOKEN-VALUE"
+
+        record = {
+            "extra": {
+                "creds": _Creds(),
+                "when": dt.datetime(2026, 9, 22, 1, 2, 3),
+            },
+            "time": dt.datetime(2026, 9, 22),
+            "level": MagicMock(name="INFO"),
+            "message": "m",
+            "name": "mod",
+            "function": "f",
+            "line": 1,
+            "exception": None,
+        }
+        record["level"].name = "INFO"
+        line = _record_to_json(record)
+        assert "SECRET-TOKEN-VALUE" not in line
+        entry = json.loads(line)
+        assert "_Creds" in entry["creds"]
+        assert entry["when"] == "2026-09-22T01:02:03"
+
+    def test_c8_turn_error_exit_code_is_1(self):
+        api = _c8_mock_api(RuntimeError("turn failed"))
+        assert _c8_run(api) == 1
+        api.end_conversation.assert_called_once_with("conv-1")
+
+    def test_c9_null_transitions_render(self):
+        from fsm_llm.core.visualize import visualize_fsm_ascii
+
+        output = visualize_fsm_ascii(_c9_fsm_data())
+        assert "Could not generate diagram" not in output
+        assert "end" in output
+
+    def test_c12_lock_timeout_refuses_cleanup(self):
+        from tests.test_fsm_llm.support import _c3_fsm, _c_log_capture, _mock_llm
+
+        api = API.from_definition(_c3_fsm(), llm_interface=_mock_llm())
+        conv_id, _ = api.start_conversation()
+        manager = api.fsm_manager
+        busy = MagicMock()
+        busy.acquire.return_value = False
+        manager._conversation_locks[conv_id] = busy
+        with _c_log_capture() as messages:
+            with pytest.raises(FSMError, match="still"):
+                manager.end_conversation(conv_id)
+        assert conv_id in manager.instances
+        busy.release.assert_not_called()
+        assert any(m.startswith("ERROR|") and conv_id in m for m in messages)

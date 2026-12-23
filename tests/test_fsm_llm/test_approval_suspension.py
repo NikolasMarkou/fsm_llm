@@ -591,18 +591,6 @@ def _held(token: CancelToken) -> RunContext:
     return _cancel_view(RunContext(cancel=token), True)
 
 
-def _cancel_when_the_call_starts(api: API, token: CancelToken) -> None:
-    """Set the token after the turn entered and before ``settle`` judges the call."""
-    from fsm_llm import HandlerTiming
-
-    api.register_handler(
-        api.create_handler("cancel")
-        .at(HandlerTiming.CONTEXT_UPDATE)
-        .when_keys_updated("call_result")
-        .do(lambda ctx: token.cancel() or {})
-    )
-
-
 class TestAHeldLegWritesNothingOnACancel:
     """Review P1 (D-049): in a HELD leg a set token leaves a call as it was (nothing written,
     nothing run), so the next leg asks the approver again. A bare ``API(context=)`` ends the

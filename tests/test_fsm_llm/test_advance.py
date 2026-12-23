@@ -17,7 +17,7 @@ import pytest
 from pydantic import ValidationError
 
 import fsm_llm
-from fsm_llm import API, AdvanceResult, FSMError, HandlerTiming, create_handler
+from fsm_llm import API, AdvanceResult, FSMError
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -32,6 +32,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.memory import WorkingMemory
+from fsm_llm.runtime import EventLog
 from fsm_llm.testing import MockLLM2Interface
 from tests.test_fsm_llm.support import _TWO_STATE
 
@@ -54,6 +55,8 @@ class _ScriptedLLM(LLMInterface):
         self.fields = dict(fields or {})
         self.bulk = dict(bulk or {})
         self.fail_response = fail_response
+        # called inside every field extraction: host code that runs in the middle of Pass 1
+        self.on_extract: Any = None
         self.model = "gpt-4"
         self.field_requests: list[FieldExtractionRequest] = []
         self.bulk_requests: list[BulkExtractionRequest] = []
@@ -69,6 +72,8 @@ class _ScriptedLLM(LLMInterface):
 
     def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
         self.field_requests.append(request)
+        if self.on_extract is not None:
+            self.on_extract()
         value = self.fields.get(request.field_name)
         return FieldExtractionResponse(
             field_name=request.field_name,
@@ -180,19 +185,45 @@ def _instance(api: API, conv_id: str) -> Any:
     return api.fsm_manager.instances[conv_id]
 
 
-def _record_all_timings(api: API) -> list[str]:
-    """Register one recording handler per timing; return the shared event list."""
-    events: list[str] = []
-    for timing in HandlerTiming:
+def _logged(fsm: dict[str, Any], llm: _ScriptedLLM) -> tuple[API, EventLog]:
+    """An API that writes a log of the test's own, so the lines outlive the turn."""
+    log = EventLog()
+    return API.from_definition(fsm, llm_interface=llm, event_log=log), log
 
-        def _record(context: dict[str, Any], _name: str = timing.name) -> dict:
-            events.append(_name)
-            return {}
 
-        api.register_handler(
-            create_handler(f"record_{timing.name}").at(timing).do(_record)
-        )
-    return events
+def _turn_events(log: EventLog, conv_id: str, since: int) -> list[str]:
+    """What the turns after line *since* did, model calls left out: one name per event,
+    a transition as ``moved`` or ``stayed``."""
+    names: list[str] = []
+    for event in log.read(conv_id, since_seq=since):
+        kind = event["type"]
+        if kind in ("llm/request", "llm/response"):
+            continue
+        if kind == "transition":
+            kind = "moved" if event["executed"] else "stayed"
+        names.append(kind)
+    return names
+
+
+def _last_seq(log: EventLog, conv_id: str) -> int:
+    return max((event["seq"] for event in log.read(conv_id)), default=0)
+
+
+def _touching(fsm: dict[str, Any], llm: _ScriptedLLM, **api_kwargs: Any):
+    """A started ``trip`` conversation whose step out of ``collect`` writes data (a ``set``
+    of ``plan``), metadata and working memory (host code inside the extraction)."""
+    fsm["states"]["plan"]["set"] = {"entered_plan": True}
+    api, conv_id = _start(fsm, llm, **api_kwargs)
+    instance = _instance(api, conv_id)
+    instance.context.working_memory = WorkingMemory()
+    instance.context.working_memory.set("core", "seen", "before")
+
+    def _touch() -> None:
+        instance.context.working_memory.set("core", "seen", "during")
+        instance.context.metadata["touched"] = True
+
+    llm.on_extract = _touch
+    return api, conv_id
 
 
 def _classifier_choosing(intent: str) -> MagicMock:
@@ -344,21 +375,18 @@ class TestAdvanceResultSuspended:
         assert result.suspended is None
 
 
-class TestAdvanceHandlerParity:
-    """The handler-timing sequence of a step equals that of a converse turn."""
+class TestAdvanceEventParity:
+    """The events of a step equal those of a converse turn, model calls aside."""
 
     def _events(self, fsm: dict[str, Any], fields: dict[str, Any], *, step: bool):
-        llm = _ScriptedLLM(fields)
-        api = API.from_definition(fsm, llm_interface=llm)
-        events = _record_all_timings(api)
+        api, log = _logged(fsm, _ScriptedLLM(fields))
         conv_id, _ = api.start_conversation()
-        assert events == ["START_CONVERSATION"]
-        events.clear()
+        started = _last_seq(log, conv_id)
         if step:
             api.advance(conv_id)
         else:
             api.converse("go on", conv_id)
-        return events, api.get_current_state(conv_id)
+        return _turn_events(log, conv_id, started), api.get_current_state(conv_id)
 
     def test_deterministic(self):
         step, step_state = self._events(_trip_fsm(), {"city": "Paris"}, step=True)
@@ -366,14 +394,15 @@ class TestAdvanceHandlerParity:
         assert step == turn
         assert step_state == turn_state == "plan"
         assert step == [
-            "PRE_PROCESSING",
-            "CONTEXT_UPDATE",
-            "PRE_TRANSITION",
-            "POST_TRANSITION",
-            "POST_PROCESSING",
+            "turn/start",
+            "executor/start",
+            "executor/result",
+            "extraction",
+            "moved",
+            "turn/end",
         ]
 
-    def test_blocked_never_fires_pre_transition(self):
+    def test_blocked_never_moves(self):
         fsm = _trip_fsm()
         fsm["states"]["collect"]["required_context_keys"] = ["city", "days"]
         fsm["states"]["collect"]["transitions"] = [_when_set("plan", "days")]
@@ -381,8 +410,15 @@ class TestAdvanceHandlerParity:
         turn, turn_state = self._events(fsm, {"city": "Paris"}, step=False)
         assert step == turn
         assert step_state == turn_state == "collect"
-        assert step == ["PRE_PROCESSING", "CONTEXT_UPDATE", "POST_PROCESSING"]
-        assert "PRE_TRANSITION" not in step
+        assert step == [
+            "turn/start",
+            "executor/start",
+            "executor/result",
+            "extraction",
+            "extraction/miss",
+            "stayed",
+            "turn/end",
+        ]
 
     def test_ambiguous(self):
         with patch("fsm_llm.engine.turn.transitions.Classifier") as classifier_cls:
@@ -392,10 +428,11 @@ class TestAdvanceHandlerParity:
         assert step == turn
         assert step_state == turn_state == "billing"
         assert step == [
-            "PRE_PROCESSING",
-            "PRE_TRANSITION",
-            "POST_TRANSITION",
-            "POST_PROCESSING",
+            "turn/start",
+            "executor/start",
+            "executor/result",
+            "moved",
+            "turn/end",
         ]
 
 
@@ -499,23 +536,8 @@ class TestAdvanceAtomicity:
             "history": list(instance.context.conversation.exchanges),
         }
 
-    def _prepared(self, llm: _ScriptedLLM) -> tuple[API, str]:
-        api, conv_id = _start(_trip_fsm(plan_speaks=True), llm)
-        instance = _instance(api, conv_id)
-        instance.context.working_memory = WorkingMemory()
-        instance.context.working_memory.set("core", "seen", "before")
-
-        def _touch_everything(context: dict[str, Any]) -> dict[str, Any]:
-            instance.context.working_memory.set("core", "seen", "during")
-            instance.context.metadata["touched"] = True
-            return {"entered_plan": True}
-
-        api.register_handler(
-            create_handler("touch")
-            .at(HandlerTiming.POST_TRANSITION)
-            .do(_touch_everything)
-        )
-        return api, conv_id
+    def _prepared(self, llm: _ScriptedLLM, **api_kwargs: Any) -> tuple[API, str]:
+        return _touching(_trip_fsm(plan_speaks=True), llm, **api_kwargs)
 
     def test_pass_2_failure_restores_the_whole_step(self):
         llm = _ScriptedLLM({"city": "Paris"}, fail_response=True)
@@ -532,39 +554,28 @@ class TestAdvanceAtomicity:
         llm.fail_response = False
         assert api.advance(conv_id).state_after == "plan"
 
-    def test_handler_failure_restores_the_whole_step(self):
+    def test_a_step_that_succeeds_keeps_what_it_wrote(self):
         llm = _ScriptedLLM({"city": "Paris"})
         api, conv_id = self._prepared(llm)
-
-        def _boom(context: dict[str, Any]) -> dict[str, Any]:
-            raise RuntimeError("post-processing exploded")
-
-        api.register_handler(
-            create_handler("boom")
-            .at(HandlerTiming.POST_PROCESSING)
-            .critical()
-            .do(_boom)
-        )
         before = self._snapshot(api, conv_id)
 
-        with pytest.raises(FSMError, match="post-processing exploded"):
-            api.advance(conv_id)
+        assert api.advance(conv_id).state_after == "plan"
 
-        assert self._snapshot(api, conv_id) == before
-        assert llm.response_requests == []
+        after = self._snapshot(api, conv_id)
+        assert after["data"]["entered_plan"] is True
+        assert after["metadata"]["touched"] is True
+        assert after["memory"] != before["memory"]
 
-    def test_failed_step_fires_error_handlers(self):
+    def test_failed_step_is_logged_with_the_error_type_and_never_its_text(self):
         llm = _ScriptedLLM({"city": "Paris"}, fail_response=True)
-        api, conv_id = self._prepared(llm)
-        seen: list[str] = []
-        api.register_handler(
-            create_handler("on_error")
-            .at(HandlerTiming.ERROR)
-            .do(lambda context: seen.append(context["_error"]) or {})
-        )
+        log = EventLog()
+        api, conv_id = self._prepared(llm, event_log=log)
         with pytest.raises(LLMResponseError):
             api.advance(conv_id)
-        assert seen == ["provider down"]
+        (end,) = log.query(conv_id, types=["turn/end"])
+        assert end["error_type"] == "LLMResponseError"
+        assert end["outcome"] == "rolled_back"
+        assert "provider down" not in str(end)
 
     def test_failed_step_pops_no_unrelated_history_entry(self):
         llm = _ScriptedLLM({"city": "Paris"}, fail_response=True)
@@ -605,21 +616,18 @@ class TestAdvanceGuards:
             api.advance(conv_id)
         assert api.get_conversation_history(conv_id) == history
 
-    def test_reentrant_call_from_a_handler_raises(self):
+    def test_reentrant_call_from_inside_the_step_raises(self):
         llm = _ScriptedLLM({"city": "Paris"})
         api, conv_id = _start(_trip_fsm(), llm)
         caught: list[BaseException] = []
 
-        def _reenter(context: dict[str, Any]) -> dict[str, Any]:
+        def _reenter() -> None:
             try:
                 api.advance(conv_id)
             except FSMError as e:
                 caught.append(e)
-            return {}
 
-        api.register_handler(
-            create_handler("reenter").at(HandlerTiming.PRE_PROCESSING).do(_reenter)
-        )
+        llm.on_extract = _reenter
 
         result = api.advance(conv_id)
 
@@ -790,22 +798,9 @@ def _full_snapshot(api: API, conv_id: str) -> dict[str, Any]:
 
 
 def _prepared_stream(llm: _StreamingLLM, **api_kwargs: Any) -> tuple[API, str]:
-    """Trip FSM with a speaking ``plan`` state, working memory, and a
-    POST_TRANSITION handler that writes data, metadata and working memory."""
-    api, conv_id = _start(_trip_fsm(plan_speaks=True), llm, **api_kwargs)
-    instance = _instance(api, conv_id)
-    instance.context.working_memory = WorkingMemory()
-    instance.context.working_memory.set("core", "seen", "before")
-
-    def _touch_everything(context: dict[str, Any]) -> dict[str, Any]:
-        instance.context.working_memory.set("core", "seen", "during")
-        instance.context.metadata["touched"] = True
-        return {"entered_plan": True}
-
-    api.register_handler(
-        create_handler("touch").at(HandlerTiming.POST_TRANSITION).do(_touch_everything)
-    )
-    return api, conv_id
+    """Trip FSM with a speaking ``plan`` state, working memory, and a step out of
+    ``collect`` that writes data, metadata and working memory (``_touching``)."""
+    return _touching(_trip_fsm(plan_speaks=True), llm, **api_kwargs)
 
 
 class TestAdvanceStream:
@@ -953,27 +948,6 @@ class TestAdvanceStream:
         assert after["metadata"]["touched"] is True
         assert after["memory"] != before["memory"]
 
-    def test_post_processing_failure_restores_the_whole_step(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-
-        def _boom(context: dict[str, Any]) -> dict[str, Any]:
-            raise RuntimeError("post-processing exploded")
-
-        api.register_handler(
-            create_handler("boom")
-            .at(HandlerTiming.POST_PROCESSING)
-            .critical()
-            .do(_boom)
-        )
-        before = _full_snapshot(api, conv_id)
-
-        with pytest.raises(FSMError, match="post-processing exploded"):
-            list(api.advance_stream(conv_id))
-
-        assert _full_snapshot(api, conv_id) == before
-        assert llm.stream_requests == []
-
     def test_failed_stream_pops_no_unrelated_history_entry(self):
         llm = _StreamingLLM({"city": "Paris"}, fail_after=0)
         api, conv_id = _prepared_stream(llm)
@@ -1006,34 +980,28 @@ class TestAdvanceStream:
         assert len(calls) == 1
         assert api.get_conversation_history(conv_id)[-1] == {"user": "earlier"}
 
-    def test_failed_stream_fires_error_handlers(self):
+    def test_failed_stream_is_logged_with_the_error_type(self):
         llm = _StreamingLLM({"city": "Paris"}, fail_after=1)
-        api, conv_id = _prepared_stream(llm)
-        errors: list[str] = []
-        api.register_handler(
-            create_handler("on_error")
-            .at(HandlerTiming.ERROR)
-            .do(lambda context: errors.append(context["_error"]) or {})
-        )
+        log = EventLog()
+        api, conv_id = _prepared_stream(llm, event_log=log)
 
         with pytest.raises(LLMResponseError):
             list(api.advance_stream(conv_id))
 
-        assert errors == ["stream broke"]
+        (end,) = log.query(conv_id, types=["turn/end"])
+        assert end["error_type"] == "LLMResponseError"
+        assert "stream broke" not in str(end)
 
-    def test_closed_stream_fires_no_error_handler(self):
+    def test_closed_stream_is_logged_as_abandoned_with_no_error_type(self):
         llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-        errors: list[str] = []
-        api.register_handler(
-            create_handler("on_error")
-            .at(HandlerTiming.ERROR)
-            .do(lambda context: errors.append(context["_error"]) or {})
-        )
+        log = EventLog()
+        api, conv_id = _prepared_stream(llm, event_log=log)
         stream = api.advance_stream(conv_id)
         next(stream)
         stream.close()
-        assert errors == []
+        (end,) = log.query(conv_id, types=["turn/end"])
+        assert "error_type" not in end
+        assert end["outcome"] == "abandoned"
 
     def test_unexpected_error_is_wrapped_as_fsm_error(self):
         llm = _StreamingLLM({"city": "Paris"})
@@ -1080,42 +1048,44 @@ class TestAdvanceStream:
         assert llm.stream_requests == []
         assert llm.response_requests == []
 
-    # -- handler parity ----------------------------------------------------
+    # -- event parity ------------------------------------------------------
 
     def _events(self, *, step: bool) -> tuple[list[str], str, list[str]]:
-        llm = _StreamingLLM({"city": "Paris"})
-        api = API.from_definition(_trip_fsm(plan_speaks=True), llm_interface=llm)
-        events = _record_all_timings(api)
+        api, log = _logged(
+            _trip_fsm(plan_speaks=True), _StreamingLLM({"city": "Paris"})
+        )
         conv_id, _ = api.start_conversation()
-        events.clear()
+        started = _last_seq(log, conv_id)
         if step:
             chunks = list(api.advance_stream(conv_id))
         else:
             chunks = list(api.converse_stream("go on", conv_id))
+        events = _turn_events(log, conv_id, started)
         return events, api.get_current_state(conv_id), chunks
 
-    def test_handler_sequence_equals_converse_stream(self):
+    def test_event_sequence_equals_converse_stream(self):
         step, step_state, step_chunks = self._events(step=True)
         turn, turn_state, turn_chunks = self._events(step=False)
         assert step == turn
         assert step_state == turn_state == "plan"
         assert step_chunks == turn_chunks == _CHUNKS
         assert step == [
-            "PRE_PROCESSING",
-            "CONTEXT_UPDATE",
-            "PRE_TRANSITION",
-            "POST_TRANSITION",
-            "POST_PROCESSING",
+            "turn/start",
+            "executor/start",
+            "executor/result",
+            "extraction",
+            "moved",
+            "turn/end",
         ]
 
-    def test_handler_sequence_equals_advance(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api = API.from_definition(_trip_fsm(plan_speaks=True), llm_interface=llm)
-        events = _record_all_timings(api)
+    def test_event_sequence_equals_advance(self):
+        api, log = _logged(
+            _trip_fsm(plan_speaks=True), _StreamingLLM({"city": "Paris"})
+        )
         conv_id, _ = api.start_conversation()
-        events.clear()
+        started = _last_seq(log, conv_id)
         api.advance(conv_id)
-        assert events == self._events(step=True)[0]
+        assert _turn_events(log, conv_id, started) == self._events(step=True)[0]
 
     # -- history and prompts -----------------------------------------------
 
@@ -1172,21 +1142,18 @@ class TestAdvanceStream:
             list(pipeline.advance_stream(_instance(api, conv_id), conv_id))
         assert llm.field_requests == []
 
-    def test_reentrant_stream_from_a_handler_raises(self):
+    def test_reentrant_stream_from_inside_the_step_raises(self):
         llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
+        api, conv_id = _start(_trip_fsm(plan_speaks=True), llm)
         caught: list[BaseException] = []
 
-        def _reenter(context: dict[str, Any]) -> dict[str, Any]:
+        def _reenter() -> None:
             try:
                 list(api.advance_stream(conv_id))
             except FSMError as e:
                 caught.append(e)
-            return {}
 
-        api.register_handler(
-            create_handler("reenter").at(HandlerTiming.PRE_PROCESSING).do(_reenter)
-        )
+        llm.on_extract = _reenter
 
         assert list(api.advance_stream(conv_id)) == _CHUNKS
 

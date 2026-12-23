@@ -14,7 +14,7 @@ seeds the transcript, the instructions are copied from the native prompt when by
 compared). Each row asserts a MEASURED difference and names the blocker it proves. A row going
 red later means the blocker moved: read it, then re-decide.
 
-Blockers measured (B1 to B8):
+Blockers measured (B1 to B8; B4 measured the handler moments and has no row now):
 
 - B1 methods and bytes: the native turn calls `generate_response`, `extract_field`,
   `extract_bulk_data` and `generate_response_stream`; every `llm` state calls `complete`. The
@@ -28,9 +28,6 @@ Blockers measured (B1 to B8):
 - B3 history and typed data: the `llm` form writes no history and the reply is the raw JSON text
   in a result record; it has no `extract` field, so `name`, `item` and `user_intent` are never
   context keys and no edge can gate on them (Phase 1.4 is unbuilt).
-- B4 handlers: PRE_PROCESSING, POST_PROCESSING, PRE_TRANSITION and POST_TRANSITION fire once per
-  message natively and once per hop (three per message here) in the expansion; keeping the
-  native moments needs a turn-group marker, which is a turn driver under another name.
 - B5 streaming: `converse_stream` has no `llm` equivalent; the stream of the expansion is empty.
 - B6 classification: the classifier schema, the confidence threshold and the fallback intent
   are native only; an `llm` state returns the model's text.
@@ -45,7 +42,7 @@ Not a blocker: `check_fsm` accepts the expansion (hollow and silent states are a
 
 Verdict: NO-GO. `conversation` stays a native form (6.3). No row of the whole corpus can be
 equal, and every native feature that the corpus pins (extraction, classification thresholds,
-history, handler moments, streaming, roles) would have to be re-implemented inside an `llm`
+history, streaming, roles) would have to be re-implemented inside an `llm`
 executor, so a derived form would MOVE `engine/turn/` and `kinds/conversation/`, not delete
 them. See decisions.md D-025 of the plan.
 """
@@ -65,7 +62,6 @@ from fsm_llm import API
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify.check import check_fsm
-from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.test_fsm_llm import kind_corpus as kc
@@ -314,30 +310,10 @@ def _methods(llm: ScriptedLLM) -> list[str]:
     return [method for method, _request in llm.call_history]
 
 
-def _attach_timings(api: API, log: list[str]) -> None:
-    """One handler per timing, each noting its own name when it fires."""
-    for timing in HandlerTiming:
-        api.register_handler(
-            create_handler(f"note_{timing.name}")
-            .at(timing)
-            .do(lambda _ctx, name=timing.name: (log.append(name), {})[1])
-        )
-
-
-def _native_run(
-    definition: dict[str, Any],
-    llm: ScriptedLLM,
-    message: str,
-    *,
-    log: list[str] | None = None,
-) -> Run:
+def _native_run(definition: dict[str, Any], llm: ScriptedLLM, message: str) -> Run:
     api = API.from_definition(definition, llm_interface=llm)
-    if log is not None:
-        _attach_timings(api, log)
     conversation_id, opening = api.start_conversation()
     started = _methods(llm)
-    if log is not None:
-        log.append("--message")
     reply = api.converse(message, conversation_id)
     return Run(api, conversation_id, llm, opening, started, reply)
 
@@ -348,19 +324,14 @@ def _derived_run(
     message: str,
     *,
     seed: dict[str, list[dict[str, str]]] | None,
-    log: list[str] | None = None,
 ) -> Run:
     """Start, run to the wait, send the notice, run on. *seed*: the host writes the transcript
     of the extract state (the only way the message can reach it, B2)."""
     api = API.from_definition(definition, llm_interface=llm)
-    if log is not None:
-        _attach_timings(api, log)
     conversation_id, opening = api.start_conversation(initial_context=dict(SEED))
     started = _methods(llm)
     api.run_until_terminal(conversation_id, max_steps=10)
     assert api.get_suspension(conversation_id) is Reason.AWAITING_NOTICE
-    if log is not None:
-        log.append("--message")
     api.notify(conversation_id, "message", {"text": message})
     if seed is not None:
         api.update_context(conversation_id, seed)
@@ -369,16 +340,16 @@ def _derived_run(
     return Run(api, conversation_id, llm, opening, started, reply)
 
 
-def _native_greet_run(log: list[str] | None = None, **llm_args: Any) -> Run:
+def _native_greet_run(**llm_args: Any) -> Run:
     llm = ScriptedLLM(
         extraction_data={"name": "Ada"},
         responses={"greet": "Hello", "done": "Bye"},
         **llm_args,
     )
-    return _native_run(_native_greet(), llm, MESSAGE, log=log)
+    return _native_run(_native_greet(), llm, MESSAGE)
 
 
-def _derived_greet_run(*, seed: bool = True, log: list[str] | None = None) -> Run:
+def _derived_greet_run(*, seed: bool = True) -> Run:
     llm = ScriptedLLM(
         [
             final_reply('{"message":"Hello"}'),
@@ -389,7 +360,7 @@ def _derived_greet_run(*, seed: bool = True, log: list[str] | None = None) -> Ru
     transcript = (
         {"_extract_messages": [{"role": "user", "content": MESSAGE}]} if seed else None
     )
-    return _derived_run(_derived_greet(), llm, MESSAGE, seed=transcript, log=log)
+    return _derived_run(_derived_greet(), llm, MESSAGE, seed=transcript)
 
 
 def _classifier_reply(confidence: float) -> Any:
@@ -522,15 +493,6 @@ class TestOrderHistoryAndData:
         data = derived.api.get_data(derived.conversation_id)
         assert not {"item", "user_intent"} & set(data)
         assert json.loads(data["item_result"]["text"]) == {"item": "lamp"}
-
-
-# --------------------------------------------------------------
-# B4: handler timings
-# --------------------------------------------------------------
-
-
-def _after_message(log: list[str]) -> Counter[str]:
-    return Counter(log[log.index("--message") + 1 :])
 
 
 # --------------------------------------------------------------

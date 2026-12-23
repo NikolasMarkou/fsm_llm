@@ -237,7 +237,7 @@ def _narrowing(
     state: State, sid: str, mentions: dict[str, set[str]], outside: frozenset[str]
 ) -> dict[str, tuple[str, tuple[str, ...]]]:
     """Keys whose value the state's own extraction types: bool, number or
-    intent name. Only a key no other state mentions, no input and no handler
+    intent name. Only a key no other state mentions and no input
     can supply (another producer could write another type)."""
     return {
         k: v

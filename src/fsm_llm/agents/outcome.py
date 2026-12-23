@@ -323,7 +323,7 @@ class OutcomeMixin:
             return False, forced
         if answer_cut_off:
             return False, StopReason.TRUNCATED
-        # A pattern with a stricter success rule states it through a handler-recorded `no_result`, read HERE: never compute success in the pattern or put NO_RESULT in FORCED_STOP_REASONS.
+        # A pattern with a stricter success rule states it through a recorded `no_result`, read HERE: never compute success in the pattern or put NO_RESULT in FORCED_STOP_REASONS.
         if final_context.get(ContextKeys.FORCED_STOP_REASON) == StopReason.NO_RESULT:
             return False, StopReason.NO_RESULT
         # Planner patterns need real EXECUTION EVIDENCE, not just an answer key or a tool call: a planner can write an answer having executed nothing.
@@ -353,7 +353,7 @@ def forced_stop_skip(context: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def recorded_forced_reason(context: Mapping[str, Any]) -> StopReason | None:
-    """The ``FORCED_STOP_REASONS`` member a handler recorded, else ``None``."""
+    """The ``FORCED_STOP_REASONS`` member the run recorded, else ``None``."""
     reason = context.get(ContextKeys.FORCED_STOP_REASON)
     if isinstance(reason, str) and reason in FORCED_STOP_REASONS:
         return StopReason(reason)
@@ -487,7 +487,7 @@ _HITL_CTOR_KWARGS: frozenset[str] = frozenset(
 
 def reject_misplaced_kwargs(pattern: str, api_kwargs: Mapping[str, Any]) -> None:
     """Raise ``TypeError`` for a keyword that only lands in *api_kwargs* by mistake."""
-    # A denylist, not a whitelist: refuse only misplaced agent keywords, because unknown kwargs (`seed`, `timeout`, `handlers`, ...) are legitimate API/litellm passthrough.
+    # A denylist, not a whitelist: refuse only misplaced agent keywords, because unknown kwargs (`seed`, `timeout`, ...) are legitimate API/litellm passthrough.
     misplaced = sorted(
         k for k in api_kwargs if k in MISPLACED_AGENT_KWARGS or k in _HITL_CTOR_KWARGS
     )

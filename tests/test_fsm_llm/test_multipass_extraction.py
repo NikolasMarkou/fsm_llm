@@ -23,7 +23,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
-from fsm_llm.handlers import HandlerSystem
 from fsm_llm.llm import LLMInterface
 
 
@@ -135,7 +134,6 @@ def _make_pipeline(fsm_def=None, llm=None):
         data_extraction_prompt_builder=DataExtractionPromptBuilder(),
         response_generation_prompt_builder=ResponseGenerationPromptBuilder(),
         transition_evaluator=TransitionEvaluator(),
-        handler_system=HandlerSystem(),
         fsm_resolver=resolver,
     )
 

@@ -233,7 +233,7 @@ class ConversationExtractionMixin(_ConversationSurface):
                 instance, user_message, state, conversation_id
             )
             bulk_failed = isinstance(bulk_data, _BulkFailed)
-            # Never overwrite a value already set in context (by a handler, for example).
+            # Never overwrite a value already set in context (by a `set` binding, for example).
             if bulk_data:
                 existing = instance.context.data
                 bulk_data = {

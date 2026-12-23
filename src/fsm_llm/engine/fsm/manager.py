@@ -23,7 +23,6 @@ from fsm_llm.constants import (
     DEFAULT_MAX_HISTORY_SIZE,
     DEFAULT_MAX_MESSAGE_LENGTH,
 )
-from fsm_llm.context import commit_with_key_rollback
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
     DataExtractionPromptConfig,
@@ -48,7 +47,7 @@ from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
 from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.engine.turn import MessagePipeline
-from fsm_llm.handlers import HandlerErrorMode, HandlerSystem, HandlerTiming
+from fsm_llm.engine.turn.message_pipeline import refuse_handler_keywords
 from fsm_llm.llm import LLMInterface
 from fsm_llm.logging import logger
 
@@ -84,13 +83,12 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         transition_evaluator: TransitionEvaluator | None = None,
         max_history_size: int = DEFAULT_MAX_HISTORY_SIZE,
         max_message_length: int = DEFAULT_MAX_MESSAGE_LENGTH,
-        handler_system: HandlerSystem | None = None,
-        handler_error_mode: HandlerErrorMode | str | None = None,
         max_fsm_cache_size: int = DEFAULT_MAX_FSM_CACHE_SIZE,
         *,
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
         tools: ToolSource | None = None,
+        **removed: Any,
     ):
         """Create the manager.
 
@@ -102,11 +100,8 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
           manager does not check a definition against it (``API`` does, at its entries).
         - ``tools``: a ``ToolRegistry`` whose tools are targets of a ``call`` state by name.
           A different registry beside the one of ``roles=`` is a ``ValueError``.
-
-        ``handler_error_mode`` (default ``None``: ``continue``) configures the manager's own
-        ``HandlerSystem``; a ``ValueError`` when given beside ``handler_system``, whose own mode
-        applies.
         """
+        refuse_handler_keywords("FSMManager", removed)
         if llm_interface is None:
             raise ValueError("llm_interface is required and cannot be None")
         # Never relax this to `>= 0` to mean "no cache": the eviction branch pops an empty OrderedDict at a bound of 0 and every start fails.
@@ -142,12 +137,6 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         # under ``_lock`` after ``conv_lock`` is acquired; discarded WITHOUT any
         # lock in the ``finally`` (a lone ``set.discard`` is atomic under the GIL).
         self._active_turns: set[str] = set()
-        # Conversation ids whose update_context or END handlers are being dispatched OUT of
-        # a turn (no ``_active_turns`` entry, which ``peek_turn`` reports as "turn in flight").
-        # ``_enter_turn`` refuses a turn on such an id, so a handler cannot start a nested turn
-        # of the same frame (a turn that first pushes a call child runs on the child's id and
-        # is not refused). Set and discarded by the dispatching call, taking no lock.
-        self._out_of_turn_handlers: set[str] = set()
         # Lifetime turn budgets (``budget.py``): one record per manager conversation id that
         # was given a limit. Written under ``_lock`` with the instance, charged in
         # ``_enter_turn``, dropped with the instance.
@@ -167,20 +156,6 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         max_history_size = limits.max_history_size
         self.max_history_size = max_history_size
         self.max_message_length = max_message_length
-
-        # Handler system
-        if handler_system is not None and handler_error_mode is not None:
-            raise ValueError(
-                "handler_error_mode is ignored beside handler_system: "
-                "set the mode on the HandlerSystem"
-            )
-        self.handler_system = handler_system or HandlerSystem(
-            handler_error_mode=(
-                HandlerErrorMode.CONTINUE
-                if handler_error_mode is None
-                else handler_error_mode
-            )
-        )
 
         # Prompt builders (stored for attribute access by tests/API)
         # Pass the validated `max_history_size` unchanged as `max_history_messages`; never `2 *` it (default prompts would grow from 5 to 10 messages).
@@ -212,7 +187,6 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             data_extraction_prompt_builder=self.data_extraction_prompt_builder,
             response_generation_prompt_builder=self.response_generation_prompt_builder,
             transition_evaluator=self.transition_evaluator,
-            handler_system=self.handler_system,
             fsm_resolver=self.get_fsm_definition,
             field_extraction_prompt_builder=self.field_extraction_prompt_builder,
             targets=targets,
@@ -224,14 +198,6 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             f"Enhanced FSM Manager initialized with the 2-pass architecture - "
             f"history_size={max_history_size}, message_length={max_message_length}"
         )
-
-    # ----------------------------------------------------------
-    # Handler registration
-    # ----------------------------------------------------------
-
-    def register_handler(self, handler):
-        """Register a handler with the system."""
-        self.handler_system.register_handler(handler)
 
     # ----------------------------------------------------------
     # FSM definition cache
@@ -323,10 +289,10 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def update_conversation_context(
         self, conversation_id: str, context_update: dict[str, Any], log: Any = None
     ) -> None:
-        """Update conversation context data and run the CONTEXT_UPDATE handlers.
+        """Update conversation context data.
 
         Raises ``FSMError`` for an unknown conversation or one that is being processed
-        (never waits). A handler that fails rolls back only the keys this call wrote.
+        (never waits).
         """
         if not isinstance(context_update, dict):
             raise FSMError("context_update must be a dictionary")
@@ -348,28 +314,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         try:
             if context_update:
                 log.info(f"Updating context with keys: {list(context_update.keys())}")
-
-                # Roll back only the keys this call wrote if the CONTEXT_UPDATE pass raises; never a full `context.data` deep copy, the deltas of handlers that succeeded survive.
-                def dispatch_context_update() -> None:
-                    # no turn is in flight here: the marker is what refuses a
-                    # converse() from these handlers (see `_enter_turn`)
-                    with self._handlers_out_of_turn(conversation_id):
-                        self._execute_handlers(
-                            HandlerTiming.CONTEXT_UPDATE,
-                            conversation_id,
-                            updated_keys=set(context_update.keys()),
-                        )
-
-                commit_with_key_rollback(
-                    instance.context,
-                    context_update,
-                    dispatch_context_update,
-                    lambda handler_err: log.error(
-                        f"CONTEXT_UPDATE handler failed "
-                        f"({type(handler_err).__name__}: {handler_err}), rolling "
-                        f"back keys {sorted(context_update)}"
-                    ),
-                )
+                instance.context.update(context_update)
         finally:
             # The gate is ticket-owned: a cleanup never frees it. A mismatched release is a
             # defect and surfaces (no swallow).
@@ -380,11 +325,11 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     # ----------------------------------------------------------
 
     def _cleanup_conversation_resources(self, conversation_id: str) -> None:
-        """Drop the manager's records of one conversation, running no handler.
+        """Drop the manager's records of one conversation.
 
         Pops the instance, the gate, the turn budget and the frame bindings under ``_lock``;
         an unknown id is a no-op. The API's teardown of a half-restored conversation calls
-        it on purpose: that must run no END handler.
+        it.
         """
         with self._lock:
             self.instances.pop(conversation_id, None)
@@ -394,11 +339,11 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             self._bindings.drop(conversation_id)
 
     def detach_conversations(self, conversation_ids: Sequence[str]) -> None:
-        """Drop the records of the frames of one stack at once, running no handler.
+        """Drop the records of the frames of one stack at once.
 
         For ``API.detach``. Under ONE ``_lock`` hold it refuses with ``FSMError``, dropping
-        nothing, when any of *conversation_ids* has a turn or an ``update_context`` or END
-        handler in flight or its gate is held by another owner. Every gate is taken WITHOUT
+        nothing, when any of *conversation_ids* has a turn in flight or its gate is held by
+        another owner. Every gate is taken WITHOUT
         waiting, so no turn can start between the check and the drop.
         """
         taken: list[TurnGate] = []
@@ -406,10 +351,8 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             with self._lock:
                 for conversation_id in conversation_ids:
                     gate = self._conversation_locks.get(conversation_id)
-                    if (
-                        conversation_id in self._active_turns
-                        or conversation_id in self._out_of_turn_handlers
-                        or (gate is not None and not gate.acquire(blocking=False))
+                    if conversation_id in self._active_turns or (
+                        gate is not None and not gate.acquire(blocking=False)
                     ):
                         raise FSMError(
                             f"Conversation {conversation_id} is being processed: it cannot "
@@ -480,12 +423,11 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
 
     @with_conversation_context
     def end_conversation(self, conversation_id: str, log: Any = None) -> None:
-        """Run the END_CONVERSATION handlers, then drop the conversation's records.
+        """Drop the conversation's records.
 
         Waits for a running turn at most ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS`` and then
         raises ``ConversationBusyError`` with nothing changed. Raises ``FSMError`` for an
-        unknown id or one another end removed meanwhile. The records are dropped even when
-        a handler raises.
+        unknown id or one another end removed meanwhile.
         """
         with self._lock:
             instance, conv_lock = _conversation_entry(
@@ -503,12 +445,10 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
                 conv_lock.release()
                 raise
         try:
-            with self._handlers_out_of_turn(conversation_id):
-                self._execute_handlers(HandlerTiming.END_CONVERSATION, conversation_id)
-        finally:
             # Clean up while holding conv_lock. Taking `_lock` here is safe: a turn takes
             # conv_lock non-blocking under `_lock`, so no circular wait can form.
             self._cleanup_conversation_resources(conversation_id)
+        finally:
             if conv_lock is not None:
                 conv_lock.release()
         log.info(f"Conversation {conversation_id} ended")
@@ -516,7 +456,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def prune_orphaned_locks(self) -> list[str]:
         """Remove locks for conversations that no longer have active instances.
 
-        Pure lock bookkeeping: no handler runs and no conversation ends. Returns the
+        Pure lock bookkeeping: no conversation ends. Returns the
         pruned conversation ids.
         """
         with self._lock:
@@ -528,28 +468,3 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         if stale_ids:
             logger.info(f"Cleaned up {len(stale_ids)} stale conversation locks")
         return stale_ids
-
-    # ----------------------------------------------------------
-    # Pipeline delegation
-    # ----------------------------------------------------------
-
-    def _execute_handlers(
-        self,
-        timing: HandlerTiming,
-        conversation_id: str,
-        current_state: str | None = None,
-        target_state: str | None = None,
-        updated_keys: set[str] | None = None,
-        error_context: dict[str, Any] | None = None,
-    ) -> None:
-        """Execute handlers at specified timing point."""
-        if conversation_id not in self.instances:
-            return
-        self._pipeline.execute_handlers(
-            self.instances[conversation_id],
-            timing,
-            current_state=current_state,
-            target_state=target_state,
-            updated_keys=updated_keys,
-            error_context=error_context,
-        )

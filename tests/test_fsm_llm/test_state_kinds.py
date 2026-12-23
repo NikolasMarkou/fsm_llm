@@ -874,12 +874,12 @@ class TestVerifierHooks:
                 ):
                     out.append(
                         f"State '{state_id}' {channel} names '{key}', a key only "
-                        "handlers or an llm call write: it is never "
+                        "the host or an llm call writes: it is never "
                         "extracted"
                     )
         return out
 
-    _WANTED = ("LLM state '", "a key only handlers or an llm call")
+    _WANTED = ("LLM state '", "a key only the host or an llm call")
 
     @staticmethod
     def _stage_warnings(fsm_data: dict[str, Any]) -> list[str]:

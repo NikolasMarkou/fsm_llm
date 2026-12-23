@@ -2,7 +2,7 @@
 
 The later flip of the log default is one line only if a logged run is, to a caller, the run it
 would have been without the log. This file proves that for the five product paths no earlier
-parity row covers together (a registry tool in a handler, a ``react agent`` run with a tool, the
+parity row covers together (a registry tool the host runs, a ``react agent`` run with a tool, the
 greeting, an approval that is granted and then denied, a ``call`` run), through the SYNC entry
 points (no event loop) and the ASYNC ones (lane threads write the boundaries), with the default log in memory,
 at privacy ``values`` and at ``shape``. The cells live in ``event_log_parity_cells.py`` and run on a
@@ -45,11 +45,11 @@ GOLDEN = json.loads(cells.GOLDEN_PATH.read_text(encoding="utf-8"))
 _MUST = {
     "greeting": {"llm/request", "llm/response", "turn/start", "turn/end", "stack/push",
                  "stack/pop", "context/record", "transition"},
-    "tool": {"tool/call", "tool/result", "handler", "llm/request", "turn/end"},
-    "react": {"tool/call", "tool/result", "extraction", "handler", "llm/request"},
+    "tool": {"tool/call", "tool/result", "context/record", "llm/request", "turn/end"},
+    "react": {"tool/call", "tool/result", "extraction", "llm/request"},
     "approval": {"approval/request", "approval/outcome", "tool/call", "tool/result",
-                 "extraction", "handler"},
-    "call": {"executable/resolve", "stack/push", "stack/pop", "handler", "llm/request"},
+                 "extraction"},
+    "call": {"executable/resolve", "stack/push", "stack/pop", "llm/request"},
 }  # fmt: skip
 #: the types the product writes; the one declared type nothing writes yet
 PRODUCED_FINAL = frozenset(
@@ -58,8 +58,7 @@ PRODUCED_FINAL = frozenset(
         "tool/call", "tool/result", "approval/request", "approval/outcome", "transition",
         "decision", "executor/start", "executor/result", "stack/push", "stack/pop",
         "context/record", "extraction", "extraction/miss", "intent/out_of_scope",
-        "handler", "executable/resolve", "run/start", "run/end", "notice/send",
-        "notice/deliver",
+        "executable/resolve", "run/start", "run/end", "notice/send", "notice/deliver",
     }
 )  # fmt: skip
 #: the declared type nothing writes (``run/start`` and ``run/end`` are produced again by a

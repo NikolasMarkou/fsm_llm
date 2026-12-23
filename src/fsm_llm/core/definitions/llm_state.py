@@ -39,9 +39,9 @@ class LLMStateConfig(BaseModel):
     only while ``result_key`` is unset (skip-if-set): the consumer clears it once it has
     acted on the result, and a transition INTO the state blanks the record it wrote itself.
 
-    The transcript under ``messages_key`` is owned by the consumer (handlers
-    append to it, for example with ``fsm_llm.llm.tool_exchange``, or a ``call`` state
-    writes it through ``returns``); an llm state never writes it and never runs a tool. A turn is refused with
+    The transcript under ``messages_key`` is owned by the consumer (the host appends to
+    it between two steps, for example with ``fsm_llm.llm.tool_exchange`` and
+    ``update_context``, or a ``call`` state writes it through ``returns``); an llm state never writes it and never runs a tool. A turn is refused with
     ``LLMResponseError`` and nothing is sent when:
       - the transcript is not a list, or ``fsm_llm.llm.check_tool_transcript``
         rejects it (an assistant tool-call message without exactly one tool

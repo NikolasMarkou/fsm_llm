@@ -302,37 +302,6 @@ class TestCleanContextKeys:
         assert "name" in result
 
 
-class TestContextCompactorCompact:
-    """Tests for ContextCompactor.compact() — transient key cleanup."""
-
-    def test_ignores_missing_transient_keys(self):
-        compactor = ContextCompactor(transient_keys={"action", "action_result"})
-        context = {"name": "bot"}
-        result = compactor.compact(context)
-        assert result == {}
-
-    def test_empty_transient_keys(self):
-        compactor = ContextCompactor()
-        context = {"action": "something"}
-        result = compactor.compact(context)
-        assert result == {}
-
-
-class TestContextCompactorPrune:
-    """Tests for ContextCompactor.prune() — state-entry pruning."""
-
-    def test_ignores_missing_keys(self):
-        compactor = ContextCompactor(prune_on_entry={"review": {"a", "b", "c"}})
-        context = {"_current_state": "review", "a": 1}
-        result = compactor.prune(context)
-        assert result == {"a": None}
-
-
-# ==============================================================
-# Conversation search tests
-# ==============================================================
-
-
 class TestConversationSearch:
     """Tests for Conversation.search()."""
 
@@ -3414,18 +3383,10 @@ def _verdict(out: dict, key: Any, value: Any) -> str:
     return f"rewritten to {out[key]!r}"
 
 
-class TestContextCompactorUsesClearKeysDelta:
-    """F-AF-02: same validation and same clear rule as ``clear_keys_delta``."""
+class TestContextCompactorOnlySummarizes:
+    def test_the_key_clearing_callbacks_and_their_keywords_are_gone(self):
+        compactor = ContextCompactor()
 
-    def test_none_arguments_still_mean_nothing_to_clear(self):
-        compactor = ContextCompactor(transient_keys=None, prune_on_entry=None)
-        assert compactor.compact({"a": 1}) == {}
-        assert compactor.prune({"_current_state": "s", "a": 1}) == {}
-
-    def test_a_key_holding_none_is_not_cleared(self):
-        compactor = ContextCompactor(
-            transient_keys={"x", "y"}, prune_on_entry={"s": {"x", "y"}}
-        )
-        context = {"x": None, "y": 1, "_current_state": "s"}
-        assert compactor.compact(context) == {"y": None}
-        assert compactor.prune(context) == {"y": None}
+        assert not hasattr(compactor, "compact") and not hasattr(compactor, "prune")
+        with pytest.raises(TypeError):
+            ContextCompactor(transient_keys={"x"})  # type: ignore[call-arg]

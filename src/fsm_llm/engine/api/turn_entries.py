@@ -161,7 +161,7 @@ class TurnEntriesMixin(_ApiSurface):
         ``max_steps`` and ``max_seconds`` are the lifetime turn budget of this
         conversation, instead of the ``API`` default (``ValueError`` when invalid).
         ``_suppress_start`` and ``_conversation_id`` are internal: a restore skips
-        the START_CONVERSATION handlers and the greeting, a resume keeps its id.
+        the arrival effects and the greeting, a resume keeps its id.
 
         Raises ``FSMError`` when ``initial_context`` is neither ``None`` nor a dict,
         or the start failed (any other unexpected error is wrapped in it).
@@ -260,7 +260,7 @@ class TurnEntriesMixin(_ApiSurface):
     def advance(self, conversation_id: str) -> AdvanceResult:
         """Run one step of the current state with no user message.
 
-        The same turn as ``converse`` (handlers, extraction, transition
+        The same turn as ``converse`` (extraction, transition
         evaluation, Pass 2 from the post-transition state),
         resolved on the top of the FSM stack; nothing is appended to the history
         for a user and prompts carry no user message.
@@ -272,8 +272,8 @@ class TurnEntriesMixin(_ApiSurface):
 
         Raises ``ValueError`` for an unknown conversation ID and ``FSMError`` when
         the conversation has ended, a turn is already running for it, or the step
-        failed. A Pass-2 or POST_PROCESSING failure restores the whole turn; a
-        failure in a Pass-1 handler keeps what Pass 1 already committed.
+        failed. A Pass-2 failure restores the whole turn; a failure in Pass 1 keeps
+        what Pass 1 already committed.
         """
         return run_sync(self.aadvance(conversation_id))
 

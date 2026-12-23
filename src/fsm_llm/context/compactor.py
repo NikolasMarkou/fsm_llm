@@ -16,79 +16,21 @@ from fsm_llm.core.codes import Purpose
 from fsm_llm.core.definitions import (
     CONVERSATION_SUMMARY_MAX_CHARS,
     ResponseGenerationRequest,
-    checked_key_names,
     exchange_preview_lines,
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.llm.purpose import purpose_scope
 from fsm_llm.logging import logger
 
-from .commit import clear_keys_delta
 from .filtering import filter_context_tree, redact_non_json_leaf
 
 
 class ContextCompactor:
-    """Configurable context compaction for FSM conversations.
+    """Summarizes the exchanges of a conversation (``summarize``).
 
-    ``compact`` clears *transient_keys* every turn and ``prune`` clears the keys
-    *prune_on_entry* maps to a state when that state is entered. Both are handler
-    callbacks::
-
-        compactor = ContextCompactor(
-            transient_keys={"action_result"},
-            prune_on_entry={"review": {"structure_done"}},
-        )
-        api.register_handler(
-            api.create_handler("compactor")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .do(compactor.compact)
-        )
-        api.register_handler(
-            api.create_handler("pruner")
-            .at(HandlerTiming.POST_TRANSITION)
-            .do(compactor.prune)
-        )
+    A key that lives for one state is dropped by the document: ``clear`` on the state
+    that follows.
     """
-
-    def __init__(
-        self,
-        transient_keys: set[str] | None = None,
-        prune_on_entry: dict[str, set[str]] | None = None,
-    ) -> None:
-        self.transient_keys: set[str] = (
-            set()
-            if transient_keys is None
-            else set(checked_key_names(transient_keys, argument="transient_keys"))
-        )
-        self.prune_on_entry: dict[str, set[str]] = {
-            state: set(checked_key_names(keys, argument=f"prune_on_entry[{state!r}]"))
-            for state, keys in (prune_on_entry or {}).items()
-        }
-
-    def compact(self, context: dict[str, Any]) -> dict[str, Any]:
-        """Clear the transient keys of the previous turn (a ``PRE_PROCESSING`` callback).
-
-        Returns a delta of ``None`` for every transient key holding a value in
-        *context*; it never touches ``context.data`` itself.
-        """
-        removals = clear_keys_delta(self.transient_keys, context)
-        if removals:
-            logger.debug(f"Context compactor cleared transient keys: {list(removals)}")
-        return removals
-
-    def prune(self, context: dict[str, Any]) -> dict[str, Any]:
-        """Clear state-specific keys on entry (a ``POST_TRANSITION`` callback).
-
-        Reads ``_current_state`` to choose the keys. Returns a delta only, like
-        ``compact``.
-        """
-        target = context.get("_current_state", "")
-        removals = clear_keys_delta(self.prune_on_entry.get(target, set()), context)
-        if removals:
-            logger.debug(
-                f"Context compactor pruned keys on entry to '{target}': {list(removals)}"
-            )
-        return removals
 
     def summarize(
         self,

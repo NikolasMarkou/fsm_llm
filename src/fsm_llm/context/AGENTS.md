@@ -5,10 +5,10 @@ Purpose: The context layer: filters for context data, context writes with key ro
 
 ## Scope
 
-- In: the depth-bounded tree filter and the redaction of non-JSON leaves, `clean_context_keys`, `ContextCompactor`, the clear delta, the commit with key rollback, the cut-off record, and prompt assembly with its sanitizer and its prompt-side security filter.
-- Out: running turns, merging handler deltas, applying `context_scope.read_keys`, choosing a role, sending a request, parsing a reply (`engine/`, `llm/`). The bulk extraction prompt is assembled by the engine; `layout/` gives it only the context and history sections of a step with no user message.
-- Out: the rules that name an internal or a secret-looking key (`fsm_llm.constants`, `security/`), redaction by key name (`core/redaction.py`), the handler helper `clear_keys_on_entry` (`handlers/`).
-- Imports: the kernel, `core` and, in `compactor.py` only, `fsm_llm.llm` (the summary call). No engine, handlers, policy or subpackage module.
+- In: the depth-bounded tree filter and the redaction of non-JSON leaves, `clean_context_keys`, `ContextCompactor`, the cut-off record, and prompt assembly with its sanitizer and its prompt-side security filter.
+- Out: running turns, applying `context_scope.read_keys`, choosing a role, sending a request, parsing a reply (`engine/`, `llm/`). The bulk extraction prompt is assembled by the engine; `layout/` gives it only the context and history sections of a step with no user message.
+- Out: the rules that name an internal or a secret-looking key (`fsm_llm.constants`, `security/`), redaction by key name (`core/redaction.py`).
+- Imports: the kernel, `core` and, in `compactor.py` only, `fsm_llm.llm` (the summary call). No engine, policy or subpackage module.
 
 ## Layout
 
@@ -16,8 +16,8 @@ Purpose: The context layer: filters for context data, context writes with key ro
 | --- | --- |
 | `__init__.py` | Static `__all__`: re-exports of `commit` and `compactor`. `filtering` and `layout` are imported by module name |
 | `filtering.py` | `filter_context_tree` (the one recursive walker; the caller's `should_drop`, `on_drop` and `leaf` closures hold the policy), `redact_non_json_leaf`, `redacting_json_default` (a `json.dumps` `default=` hook), `ContextFilterError` |
-| `compactor.py` | `clean_context_keys` (cleans data that will be stored) and `ContextCompactor` (`compact`, `prune`, `summarize`) |
-| `commit.py` | `clear_keys_delta`, `commit_with_key_rollback`, `was_cut_off`, `record_cut_off` |
+| `compactor.py` | `clean_context_keys` (cleans data that will be stored) and `ContextCompactor` (`summarize`) |
+| `commit.py` | `was_cut_off`, `record_cut_off` |
 | `layout/__init__.py` | Static `__all__` of the prompt layout: the builders, their configs, the classification functions |
 | `layout/base.py` | `BasePromptBuilder` and `BasePromptConfig`: the tag sanitizer (`_SAFE_TAGS`, `_TAG_PATTERN`), the prompt-side security filter (`_filter_context_for_security`), the key-count cap, the history limits, `_history_messages` (the one role rule), the shared sections |
 | `layout/extraction.py` | `FieldExtractionPromptBuilder` (the prompt of one field) and `DataExtractionPromptBuilder.build_extraction_source_sections` (context and history sections of the bulk prompt) |
@@ -45,8 +45,6 @@ Filters:
 - The id of a spawned run is hidden from prompts by value (`is_spawned_handle`, `without_spawned_handles`), never by key name, and it stays in the records that settle reads.
 
 Writes:
-- `clear_keys_delta` returns `{}` when there is nothing to clear (handlers rely on it) and takes no "keep" predicate. A delta value of `None` means "delete this key"; `compact`, `prune` and `clear_keys_delta` only return deltas and never touch `context.data`.
-- `commit_with_key_rollback` is shallow on purpose: it restores or removes exactly the committed keys, takes no deep copy and never restores the whole `context.data`. A value a handler mutated in place is not undone; when a handler delta touched a committed key, the rollback wins. `BaseException` is not caught.
 - One cut-off key (`CONTEXT_KEY_CUT_OFF`) for every kind of reply, set only from the `truncated` flag of the response. Never derive a cut from text and never add a second key. The record is a new dict on each call.
 
 Prompts (`layout/`):
@@ -70,8 +68,7 @@ Prompts (`layout/`):
 
 - `ContextFilterError` (`FSMError` and `ValueError`): `filter_context_tree` met a cyclic input aliased past its work ceiling. No partial value is returned.
 - An over-deep or cyclic value is dropped and reported through `on_drop` (a WARNING in `clean_context_keys` and in the prompt filter), never raised.
-- `ValueError`: `clear_keys_delta` given `None` or a bare `str` as key names, `ContextCompactor` given a bare `str`; an invalid `BasePromptConfig` value at construction.
-- A handler error inside `commit_with_key_rollback` goes to `on_failure`, the committed keys are rolled back, and the error is re-raised unchanged.
+- `ValueError`: an invalid `BasePromptConfig` value at construction.
 - A failing summary call in `ContextCompactor.summarize` is logged at WARNING and replaced by the joined message previews.
 - A prompt section whose JSON cannot be dumped is dropped with a WARNING (`_dump_json`) and the rest of the prompt is built. The `validation_rules` of a field are dumped with a bare `json.dumps` and have no such guard.
 

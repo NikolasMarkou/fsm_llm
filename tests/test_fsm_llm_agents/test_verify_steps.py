@@ -26,7 +26,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import HandlerTiming, create_handler
 from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.pattern_inputs import pattern_fsm
@@ -483,17 +482,3 @@ class TestAFileThatTakesAStoreAndAVerifier:
             "verification_failed",
         )
         assert store.items == []
-
-
-class TestACancelOnTheSilentTurnOfAPrivateStep:
-    """A cancel that lands after the run loop checked the token, on the turn that enters the step: the engine
-    runs an ungated tool whatever the token says, so the step reads it."""
-
-    @staticmethod
-    def _cancel_in(state: str, token: CancelToken) -> Any:
-        def cancel(context: dict[str, Any]) -> dict[str, Any]:
-            if context.get("_current_state") == state:
-                token.cancel()
-            return {}
-
-        return create_handler("cancel").at(HandlerTiming.PRE_PROCESSING).do(cancel)

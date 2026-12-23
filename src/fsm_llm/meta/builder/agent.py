@@ -24,7 +24,7 @@ from .results import ResultsMixin
 from .runs import RunMixin
 from .session import SessionMixin
 
-# An ``Agent`` keyword the meta-builder does not read is refused by name at the constructor, never passed to ``api_kwargs``; the lists are no whitelist (``seed``, ``caching``, ``handlers``, ``llm_interface`` pass).
+# An ``Agent`` keyword the meta-builder does not read is refused by name at the constructor, never passed to ``api_kwargs``; the lists are no whitelist (``seed``, ``caching``, ``llm_interface`` pass).
 _CONFIG_OWNED = ("model", "temperature", "max_tokens", "timeout_seconds")
 _UNREAD = (
     "max_iterations",

@@ -44,7 +44,6 @@ class EventType(str, Enum):
     INTENT_OUT_OF_SCOPE = "intent/out_of_scope"
     TRANSITION = "transition"
     DECISION = "decision"
-    HANDLER = "handler"
     TOOL_CALL = "tool/call"
     TOOL_RESULT = "tool/result"
     APPROVAL_REQUEST = "approval/request"
@@ -118,7 +117,6 @@ PRODUCED_TYPES: frozenset[EventType] = frozenset(
         EventType.EXTRACTION,
         EventType.EXTRACTION_MISS,
         EventType.INTENT_OUT_OF_SCOPE,
-        EventType.HANDLER,
         EventType.EXECUTABLE_RESOLVE,
         EventType.CONTEXT_RECORD,
         EventType.STACK_PUSH,

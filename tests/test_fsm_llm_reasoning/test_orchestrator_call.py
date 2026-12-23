@@ -161,17 +161,11 @@ class TestTheDeletedNamesStayDeleted:
         assert source.count("arun_until_terminal(") == 1
         assert source.count("before_step=context.step_hook()") == 1
 
-    def test_a_solve_registers_no_handler(self) -> None:
+    def test_the_primitives_are_served_by_the_one_api_of_the_solve(self) -> None:
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
         engine.solve_problem(_PROBLEM)
-        assert not engine.orchestrator.handler_system.handlers
-        # the primitives are served by the one API of the solve
         for name in ("reasoning_calculate", "reasoning_select", "reasoning_validate"):
             assert name in engine.orchestrator._tools
-        source = Path(solving.__file__).parent
-        for module in source.glob("*.py"):
-            text = module.read_text(encoding="utf-8")
-            assert "register_handler" not in text, module
 
 
 # ---- the model calls of a solve ----------------------------------------------------------------

@@ -1,9 +1,9 @@
 """
 Unit tests for the MessagePipeline class.
 
-Tests cover: pipeline creation, get_state resolution, execute_handlers context
-management, generate_initial_response, full 2-pass process(), and the
-context-key cleaning the extraction commit relies on.
+Tests cover: pipeline creation, get_state resolution, the refusal of the handler
+keywords, generate_initial_response, full 2-pass process(), and the context-key
+cleaning the extraction commit relies on.
 """
 
 from __future__ import annotations
@@ -38,7 +38,6 @@ from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
-from fsm_llm.handlers import BaseHandler, HandlerSystem, HandlerTiming
 from fsm_llm.llm import LLMInterface
 from fsm_llm.logging import logger
 from fsm_llm.testing import MockLLM2Interface
@@ -93,12 +92,7 @@ def _make_mock_llm():
     return llm
 
 
-def _make_pipeline(
-    fsm_def=None,
-    llm=None,
-    handler_system=None,
-    handler_error_mode="continue",
-):
+def _make_pipeline(fsm_def=None, llm=None):
     """Create a MessagePipeline with defaults wired up."""
     if fsm_def is None:
         fsm_def = _make_fsm_definition(
@@ -120,9 +114,6 @@ def _make_pipeline(
     if llm is None:
         llm = _make_mock_llm()
 
-    if handler_system is None:
-        handler_system = HandlerSystem(handler_error_mode=handler_error_mode)
-
     # Real prompt builders (they only build strings)
     dep = DataExtractionPromptBuilder()
     rgp = ResponseGenerationPromptBuilder()
@@ -136,7 +127,6 @@ def _make_pipeline(
         data_extraction_prompt_builder=dep,
         response_generation_prompt_builder=rgp,
         transition_evaluator=te,
-        handler_system=handler_system,
         fsm_resolver=resolver,
     )
 
@@ -166,101 +156,39 @@ class TestGetState:
 
 
 # ══════════════════════════════════════════════════════════════
-# 3. execute_handlers()
+# 3. No handler keyword
 # ══════════════════════════════════════════════════════════════
 
 
-class _ContextCapturingHandler(BaseHandler):
-    """Handler that records the context it received and returns updates."""
-
-    def __init__(self, name="capturing", result=None):
-        super().__init__(name=name, priority=100)
-        self._result = result or {}
-        self.captured_context = None
-
-    def should_execute(
-        self, timing, current_state, target_state, context, updated_keys=None
-    ):
-        return True
-
-    def execute(self, context):
-        self.captured_context = context.copy()
-        return self._result.copy()
-
-
-class TestExecuteHandlers:
-    """Tests for MessagePipeline.execute_handlers()."""
-
-    def test_none_value_deletes_key_from_context(self):
-        """A handler returning None for a key requests deletion."""
-        handler = _ContextCapturingHandler(result={"to_delete": None})
-        hs = HandlerSystem(handler_error_mode="continue")
-        hs.register_handler(handler)
-
-        pipeline = _make_pipeline(handler_system=hs)
-        instance = _make_instance(
-            context_data={"to_delete": "old_value", "keep": "yes"}
+class TestThePipelineTakesNoHandlerKeyword:
+    @staticmethod
+    def _build(**extra):
+        return MessagePipeline(
+            llm_interface=_make_mock_llm(),
+            data_extraction_prompt_builder=DataExtractionPromptBuilder(),
+            response_generation_prompt_builder=ResponseGenerationPromptBuilder(),
+            transition_evaluator=TransitionEvaluator(),
+            fsm_resolver=lambda fsm_id: None,
+            **extra,
         )
 
-        pipeline.execute_handlers(
-            instance, HandlerTiming.PRE_PROCESSING, current_state="start"
-        )
+    def test_handler_system_is_refused_by_name_with_what_replaces_it(self):
+        with pytest.raises(TypeError) as refused:
+            self._build(handler_system=object())
 
-        assert "to_delete" not in instance.context.data
-        assert instance.context.data["keep"] == "yes"
+        message = str(refused.value)
+        assert "MessagePipeline() takes no 'handler_system' argument" in message
+        assert "event log" in message and "`call`" in message
 
-    def test_none_value_for_nonexistent_key_is_harmless(self):
-        handler = _ContextCapturingHandler(result={"nonexistent": None})
-        hs = HandlerSystem(handler_error_mode="continue")
-        hs.register_handler(handler)
+    def test_any_other_unknown_keyword_is_a_plain_type_error(self):
+        with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
+            self._build(bogus=1)
 
-        pipeline = _make_pipeline(handler_system=hs)
-        instance = _make_instance()
+    def test_the_pipeline_has_no_handler_dispatch(self):
+        pipeline = self._build()
 
-        # Should not raise
-        pipeline.execute_handlers(
-            instance, HandlerTiming.PRE_PROCESSING, current_state="start"
-        )
-        assert "nonexistent" not in instance.context.data
-
-    def test_error_context_merged_before_handler_call(self):
-        """error_context dict should be visible to handlers."""
-        handler = _ContextCapturingHandler()
-        hs = HandlerSystem(handler_error_mode="continue")
-        hs.register_handler(handler)
-
-        pipeline = _make_pipeline(handler_system=hs)
-        instance = _make_instance(context_data={"base": "data"})
-
-        pipeline.execute_handlers(
-            instance,
-            HandlerTiming.ERROR,
-            current_state="start",
-            error_context={"error_type": "TestError", "error_msg": "something failed"},
-        )
-
-        assert handler.captured_context["error_type"] == "TestError"
-        assert handler.captured_context["error_msg"] == "something failed"
-        assert handler.captured_context["base"] == "data"
-
-    def test_handler_exception_propagated_in_raise_mode(self):
-        class FailHandler(BaseHandler):
-            def should_execute(self, *args, **kwargs):
-                return True
-
-            def execute(self, context):
-                raise RuntimeError("handler boom")
-
-        hs = HandlerSystem(handler_error_mode="raise")
-        hs.register_handler(FailHandler(name="fail"))
-
-        pipeline = _make_pipeline(handler_system=hs)
-        instance = _make_instance()
-
-        with pytest.raises(Exception):
-            pipeline.execute_handlers(
-                instance, HandlerTiming.PRE_PROCESSING, current_state="start"
-            )
+        assert not hasattr(pipeline, "execute_handlers")
+        assert not hasattr(pipeline, "handler_system")
 
 
 # ══════════════════════════════════════════════════════════════
@@ -398,23 +326,16 @@ def _transition_fsm():
     )
 
 
-class _WmMetaMutatingHandler(BaseHandler):
-    """Writes the two separate FSMContext fields directly (the delta mechanism only
-    reaches context.data) on the instance it was built with."""
+def _mutate_then_fail(instance, message):
+    """A Pass 2 call that writes the two FSMContext fields beside ``context.data``
+    (working memory and metadata) on *instance*, then fails."""
 
-    def __init__(self, captured):
-        super().__init__(name="wm_meta_mutator", priority=100)
-        self.captured = captured
+    def call(*args, **kwargs):
+        instance.context.working_memory.set("scratch", "turn_key", "turn_value")
+        instance.context.metadata["turn_meta"] = "turn_value"
+        raise RuntimeError(message)
 
-    def should_execute(
-        self, timing, current_state, target_state, context, updated_keys=None
-    ):
-        return True
-
-    def execute(self, context):
-        self.captured.context.working_memory.set("scratch", "turn_key", "turn_value")
-        self.captured.context.metadata["turn_meta"] = "turn_value"
-        return {}
+    return call
 
 
 class TestProcessPass2FailureIsAtomic:
@@ -463,10 +384,10 @@ class TestProcessPass2FailureIsAtomic:
 
     def test_pass2_failure_reverts_working_memory_and_metadata(self):
         """H2 completeness (D-013): `context.working_memory` and `context.metadata`
-        are separate handler-mutable fields; a Pass-2 failure must revert them too,
-        not just current_state + context.data. A handler that writes a working-memory
-        buffer value and a metadata key during the turn must see both rolled back
-        when Pass 2 raises."""
+        are separate mutable fields; a Pass-2 failure must revert them too, not just
+        current_state + context.data. Code that writes a working-memory buffer value
+        and a metadata key during the turn must see both rolled back when Pass 2
+        raises."""
         from fsm_llm.memory import WorkingMemory
 
         instance = _make_instance()
@@ -475,19 +396,14 @@ class TestProcessPass2FailureIsAtomic:
         assert instance.context.working_memory.get("scratch", "turn_key") is None
         assert "turn_meta" not in instance.context.metadata
 
-        captured = instance  # closure ref for the mutating handler
-
-        hs = HandlerSystem(handler_error_mode="continue")
-        hs.register_handler(_WmMetaMutatingHandler(captured))
-
         llm = _make_mock_llm()
-        llm.generate_response.side_effect = RuntimeError("pass-2 boom")
-        pipeline = _make_pipeline(llm=llm, handler_system=hs)
+        llm.generate_response.side_effect = _mutate_then_fail(instance, "pass-2 boom")
+        pipeline = _make_pipeline(llm=llm)
 
         with pytest.raises(RuntimeError, match="pass-2 boom"):
             pipeline.process(instance, "Hello", "conv-1")
 
-        # The handler ran (mutated the live fields), but the Pass-2 failure must
+        # The call ran (mutated the live fields), but the Pass-2 failure must
         # have restored the pre-turn snapshot of BOTH fields.
         assert instance.context.working_memory.get("scratch", "turn_key") is None, (
             "Pass-2 failure left the working_memory mutation committed"
@@ -533,8 +449,8 @@ class TestProcessStreamPass2FailureIsAtomic:
 
     def test_stream_pass2_failure_reverts_working_memory_and_metadata(self):
         """NC2 completeness (mirrors D-013): a mid-stream Pass-2 failure must also
-        revert the two separate handler-mutable FSMContext fields — working_memory
-        and metadata — not just current_state + context.data."""
+        revert the two separate mutable FSMContext fields, working_memory and
+        metadata, not just current_state + context.data."""
         from fsm_llm.memory import WorkingMemory
 
         instance = _make_instance()
@@ -542,14 +458,11 @@ class TestProcessStreamPass2FailureIsAtomic:
         assert instance.context.working_memory.get("scratch", "turn_key") is None
         assert "turn_meta" not in instance.context.metadata
 
-        captured = instance
-
-        hs = HandlerSystem(handler_error_mode="continue")
-        hs.register_handler(_WmMetaMutatingHandler(captured))
-
         llm = _make_mock_llm()
-        llm.generate_response_stream.side_effect = RuntimeError("stream boom")
-        pipeline = _make_pipeline(llm=llm, handler_system=hs)
+        llm.generate_response_stream.side_effect = _mutate_then_fail(
+            instance, "stream boom"
+        )
+        pipeline = _make_pipeline(llm=llm)
 
         with pytest.raises(RuntimeError, match="stream boom"):
             list(pipeline.process_stream(instance, "Hello", "conv-1"))
@@ -690,20 +603,15 @@ class TestIntrospectionRecordsBelongToTheTurn:
             assert instance.last_response_generation is None
 
     @staticmethod
-    def _arm_failing_pre_transition(api, instance) -> None:
-        """A critical PRE_TRANSITION handler: it raises in Pass 1, which sits outside
-        the two restore arms of the turn driver (D-002 of plan 089d0ec7). `go` opens the
-        edge of the silent `billing`, so the handler fires on the next turn."""
+    def _arm_failing_arrival(api, instance) -> None:
+        """An arrival that fails: it raises in Pass 1, which sits outside the restore
+        arm of the turn driver. `go` opens the edge of the silent `billing`, so the
+        transition (and its arrival) runs on the next turn."""
 
-        def boom(context):
-            raise RuntimeError("pre-transition boom")
+        def boom(instance, conversation_id):
+            raise RuntimeError("arrival boom")
 
-        api.register_handler(
-            api.create_handler("boom")
-            .at(HandlerTiming.PRE_TRANSITION)
-            .critical()
-            .do(boom)
-        )
+        api.fsm_manager._pipeline.apply_arrival = boom
         instance.context.data["go"] = True
 
     def _assert_the_earlier_records_stand(self, instance, decision, reply) -> None:
@@ -717,8 +625,8 @@ class TestIntrospectionRecordsBelongToTheTurn:
             decision = instance.last_transition_decision
             reply = instance.last_response_generation
             assert decision is not None and reply is not None
-            self._arm_failing_pre_transition(api, instance)
-            with pytest.raises(Exception, match="pre-transition boom"):
+            self._arm_failing_arrival(api, instance)
+            with pytest.raises(Exception, match="arrival boom"):
                 api.converse("anything", conv_id)
             self._assert_the_earlier_records_stand(instance, decision, reply)
 
@@ -728,8 +636,8 @@ class TestIntrospectionRecordsBelongToTheTurn:
         with self._api_in_the_silent_state() as (api, conv_id, instance):
             decision = instance.last_transition_decision
             reply = instance.last_response_generation
-            self._arm_failing_pre_transition(api, instance)
-            with pytest.raises(Exception, match="pre-transition boom"):
+            self._arm_failing_arrival(api, instance)
+            with pytest.raises(Exception, match="arrival boom"):
                 asyncio.run(api.aconverse("anything", conv_id))
             self._assert_the_earlier_records_stand(instance, decision, reply)
 
@@ -737,19 +645,18 @@ class TestIntrospectionRecordsBelongToTheTurn:
         with self._api_in_the_silent_state() as (api, conv_id, instance):
             decision = instance.last_transition_decision
             reply = instance.last_response_generation
-            self._arm_failing_pre_transition(api, instance)
-            with pytest.raises(Exception, match="pre-transition boom"):
+            self._arm_failing_arrival(api, instance)
+            with pytest.raises(Exception, match="arrival boom"):
                 list(api.converse_stream("anything", conv_id))
             self._assert_the_earlier_records_stand(instance, decision, reply)
 
     def test_a_pass_one_failure_keeps_the_committed_pass_one_data(self):
-        """The fix restores the two records only: the data Pass 1 committed before
-        the failure stays (TestPreTransitionContextUpdateRollback pins the scoped
-        rule), so the restore is not the whole snapshot."""
+        """The fix restores the two records only: the data the context held before
+        the failed transition stays, so the restore is not the whole snapshot."""
         with self._api_in_the_silent_state() as (api, conv_id, instance):
             instance.context.data["marker"] = "kept"
-            self._arm_failing_pre_transition(api, instance)
-            with pytest.raises(Exception, match="pre-transition boom"):
+            self._arm_failing_arrival(api, instance)
+            with pytest.raises(Exception, match="arrival boom"):
                 api.converse("anything", conv_id)
             assert instance.context.data["marker"] == "kept"
 

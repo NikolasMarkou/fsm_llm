@@ -193,7 +193,7 @@ class MessageSource(str, Enum):
         return _parse(cls, value, "message source")
 
 
-# The message source is a `turn/start` record with one reader (`engine/events.open_turn`): never read it in policy, handlers or a prompt.
+# The message source is a `turn/start` record with one reader (`engine/events.open_turn`): never read it in policy or a prompt.
 _MESSAGE_SOURCE: ContextVar[MessageSource] = ContextVar(
     "fsm_llm_message_source", default=MessageSource.USER
 )

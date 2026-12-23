@@ -343,37 +343,6 @@ class TestVB9WrongSanitizationTag:
         )
 
 
-# ── VB11: Merge triggers handlers for all keys ─────────────────
-
-
-class TestVB11MergeTriggersAllKeys:
-    """VB11: the merge of a pop passes only the changed keys."""
-
-    def test_update_only_passes_diff(self):
-        from fsm_llm.engine.api.conversation import API
-
-        api = API.__new__(API)
-        api._stack_lock = __import__("threading").Lock()
-        api.conversation_stacks = {}
-
-        mock_manager = MagicMock()
-        mock_manager.get_conversation_data.return_value = {
-            "existing_key": "old_value",
-            "stable": "same",
-        }
-        api.fsm_manager = mock_manager
-
-        api._merge_into("conv1", {"new_key": "new_value", "stable": "same"})
-
-        # new_key is new, so a write happens, and it carries ONLY the changed key.
-        call_args = mock_manager.update_conversation_context.call_args
-        assert call_args is not None, "a new key must be written"
-        passed_context = call_args[0][1]
-        assert passed_context == {"new_key": "new_value"}, (
-            f"Unchanged keys must not be in the update: {passed_context}"
-        )
-
-
 # ── VB12: Visualizer duplicates terminal states ─────────────────
 
 
@@ -440,20 +409,6 @@ class TestVB13VisualizerDepthsWrongInitial:
         calculate_depths(graph, state_metrics)
         assert state_metrics["start"]["depth"] == 0
         assert state_metrics["middle"]["depth"] == 0
-
-
-# ── VB14: handler_error_mode="skip" identical to "continue" ────────────
-
-
-class TestVB14SkipErrorMode:
-    """VB14: handler_error_mode='skip' should either not exist or behave differently from 'continue'."""
-
-    def test_skip_not_accepted_or_behaves_differently(self):
-        from fsm_llm.handlers import HandlerSystem
-
-        # After fix, "skip" should be rejected
-        with pytest.raises(ValueError, match="Invalid handler_error_mode"):
-            HandlerSystem(handler_error_mode="skip")
 
 
 # ── VB14b: Numeric string comparison fails ──────────────────────

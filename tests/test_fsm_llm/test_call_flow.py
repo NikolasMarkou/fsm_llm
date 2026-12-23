@@ -309,7 +309,7 @@ class TestTheValidatorStaysNeverStricter:
         )
         result = FSMValidator(data).validate()
         assert any(
-            "names 'outcome', a key only handlers or the call executor" in w
+            "names 'outcome', a key only the host or the call executor" in w
             for w in result.warnings
         )
 

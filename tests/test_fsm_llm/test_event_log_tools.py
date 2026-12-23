@@ -1,8 +1,8 @@
 """The tool wrapper: ``ToolRegistry.execute`` writes ``tool/call`` and ``tool/result`` (plan 3f4530d3
 step 3, roadmap rows 1.3 and 1.16, decisions D-005 and D-006).
 
-Every row runs a registry tool through PRODUCT code: a handler of a scripted conversation calls
-``registry.execute`` inside a turn (the log scope is bound by ``API``), a ``parallel_react agent``
+Every row runs a registry tool through PRODUCT code: the host of a scripted conversation calls
+``registry.execute`` under ``API.event_scope`` (the log scope ``API`` binds), a ``parallel_react agent``
 dispatch, or a killed child process whose tool body blocks. Nothing here writes to the log by
 hand except the one fold row that plays a late straggler event. The rows pin: the order
 (``tool/call`` on disk, fsynced for a side-effecting call, BEFORE the body), the fail-closed
@@ -21,7 +21,7 @@ from unittest import mock
 
 import pytest
 
-from fsm_llm import API, HandlerTiming, create_handler
+from fsm_llm import API
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.tool_registries import CachingToolRegistry, RetryingToolRegistry
@@ -63,29 +63,21 @@ def _run(
     *,
     log: EventLog | None,
 ) -> tuple[str, list[ToolResult], API]:
-    """Run *calls* through ``registry.execute`` from a handler of the ``run_tools`` state of a
-    scripted conversation (so the turn scope of ``API`` is the one bound), return the results."""
+    """Run *calls* through ``registry.execute`` in the ``run_tools`` state of a scripted
+    conversation, under ``API.event_scope`` (so the scope ``API`` binds is the one in force),
+    return the results."""
     results: list[ToolResult] = []
-
-    def run_them(_: dict[str, Any]) -> dict[str, Any]:
-        results.extend(registry.execute(c) for c in calls)
-        return {}
-
     api = API.from_definition(
         child.tool_fsm(),
         llm_interface=child.ChildLLM(child.scripted_replies()),
         event_log=log,
-        handlers=[
-            create_handler("run-tools")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .on_state("run_tools")
-            .do(run_them)
-        ],
     )
     cid = child.start(api)
     api.advance(cid)  # intake -> call_model
     api.advance(cid)  # the model asks for a tool: call_model -> run_tools
-    api.advance(cid)  # the handler runs the calls
+    with api.event_scope(cid):  # the host runs the calls
+        results.extend(registry.execute(c) for c in calls)
+    api.advance(cid)  # run_tools -> call_model
     return cid, results, api
 
 

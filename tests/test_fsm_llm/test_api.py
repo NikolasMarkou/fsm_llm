@@ -29,10 +29,8 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import ConversationExecutor
 from fsm_llm.engine.roles import RoleCatalog
-from fsm_llm.handlers import HandlerErrorMode, HandlerTiming, create_handler
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.logging import logger
 from fsm_llm.testing import MockLLM2Interface
@@ -382,80 +380,27 @@ class TestPerformanceAndIntegration:
 
 
 class TestSameConversationReentrancyIsBounded:
-    def test_error_handler_reentering_converse_does_not_recurse(self):
-        """repro1 port: RED on HEAD, the ERROR handler recursed 99 deep."""
-        from fsm_llm.core.definitions import FSMError
-
-        depth = {"n": 0, "max": 0}
-        raised: list[BaseException] = []
-        with _Session(_reentry_fsm()) as s:
-
-            def on_error(ctx):
-                depth["n"] += 1
-                depth["max"] = max(depth["max"], depth["n"])
-                try:
-                    s.api.converse("sorry, retrying", s.cid)
-                except FSMError as e:
-                    raised.append(e)
-                finally:
-                    depth["n"] -= 1
-                return {}
-
-            s.on(HandlerTiming.ERROR, on_error)
-            s.provider.down = True
-            with pytest.raises(FSMError):
-                s.api.converse("hello", s.cid)
-            assert depth["max"] == 1
-            # greeting + the ambiguity classifier (same binding) + the turn's
-            # own generation call; a recursing handler adds one per level.
-            assert s.provider.calls <= 3
-            assert len(raised) == 1
-            assert "already being processed" in str(raised[0])
-
-    def test_error_handler_reentering_converse_stream_does_not_recurse(self):
-        from fsm_llm.core.definitions import FSMError
-
-        depth = {"max": 0, "n": 0}
-        with _Session(_reentry_fsm()) as s:
-
-            def on_error(ctx):
-                depth["n"] += 1
-                depth["max"] = max(depth["max"], depth["n"])
-                try:
-                    list(s.api.converse_stream("retry", s.cid))
-                except FSMError:
-                    pass
-                finally:
-                    depth["n"] -= 1
-                return {}
-
-            s.on(HandlerTiming.ERROR, on_error)
-            s.provider.fail_stream = True
-            with pytest.raises(FSMError):
-                list(s.api.converse_stream("hello", s.cid))
-            assert depth["max"] == 1
-            # greeting + the ambiguity classifier (same binding) + the turn's
-            # own generation call; a recursing handler adds one per level.
-            assert s.provider.calls <= 3
-
-    def test_pre_processing_handler_calling_converse_raises_not_nests(self):
+    def test_code_inside_a_turn_that_calls_converse_raises_and_does_not_nest(self):
         from fsm_llm.core.definitions import FSMError
 
         seen: list[BaseException] = []
         with _Session(_reentry_fsm()) as s:
-            armed = {"on": False}
+            armed = {"on": True}
 
-            def pre(ctx):
+            def completion(**kwargs):
+                # the provider call of the turn: host code that runs inside it
                 if armed["on"]:
+                    armed["on"] = False
                     try:
                         s.api.converse("nested", s.cid)
                     except FSMError as e:
                         seen.append(e)
-                return {}
+                return s.provider.completion(**kwargs)
 
-            s.on(HandlerTiming.PRE_PROCESSING, pre)
-            armed["on"] = True
-            s.api.converse("hello", s.cid)
+            with patch(
+                "fsm_llm.llm.providers.litellm.completion", side_effect=completion
+            ):
+                s.api.converse("hello", s.cid)
             assert len(seen) == 1
             assert "already being processed" in str(seen[0])
             # the nested call never ran: its message is nowhere in the history
@@ -464,199 +409,14 @@ class TestSameConversationReentrancyIsBounded:
             ]
             assert users == ["hello"]
 
-    def test_update_context_handler_calling_converse_is_refused(self):
-        """No turn is in flight while ``update_context`` dispatches its CONTEXT_UPDATE
-        handlers, so ``_active_turns`` does not refuse the nested turn: the out-of-turn
-        marker does. Mutant: the marker not set around the dispatch."""
-        from fsm_llm.core.definitions import FSMError
-
-        seen: list[BaseException] = []
-        with _Session(_reentry_fsm()) as s:
-            armed = {"on": False}
-            calls_before: list[int] = []
-
-            def on_update(ctx):
-                if armed["on"]:
-                    armed["on"] = False
-                    calls_before.append(s.provider.calls)
-                    try:
-                        s.api.converse("nested", s.cid)
-                    except FSMError as e:
-                        seen.append(e)
-                return {}
-
-            s.on(HandlerTiming.CONTEXT_UPDATE, on_update)
-            armed["on"] = True
-            s.api.update_context(s.cid, {"x": 1})
-            assert len(seen) == 1
-            assert "already being processed" in str(seen[0])
-            assert s.provider.calls == calls_before[0]  # no model call, no nested turn
-            users = [
-                m["user"] for m in s.api.get_conversation_history(s.cid) if "user" in m
-            ]
-            assert users == []
-            assert s.api.get_current_state(s.cid) == "chat"
-            # the marker is gone with the dispatch: the next turn is not refused
-            assert not s.api.fsm_manager._out_of_turn_handlers
-            assert s.api.converse("after", s.cid)
-
-    def test_update_context_marker_is_released_when_the_handler_raises(self):
+    def test_update_context_and_a_turn_work_after_a_failed_turn(self):
         from fsm_llm.core.definitions import FSMError
 
         with _Session(_reentry_fsm()) as s:
-
-            def boom(ctx):
-                raise RuntimeError("handler failed")
-
-            s.api.register_handler(
-                s.api.create_handler("boom")
-                .at(HandlerTiming.CONTEXT_UPDATE)
-                .with_priority(1)
-                .do(boom)
-            )
-            try:
-                s.api.update_context(s.cid, {"x": 1})
-            except (FSMError, RuntimeError):
-                pass
-            assert not s.api.fsm_manager._out_of_turn_handlers
-
-    def test_end_handler_calling_converse_is_refused(self):
-        """The END_CONVERSATION timing of the same rule: ``end_conversation`` holds the gate
-        and no turn is in flight. Mutant: the marker not set around the END dispatch."""
-        from fsm_llm.core.definitions import FSMError
-
-        seen: list[BaseException] = []
-        with _Session(_reentry_fsm()) as s:
-            calls_before: list[int] = []
-
-            def on_end(ctx):
-                calls_before.append(s.provider.calls)
-                try:
-                    s.api.converse("nested", s.cid)
-                except FSMError as e:
-                    seen.append(e)
-                return {}
-
-            s.on(HandlerTiming.END_CONVERSATION, on_end)
-            s.api.end_conversation(s.cid)
-            assert len(seen) == 1
-            assert "already being processed" in str(seen[0])
-            assert s.provider.calls == calls_before[0]
-            assert not s.api.fsm_manager._out_of_turn_handlers
-
-    def test_end_handler_of_a_failed_start_cannot_run_a_turn_on_the_dying_conversation(
-        self,
-    ):
-        """The cleanup of a failed start dispatches END handlers with no turn in flight
-        and the conversation still registered, so a handler that calls
-        ``process_message`` on it is refused like at a normal end (the mark is set around
-        that dispatch only; START handlers stay unmarked). Mutant: no mark around the
-        dispatch: the nested turn runs a full turn (a second LLM call)."""
-        from fsm_llm.core.definitions import FSMError
-        from fsm_llm.handlers import HandlerSystem
-
-        outcome: dict[str, Any] = {}
-        llm = MockLLM2Interface()
-        calls = {"n": 0}
-        real = llm.generate_response
-
-        def generate(request):
-            calls["n"] += 1
-            if calls["n"] == 1:
-                raise RuntimeError("greeting outage")  # fails the start
-            return real(request)
-
-        llm.generate_response = generate
-        manager_ref: list[FSMManager] = []
-
-        def nested(ctx):
-            cid = ctx["_conversation_id"]
-            outcome["marked"] = cid in manager_ref[0]._out_of_turn_handlers
-            try:
-                outcome["reply"] = manager_ref[0].process_message(cid, "hi")
-            except FSMError as exc:
-                outcome["refused"] = str(exc)
-            return {}
-
-        system = HandlerSystem()
-        system.register_handler(
-            create_handler("nested").at(HandlerTiming.END_CONVERSATION).do(nested)
-        )
-        manager = FSMManager(
-            fsm_loader=lambda _id: _blocked_fsm(),
-            llm_interface=llm,
-            handler_system=system,
-        )
-        manager_ref.append(manager)
-        with pytest.raises(FSMError, match="greeting outage"):
-            manager.start_conversation("f")
-        assert outcome["marked"] is True
-        assert "already being processed" in outcome["refused"]
-        assert "reply" not in outcome
-        assert calls["n"] == 1  # the greeting only: no nested turn ran
-        assert manager.instances == {}
-        assert not manager._out_of_turn_handlers
-
-    def test_end_handler_of_a_failed_start_may_still_run_a_turn_on_another_conversation(
-        self,
-    ):
-        """Control of the row above: the mark is per id. An END handler of the failed
-        start may still run a turn on ANOTHER conversation (the parent) of the manager."""
-        from fsm_llm.core.definitions import FSMError
-        from fsm_llm.handlers import HandlerSystem
-
-        llm = MockLLM2Interface()
-        manager_ref: list[FSMManager] = []
-        outcome: dict[str, Any] = {}
-        state = {"fail": False}
-        real = llm.generate_response
-
-        def generate(request):
-            if state["fail"]:
-                state["fail"] = False  # only the greeting of the second start fails
-                state["failed"] = True
-                raise RuntimeError("greeting outage")
-            return real(request)
-
-        llm.generate_response = generate
-
-        def on_end(ctx):
-            if state.get("failed") and "reply" not in outcome:
-                try:
-                    outcome["reply"] = manager_ref[0].process_message(
-                        outcome["parent"], "hi"
-                    )
-                except Exception as exc:
-                    outcome["error"] = repr(exc)
-            return {}
-
-        system = HandlerSystem()
-        system.register_handler(
-            create_handler("other").at(HandlerTiming.END_CONVERSATION).do(on_end)
-        )
-        manager = FSMManager(
-            fsm_loader=lambda _id: _blocked_fsm(),
-            llm_interface=llm,
-            handler_system=system,
-        )
-        manager_ref.append(manager)
-        outcome["parent"], _ = manager.start_conversation("f")
-        state["fail"] = True
-        with pytest.raises(FSMError, match="greeting outage"):
-            manager.start_conversation("f")
-        assert outcome.get("reply"), outcome  # a full turn ran on the parent
-
-    def test_error_handler_can_still_write_via_update_context(self):
-        from fsm_llm.core.definitions import FSMError
-
-        with _Session(_reentry_fsm()) as s:
-            s.on(
-                HandlerTiming.ERROR,
-                lambda ctx: s.api.update_context(s.cid, {"error_seen": True}) or {},
-            )
             s.provider.down = True
             with pytest.raises(FSMError):
                 s.api.converse("hello", s.cid)
+            s.api.update_context(s.cid, {"error_seen": True})
             assert s.api.get_data(s.cid).get("error_seen") is True
 
     def test_guard_is_released_after_a_failed_turn(self):
@@ -725,14 +485,18 @@ def _c12_turn_holding(api: API, frame_id: str, max_hold: float | None = None):
 
 
 def _c12_api() -> tuple[API, list[str]]:
-    """An API with an END_CONVERSATION handler that records each end."""
+    """An API whose manager records the id of every frame it ended."""
     ends: list[str] = []
     api = API.from_definition(_c3_fsm(), llm_interface=_mock_llm())
-    api.register_handler(
-        create_handler("c12_end")
-        .at(HandlerTiming.END_CONVERSATION)
-        .do(lambda ctx: ends.append(ctx.get("_conversation_id")) or {})
-    )
+    end = api.fsm_manager.end_conversation
+
+    def recording(conversation_id, *args, **kwargs):
+        end(
+            conversation_id, *args, **kwargs
+        )  # a refused end raises and records nothing
+        ends.append(conversation_id)
+
+    api.fsm_manager.end_conversation = recording
     return api, ends
 
 
@@ -1130,53 +894,36 @@ class TestStep3RestoreLockOrder:
         assert set(api.conversation_stacks) == before
 
 
-def _sleeping_handler(seconds: float) -> Any:
-    import time
-
-    from fsm_llm.handlers import HandlerTiming, create_handler
-
-    def _sleep(ctx: dict[str, Any]) -> dict[str, Any]:
-        time.sleep(seconds)
-        return {"slept": True}
-
-    return create_handler("sleeper").at(HandlerTiming.PRE_PROCESSING).do(_sleep)
-
-
-class TestStep4ConfigPassthrough:
-    def test_p0_4_handler_timeout_reaches_handler_system(self):
-        from fsm_llm.handlers import HandlerExecutionError, HandlerTiming
-
-        api = API.from_definition(
-            _blocked_fsm(),
-            llm_interface=_mock_llm(),
-            handler_error_mode="raise",
-            handler_timeout=0.05,
-        )
-        assert api.handler_system.handler_timeout == 0.05
-        api.handler_system.register_handler(_sleeping_handler(0.3))
-        with pytest.raises(HandlerExecutionError) as exc_info:
-            api.handler_system.execute_handlers(
-                HandlerTiming.PRE_PROCESSING, "start", None, {}
+class TestApiTakesNoHandlerKeyword:
+    @pytest.mark.parametrize(
+        "keyword", ["handlers", "handler_error_mode", "handler_timeout"]
+    )
+    def test_a_handler_keyword_is_refused_by_name_with_what_replaces_it(self, keyword):
+        with pytest.raises(TypeError) as refused:
+            API.from_definition(
+                _blocked_fsm(), llm_interface=_mock_llm(), **{keyword: None}
             )
-        assert isinstance(exc_info.value.original_error, TimeoutError)
 
-    def test_p0_4_default_api_has_no_handler_timeout(self):
-        from fsm_llm.handlers import HandlerTiming
+        message = str(refused.value)
+        assert f"API() takes no '{keyword}' argument" in message
+        assert "event log" in message and "`call`" in message
 
-        api = API.from_definition(
-            _blocked_fsm(), llm_interface=_mock_llm(), handler_error_mode="raise"
-        )
-        assert api.handler_system.handler_timeout is None
-        api.handler_system.register_handler(_sleeping_handler(0.1))
-        result = api.handler_system.execute_handlers(
-            HandlerTiming.PRE_PROCESSING, "start", None, {}
-        )
-        assert result == {"slept": True}
+    def test_the_api_has_no_handler_registration(self):
+        api = API.from_definition(_blocked_fsm(), llm_interface=_mock_llm())
 
-    def test_p0_4_inert_default_handler_timeout_is_gone(self):
-        from fsm_llm import constants
+        for name in (
+            "register_handler",
+            "register_handlers",
+            "create_handler",
+            "handler_system",
+        ):
+            assert not hasattr(api, name), name
 
-        assert not hasattr(constants, "DEFAULT_HANDLER_TIMEOUT")
+    def test_a_run_context_takes_no_handler_timeout_setting(self):
+        from fsm_llm.engine.context import RunContext
+
+        with pytest.raises(ValueError, match="handler_timeout"):
+            RunContext(api_settings={"handler_timeout": 1.0})
 
 
 # (class, kwarg) -> (API kwarg, non-default value factory, read-back from API)
@@ -1188,16 +935,6 @@ class _NoTargets:
 
 
 _REACHABLE = {
-    ("HandlerSystem", "handler_error_mode"): (
-        "handler_error_mode",
-        lambda: HandlerErrorMode.RAISE,  # a member: the read-back is by identity
-        lambda api: api.handler_system.handler_error_mode,
-    ),
-    ("HandlerSystem", "handler_timeout"): (
-        "handler_timeout",
-        lambda: 0.25,
-        lambda api: api.handler_system.handler_timeout,
-    ),
     ("FSMManager", "llm_interface"): (
         "llm_interface",
         None,  # identity: the mock passed to every API below
@@ -1254,10 +991,6 @@ _REACHABLE = {
 _EXEMPT = {
     ("FSMManager", "fsm_loader"): "API builds its own loader over fsm_definition "
     "and the push_fsm temp definitions; a caller loader would bypass both",
-    ("FSMManager", "handler_system"): "API builds one HandlerSystem from "
-    "handler_error_mode + handler_timeout and shares it (both reachable above)",
-    ("FSMManager", "handler_error_mode"): "ignored when handler_system is "
-    "given, which API always does; reached via API(handler_error_mode=...)",
     ("FSMManager", "data_extraction_prompt_builder"): "API constructs "
     "default-config prompt builders; custom builders need FSMManager directly",
     ("FSMManager", "response_generation_prompt_builder"): "API constructs "

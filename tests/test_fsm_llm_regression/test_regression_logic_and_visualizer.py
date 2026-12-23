@@ -1,7 +1,5 @@
 """Regression tests for plan 7 verified bugs in fsm_llm."""
 
-from unittest.mock import MagicMock
-
 import pytest
 
 from fsm_llm.core.expressions import evaluate_logic
@@ -34,17 +32,16 @@ class TestAndEmptyArray:
 # ── VB2: Visualizer box lines not truncated ────
 
 
-# ── VB3: START_CONVERSATION handler failure leaks instance ────
+# ── VB3: a failed start leaks no instance ────
 
 
-class TestStartConversationHandlerCleanup:
-    """VB3: If START_CONVERSATION handler raises with handler_error_mode='raise', instance should be cleaned up."""
+class TestFailedStartCleanup:
+    """VB3: a start that fails leaves no instance registered."""
 
-    def test_handler_failure_cleans_up_instance(self):
-        """When START_CONVERSATION handler fails (handler_error_mode=raise), instance must not leak."""
-        from fsm_llm.core.definitions import FSMDefinition
+    def test_a_failed_greeting_cleans_up_the_instance(self):
+        from fsm_llm.core.definitions import FSMDefinition, FSMError
         from fsm_llm.engine.fsm.manager import FSMManager
-        from fsm_llm.handlers import HandlerSystem, HandlerTiming, create_handler
+        from fsm_llm.testing import ScriptedLLM
 
         fsm_def = FSMDefinition(
             name="test",
@@ -55,6 +52,7 @@ class TestStartConversationHandlerCleanup:
                     "id": "start",
                     "description": "Start",
                     "purpose": "Begin",
+                    "response_instructions": "Greet",
                     "transitions": [
                         {"target_state": "end", "description": "Go to end"}
                     ],
@@ -68,27 +66,20 @@ class TestStartConversationHandlerCleanup:
             },
         )
 
-        handler_system = HandlerSystem(handler_error_mode="raise")
-        handler = (
-            create_handler("failing_handler")
-            .at(HandlerTiming.START_CONVERSATION)
-            .do(lambda ctx: (_ for _ in ()).throw(RuntimeError("handler failed")))
-        )
-        handler_system.register_handler(handler)
+        class _Failing(ScriptedLLM):
+            def generate_response(self, request):
+                raise RuntimeError("model failed")
 
         manager = FSMManager(
             fsm_loader=lambda fid: fsm_def,
-            llm_interface=MagicMock(),
-            handler_system=handler_system,
+            llm_interface=_Failing(default_response="ok"),
         )
 
-        # Should raise, and instance should NOT be left in manager.instances
-        with pytest.raises(Exception):
+        with pytest.raises(FSMError, match="model failed"):
             manager.start_conversation("test_fsm")
 
-        assert len(manager.instances) == 0, (
-            "Instance leaked after START_CONVERSATION handler failure"
-        )
+        assert len(manager.instances) == 0, "Instance leaked after a failed start"
+        assert manager._conversation_locks == {}
 
 
 # ── VB4: Early termination skips higher-priority transitions ────

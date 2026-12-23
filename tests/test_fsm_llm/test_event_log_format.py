@@ -54,7 +54,6 @@ ROADMAP_TYPES = [
     "intent/out_of_scope",
     "transition",
     "decision",
-    "handler",
     "tool/call",
     "tool/result",
     "approval/request",

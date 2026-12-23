@@ -13,7 +13,6 @@ import json
 from collections.abc import Mapping
 from typing import Any, TypeGuard
 
-from fsm_llm.context import commit_with_key_rollback
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     CallApplication,
@@ -21,8 +20,6 @@ from fsm_llm.core.definitions import (
     FSMInstance,
 )
 from fsm_llm.core.definitions.results import form_record
-from fsm_llm.handlers import HandlerTiming
-from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
 from .services import _PipelineServices
@@ -248,7 +245,7 @@ def branch_entry(
 def is_own_record(record: Any, state_id: str) -> bool:
     """Whether *record* is a dict stamped ``state: state_id`` (the state's own earlier record).
 
-    Stricter than ``record_belongs``: a record with no stamp (a handler write, a seed) is not
+    Stricter than ``record_belongs``: a record with no stamp (a host write, a seed) is not
     the state's own and is never blanked.
     """
     return isinstance(record, dict) and record.get("state") == state_id
@@ -329,24 +326,10 @@ def commit_arrival(
 ) -> None:
     """Commit the record an executor decided ON ARRIVAL at ``state_id``.
 
-    ``committed`` (the one result key) is written to the context, then the CONTEXT_UPDATE
-    handlers run for those keys; a handler that fails undoes only them (one WARNING naming
-    the state). The source state's ``extraction_response`` is not touched.
+    ``committed`` (the one result key) is written to the context. The source state's
+    ``extraction_response`` is not touched.
     """
-    commit_with_key_rollback(
-        instance.context,
-        committed,
-        lambda: pipeline.execute_handlers(
-            instance,
-            HandlerTiming.CONTEXT_UPDATE,
-            current_state=instance.current_state,
-            updated_keys=set(committed),
-        ),
-        lambda error: logger.warning(
-            f"CONTEXT_UPDATE handler failed ({type(error).__name__}: {error}), "
-            f"rolling back the call record of state '{state_id}'"
-        ),
-    )
+    instance.context.update(committed)
 
 
 def chosen_target(config: CallApplication, data: Mapping[str, Any]) -> str | None:

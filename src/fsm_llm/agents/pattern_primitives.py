@@ -1,4 +1,4 @@
-"""Private primitives: handler-shaped tools applied by the ``call`` states of a pattern.
+"""Private primitives: tools of the shape ``f(context) -> updates`` applied by the ``call`` states of a pattern.
 
 A graph document holds no code. What a pattern cannot express as a graph it does as a
 TOOL that one ``call`` or ``parallel`` state applies after the turn committed. Such a

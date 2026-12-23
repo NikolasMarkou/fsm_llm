@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, create_handler
+from fsm_llm import API
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
 from fsm_llm.core.definitions import (
     FSMDefinition,
@@ -31,7 +31,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.api.calls import Settled, settle
 from fsm_llm.engine.kinds.targets import ResolvedTarget
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import current_timing_factor, refuse_end_once
@@ -66,6 +65,14 @@ def _child_definition(
             fields["transitions"] = [kc._go(ids[n + 1])]
         states.append(kc._state(state_id, **fields))
     return kc._fsm("Child", "c1", *states)
+
+
+def _answering(definition: dict[str, Any], state_id: str) -> dict[str, Any]:
+    """*definition* whose state *state_id*, when it has one, writes ``solution`` on arrival."""
+    state = definition["states"].get(state_id)
+    if state is not None:
+        state["set"] = {"solution": {"cat": ["solved ", {"var": "topic"}]}}
+    return definition
 
 
 class _Resolver:
@@ -159,7 +166,7 @@ async def _flow(
     llm: ScriptedLLM | None = None,
     known: dict[str, dict[str, Any]] | None = None,
     maps: dict[str, dict[str, str]] | None = None,
-    handlers: bool = True,
+    answers: bool = True,
     api_kwargs: dict[str, Any] | None = None,
     **state_overrides: Any,
 ) -> Flow:
@@ -167,29 +174,26 @@ async def _flow(
     the executor. With ``arrive`` it begins in ``start`` and the caller drives the transition
     into ``work`` (the request is then written on arrival). The child writes ``solution`` as
     it enters its last state."""
-    resolver = _Resolver(
+    children = (
         known
         if known is not None
-        else {_TARGET: _child_definition(steps, greeting, speaks)},
-        maps,
+        else {_TARGET: _child_definition(steps, greeting, speaks)}
     )
+    if answers:
+        children = {
+            target: _answering(copy.deepcopy(child), f"c{steps + 1}")
+            for target, child in children.items()
+        }
+    resolver = _Resolver(children, maps)
     llm = ScriptedLLM(default_response="r") if llm is None else llm
     state_overrides.setdefault(
         "response_instructions", ""
     )  # silent: None is not silent
-    parts: list[Any] = []
-    if handlers:
-        parts.append(
-            create_handler("answer")
-            .on_state_entry(f"c{steps + 1}")
-            .do(lambda ctx: {"solution": f"solved {ctx.get('topic')}"})
-        )
     parent = _parent(config, **state_overrides)
     api = API.from_definition(
         parent if arrive else _initial_call(parent),
         llm_interface=llm,
         targets=resolver,
-        handlers=parts,
         **(api_kwargs or {}),
     )
     cid, _ = await api.astart_conversation({"topic": "why", **(context or {})})
@@ -259,42 +263,28 @@ class TestTheHappyPath:
         child.context.data["topic"].append("changed")
         assert flow.api.fsm_manager.copy_raw_context_data(flow.frame)["topic"] == ["a"]
 
-    async def test_the_result_key_is_one_handler_only_write_of_the_pop(self):
-        """The pop writes ``answer`` and the final record in the SAME delta: a handler that
-        watches either key runs once. Kills: a pop that merges the returns and then the record."""
-        passes: list[set[str]] = []
-
-        def seen(ctx: dict[str, Any]) -> dict[str, Any]:
-            passes.append(set(ctx))
-            return {}
-
-        flow = await _flow()
-        flow.api.register_handler(
-            create_handler("watch")
-            .at(HandlerTiming.CONTEXT_UPDATE)
-            .when_keys_updated("answer", "call_result")
-            .do(seen)
-        )
-        before = len(passes)
+    async def test_the_result_key_is_one_write_of_the_pop(self):
+        """The pop writes ``answer`` and the final record in the SAME merge: the log holds one
+        ``stack/pop`` that merged both keys. Kills: a pop that merges the returns and then the
+        record."""
+        log = EventLog()
+        flow = await _flow(api_kwargs={"event_log": log})
         await flow.api.arun_until_terminal(flow.cid, max_steps=10)
-        # one pass for the executor's own record write and one for the single merge of the pop
-        assert len(passes) - before == 2
+        (pop,) = log.query(flow.cid, types=[EventType.STACK_POP])
+        assert pop["merged_key_count"] == 2
+        data = flow.api.get_data(flow.cid)
+        assert data["answer"] == "solved why" and data["call_result"]["status"] == "ok"
 
 
 class TestTheSyncNames:
     def test_the_sync_run_drives_the_same_flow_with_no_event_loop(self):
         """``run_until_terminal`` on the sync names pushes, pops and merges as the async run
         does (``settle`` is reached through ``run_sync``). Kills: a settle that needs a loop."""
-        resolver = _Resolver({_TARGET: _child_definition()})
+        resolver = _Resolver({_TARGET: _answering(_child_definition(), "c2")})
         api = API.from_definition(
             _parent(response_instructions=""),
             llm_interface=ScriptedLLM(default_response="r"),
             targets=resolver,
-            handlers=[
-                create_handler("answer")
-                .on_state_entry("c2")
-                .do(lambda ctx: {"solution": f"solved {ctx.get('topic')}"})
-            ],
         )
         cid, _ = api.start_conversation({"topic": "why"})
         results = api.run_until_terminal(cid, max_steps=10)
@@ -354,7 +344,7 @@ class TestTheTargetsOwnOutputMap:
         """D-044 (1), review iter1 concern 3: the loader refuses a declared `returns` that names
         a handler-only key (rule 3 of `kind_call`); the target's own map is the same merge, so
         it follows the same rule. Kills (D3): `_mapped_returns` with no handler-only rule (the
-        child's model value would land on the key a handler owns)."""
+        child's model value would land on a key the parent keeps from models)."""
         flow = await _flow(
             config=_call(returns={}),
             maps={_TARGET: {"guarded": "solution", "answer": "solution"}},
@@ -367,7 +357,7 @@ class TestTheTargetsOwnOutputMap:
         assert flow.record() == _final("ok", None)
 
     async def test_a_handler_written_child_key_may_fill_a_handler_only_parent_key(self):
-        """The built-in calculator's map (`calculation_result`, written by a handler of the
+        """The built-in calculator's map (`calculation_result`, written by a primitive of the
         strategy FSM on both sides) keeps working: the child lists the key handler-only too.
         Kills: a rule with no exception (every calculator solve would lose its answer)."""
         child = {**_child_definition(), "handler_only_keys": ["solution"]}
@@ -1005,15 +995,13 @@ class TestOnePopOneMerge:
     ):
         """The merge lands, ending the child is refused: the entry raises, the frame stays, the
         record is final. The next entry pops it with NO second merge. Kills: a retry that merges
-        again (the handler would run twice, ``stack/pop`` twice)."""
-        passes: list[Any] = []
-        flow = await _flow(steps=1)
-        flow.api.register_handler(
-            create_handler("count")
-            .at(HandlerTiming.CONTEXT_UPDATE)
-            .when_keys_updated("answer")
-            .do(lambda ctx: passes.append(ctx.get("answer")) or {})
-        )
+        again (``answer`` written twice, ``stack/pop`` twice)."""
+        log = EventLog()
+        flow = await _flow(steps=1, api_kwargs={"event_log": log})
+
+        def pops() -> list[dict[str, Any]]:
+            return list(log.query(flow.cid, types=[EventType.STACK_POP]))
+
         await flow.api.aadvance(flow.cid)  # the request, the push
         child = flow.child_frame()
         manager = flow.api.fsm_manager
@@ -1023,13 +1011,15 @@ class TestOnePopOneMerge:
         step = await flow.api.aadvance(flow.cid)
         assert step.state_after == "c2"
         assert flow.depth() == 2 and flow.record() == _final("ok", None)
-        assert passes == ["solved why"]
+        parent = flow.api.fsm_manager.copy_raw_context_data(flow.frame)
+        assert parent["answer"] == "solved why"  # the merge landed
+        assert pops() == []  # the frame is still on the stack
         # a host edit of the merged key between the refusal and the retry survives the retry:
         # the retry pops and merges NOTHING (a second merge would write the child's value back)
         manager.update_conversation_context(flow.frame, {"answer": "host edit"})
-        passes.clear()
         await flow.api.aadvance(flow.cid)  # the start of this entry pops, no merge
-        assert flow.depth() == 1 and passes == []
+        assert flow.depth() == 1
+        assert [pop["merged_key_count"] for pop in pops()] == [0]
         assert flow.api.get_data(flow.cid)["answer"] == "host edit"
         assert flow.record() == _final("ok", None)
         assert flow.api._call_marks.ending == set()
@@ -1065,8 +1055,8 @@ class TestOnePopOneMerge:
 def _sequence(*, loop: bool = False) -> dict[str, Any]:
     """``start -> work -> second -> done``: two call states with the DEFAULT result key
     (``call_result``), each on its own target. With ``loop`` the ``second`` state goes back to
-    ``work`` until it has been entered twice (a handler counts ``rounds``: ``visits`` is the reserved name of
-    the engine's visit counter)."""
+    ``work`` until it has been entered twice (a ``set`` of ``second`` counts ``rounds``:
+    ``visits`` is the reserved name of the engine's visit counter)."""
     first = _call(target=_TARGET, returns={"answer": "solution"})
     second = _call(target=_OTHER, returns={"answer2": "solution"})
     definition = _parent(
@@ -1077,6 +1067,7 @@ def _sequence(*, loop: bool = False) -> dict[str, Any]:
         response_instructions="",
     )
     states = definition["states"]
+    states["second"]["set"] = {"rounds": {"+": [{"var": ["rounds", 0]}, 1]}}
     states["start"]["transitions"] = [states["start"]["transitions"][0]]
     ok = {"==": [{"var": "call_result.status"}, "ok"]}
     states["work"]["transitions"] = [
@@ -1094,7 +1085,8 @@ def _sequence(*, loop: bool = False) -> dict[str, Any]:
 
 
 def _two_child_targets() -> dict[str, dict[str, Any]]:
-    one, two = _child_definition(), _child_definition()
+    one = _answering(_child_definition(), "c2")
+    two = _answering(_child_definition(), "c2")
     one["name"], two["name"] = "ChildOne", "ChildTwo"
     return {_TARGET: one, _OTHER: two}
 
@@ -1103,19 +1095,10 @@ async def _run_sequence(
     definition: dict[str, Any],
 ) -> tuple[API, str, list[str]]:
     """Run ``definition`` to its end; returns ``(api, id, names of the children pushed)``."""
-    handlers = [
-        create_handler("answer")
-        .on_state_entry("c2")
-        .do(lambda ctx: {"solution": f"solved {ctx.get('topic')}"}),
-        create_handler("count")
-        .on_state_entry("second")
-        .do(lambda ctx: {"rounds": (ctx.get("rounds") or 0) + 1}),
-    ]
     api = API.from_definition(
         definition,
         llm_interface=ScriptedLLM(default_response="r"),
         targets=_Resolver(_two_child_targets()),
-        handlers=handlers,
     )
     pushed: list[str] = []
     original = api._apush
@@ -1163,7 +1146,7 @@ class TestTwoCallStates:
         assert api.get_data(cid)["call_result"]["state"] == "second"
 
     async def test_settle_never_applies_a_running_record_of_another_state(self):
-        """A ``running`` record stamped by another state (a handler, a snapshot, a log) sits in
+        """A ``running`` record stamped by another state (a host write, a snapshot, a log) sits in
         the key while the parent is in ``work``: settle pushes nothing. Kills (D-025): a settle
         that reads the status and mode and not the stamp."""
         flow = await _flow(steps=2)

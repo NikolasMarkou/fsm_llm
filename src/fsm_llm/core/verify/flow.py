@@ -310,7 +310,7 @@ def analyze_data_flow(
       reaches a terminal with no edge `requires_context_keys` proving the key.
 
     Value tests in `logic` count as satisfiable, so the analysis is coarse. Keys
-    the runtime seeds or a handler writes must be listed in `inputs`. A key only
+    the runtime seeds or the host writes must be listed in `inputs`. A key only
     the additive bulk extraction pass could write is never counted as produced.
     Never raises on a loaded definition.
     """

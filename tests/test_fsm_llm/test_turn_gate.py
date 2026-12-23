@@ -10,8 +10,7 @@ holder so the mutant ends the test instead of hanging it), a ticket reset by tok
 asyncgen finalizer row), a binding never pruned (the pile-up row). The ``TestManagerLevel`` rows
 have the shape of ``findings/probes/p1_reentry.py``. No clock assertion (Windows ticks 15.6 ms):
 events and bounded joins, and one sleep, the 1 ms poll of ``_wait_queued`` (bounded by
-``BOUND_SECONDS``; the poll reads the private queue). ``TestKnownLimits`` pins a limit the docs
-name (a timed-out handler thread keeps the ticket).
+``BOUND_SECONDS``; the poll reads the private queue).
 """
 
 from __future__ import annotations
@@ -32,7 +31,6 @@ from fsm_llm.core.definitions import ConversationBusyError, FSMDefinition, FSMEr
 from fsm_llm.engine.fsm.gate import TurnGate
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.fsm.turns import _claim_turn, _release_turn
-from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.testing import ScriptedLLM
 
 BOUND_SECONDS = 10.0
@@ -369,9 +367,7 @@ class TestManagerLevel:
             assert cid in manager.instances
 
         await _while_a_task_holds(manager, cid, probe)
-        manager.detach_conversations(
-            [cid]
-        )  # the holder let go: dropped, no handler ran
+        manager.detach_conversations([cid])  # the holder let go: dropped
         assert cid not in manager.instances
 
     async def test_a_sync_turn_from_the_loop_thread_is_refused_while_a_task_holds(self):
@@ -495,49 +491,6 @@ class TestAFanOutIsOneDriver:
         first.join(BOUND_SECONDS)
         assert not first.is_alive()
         assert self._record(api, cid)["status"] == "ok"
-
-
-class TestKnownLimits:
-    """Behaviour the docs name as a limit (plan f150ec28 D-020). A row that fails here means
-    the limit was fixed: remove its doc sentence and this row together."""
-
-    def test_a_timed_out_handler_thread_still_re_enters_the_gate(self):
-        """A handler that outlived its timeout runs on in a copy of the turn's Context, so it
-        still carries the ticket and reads (or ends) its conversation DURING the turn, where an
-        ``RLock`` made it wait. The read below returns while the turn is parked in Pass 2."""
-        in_pass2, read_done = threading.Event(), threading.Event()
-        seen: dict[str, Any] = {}
-
-        class ParkedInPass2(ScriptedLLM):
-            armed = False  # the greeting of the conversation is not the turn
-
-            def generate_response(self, request):
-                if self.armed:
-                    in_pass2.set()
-                    seen["read_before_the_turn_went_on"] = read_done.wait(BOUND_SECONDS)
-                return super().generate_response(request)
-
-        llm = ParkedInPass2(default_response="hi")
-        manager, cid = _manager(llm)
-        llm.armed = True
-        manager.handler_system.handler_timeout = 0.05
-
-        def straggler(context):
-            in_pass2.wait(BOUND_SECONDS)  # the join timed out long ago
-            try:
-                seen["state"] = manager.get_conversation_state(cid)
-            except (
-                Exception
-            ) as error:  # a fix makes the read wait or fail: the row ends
-                seen["state"] = repr(error)
-            read_done.set()
-            return {}
-
-        manager.handler_system.register_handler(
-            create_handler("straggler").at(HandlerTiming.PRE_PROCESSING).do(straggler)
-        )
-        assert manager.process_message(cid, "hello") == "hi"
-        assert seen == {"read_before_the_turn_went_on": True, "state": "chat"}
 
 
 class _ParkedReply(ScriptedLLM):

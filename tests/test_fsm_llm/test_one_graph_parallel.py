@@ -15,11 +15,12 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, HandlerTiming
+from fsm_llm import API
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.test_fsm_llm.test_one_graph_hitl import after_the_turn
 from tests.test_fsm_llm.test_one_graph_parallel_form import (
     _definition,
     _map,
@@ -260,12 +261,7 @@ class TestACancelledRunEndsTheState:
         token = CancelToken()
         api, cid, frame = await _api(context_run=RunContext(cancel=token))
         # the token is set after the turn entered and before `settle` judges the state
-        api.register_handler(
-            api.create_handler("cancel")
-            .at(HandlerTiming.CONTEXT_UPDATE)
-            .when_keys_updated("parallel_result")
-            .do(lambda ctx: token.cancel() or {})
-        )
+        after_the_turn(api, token.cancel)
         await api.aadvance(cid)
         record = _record(api, frame)
         assert record["reason"] == "cancelled" and "started" not in record

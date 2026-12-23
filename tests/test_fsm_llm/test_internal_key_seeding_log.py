@@ -10,12 +10,10 @@ agent run printed ``Context update contains internal-prefix key:
 * ``FSMManager.update_conversation_context`` (``API.update_context``: the HITL
   grant, the reasoning push flag, the meta-builder artifact).
 
-The two ACCIDENTAL write paths never reach ``update``'s warning: an extraction
-result goes through ``clean_context_keys`` (internal keys dropped) and a handler
-delta is merged by ``merge_delta`` straight into ``context.data`` (reserved
-keys are refused there, with their own WARNING). So the line was noise on every
-documented path and a signal on none. These tests pin that, and pin the two
-places where the signal really lives.
+The ACCIDENTAL write path never reaches ``update``'s warning: an extraction
+result goes through ``clean_context_keys`` (internal keys dropped). So the line
+was noise on every documented path and a signal on none. These tests pin that,
+and pin the place where the signal really lives.
 """
 
 from __future__ import annotations
@@ -25,8 +23,6 @@ from typing import Any
 from loguru import logger
 
 from fsm_llm import API
-from fsm_llm.constants import RESERVED_CONTEXT_KEYS
-from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.testing import MockLLM2Interface
 
 
@@ -85,34 +81,13 @@ def _api(**kw: Any) -> API:
 
 
 class TestTheSignalStaysWhereItIs:
-    """The accidental write paths: unchanged by the removal above."""
+    """The write paths beside seeding: unchanged by the removal above."""
 
-    def test_a_handler_overwriting_a_reserved_key_still_warns(self):
+    def test_a_host_write_of_an_internal_key_is_quiet_and_stored(self):
         api = _api()
-        handler = (
-            create_handler("clobber")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .do(lambda ctx: {"_conversation_id": "other"})
-        )
-        api.register_handler(handler)
-        cid, _ = api.start_conversation()
-        assert "_conversation_id" in RESERVED_CONTEXT_KEYS
-
-        records = _warnings(lambda: api.converse("hi", cid))
-
-        assert any("reserved context key '_conversation_id'" in r for r in records)
-
-    def test_a_handler_owned_internal_key_still_merges(self):
-        api = _api()
-        handler = (
-            create_handler("owner")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .do(lambda ctx: {"_replan_count": 2})
-        )
-        api.register_handler(handler)
         cid, _ = api.start_conversation()
 
-        records = _warnings(lambda: api.converse("hi", cid))
+        records = _warnings(lambda: api.update_context(cid, {"_replan_count": 2}))
 
         assert _internal_warnings(records) == []
         raw = api.fsm_manager.copy_raw_context_data(api.get_sub_conversation_id(cid))

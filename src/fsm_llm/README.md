@@ -11,7 +11,7 @@ Every user message is one turn. Pass 1 asks the model to extract data from the m
 | `core/` | The FSM definition models, the loader and validator, JsonLogic, diagrams, the libraries of saved files |
 | `llm/` | `LLMInterface` and its litellm implementation; the only place that calls a provider |
 | `runtime/` | The event log, in memory unless a directory is given: resume after a crash, fork from an earlier turn of a log that keeps history |
-| `context/`, `handlers/` | Context filters and prompt builders; your own functions run at fixed points of a turn |
+| `context/` | Context filters and prompt builders |
 | `tools/`, `policy/` | `@tool` and `ToolRegistry`; `HumanInTheLoop`, which asks a person before a tool call runs |
 | `engine/` | `API`, the class you normally use, the turn pipeline, `fork` and `resume`, and the runner of executables |
 | `simulation/` | Scripted users played against an FSM, and pass-rate statistics |
@@ -75,5 +75,5 @@ The same definition as a JSON file runs from the shell: `fsm-llm --fsm greeter.j
 - A state with no transitions is terminal. `required_context_keys` only says what to extract; to hold a transition back, add a condition with `logic`.
 - Context keys that start with `_`, `system_`, `internal_` or `__` are internal and hidden from `get_data()`. Entries that look like passwords, tokens or API keys are kept out of prompts; that filter is a heuristic.
 - One conversation takes one message at a time: a second concurrent turn raises instead of waiting. Async code uses the `a` twins, for example `await api.aconverse(...)`.
-- A failed, cancelled or interrupted turn is undone as a whole. Side effects of your handlers that already ran are not.
+- A failed, cancelled or interrupted turn is undone as a whole. Side effects of your tools that already ran are not.
 - Event logs hold conversation text: keep their directories private.

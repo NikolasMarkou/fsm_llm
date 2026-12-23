@@ -184,7 +184,7 @@ class TestTheScopeOfTheOwner:
         flow = await _flow(
             config=_call(max_steps=5),
             known={_TARGET: _waits_for("ready")},
-            handlers=False,
+            answers=False,
         )
         results = await flow.api.arun_until_terminal(
             flow.cid, max_steps=20, dwell_steps=3

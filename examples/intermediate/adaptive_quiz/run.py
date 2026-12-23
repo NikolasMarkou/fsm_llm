@@ -117,6 +117,10 @@ def build_definition(path: str) -> dict:
     """The quiz of *path* with its arrival bindings."""
     with open(path, encoding="utf-8") as handle:
         definition = json.load(handle)
+    definition["description"] = (
+        "An adaptive quiz that adjusts difficulty based on user performance, "
+        "counted by set bindings"
+    )
     states = definition["states"]
     # A new question: forget the last one so the state writes another, count the
     # answer just graded and adapt the difficulty.

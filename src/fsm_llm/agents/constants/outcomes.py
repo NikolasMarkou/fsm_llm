@@ -59,8 +59,8 @@ class StopReason(str, Enum):
         return _parse(cls, value, "stop_reason")
 
 
-# Reasons a forcing handler may record in ``ContextKeys.FORCED_STOP_REASON``
-# (the prompt-chain gate handler records ``GATE_FAILED``; the run loop records
+# Reasons a forcing state or primitive may record in ``ContextKeys.FORCED_STOP_REASON``
+# (the prompt-chain gate records ``GATE_FAILED``; the run loop records
 # ``ENDED`` and ``TRUNCATED``).
 FORCED_STOP_REASONS: frozenset[StopReason] = frozenset(
     {

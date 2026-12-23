@@ -55,7 +55,7 @@ class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
     ITERATION_COUNT = "iteration_count"
     MAX_ITERATIONS_REACHED = "max_iterations_reached"
     # Why a run was forced to stop (a ``StopReason`` value), written only by
-    # the handler that forced it (stall, forced pass); unset on a forced stop
+    # the state or primitive that forced it (stall, forced pass); unset on a forced stop
     # means ``StopReason.MAX_ITERATIONS``.
     # Public, never internal-prefixed: `API.get_data` drops internal keys, so a forced pass read as success; only a `FORCED_STOP_REASONS` value counts and callers never supply it.
     FORCED_STOP_REASON = "forced_stop_reason"

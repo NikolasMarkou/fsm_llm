@@ -7,7 +7,6 @@ A mixin of ``Agent``: it reads ``config``, ``tools``, ``envelope`` and the priva
 from __future__ import annotations
 
 import copy
-import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -36,42 +35,25 @@ __all__ = ["AgentRunContext", "HostObjects"]
 
 @dataclass(frozen=True)
 class HostObjects:
-    """The ``API`` keywords the host gave for an agent's runs, beside the interface.
+    """What the host gave for an agent's runs beside the interface: ``handler_timeout``
+    (the seconds a host callable the pattern runs as a tool may take) and the two ``API``
+    keywords ``seed`` and ``roles``.
 
     ``api_kwargs()`` leaves out a field at its default.
     """
 
     handler_timeout: float | None = None
     seed: int | None = None
-    handlers: tuple[Any, ...] = ()
     roles: Any = None
 
     def api_kwargs(self) -> dict[str, Any]:
-        """The given fields under their ``API`` keyword names, in a new dict."""
+        """The given ``API`` keywords, in a new dict."""
         given: dict[str, Any] = {}
-        if self.handler_timeout is not None:
-            given["handler_timeout"] = self.handler_timeout
         if self.seed is not None:
             given["seed"] = self.seed
-        if self.handlers:
-            given["handlers"] = list(self.handlers)
         if self.roles is not None:
             given["roles"] = self.roles
         return given
-
-
-def _handler_seconds(value: Any) -> Any:
-    """The ``handler_timeout`` a run's ``API`` is given: *value*, or ``None``.
-
-    A number no wait can reach (``inf``, too large for a float) is no limit.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return value
-    try:
-        seconds = float(value)
-    except OverflowError:
-        return None
-    return value if math.isfinite(seconds) else None
 
 
 class AgentRunContext:
@@ -127,8 +109,6 @@ class AgentRunContext:
             settings["max_history_size"] = self.config.max_history_size
         if self.config.transition_config is not None:
             settings["transition_config"] = self.config.transition_config
-        if (timeout := _handler_seconds(self._host.handler_timeout)) is not None:
-            settings["handler_timeout"] = timeout
         # the registry the run's `API` serves: the agent's, a view of it, or a private one
         tools = graph_kwargs.get("tools")
         return RunContext(

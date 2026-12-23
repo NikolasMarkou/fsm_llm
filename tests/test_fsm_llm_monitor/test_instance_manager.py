@@ -434,8 +434,8 @@ def _event_path(collector) -> list[str]:
 
 class TestAgentRunEventsOnTheCoreLoop:
     """plan-2026-09-30T062855-07ad3f8c step 14: a launched agent runs on
-    core's bounded run (no user turns); the priority-9999 observers injected
-    through ``handlers=`` still see one event per timing per step. The pinned
+    core's bounded run (no user turns); the feed that reads the run's event log
+    still reports one event of each kind per step. The pinned
     sequence is the one the same scripted run produced at d4b1626, where the
     agent sent a "Continue." turn per step. The FSM chat path stays on
     ``converse``."""
@@ -469,29 +469,6 @@ class TestAgentRunEventsOnTheCoreLoop:
         managed.thread.join(10)
         assert not managed.thread.is_alive(), "agent thread did not finish"
         return mgr, managed, llm
-
-
-class TestDestroyClosesBeforeUnregister:
-    """F-MO-01: the manager closes a managed FSM's API while the global
-    collector's handlers are still active, so END_CONVERSATION reaches it."""
-
-    def _live_manager(self, monkeypatch):
-        from fsm_llm import API
-        from fsm_llm.testing import MockLLM2Interface
-        from fsm_llm_monitor.instance_manager import fsm as fsm_mod
-
-        llm = MockLLM2Interface(response_text="What is your name?")
-        real_from_definition = API.from_definition
-
-        def _from_definition(definition, **kwargs):
-            return real_from_definition(definition, llm_interface=llm)
-
-        monkeypatch.setattr(fsm_mod.API, "from_definition", _from_definition)
-        mgr = InstanceManager(config=MonitorConfig())
-        mgr.global_collector.cleanup()
-        inst = mgr.launch_fsm(fsm_json=_CHAT_FSM)
-        conv_id, _ = mgr.start_conversation(inst.instance_id)
-        return mgr, inst, conv_id
 
 
 class _Secretive:

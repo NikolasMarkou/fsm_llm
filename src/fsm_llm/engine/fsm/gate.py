@@ -2,8 +2,8 @@
 
 A ``threading.RLock`` is owned by a THREAD, so under asyncio every task of one loop would look
 like the same owner. Here the owner is a ticket that rides in a ``ContextVar`` tuple: a thread,
-a child task, an ``asyncio.to_thread`` worker and a ``copy_context().run`` thread (a handler or
-a tool thread) inherit it and re-enter; a sibling task and a plain ``Thread`` (empty Context) do
+a child task, an ``asyncio.to_thread`` worker and a ``copy_context().run`` thread (a tool
+thread) inherit it and re-enter; a sibling task and a plain ``Thread`` (empty Context) do
 not.
 
 There is no async acquire: a turn that finds the gate held is refused by its caller. Nothing

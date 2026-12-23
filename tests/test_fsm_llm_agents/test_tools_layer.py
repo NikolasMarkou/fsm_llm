@@ -128,7 +128,6 @@ class TestTheLayerIsBelowTheSubpackages:
         forbidden = (
             "fsm_llm.agents",
             "fsm_llm.engine",
-            "fsm_llm.handlers",
             "fsm_llm.llm",
             "fsm_llm_okf",
             "fsm_llm_skills",

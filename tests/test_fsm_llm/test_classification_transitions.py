@@ -56,8 +56,8 @@ from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
-from fsm_llm.handlers import HandlerSystem, HandlerTiming
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
+from fsm_llm.runtime import EventLog
 from fsm_llm.testing import MockLLM2Interface
 from tests.test_fsm_llm.support import (
     _A4_TRANSITION_KEY,
@@ -178,7 +178,6 @@ def _make_pipeline(
         data_extraction_prompt_builder=DataExtractionPromptBuilder(),
         response_generation_prompt_builder=ResponseGenerationPromptBuilder(),
         transition_evaluator=TransitionEvaluator(),
-        handler_system=HandlerSystem(),
         fsm_resolver=lambda fsm_id: fsm_definition,
     )
 
@@ -737,39 +736,6 @@ def _injected_fsm(mood_model: str | None = None) -> dict[str, Any]:
     }
 
 
-def _injected_run(
-    llm: Any, fsm: dict[str, Any], provider: Any
-) -> tuple[API, str, list]:
-    """Two turns on ``fsm``: into ``route``, then one turn in ``route``. A
-    POST_TRANSITION handler records each transition; ``provider`` is the
-    side effect of the patched ``fsm_llm.llm.providers.litellm.completion``."""
-    transitions: list[tuple[str, str]] = []
-    api = API.from_definition(fsm, llm_interface=llm)
-    api.register_handler(
-        api.create_handler("record_transitions")
-        .at(HandlerTiming.POST_TRANSITION)
-        .do(
-            lambda ctx: (
-                transitions.append(
-                    (ctx.get("_previous_state"), ctx.get("_current_state"))
-                )
-                or {}
-            )
-        )
-    )
-    with (
-        patch("fsm_llm.llm.providers.litellm.completion", side_effect=provider),
-        patch(
-            "fsm_llm.llm.providers.litellm.get_supported_openai_params",
-            return_value=["response_format"],
-        ),
-    ):
-        conv_id, _ = api.start_conversation()
-        api.converse("hello", conv_id)
-        api.converse("I was charged twice and I am furious", conv_id)
-    return api, conv_id, transitions
-
-
 def _provider_must_not_be_called(**kwargs: Any) -> Any:
     raise AssertionError(f"provider binding reached for {kwargs.get('model')!r}")
 
@@ -874,15 +840,14 @@ class TestOversizedTieSets:
 
 
 class _StayHarness:
-    """`API.converse` with a scripted (or raising) classifier, transition
-    handlers counting their calls, and the Pass-2 system prompt captured."""
+    """`API.converse` with a scripted (or raising) classifier, the executed
+    transitions counted from the event log, and the Pass-2 system prompt captured."""
 
     def __init__(self, fsm: dict, intent: str | None, confidence: float = 0.95):
         self.fsm = fsm
         self.intent = intent  # None -> the classifier raises
         self.confidence = confidence
-        self.pre = 0
-        self.post = 0
+        self.hops = 0  # the executed transitions the event log holds for the turn
         self.response_prompts: list[str] = []
 
     def _completion(self, **kwargs):
@@ -892,7 +857,6 @@ class _StayHarness:
 
     def run(self):
         from fsm_llm.core.definitions import ClassificationResult
-        from fsm_llm.handlers import HandlerTiming
 
         classifier = MagicMock()
         if self.intent is None:
@@ -901,14 +865,6 @@ class _StayHarness:
             classifier.classify.return_value = ClassificationResult(
                 reasoning="r", intent=self.intent, confidence=self.confidence
             )
-
-        def _pre(ctx):
-            self.pre += 1
-            return {}
-
-        def _post(ctx):
-            self.post += 1
-            return {}
 
         with (
             patch(
@@ -922,12 +878,16 @@ class _StayHarness:
                 "fsm_llm.engine.turn.transitions.Classifier", return_value=classifier
             ),
         ):
-            api = API.from_definition(self.fsm, model="gpt-4o", api_key="test")
-            api.create_handler("pre", HandlerTiming.PRE_TRANSITION, _pre)
-            api.create_handler("post", HandlerTiming.POST_TRANSITION, _post)
+            log = EventLog()
+            api = API.from_definition(
+                self.fsm, model="gpt-4o", api_key="test", event_log=log
+            )
             cid, _ = api.start_conversation()
             self.response_prompts.clear()
             api.converse("I have a question", cid)
+            evaluated = list(log.query(cid, types=["transition"]))
+            assert evaluated  # the turn did evaluate its transitions
+            self.hops = sum(bool(event["executed"]) for event in evaluated)
             return api.get_current_state(cid)
 
 
@@ -935,7 +895,7 @@ class TestStayIsNotATransition:
     def test_classifier_error_is_not_a_transition(self):
         h = _StayHarness(_aiter1_ambiguous_fsm(), intent=None)
         assert h.run() == "hub"
-        assert (h.pre, h.post) == (0, 0)
+        assert h.hops == 0
         assert "<transition_info>" not in h.response_prompts[-1]
 
     def test_fallback_intent_is_not_a_transition(self):
@@ -945,7 +905,7 @@ class TestStayIsNotATransition:
             _aiter1_ambiguous_fsm(), intent=TRANSITION_CLASSIFICATION_FALLBACK_INTENT
         )
         assert h.run() == "hub"
-        assert (h.pre, h.post) == (0, 0)
+        assert h.hops == 0
         assert "<transition_info>" not in h.response_prompts[-1]
 
 
@@ -993,25 +953,6 @@ class TestClassifierInheritsConnection:
         assert h.classifier_calls[0]["timeout"] == 120.0
 
 
-class TestBelowThresholdClassifierStallIsPinned:
-    """Accepted behaviour (iteration 3 owns the log line): a classifier below
-    its threshold on a gated key leaves the key unset, the gated transition
-    does not fire and no transition handler runs. Pins the stall so a later
-    change is a decision, not an accident."""
-
-    def _run(self, confidence: float):
-        with _ClassBulkProv(_classified_bulk_fsm(), "buy", confidence) as p:
-            fired: list[str] = []
-            for timing in (HandlerTiming.PRE_TRANSITION, HandlerTiming.POST_TRANSITION):
-                p.api.register_handler(
-                    p.api.create_handler(f"spy_{timing.name}")
-                    .at(timing)
-                    .do(lambda ctx, t=timing: fired.append(t.name) or {})
-                )
-            data = p.say("hmm maybe something", bulk={"intent": "buy"})
-            return data, p.api.get_current_state(p.cid), fired
-
-
 class TestBelowThresholdClassificationWarns:
     def _warnings_for(self, confidence: float) -> list[str]:
         records: list[str] = []
@@ -1037,7 +978,7 @@ def _raw_metadata(api: API, conv_id: str) -> dict[str, Any]:
 
 class TestStep01A1A8:
     """A1: a transition classification below ``schema.confidence_threshold``
-    means "stay" (no transition, no transition handlers). A8: the
+    means "stay" (no transition). A8: the
     ``metadata["transition_classification"]`` record of an earlier turn is cleared
     at turn start, inside the turn snapshot, on both the sync and stream paths.
     """
@@ -1050,17 +991,13 @@ class TestStep01A1A8:
         prior = dict(_raw_metadata(api, conv_id)[_A4_TRANSITION_KEY])
 
         seen_during_turn: list[bool] = []
-        api.create_handler(
-            "observe_record",
-            HandlerTiming.POST_PROCESSING,
-            lambda ctx: (
-                seen_during_turn.append(
-                    _A4_TRANSITION_KEY in _raw_metadata(api, conv_id)
-                )
-                or {}
-            ),
-        )
-        llm.generate_response.side_effect = RuntimeError("pass 2 down")
+
+        def pass_two_down(*args: Any, **kwargs: Any) -> Any:
+            # Pass 2 is the moment after Pass 1: look at the record, then fail the reply
+            seen_during_turn.append(_A4_TRANSITION_KEY in _raw_metadata(api, conv_id))
+            raise RuntimeError("pass 2 down")
+
+        llm.generate_response.side_effect = pass_two_down
 
         with pytest.raises(FSMError):
             api.converse("still here", conv_id)

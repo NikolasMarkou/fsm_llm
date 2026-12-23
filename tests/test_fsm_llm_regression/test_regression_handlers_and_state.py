@@ -5,45 +5,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from fsm_llm.handlers import (
-    HandlerExecutionError,
-    HandlerSystem,
-    HandlerTiming,
-    create_handler,
-)
-
-# ── B1: POST_TRANSITION passes old_state as current_state ────
+# ── B1: the context names the state a transition entered ─────
 
 
-class TestPostTransitionCurrentState:
-    """B1: POST_TRANSITION handler should see the NEW state as current_state."""
+class TestTransitionBookkeeping:
+    """B1: after a transition A->B the instance and its context name B as the current state."""
 
-    def test_post_transition_handler_sees_new_state(self):
-        """After transition A->B, POST_TRANSITION should pass current_state=B."""
+    def test_the_context_names_the_new_state_after_a_transition(self):
         from fsm_llm.core.definitions import FSMContext, FSMDefinition, FSMInstance
         from fsm_llm.engine.fsm.manager import FSMManager
-
-        # Track what current_state POST_TRANSITION receives
-        received_states = []
-
-        handler_system = HandlerSystem(handler_error_mode="continue")
-        handler = (
-            create_handler("track_state")
-            .at(HandlerTiming.POST_TRANSITION)
-            .do(lambda ctx: received_states.append(ctx.get("_current_state")))
-        )
-        handler_system.register_handler(handler)
-
-        # Patch execute_handlers to capture args
-        original_execute = handler_system.execute_handlers
-        captured_calls = []
-
-        def spy_execute(**kwargs):
-            if kwargs.get("timing") == HandlerTiming.POST_TRANSITION:
-                captured_calls.append(kwargs)
-            return original_execute(**kwargs)
-
-        handler_system.execute_handlers = spy_execute
 
         # The transition reads the entered state (its arrival effects), so the id resolves.
         definition = FSMDefinition(
@@ -60,67 +30,20 @@ class TestPostTransitionCurrentState:
                 "state_B": {"id": "state_B", "description": "b", "purpose": "p"},
             },
         )
-        manager = FSMManager(
-            fsm_loader=lambda _: definition,
-            llm_interface=MagicMock(),
-            handler_system=handler_system,
-        )
-
-        # Create a minimal instance
-        context = FSMContext()
+        manager = FSMManager(fsm_loader=lambda _: definition, llm_interface=MagicMock())
         instance = FSMInstance(
-            fsm_id="test",
-            current_state="state_A",
-            persona=None,
-            context=context,
-        )
-        manager.instances["conv1"] = instance
-
-        manager._pipeline._execute_state_transition(instance, "state_B", "conv1")
-
-        # Verify POST_TRANSITION received current_state=state_B (the NEW state)
-        assert len(captured_calls) == 1
-        assert captured_calls[0]["current_state"] == "state_B", (
-            f"POST_TRANSITION should receive new state as current_state, got '{captured_calls[0]['current_state']}'"
-        )
-
-
-# ── B2: Handler exceptions bypass handler_error_mode ─────────────────
-
-
-class TestHandlerErrorModeRespected:
-    """B2: _execute_handlers should respect handler_system.handler_error_mode."""
-
-    def test_raise_mode_propagates_exception(self):
-        """When handler_error_mode='raise', handler exceptions should propagate."""
-        from fsm_llm.core.definitions import FSMContext, FSMInstance
-        from fsm_llm.engine.fsm.manager import FSMManager
-
-        handler_system = HandlerSystem(handler_error_mode="raise")
-        handler = (
-            create_handler("exploding_handler")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .do(lambda ctx: (_ for _ in ()).throw(ValueError("handler boom")))
-        )
-        handler_system.register_handler(handler)
-
-        manager = FSMManager(
-            llm_interface=MagicMock(),
-            handler_system=handler_system,
-        )
-        manager.instances["conv1"] = FSMInstance(
             fsm_id="test",
             current_state="state_A",
             persona=None,
             context=FSMContext(),
         )
+        manager.instances["conv1"] = instance
 
-        with pytest.raises((HandlerExecutionError, Exception)):
-            manager._execute_handlers(
-                HandlerTiming.PRE_PROCESSING,
-                "conv1",
-                current_state="state_A",
-            )
+        manager._pipeline._execute_state_transition(instance, "state_B", "conv1")
+
+        assert instance.current_state == "state_B"
+        assert instance.context.data["_current_state"] == "state_B"
+        assert instance.context.data["_previous_state"] == "state_A"
 
 
 # ── B3: Empty string default causes ValidationError ──────────

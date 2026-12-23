@@ -13,13 +13,12 @@ effort, a WARNING: what they record already happened and cannot be undone. At le
 
 from __future__ import annotations
 
-import asyncio
 import contextvars
 import copy
 import os
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import partial
 from typing import Any
 
@@ -269,37 +268,16 @@ def record_context_update(
 
 async def arecord_started(api: _ApiSurface, conversation_id: str) -> None:
     """Append the ``start`` record of a new conversation (the first write of a silent one).
-    A log that cannot be written ends the conversation and raises, so the caller never holds
+    A log that cannot be written drops the conversation and raises, so the caller never holds
     an id whose every turn would refuse."""
     log = api._event_log
     try:
         await arecord_state(api.fsm_manager, log, conversation_id, source="start")
-    except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
-        # a cancel or an interrupt on the record hop is an abandoned start: nothing may stay
-        # registered and no END handler may run (the rule of the greeting hop and of
-        # `_abandon_half_restored`: a handler that sends mail must not fire on Ctrl-C)
+    except BaseException:
+        # a log that cannot be written, a cancel or an interrupt on the record hop is an
+        # abandoned start: nothing may stay registered
         api._abandon_half_restored(conversation_id)
         raise
-    except Exception:
-        # the log cannot be written: end the conversation (END handlers run) and raise
-        with suppress(Exception):
-            api.end_conversation(conversation_id)
-        raise
-
-
-def record_restored(
-    api: _ApiSurface, conversation_id: str, restored_from: str, last_seq: Any
-) -> None:
-    """Append the ``restore`` record of a restored conversation: its state after every seed and
-    ``restored_from`` (the old id, and the last event the fold read when the session came from a
-    log). The first event of the new log (strict)."""
-    log = api._event_log
-    lineage: dict[str, Any] = {"conversation_id": restored_from}
-    if isinstance(last_seq, int) and not isinstance(last_seq, bool):
-        lineage["seq"] = last_seq
-    record_state(
-        api.fsm_manager, log, conversation_id, source="restore", restored_from=lineage
-    )
 
 
 def record_forked(

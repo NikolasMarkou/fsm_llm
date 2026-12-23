@@ -81,7 +81,7 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     global _manager
     if _manager is not None and _manager.closed:
         # A second run in one process (a restart, a test): a closed manager has
-        # no log sink and no handlers, so it is never served again.
+        # no log sink, so it is never served again.
         # Its setup is data the caller supplied, its runtime state is gone.
         logger.warning(
             "the configured manager was closed; serving a fresh one with its "
@@ -90,8 +90,8 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         fresh = _manager._successor()
         _manager = fresh
     yield
-    # Shutdown: close the manager (ends what it runs, detaches its handlers,
-    # removes the loguru sink); `close()` is idempotent, a caller may have
+    # Shutdown: close the manager (ends what it runs, removes the
+    # loguru sink); `close()` is idempotent, a caller may have
     # closed it already.
     _shutdown_tick_executor()
     if _manager is not None:
@@ -355,7 +355,7 @@ def configure(
                 if "allow_origin_regex" in middleware.kwargs:
                     middleware.kwargs["allow_origin_regex"] = None
 
-    # Close the old manager (log sink, handlers on its APIs), but never the one
+    # Close the old manager (log sink, live runs), but never the one
     # being re-installed: configure(manager=current, api_key=...) rotates the key.
     if _manager is not None and _manager is not manager:
         _manager.close()

@@ -53,7 +53,7 @@ class ClassificationPromptConfig:
 class IntentDefinition(BaseModel):
     """A single intent class within a classification schema."""
 
-    name: str = Field(description="Snake_case identifier used for handler routing")
+    name: str = Field(description="Snake_case identifier transitions route on")
     description: str = Field(description="Human-readable description shown to the LLM")
 
     @model_validator(mode="after")
@@ -183,7 +183,7 @@ def _coerce_entity_values(v: Any) -> dict[str, str | None]:
     A non-dict becomes ``{}``; a list joins with ``", "``; ``None`` stays
     ``None``; anything else is ``str()``'d. Never raises.
     """
-    # Both entity validators call this one function; None is never mapped to "None" (truthy, defeats handler checks) and `entities` is not narrowed to dict[str, str].
+    # Both entity validators call this one function; None is never mapped to "None" (truthy, defeats a check for None) and `entities` is not narrowed to dict[str, str].
     if not isinstance(v, dict):
         return {}
     return {

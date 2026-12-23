@@ -22,7 +22,6 @@ from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.core.definitions import RunBudgetExceededError as Spent
 from fsm_llm.engine.fsm.manager import FSMManager
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_support import tree_bytes
@@ -291,31 +290,24 @@ class TestFrames:
         assert manager._turn_budgets == {} and manager.instances == {}
 
     def test_a_failed_start_leaves_no_record(self) -> None:
-        api = API(
-            copy.deepcopy(_CHAT),
-            llm_interface=_llm(),
-            max_steps=2,
-            handler_error_mode="raise",
-        )
-        api.create_handler(
-            "boom",
-            timing=HandlerTiming.START_CONVERSATION,
-            action=lambda ctx: 1 / 0,
-        )
+        llm = _Failing(default_response="r")
+        llm.down = True  # the greeting fails
+        api = API(copy.deepcopy(_CHAT), llm_interface=llm, max_steps=2)
         with pytest.raises(FSMError):
             api.start_conversation()
         assert api.fsm_manager._turn_budgets == {}
 
 
 class TestNoForgery:
-    def test_a_handler_and_a_driver_write_cannot_move_the_count(self) -> None:
-        api, cid = _api(max_steps=2)
+    def test_a_document_and_a_driver_write_cannot_move_the_count(self) -> None:
         forged = {"steps_taken": 0, "max_steps": 99, "turn_budget": None, "turns": 0}
-        api.create_handler(
-            "forge",
-            timing=HandlerTiming.POST_PROCESSING,
-            action=lambda ctx: dict(forged),
-        )
+        chat = copy.deepcopy(_CHAT)
+        chat["states"]["chat"]["set"] = {
+            k: v for k, v in forged.items() if v is not None
+        }
+        api = API(chat, llm_interface=_llm(), max_steps=2)
+        cid, _ = api.start_conversation()
+        assert api.get_data(cid)["max_steps"] == 99  # the binding wrote the key
         for _ in range(2):
             api.converse("hi", cid)
             api.update_context(cid, forged)

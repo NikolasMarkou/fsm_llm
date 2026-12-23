@@ -2,7 +2,6 @@
 
 import pytest
 
-import fsm_llm
 from fsm_llm import BuildError, FSMError
 
 
@@ -23,23 +22,3 @@ class TestBuildError:
         err = BuildError("2 problems", errors=["a", "b"])
         assert err.errors == ["a", "b"]
         assert str(err) == "2 problems"
-
-
-class TestHandlerBuilderBuildError:
-    def test_missing_lambda_is_build_error_and_value_error(self):
-        builder = fsm_llm.create_handler("h")
-        with pytest.raises(BuildError, match="Execution lambda is required") as exc:
-            builder.build()
-        assert isinstance(exc.value, ValueError)
-
-    def test_non_callable_do_raises_build_error(self):
-        builder = fsm_llm.create_handler("h")
-        with pytest.raises(BuildError, match="must be callable") as exc:
-            builder.do("not callable")  # type: ignore[arg-type]
-        assert isinstance(exc.value, ValueError)
-
-    def test_do_records_and_build_refuses_non_callable(self):
-        builder = fsm_llm.HandlerBuilder("h")
-        builder.execution_lambda = 42  # type: ignore[assignment]
-        with pytest.raises(BuildError, match="must be callable"):
-            builder.build()

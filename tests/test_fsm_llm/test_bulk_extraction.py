@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 from fsm_llm.core.definitions import BulkExtractionRequest
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import LiteLLMInterface
+from fsm_llm.runtime import EventLog
 from tests.test_fsm_llm.support import (
     _BACK_BULK,
     _BACK_FIELD,
@@ -34,7 +34,6 @@ class _CorrectionHarness:
         self.fsm = fsm or _correction_fsm()
         self.field: object = None
         self.bulk: dict = {}
-        self.context_updates: list[list[str]] = []
 
     def _completion(self, **kwargs):
         system = kwargs["messages"][0]["content"]
@@ -55,9 +54,8 @@ class _CorrectionHarness:
         return _fake_response(json.dumps({"message": "ok", "reasoning": ""}))
 
     def run(self, script, presets: dict | None = None):
-        """script: list of (field, bulk) per turn. Returns (api, cid) data per turn."""
-        from fsm_llm.handlers import HandlerTiming
-
+        """script: list of (field, bulk) per turn. Returns, per turn, the data after it and
+        the number of extraction commits the turn logged."""
         snapshots = []
         with (
             patch(
@@ -68,22 +66,22 @@ class _CorrectionHarness:
                 return_value=["response_format"],
             ),
         ):
-            api = API.from_definition(self.fsm, model="gpt-4o", api_key="test")
-            api.register_handler(
-                api.create_handler("ctx_spy")
-                .at(HandlerTiming.CONTEXT_UPDATE)
-                .do(lambda ctx: self.context_updates.append(sorted(ctx.keys())) or {})
+            log = EventLog()
+            api = API.from_definition(
+                self.fsm, model="gpt-4o", api_key="test", event_log=log
             )
             cid, _ = api.start_conversation()
             if presets:
                 api.update_context(cid, presets)
+
+            def commits() -> int:
+                return len(list(log.query(cid, types=["extraction"])))
+
             for i, (field, bulk) in enumerate(script):
                 self.field, self.bulk = field, bulk
-                before = len(self.context_updates)
+                before = commits()
                 api.converse(f"turn {i}", cid)
-                snapshots.append(
-                    (dict(api.get_data(cid)), len(self.context_updates) - before)
-                )
+                snapshots.append((dict(api.get_data(cid)), commits() - before))
         return snapshots
 
 
@@ -121,25 +119,11 @@ class TestProvenanceOnlyOverwrite:
     """A bulk value may replace a stored key only while the key still holds
     exactly what the pipeline itself extracted (D-015)."""
 
-    def test_handler_edit_of_an_extracted_value_fails_closed(self):
+    def test_host_edit_of_an_extracted_value_fails_closed(self):
         with _Prov(_correction_fsm()) as p:
-            fired: list[int] = []
-
-            def _edit(ctx):
-                # one-shot: a handler that rewrote the key every turn would
-                # mask the overwrite this test looks for
-                if "favorite_color" in ctx and not fired:
-                    fired.append(1)
-                    return {"favorite_color": "HANDLER"}
-                return {}
-
-            p.api.register_handler(
-                p.api.create_handler("edit").at(HandlerTiming.CONTEXT_UPDATE).do(_edit)
-            )
-            assert p.turn({"favorite_color": "blue"})["favorite_color"] == "HANDLER"
-            assert p.turn(bulk={"favorite_color": "red"})["favorite_color"] == (
-                "HANDLER"
-            )
+            assert p.turn({"favorite_color": "blue"})["favorite_color"] == "blue"
+            p.api.update_context(p.cid, {"favorite_color": "HOST"})
+            assert p.turn(bulk={"favorite_color": "red"})["favorite_color"] == "HOST"
 
 
 class TestBulkValueIsCoercedAndValidated:
@@ -235,9 +219,7 @@ class TestProvenanceIsPersisted:
             p.turn(bulk={"favorite_color": "green"})
             assert p.turn(bulk={"favorite_color": "teal"})["favorite_color"] == "teal"
 
-    def test_a_handler_seeded_value_is_still_not_corrected_after_restore(
-        self, tmp_path
-    ):
+    def test_a_host_seeded_value_is_still_not_corrected_after_restore(self, tmp_path):
         with _Prov(_correction_fsm(), event_log=tmp_path) as p:
             p.api.update_context(p.cid, {"favorite_color": "teal"})
             _restore_on_fresh_api(p)
@@ -357,17 +339,12 @@ class TestBackEdgeReExtraction:
         assert len(kinds) == 7  # pre-change 5; extra = 1 bulk + 1 per null key
 
     def test_a_refused_correction_on_the_back_edge_is_carried_to_pass_two(self):
-        """The re-run refuses to overwrite a value a CONTEXT_UPDATE handler
-        edited (digest mismatch, D-015). The refusal must land on the TURN's
+        """The re-run refuses to overwrite a value the host edited after the
+        extraction (digest mismatch, D-015). The refusal must land on the TURN's
         response, and `last_extraction_response` must stay the turn's."""
         with _EdgeProv(_back_edge_fsm()) as p:
-            p.api.register_handler(
-                p.api.create_handler("shout")
-                .at(HandlerTiming.CONTEXT_UPDATE)
-                .on_context_update("full_name")
-                .do(lambda ctx: {"full_name": str(ctx["full_name"]).upper()})
-            )
             p.reach_email()
+            p.api.update_context(p.cid, {"full_name": "ALICE SMITH"})
             assert p.api.get_data(p.cid)["full_name"] == "ALICE SMITH"
             p.say(_BACK_TURN, _BACK_FIELD, _BACK_BULK)
             data = p.api.get_data(p.cid)
@@ -380,7 +357,7 @@ class TestBackEdgeReExtraction:
 
 def _grounded(message: str, value: str) -> tuple[dict, bool]:
     """One real ``converse`` turn: the bulk pass proposes ``value`` for a key
-    a handler already holds as ``blue``. Returns the rejected corrections the
+    the host already holds as ``blue``. Returns the rejected corrections the
     turn recorded and whether the Pass-2 prompt carries the block."""
     from tests.test_fsm_llm.support import _correction_fsm, _PassTwoSpy
 
@@ -601,8 +578,8 @@ def _confirm_turn(
 ):
     """t1 stores `Jane Doe` and lands in `confirm`; t2 is one real ``converse``
     whose bulk passes return ``bulks`` in order (the last one repeats).
+    With ``shout`` the host rewrites the stored name in capitals between the two turns.
     Returns (stored data, last response's rejected corrections, Pass-2 prompt)."""
-    from fsm_llm.handlers import HandlerTiming
     from tests.test_fsm_llm.support import _PassTwoSpy
 
     class _Seq(_PassTwoSpy):
@@ -616,16 +593,11 @@ def _confirm_turn(
             return super()._completion(**kwargs)
 
     with _Seq(_confirm_fsm()) as p:
-        if shout:
-            p.api.register_handler(
-                p.api.create_handler("shout")
-                .at(HandlerTiming.CONTEXT_UPDATE)
-                .on_context_update("user_name")
-                .do(lambda ctx: {"user_name": str(ctx["user_name"]).upper()})
-            )
         p.field, p.bulk = {"user_name": "Jane Doe"}, {}
         p.api.converse("Jane Doe", p.cid)
         assert p.api.get_current_state(p.cid) == "confirm"
+        if shout:
+            p.api.update_context(p.cid, {"user_name": "JANE DOE"})
         if agent:
             p.api.update_context(p.cid, {"agent_trace": []})
         p.field, p.queue, p.pass2 = {"wants_change": wants_change}, list(bulks), []
@@ -652,7 +624,7 @@ class TestBackEdgeDoesNotListAnAppliedValueAsRejected:
         assert "<rejected_corrections>" not in prompt
 
     def test_a_genuinely_refused_value_stays_listed(self):
-        """GUARD: a CONTEXT_UPDATE handler edited the stored value, so the
+        """GUARD: the host edited the stored value, so the
         re-extraction's digest check refuses the overwrite; stored differs."""
         data, rejected, prompt = _confirm_turn([_JANET], shout=True)
         assert data["user_name"] == "JANE DOE"

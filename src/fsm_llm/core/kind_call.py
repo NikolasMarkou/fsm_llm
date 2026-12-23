@@ -523,7 +523,7 @@ def _choose_lint(
         return []
     return [
         f"Call state '{state_id}' chooses its target by '{key}', which no state "
-        "extracts and handler_only_keys does not list: only a handler could write "
+        "extracts and handler_only_keys does not list: only the host could write "
         "it, and with no value the call takes its fallback or ends failed "
         "(unknown_target)"
     ]

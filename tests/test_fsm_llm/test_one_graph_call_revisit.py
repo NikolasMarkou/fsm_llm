@@ -15,7 +15,6 @@ from typing import Any
 
 from fsm_llm import (
     API,
-    clear_keys_on_entry,
 )
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.testing import ScriptedLLM
@@ -312,23 +311,6 @@ class TestAFirstVisitAndAStartInTheStateAreAsBefore:
         )  # the loop goes on: the next visits apply
         assert again.ran == ["v1", "v2"]
         assert _final_records(seen)[-1]["value"] == "v2"
-
-
-class TestHandlersAreUnaffected:
-    async def test_the_old_workaround_a_clear_handler_on_entry_still_works(self):
-        """``clear_keys_on_entry`` of the result key (the way a host asked again before) clears the
-        record first, the transition then finds nothing to blank, and the run is the same."""
-        tools = _Tools()
-        api = API.from_definition(
-            _definition(),
-            llm_interface=ScriptedLLM(default_response="r"),
-            tools=tools,
-            handlers=[clear_keys_on_entry(["call_result"], state="work")],
-        )
-        cid, _ = await api.astart_conversation({})
-        frame = api.conversation_stacks[cid][0].conversation_id
-        await _walk(api, cid, frame)
-        assert tools.ran == ["v1", "v2", "v3"]
 
 
 class TestNothingNewInTheRecord:

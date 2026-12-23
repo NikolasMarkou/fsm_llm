@@ -20,26 +20,7 @@ from fsm_llm.core.definitions import (
     TransitionEvaluationResult,
 )
 from fsm_llm.engine.events import state_blob
-from fsm_llm.handlers import BaseHandler, HandlerTiming
 from fsm_llm.testing import ScriptedLLM
-
-
-class _Watcher(BaseHandler):
-    """Records the keys of every CONTEXT_UPDATE and never runs."""
-
-    def __init__(self) -> None:
-        super().__init__(name="watch", priority=100)
-        self.seen: list[set[str]] = []
-
-    def should_execute(
-        self, timing, current_state, target_state, context, updated_keys=None
-    ):
-        if timing == HandlerTiming.CONTEXT_UPDATE:
-            self.seen.append(set(updated_keys or ()))
-        return False
-
-    def execute(self, context):
-        return {}
 
 
 def _state(state_id: str, **fields: Any) -> dict[str, Any]:

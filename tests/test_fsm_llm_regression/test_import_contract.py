@@ -458,7 +458,6 @@ class TestTheLayersContract:
             ["agents", "synthesis", "workflows", "reasoning"],
             ["simulation", "oo"],
             ["engine"],
-            ["handlers"],
             ["policy"],
             ["context", "retrieval", "tools"],
             ["runtime"],

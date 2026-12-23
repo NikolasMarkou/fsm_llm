@@ -1,7 +1,7 @@
 """Detach, the run event pair, the resumable run and ``Executable.resume`` (One Graph plan
 9ee64bbc, step 7; D-024, D-026).
 
-``API.detach`` lets go of a conversation without ending it: no END handler, nothing written (no
+``API.detach`` lets go of a conversation without ending it: no end record, nothing written (no
 ``stack/pop``, no ``turn/end``), the writer released, so another ``EventLog`` on the directory (or
 another process) takes the lock and ``API.resume`` folds the same stack the live API showed. A
 RESUMABLE FSM-body run (``GraphExecutable.arun`` with an event log in its context) writes
@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, HandlerTiming, create_handler
+from fsm_llm import API
 from fsm_llm.core.codes import MessageSource, Status, message_source
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions.executable import (
@@ -86,31 +86,17 @@ def _fields(event: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in event.items() if k not in _ENVELOPE}
 
 
-class _EndCounter:
-    """An END_CONVERSATION handler that counts the conversations it saw end."""
-
-    def __init__(self) -> None:
-        self.ended: list[Any] = []
-
-    def register(self, api: API) -> None:
-        api.register_handler(
-            create_handler("end-counter")
-            .at(HandlerTiming.END_CONVERSATION)
-            .do(lambda context: self.ended.append(1) or {})
-        )
-
-
 # ---- API.detach -------------------------------------------------------------------------------
 
 
 class TestDetach:
-    def test_a_depth_two_detach_writes_nothing_runs_no_end_handler_and_resumes_the_same_stack(
+    def test_a_depth_two_detach_writes_nothing_ends_nothing_and_resumes_the_same_stack(
         self, tmp_path: Path
     ) -> None:
         """Red on the parent (no ``API.detach``). The golden view is the LIVE api's: the depth
         and, per frame, the state and the public data; a new ``EventLog`` on the directory takes
         the lock at once and ``API.resume`` gives back exactly that. Kills: a detach that ends the
-        conversation (the END handler runs, the ended cache answers), a detach that writes a
+        conversation (an ``end`` record is written, the ended cache answers), a detach that writes a
         ``stack/pop``, a detach that keeps the writer (``LogLockedError`` on the other log)."""
         log = EventLog(tmp_path)
         api = API.from_definition(
@@ -118,8 +104,6 @@ class TestDetach:
             llm_interface=ScriptedLLM(default_response="Root reply"),
             event_log=log,
         )
-        counter = _EndCounter()
-        counter.register(api)
         cid, _ = api.start_conversation()
         api.converse("Ann", cid)
         api.push_fsm(cid, child.chat_fsm(), **child.PUSH_OPTIONS)
@@ -132,7 +116,7 @@ class TestDetach:
         assert (
             list(log.read(cid)) == before
         )  # nothing written: no stack/pop, no turn/end
-        assert counter.ended == []  # no END handler
+        assert api._ended_conversations == {}  # nothing ended
         assert api.list_active_conversations() == []
         assert not log.has_writer(cid)  # the writer is released
         assert api.has_conversation_ended(cid) is False  # not ended, only not here
@@ -148,7 +132,9 @@ class TestDetach:
             assert json_view(child.stack_view(again, cid)) == json_view(golden)
             again.close()
         api.close()
-        assert counter.ended == []
+        # the API that resumed it ended it once; the one that detached it never did
+        ends = [e for e in log.read(cid) if e.get("source") == "end"]
+        assert len(ends) == 1
 
     def test_detach_needs_a_log_that_stores_values_and_changes_nothing_when_refused(
         self, tmp_path: Path

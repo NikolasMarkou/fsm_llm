@@ -236,21 +236,25 @@ assert_path(run, ["ask_name", "goodbye"])
 print("the bot passes", run.states)                           # the bot passes ('ask_name', 'goodbye')
 ```
 
-### 3. Run your own code along the way
+### 3. See what happened
 
-Save a lead, send an email, write an audit line. A *handler* runs your function at the moment you choose:
+Every conversation writes an event log: each turn, each move from one state to the next, each value the model extracted. Pass your own log to keep it after the conversation ends, and read it for an audit line:
 
 ```python
-from fsm_llm import API, HandlerTiming, create_handler
+from fsm_llm import API
+from fsm_llm.runtime import EventLog
 
-audit = (
-    create_handler("audit")
-    .at(HandlerTiming.POST_TRANSITION)
-    .do(lambda context: {"audited": True})
-)
+log = EventLog()  # in memory; EventLog("logs/") keeps it on disk
+api = API.from_file("greeter.json", model="ollama_chat/qwen3.5:4b", event_log=log)
+conversation_id, _ = api.start_conversation()
+api.converse("I am Alice", conversation_id)
 
-api = API.from_file("greeter.json", model="ollama_chat/qwen3.5:4b", handlers=[audit])
+for event in log.query(conversation_id, types=["transition"]):
+    if event["executed"]:
+        print("audit:", event["from_state"], "->", event["to_state"])
 ```
+
+To act on the way (save a lead, send an email), give the bot a tool and let a state `call` it; to compute a value, bind it with `set` when a state is entered. There are no hooks.
 
 ### 4. An agent with a tool
 
@@ -395,7 +399,7 @@ Every command prints its flags with `--help`.
 
 FSM-LLM is at version 0.16.0 and still young. To set expectations:
 
-- **Solid:** the core engine, handlers, nested conversations, validation and the testing tools.
+- **Solid:** the core engine, the event log, nested conversations, validation and the testing tools.
 - **Depends on your model:** agents, reasoning, workflows that call a model, and the builder. They are tested against scripted models, and a small local model will not behave like a large hosted one.
 - **Experimental:** synthesis.
 - **For development:** the dashboard. It is not meant to be exposed to the internet.

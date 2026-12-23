@@ -73,12 +73,6 @@ from tests.test_fsm_llm.test_event_log_extraction import (
 from tests.test_fsm_llm.test_event_log_extraction import (
     _turn as _extraction_turn,
 )
-from tests.test_fsm_llm.test_event_log_handlers import (
-    _ok as _handler_ok,
-)
-from tests.test_fsm_llm.test_event_log_handlers import (
-    _turn as _handler_turn,
-)
 from tests.test_fsm_llm.test_event_log_tools import (
     _add as _tools_add,
 )
@@ -596,7 +590,7 @@ def _scenario_resume_of_a_tool_in_flight(log: EventLog) -> set[str]:
 
 
 def _scenario_registry_tool(log: EventLog) -> set[str]:
-    """A ``ToolRegistry`` tool run by a handler inside a logged turn: ``tool/call`` and its
+    """A ``ToolRegistry`` tool the host runs under ``API.event_scope``: ``tool/call`` and its
     ``tool/result`` come from ``ToolRegistry.execute`` through ``core.tool_observer``."""
     cid, _, _ = _run_registry_tool(
         _tools_registry(add=_tools_add), [_tool_call("add", a=2, b=3)], log=log
@@ -608,12 +602,6 @@ def _scenario_extraction_family(log: EventLog) -> set[str]:
     """A turn whose declared key stays unset and whose classifier answers the fallback intent:
     ``extraction/miss`` and ``intent/out_of_scope`` (and the ``extraction`` of the intent)."""
     return _types_of(log, _extraction_turn(log, _extraction_llm(data={})))
-
-
-def _scenario_handler(log: EventLog) -> set[str]:
-    """A handler registered on the API and run inside a logged turn."""
-    _, cid = _handler_turn(log, _handler_ok())
-    return _types_of(log, cid)
 
 
 def _scenario_approval(log: EventLog) -> set[str]:
@@ -665,7 +653,6 @@ _PRODUCT_SCENARIOS: dict[EventType, Callable[[EventLog], set[str]]] = {
     EventType.TOOL_RESULT: _scenario_resume_of_a_tool_in_flight,
     EventType.APPROVAL_REQUEST: _scenario_approval,
     EventType.APPROVAL_OUTCOME: _scenario_approval,
-    EventType.HANDLER: _scenario_handler,
     EventType.EXECUTABLE_RESOLVE: _scenario_frame_call,
     EventType.EXTRACTION: _scenario_turns,
     EventType.EXTRACTION_MISS: _scenario_extraction_family,
@@ -768,7 +755,7 @@ class TestFailClosedAtTheSites:
         self, log: EventLog
     ):
         """Plan 8525c797 D-009: `transition` is written AFTER the state moved, so like the
-        extraction and handler events it is evidence: a refused write is one WARNING, the turn
+        extraction events it is evidence: a refused write is one WARNING, the turn
         returns, the state stays moved and nothing is restored. (A silent state: a speaking one
         still refuses at its next checkpoint, the model call after the poisoned write.)
         Kills: `record_transition` without `warn_on_failure` (the turn raises `LogWriteError`)."""

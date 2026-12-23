@@ -168,7 +168,7 @@ class InstanceManager(
 
     @property
     def closed(self) -> bool:
-        """True once ``close()`` ran: the manager has no log sink and no handlers."""
+        """True once ``close()`` ran: the manager has no log sink."""
         with self._lock:
             return self._closed
 

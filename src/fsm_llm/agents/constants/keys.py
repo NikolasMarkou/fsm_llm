@@ -46,7 +46,7 @@ RUN_OUTPUT_KEYS: frozenset[str] = frozenset(
 )
 
 
-# Keys only framework handlers write, listed in `handler_only_keys` so no extraction channel can plant them (a model flipped `success`); never drop one to let a state extract it.
+# Keys only the framework writes, listed in `handler_only_keys` so no extraction channel can plant them (a model flipped `success`); never drop one to let a state extract it.
 FRAMEWORK_ONLY_KEYS: tuple[str, ...] = (
     ContextKeys.MAX_ITERATIONS_REACHED,
     ContextKeys.FORCED_STOP_REASON,

@@ -28,7 +28,6 @@ flowchart TD
     subgraph layers[layer packages: ship with the core, a row imports only the rows below it]
         simulation[simulation: Simulator, play and Trial, scenario writer, Roles, stats]
         engine[engine: API, FSMManager, turn, state kinds, classifier]
-        handlers[handlers]
         policy[policy: approval, HITL]
         tools[tools]
         siblings[context]
@@ -48,10 +47,9 @@ flowchart TD
     simulation --> engine
     testing --> engine
     agents --> policy
-    engine --> handlers
+    engine --> policy
+    engine --> siblings
     engine --> runtime
-    handlers --> policy
-    handlers --> siblings
     policy --> tools
     tools --> runtime
     siblings --> runtime
@@ -60,7 +58,7 @@ flowchart TD
     layers -.-> kernel
 ```
 
-An arrow is an allowed import direction, and so is a path of arrows; the kernel is importable from anywhere; a pair with no downward path is forbidden. The rules are `.importlinter`, run by `make lint-imports`. `import fsm_llm` loads only the core (`core`, `engine`, `handlers`, `context`, `llm`, `runtime`, `security` and the kernel modules `aio`, `constants`, `env`, `fileio`, `logging`, `memory`); `tests/test_fsm_llm_regression/test_import_laziness.py` pins that set. `fsm_llm/__init__.py` never imports a subpackage: import one by name (`from fsm_llm.agents import create_agent`).
+An arrow is an allowed import direction, and so is a path of arrows; the kernel is importable from anywhere; a pair with no downward path is forbidden. The rules are `.importlinter`, run by `make lint-imports`. `import fsm_llm` loads only the core (`core`, `engine`, `context`, `llm`, `runtime`, `security` and the kernel modules `aio`, `constants`, `env`, `fileio`, `logging`, `memory`); `tests/test_fsm_llm_regression/test_import_laziness.py` pins that set. `fsm_llm/__init__.py` never imports a subpackage: import one by name (`from fsm_llm.agents import create_agent`).
 
 One turn (`src/fsm_llm/engine/turn/`): Pass 1 extracts data (LLM), the context is updated, transitions are evaluated by JsonLogic (an LLM classifier only on a tie at the lowest priority), the state moves, Pass 2 writes the reply (LLM) from the new state. A state with empty `response_instructions` makes no Pass 2 call. `API.advance` runs the same turn with no user message; `run_until_terminal` loops it. Agents, reasoning and workflows run on that loop: nothing outside the engine steps states or holds a stack.
 
@@ -75,7 +73,7 @@ Each package has one `AGENTS.md` with its rules. Read it, and the one-line rule 
 | `core/` | The language: definitions (pydantic models), JsonLogic expressions, the template expander, the checkers (`verify/`), diagrams (`visualize/`), the plain-file libraries |
 | `llm/` | `LLMInterface`, `LiteLLMInterface`, the embedder. litellm is imported in exactly one module, `llm/providers/litellm.py` |
 | `runtime/` | The event log, in memory unless `API(event_log=)` names a directory: line and blob stores, folds, privacy, usage |
-| `context/`, `handlers/` | Prompt builders and context filters; the handler system |
+| `context/` | Prompt builders and context filters |
 | `tools/`, `policy/` | `ToolRegistry`, `@tool`; the approval vocabulary and `HumanInTheLoop` |
 | `engine/` | `API`, `FSMManager`, the turn pipeline, the state kinds (`kinds/`), settle of `call`, `parallel` and `wait` (`api/`), executables, the registry and the `Runner` (`executables/`) |
 | `simulation/` | The generic simulator and its statistics |
@@ -89,7 +87,7 @@ Each package has one `AGENTS.md` with its rules. Read it, and the one-line rule 
 
 ## Public interface
 
-`API` (`from_file`, `from_definition`, `start_conversation`, `converse`, `converse_stream`, `advance`, `run_until_terminal`, `get_data`, `push_fsm`/`pop_fsm`, `fork`/`resume`, `detach`, `notify`, `get_suspension`, each with an `a` twin where it calls a model), `FSMManager`, `LiteLLMInterface`, `Classifier`, `RoleCatalog`, `WorkingMemory`, `create_handler`, `load_env`, the graph exports `to_mermaid` and `to_dot`. The full list is `tests/fixtures/api_snapshot.txt`.
+`API` (`from_file`, `from_definition`, `start_conversation`, `converse`, `converse_stream`, `advance`, `run_until_terminal`, `get_data`, `push_fsm`/`pop_fsm`, `fork`/`resume`, `detach`, `notify`, `get_suspension`, each with an `a` twin where it calls a model), `FSMManager`, `LiteLLMInterface`, `Classifier`, `RoleCatalog`, `WorkingMemory`, `load_env`, the graph exports `to_mermaid` and `to_dot`. The full list is `tests/fixtures/api_snapshot.txt`.
 
 Model resolution: the `model=` argument, then env `LLM_MODEL`, then `ModelNotConfiguredError`. No code or command has a built-in default model. `import fsm_llm` loads no `.env`; a file is read only by `fsm_llm.load_env()` or `--env-file PATH`.
 
@@ -161,6 +159,7 @@ FSM definition (JSON, default `version` 5.0):
 - Secret-looking context entries are decided only by `constants.is_forbidden_context_entry(key, value)`; matching entries stay out of prompts and logs.
 - Path confinement goes through `security.resolve_within`. Atomic saves go through `fileio.atomic_write`.
 - One LLM layer: no second request builder, send path or provider call outside an `LLMInterface`. `grep -rnE "import litellm|from litellm" src` hits one module.
+- No hook: nothing runs host code at a timing of a turn. An effect is a `call` on a primitive or a `set` or `clear` binding of a state; an observer reads the event log (`API.event_log`). A handler keyword (`handlers`, `handler_system`, `handler_error_mode`, `handler_timeout`) is refused by name.
 - One evaluator: no package outside `engine/` loops over states or holds a stack. Agents never send a synthetic user message.
 - One namespace: a tool and an executable never share a name (`NameCollisionError`).
 - Text from a model, a document, an OKF bundle, a skill folder or another run is data, never a tool description, `instructions`, persona or state instruction. A model-written graph runs only after the gates (`core/verify/eval_gate.py`, `synthesis/gates.py`).

@@ -178,50 +178,38 @@ def _marks_of(api, child_id):
 
 
 class TestPopFinishesTheBookkeepingWhenTheEndFailsAfterTheTeardown:
-    """E1 and M1 (D-006 of plan 8525c797): an END handler that raises (``handler_error_mode=
-    "raise"``) fails ``FSMManager.end_conversation`` AFTER its ``finally`` tore the child down.
+    """An end of the child that fails AFTER ``FSMManager.end_conversation`` tore it down.
     ``pop_fsm`` used to skip the temp-definition release, the ``stack/pop`` event and the
     run and call marks of that frame (and the log then folded to a depth the live stack no
     longer had), and a CLEAN hand pop never forgot the call marks of a frame settle had pushed."""
 
-    @staticmethod
-    def _logged_api(tmp_path, raising):
-        from fsm_llm import HandlerTiming, create_handler
+    def test_an_end_that_fails_after_the_teardown_leaves_a_consistent_ledger(
+        self, tmp_path
+    ):
         from fsm_llm.runtime import EventLog
+        from fsm_llm.runtime.stores import fold_stack
 
         log = EventLog(tmp_path / "logs")
-
-        def boom(context):
-            if raising[0]:
-                raise RuntimeError("end handler boom")
-
         instance = API(
             fsm_definition=_make_fsm("main"),
             llm_interface=MockLLM2Interface(),
             event_log=log,
-            handler_error_mode="raise",
         )
-        instance.register_handler(
-            create_handler("end_boom").at(HandlerTiming.END_CONVERSATION).do(boom)
-        )
-        return instance, log
+        real_end = instance.fsm_manager.end_conversation
 
-    def test_a_failing_end_handler_after_the_teardown_leaves_a_consistent_ledger(
-        self, tmp_path
-    ):
-        from fsm_llm.runtime.stores import fold_stack
+        def end_then_fail(frame_id, *args, **kwargs):
+            real_end(frame_id, *args, **kwargs)
+            raise RuntimeError("the end failed after the teardown")
 
-        raising = [False]
-        instance, log = self._logged_api(tmp_path, raising)
         try:
             conv_id, _ = instance.start_conversation()
             instance.push_fsm(conv_id, _make_fsm("sub1"))
             child_id = instance.get_sub_conversation_id(conv_id)
             _seed_call_marks(instance, child_id)
-            raising[0] = True
+            instance.fsm_manager.end_conversation = end_then_fail
             with pytest.raises(FSMError):
                 instance.pop_fsm(conv_id)
-            raising[0] = False
+            instance.fsm_manager.end_conversation = real_end
 
             assert instance.get_stack_depth(conv_id) == 1
             assert instance.fsm_manager.instances.keys() == {conv_id}
@@ -232,7 +220,7 @@ class TestPopFinishesTheBookkeepingWhenTheEndFailsAfterTheTeardown:
             assert events.count("stack/pop") == 1
             assert fold_stack(log.read(conv_id), log.get_json).depth == 1
         finally:
-            raising[0] = False
+            instance.fsm_manager.end_conversation = real_end
             instance.close()
             log.close()
 
@@ -259,42 +247,7 @@ class TestPopFinishesTheBookkeepingWhenTheEndFailsAfterTheTeardown:
         assert api.fsm_manager.instances == {}
 
 
-class _EndBoom:
-    """Counts END handler runs and raises on each (a handler list entry of ``API``)."""
-
-    @staticmethod
-    def handler(calls, *, critical):
-        from fsm_llm import HandlerTiming, create_handler
-
-        def boom(context):
-            calls.append(1)
-            raise RuntimeError("end handler boom")
-
-        builder = create_handler("end_boom").at(HandlerTiming.END_CONVERSATION)
-        return (builder.critical() if critical else builder).do(boom)
-
-
-class TestEndConversationRaisesTheEndHandlerErrorAfterTheTeardown:
-    """A2 (plan d8354ea3): ``API.end_conversation`` logged an END handler error for every live
-    conversation (the stack is never empty) and returned. A critical handler (or
-    ``handler_error_mode="raise"``) now fails it AFTER the whole teardown, as
-    ``FSMManager.end_conversation`` and ``pop_fsm`` already do; a frame whose instance was already
-    gone stays a WARNING."""
-
-    @staticmethod
-    def _api(tmp_path, calls, *, critical, mode):
-        from fsm_llm.runtime import EventLog
-
-        log = EventLog(tmp_path / "logs")
-        instance = API(
-            fsm_definition=_make_fsm("main"),
-            llm_interface=MockLLM2Interface(),
-            event_log=log,
-            handler_error_mode=mode,
-            handlers=[_EndBoom.handler(calls, critical=critical)],
-        )
-        return instance, log
-
+class TestEndConversationOfAnUnknownId:
     def test_an_unknown_conversation_still_raises_not_found(self, api):
         with pytest.raises(FSMError):
             api.end_conversation("no-such-conversation")

@@ -266,8 +266,7 @@ class StackMixin(PushSupportMixin):
 
         On ``ConversationBusyError`` (ending the child was refused) the frame stays, but the
         parent may already hold the returned keys; a retry writes them again. An end that
-        fails AFTER the teardown (an END handler raised) drops the frame, then raises that
-        error.
+        fails AFTER the teardown drops the frame, then raises that error.
         """
         return self._pop(conversation_id, returns=returns)
 
@@ -317,7 +316,9 @@ class StackMixin(PushSupportMixin):
                         "pop_fsm: a key its returns name is missing from the popped frame"
                     )
             if merged:
-                self._merge_into(previous_frame.conversation_id, merged)
+                self.fsm_manager.update_conversation_context(
+                    previous_frame.conversation_id, merged
+                )
 
             if current_frame.preserve_history:
                 self._preserve_sub_conversation_summary(
@@ -334,7 +335,7 @@ class StackMixin(PushSupportMixin):
                 # (the rule is stated in lifecycle.py). Dropping it
                 # orphans a live child that no stack entry reaches. `has_instance` is read HERE,
                 # outside `_stack_lock` (never held across a manager call). An end that failed
-                # AFTER the teardown (an END handler raised) left no instance: the frame is
+                # AFTER the teardown left no instance: the frame is
                 # gone, the bookkeeping below runs, then the error is raised.
                 if self.fsm_manager.has_instance(current_frame.conversation_id):
                     raise
@@ -413,25 +414,11 @@ class StackMixin(PushSupportMixin):
                     "exchange_count": len(current_history),
                 }
             }
-            self._merge_into(previous_frame.conversation_id, summary_context)
+            self.fsm_manager.update_conversation_context(
+                previous_frame.conversation_id, summary_context
+            )
         except (FSMError, ValueError) as e:
             logger.warning(f"Could not preserve sub-conversation summary: {e!s}")
-
-    def _merge_into(self, conversation_id: str, values: dict[str, Any]) -> None:
-        """Write *values* into the frame *conversation_id*, the changed keys only (an
-        unchanged key would fire the handlers of a context update for nothing)."""
-        try:
-            current = self.fsm_manager.get_conversation_data(conversation_id)
-        except (FSMError, ValueError) as ctx_err:
-            logger.warning(
-                f"Could not retrieve context for {conversation_id}: {ctx_err}"
-            )
-            current = {}
-        changed = {
-            k: v for k, v in values.items() if k not in current or current[k] != v
-        }
-        if changed:
-            self.fsm_manager.update_conversation_context(conversation_id, changed)
 
     def _generate_resume_message(self, merged_context: dict[str, Any]) -> str:
         """Generate message for resuming previous FSM."""

@@ -65,7 +65,6 @@ class TestLLMSettings:
             "max_tokens",
             "llm_interface",
             "path",
-            "handlers",
             "transition_config",
         ]:
             with subtests.test(key=key):

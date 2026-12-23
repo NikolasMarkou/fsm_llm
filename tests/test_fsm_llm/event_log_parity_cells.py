@@ -3,8 +3,8 @@
 A CELL is one scripted product run on a REAL ``LiteLLMInterface`` whose ``completion`` (and
 ``acompletion``) is the scripted ``Provider`` below, so the bytes the provider receives are the
 bytes a host would send. Five cells: ``greeting`` (a speaking and a silent start, a pushed child's
-greeting, a pop), ``tool`` (registry tools run by a handler inside a turn: ok, read-only, raising,
-unknown, truncated), ``react`` (a ``react agent`` run that calls a registry tool), ``approval`` (a
+greeting, a pop), ``tool`` (registry tools the host runs before a turn, under the conversation's
+event scope: ok, read-only, raising, unknown, truncated), ``react`` (a ``react agent`` run that calls a registry tool), ``approval`` (a
 ``react agent`` whose gated tool is approved, then denied) and ``call`` (a ``call`` state that runs a
 child frame through a resolver). Each runs through the SYNC entry points (no event loop) or the
 ASYNC ones (``asyncio.run``), with a log or without.
@@ -47,7 +47,7 @@ from unittest import mock
 
 from litellm.types.utils import Choices, Message, ModelResponse
 
-from fsm_llm import API, HandlerTiming, create_handler
+from fsm_llm import API
 from fsm_llm.agents import Agent
 from fsm_llm.llm import LiteLLMInterface
 from tests.test_fsm_llm.kind_corpus import _frozen_today
@@ -312,30 +312,30 @@ _TOOL_CALLS = [
 
 
 def tool_cell(log: Any, use_async: bool) -> Run:
-    """Registry tools run by a handler of a chat turn: ok, read-only, raising, truncated, an
-    unknown name and a bad argument, in two turns (the handler runs before every reply)."""
+    """Registry tools the host runs before each of two chat turns, under the event scope of the
+    conversation: ok, read-only, raising, truncated, an unknown name and a bad argument."""
     from fsm_llm.tools import ToolCall
 
     registry, results = _tool_registry(), []
 
-    def run_them(_: dict[str, Any]) -> dict[str, Any]:
-        for name, params in _TOOL_CALLS:
-            r = registry.execute(
-                ToolCall(tool_name=name, parameters=copy.deepcopy(params))
-            )
-            results.append(
-                [
-                    name,
-                    r.status,
-                    r.success,
-                    r.observation[:40],
-                    len(r.observation),
-                    r.error,
-                ]
-            )
-        return {"tools_ran": len(results)}
+    def run_them(api: API, cid: str) -> None:
+        with api.event_scope(cid):
+            for name, params in _TOOL_CALLS:
+                r = registry.execute(
+                    ToolCall(tool_name=name, parameters=copy.deepcopy(params))
+                )
+                results.append(
+                    [
+                        name,
+                        r.status,
+                        r.success,
+                        r.observation[:40],
+                        len(r.observation),
+                        r.error,
+                    ]
+                )
+        api.update_context(cid, {"tools_ran": len(results)})
 
-    handler = create_handler("tools").at(HandlerTiming.PRE_PROCESSING).do(run_them)
     fsm = {
         "name": "Tools", "description": "Runs tools", "initial_state": "chat",
         "states": {"chat": _state("chat", "Reply kindly", transitions=[
@@ -343,14 +343,13 @@ def tool_cell(log: Any, use_async: bool) -> Run:
              "conditions": _never()}]), "end": _state("end", "Bye")},
     }  # fmt: skip
     llm, provider = new_interface(), Provider()
-    api = API(
-        fsm, llm_interface=llm, handlers=[handler],
-        **_logged(log),
-    )  # fmt: skip
+    api = API(fsm, llm_interface=llm, **_logged(log))
 
     async def body() -> tuple[str, list[str]]:
         cid, hello = await step(use_async, api, "start_conversation")
+        run_them(api, cid)
         replies = [hello, await step(use_async, api, "converse", "go", cid)]
+        run_them(api, cid)
         replies.append(await step(use_async, api, "converse", "again", cid))
         return cid, replies
 
@@ -362,7 +361,8 @@ def tool_cell(log: Any, use_async: bool) -> Run:
 
 def call_cell(log: Any, use_async: bool) -> Run:
     """A ``call`` state: the parent pushes a child frame through a resolver, the child runs on the
-    message-free step loop (one speaking state, a handler writes its answer), the frame pops."""
+    message-free step loop (one speaking state, a ``set`` binding writes its answer), the frame
+    pops."""
     from tests.test_fsm_llm.test_call_settle import (
         _TARGET,
         _child_definition,
@@ -370,16 +370,13 @@ def call_cell(log: Any, use_async: bool) -> Run:
     )
     from tests.test_fsm_llm.test_call_state import _parent
 
-    resolver = _Resolver({_TARGET: _child_definition(2, None, "c-speaks")})
-    answer = (
-        create_handler("answer")
-        .on_state_entry("c3")
-        .do(lambda ctx: {"solution": f"solved {ctx.get('topic')}"})
-    )
+    child = _child_definition(2, None, "c-speaks")
+    child["states"]["c3"]["set"] = {"solution": {"cat": ["solved ", {"var": "topic"}]}}
+    resolver = _Resolver({_TARGET: child})
     llm, provider = new_interface(), Provider()
     api = API.from_definition(
         _parent(None, response_instructions=""), llm_interface=llm, targets=resolver,
-        handlers=[answer], **_logged(log),
+        **_logged(log),
     )  # fmt: skip
 
     async def body() -> str:
@@ -594,29 +591,22 @@ def product_llm() -> Any:
     )
 
 
-def product_api(log: Any, llm: Any, **kwargs: Any) -> API:
-    """The API of the scenario: a handler that runs two registry tools and asks an approval."""
+def product_tools(api: API, cid: str) -> bool:
+    """The host's work before a turn in ``ask``: two registry tools and an approval under the
+    event scope of the conversation, then one context write. False in any other state."""
     from fsm_llm.policy import HumanInTheLoop
     from fsm_llm.tools import ToolCall
 
+    if api.get_current_state(cid) != "ask":
+        return False
     registry = _tool_registry()
     hitl = HumanInTheLoop(approval_callback=lambda request: True)
-
-    def run_them(_: dict[str, Any]) -> dict[str, Any]:
+    with api.event_scope(cid):
         for name, params in (("add", {"a": 2, "b": 3}), ("peek", {"topic": "x"})):
             registry.execute(ToolCall(tool_name=name, parameters=params))
         hitl.request_approval(ToolCall(tool_name="send", parameters={"to": "a"}), {})
-        return {"tools_ran": True}
-
-    handler = (
-        create_handler("tools")
-        .at(HandlerTiming.PRE_PROCESSING)
-        .on_state("ask")
-        .do(run_them)
-    )
-    return API(
-        product_fsm(), llm_interface=llm, handlers=[handler], **_logged(log), **kwargs
-    )
+    api.update_context(cid, {"tools_ran": True})
+    return True
 
 
 def product_view(api: API, cid: str) -> dict[str, Any]:
@@ -631,22 +621,31 @@ def product_view(api: API, cid: str) -> dict[str, Any]:
 
 
 def product_play(
-    log: Any, llm: Any, record: Callable[[API, str], None], use_async: bool
+    log: Any,
+    llm: Any,
+    record: Callable[[API, str], None],
+    use_async: bool,
+    written: Callable[[API, str], None] | None = None,
 ) -> None:
     """Greeting, a turn with a miss and a fallback intent, a turn that extracts and moves, a
-    turn in ``talk``; *record* runs after each (the boundaries of the live view)."""
-    api = product_api(log, llm)
+    turn in ``talk``; *record* runs after each (the boundaries of the live view). The host
+    work of ``product_tools`` runs before each turn; *written* runs after each one that wrote
+    (a durable boundary between two turns)."""
+    api = API(product_fsm(), llm_interface=llm, **_logged(log))
+
+    async def turn(cid: str, message: str) -> None:
+        if product_tools(api, cid) and written is not None:
+            written(api, cid)
+        await step(use_async, api, "converse", message, cid)
+        record(api, cid)
 
     async def body() -> None:
         cid, _ = await step(use_async, api, "start_conversation")
         record(api, cid)
-        await step(use_async, api, "converse", "I live somewhere", cid)
-        record(api, cid)
+        await turn(cid, "I live somewhere")
         llm.extraction_data = {"city": "Rome"}
-        await step(use_async, api, "converse", "Rome", cid)
-        record(api, cid)
-        await step(use_async, api, "converse", "more", cid)
-        record(api, cid)
+        await turn(cid, "Rome")
+        await turn(cid, "more")
 
     drive(body(), use_async)
 

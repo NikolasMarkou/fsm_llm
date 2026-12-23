@@ -48,8 +48,6 @@ exclude_type_checking_imports = True
 #   agents | synthesis | workflows | reasoning  L6  patterns and runtimes
 #   simulation | oo                             L5  (`oo` absent)
 #   engine                                      L4  API, manager, turn, kinds
-#   handlers                                    L4  below the engine: the engine imports it, never the reverse
-#                                                   (D-016 wrote `engine : handlers`; this is stricter and holds)
 #   policy                                      L3  above `tools` (D-037, D-042): it gates a tool call
 #   context | retrieval | tools               L3  independent siblings
 #   runtime                                     L2  the event log: imports core, llm and the kernel only
@@ -73,7 +71,6 @@ layers =
     agents | synthesis | workflows | reasoning
     simulation | (oo)
     engine
-    handlers
     policy
     context | (retrieval) | tools
     runtime
@@ -106,7 +103,6 @@ forbidden_modules =
     fsm_llm.core
     fsm_llm.engine
     fsm_llm.eval
-    fsm_llm.handlers
     fsm_llm.llm
     fsm_llm.meta
     fsm_llm.policy
@@ -258,7 +254,6 @@ forbidden_modules =
     fsm_llm.context
     fsm_llm.engine
     fsm_llm.eval
-    fsm_llm.handlers
     fsm_llm.llm
     fsm_llm.memory
     fsm_llm.meta
@@ -311,7 +306,7 @@ forbidden_modules =
 # layer. It sits ABOVE the manager (`engine/fsm`), the turn (`engine/turn`) and the kinds
 # (`engine/kinds`), which it reaches through `FSMManager` and the per-API `executors` map. So the
 # three lower engine packages import it nowhere (the turn and the kinds contracts above name it;
-# this contract holds the manager). The `core`, `llm`, `context` and `handlers` contracts forbid `fsm_llm.engine`
+# this contract holds the manager). The `core`, `llm` and `context` contracts forbid `fsm_llm.engine`
 # as a whole, so the lower layers never import it either (the layers contract now says so for the
 # whole engine). Kept at step 95: it does not order the modules inside `engine`.
 [importlinter:contract:engine-fsm-imports-no-api]
@@ -589,7 +584,6 @@ source_modules =
 forbidden_modules =
     fsm_llm.agents
     fsm_llm.engine
-    fsm_llm.handlers
     fsm_llm.llm
     fsm_llm.policy
     fsm_llm.runtime

@@ -24,9 +24,9 @@ logger.enable("fsm_llm")
 
 from fsm_llm import (
     API,
-    HandlerTiming,
     LiteLLMInterface,
 )
+from fsm_llm.runtime import EventLog
 from tests.conftest import ollama_available
 
 # ---------------------------------------------------------------------------
@@ -190,37 +190,32 @@ class TestDataExtraction:
 
 
 # ---------------------------------------------------------------------------
-# Test: Handler Integration
+# Test: Event Log Integration
 # ---------------------------------------------------------------------------
 
 
 @requires_ollama
-class TestHandlerIntegration:
-    """Verify handler system works end-to-end with real LLM calls."""
+class TestEventLogIntegration:
+    """Verify the event log records a turn end-to-end with real LLM calls."""
 
-    def test_pre_processing_handler_fires(self):
-        """A PRE_PROCESSING handler should execute before LLM calls."""
-        handler_log = []
+    def test_a_turn_is_written_to_the_log_the_host_gave(self):
+        """The log holds the start of the turn before its end, and the model calls between."""
 
         def run():
-            handler_log.clear()
+            log = EventLog()
             api = API.from_file(
                 SIMPLE_GREETING_FSM,
                 model=MODEL,
                 max_tokens=200,
+                event_log=log,
             )
-
-            handler = (
-                api.create_handler("TestPreProcessor")
-                .at(HandlerTiming.PRE_PROCESSING)
-                .do(lambda ctx: handler_log.append("pre_processing_fired") or {})
-            )
-            api.register_handler(handler)
 
             conv_id, _ = api.start_conversation()
             api.converse("Hello!", conv_id)
 
-            assert "pre_processing_fired" in handler_log
+            types = [event["type"] for event in log.read(conv_id)]
+            assert types.index("turn/start") < types.index("turn/end")
+            assert "llm/request" in types[types.index("turn/start") :]
             api.close()
 
         _retry(run)

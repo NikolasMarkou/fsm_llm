@@ -1,23 +1,17 @@
 """``MessagePipeline``: the 2-pass message processing engine.
 
 ``FSMManager`` delegates all message processing here; the pipeline owns no instance and no
-lock. This module holds the shell (constructor, ``get_state``, ``role_for``, ``llm_for``,
-``execute_handlers``); the rest are the mixins of this package. The conversation kind's Pass-1
+lock. This module holds the shell (constructor, ``get_state``, ``role_for``, ``llm_for``);
+the rest are the mixins of this package. The conversation kind's Pass-1
 methods belong to its executor, which reads this class through ``_PipelineServices``.
 """
 
 from __future__ import annotations
 
-import copy
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
-from fsm_llm.constants import (
-    PROVENANCE_METADATA_KEY,
-    RESERVED_CONTEXT_KEYS,
-    has_internal_prefix,
-)
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
     FieldExtractionPromptBuilder,
@@ -43,7 +37,6 @@ from fsm_llm.engine.kinds.primitives import (
 )
 from fsm_llm.engine.kinds.targets import TargetResolver, check_targets
 from fsm_llm.engine.roles import AmbientRole, RoleCatalog, check_roles
-from fsm_llm.handlers import HandlerSystem, HandlerTiming
 from fsm_llm.llm import LLMInterface
 from fsm_llm.logging import logger
 
@@ -52,6 +45,21 @@ from .driver import DriverMixin
 from .pass1 import Pass1Mixin
 from .pass2 import Pass2Mixin
 from .transitions import TransitionsMixin
+
+
+# A keyword of the retired handler system is refused by name with what replaces it; never accept and drop one.
+def refuse_handler_keywords(owner: str, given: Mapping[str, Any]) -> None:
+    """``TypeError`` for the first keyword of *given*: a handler keyword with what replaces
+    it, any other as an unexpected keyword. Nothing for an empty *given*."""
+    for name in ("handlers", "handler_system", "handler_error_mode", "handler_timeout"):
+        if name in given:
+            raise TypeError(
+                f"{owner}() takes no '{name}' argument: there are no handlers. An effect "
+                "is a `call` on a tool or a `set` or `clear` binding of a state; an "
+                "observer reads the event log (`API.event_log`)"
+            )
+    for name in given:
+        raise TypeError(f"{owner}() got an unexpected keyword argument '{name}'")
 
 
 class MessagePipeline(
@@ -64,7 +72,7 @@ class MessagePipeline(
     """2-pass message processing pipeline.
 
     Handles data extraction, transition evaluation, state transitions,
-    response generation, and handler execution. Stateless with respect
+    and response generation. Stateless with respect
     to conversation instances — all state is passed as parameters.
     """
 
@@ -74,19 +82,19 @@ class MessagePipeline(
         data_extraction_prompt_builder: DataExtractionPromptBuilder,
         response_generation_prompt_builder: ResponseGenerationPromptBuilder,
         transition_evaluator: TransitionEvaluator,
-        handler_system: HandlerSystem,
         fsm_resolver: Callable[[str], FSMDefinition],
         field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None,
         *,
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
         tools: ToolSource | None = None,
+        **removed: Any,
     ):
+        refuse_handler_keywords("MessagePipeline", removed)
         self.llm_interface = llm_interface
         self.data_extraction_prompt_builder = data_extraction_prompt_builder
         self.response_generation_prompt_builder = response_generation_prompt_builder
         self.transition_evaluator = transition_evaluator
-        self.handler_system = handler_system
         self.fsm_resolver = fsm_resolver
         self.field_extraction_prompt_builder = (
             field_extraction_prompt_builder or FieldExtractionPromptBuilder()
@@ -255,80 +263,3 @@ class MessagePipeline(
         frame = bindings.frames.get(instance.context.data.get("_conversation_id") or "")
         own: LLMInterface | None = getattr(frame, "llm_interface", None)
         return self.llm_interface if own is None else own
-
-    # ----------------------------------------------------------
-    # Handler execution bridge
-    # ----------------------------------------------------------
-
-    def execute_handlers(
-        self,
-        instance: FSMInstance,
-        timing: HandlerTiming,
-        *,
-        current_state: str | None = None,
-        target_state: str | None = None,
-        updated_keys: set[str] | None = None,
-        error_context: dict[str, Any] | None = None,
-    ) -> None:
-        """Run the handlers of one timing point.
-
-        Handlers get a deep copy of the context; the delta they return is merged back into the
-        instance, a ``None`` value deleting its key (an ERROR delta is not merged).
-        """
-        # No handler at this timing: skip the deep copy; never extend the skip to the pre-turn snapshots, rollback needs them.
-        # `handlers_at` is an optional fast-path hook; never call it unguarded, a duck-typed system with only `execute_handlers` must keep working.
-        handlers_at = getattr(self.handler_system, "handlers_at", None)
-        if callable(handlers_at) and not handlers_at(timing):
-            return
-        context = copy.deepcopy(instance.context.data)
-
-        if error_context:
-            context.update(error_context)
-
-        def merge_delta(delta: dict[str, Any]) -> None:
-            """Apply a handler delta dict to the instance context (None = delete)."""
-            # An ERROR handler runs after the rollback, so its returned dict is never merged (`update_context` is the write path); do not re-enable it.
-            if timing is HandlerTiming.ERROR:
-                if delta:
-                    logger.debug(
-                        f"ERROR handler delta not merged (turn rolled back): "
-                        f"{sorted(delta)}"
-                    )
-                return
-            # The one place a handler-returned None deletes a context key, with its provenance digest; never add a second deletion site for `ContextCompactor`.
-            for key, value in delta.items():
-                # Reserved framework keys are never set or deleted by a handler delta; never widen this to every internal-prefixed key, agents handlers own some.
-                if has_internal_prefix(key) and key in RESERVED_CONTEXT_KEYS:
-                    stored = instance.context.data.get(key)
-                    if value is None or value != stored:
-                        logger.warning(
-                            f"Handler delta at {timing.name} tried to "
-                            f"{'delete' if value is None else 'overwrite'} "
-                            f"reserved context key '{key}'; ignored"
-                        )
-                    continue
-                if value is None:
-                    instance.context.data.pop(key, None)
-                    prov = instance.context.metadata.get(PROVENANCE_METADATA_KEY)
-                    if prov is not None:
-                        prov.pop(key, None)
-                else:
-                    instance.context.data[key] = value
-
-        try:
-            updated_context = self.handler_system.execute_handlers(
-                timing=timing,
-                current_state=current_state or instance.current_state,
-                target_state=target_state,
-                context=context,
-                updated_keys=updated_keys,
-            )
-
-            if updated_context:
-                merge_delta(updated_context)
-
-        except Exception as e:
-            # Re-raise unconditionally (whatever escapes `execute_handlers` must propagate; never re-gate on `handler_error_mode`) after merging the partial delta, which an outer rollback may undo.
-            merge_delta(getattr(e, "partial_context", None) or {})
-            logger.error(f"Handler execution error at {timing.name}: {e!s}")
-            raise

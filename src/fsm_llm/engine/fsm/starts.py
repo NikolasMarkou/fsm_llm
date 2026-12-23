@@ -1,8 +1,7 @@
 """The start path of ``FSMManager`` (``StartsMixin``): ``start_conversation``, its async body
 ``astart_conversation`` and the cleanup of a failed start.
 
-A failed start leaves nothing registered. An interrupt or a cancel is never wrapped and runs
-no END handler.
+A failed start leaves nothing registered. An interrupt or a cancel is never wrapped.
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.aio import acall, run_sync
 from fsm_llm.constants import METADATA_KEY_NESTED_FRAME
 from fsm_llm.core.definitions import FSMError, FSMInstance
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.logging import logger
 from fsm_llm.runtime.stores import check_conversation_id
 
@@ -25,7 +23,6 @@ from .gate import TurnGate
 
 if TYPE_CHECKING:
     import threading
-    from contextlib import _GeneratorContextManager
 
     from fsm_llm.engine.turn import MessagePipeline
 
@@ -57,7 +54,7 @@ def _seed_inherited_history(instance: FSMInstance) -> None:
 
 
 class StartsMixin:
-    """The start path of ``FSMManager``: register a conversation, run START handlers, greet."""
+    """The start path of ``FSMManager``: register a conversation, apply the arrival effects, greet."""
 
     if TYPE_CHECKING:
         # Provided by ``FSMManager`` (declared for mypy only).
@@ -70,20 +67,6 @@ class StartsMixin:
         def _create_instance(self, fsm_id: str) -> FSMInstance: ...
 
         def _cleanup_conversation_resources(self, conversation_id: str) -> None: ...
-
-        def _handlers_out_of_turn(
-            self, conversation_id: str
-        ) -> _GeneratorContextManager[None]: ...
-
-        def _execute_handlers(
-            self,
-            timing: HandlerTiming,
-            conversation_id: str,
-            current_state: str | None = None,
-            target_state: str | None = None,
-            updated_keys: set[str] | None = None,
-            error_context: dict[str, Any] | None = None,
-        ) -> None: ...
 
     def start_conversation(
         self,
@@ -125,7 +108,7 @@ class StartsMixin:
 
         - ``suppress_start``: the restore path (a restore, ``fork``, ``resume``). The
           instance is created, registered and seeded as normal, but the arrival effects of
-          the initial state, the START_CONVERSATION handlers and the greeting are skipped,
+          the initial state and the greeting are skipped,
           and the reply is ``""``.
         - ``conversation_id``: keep this id instead of minting a ``uuid4``. It must pass
           ``check_conversation_id`` (``EventPayloadError``) and not be live (``FSMError``);
@@ -139,7 +122,7 @@ class StartsMixin:
         - ``max_seconds``: the lifetime wall-clock budget from the start, checked at the
           start of each turn, never mid-turn. A number above 0 (``ValueError``).
 
-        Raises ``FSMError`` when the arrival effects, a START handler or the greeting fail;
+        Raises ``FSMError`` when the arrival effects or the greeting fail;
         the conversation is then removed.
         """
         check_turn_limits(max_steps, max_seconds)
@@ -183,7 +166,7 @@ class StartsMixin:
                 self._turn_budgets[conversation_id] = budget
 
         if suppress_start:
-            # Restore path: no arrival effects, no START handler, no greeting.
+            # Restore path: no arrival effects, no greeting.
             log.info(
                 f"Started conversation [{conversation_id}] with FSM [{fsm_id}] "
                 "(suppress_start: resume)"
@@ -191,30 +174,20 @@ class StartsMixin:
             return conversation_id, ""
 
         # The arrival effects of the initial state (`clear`, `set`, visit 1), before the first
-        # extraction and before the START handlers; never on the restore path above. A failure
-        # ends the start like a failing START handler.
-        failure = "Arrival effects of the initial state failed"
+        # extraction; never on the restore path above. A failure ends the start.
         try:
             self._pipeline.apply_arrival(instance, conversation_id)
-            failure = "START_CONVERSATION handler failed"
-            self._execute_handlers(
-                HandlerTiming.START_CONVERSATION,
-                conversation_id,
-                current_state=None,
-                target_state=instance.current_state,
-            )
         except FSMError:
             self._cleanup_conversation_resources(conversation_id)
             raise
         except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
-            # An interrupt or a cancel is the caller's signal, never wrapped and no END handler
-            # runs on it (as in `turns.py`), but nothing may stay registered for an id nobody
-            # holds (a handler that re-raises a cancelled task's CancelledError reaches this arm).
+            # An interrupt or a cancel is the caller's signal, never wrapped (as in `turns.py`),
+            # but nothing may stay registered for an id nobody holds.
             self._cleanup_conversation_resources(conversation_id)
             raise
         except Exception as e:
             self._cleanup_conversation_resources(conversation_id)
-            log.error(f"{failure}: {e!s}")
+            log.error(f"Arrival effects of the initial state failed: {e!s}")
             raise FSMError(f"Failed to start conversation: {e!s}") from e
 
         log.info(f"Started conversation [{conversation_id}] with FSM [{fsm_id}]")
@@ -226,48 +199,11 @@ class StartsMixin:
             )
             return conversation_id, response
 
-        except FSMError as e:
-            self._cleanup_after_failed_start(conversation_id, instance, e, log)
-            raise
-        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
-            # A cancelled greeting cleans up and re-raises like an interrupt (no END handler, never wrapped); never leave the instance registered.
+        except (FSMError, KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+            # A failed or cancelled greeting cleans up and re-raises unwrapped; never leave the instance registered.
             self._cleanup_conversation_resources(conversation_id)
             raise
         except Exception as e:
-            self._cleanup_after_failed_start(conversation_id, instance, e, log)
+            self._cleanup_conversation_resources(conversation_id)
             log.error(f"Error generating initial response: {e!s}")
             raise FSMError(f"Failed to start conversation: {e!s}") from e
-
-    def _cleanup_after_failed_start(
-        self,
-        conversation_id: str,
-        instance: FSMInstance,
-        original: BaseException,
-        log: Any,
-    ) -> None:
-        """Fire END_CONVERSATION and release resources after a failed start.
-
-        The conversation's records are ALWAYS dropped. Returns normally when the handler
-        pass succeeds (the caller then re-raises `original`); a handler exception that
-        must propagate is raised chained from `original`.
-        """
-        try:
-            # No turn is in flight and the dying conversation is still registered, so
-            # a handler that calls back into it is refused like at a normal end
-            # (START_CONVERSATION handlers stay unmarked). Takes no lock.
-            with self._handlers_out_of_turn(conversation_id):
-                self._execute_handlers(
-                    HandlerTiming.END_CONVERSATION,
-                    conversation_id,
-                    current_state=instance.current_state,
-                )
-        except Exception as cleanup_err:
-            # The cleanup exception wins and the original becomes its `__cause__` (and is logged); never go back to re-raising the original or gate on `handler.critical`.
-            log.error(
-                "END_CONVERSATION handler failed while cleaning up a failed "
-                f"start_conversation: {cleanup_err} "
-                f"(original failure being unwound: {original!s})"
-            )
-            raise cleanup_err from original
-        finally:
-            self._cleanup_conversation_resources(conversation_id)

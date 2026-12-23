@@ -17,7 +17,7 @@ def _package_sources(package: str) -> dict[str, str]:
     """The source of every module of the package `package`, by dotted name.
 
     A package whose `__init__` re-exports its public names (`fsm_llm.llm`, step 73 of
-    plan d454fd62; `fsm_llm.handlers`, step 77): `inspect.getsource(package)` returns
+    plan d454fd62; `fsm_llm.engine.api`, step 81): `inspect.getsource(package)` returns
     only that facade, so a test about "the code of the package" must read each module.
     """
     import importlib
@@ -108,42 +108,6 @@ class TestLoggingSideEffects:
 # ── B3: Handler protocol async mismatch ──────────────────────
 
 
-class TestHandlerProtocolAsync:
-    """B3: FSMHandler protocol declares async execute() but it's called synchronously."""
-
-    def test_handler_execute_is_sync_in_protocol(self):
-        """The FSMHandler protocol's execute method should be synchronous."""
-        import inspect
-
-        from fsm_llm.handlers import FSMHandler
-
-        # Get the execute method from the protocol
-        execute_method = FSMHandler.execute
-        assert not inspect.iscoroutinefunction(execute_method), (
-            "FSMHandler.execute should be synchronous (not async def)"
-        )
-
-    def test_lambda_handler_execute_is_sync(self):
-        """LambdaHandler.execute should be synchronous to match the protocol."""
-        import inspect
-
-        from fsm_llm.handlers import HandlerTiming, LambdaHandler
-
-        handler = LambdaHandler(
-            name="test",
-            condition_lambdas=[],
-            execution_lambda=lambda ctx: {"test": True},
-            timings={HandlerTiming.POST_TRANSITION},
-            states=set(),
-            target_states=set(),
-            required_keys=set(),
-            updated_keys=set(),
-        )
-        assert not inspect.iscoroutinefunction(handler.execute), (
-            "LambdaHandler.execute should be synchronous"
-        )
-
-
 # ── B4: Deprecated Pydantic Config ───────────────────────────
 
 
@@ -195,21 +159,6 @@ class TestBfsPerformance:
 
 
 # ── B8: Unnecessary hasattr ──────────────────────────────────
-
-
-class TestUnnecessaryHasattr:
-    """B8: hasattr check for handler_system is always True."""
-
-    def test_no_hasattr_handler_system(self):
-        """API.__init__ should not guard handler_system assignment with hasattr."""
-        import inspect
-
-        from fsm_llm.engine.api.conversation import API
-
-        source = inspect.getsource(API.__init__)
-        assert "hasattr(self.fsm_manager, 'handler_system')" not in source, (
-            "Unnecessary hasattr guard should be removed"
-        )
 
 
 # ── CR3: Python version check ────────────────────────────────
@@ -397,22 +346,6 @@ class TestApiInitOrder:
 
 
 # ── B-NEW-6: Duplicate error modes ───────────────────────────
-
-
-class TestDuplicateErrorModes:
-    """B-NEW-6: 'continue' and 'skip' error modes are identical."""
-
-    def test_skip_error_mode_not_in_execute_handlers(self):
-        """The 'skip' error mode should be removed (it's identical to 'continue')."""
-        import inspect
-
-        from fsm_llm.handlers import HandlerSystem
-
-        source = inspect.getsource(HandlerSystem.execute_handlers)
-        # After the fix, "skip" should not appear as a separate branch
-        assert 'handler_error_mode == "skip"' not in source, (
-            "The 'skip' error mode is dead code — identical to 'continue'"
-        )
 
 
 # ── CR3: Python version check ────────────────────────────────
@@ -914,29 +847,3 @@ class TestNoDuplicateImportRe:
             )
             # re is no longer used after _parse_transition_response was removed
             assert count <= 1, f"{name}: expected 0 or 1 'import re', found {count}"
-
-
-class TestNoAsyncHandlers:
-    """M1: Handler system should not have async support."""
-
-    def test_no_asyncio_import(self):
-        sources = _package_sources("fsm_llm.handlers")
-        # the package is read module by module: its facade alone holds no code
-        assert len(sources) >= 8
-        for name, source in sources.items():
-            # asyncio should not be imported
-            assert "import asyncio" not in source, name
-
-    def test_no_async_execution_lambda_type(self):
-        import importlib
-
-        sources = _package_sources("fsm_llm.handlers")
-        assert len(sources) >= 8
-        for name in sources:
-            assert not hasattr(importlib.import_module(name), "AsyncExecutionLambda")
-
-    def test_lambda_handler_no_is_async(self):
-        from fsm_llm.handlers import create_handler
-
-        handler = create_handler("test").do(lambda ctx: {"ok": True})
-        assert not hasattr(handler, "is_async")

@@ -1,6 +1,6 @@
 """The step bookkeeping of Plan-and-Execute: the bodies of its two private primitives.
 
-Each returns ``{"plan_run": updates}``: context updates in handler form (``None``
+Each returns ``{"plan_run": updates}``: context updates as a delta (``None``
 removes the key), where ``agent_trace`` holds only the NEW entries.
 """
 

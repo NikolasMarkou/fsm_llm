@@ -6,7 +6,6 @@ A restore takes no manager lock itself: every seed goes through one manager call
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -36,23 +35,13 @@ class SessionsMixin(_ApiSurface):
         """Start a conversation seeded from *state* and return its id: the ONE restore body.
 
         *record* takes the new id and writes the lineage record inside the teardown guard;
-        *conversation_id* keeps an id (``resume``). Any exception after the start ends the
-        conversation (END handlers fire on purpose) and re-raises the original; an interrupt
-        or a cancel tears it down with no handler.
+        *conversation_id* keeps an id (``resume``). Whatever is raised after the start drops
+        the conversation, which never ended, and is re-raised.
         """
         # Start conversation with saved context. _suppress_start=True skips
-        # the START_CONVERSATION handlers and the Pass-2 greeting so a resume
-        # does not re-fire start-of-conversation side effects.
+        # the arrival effects and the Pass-2 greeting: a resume is no start.
         kept_id: dict[str, Any] = (
             {} if conversation_id is None else {"_conversation_id": conversation_id}
-        )
-        # What the ended-conversation cache held for a KEPT id (`resume`) before this restore:
-        # the teardown below caches the half-built conversation under that id and must not
-        # leave it there (a minted id had no entry, so it is dropped).
-        prior = (
-            None
-            if conversation_id is None
-            else self._ended_cache_entry(conversation_id)
         )
         # A log is a file: only its public keys seed the context (`public_context`, the
         # one rule of the fold), never an internal one such as a forged `_approval_granted`
@@ -67,7 +56,6 @@ class SessionsMixin(_ApiSurface):
 
         current_fsm_id = self._get_current_fsm_conversation_id(conv_id)
 
-        # A failed restore tears the half-registered conversation down and re-raises the original error; END handlers run for an Exception, not for an interrupt or cancel.
         try:
             # All four seeds go through one manager call that takes `_lock` then `conv_lock`; never take either here (lock-order inversion).
             self.fsm_manager.seed_restored_conversation(
@@ -87,52 +75,26 @@ class SessionsMixin(_ApiSurface):
 
             # The restored state is the first record of the new log (lineage
             # names the old id and the last event the fold read). A write failure raises
-            # here, so the teardown below ends the conversation.
+            # here, so the teardown below drops the conversation.
             record(conv_id)
-        except BaseException as failure:
+        except BaseException:
+            # Never end it here: an end writes an `end` record into the log of an id that can still be resumed, and caches an "ended" snapshot of it.
             try:
-                if isinstance(
-                    failure, (KeyboardInterrupt, SystemExit, asyncio.CancelledError)
-                ):
-                    # An interrupt or cancel tears the half-restored conversation down without END handlers (one would fire on Ctrl-C), reusing the start path's cleanup.
-                    self._abandon_half_restored(conv_id)
-                else:
-                    # Best-effort teardown of the just-created conversation.
-                    # end_conversation removes conv_id from conversation_stacks and
-                    # ends the FSM instance (fsm_manager.instances). Swallow any teardown
-                    # error so it never masks the original failure.
-                    try:
-                        self.end_conversation(conv_id)
-                    except Exception as teardown_error:
-                        logger.warning(
-                            "restore teardown of half-restored conversation "
-                            f"'{conv_id}' failed: {teardown_error!s}"
-                        )
-                    except BaseException:
-                        # A second interrupt inside the teardown (an END handler that
-                        # raises one) skips the per-frame bookkeeping of
-                        # `end_conversation`: finish it without handlers and let the
-                        # interrupt propagate.
-                        self._abandon_half_restored(conv_id)
-                        raise
-            finally:
-                # Whatever happened above, a second interrupt included, the ended
-                # cache is back as it was before this restore.
-                with self._stack_lock:
-                    if prior is None:
-                        self._ended_conversations.pop(conv_id, None)
-                    else:
-                        self._ended_conversations[conv_id] = prior
+                self._abandon_half_restored(conv_id, ended=conversation_id is None)
+            except Exception as teardown_error:
+                logger.warning(
+                    "restore teardown of half-restored conversation "
+                    f"'{conv_id}' failed: {teardown_error!s}"
+                )
             raise
 
         return conv_id
 
     def _abandon_half_restored(self, conv_id: str, *, ended: bool = True) -> None:
-        """Drop a half-built conversation after an interrupt or a cancel, running no handler.
+        """Drop a half-built conversation: it never ended, so no end is recorded or cached.
 
         Every frame of the stack of *conv_id* loses its manager instance, gate and turn budget
-        through ``FSMManager._cleanup_conversation_resources`` (private on purpose: the one
-        cleanup that runs no handler); the stack entry, the idle stamp, the inbox, the unused
+        through ``FSMManager._cleanup_conversation_resources``; the stack entry, the idle stamp, the inbox, the unused
         temporary definitions and the event log writer go too. Never raises for a missing
         entry. It does not forget the call marks: only ``settle`` makes them, so a caller that
         ran ``settle`` first must forget them itself (``API.detach`` does, with *ended* False:

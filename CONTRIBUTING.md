@@ -43,7 +43,7 @@ pytest -m "not slow"                  # skip the slow tests
 - Naming for new code (ids, units, constants, enums, builders, exceptions, verbs) follows the `Naming` section of [AGENTS.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/AGENTS.md).
 - litellm is imported in exactly one module, `src/fsm_llm/llm/providers/litellm.py`. Do not add a second request builder or provider call elsewhere.
 - Internal-key and secret-key checks go through `fsm_llm.constants.has_internal_prefix` and `is_forbidden_context_entry`. Do not re-inline them.
-- A constructor or factory takes keyword arguments and needs no builder. A step-by-step builder, where one assembles a thing out of many parts (handlers, workflows, agent graphs), follows the convention in [src/fsm_llm/AGENTS.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/AGENTS.md): setters only record, `build()` is the only validator.
+- A constructor or factory takes keyword arguments and needs no builder. A step-by-step builder, where one assembles a thing out of many parts (workflows, agent graphs), follows the convention in [src/fsm_llm/AGENTS.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/AGENTS.md): setters only record, `build()` is the only validator.
 - Commit messages follow `<type>(<scope>): <summary>`.
 
 ## Project structure
@@ -58,7 +58,6 @@ fsm_llm/
 │   ├── core/definitions/      # Pydantic FSM models and core exceptions (a package)
 │   ├── core/transition_evaluator.py, core/expressions/   # JsonLogic evaluation, no LLM
 │   ├── core/verify/, core/visualize/   # Validator, data-flow and liveness analysis; diagrams and graph export
-│   ├── handlers/              # Handler system, HandlerBuilder, create_handler
 │   ├── llm/                   # LLMInterface and LiteLLMInterface (llm/providers/litellm.py is the only litellm import), reply parsing
 │   ├── runtime/               # The event log every API writes (in memory by default, a directory on request): EventLog, JSONL, blob and in-memory stores, turn scope, session and stack projections (API.fork and API.resume read them), privacy levels, retention, usage fold (imports core, llm and the kernel only)
 │   ├── context/               # Context cleaning, compaction, filtering and the prompt builders (context/layout/)

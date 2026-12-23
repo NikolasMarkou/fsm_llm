@@ -32,7 +32,6 @@ from fsm_llm.core.definitions import (
     RunBudgetExceededError,
 )
 from fsm_llm.engine.kinds import StateExecutor
-from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.conftest import bind_api_clock
@@ -82,10 +81,6 @@ def _fsm(*states: dict, initial: str = "a") -> Callable[[], dict]:
     return lambda: kc._fsm("Probe", initial, *states)
 
 
-def _boom(context):
-    raise RuntimeError("boom")
-
-
 class _Scenario(NamedTuple):
     """A definition, a script for the double, and the messages of its turns (``None``: a
     message-free step); ``advance`` steps run before the work starts."""
@@ -95,7 +90,6 @@ class _Scenario(NamedTuple):
     turns: tuple[str | None, ...] = ()
     context: dict | None = None
     advance: int = 0
-    handlers: tuple = ()
 
 
 _PLAIN_SCRIPT = dict(
@@ -151,18 +145,6 @@ _SCENARIOS = {
         ),
         ("I am Ada",),
     ),
-    # a critical POST_PROCESSING handler raises after Pass 1 committed: the turn rolls back
-    "handler_failure": _Scenario(
-        kc._plain_fsm,
-        lambda cls: cls([_classify("buy")], **_PLAIN_SCRIPT),
-        ("I am Ada",),
-        handlers=(
-            create_handler("boom")
-            .at(HandlerTiming.POST_PROCESSING)
-            .critical()
-            .do(_boom),
-        ),
-    ),
 }
 
 
@@ -179,8 +161,6 @@ def _bind(name: str, cls: type[ScriptedLLM]):
     scenario = _SCENARIOS[name]
     llm = scenario.llm(cls)
     api = API.from_definition(scenario.fsm(), llm_interface=llm)
-    for handler in scenario.handlers:
-        api.register_handler(handler)
     cid, _ = api.start_conversation(initial_context=scenario.context)
     for _ in range(scenario.advance):
         api.advance(cid)
@@ -340,8 +320,6 @@ def _build_api(name: str, cls: type[ScriptedLLM], **api_kwargs):
     scenario = _SCENARIOS[name]
     llm = scenario.llm(cls)
     api = API.from_definition(scenario.fsm(), llm_interface=llm, **api_kwargs)
-    for handler in scenario.handlers:
-        api.register_handler(handler)
     return api, llm, scenario
 
 

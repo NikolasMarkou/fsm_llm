@@ -1,13 +1,12 @@
 """The turn path of ``FSMManager`` (``TurnsMixin``): the turn guard, the locked turn (an
 ``async def`` body, the sync names drive it through ``run_sync``), the lazy locked stream and
-the ERROR handlers. ``conv_lock`` is only ever taken non-blocking here.
+the error arms. ``conv_lock`` is only ever taken non-blocking here.
 """
 
 from __future__ import annotations
 
 import asyncio
 import threading
-import traceback
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
 from contextlib import aclosing, contextmanager
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -27,7 +26,6 @@ from fsm_llm.engine.events import (
     open_turn,
     record_budget_spent,
 )
-from fsm_llm.handlers import HandlerTiming
 
 from .helpers import (
     _conversation_entry,
@@ -94,8 +92,8 @@ def _turn_arms(
     raises ``FSMError`` before anything is added. ``message`` is added as the user exchange
     and popped again by whatever leaves the block with an exception, unless a reply follows
     it by then. An ``FSMError`` is re-raised as it is and any other ``Exception`` as an
-    ``FSMError`` chained from it, both after the ERROR handlers; an interrupt, a cancel and
-    a ``GeneratorExit`` are re-raised bare with no handler.
+    ``FSMError`` chained from it; an interrupt, a cancel and a ``GeneratorExit`` are
+    re-raised bare.
     """
     instance = manager.instances[conversation_id]
     if not manager.resolve_state_definition(instance, conversation_id).transitions:
@@ -108,19 +106,19 @@ def _turn_arms(
 
     try:
         yield instance
-    except FSMError as e:
-        manager._rollback_user_message(instance, message, log)
-        # An FSMError fires the ERROR handlers like any other failure, then is re-raised unwrapped; never restore the bare rollback-and-raise.
-        manager._fire_error_handlers(instance, e, log)
-        raise
-    except (KeyboardInterrupt, SystemExit, GeneratorExit, asyncio.CancelledError):
-        # Stay before `except Exception` and re-raise bare (never wrap in FSMError, never run ERROR handlers); the pop removes a trailing user message only, a kept partial reply stays.
+    except (
+        FSMError,
+        KeyboardInterrupt,
+        SystemExit,
+        GeneratorExit,
+        asyncio.CancelledError,
+    ):
+        # Stay before `except Exception` and re-raise bare (never wrap in FSMError); the pop removes a trailing user message only, a kept partial reply stays.
         manager._rollback_user_message(instance, message, log)
         raise
     except Exception as e:
         failure = _unexpected_turn_failure(log, message, e)
         manager._rollback_user_message(instance, message, log)
-        manager._fire_error_handlers(instance, e, log)
         raise failure from e
 
 
@@ -133,7 +131,6 @@ class TurnsMixin:
         _lock: threading.Lock
         _conversation_locks: dict[str, TurnGate]
         _active_turns: set[str]
-        _out_of_turn_handlers: set[str]
         _turn_budgets: dict[str, TurnBudget]
         _state_memos: dict[str, StateMemo]
         instances: dict[str, FSMInstance]
@@ -158,18 +155,9 @@ class TurnsMixin:
         here and nowhere else: a spent one raises ``RunBudgetExceededError`` with the
         claim UNDONE.
         """
-        # Turn-level guard against a handler that nests `converse` on its own conversation; never make `conv_lock` a plain lock or take `_lock` in the release path.
+        # Turn-level guard against a tool that nests `converse` on its own conversation; never make `conv_lock` a plain lock or take `_lock` in the release path.
         if conversation_id in self._active_turns:
             raise FSMError(f"Conversation {conversation_id} is already being processed")
-        # The same rule for the two timings with no turn in flight: update_context and
-        # end_conversation dispatch handlers under the gate with nothing in
-        # ``_active_turns`` (so ``peek_turn`` keeps reporting "no turn"), and the gate
-        # lets their thread back in. A second set, never ``_active_turns`` itself.
-        if conversation_id in self._out_of_turn_handlers:
-            raise FSMError(
-                f"Conversation {conversation_id} is already being processed "
-                "by an update_context or end_conversation handler"
-            )
         if not conv_lock.acquire(blocking=False):
             raise FSMError(
                 f"Conversation {conversation_id} is already being processed by another thread"
@@ -185,21 +173,6 @@ class TurnsMixin:
                 _release_turn(self, conversation_id, conv_lock, ticket)
                 raise
         return ticket
-
-    @contextmanager
-    def _handlers_out_of_turn(self, conversation_id: str) -> Iterator[None]:
-        """Mark ``conversation_id`` while handlers run with no turn in flight.
-
-        While the mark is set ``_enter_turn`` refuses a turn on the id. Takes no lock. Only
-        the call that set the mark clears it, so a nested dispatch leaves it.
-        """
-        outermost = conversation_id not in self._out_of_turn_handlers
-        self._out_of_turn_handlers.add(conversation_id)
-        try:
-            yield
-        finally:
-            if outermost:
-                self._out_of_turn_handlers.discard(conversation_id)
 
     @with_conversation_context
     def process_message(
@@ -394,38 +367,6 @@ class TurnsMixin:
         log.info(f"Processing turn in state: {state_id}")
         with _turn_arms(self, conversation_id, message, log) as instance:
             return await run(instance)
-
-    def _fire_error_handlers(
-        self,
-        instance: FSMInstance,
-        exc: BaseException,
-        log: Any,
-    ) -> None:
-        """Run the ERROR-timing handlers for ``exc`` (called from an ``except`` arm).
-
-        Call only from an ``except Exception`` or ``except FSMError`` arm, after
-        ``_rollback_user_message``, and never for an interrupt, a cancel or a
-        ``GeneratorExit``. Takes no lock. If an ERROR handler raises, that exception is
-        raised chained ``from exc`` and REPLACES ``exc``.
-        """
-        try:
-            self._pipeline.execute_handlers(
-                instance,
-                HandlerTiming.ERROR,
-                current_state=instance.current_state,
-                error_context={
-                    "_error": str(exc),
-                    "_traceback": traceback.format_exc(),
-                },
-            )
-        except Exception as handler_err:
-            # The handler exception wins and the failure being unwound becomes its `__cause__` (both logged); never swallow it with a warning or gate on `handler.critical`.
-            log.error(
-                "ERROR-timing handler failed while unwinding a failed "
-                f"turn: {handler_err} "
-                f"(original failure being unwound: {exc!s})"
-            )
-            raise handler_err from exc
 
     @staticmethod
     def _rollback_user_message(

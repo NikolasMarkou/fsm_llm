@@ -32,9 +32,8 @@ from unittest import mock
 
 import pytest
 
-from fsm_llm import API, create_handler
+from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
-from fsm_llm.handlers import clear_keys_on_entry
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.stores import fold_stack, jsonl
 from fsm_llm.testing import ScriptedLLM
@@ -59,23 +58,25 @@ from tests.test_fsm_llm.test_event_log_stack import (
 _CARRY = {kind.value for kind in _FOLD_TYPES}
 _View = tuple[int, list[tuple[str, dict[str, Any]]]]
 _STEPS = (
-    2  # the child is c1 -> c2 -> c3: c2 speaks, c3 is terminal and writes `solution`
+    2  # the child is c1 -> c2 -> c3: c2 speaks, c3 is terminal and binds `solution`
 )
+
+
+def _child() -> dict[str, Any]:
+    """The child of every row; its last state binds ``solution`` on arrival (``set``)."""
+    child = _child_definition(_STEPS, None, "c-speaks")
+    child["states"][f"c{_STEPS + 1}"]["set"] = {
+        "solution": {"cat": ["solved ", {"var": "topic"}]}
+    }
+    return child
 
 
 def _api(log: EventLog, **kwargs: Any) -> API:
     """The parent API of every row: a fresh one is the 'other process' of a resume."""
-    resolver = _Resolver({_TARGET: _child_definition(_STEPS, None, "c-speaks")})
-    answer = (
-        create_handler("answer")
-        .on_state_entry(f"c{_STEPS + 1}")
-        .do(lambda ctx: {"solution": f"solved {ctx.get('topic')}"})
-    )
     return API.from_definition(
         _parent(None, response_instructions=""),
         llm_interface=kwargs.pop("llm", None) or ScriptedLLM(default_response="r"),
-        targets=resolver,
-        handlers=[answer],
+        targets=_Resolver({_TARGET: _child()}),
         event_log=log,
         **kwargs,
     )
@@ -471,26 +472,17 @@ class TestAForkOfACallRun:
         assert depths == [1, 1, 2, 2, 1]  # non-vacuity: depth 2 seen at turns 2 and 3
 
 
-def _looping_api(log: EventLog, *, clear: bool) -> API:
-    """``done`` goes back to ``work``, so the call state is visited again; with *clear* a handler
-    also clears the result key on entry (no longer needed: a visit by a transition is a new call)."""
+def _looping_api(log: EventLog) -> API:
+    """``done`` goes back to ``work``, so the call state is visited again (a visit by a
+    transition is a new call)."""
     definition = _parent(None, response_instructions="")
     definition["states"]["done"]["transitions"] = [
         {"target_state": "work", "description": "again"}
     ]
-    answer = (
-        create_handler("answer")
-        .on_state_entry(f"c{_STEPS + 1}")
-        .do(lambda ctx: {"solution": f"solved {ctx.get('topic')}"})
-    )
-    handlers = [answer]
-    if clear:
-        handlers.append(clear_keys_on_entry(["call_result"], state="work"))
     return API.from_definition(
         definition,
         llm_interface=ScriptedLLM(default_response="r"),
-        targets=_Resolver({_TARGET: _child_definition(_STEPS, None, "c-speaks")}),
-        handlers=handlers,
+        targets=_Resolver({_TARGET: _child()}),
         event_log=log,
     )
 
@@ -501,10 +493,10 @@ def _raw_record(api: API, cid: str) -> Any:
 
 
 class TestAStaleResult:
-    def test_a_cleared_key_asks_again_and_a_death_before_the_second_push_is_asked_once(
+    def test_a_second_visit_asks_again_and_a_death_before_the_second_push_is_asked_once(
         self, tmp_path: Path
     ) -> None:
-        """With the key cleared on entry the second visit is a second call: push, pop, depth-indexed
+        """A visit by a transition is a second call: push, pop, depth-indexed
         in the same log. The process dies in ``record_push`` of the SECOND push; the resumed run
         pushes the second child once. Two pushes, two pops, fold depth 1."""
         from fsm_llm.engine.api import events as api_events
@@ -520,7 +512,7 @@ class TestAStaleResult:
             real(*args, **kwargs)
 
         with EventLog(root) as log:
-            api = _looping_api(log, clear=True)
+            api = _looping_api(log)
             cid, _ = api.start_conversation({"topic": "why"})
             with (
                 mock.patch(
@@ -535,7 +527,7 @@ class TestAStaleResult:
                 and _count(log, cid, "stack/pop") == 1
             )
         with EventLog(root) as log:
-            api = _looping_api(log, clear=True)
+            api = _looping_api(log)
             api.resume(cid)
             assert api.get_stack_depth(cid) == 1
             assert _raw_record(api, cid)["status"] == "running"  # the second request

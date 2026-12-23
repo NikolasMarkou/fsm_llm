@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, HandlerTiming, RoleCatalog, create_handler
+from fsm_llm import API, RoleCatalog
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition, MissingExecutorError
 from fsm_llm.engine.context import RunContext
@@ -303,20 +303,14 @@ class TestAnLlmStateOfTheFrameTakesTheConnection:
             {"kid": self._llm_child()},
             base=base,
             connections={"conn": conn},
-            handlers=[
-                # the transcript of a model turn is an internal key: a handler seeds it
-                create_handler("seed")
-                .at(HandlerTiming.START_CONVERSATION)
-                .do(
-                    lambda ctx: {
-                        "_completion_messages": [{"role": "user", "content": "hi"}]
-                    }
-                )
-            ],
             **kw,
         )
         cid, _ = api.start_conversation({"topic": "why"})
         api.advance(cid)  # push
+        # the transcript of a model turn is an internal key: the host seeds the child's
+        api.update_context(
+            cid, {"_completion_messages": [{"role": "user", "content": "hi"}]}
+        )
         api.advance(cid)  # the child's model turn
         return api, cid, base, conn
 

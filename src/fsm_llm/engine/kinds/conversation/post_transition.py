@@ -15,7 +15,6 @@ from fsm_llm.core.definitions import (
     FSMInstance,
     State,
 )
-from fsm_llm.handlers import HandlerExecutionError, HandlerTiming
 from fsm_llm.logging import logger
 
 from ..records import _record_provenance
@@ -61,7 +60,7 @@ class ConversationPostTransitionMixin(_ConversationSurface):
         Re-extracts in ``new_state`` what the same user message holds for it (missing
         field keys, unset classification fields, or a full re-run on a revisit) and
         folds the result into ``extraction_response`` and the context. An extraction
-        failure is logged and swallowed; a ``HandlerExecutionError`` propagates (the
+        failure is logged and swallowed (the
         transition is already committed).
         """
         log = logger.bind(conversation_id=conversation_id)
@@ -144,12 +143,6 @@ class ConversationPostTransitionMixin(_ConversationSurface):
                         # Record provenance at this commit site: a later bulk correction may overwrite only what the pipeline itself extracted.
                         _record_provenance(instance, post_data)
                         extraction_response.extracted_data.update(post_data)
-                        self._services.execute_handlers(
-                            instance,
-                            HandlerTiming.CONTEXT_UPDATE,
-                            current_state=instance.current_state,
-                            updated_keys=set(post_data.keys()),
-                        )
                 # Drop a rejected entry only when the stored value now equals it (this re-extraction applied it); never by key: a still-refused value stays listed.
                 rej = extraction_response.rejected_corrections
                 for key in [
@@ -160,8 +153,5 @@ class ConversationPostTransitionMixin(_ConversationSurface):
                     == str(instance.context.data[k]).strip().lower()
                 ]:
                     del rej[key]
-            except HandlerExecutionError:
-                # A handler failure propagates from every call site, never folded into the broad except; the transition is already committed here, so the turn is not atomic.
-                raise
             except Exception as e:
                 log.warning(f"Post-transition extraction failed (non-fatal): {e}")

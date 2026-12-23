@@ -954,20 +954,37 @@ def _scenario_plain() -> dict[str, Any]:
     }
 
 
-def _tool_runner() -> Any:
+def run_tools(
+    api: Any,
+    conversation_id: str,
+    *,
+    result_key: str = "completion_result",
+    log: list[str] | None = None,
+) -> None:
+    """The consumer's side of a tool turn, between two steps: run every call of the result
+    and append the paired exchange to the transcript (``update_context``). The names of the
+    calls go to *log*. The record is left alone: the llm state clears it on arrival."""
     from fsm_llm import tool_exchange
-    from fsm_llm.handlers import create_handler
 
     functions = {"add": lambda a, b: a + b, "lookup": lambda word: f"{word}: a word"}
+    context = api.fsm_manager.copy_raw_context_data(
+        api.get_sub_conversation_id(conversation_id)
+    )
+    result = context[result_key]
+    outputs = [str(functions[c["name"]](**c["arguments"])) for c in result["calls"]]
+    if log is not None:
+        log.extend(c["name"] for c in result["calls"])
+    transcript = list(context.get("_completion_messages") or [])
+    transcript.extend(tool_exchange(result["text"], result["calls"], outputs))
+    api.update_context(conversation_id, {"_completion_messages": transcript})
 
-    def run(context: dict[str, Any]) -> dict[str, Any]:
-        result = context["completion_result"]
-        outputs = [str(functions[c["name"]](**c["arguments"])) for c in result["calls"]]
-        transcript = list(context.get("_completion_messages") or [])
-        transcript.extend(tool_exchange(result["text"], result["calls"], outputs))
-        return {"_completion_messages": transcript, "completion_result": None}
 
-    return create_handler("run_tools").on_state_entry("run_tools").do(run)
+def advance_with_tools(api: Any, conversation_id: str, **options: Any) -> Any:
+    """One ``advance``; a step that arrives in ``run_tools`` is followed by ``run_tools``."""
+    step = api.advance(conversation_id)
+    if step.state_after == "run_tools" and step.state_before != "run_tools":
+        run_tools(api, conversation_id, **options)
+    return step
 
 
 def _scenario_completion() -> dict[str, Any]:
@@ -980,13 +997,12 @@ def _scenario_completion() -> dict[str, Any]:
         default_response="The answer is 5.",
     )
     api = API.from_definition(_tool_fsm(), llm_interface=llm)
-    api.register_handler(_tool_runner())
     conversation_id, opening = api.start_conversation(
         initial_context={"_completion_messages": question}
     )
-    steps = [api.advance(conversation_id)]
+    steps = [advance_with_tools(api, conversation_id)]
     while not steps[-1].ended and len(steps) < 8:
-        steps.append(api.advance(conversation_id))
+        steps.append(advance_with_tools(api, conversation_id))
     run = [[s.state_before, s.state_after, s.response, s.ended] for s in steps]
 
     # A turn with a user message: the message is not added to the transcript.

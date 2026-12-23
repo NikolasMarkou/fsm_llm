@@ -264,7 +264,7 @@ def _wait_check_definition(
         why = "is not in handler_only_keys"
     return (
         f"wait correlation_key {key!r} {why}: the correlation must be host-owned (seed it "
-        "as an input or write it from a handler, list it in handler_only_keys and classify "
+        "as an input or write it with `set`, list it in handler_only_keys and classify "
         "it in no state)"
     )
 

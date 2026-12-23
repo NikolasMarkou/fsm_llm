@@ -66,8 +66,8 @@ class TransitionEvaluator:
         """Evaluate the transitions of *current_state* on *context*.
 
         ``extracted_data`` is optional data overlaid on the context. The pipeline
-        does NOT pass it: it commits the extraction and runs the CONTEXT_UPDATE
-        handlers first, so ``context`` already holds what the gate must decide on.
+        does NOT pass it: it commits the extraction first, so ``context`` already
+        holds what the gate must decide on.
         Pass it only for data not yet in ``context``.
 
         Raises ``TransitionEvaluationError`` for any failure of the evaluation.

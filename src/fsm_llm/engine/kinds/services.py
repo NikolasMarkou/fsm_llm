@@ -26,7 +26,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import LLMInterface
 
 
@@ -90,17 +89,6 @@ class _PipelineServices(Protocol):
         *,
         model: str | None = None,
     ) -> Classifier: ...
-
-    def execute_handlers(
-        self,
-        instance: FSMInstance,
-        timing: HandlerTiming,
-        *,
-        current_state: str | None = None,
-        target_state: str | None = None,
-        updated_keys: set[str] | None = None,
-        error_context: dict[str, Any] | None = None,
-    ) -> None: ...
 
     def get_state(
         self, instance: FSMInstance, conversation_id: str | None = None

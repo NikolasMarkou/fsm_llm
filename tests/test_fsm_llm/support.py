@@ -31,7 +31,6 @@ from fsm_llm.core.definitions import (
     TransitionCondition,
 )
 from fsm_llm.engine.classification import Classifier
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.logging import logger
 
@@ -808,7 +807,6 @@ class _Prov:
         self.event_log = event_log
         self.field: dict = {}
         self.bulk: dict = {}
-        self.context_updates: list[list[str]] = []
         self._stack = ExitStack()
 
     def _completion(self, **kwargs):
@@ -850,15 +848,9 @@ class _Prov:
         self._stack.close()
 
     def make_api(self) -> API:
-        api = API.from_definition(
+        return API.from_definition(
             self.fsm, model="gpt-4o", api_key="test", event_log=self.event_log
         )
-        api.register_handler(
-            api.create_handler("ctx_spy")
-            .at(HandlerTiming.CONTEXT_UPDATE)
-            .do(lambda ctx: self.context_updates.append(sorted(ctx.keys())) or {})
-        )
-        return api
 
     def turn(self, field: dict | None = None, bulk: dict | None = None) -> dict:
         self.field, self.bulk = field or {}, bulk or {}
@@ -1071,9 +1063,6 @@ class _Session:
 
     def __exit__(self, *exc):
         self._stack.close()
-
-    def on(self, timing, fn, name="h"):
-        self.api.register_handler(self.api.create_handler(name).at(timing).do(fn))
 
 
 class _PromptSpy:

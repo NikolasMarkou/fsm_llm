@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -89,6 +89,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.adapters import FsmInstance, GraphExecutable
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
+from fsm_llm.engine.turn.message_pipeline import refuse_handler_keywords
 from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
@@ -141,7 +142,8 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         max_iterations, timeout_seconds, instructions, output_schema, ...: The settings
             of ``AgentSettings``. A given option of the file wins over a setting, and a
             setting over the file's default.
-        handlers, roles: Host handlers and the ``RoleCatalog`` of the run's ``API``.
+        handler_timeout: Seconds a host callable the pattern runs as a tool may take.
+        roles: The ``RoleCatalog`` of the run's ``API``.
         options, **pattern_kwargs: The options of the file (``max_reflections=3``) and
             the pattern's own keywords (``chain``, ``worker_factory``, ``memory``, ...).
 
@@ -179,11 +181,13 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         seed: int | None = None,
         auto_summarize_after: int | None = None,
         handler_timeout: float | None = None,
-        handlers: Sequence[Any] | None = None,
         roles: Any = None,
         options: Mapping[str, Any] | None = None,
         **pattern_kwargs: Any,
     ) -> None:
+        refuse_handler_keywords(
+            "Agent", {k: v for k, v in pattern_kwargs.items() if k == "handlers"}
+        )
         reasoning = pattern == _REASONING_REACT
         if reasoning:
             # the react file with a `reason` tool in the agent's view of the registry (``ReasonToolMixin``)
@@ -308,13 +312,9 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         self.config: AgentSettings = config
         self.tools = tools
         self.hitl = hitl
-        # the handlers (the monitor's event capture) are registered on the run's API before the lifecycle
-        # ones, and the role catalog is handed to that API through the executable, as `hitl` is
+        # the role catalog is handed to the run's API through the executable, as `hitl` is
         self._host = HostObjects(
-            handler_timeout=handler_timeout,
-            seed=seed,
-            handlers=tuple(handlers or ()),
-            roles=roles,
+            handler_timeout=handler_timeout, seed=seed, roles=roles
         )
         if spec_of(envelope).native:
             # standing instructions of the system message, read at run time; the answer parser of the primitives
@@ -538,21 +538,13 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             seconds_exempt=self._seconds_exempt(definition.states),
         )
 
-    def _setup_run(
-        self, api: Any, agent_type: str, *, register: bool = True
-    ) -> Callable[[str, int], None]:
-        """Ready *api* for a run and return the upkeep hook to call before each step.
-
-        With *register* false (a frame view) no handler is registered.
-        """
+    def _setup_run(self, api: Any, agent_type: str) -> Callable[[str, int], None]:
+        """Ready *api* for a run and return the upkeep hook to call before each step."""
         if self._scope is not None and step_primitives(self.envelope):
             # `memory_remember` and `verify_answer` read the last reply of the run, and the verifier the public
             # context so far: readers, never the conversation itself
             self._scope.reply = partial(last_reply, api)
             self._scope.outputs = partial(self._outputs_so_far, api)
-        if register:
-            for handler in self._host.handlers:
-                api.register_handler(handler)
         hook = graph_upkeep(
             api,
             self.envelope,
