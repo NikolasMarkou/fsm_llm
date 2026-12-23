@@ -10,6 +10,8 @@ from pydantic import ValidationError
 from fsm_llm import API
 from fsm_llm.core.definitions import ConversationStateConfig, FSMDefinition, State
 from fsm_llm.core.verify import FSMValidator
+from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from fsm_llm.testing import ScriptedLLM, final_reply
 
 _FLAT: dict[str, Any] = {
@@ -108,3 +110,112 @@ class TestAStateWithNoForm:
         assert method == "complete"
         # with no purpose the description says what the state is for
         assert "Pick a side" in str(request.messages)
+
+
+def _asking(**form: Any) -> dict[str, Any]:
+    """``mid`` extracts ``city`` in bulk and routes on its own record."""
+    status = {"var": "asked.status"}
+    return _fsm(
+        {
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "",
+                "extraction_instructions": "Extract the city as `city`",
+                **form,
+            },
+            "transitions": [
+                _edge(
+                    "left",
+                    priority=1,
+                    conditions=[{"description": "ok", "logic": {"==": [status, "ok"]}}],
+                ),
+                _edge(
+                    "right",
+                    priority=2,
+                    conditions=[
+                        {"description": "failed", "logic": {"==": [status, "failed"]}}
+                    ],
+                ),
+            ],
+        }
+    )
+
+
+class _Down(ScriptedLLM):
+    def extract_bulk_data(self, request: Any) -> Any:
+        raise RuntimeError("the provider is down")
+
+
+class TestTheRecord:
+    def _turn(self, llm: ScriptedLLM, **form: Any) -> tuple[str, dict[str, Any]]:
+        api = API.from_definition(_asking(**form), llm_interface=llm)
+        cid, _ = api.start_conversation({"asked": "forged"})
+        api.converse("Oslo", cid)
+        return api.get_current_state(cid), api.get_data(cid)
+
+    def test_an_extraction_is_ok_and_names_its_keys(self):
+        llm = ScriptedLLM(extraction_data={"city": "Oslo"})
+        state, data = self._turn(llm, result_key="asked")
+        assert state == "left" and data["city"] == "Oslo"
+        assert data["asked"] == {
+            "status": "ok",
+            "state": "mid",
+            "value": {"extracted": ["city"]},
+        }
+
+    def test_a_failed_extraction_call_is_a_value_the_state_routes(self):
+        state, data = self._turn(_Down(), result_key="asked")
+        assert state == "right"
+        assert data["asked"] == {
+            "status": "failed",
+            "state": "mid",
+            "reason": "provider_error",
+            "value": {"extracted": []},
+        }
+
+    def test_the_async_turn_writes_the_same_record(self):
+        import asyncio
+
+        async def turn() -> dict[str, Any]:
+            llm = ScriptedLLM(extraction_data={"city": "Oslo"})
+            api = API.from_definition(_asking(result_key="asked"), llm_interface=llm)
+            cid, _ = await api.astart_conversation()
+            await api.aconverse("Oslo", cid)
+            return api.get_data(cid)
+
+        assert asyncio.run(turn())["asked"]["value"] == {"extracted": ["city"]}
+
+    def test_with_no_result_key_nothing_is_written(self):
+        state, data = self._turn(ScriptedLLM(extraction_data={"city": "Oslo"}))
+        assert state == "mid" and data["asked"] == "forged"
+
+    def test_no_extraction_may_write_the_key(self):
+        """The model answers the record itself: the bulk channel is closed to it."""
+        llm = ScriptedLLM(extraction_data={"asked": {"status": "failed"}})
+        state, data = self._turn(llm, result_key="asked")
+        assert state == "left" and data["asked"]["value"] == {"extracted": []}
+
+    @pytest.mark.parametrize("key", ["_asked", "visits", "agent_trace", " "])
+    def test_the_key_is_a_public_name(self, key: str):
+        with pytest.raises(ValidationError, match="public, non-reserved"):
+            ConversationStateConfig(purpose="p", result_key=key)
+
+    def test_a_set_may_not_write_it(self):
+        data = _asking(result_key="asked")
+        data["states"]["mid"]["set"] = {"asked": 1}
+        with pytest.raises(ValidationError, match="a result key of the definition"):
+            FSMDefinition(**data)
+
+    def test_a_model_may_not_name_a_secret_or_a_handler_only_key(self):
+        for key, listed in (("api_key", []), ("asked", ["asked"])):
+            data = {**_asking(result_key=key), "handler_only_keys": listed}
+            document = {
+                "schema": "fsm-llm/executable",
+                "schema_version": "2.0",
+                "id": "m",
+                "body": {"fsm": data},
+            }
+            _, result = load_executable(document, origin="model", allow={})
+            assert any(f"'{key}'" in line for line in result.errors), key
+            codes = {f.code for f in check_policy(data, SynthesisPolicy())}
+            assert codes & {"secret-key", "handler-only-key"}, key

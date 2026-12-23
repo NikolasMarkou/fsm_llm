@@ -8,7 +8,8 @@ from fsm_llm.constants import RESERVED_PUBLIC_CONTEXT_KEYS, has_internal_prefix
 
 from .classification import ClassificationExtractionConfig
 from .extraction import FieldExtractionConfig
-from .limits import STATE_TEXT_MAX_LENGTH
+from .kinds import check_result_key
+from .limits import STATE_TEXT_MAX_LENGTH, SYNTHESIZE_KEY_MAX_LENGTH
 
 __all__ = ["ConversationStateConfig"]
 
@@ -85,6 +86,17 @@ class ConversationStateConfig(BaseModel):
         max_length=STATE_TEXT_MAX_LENGTH,
     )
 
+    result_key: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=SYNTHESIZE_KEY_MAX_LENGTH,
+        description=(
+            "Public context key each turn of this state writes its record to before the "
+            "state routes: ok, or failed when the extraction call failed, with the names "
+            "of the extracted keys. None writes none (a record is shown to every later prompt)."
+        ),
+    )
+
     @model_validator(mode="after")
     def _validate_conversation(self) -> ConversationStateConfig:
         """Refuse two reply sources and a name that can never be extracted."""
@@ -93,6 +105,8 @@ class ConversationStateConfig(BaseModel):
                 "say and response_instructions are two reply sources: a state sets one "
                 "(say is static text, no model call)"
             )
+        if self.result_key is not None:
+            check_result_key("conversation", self.result_key)
         fields = [c.field_name for c in self.field_extractions or []]
         classified = [c.field_name for c in self.classification_extractions or []]
         # Per list, never across the two: an extraction named like a classification field is its below-threshold fallback (`state_kinds._conversation_minted_keys`).

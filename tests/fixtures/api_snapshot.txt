@@ -130,6 +130,7 @@ fsm_llm.ConversationStateConfig class(BaseModel)
   field field_extractions: list[FieldExtractionConfig] | None = None
   field classification_extractions: list[ClassificationExtractionConfig] | None = None
   field say: str | None = None
+  field result_key: str | None = None
 fsm_llm.DEFAULT_BUFFERS = ('core', 'scratch', 'environment', 'reasoning')
 fsm_llm.DEFAULT_HIDDEN_BUFFERS = {'metadata'}
 fsm_llm.DataExtractionPromptBuilder class(BasePromptBuilder)

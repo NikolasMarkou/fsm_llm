@@ -391,6 +391,7 @@ _ALLOWED_FIELDS: dict[str, dict[str, str]] = {
         "field_extractions": "count and names judged, pattern refused",
         "classification_extractions": "allow-list of keys",
         "say": "text rules (static text, no model call)",
+        "result_key": "name judged",
     },
     "StateResult": {
         "status": "inert enum, a label and never an authorization",

@@ -166,6 +166,11 @@ def _conversation_say_text(state: Any, data: Any) -> str | None:
     return text
 
 
+def _conversation_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
+    key = raw_conversation(state).get("result_key")
+    return key if isinstance(key, str) else None
+
+
 def _produced_keys(
     state: Any,
     handler_only: frozenset[str],
@@ -371,6 +376,9 @@ class KindSpec:
 CONVERSATION = KindSpec(
     name=StateKindName.CONVERSATION.value,
     config_field="conversation",
+    result_key=_result_key_of("conversation"),
+    raw_result_key=_conversation_raw_result_key,
+    writer_label="the conversation executor",
     model_writable=True,
     minted_keys=_conversation_minted_keys,
     say_text=_conversation_say_text,

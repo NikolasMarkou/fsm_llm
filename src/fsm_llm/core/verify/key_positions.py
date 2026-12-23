@@ -38,6 +38,7 @@ class Position(str, Enum):
     REQUIRED = "required_context_keys"
     SCOPE_READ = "context_scope.read_keys"
     SCOPE_WRITE = "context_scope.write_keys"
+    CONVERSATION_RESULT = "conversation.result_key"
     LLM_RESULT = "llm.result_key"
     #: the older spelling of ``llm.result_key``
     COMPLETION_RESULT = "completion.result_key"
@@ -140,6 +141,9 @@ def _result_key(position: Position, config: object, default: str) -> Iterator[Ke
 
 
 def _form_results(state: Mapping[str, Any]) -> Iterator[KeyUse]:
+    yield from _named(
+        Position.CONVERSATION_RESULT, [raw_conversation(state).get("result_key")]
+    )
     yield from _result_key(
         Position.LLM_RESULT, state.get("llm"), DEFAULT_COMPLETION_RESULT_KEY
     )
@@ -199,7 +203,7 @@ def key_uses(state: Mapping[str, Any], reads: ExpressionReader) -> Iterator[KeyU
     ``*_READ`` positions), so how an expression is read is the caller's choice. Never raises unless *reads* does.
 
     Order: extractions, ``required_context_keys``, ``context_scope``, the result
-    keys of the llm forms, ``clear``, ``set`` (each key, then what its expression
+    keys of the conversation and llm forms, ``clear``, ``set`` (each key, then what its expression
     reads), the ``call``, the ``synthesize`` field, then each condition of each
     edge. G5's findings follow this order.
     """
@@ -237,7 +241,7 @@ def key_uses(state: Mapping[str, Any], reads: ExpressionReader) -> Iterator[KeyU
 def form_written_keys(state: Mapping[str, Any]) -> Iterator[str]:
     """The context keys a RAW state writes through its form or a classification.
 
-    The effective ``result_key`` of a ``call`` or ``llm`` state and every
+    The effective ``result_key`` of a ``conversation``, ``call`` or ``llm`` state and every
     classification ``field_name``. A result record replaces whatever the key held
     and a classification writes a listed key by design, so every model-origin gate
     refuses one that is handler-only.

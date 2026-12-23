@@ -8,7 +8,9 @@ bound to the services of the calling pipeline, which lives for that one call.
 
 from __future__ import annotations
 
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import DataExtractionResponse, FSMInstance, State
+from fsm_llm.core.definitions.results import form_record
 
 from ..base import StateExecutor
 from ..services import _PipelineServices
@@ -32,6 +34,24 @@ class ConversationPass1(
         self._services = services
 
 
+def _with_record(
+    state: State, response: DataExtractionResponse
+) -> DataExtractionResponse:
+    """*response* with the record of the turn under the state's ``result_key``, when it has
+    one: what was extracted. The reply is written after the state has routed, so the record
+    does not hold it."""
+    key = None if state.conversation is None else state.conversation.result_key
+    if key is not None:
+        failed = response.extraction_failed
+        response.extracted_data[key] = form_record(
+            state.id,
+            Status.FAILED if failed else Status.OK,
+            Reason.PROVIDER_ERROR if failed else None,
+            {"extracted": sorted(response.extracted_data)},
+        )
+    return response
+
+
 class ConversationExecutor(StateExecutor):
     """The conversation kind: field, bulk and classification extraction, and the re-extraction
     after a transition. Also the executor of a kind nobody registered.
@@ -51,7 +71,7 @@ class ConversationExecutor(StateExecutor):
         response: DataExtractionResponse = ConversationPass1(
             pipeline
         )._execute_data_extraction(instance, user_message, conversation_id)
-        return response
+        return _with_record(state, response)
 
     def after_transition(
         self,
@@ -81,9 +101,10 @@ class ConversationExecutor(StateExecutor):
         conversation_id: str,
         state: State,
     ) -> DataExtractionResponse:
-        return await ConversationPass1(pipeline)._aexecute_data_extraction(
+        response = await ConversationPass1(pipeline)._aexecute_data_extraction(
             instance, user_message, conversation_id
         )
+        return _with_record(state, response)
 
     async def aafter_transition(
         self,

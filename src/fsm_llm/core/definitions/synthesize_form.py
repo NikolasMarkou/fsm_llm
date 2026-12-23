@@ -39,15 +39,12 @@ _SAMPLES: tuple[tuple[str, dict[str, Any] | None], ...] = (
     ("aborted", {"status": "aborted", "reason": "budget_spent"}),
 )
 _ENDED = ["ok", "failed", "aborted"]
-#: The form fields of a raw state that own a result key, with the key each defaults to.
+#: The form fields of a raw state that own a result key, with the key each defaults to (a
+#: conversation has none).
 _RESULT_DEFAULTS = {
+    **{spec.config_field: spec.default_result_key for spec in KINDS},
     "synthesize": DEFAULT_SYNTHESIS_RESULT_KEY,
     "llm": DEFAULT_COMPLETION_RESULT_KEY,
-    **{
-        spec.config_field: spec.default_result_key
-        for spec in KINDS
-        if spec.default_result_key
-    },
 }
 
 
