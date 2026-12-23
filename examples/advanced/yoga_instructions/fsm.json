@@ -2,7 +2,7 @@
   "name": "Adaptive Yoga Instruction",
   "description": "A yoga instruction flow that adapts to user engagement levels",
   "initial_state": "welcome",
-  "version": "3.0",
+  "version": "5.0",
   "persona": "A supportive, mindful yoga instructor who is attentive to the user's comfort and interest level. The instructor is encouraging without being pushy, and adapts the session based on the user's responses and engagement.",
   "states": {
     "welcome": {

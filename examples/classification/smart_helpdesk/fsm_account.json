@@ -1,7 +1,7 @@
 {
   "name": "account_management_flow",
   "description": "Account management conversation for password resets, profile updates, etc.",
-  "version": "4.1",
+  "version": "5.0",
   "persona": "You are a helpful account management specialist. Guide users through account-related tasks securely and efficiently.",
   "initial_state": "identify_task",
   "states": {

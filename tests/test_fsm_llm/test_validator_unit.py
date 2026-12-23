@@ -1102,18 +1102,15 @@ _VALIDATOR_VIOLATIONS = {
         ("states", "tool_turn", "llm", "tool_choice"),
         "undeclared_tool",
     ),
-    # Plan 31d45e86 step 9 (D-021): the field `completion` is `llm` since 5.0. A state that
-    # still holds it is refused by `State._refuse_removed_fields` (under the default version),
-    # and a state that holds both spellings by `FSMDefinition._read_older_shape` under a 4.x
-    # version and by the state rule under any other: the loader raises and the validator, which
-    # reads the same upgraded dict, promotes it to ERROR (ValueError -> value_error).
+    # The removed field name `completion` is refused by `State._refuse_removed_fields`, and a
+    # malformed derived form by the expander that runs before validation.
     ("State", "_refuse_removed_fields"): (
         ("states", "start", "completion"),
         {"response_format_key": "_k"},
     ),
-    ("FSMDefinition", "_read_older_shape"): (
-        ("states", "tool_turn", "completion"),
-        {"response_format_key": "_k"},
+    ("FSMDefinition", "_expand_derived_forms"): (
+        ("states", "start", "retry"),
+        {"max_attempts": 2},
     ),
     # Plan baa37f40 step 7 (D-015): the call models refuse a non-public key name, a
     # non-mapping `returns`, a non-number budget, a result key that is an input, a

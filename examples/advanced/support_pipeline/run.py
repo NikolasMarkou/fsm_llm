@@ -88,7 +88,7 @@ def create_main_fsm() -> dict:
     return {
         "name": "support_main",
         "description": "Main support conversation that delegates to specialists",
-        "version": "4.1",
+        "version": "5.0",
         "persona": "You are a friendly support agent. Identify the customer's issue and help them or connect them with the right specialist.",
         "initial_state": "greeting",
         "states": {
@@ -196,7 +196,7 @@ def create_billing_specialist_fsm() -> dict:
     return {
         "name": "billing_specialist",
         "description": "Specialist FSM for billing and payment issues",
-        "version": "4.1",
+        "version": "5.0",
         "persona": "You are a billing specialist. You can look up charges, process refunds, and update payment methods. Be precise with financial details.",
         "initial_state": "assess_billing_issue",
         "states": {
@@ -251,7 +251,7 @@ def create_technical_specialist_fsm() -> dict:
     return {
         "name": "technical_specialist",
         "description": "Specialist FSM for technical support issues",
-        "version": "4.1",
+        "version": "5.0",
         "persona": "You are a technical support specialist. You're methodical and walk users through debugging steps. You can check system status and review logs.",
         "initial_state": "diagnose_issue",
         "states": {

@@ -18,7 +18,6 @@ from fsm_llm.core.definitions.limits import (
     PARALLEL_MAX_BRANCHES,
     PARALLEL_MAX_CONCURRENCY,
 )
-from fsm_llm.core.definitions.schema import newer_fields
 
 _STATUS = {"var": "parallel_result.status"}
 
@@ -150,8 +149,3 @@ class TestTheEdgeRuleIsTheCallKinds:
         rival["priority"] = 2
         with pytest.raises(ValueError, match="ties with the transition"):
             FSMDefinition(**data)
-
-
-class TestTheVersionTier:
-    def test_the_default_version_reports_nothing(self):
-        assert newer_fields(FSMDefinition(**_definition())) == ()

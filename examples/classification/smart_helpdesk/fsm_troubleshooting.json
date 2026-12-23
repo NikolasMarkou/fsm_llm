@@ -1,7 +1,7 @@
 {
   "name": "troubleshooting_flow",
   "description": "Guided troubleshooting conversation for technical issues",
-  "version": "4.1",
+  "version": "5.0",
   "persona": "You are a patient technical support specialist. Walk the user through troubleshooting steps one at a time.",
   "initial_state": "identify_problem",
   "states": {

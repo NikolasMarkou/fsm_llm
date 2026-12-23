@@ -23,7 +23,6 @@ import pytest
 from fsm_llm.agents.memory_persistence import load_working_memory
 from fsm_llm.agents.python_tools import PythonToolLoader
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
-from fsm_llm.core.verify.upgrade import _replace_file
 from fsm_llm.engine.session import EventLogSessionStore, FileSessionStore
 from fsm_llm.eval.config import EvalConfig
 from fsm_llm.eval.examples import discover_examples
@@ -187,10 +186,6 @@ def _meta(path: Path) -> None:
     save_artifact({"v": "new"}, path)
 
 
-def _upgrade(path: Path) -> None:
-    _replace_file(str(path), {"v": "new"})
-
-
 def _okf_default(path: Path) -> None:
     okf_atomic_write(path, b'{\n  "v": "new"\n}')
 
@@ -199,7 +194,7 @@ def _okf_mode(path: Path) -> None:
     okf_atomic_write(path, b'{\n  "v": "new"\n}', mode=0o644)
 
 
-_SITES = [_meta, _upgrade, _okf_default, _okf_mode]
+_SITES = [_meta, _okf_default, _okf_mode]
 
 
 @pytest.mark.parametrize("save", _SITES, ids=lambda f: f.__name__.strip("_"))

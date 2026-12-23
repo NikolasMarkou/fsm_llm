@@ -42,7 +42,6 @@ from .limits import EXECUTABLE_MAX_ITEMS, EXECUTABLE_NAME_MAX_LENGTH
 from .patch import JsonPatchError, apply_json_patch
 
 __all__ = [
-    "PATTERN_FIELD_VERSIONS",
     "AgentBlock",
     "GraphBody",
     "ItemSpec",
@@ -417,25 +416,6 @@ class GraphBody(_Model):
             if len(ops) > MAX_VARIANT_OPS:
                 raise ValueError(f"variant {_shown(name)} has too many ops")
         return self
-
-
-#: model -> {envelope version it was introduced in -> its field names}: merged into the envelope
-#: table of ``executable``.
-PATTERN_FIELD_VERSIONS: dict[str, dict[str, str]] = {
-    "GraphBody": {"2.0": "fsm extends options_schema options variants agent strategy"},
-    "AgentBlock": {
-        "2.0": (
-            "answer_keys success_keys evidence_keys judged context_seed step_budget"
-        )
-    },
-    "StrategyDecl": {"2.0": "aliases results solution_key"},
-    "OptionsSchema": {"2.0": "type properties"},
-    "OptionSpec": {
-        "2.0": "type items minimum maximum maxLength maxItems enum description"
-    },
-    "ItemSpec": {"2.0": "type properties minimum maximum maxLength enum"},
-    "PropertySpec": {"2.0": "type minimum maximum maxLength enum"},
-}
 
 
 # ---- options, variants ----- ---------------------------------------------------------------

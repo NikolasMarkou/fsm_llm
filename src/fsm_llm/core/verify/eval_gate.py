@@ -21,7 +21,6 @@ from typing import Any
 
 from fsm_llm.constants import DEFAULT_COMPLETION_MESSAGES_KEY
 from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.definitions.legacy import read_older_definition
 from fsm_llm.core.definitions.limits import (
     EVAL_GRAPH_MAX_CHARS,
     EVAL_GRAPH_MAX_DEPTH,
@@ -271,10 +270,6 @@ def judge_eval_graph(
         if codes is not None:
             _VERDICTS.move_to_end(key)
     doc: dict[str, Any] = json.loads(value.text)
-    try:
-        doc = read_older_definition(doc)
-    except ValueError:
-        return GraphVerdict(("schema",))
     if codes is None:
         try:
             codes = _graph_codes(doc, names, given)

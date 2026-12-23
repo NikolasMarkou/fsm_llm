@@ -22,7 +22,6 @@ from typing import Any
 
 import pydantic
 import pytest
-from pydantic import BaseModel
 
 from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions import FSMDefinition, definition_digest, limits
@@ -31,7 +30,6 @@ from fsm_llm.core.definitions import executable_instance as ei
 from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.definitions.schema import (
     EXECUTABLE_SCHEMA_ID,
-    SchemaFinding,
 )
 from fsm_llm.core.results import Identity
 from fsm_llm.synthesis.constants import LIFECYCLES
@@ -456,84 +454,6 @@ class TestPrinciple14InTheModels:
 class TestSchemaVersion:
     def test_an_omitted_version_takes_the_default(self):
         assert parse_executable(_doc()).schema_version == "2.0"
-
-    def test_a_field_newer_than_the_declared_version_is_a_finding(self, monkeypatch):
-        monkeypatch.setitem(
-            ex.ENVELOPE_FIELD_VERSIONS, "ExecutableEnvelope.name", "2.1"
-        )
-
-        def parsed(**header: Any) -> ex.ExecutableEnvelope:
-            return parse_executable({**_doc(), **header})
-
-        old = parsed(schema_version="2.0", name="Mini")
-        new = parsed(schema_version="2.1", name="Mini")
-        omitted = parsed(schema_version="2.0")
-
-        assert ex.newer_envelope_fields(old) == (
-            SchemaFinding("ExecutableEnvelope", "name", "2.1", "2.0"),
-        )
-        assert ex.newer_envelope_fields(new) == ()
-        assert ex.newer_envelope_fields(omitted) == ()
-
-    def test_a_nested_field_is_found_through_its_class(self, monkeypatch):
-        monkeypatch.setitem(ex.ENVELOPE_FIELD_VERSIONS, "Requires.callables", "2.1")
-        data = _doc(requires={"callables": ["f"]})
-
-        assert [f.field for f in ex.newer_envelope_fields(parse_executable(data))] == [
-            "callables"
-        ]
-
-    def test_an_inherited_field_is_reported_under_the_class_that_declares_it(
-        self, monkeypatch
-    ):
-        class Narrower(ex.Requires):
-            pass
-
-        monkeypatch.setitem(ex.ENVELOPE_FIELD_VERSIONS, "Requires.callables", "2.1")
-        envelope = parse_executable(_doc()).model_copy(
-            update={"requires": Narrower(callables=["f"])}
-        )
-        envelope.model_fields_set.add("requires")
-
-        assert ex.newer_envelope_fields(envelope) == (
-            SchemaFinding("Requires", "callables", "2.1", "2.0"),
-        )
-
-    def test_the_walk_does_not_enter_a_dict_of_models(self, monkeypatch):
-        monkeypatch.setitem(ex.ENVELOPE_FIELD_VERSIONS, "Requires.callables", "2.1")
-        envelope = parse_executable(_doc()).model_copy(
-            update={"metadata": {"held": ex.Requires(callables=["f"])}}
-        )
-        envelope.model_fields_set.add("metadata")
-
-        assert ex.newer_envelope_fields(envelope) == ()
-
-    def test_every_reachable_field_is_registered(self):
-        seen: set[type[BaseModel]] = set()
-
-        def walk(annotation: Any) -> None:
-            if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-                if annotation not in seen:
-                    seen.add(annotation)
-                    for field in annotation.model_fields.values():
-                        walk(field.annotation)
-            for arg in typing.get_args(annotation):
-                walk(arg)
-
-        walk(ex.ExecutableEnvelope)
-
-        for cls in seen:
-            for name in cls.model_fields:
-                keys = [f"{k.__name__}.{name}" for k in cls.__mro__]
-                assert any(k in ex.ENVELOPE_FIELD_VERSIONS for k in keys), (
-                    cls.__name__,
-                    name,
-                )
-        for key in ex.ENVELOPE_FIELD_VERSIONS:
-            model, _, name = key.partition(".")
-            assert any(c.__name__ == model and name in c.model_fields for c in seen), (
-                f"stale entry {key}"
-            )
 
 
 class TestInstantiation:

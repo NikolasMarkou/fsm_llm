@@ -1,7 +1,7 @@
 {
   "name": "order_form",
   "description": "Conversational order form that collects customer and product information",
-  "version": "4.1",
+  "version": "5.0",
   "persona": "You are a friendly order assistant. Collect the customer's order details step by step. Be concise and helpful.",
   "initial_state": "collect_customer_info",
   "states": {

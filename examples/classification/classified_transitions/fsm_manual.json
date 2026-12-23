@@ -1,7 +1,7 @@
 {
   "name": "Classified Transitions Manual Mode",
   "description": "Demonstrates transition_classification with custom intent descriptions for more accurate classification.",
-  "version": "4.1",
+  "version": "5.0",
   "persona": "You are a knowledgeable product advisor who helps customers find the right product.",
   "initial_state": "greeting",
   "states": {

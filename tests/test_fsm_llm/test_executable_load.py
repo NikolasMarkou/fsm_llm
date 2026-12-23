@@ -792,21 +792,6 @@ class TestFsmLlmValidateReadsExecutables:
         report = json.loads(capsys.readouterr().out)
         assert report["fsm_name"] == "Mini"
 
-    def test_upgrade_on_a_1x_executable_writes_2_0(self, tmp_path, capsys, monkeypatch):
-        from fsm_llm.core.verify.cli import main_cli
-
-        path = self._write(tmp_path, "agent.json", _doc())
-        monkeypatch.setattr(
-            sys, "argv", ["fsm-llm-validate", "--fsm", str(path), "--upgrade"]
-        )
-        with pytest.raises(SystemExit) as exit_info:
-            main_cli()
-
-        assert exit_info.value.code == 0
-        assert json.loads(capsys.readouterr().out)["is_valid"] is True
-        written = json.loads(path.read_text(encoding="utf-8"))
-        assert written["schema_version"] == "2.0" and "kind" not in written
-
     def test_the_help_names_executables(self, capsys, monkeypatch):
         from fsm_llm.core.verify.cli import main_cli
 

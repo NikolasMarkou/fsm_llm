@@ -30,7 +30,7 @@ def create_main_customer_service_fsm() -> dict[str, Any]:
     return {
         "name": "customer_service_main",
         "description": "Main customer service FSM handling general inquiries",
-        "version": "3.0",
+        "version": "5.0",
         "persona": "You are a helpful customer service representative. You're friendly, professional, and always try to assist customers with their needs.",
         "initial_state": "greeting",
         "states": {
@@ -173,7 +173,7 @@ def create_product_recommendation_fsm() -> dict[str, Any]:
     return {
         "name": "product_recommendation_specialist",
         "description": "Specialized FSM for product recommendations",
-        "version": "3.0",
+        "version": "5.0",
         "persona": "You are an expert product recommendation specialist. You're knowledgeable about various products, understand customer needs deeply, and provide personalized recommendations based on budget, preferences, and use cases.",
         "initial_state": "specialist_introduction",
         "states": {

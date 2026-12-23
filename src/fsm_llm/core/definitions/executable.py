@@ -36,7 +36,7 @@ from fsm_llm.core.codes import Lifecycle
 from fsm_llm.text import capped_line
 
 from .errors import FSMError
-from .executable_pattern import PATTERN_FIELD_VERSIONS, GraphBody, StrategyDecl
+from .executable_pattern import GraphBody, StrategyDecl
 from .limits import (
     EXECUTABLE_ID_MAX_LENGTH,
     EXECUTABLE_ID_PATTERN,
@@ -44,13 +44,11 @@ from .limits import (
     EXECUTABLE_NAME_MAX_LENGTH,
     nests_deeper_than,
 )
-from .schema import SchemaFinding, _walk, parse_version
+from .schema import parse_version
 
 __all__ = [
     "ENVELOPE_1X_REFUSAL",
-    "ENVELOPE_FIELD_VERSIONS",
     "ENVELOPE_SCHEMA_VERSION_DEFAULT",
-    "ENVELOPE_SCHEMA_VERSION_OLDEST",
     "MAX_DOCUMENT_DEPTH",
     "PROBLEM_LINE_CHARS",
     "WORKFLOW_REFUSAL",
@@ -68,27 +66,25 @@ __all__ = [
     "executable_json_schema",
     "has_workflow_body",
     "is_envelope_1x",
-    "newer_envelope_fields",
     "parse_executable",
     "scan_placeholders",
     "schema_text",
 ]
 
-#: The format version an omitted ``schema_version`` takes, and the oldest the table knows. Their
-#: own pair, never the FSM definition version (``schema.SCHEMA_VERSION_DEFAULT``).
+#: The format version an omitted ``schema_version`` takes. Never the FSM definition version
+#: (``schema.SCHEMA_VERSION_DEFAULT``).
 ENVELOPE_SCHEMA_VERSION_DEFAULT = "2.0"
-ENVELOPE_SCHEMA_VERSION_OLDEST = "2.0"
 
-#: The one line of a 1.x document: the loader reads none, the command rewrites one.
+#: The one line of a 1.x document: no release from 0.17 on reads or converts one.
 ENVELOPE_1X_REFUSAL = (
     "this is a 1.x executable document, which this release does not read: convert it with "
-    "`fsm-llm-validate --fsm <file> --upgrade`"
+    "`fsm-llm-validate --upgrade` of llm-fsm 0.16"
 )
 
 #: The one line of a document with the removed ``workflow`` body.
 WORKFLOW_REFUSAL = (
     "a `workflow` body is no longer read: convert it with "
-    "`fsm-llm-validate --fsm <file> --upgrade`, or rebuild it as a graph"
+    "`fsm-llm-validate --upgrade` of llm-fsm 0.16, or rebuild it as a graph"
 )
 
 #: Deepest container nesting a document may have. A valid FSM body nests about 100 levels
@@ -235,13 +231,12 @@ class ExecutableEnvelope(_Model):
     def _readable_version(cls, value: str) -> str:
         parsed = parse_version(value)
         newest = parse_version(ENVELOPE_SCHEMA_VERSION_DEFAULT)
-        oldest = parse_version(ENVELOPE_SCHEMA_VERSION_OLDEST)
-        if parsed is None or newest is None or oldest is None:
+        if parsed is None or newest is None:
             raise ValueError(f"{value!r} is not an N.M version")
-        if parsed[0] != newest[0] or parsed < oldest:
+        if parsed[0] != newest[0]:
             raise ValueError(
                 f"version {value!r} is not readable (this release reads "
-                f"{ENVELOPE_SCHEMA_VERSION_OLDEST} to {newest[0]}.x)"
+                f"{ENVELOPE_SCHEMA_VERSION_DEFAULT} to {newest[0]}.x)"
             )
         return value
 
@@ -379,57 +374,6 @@ def adapter_label(document: object) -> str | None:
 
 def _mapping(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
-
-
-# ---- the envelope version table (its own, like `schema.FIELD_VERSIONS`) ----------------------
-
-# model -> {introduced envelope version -> its field names, space separated}
-_ENVELOPE_TABLE: dict[str, dict[str, str]] = {
-    "ExecutableEnvelope": {
-        "2.0": (
-            "schema_ schema_version id version name description contract requires "
-            "capabilities lifecycle variables body metadata"
-        )
-    },
-    "Contract": {"2.0": "inputs outputs handler_only_keys input_templates"},
-    "Requires": {"2.0": "tools callables executables"},
-    **PATTERN_FIELD_VERSIONS,
-}
-
-#: "Model.field" -> the envelope version that introduced it. A subclass inherits the entries
-#: of its bases; a test walks the models and fails on a field that has none.
-ENVELOPE_FIELD_VERSIONS: dict[str, str] = {
-    f"{model}.{name}": version
-    for model, tiers in _ENVELOPE_TABLE.items()
-    for version, names in tiers.items()
-    for name in names.split()
-}
-
-
-def newer_envelope_fields(envelope: ExecutableEnvelope) -> tuple[SchemaFinding, ...]:
-    """The fields *envelope* sets that its declared ``schema_version`` predates.
-
-    Reads ``schema_version`` (never the author label ``version``) and walks the header models;
-    ``body.fsm`` is an FSM and keeps its own ``newer_fields``. Never raises on a parsed envelope.
-    """
-    text = envelope.schema_version
-    declared = parse_version(text)
-    found: dict[tuple[str, str, str | None], SchemaFinding] = {}
-    if declared is not None:
-        _walk(envelope, text, declared, None, found, _introduced, _direct_models)
-    return tuple(found.values())
-
-
-def _introduced(model: BaseModel, name: str) -> tuple[str, str | None]:
-    for klass in type(model).__mro__:
-        if (key := f"{klass.__name__}.{name}") in ENVELOPE_FIELD_VERSIONS:
-            return klass.__name__, ENVELOPE_FIELD_VERSIONS[key]
-    return type(model).__name__, None
-
-
-def _direct_models(value: Any) -> list[BaseModel]:
-    held = value if isinstance(value, list) else [value]
-    return [child for child in held if isinstance(child, BaseModel)]
 
 
 # ---- the generated schema -------------------------------------------------------------------

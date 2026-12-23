@@ -115,7 +115,7 @@ class TestA1xArtifact:
         reply = session.load("old")
 
         assert reply.kind is ReplyKind.REFUSED
-        assert "fsm-llm-validate --fsm" in reply.text and "--upgrade" in reply.text
+        assert "fsm-llm-validate --upgrade of llm-fsm 0.16" in reply.text
         assert _sent(llm) == 0
 
     @pytest.mark.parametrize(("name", "kind"), [("agent", "pattern")])
@@ -132,8 +132,7 @@ class TestA1xArtifact:
         for reply in (loaded, resumed):
             assert "not valid: 1 error" in reply.text
             assert "1.x executable document" in reply.text
-            assert "fsm-llm-validate --fsm" in reply.text
-            assert "--upgrade" in reply.text
+            assert "fsm-llm-validate --upgrade" in reply.text
         assert _sent(llm) == 0
 
 

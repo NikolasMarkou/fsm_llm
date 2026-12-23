@@ -2,7 +2,7 @@
   "name": "Book Recommendation System",
   "description": "A conversational system that recommends books and checks user engagement",
   "initial_state": "welcome",
-  "version": "3.0",
+  "version": "5.0",
   "states": {
     "welcome": {
       "id": "welcome",

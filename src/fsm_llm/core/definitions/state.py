@@ -20,7 +20,6 @@ from .kinds import (
     CallStateConfig,
     ContextScope,
 )
-from .legacy import removed_state_field_problem
 from .limits import (
     ARRIVAL_MAX_KEYS,
     ASCII_IDENTIFIER_PATTERN,
@@ -313,11 +312,10 @@ class State(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _refuse_removed_fields(cls, data: Any) -> Any:
-        """Refuse a removed field name (``legacy.removed_state_field_problem``): pydantic
-        would otherwise drop the unknown key and load a state with no work to do."""
-        problem = removed_state_field_problem(data)
-        if problem is not None:
-            raise ValueError(problem)
+        """Refuse a removed field name: pydantic would otherwise drop the unknown key and
+        load a state with no work to do."""
+        if isinstance(data, dict) and "completion" in data:
+            raise ValueError("the state field 'completion' is named 'llm': write 'llm'")
         if isinstance(data, dict) and data.get("synthesize") is not None:
             raise ValueError(
                 "synthesize is a derived form, expanded into call states when the "

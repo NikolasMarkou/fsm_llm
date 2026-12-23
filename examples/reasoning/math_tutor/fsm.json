@@ -1,7 +1,7 @@
 {
   "name": "math_tutor",
   "description": "A math tutoring FSM that manages the conversation flow while delegating problem solving to the reasoning engine",
-  "version": "4.1",
+  "version": "5.0",
   "persona": "You are a patient and encouraging math tutor. You don't just give answers — you guide students through the reasoning process. Adapt your explanations to the student's level.",
   "initial_state": "welcome",
   "states": {

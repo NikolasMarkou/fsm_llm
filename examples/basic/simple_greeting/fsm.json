@@ -2,7 +2,7 @@
   "name": "Simple Greeting FSM",
   "description": "A minimal FSM for greeting and farewell conversations",
   "initial_state": "greeting",
-  "version": "3.0",
+  "version": "5.0",
   "states": {
     "greeting": {
       "id": "greeting",

@@ -2,7 +2,7 @@
   "name": "Form Filling FSM",
   "description": "A conversational form to collect user information",
   "initial_state": "welcome",
-  "version": "3.0",
+  "version": "5.0",
   "states": {
     "welcome": {
       "id": "welcome",

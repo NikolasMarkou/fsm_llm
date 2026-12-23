@@ -25,7 +25,6 @@ from fsm_llm.core.definitions import (
     orphaned_states_message,
     unknown_initial_state_message,
 )
-from fsm_llm.core.definitions.schema import newer_fields
 from fsm_llm.core.state_kinds import LLM, RawLintServices, raw_kinds
 
 if TYPE_CHECKING:
@@ -360,16 +359,6 @@ class StructureMixin:
                         TransitionCondition,
                         f"state '{state_id}' transition #{t_idx} condition #{c_idx}",
                     )
-
-    def _validate_schema_versions(self) -> None:
-        """Warn (never error) when the declared version predates a field used.
-
-        Warning tier only, never `add_error`: the loader accepts a definition whose declared version predates a field it uses.
-        """
-        if self._definition is None:
-            return
-        for finding in newer_fields(self._definition):
-            self.result.add_warning(f"Version: {finding.message}")
 
     def _validate_transition_classification_keys(self) -> None:
         """Warn on a ``transition_classification`` key that names no target.

@@ -51,7 +51,7 @@ _EXECUTABLE_KINDS = {"fsm": "workflow", "pattern": "agent"}
 _NOT_FOUND = "not_found"
 _OLD_WORKFLOW = (
     "that is a workflow of the removed form: convert it with "
-    "fsm-llm-validate --fsm <file> --upgrade"
+    "fsm-llm-validate --upgrade of llm-fsm 0.16"
 )
 
 

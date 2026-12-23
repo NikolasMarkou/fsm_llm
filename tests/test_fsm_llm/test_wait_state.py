@@ -19,7 +19,6 @@ from fsm_llm import API
 from fsm_llm.core.definitions import (
     FSMDefinition,
 )
-from fsm_llm.core.definitions.schema import newer_fields
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.testing import ScriptedLLM
@@ -264,11 +263,6 @@ class TestTheCorrelationIsHostOwned:
         data = self._data("classification_extractions", handler_only=True)
         with pytest.raises(ValueError, match="is classified by 'done'"):
             FSMDefinition(**data)
-
-
-class TestTheVersionTier:
-    def test_the_default_version_reports_nothing(self):
-        assert newer_fields(FSMDefinition(**_definition())) == ()
 
 
 class TestTheValidatorAgrees:

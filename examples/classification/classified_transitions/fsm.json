@@ -1,7 +1,7 @@
 {
   "name": "Classified Transitions Demo",
   "description": "A support FSM that uses classification-aware transitions to route users to the right specialist path based on their message content.",
-  "version": "4.1",
+  "version": "5.0",
   "persona": "You are a friendly customer support agent who helps users with billing, technical issues, or account questions.",
   "initial_state": "welcome",
   "states": {

@@ -25,7 +25,6 @@ from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions.expand import template_syntax_found
 from fsm_llm.core.definitions.kinds import RESERVED_KEY_NAMES
-from fsm_llm.core.definitions.legacy import read_older_definition
 from fsm_llm.core.definitions.transition import (
     logic_has_unresolvable_reads,
     logic_model_reads,
@@ -61,12 +60,6 @@ def _declared_entries(
     reader: Literal["raw_declared_tools", "raw_declared_targets"],
 ) -> list[str | None]:
     """``declared_names`` over every RAW state of the body *fsm*."""
-    # The states as the loader will read them: a body of an older declared version that holds
-    # the state field `completion` loads as `llm`, so its tools are judged here too.
-    try:
-        fsm = read_older_definition(dict(fsm))
-    except ValueError:
-        pass
     states = fsm.get("states")
     return [
         name

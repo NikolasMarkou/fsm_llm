@@ -8,7 +8,6 @@ does nothing with a role yet (later steps), so every row here is about the defin
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
@@ -19,7 +18,7 @@ from fsm_llm.core.definitions import FSMDefinition, Role, State
 from fsm_llm.core.definitions.schema import (
     SCHEMA_VERSION_DEFAULT,
 )
-from fsm_llm.core.verify import FSMValidator, upgrade_fsm_file
+from fsm_llm.core.verify import FSMValidator
 
 _ROLE_FIELDS = set(Role.model_fields)
 
@@ -386,24 +385,3 @@ class TestFsmIdentity:
     def test_the_default_spelled_out_is_the_omitted_id(self):
         explicit = {**_plain(), "version": SCHEMA_VERSION_DEFAULT}
         assert API.process_fsm_definition(explicit)[1] == _PLAIN_FSM_ID
-
-    def test_upgrading_a_4_3_file_restores_the_omitted_id(self, tmp_path):
-        path = tmp_path / "fsm.json"
-        path.write_text(json.dumps({**_plain(), "version": "4.3"}), encoding="utf-8")
-        before = API.process_fsm_definition(str(path))[1]
-        result = upgrade_fsm_file(str(path))
-        assert result.rewritten is True and result.refusal is None
-        assert (
-            json.loads(path.read_text(encoding="utf-8"))["version"]
-            == SCHEMA_VERSION_DEFAULT
-        )
-        after = API.process_fsm_definition(str(path))[1]
-        assert before != after == _PLAIN_FSM_ID
-
-    def test_upgrading_a_4_4_file_restores_the_omitted_id(self, tmp_path):
-        path = tmp_path / "fsm.json"
-        path.write_text(json.dumps({**_plain(), "version": "4.4"}), encoding="utf-8")
-        before = API.process_fsm_definition(str(path))[1]
-        assert upgrade_fsm_file(str(path)).rewritten is True
-        after = API.process_fsm_definition(str(path))[1]
-        assert before != after == _PLAIN_FSM_ID

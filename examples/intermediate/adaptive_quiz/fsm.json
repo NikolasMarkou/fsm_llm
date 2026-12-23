@@ -1,7 +1,7 @@
 {
   "name": "adaptive_quiz",
   "description": "An adaptive quiz that adjusts difficulty based on user performance, tracked via custom handlers",
-  "version": "4.1",
+  "version": "5.0",
   "persona": "You are a friendly quiz master who asks trivia questions. Adjust your tone based on how well the user is doing - encouraging when they struggle, celebratory when they excel.",
   "initial_state": "welcome",
   "states": {

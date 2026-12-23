@@ -11,7 +11,6 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm.core.definitions import FieldExtractionConfig, FSMDefinition, FSMError
-from fsm_llm.core.definitions.schema import _models_in
 from fsm_llm.core.loaders import load_fsm_definition
 from tests.test_fsm_llm.support import _a2026_09_22_api, _fsm
 
@@ -196,17 +195,6 @@ class _Model(BaseModel):
     n: int = 0
 
 
-def _recursive_models_in(value: Any) -> list[BaseModel]:
-    """The recursive walk `_models_in` replaced (plan 8525c797, step 9): the reference."""
-    if isinstance(value, BaseModel):
-        return [value]
-    if isinstance(value, (list, tuple)):
-        return [m for item in value for m in _recursive_models_in(item)]
-    if isinstance(value, dict):
-        return [m for item in value.values() for m in _recursive_models_in(item)]
-    return []
-
-
 def _random_tree(rng: random.Random, depth: int) -> Any:
     """A seeded random tree of lists, tuples, dicts, models and plain leaves, no shared node."""
     kind = rng.randrange(7) if depth > 0 else rng.randrange(3)
@@ -235,14 +223,3 @@ class TestDeeplyNestedDataNeverRaisesRecursionError:
         definition = FSMDefinition(**_fsm_with_data_list(_nested(self._DEPTH)))
 
         assert definition.initial_state == "a"
-
-    def test_the_iterative_walk_equals_the_recursive_one_on_shallow_trees(
-        self, subtests
-    ):
-        for seed in range(40):
-            with subtests.test(seed=seed):
-                tree = _random_tree(random.Random(seed), depth=5)
-
-                assert [id(m) for m in _models_in(tree)] == [
-                    id(m) for m in _recursive_models_in(tree)
-                ]

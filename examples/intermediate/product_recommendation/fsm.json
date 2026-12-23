@@ -2,7 +2,7 @@
   "name": "Product Recommendation System",
   "description": "A tree-structured conversation to recommend technology products based on user preferences",
   "initial_state": "welcome",
-  "version": "3.0",
+  "version": "5.0",
   "states": {
     "welcome": {
       "id": "welcome",

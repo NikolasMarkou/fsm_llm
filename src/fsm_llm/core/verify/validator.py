@@ -11,7 +11,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.definitions.legacy import read_older_definition
 from fsm_llm.core.loaders import expand_if_template, read_json_object
 
 from .graph import GraphMixin
@@ -46,11 +45,6 @@ class FSMValidator(StructureMixin, GraphMixin):
                 if "template" in fsm_data:
                     self._expansion_error = error
                     fsm_data = {k: v for k, v in fsm_data.items() if k == "name"}
-        if isinstance(fsm_data, dict):
-            try:
-                fsm_data = read_older_definition(fsm_data)
-            except ValueError:
-                pass
         self.fsm_data = fsm_data
         self.fsm_name = fsm_data.get("name", "Unnamed FSM")
         self.states = fsm_data.get("states", {})
@@ -93,7 +87,6 @@ class FSMValidator(StructureMixin, GraphMixin):
         self._validate_handler_only_keys()
         self._validate_kind_states()
         self._validate_unknown_keys()
-        self._validate_schema_versions()
         self._validate_transition_classification_keys()
 
         # Stages 4 to 6: analysis, never an error

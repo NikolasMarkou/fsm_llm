@@ -953,10 +953,8 @@ fsm_llm.core.definitions.executable.Contract class(BaseModel)
   field outputs: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field handler_only_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field input_templates: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=2000)])]] = factory
-fsm_llm.core.definitions.executable.ENVELOPE_1X_REFUSAL = 'this is a 1.x executable document, which this release does not read: convert it with `fsm-llm-validate --fsm <file> --upgrade`'
-fsm_llm.core.definitions.executable.ENVELOPE_FIELD_VERSIONS dict
+fsm_llm.core.definitions.executable.ENVELOPE_1X_REFUSAL = 'this is a 1.x executable document, which this release does not read: convert it with `fsm-llm-validate --upgrade` of llm-fsm 0.16'
 fsm_llm.core.definitions.executable.ENVELOPE_SCHEMA_VERSION_DEFAULT = '2.0'
-fsm_llm.core.definitions.executable.ENVELOPE_SCHEMA_VERSION_OLDEST = '2.0'
 fsm_llm.core.definitions.executable.ExecutableDocumentError class(ExecutableError, ValueError)
   def __init__(self, message: str, *, problems: Sequence[str] = (), details: dict[str, Any] | None = None)
 fsm_llm.core.definitions.executable.ExecutableEnvelope class(BaseModel)
@@ -996,12 +994,11 @@ fsm_llm.core.definitions.executable.StrategyDecl class(BaseModel)
   field aliases: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field results: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field solution_key: str required
-fsm_llm.core.definitions.executable.WORKFLOW_REFUSAL = 'a `workflow` body is no longer read: convert it with `fsm-llm-validate --fsm <file> --upgrade`, or rebuild it as a graph'
+fsm_llm.core.definitions.executable.WORKFLOW_REFUSAL = 'a `workflow` body is no longer read: convert it with `fsm-llm-validate --upgrade` of llm-fsm 0.16, or rebuild it as a graph'
 fsm_llm.core.definitions.executable.adapter_label def(document: object) -> str | None
 fsm_llm.core.definitions.executable.executable_json_schema def() -> dict[str, Any]
 fsm_llm.core.definitions.executable.has_workflow_body def(document: object) -> bool
 fsm_llm.core.definitions.executable.is_envelope_1x def(document: object) -> bool
-fsm_llm.core.definitions.executable.newer_envelope_fields def(envelope: ExecutableEnvelope) -> tuple[SchemaFinding, ...]
 fsm_llm.core.definitions.executable.parse_executable def(data: object) -> ExecutableEnvelope
 fsm_llm.core.definitions.executable.scan_placeholders def(node: Any) -> tuple[set[str], set[str]]
 fsm_llm.core.definitions.executable.schema_text def() -> str
@@ -1055,7 +1052,6 @@ fsm_llm.core.definitions.executable_pattern.OptionSpec class(BaseModel)
 fsm_llm.core.definitions.executable_pattern.OptionsSchema class(BaseModel)
   field type: Literal['object'] = 'object'
   field properties: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], OptionSpec] = factory
-fsm_llm.core.definitions.executable_pattern.PATTERN_FIELD_VERSIONS dict
 fsm_llm.core.definitions.executable_pattern.PatternBodyError class(FSMError, ValueError)
 fsm_llm.core.definitions.executable_pattern.PropertySpec class(BaseModel)
   field minimum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
@@ -1072,13 +1068,7 @@ fsm_llm.core.definitions.executable_pattern.apply_variants def(body: GraphBody, 
 fsm_llm.core.definitions.executable_pattern.resolve_options def(body: GraphBody, given: Mapping[str, Any] | None) -> dict[str, Any]
 # fsm_llm.core.definitions.schema
 fsm_llm.core.definitions.schema.EXECUTABLE_SCHEMA_ID = 'fsm-llm/executable'
-fsm_llm.core.definitions.schema.FIELD_VERSIONS dict
 fsm_llm.core.definitions.schema.SCHEMA_VERSION_DEFAULT = '5.0'
-fsm_llm.core.definitions.schema.SCHEMA_VERSION_OLDEST = '4.0'
-fsm_llm.core.definitions.schema.SchemaFinding class
-  def __init__(self, model: str, field: str, introduced: str, declared: str, state_id: str | None = None) -> None
-  property message
-fsm_llm.core.definitions.schema.newer_fields def(definition: BaseModel) -> tuple[SchemaFinding, ...]
 fsm_llm.core.definitions.schema.parse_version def(text: object) -> tuple[int, int] | None
 # fsm_llm.agents
 fsm_llm.agents.Agent class(AgentVerdict, AgentRunContext)

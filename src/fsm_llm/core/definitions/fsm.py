@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import weakref
 from collections import deque
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -25,11 +24,10 @@ from fsm_llm.logging import logger
 from .arrival import arrival_problem
 from .classification import ClassificationResult
 from .kinds import transcript_return_problem
-from .legacy import read_older_definition
 from .limits import CONVERSATION_SUMMARY_MAX_CHARS, SYNTHESIZE_ORIGIN
 from .pass_models import DataExtractionResponse, ResponseGenerationResponse
 from .role import Role, role_problem
-from .schema import SCHEMA_VERSION_DEFAULT, newer_fields
+from .schema import SCHEMA_VERSION_DEFAULT
 from .state import State
 from .transition import logic_referenced_keys
 
@@ -105,26 +103,6 @@ def orphaned_states_message(orphans: Iterable[str]) -> str:
 # report each defect once (it skips a message a `Schema:` error already says).
 
 
-# Definition objects whose schema-version findings were already logged, keyed by
-# identity. The value is weak: the entry vanishes when the object is collected, so a
-# recycled id can never suppress a new definition.
-_REPORTED_DEFINITIONS: weakref.WeakValueDictionary[int, FSMDefinition] = (
-    weakref.WeakValueDictionary()
-)
-
-
-def _first_report(definition: FSMDefinition) -> bool:
-    """True the first time `definition` is seen, False on every later call.
-
-    The flag lives outside the model so equality, `model_dump` and `fsm_id` are untouched.
-    """
-    key = id(definition)
-    if _REPORTED_DEFINITIONS.get(key) is definition:
-        return False
-    _REPORTED_DEFINITIONS[key] = definition
-    return True
-
-
 class FSMDefinition(BaseModel):
     """
     Complete FSM definition for the 2-pass architecture.
@@ -187,17 +165,12 @@ class FSMDefinition(BaseModel):
         ),
     )
 
-    # The one reader-side upgrade step (`legacy.read_older_definition`): a dict that declares
-    # a 4.x `version` and holds the old state field `completion` loads as `llm`, once, before
-    # validation. Do NOT widen it to another field or to an omitted version: a 5.0 file with
-    # `completion` is refused by `State`, and `fsm-llm-validate --upgrade` is the one place a
-    # file is rewritten.
+    # The derived forms are expanded here, before anything is validated.
     @model_validator(mode="before")
     @classmethod
-    def _read_older_shape(cls, data: Any) -> Any:
+    def _expand_derived_forms(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
-        data = read_older_definition(data)
         states = data.get("states")
         if isinstance(states, dict) and any(
             isinstance(state, dict) and "synthesize" in state
@@ -270,15 +243,6 @@ class FSMDefinition(BaseModel):
         problem = role_problem(self)
         if problem is not None:
             raise ValueError(problem)
-        # A declared version older than the fields used is a WARNING and nothing else: the loader and `FSMValidator` are never stricter than they were.
-        # Reported once per object, remembered by identity: no `PrivateAttr` or field (it would reach the API snapshot or `fsm_id`) and no content-keyed or process cache.
-        if _first_report(self):
-            newer = newer_fields(self)
-            if newer:
-                logger.warning(
-                    f"FSM '{self.name}': "
-                    + "; ".join(finding.message for finding in newer)
-                )
         logger.debug(f"FSM '{self.name}' validation successful")
         return self
 
