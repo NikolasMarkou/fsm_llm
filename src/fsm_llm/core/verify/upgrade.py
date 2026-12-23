@@ -1,16 +1,13 @@
-"""``upgrade_fsm_file``: bring an older FSM file to the current definition version in place.
+"""The converters behind ``fsm-llm-validate --upgrade``, the one place a user's file is rewritten.
 
-The upgrade is a structural transform then a stamp: the state field ``completion`` becomes
-``llm`` (``core.definitions.legacy``), the version string is set, and the result must load as
-an ``FSMDefinition`` before anything is written.
+``upgrade_fsm_file`` brings an older FSM file to the current definition version;
+``upgrade_executable_file`` converts a 1.x executable document (``convert_envelope``)
+or a ``workflow`` body. Each result must load before anything is written, the write
+is atomic and a refusal leaves the file byte-identical. This is the only reader of
+a 1.x executable document: do not add a second.
 
-``fsm-llm-validate --upgrade`` is the one place a user's file is rewritten: it validates
-first and rewrites only a file of a version from 4.0 up to below the current default (see
-``upgrade_fsm_file``).
-
-``convert_envelope`` is the second transform: a 1.x executable document to envelope 2.0, a
-pure function of the dict. ``upgrade_executable_file`` is the same command for an executable
-file: convert, load, then the same atomic replace as an FSM file.
+``import fsm_llm`` loads this module, so what only the executable converter needs is
+imported inside the function.
 """
 
 from __future__ import annotations
@@ -36,15 +33,10 @@ from fsm_llm.logging import logger
 from .result import FSMValidationResult
 
 # Deepest container nesting a file may have and still be REWRITTEN. The dump is
-# `indent=2`, whose cost grows with the square of the depth, and a parser whose
-# recursion limit follows the stack (3.14 and later) accepts a 100,000-deep value.
-# The loader bounds the nesting of JsonLogic OPERATORS (MAX_JSONLOGIC_DEPTH), not of
-# data values: a condition at that depth with list arguments is about 108 containers
-# deep, but a list nested inside an `in` argument, `llm.tools` or an unknown
-# key is not walked, so a definition the loader accepts can be deeper than the cap
-# (one 309 deep loads on CPython 3.11, where the recursion limit stops the loader
-# near 500). Such a file is refused here, before `json.dumps`, not rewritten. 256 is
-# more than 2x the operator maximum (108), and a dump at that depth is about 64 KB.
+# `indent=2`, whose cost grows with the square of the depth. The loader bounds the
+# nesting of JsonLogic OPERATORS, not of data values (a list inside an `in` argument,
+# `llm.tools` or an unknown key is not walked), so a definition it accepts can be
+# deeper than this cap. Such a file is refused here, before `json.dumps`.
 _MAX_NESTING_DEPTH = 256
 
 # The body keys each 1.x ``kind`` could write.
@@ -60,14 +52,12 @@ _BODY_KEYS = {
 
 @dataclass(frozen=True)
 class UpgradeResult:
-    """What `upgrade_fsm_file` did.
+    """What an upgrade did.
 
-    rewritten: the file now declares ``SCHEMA_VERSION_DEFAULT``.
-    refusal: why an asked upgrade was NOT done (a sentence for the log), or
-        None when it was done or there was nothing to do (a current, newer or
-        omitted version). ``refusal is not None`` is the failure `main` exits 1 on.
-    report: of a 1.x executable only, the report of the converted document
-        (of the converter's refusal lines when it has none); else None.
+    ``rewritten``: the file now holds the current format. ``refusal``: why an asked
+    upgrade was NOT done, or None when it was done or there was nothing to do; a
+    refusal is the failure the command exits 1 on. ``report`` (an executable file
+    only): the report of the converted document, else of the refusal lines.
     """
 
     rewritten: bool
@@ -114,27 +104,18 @@ def _replace_file(target: str, data: dict[str, Any]) -> None:
 def upgrade_fsm_file(path: str) -> UpgradeResult:
     """Upgrade an older FSM file to the current definition version, in place.
 
-    Contract:
-        path: an FSM definition JSON file (a symlink is followed; the link is
-            kept and its target rewritten).
-        Returns: an `UpgradeResult`. ``rewritten`` is True after a rewrite.
-            ``refusal`` names the reason when the file was NOT upgraded for a
-            cause other than "already current or newer": an I/O failure,
-            invalid JSON, a non-object top level, duplicate keys, a file that
-            does not load as an FSM definition, a present non-string or empty
-            ``version``, one outside ``[4.0, SCHEMA_VERSION_DEFAULT)``, or a
-            file about to be rewritten that nests containers deeper than
-            ``_MAX_NESTING_DEPTH`` (256). An omitted ``version`` already means
-            the default: nothing to do.
-        Never raises, whatever the file holds (a deeply nested one included):
-        the reason is logged and the file is left byte-identical.
-        The upgrade renames each state's ``completion`` to ``llm`` on the raw dict (a state
-        holding both is refused), stamps the version, and loads the result as an
-        ``FSMDefinition`` before the write; a result that does not load is a refusal and the
-        file is left byte-identical.
-        Rewriting normalises the file: indent 2, LF line endings, numbers
-        re-serialised, key order and non-ASCII text kept; the new version is
-        the default, so the file's ``fsm_id`` and library digest change.
+    Renames each state's ``completion`` to ``llm``, stamps the version and loads
+    the result as an ``FSMDefinition`` before the write. A symlink is followed:
+    the link is kept and its target rewritten. An omitted, current or newer
+    ``version`` is nothing to do.
+
+    Never raises. ``refusal`` names why the file was NOT upgraded (an I/O failure,
+    invalid or duplicate-key JSON, a template, a file that does not load, a
+    ``version`` that is no N.M text from ``SCHEMA_VERSION_OLDEST`` up, nesting
+    deeper than ``_MAX_NESTING_DEPTH``); the file is then left byte-identical.
+
+    Rewriting normalises the file (indent 2, LF line endings, numbers
+    re-serialised) and changes its ``fsm_id`` and library digest.
     """
     # Load through `FSMDefinition` first and rewrite only a declared N.M in [4.0, default): never downgrade, and write atomically.
     # Never narrow the two `except Exception` below: a very deep file raises RecursionError and the contract is "never raises".
@@ -192,22 +173,14 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
     """Convert a 1.x executable file, or one with the removed ``workflow`` body, to the
     current envelope, in place.
 
-    Contract:
-        path: an executable document file (a symlink is followed; the link is kept and its
-            target rewritten; the file mode is kept; a byte order mark is read and not
-            written back).
-            Only the targets known to need tools no converted graph binds
-            (``_NEEDS_PRIVATE_TOOLS``) are refused: the command has no registry.
-        Returns: an `UpgradeResult`. ``rewritten`` is True after the file holds the converted
-            document. A document that is not 1.x is nothing to do (no write, no refusal).
-            ``refusal`` names the reason when a 1.x file was NOT converted: the file cannot
-            be read for a rewrite, ``convert_envelope`` refuses it, the converted document
-            does not load (``load_executable``, operator origin; the base of a preset is not
-            looked up) or the write fails. ``report`` is what the command prints: the
-            report of the converted document (with a warning naming a dropped
-            ``run.agent_type``), else one ``[schema]`` error per refusal line of the converter
-            or of the read.
-        Never raises; every refusal leaves the file byte-identical.
+    A symlink is followed (the link is kept, its target rewritten), the file mode
+    is kept and a byte order mark is not written back. A current document is
+    nothing to do.
+
+    Never raises. ``refusal`` names why the file was NOT converted: it cannot be
+    read, the converter refuses it, the converted document does not load
+    (operator origin; the base of a preset is not looked up) or the write fails.
+    Every refusal leaves the file byte-identical.
     """
     from fsm_llm.core.definitions.executable import (
         ExecutableDocumentError,
@@ -256,8 +229,8 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
     return UpgradeResult(rewritten=True, report=report)
 
 
-#: Targets the old meta-builder offered that a ``call`` cannot run: each applies primitives
-#: (``reasoning_select``, ``reasoning_calculate``) that no converted graph binds.
+#: Targets a converted ``call`` cannot run: each applies primitives that no converted graph
+#: binds, and the command has no registry.
 _NEEDS_PRIVATE_TOOLS = ("reasoning.solve", "reasoning.simple_calculator")
 
 
@@ -296,14 +269,12 @@ def _step_problem(step: Mapping[str, Any]) -> str | None:
 
 
 def _convert_workflow(document: Mapping[str, Any]) -> dict[str, Any]:
-    """The document of a ``workflow`` body whose steps each run one executable (what the
-    meta-builder wrote) with a graph body: a chain of ``call`` states with the same inputs and
-    returns. A step id that is no identifier is renamed to one, and so is the key that holds
-    its answer (``executable_<id>_answer``), in the readers and in ``contract.outputs``.
+    """A ``workflow`` document as a graph body: a chain of ``call`` states.
 
-    Raises ``ExecutableDocumentError`` with one line per step this cannot say: a step of any
-    other type (it names host functions, which have to be registered as primitives by hand),
-    one with a malformed field and one whose target needs tools no converted graph binds.
+    Converts only a chain of steps that each run one executable, with the same
+    inputs and returns. A step id that is no identifier is renamed to one, and so
+    is the key that holds its answer, in the readers and in ``contract.outputs``.
+    Raises ``ExecutableDocumentError`` with one line per step it cannot convert.
     """
     from fsm_llm.core.definitions.call_chain import DONE, FAILED, ChainStep, call_chain
     from fsm_llm.core.definitions.executable import ExecutableDocumentError
@@ -408,18 +379,14 @@ def _shown(value: object) -> str:
 def convert_envelope(document: object) -> dict[str, Any]:
     """A 1.x executable document as envelope 2.0: a new dict, *document* is not changed.
 
-    ``kind`` is dropped and ``schema_version`` set to ``"2.0"``. A ``procedure`` moves
-    ``body.provenance`` to ``metadata.provenance`` (written even when empty: it is the mark of
-    a procedure). A ``pattern`` renames ``body.run`` to ``body.agent`` (a template with no
-    options and no variants gets ``{}``, so it stays a pattern; a preset gets none) and loses
-    ``run.agent_type`` (a label of logs and errors; ``upgrade_executable_file`` notes one that
-    differed from the id). An empty ``requires.handlers``, ``run.hooks``,
-    ``run.run_output_keys`` and ``run.seconds_exempt`` states nothing and is dropped.
-    ``body.fsm`` is never rewritten. The result is not checked: load it before writing it.
+    ``kind`` is dropped and ``schema_version`` set to ``"2.0"``. A ``procedure``
+    moves ``body.provenance`` to ``metadata.provenance`` (written even when empty:
+    it is the mark of a procedure). A ``pattern`` renames ``body.run`` to
+    ``body.agent`` and loses ``run.agent_type``. ``body.fsm`` is never rewritten.
+    The result is not checked: load it before writing it.
 
-    Raises ``ExecutableDocumentError`` (``problems``: one line per refusal) and, for a JSON
-    value, nothing else: for a document that is not 1.x (one already 2.0 included), and for
-    anything 2.0 cannot say with the same meaning.
+    Raises ``ExecutableDocumentError`` (``problems``: one line per refusal) for a
+    document that is not 1.x and for anything 2.0 cannot say with the same meaning.
     """
     from fsm_llm.core.definitions.executable import (
         MAX_DOCUMENT_DEPTH,

@@ -1,37 +1,16 @@
 """The role file: the ONE data-only JSON format that names a host catalog without holding it.
 
-The format, its record rules and the credential refusals are written once in
-``docs/agents_in_fsm.md`` ("The role file"); this module is the code of that section. A
-caller that must check a definition against a catalog and holds no live connection, tool or
-approval (the monitor ``--roles FILE``, the builders ``--role-catalog FILE``) reads it,
-because a request can never supply code.
+A JSON object with three optional tables: ``connections`` (name to ``model`` and the
+optional ``temperature``, ``max_tokens``, ``api_base``, ``api_key_env``), ``tools``
+(name to ``requires_approval`` and the optional ``read_only``, ``open_world``) and
+``approvals`` (name to a mode).
 
-Trust: the file is DATA and operator configuration, as trusted as the process environment.
-A connection names WHICH environment variable carries its key (``api_key_env``) and WHERE
-requests go (``api_base``), and the monitor sends that variable's value to that host; the
-format cannot limit either. Never load a file from another party. A key is never in the
-file: a credential-looking field name or value is refused, and a refusal names the part and
-the rule, never a value. A connection with ``api_base`` and no ``api_key_env`` leaves the
-key to litellm, whose OpenAI-compatible path falls back to the ambient ``OPENAI_API_KEY``.
-
-Interface contract:
-
-- ``read_role_file(path) -> RoleFile``: reads and validates the file. Every failure is ONE
-  ``ValueError`` (``"role file: ..."``) naming the class of the problem, never the content
-  or the path (a bad path, an unreadable or oversized file, bad UTF-8 or JSON, a duplicate
-  key, a non-finite number, an integer over Python's digit limit, too deep a document, any
-  rule).
-- ``read_role_document(data) -> RoleFile``: the same rules over a parsed mapping; no I/O,
-  never mutates ``data``.
-- ``read_connection_records(data) -> dict[str, ConnectionRecord]``: the connection rules
-  alone (the value of ``connections``); the monitor builds its interfaces from these.
-- ``RoleFile``: ``connections`` (read-only, sorted, name to ``ConnectionRecord``) and
-  ``facts`` (the ``RoleFacts`` of the same parse). ``ConnectionRecord``: ``model``,
-  ``temperature``, ``max_tokens``, ``api_base``, ``api_key_env`` (frozen, unset optionals
-  ``None``); neither holds a key, only the NAME of the variable that does.
-
-Imports only ``core`` and the kernel (``fsm_llm.constants``), never an interface or a
-registry.
+Trust: the file is operator configuration, as trusted as the process environment.
+A connection names WHICH environment variable carries its key and WHERE requests
+go; the format cannot limit either, so never load a file from another party. A
+key is never in the file: a credential-looking field name or value is refused.
+Every failure is ONE ``ValueError`` that names the part and the rule, never a
+value, the content or the path.
 """
 
 from __future__ import annotations
@@ -95,16 +74,19 @@ class ConnectionRecord:
 
 @dataclass(frozen=True)
 class RoleFile:
-    """The result of reading a role file (see the module contract)."""
+    """A read role file: the connection records (read-only, sorted by name) and the
+    ``RoleFacts`` of the same parse. Neither holds a key."""
 
     connections: Mapping[str, ConnectionRecord]
     facts: RoleFacts
 
 
 class _RoleFileRefusal(ValueError):
-    """The one refusal of a role file: a ``ValueError`` whose text is ``role file: ...``, one
-    line, never a byte of the content. A subclass only so ``read_role_file`` can tell its own
-    refusals (raised from inside ``json.loads``) from the ``ValueError`` of Python itself."""
+    """The one refusal of a role file: one line, never a byte of the content.
+
+    A subclass only so ``read_role_file`` can tell its own refusals (raised from
+    inside ``json.loads``) from the ``ValueError`` of Python itself.
+    """
 
 
 def _bad(where: str, problem: str) -> ValueError:
@@ -118,8 +100,8 @@ def _secret_shaped(value: str) -> bool:
 
 
 def _field(name: object) -> str:
-    """A field name for a message: quoted when short and plain, else a placeholder (a name
-    that is a pasted secret must not be echoed)."""
+    """A field name for a message: quoted when short and plain, else a placeholder
+    (a name that is a pasted secret must not be echoed)."""
     if (
         isinstance(name, str)
         and _PLAIN_FIELD.fullmatch(name)
@@ -242,7 +224,7 @@ def _record(name: str, raw: object) -> ConnectionRecord:
 
 
 def read_connection_records(data: object) -> dict[str, ConnectionRecord]:
-    """The records of the ``connections`` table, sorted by name (see the module contract)."""
+    """The records of the ``connections`` table, sorted by name (the connection rules alone)."""
     table = _mapping(data, "'connections'")
     records: dict[str, ConnectionRecord] = {}
     for name in sorted(table, key=_sort_key):
@@ -288,7 +270,10 @@ def _approval_facts(table: object) -> dict[str, Any]:
 
 
 def read_role_document(data: object) -> RoleFile:
-    """Validate a parsed role file (see the module contract); never mutates *data*."""
+    """Validate a parsed role file: the rules of ``read_role_file`` with no I/O.
+
+    Never mutates *data*.
+    """
     # iterative: how a parser fails on a deep text differs by Python version
     if nests_deeper_than(data, ROLE_FILE_MAX_DEPTH, (list, tuple)):
         raise _bad("the document", "is nested too deeply")
@@ -327,7 +312,12 @@ def _refuse_constant(_name: str) -> Any:
 
 
 def read_role_file(path: str | os.PathLike[str]) -> RoleFile:
-    """Read and validate a role file (see the module contract)."""
+    """Read and validate a role file.
+
+    Raises one ``ValueError`` for a path that is no regular file, an unreadable or
+    oversized file, bad UTF-8 or JSON, a duplicate key, a non-finite number, too
+    deep a document or any broken rule.
+    """
     try:
         if not stat.S_ISREG(os.stat(path).st_mode):
             raise _bad("the path", "is not a regular file")

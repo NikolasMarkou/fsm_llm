@@ -1,28 +1,9 @@
 """The plain-file store of design sessions: ``<root>/design/<name>.json``.
 
-The third folder of the library beside ``fsms/`` (``core.fsm_library``) and ``executables/``
-(``core.executable_library``). It shares their helpers (confinement, exclusive create,
-capped read) and knows nothing of what a design session is: the file is one JSON object, its
-meaning is ``fsm_llm.meta.design.store``.
-
-Interface contract (``root`` is a path, expanded and resolved on each call; nothing is
-created until the first save):
-    - ``design_path(root, name)`` -> the confined ``<root>/design/<safe_name(name)>.json``;
-      a symlink anywhere on it is ``LibraryError`` ``unsafe_path``, a bad name ``bad_name``.
-    - ``save_design(root, name, doc, *, overwrite=False)`` -> the path written. ``doc`` is a
-      JSON object; anything else, or text over ``MAX_DESIGN_BYTES``, is ``invalid`` (nothing
-      written). ``overwrite=False`` creates exclusively (an existing name is ``exists``,
-      atomically), ``True`` replaces through a temp file in the same folder and
-      ``os.replace`` (a reader sees the old file or the new one). The file is created with
-      mode 0600 (owner only): it holds the user's own words.
-    - ``load_design(root, name)`` -> the object as stored; ``not_found``, ``io`` or
-      ``invalid`` (over ``MAX_DESIGN_BYTES``, not JSON, not an object, nested too deep, not
-      a regular file).
-    - ``list_designs(root)`` -> ``[(name, mtime, document_or_None)]`` of the
-      ``MAX_DESIGNS_LISTED`` NEWEST files (by modified time, then name), sorted by name;
-      ``None`` for a file that cannot be read as an object. A symlink, a directory or a file
-      that is no library name is skipped; ``[]`` for no folder.
-    - ``LibraryError`` (``core.fsm_library``) carries the ``code`` of every refusal.
+The third folder of the library beside ``fsms/`` and ``executables/``. It shares
+the helpers of ``fsm_library`` (confinement, exclusive create, capped read) and its
+``LibraryError``, and knows nothing of what a design session is: the file is one
+JSON object, and its meaning belongs to the meta-builder.
 """
 
 from __future__ import annotations
@@ -70,7 +51,13 @@ def save_design(
     *,
     overwrite: bool = False,
 ) -> Path:
-    """Store ``doc`` under ``name``; see the module contract."""
+    """Store the JSON object ``doc`` under ``name`` and return the path written.
+
+    Anything but a JSON object, or text over ``MAX_DESIGN_BYTES``, is
+    ``LibraryError`` ``invalid`` (nothing written). ``overwrite=False`` creates
+    exclusively (an existing name is ``exists``); ``True`` replaces atomically.
+    The file is created owner-only (0600): it holds the user's own words.
+    """
     path = design_path(root, name)
     if not isinstance(doc, dict):
         raise LibraryError("a design session must be a JSON object", code="invalid")
@@ -86,20 +73,28 @@ def save_design(
             f"the design session is {size} bytes; a file holds at most {MAX_DESIGN_BYTES}",
             code="invalid",
         )
-    # A design file holds what the user typed, so it is created owner-only (0600); nothing here filters a secret typed into a request.
+    # Owner-only (0600) on purpose; nothing here filters a secret typed into a request.
     _create(path, text, overwrite, "a design session", _DESIGN_MODE)
     return path
 
 
 def load_design(root: str | os.PathLike[str], name: str) -> dict[str, Any]:
-    """The stored object as a dict (not interpreted); see the module contract."""
+    """The stored object as a dict, not interpreted.
+
+    Raises ``LibraryError``: ``not_found``, ``io`` or ``invalid`` (over
+    ``MAX_DESIGN_BYTES``, not a JSON object, not a regular file).
+    """
     return _read_object(design_path(root, name), _NOUN, MAX_DESIGN_BYTES)
 
 
 def list_designs(
     root: str | os.PathLike[str],
 ) -> list[tuple[str, float, dict[str, Any] | None]]:
-    """The stored design sessions, sorted by name; see the module contract."""
+    """``(name, mtime, document_or_None)`` of the stored design sessions, by name.
+
+    Only the ``MAX_DESIGNS_LISTED`` NEWEST files are listed. The document is
+    ``None`` for a file that cannot be read as an object. ``[]`` for no folder.
+    """
     rows: list[tuple[str, float, dict[str, Any] | None]] = []
     # the newest files are kept when there are more than the cap (a name order would drop the newest)
     stamped = [(path, _mtime(path)) for path in _entries(root, _SUBDIR)]

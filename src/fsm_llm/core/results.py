@@ -1,19 +1,10 @@
 """The result envelope of a run: ``RunResult`` and ``Identity``.
 
-``RunResult`` is what a run of anything reports: ``status`` and ``reason`` from the closed
-vocabularies of ``fsm_llm.core.codes``, the declared ``outputs``, the ``answer`` text, a
-kind-specific ``detail``, the ``identity`` of what ran and a ``handle`` to resume or inspect
-it. ``success`` is derived from ``status`` and is never stored, passed or dumped. A runner
-with a result type of its own projects it onto this one.
-
-``Identity`` carries two digests: the ``template_identity`` of the document that was loaded
-and the ``instance_identity`` of the instantiated FSM body. Either may be ``None`` (a
-code-backed built-in has no static instance, a projected result may know neither);
-``RunResult.identity`` is always an ``Identity``, never ``None``.
-
-Both models are frozen and refuse an unknown keyword. Imported by name
-(``from fsm_llm.core.results import RunResult``); ``fsm_llm/__init__.py`` does not import
-it. Imports the codes and pydantic only.
+``RunResult`` is what a run of anything reports; a runner with a result type of its
+own projects it onto this one. ``success`` is derived from ``status`` and is never
+stored, passed or dumped. ``RunResult.identity`` is always an ``Identity``, never
+``None``; either digest of it may be ``None``. Both models are frozen and refuse an
+unknown keyword. Imported by name; ``import fsm_llm`` does not load this module.
 """
 
 from __future__ import annotations
@@ -79,12 +70,11 @@ class RunResult(BaseModel):
 def as_run_result(value: object) -> RunResult | None:
     """*value* as the core envelope, or ``None`` when it is no result a runner reports.
 
-    Interface contract (caller: ``ToolRegistry.register_agent``, which may
-    import no agent module): a ``RunResult`` is returned as it is; an object with a callable ``run_result()``
-    (the projection of a runner's own result type, such as ``MetaBuilderResult``) is returned as that call's
-    value when it is a ``RunResult``; anything else, including a ``str`` and an object that merely has an
-    ``answer``, is ``None``. Never raises for a well-formed projection; an error of ``run_result()`` itself
-    propagates.
+    A ``RunResult`` is returned as it is. An object with a callable
+    ``run_result()`` (the projection of a runner's own result type) gives that
+    call's value when it is a ``RunResult``. Anything else, including a ``str`` and
+    an object that merely has an ``answer``, is ``None``. An error of
+    ``run_result()`` itself propagates.
     """
     if isinstance(value, RunResult):
         return value

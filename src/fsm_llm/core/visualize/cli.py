@@ -16,17 +16,12 @@ from .graph import _GRAPH_EXPORTERS, OUTPUT_FORMATS, build_fsm_graph
 def visualize_fsm_from_file(
     json_file: str, style: str = "full", *, output_format: str = "ascii"
 ) -> str:
-    """
-    Visualize an FSM definition from a JSON file.
+    """The diagram of the FSM definition in the JSON file *json_file*, as text.
 
-    Args:
-        json_file: Path to the JSON file containing the FSM definition
-        style: ASCII style, one of ``ASCII_STYLES`` (ASCII only)
-        output_format: one of ``OUTPUT_FORMATS``: "ascii", "mermaid" or "dot"
-
-    Returns:
-        The diagram text, or a line starting with ``Error:`` on any failure
-        (missing file, invalid JSON, invalid definition, unknown format).
+    ``style`` is one of ``ASCII_STYLES`` (ASCII only), ``output_format`` one of
+    ``OUTPUT_FORMATS``. Never raises: any failure (missing file, invalid JSON,
+    invalid definition, unknown format) is a returned line starting with
+    ``Error:``.
     """
     try:
         fsm_data = read_json_object(json_file)
@@ -53,7 +48,7 @@ def main(fsm_path, style: str = "full", *, output_format: str = "ascii"):
     # The default diagram is box drawing, which a redirected Windows stdout
     # (cp1252) cannot encode: write it as \uXXXX through the shared helper
     # instead of ending in a UnicodeEncodeError. Imported here, not at module
-    # level: `cli_support` pulls in `okf`, and `import fsm_llm` loads neither.
+    # level: `import fsm_llm` loads this module and must not load `cli_support`.
     from fsm_llm.cli_support import escape_unencodable_output
 
     escape_unencodable_output()

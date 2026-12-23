@@ -1,39 +1,14 @@
 """One registry primitive for names: ``NameRegistry``.
 
 A ``NameRegistry[T]`` maps names to objects inside one namespace (state kinds, tools,
-executable kinds and sources, handlers, callables). Definitions refer to objects by name
-only; the registry is where a name becomes code, which keeps "no code in a definition" true.
+executable kinds and sources). Definitions refer to objects by name only; the
+registry is where a name becomes code, which keeps "no code in a definition" true.
+A registry is a plain instance: there is no process-wide registry of registries.
 
-Interface contract:
-
-- ``NameRegistry(namespace, *, entry_point_group=None)``. A registry is a plain instance: a
-  global one is a named module constant, a per-run one a local. There is no process-wide
-  registry of registries.
-- ``register(name, obj, *, override=False)``: a taken name is refused with
-  ``NameCollisionError`` unless ``override=True``, which replaces it. One OBJECT under a
-  second name is refused whatever ``override`` says, so ``name_of`` is unambiguous
-  (identity, ``is``). After ``freeze()`` it raises ``RegistryFrozenError``. A name must be a
-  non-blank ``str`` (``TypeError`` and ``ValueError`` otherwise).
-- ``get(name, default=None)``, ``resolve(name)`` (``NameNotFoundError`` on a miss),
-  ``name in registry``, ``list()`` (sorted names; a pure read), ``items()`` (``(name,
-  object)`` pairs in registration order, a snapshot; a replaced name keeps its first
-  position), ``name_of(obj)`` (the name or ``None``), ``frozen``, ``namespace``.
-- Entry points: when ``entry_point_group`` names a group, it is read ONCE, on the first
-  miss of ``get``, ``resolve`` or ``in``, or by ``load_entry_points()`` or ``freeze()`` (a
-  frozen registry is complete). Each entry point ``name = module:attr`` registers the loaded
-  object under its name, never overriding: an existing name wins and the entry is warned and
-  skipped (silently when the name already holds that very object: a package that registers
-  itself at import and is also named by an entry point); an entry whose load fails is warned once and skipped. A later miss never reloads.
-  ``list()`` shows only what is registered or already loaded. ``entry_point_group=None``
-  (the default) loads nothing.
-- Locking: one leaf lock guards the two dicts; no loader, logger or other callback runs
-  under it. A separate re-entrant lock serialises the one entry-point load, so a thread
-  that misses while another loads waits for it instead of reporting a false miss, and a
-  loaded module may read the same registry without deadlock.
-
-Imported by name (``from fsm_llm.core.names import NameRegistry``); ``fsm_llm/__init__.py``
-does not import it. ``importlib.metadata`` is imported inside ``load_entry_points``, so
-importing this module costs nothing.
+Locking: one leaf lock guards the two dicts, and no loader, logger or other callback
+runs under it. A separate re-entrant lock serialises the one entry-point load, so a
+thread that misses while another loads waits for it instead of reporting a false
+miss, and a loaded module may read the same registry without deadlock.
 """
 
 from __future__ import annotations
@@ -85,7 +60,15 @@ class RegistryFrozenError(NameRegistryError):
 
 
 class NameRegistry(Generic[T]):
-    """A namespaced mapping of names to objects. See the module docstring."""
+    """A namespaced mapping of names to objects.
+
+    When ``entry_point_group`` names a group it is read ONCE: on the first miss of
+    ``get``, ``resolve`` or ``in``, or by ``load_entry_points()`` or ``freeze()``.
+    Each entry point registers its loaded object under its name and never
+    overrides: an existing name wins and the entry is warned and skipped (silently
+    when the name already holds that very object). An entry whose load fails is
+    warned and skipped. A later miss never reloads.
+    """
 
     def __init__(self, namespace: str, *, entry_point_group: str | None = None) -> None:
         self._namespace = namespace
@@ -108,7 +91,14 @@ class NameRegistry(Generic[T]):
         return self._frozen
 
     def register(self, name: str, obj: T, *, override: bool = False) -> None:
-        """Register ``obj`` under ``name``; see the module docstring for the refusals."""
+        """Register ``obj`` under ``name``.
+
+        A taken name raises ``NameCollisionError`` unless ``override=True``, which
+        replaces it. One OBJECT under a second name is refused whatever ``override``
+        says, so ``name_of`` is unambiguous. A frozen registry raises
+        ``RegistryFrozenError``. A name must be a non-blank ``str`` (``TypeError``
+        or ``ValueError`` otherwise).
+        """
         if not isinstance(name, str):
             raise TypeError(f"name must be a str, got {type(name).__name__}")
         if not name.strip():
@@ -169,8 +159,7 @@ class NameRegistry(Generic[T]):
     def items(self) -> builtins.list[tuple[str, T]]:
         """``(name, object)`` pairs in registration order, a snapshot. Loads nothing.
 
-        A replaced name keeps the position of its first registration. The returned list is
-        the caller's: the lock is released before it returns.
+        A replaced name keeps the position of its first registration.
         """
         with self._lock:
             return list(self._objects.items())

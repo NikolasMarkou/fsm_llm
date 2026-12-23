@@ -1,67 +1,11 @@
 """The rules the result-key kinds share, and the home of the ``call``, ``parallel`` and ``wait`` kinds' hooks.
 
-A leaf core module like ``state_kinds`` (standard library only, never imports a
-``fsm_llm`` module, never logs): ``state_kinds`` imports it, so it can import nothing back
-(it takes what it needs from ``state_kinds`` as arguments).
-
-Interface contract:
-
-- ``EdgeRule``: what the result-edge rule needs of one state of a kind whose driver writes
-  ``context[result_key]`` after the state was entered (``synthesize``, ``call``, ``parallel``
-  and ``wait``): the *result_key*, the *on_failure* state, the *samples* (``(label, result)``
-  pairs the edges are run on, ``None`` is "no result yet", each result has a ``status``), the
-  host keys it takes (*inputs*) and merges (*return_names*, labelled *return_entry*), *routed*
-  (a sample label to the state its failure edge goes to instead of *on_failure*), *written*
-  (keys the engine writes that no ``returns`` or input names, a spawning call's ``handle_key``:
-  each may not be the result key of another state) and the wording *kind*, *producer* and
-  *outcome*, which is wire text. Frozen.
-- ``check_result_edges(rule, transitions, handler_only, evaluator, logic_keys, owned)``: the
-  loader's cross-state edge rule over the *transitions* of one state. Returns a message
-  (without the ``State '<id>':`` prefix) or ``None``. *handler_only* is the definition's
-  ``handler_only_keys``; *evaluator* is the real ``TransitionEvaluator`` (``transition_passes``
-  and ``winning_targets``) and *logic_keys* is ``definitions.logic_referenced_keys`` (handed
-  in: this leaf cannot import them); *owned* is a zero-argument callable returning
-  ``{result key: label}`` of the whole definition (``state_kinds.owned_result_keys``), called
-  only when the edge rules passed. Never raises on a loaded state.
-- ``CALL_SAMPLES``: the sample results the loader runs a call state's edges on (``None`` is
-  "no result yet"), shaped as the engine writes ``call_result``
-  (``{status, reason, target, template_identity, instance_identity}``; the strings are the
-  wire values of ``codes.Status`` and ``codes.Reason``, pinned by ``test_codes``).
-- ``call_edge_rule(state)``: the ``EdgeRule`` of a call state, in the call wording (its
-  ``choose`` key is a read, not a result key).
-- ``call_read_keys(state)``: the keys its ``inputs`` read (``CallStateConfig.input_reads``:
-  the list form names them, a mapping of expressions reads them, a string names the key of
-  the argument object), then its ``choose`` key and the keys its ``eval.graph`` reads,
-  duplicates dropped.
-- ``call_raw_declared_targets(state)``: the executable ids a RAW call state names (its
-  ``target``, every ``choose.targets`` entry, the ``choose.fallback``), one entry each,
-  ``None`` for a value that is not a non-empty string and for a state that sets ``eval``.
-  Never raises; a value the loader
-  refuses (a ``choose`` that is no object, a ``targets`` that is no list) is one ``None``
-  entry, so a caller that judges names fails closed. Read by V7 and gate G5.
-- ``PARALLEL_SAMPLES``, ``parallel_edge_rule(state)``, ``parallel_check_definition(definition,
-  state)`` (the loader's rule of a parallel state beside its edges: its inline graphs load),
-  ``parallel_read_keys(state)``, ``parallel_raw_result_key(state, services)`` and
-  ``parallel_raw_declared_targets(state)``: the hooks of the ``parallel`` kind. The samples are
-  shaped as the engine writes its result key (``status``, ``reason`` when set; the strings are
-  wire values pinned by ``test_codes``); the read keys are ``ParallelStateConfig.reads``; the raw targets name every
-  target a RAW parallel state names, one entry per name, ``None`` for an unreadable one, never
-  empty and never raising (gate G5 reads "names a target" as "refuse the state").
-- ``DEFAULT_CALL_RESULT_KEY``, ``DEFAULT_PARALLEL_RESULT_KEY``, ``DEFAULT_WAIT_RESULT_KEY``: the
-  result key of a state whose config names none.
-- ``call_raw_result_key(state, services)`` and ``call_lint_raw(state_id, state, fsm_data,
-  services)``: the raw twins the validator reads (the result key a call state writes, and
-  its warnings). Never raise on a raw dict (a malformed value is the loader's refusal to
-  report) and never stricter than the loader.
-- ``WAIT_SAMPLES``, ``wait_samples(state)`` (``WAIT_SAMPLES`` plus the partial record of a
-  several-notice wait and, with a timeout, the ``timeout`` record ``failed/budget_spent`` whose
-  edge goes to ``on_timeout``), ``wait_edge_rule(state)``,
-  ``wait_read_keys(state)``, ``wait_raw_result_key(state, services)`` and
-  ``wait_raw_declared_targets(state)``: the hooks of the ``wait`` kind. The samples are shaped as
-  the engine writes the record (``status``, ``reason`` when set, ``mode`` ``wait``; wire values
-  pinned by ``test_codes``); the correlation key is the one key the edge rule counts as taken; the read keys are the correlation key
-  alone; the raw targets are ONE ``None`` entry for every raw wait state (a wait names no
-  executable, but gate G5 reads "names a target" as "refuse the state"), never raising.
+A leaf: standard library only, never logs. ``state_kinds`` imports it, so it
+imports nothing back and takes what it needs as arguments. The sample records are
+shaped as the engine writes each result key (``None`` is "no result yet"); their
+``status`` and ``reason`` strings are wire values. The ``*_raw_*`` hooks and
+``call_lint_raw`` read a RAW dict: they never raise and are never stricter than
+the loader.
 """
 
 from __future__ import annotations
@@ -108,8 +52,7 @@ DEFAULT_WAIT_RESULT_KEY = "wait_result"
 def _raw_result_key_of(
     config_field: str, default: str
 ) -> Callable[[dict[str, Any], Any], str | None]:
-    """The ``raw_result_key`` hook of a kind: the ``result_key`` of its raw config, *default*
-    when that is absent or not a string."""
+    """The ``raw_result_key`` hook of a kind; *default* when the key is no string."""
 
     def raw_result_key(state: dict[str, Any], services: Any) -> str | None:
         key = state[config_field].get("result_key")
@@ -120,7 +63,14 @@ def _raw_result_key_of(
 
 @dataclass(frozen=True)
 class EdgeRule:
-    """What ``check_result_edges`` needs of one state (see the module contract)."""
+    """What ``check_result_edges`` needs of one state whose producer writes its result key.
+
+    ``samples`` are the ``(label, result)`` pairs the edges are run on. ``inputs`` and
+    ``return_names`` are the host keys the state takes and merges. ``routed`` maps a
+    sample label to the state its failure edge goes to instead of ``on_failure``.
+    ``written`` are keys the engine writes that no ``returns`` or input names (a
+    spawning call's ``handle_key``). ``kind``, ``producer`` and ``outcome`` are wire text.
+    """
 
     kind: str
     producer: str
@@ -144,33 +94,21 @@ def check_result_edges(
     logic_keys: Callable[[Any], set[str]],
     owned: Callable[[], Mapping[str, str]],
 ) -> str | None:
-    """Cross-state rules for a state of a result-key kind (they need the whole FSM).
+    """The loader's edge rule of a result-key state: a message with no state id, or ``None``.
 
-    1. Every transition must read the state's ``result_key`` (a condition that
-       requires it or reads it in its logic) or a ``handler_only_keys`` entry
-       (only a handler or the producer writes one). This is necessary, not enough (rule 2 runs the
-       edges); it also catches an edge on an unrelated key, which the samples
-       of rule 2 cannot see.
-    2. The real evaluator (``TransitionEvaluator.transition_passes``, never a
-       copy of its logic) runs the state's edges on the four sample results,
-       shaped as the producer (an executor) writes them (``status`` of ``running``, ``failed``
-       or ``aborted``, or no result at all). No edge may pass the absent or the
-       ``running`` sample (it would fire before the producer has decided), and an
-       edge to ``on_failure`` must pass the ``failed`` sample and an edge to it
-       the ``aborted`` sample (or the parent is stranded after a failure), and
-       it must WIN there: ``evaluator.winning_targets`` is exactly
-       ``[on_failure]`` (a lower priority number that also passes, or a tie at
-       the lowest number, is refused in its own wording). An edge on a
-       handler-only key alone passes no sample: fine, but it cannot be the
-       failure edge. ``routed`` maps the label of a sample to the state ITS failure edge goes to
-       instead of ``on_failure`` (the ``timeout`` sample of a wait, to ``on_timeout``): the rule
-       is the same, with that target.
-    3. Host keys a state returns or takes may not be producer-owned: a
-       return key merged by ``pop_fsm`` would write a value the child's model
-       extracted over a handler-only key, a synthesize result or an llm
-       result; an input named like a result would be overwritten by the producer.
-       (An llm ``messages_key`` is internal-prefixed and so can never be a
-       public return key.)
+    1. Every transition must read the ``result_key`` or a ``handler_only_keys``
+       entry. This also catches an edge on an unrelated key, which the samples
+       cannot see.
+    2. The real evaluator (never a copy of its logic) runs the edges on
+       ``rule.samples``. No edge may pass the absent or a ``running`` sample. On
+       every other sample the failure edge (to ``on_failure``, or to the
+       ``routed`` target of that label) must WIN: ``evaluator.winning_targets``
+       is exactly that target.
+    3. A return key may be neither a handler-only key nor a result key of the
+       definition; an input or an engine-written key may not be a result key.
+
+    *owned* returns ``{result key: label}`` of the whole definition and is called
+    only when rules 1 and 2 passed.
     """
     handler_only = frozenset(handler_only)
     result_key = rule.result_key
@@ -252,7 +190,7 @@ def check_result_edges(
     return None
 
 
-# Sample results of a call state (the shape `call_result` takes: D-015). `None` is "no result yet".
+# Sample results of a call state, in the shape `call_result` takes.
 CALL_SAMPLES: tuple[tuple[str, dict[str, Any] | None], ...] = (
     ("absent", None),
     (
@@ -334,9 +272,10 @@ def _target_name(value: object) -> str | None:
 def call_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
     """The targets a RAW call state names, one entry each (``None``: no readable name).
 
-    The raw twin of what ``CallStateConfig`` holds, for the two judges of a model-written
-    body (V7 and gate G5), which read the dict before any ``State`` exists. Called only for
-    a state whose ``call`` value is a dict. Never raises.
+    The ``target``, every ``choose.targets`` entry and the ``choose.fallback``. A
+    value the loader refuses (a ``choose`` that is no object, a ``targets`` that is
+    no list) is one ``None`` entry, so a caller that judges names fails closed.
+    Called only for a state whose ``call`` value is a dict. Never raises.
     """
     config = state["call"]
     entries: list[str | None] = []
@@ -361,7 +300,7 @@ def call_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
     return tuple(entries)
 
 
-# The `parallel` kind (plan e2f26d0e D-006) shares the edge rule above and reads like a call state.
+# The `parallel` kind shares the edge rule above and reads like a call state.
 PARALLEL_SAMPLES: tuple[tuple[str, dict[str, Any] | None], ...] = (
     ("absent", None),
     ("running", {"status": "running"}),
@@ -386,8 +325,10 @@ def parallel_edge_rule(state: Any) -> EdgeRule:
 
 
 def parallel_check_definition(definition: Any, state: Any) -> str | None:
-    """The first branch of *state* whose inline graph is no loadable definition, as a message.
-    An inline graph belongs to its document, so it is validated by the document's own model."""
+    """The first branch of *state* whose inline graph does not load, as a message.
+
+    An inline graph belongs to its document, so the document's own model validates it.
+    """
     for index, branch in enumerate(state.parallel.branches or ()):
         graph = branch.graph
         if graph is None:
@@ -411,7 +352,7 @@ parallel_raw_result_key = _raw_result_key_of("parallel", DEFAULT_PARALLEL_RESULT
 
 # A model never writes `parallel`: G5 reads this hook as "names a target", so it must never return an empty tuple, whatever the shape.
 def parallel_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
-    """The targets a RAW parallel state names (see the module contract)."""
+    """Every target a RAW parallel state names, ``None`` for an unreadable one."""
     config = state["parallel"]
     branches = config.get("branches")
     applications = branches if isinstance(branches, list) else [config.get("map")]
@@ -427,8 +368,8 @@ def parallel_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ..
     return tuple(names) or (None,)
 
 
-# The `wait` kind (plan 9ee64bbc D-009, D-027) shares the edge rule above. The samples are shaped
-# as the engine writes its record (`mode` "wait"; a failure the payload cannot fill, a cancel).
+# The `wait` kind shares the edge rule above. The samples are shaped as the engine writes
+# its record (`mode` "wait"; a failure the payload cannot fill, a cancel).
 WAIT_SAMPLES: tuple[tuple[str, dict[str, Any] | None], ...] = (
     ("absent", None),
     ("running", {"status": "running", "mode": "wait"}),
@@ -441,7 +382,7 @@ WAIT_SAMPLES: tuple[tuple[str, dict[str, Any] | None], ...] = (
 
 
 # A several-notice wait also writes a `running` record that holds the arrivals so far (`value`):
-# an edge that reads the list must not pass on it either (plan b437dce8 step 6).
+# an edge that reads the list must not pass on it either.
 _WAIT_ARRIVALS = [{"notice": "x", "payload": "x"}]
 WAIT_PARTIAL_SAMPLE: tuple[str, dict[str, Any] | None] = (
     "partial",
@@ -449,14 +390,14 @@ WAIT_PARTIAL_SAMPLE: tuple[str, dict[str, Any] | None] = (
 )
 
 
-# A wait with a timeout ends `failed/budget_spent` when its deadline passes (the reason of a spent
-# budget, plan b437dce8 D-013), keeping the arrivals so far of a several-notice wait as `value`.
+# A wait with a timeout ends `failed/budget_spent` when its deadline passes, keeping the
+# arrivals so far of a several-notice wait as `value`.
 WAIT_TIMEOUT_LABEL = "timeout"
 
 
 def wait_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
-    """The sample results of a wait state: ``WAIT_SAMPLES``, the partial record of the
-    several-notice form and the timeout record of a wait with a timeout."""
+    """``WAIT_SAMPLES``, plus the partial record of a several-notice wait and the
+    timeout record of a wait with a timeout."""
     config = state.wait
     samples = WAIT_SAMPLES
     if config.is_multi:
@@ -474,8 +415,10 @@ def wait_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
 
 
 def wait_edge_rule(state: Any) -> EdgeRule:
-    """The result-edge rule of a wait state, in the wait wording (its correlation key is a key
-    it takes, so it may not be a result key of the definition)."""
+    """The result-edge rule of a wait state, in the wait wording.
+
+    Its correlation key counts as taken, so it may not be a result key of the definition.
+    """
     config = state.wait
     return EdgeRule(
         kind="wait",
@@ -503,7 +446,7 @@ wait_raw_result_key = _raw_result_key_of("wait", DEFAULT_WAIT_RESULT_KEY)
 
 # A model never writes `wait`: this hook answers one unreadable entry, never `()` and never the notice name (a notice is no executable id).
 def wait_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
-    """One unreadable target for every RAW wait state (see the module contract)."""
+    """One unreadable target for every RAW wait state."""
     return (None,)
 
 

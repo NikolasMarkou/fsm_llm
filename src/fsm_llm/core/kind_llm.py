@@ -1,10 +1,9 @@
 """The ``llm`` kind's hooks: the lint of its raw state, its result-key and declared-tool
 readers, its state check and its ``say`` text.
 
-A leaf core module beside ``kind_call``: standard library only, never logs, imports nothing
-from ``fsm_llm``. ``state_kinds`` builds the ``LLM`` spec from these hooks; the contract of
-each (``lint_raw``, ``raw_result_key``, ``declared_tools``, ``raw_declared_tools``,
-``check_state``, ``say_text``) is in its module docstring.
+A leaf: standard library only, never logs, imports nothing from ``fsm_llm``.
+``state_kinds`` builds the ``LLM`` spec from these hooks; the contract of each is
+beside its ``KindSpec`` field.
 """
 
 from __future__ import annotations
@@ -15,11 +14,13 @@ from typing import Any
 def _llm_lint_raw(
     state_id: str, state: dict[str, Any], fsm_data: dict[str, Any], services: Any
 ) -> list[str]:
-    """An llm state whose transitions do not cover every result kind it
-    can produce (``calls``, ``final``, ``malformed`` with tools; ``final``,
-    ``malformed`` for a structured turn): no unconditional transition and a kind
-    no condition names as a string literal. An uncovered kind stalls the state,
-    and skip-if-set makes no further call, so the step budget burns."""
+    """Warn when the transitions do not cover every result kind the state can produce.
+
+    The kinds are ``calls``, ``final`` and ``malformed`` with tools, ``final`` and
+    ``malformed`` otherwise. Covered means an unconditional transition, or every
+    kind named as a string literal in some condition. An uncovered kind stalls the
+    state: skip-if-set makes no further call, so the step budget burns.
+    """
     kinds = (
         services.result_kinds
         if state["llm"].get("tools")
@@ -48,9 +49,10 @@ def _llm_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
 
 
 def _tool_names(tools: object) -> tuple[str | None, ...]:
-    """One entry per declared tool: its function name, or ``None`` for an entry
-    with no readable (string, non-empty) name. ``tools`` is read as given, so a
-    raw value (absent, a single dict, a string) never raises."""
+    """One entry per declared tool: its function name, or ``None`` when unreadable.
+
+    ``tools`` is read as given: a raw value (absent, one dict, a string) never raises.
+    """
     entries = () if tools is None else tools if isinstance(tools, list) else (tools,)
     names: list[str | None] = []
     for tool in entries:
@@ -80,10 +82,8 @@ def _llm_check_state(state: Any) -> str | None:
 def _llm_say_text(state: Any, data: Any) -> str | None:
     """The reply text an ``llm`` state with ``say`` speaks, else ``None``.
 
-    ``state.llm.say`` true and the record under ``state.llm.result_key`` a ``final`` with a
-    non-empty ``text``: that text. ``None`` for any other state, a ``say`` false, a record that
-    is not such a ``final`` or a ``result_key`` with no value. Read by ``Pass2Mixin`` through
-    ``KindSpec.say_text``, so the turn never reads ``state.llm``. Never raises.
+    The text is the non-empty ``text`` of the ``final`` record under the state's
+    ``result_key``, and only when ``llm.say`` is true. Never raises.
     """
     config = getattr(state, "llm", None)
     if config is None or not getattr(config, "say", False):

@@ -1,23 +1,10 @@
 """Which context keys a RAW state names, and where: the one walker of the model-origin gates.
 
-V7 (``executable_model``), the ``call.eval`` gate (``eval_gate``) and synthesis gate G5
-(``synthesis/policy``) all read it. It says where a name stands and nothing more: whether the
-name may stand there is each gate's own policy, with its own codes and messages.
-
-Interface contract:
-
-- ``key_uses(state, reads) -> Iterator[KeyUse]``: every position of a model-written RAW state (a
-  dict, before any typed load) that names a context key, in a fixed order. ``reads(position,
-  expression)`` gives the names of one JsonLogic expression (the positions of
-  ``EXPRESSION_POSITIONS``), so how an expression is read is the caller's choice. A part of the
-  wrong shape names nothing: the loader or the caller refuses the shape. Never raises unless
-  *reads* does.
-- ``form_written_keys(state) -> Iterator[str]``: the keys a state writes through its form or a
-  classification.
-- ``items_of`` and ``strings_of``: the shape-tolerant readers of a raw list.
-
-Pure: it reads the dict it is given and nothing else. Imports no engine module and no
-``synthesis``.
+V7, the ``call.eval`` gate and synthesis gate G5 all read it. It says where a name
+stands and nothing more: whether the name may stand there is each gate's own policy.
+A new key-naming field goes into ``Position`` and ``key_uses``. Pure: it reads the
+dict it is given, and a part of the wrong shape names nothing (the loader or the
+caller refuses the shape).
 """
 
 from __future__ import annotations
@@ -51,7 +38,7 @@ class Position(str, Enum):
     SCOPE_READ = "context_scope.read_keys"
     SCOPE_WRITE = "context_scope.write_keys"
     LLM_RESULT = "llm.result_key"
-    #: the 4.x spelling of ``llm.result_key``
+    #: the older spelling of ``llm.result_key``
     COMPLETION_RESULT = "completion.result_key"
     CLEAR = "clear"
     SET = "set"
@@ -116,8 +103,11 @@ EXPRESSION_POSITIONS = frozenset(
 
 @dataclass(frozen=True)
 class KeyUse:
-    """One name at one position. ``implicit`` marks the result key of a form that writes none:
-    the name is then the form's default, which the document never spelled."""
+    """One name at one position.
+
+    ``implicit`` marks the result key of a form that names none: the name is then
+    the form's default, which the document never spelled.
+    """
 
     name: str
     position: Position
@@ -211,11 +201,17 @@ def _call_uses(call: Mapping[str, Any], reads: ExpressionReader) -> Iterator[Key
 
 
 def key_uses(state: Mapping[str, Any], reads: ExpressionReader) -> Iterator[KeyUse]:
-    """Every context-key name *state* declares, reads, writes or hands on (see the module text).
+    """Every context-key name a RAW *state* declares, reads, writes or hands on.
 
-    Order: extractions, ``required_context_keys``, ``context_scope``, the result keys of the llm
-    forms, ``clear``, ``set`` (each key, then what its expression reads), the ``call``, the
-    ``synthesize`` field, then each condition of each edge. G5's findings follow this order."""
+    ``reads(position, expression)`` gives the names of one JsonLogic expression (the
+    positions of ``EXPRESSION_POSITIONS``), so how an expression is read is the
+    caller's choice. Never raises unless *reads* does.
+
+    Order: extractions, ``required_context_keys``, ``context_scope``, the result
+    keys of the llm forms, ``clear``, ``set`` (each key, then what its expression
+    reads), the ``call``, the ``synthesize`` field, then each condition of each
+    edge. G5's findings follow this order.
+    """
     yield from _extractions(state)
     yield from _named(Position.REQUIRED, state.get("required_context_keys"))
     scope = _mapping(state.get("context_scope"))
@@ -246,12 +242,13 @@ def key_uses(state: Mapping[str, Any], reads: ExpressionReader) -> Iterator[KeyU
 
 
 def form_written_keys(state: Mapping[str, Any]) -> Iterator[str]:
-    """The context keys a RAW state writes through its form or a classification: the effective
-    ``result_key`` of a ``call`` or ``llm`` state and every classification ``field_name``.
+    """The context keys a RAW state writes through its form or a classification.
 
-    With ``set``, ``clear`` and ``call.returns`` these are the ways a state puts a value into a
-    key. A result record replaces whatever the key held and a classification writes a listed key
-    by design, so V7, G5 and the eval gate all refuse one that is handler-only."""
+    The effective ``result_key`` of a ``call`` or ``llm`` state and every
+    classification ``field_name``. A result record replaces whatever the key held
+    and a classification writes a listed key by design, so every model-origin gate
+    refuses one that is handler-only.
+    """
     results = [
         *_result_key(Position.CALL_RESULT, state.get("call"), DEFAULT_CALL_RESULT_KEY),
         *_form_results(state),

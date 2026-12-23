@@ -1,17 +1,11 @@
 """The policy gate of ``call.eval``: a graph that is a VALUE becomes a definition only here.
 
-Interface contract (callers: ``engine/api/eval_run.py``):
-
-- ``read_graph_value(value) -> GraphValue | str``: bound and digest a value, or the refusal code
-  of one that cannot be read at all.
-- ``judge_eval_graph(value, *, allow, inputs=()) -> GraphVerdict``: judge and load it. The
-  predicates of a model-written state are those V7 and synthesis gate G5 share
-  (``executable_model``); on top of them the closed allow-list of tool and executable names, the
-  key-name rules over every place a graph names a context key, the loader, ``FSMValidator`` and
-  the flow analyses (``check.check_fsm``). A verdict is cached by digest, allow-list and inputs.
-
-Refusal codes are closed strings and never hold model text. Imports no engine module and no
-``synthesis``; lazy like ``executable_model``: ``import fsm_llm`` loads neither.
+The gate applies the predicates V7 and synthesis gate G5 share
+(``executable_model``), then the closed allow-list of tool and executable names, the
+key-name rules over every place a graph names a context key and, last,
+``check.check_fsm``. It judges the raw keys before loading and never expands a
+template. Refusal codes are closed strings and never hold model text. Imported
+lazily, like ``executable_model``.
 """
 
 from __future__ import annotations
@@ -89,8 +83,10 @@ class GraphVerdict:
 
 
 def _shape_problem(value: object) -> str | None:
-    """Why *value* is too big, too deep or not JSON data, else ``None``. Iterative: a deep or a
-    cyclic value ends at a bound and never at a ``RecursionError``."""
+    """Why *value* is too big, too deep or not JSON data, else ``None``.
+
+    Iterative: a deep or cyclic value ends at a bound, never at a ``RecursionError``.
+    """
     if not isinstance(value, dict):
         return "not-a-graph"
     nodes = chars = 0
@@ -129,12 +125,13 @@ def _shape_problem(value: object) -> str | None:
 
 
 def read_graph_value(value: object) -> GraphValue | str:
-    """The digest and canonical text of a graph value, or the refusal code of one that cannot be
-    read (``not-a-graph``, ``too-large``, ``too-deep``).
+    """The digest and canonical text of a graph value, or a refusal code.
 
-    Contract: bounded before anything walks the value recursively or serializes it, so a hostile
-    value (deep, cyclic, huge) is a code and never an exception. The digest is the sha256 of the
-    JSON text with sorted keys: two readings of one graph agree, whatever the key order."""
+    The codes are ``not-a-graph``, ``too-large`` and ``too-deep``. The value is
+    bounded before anything walks it recursively or serializes it, so a hostile
+    value is a code and never an exception. The digest is the sha256 of the JSON
+    text with sorted keys, so it does not depend on the key order.
+    """
     problem = _shape_problem(value)
     if problem is not None:
         return problem
@@ -145,7 +142,7 @@ def read_graph_value(value: object) -> GraphValue | str:
     return GraphValue(hashlib.sha256(text.encode()).hexdigest(), text)
 
 
-#: The positions whose names a graph value is judged by. A ``synthesize`` field and the 4.x
+#: The positions whose names a graph value is judged by. A ``synthesize`` field and the older
 #: ``completion`` field are not among them: the first is refused by presence, the second is
 #: read as ``llm`` before the gate runs.
 _JUDGED = frozenset(Position) - {
@@ -210,8 +207,11 @@ def _state_codes(
 def _graph_codes(
     doc: Mapping[str, Any], allow: frozenset[str], inputs: tuple[str, ...]
 ) -> tuple[str, ...]:
-    """Every refusal code of a graph value: the model-origin predicates and the allow-list on the
-    raw value first, and only when they pass the loader, ``FSMValidator`` and the flow analyses."""
+    """Every refusal code of a graph value.
+
+    The model-origin predicates and the allow-list on the raw value first; only
+    when they pass, the loader, ``FSMValidator`` and the flow analyses.
+    """
     codes = list(document_refusals(doc))
     handler_only = frozenset(strings_of(doc.get("handler_only_keys")))
     for name in handler_only:
@@ -253,13 +253,15 @@ def judge_eval_graph(
 ) -> GraphVerdict:
     """Judge the graph *value* of a ``call`` state's ``eval`` and load it when it passes.
 
-    Contract: *value* comes from ``read_graph_value``; *allow* is the effective closed list of tool
-    and executable names (already intersected with the ambient role and with what the host
-    offers); *inputs* are the names the call hands to the frame. Returns a ``GraphVerdict`` with
-    ``definition`` set and no codes, or with closed refusal ``codes`` (``EVAL_OFF_LIST`` for a
-    name outside *allow*) and no definition. Never raises for a graph. A verdict is cached by
-    ``(digest, allow, inputs)`` in a bounded table, so a loop does not judge the same value twice;
-    an analysis that raised is refused with ``check``, logged, and not cached (it is no verdict).
+    *value* comes from ``read_graph_value``; *allow* is the effective closed list
+    of tool and executable names (already intersected with the ambient role and
+    with what the host offers); *inputs* are the names the call hands to the frame.
+    The verdict holds ``definition`` and no codes, or closed refusal ``codes``
+    (``EVAL_OFF_LIST`` for a name outside *allow*) and no definition. Never raises
+    for a graph.
+
+    A verdict is cached by ``(digest, allow, inputs)`` in a bounded table. An
+    analysis that raised is refused with ``check``, logged and not cached.
     """
     names = frozenset(allow)
     given = tuple(sorted(inputs))

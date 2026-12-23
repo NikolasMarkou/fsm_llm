@@ -1,43 +1,14 @@
 """A small human-named store of FSM definitions: ``<root>/fsms/<name>.json``.
 
-The CLI (``fsm-llm --library``), the meta-builder and the monitor share it. It is not the
-synthesis ``FSMLibrary`` (digest-named, model-written procedures, in a subpackage the others
-must not import): this one holds FSMs a person named.
+It holds FSMs a person named; it is not the synthesis ``FSMLibrary`` (digest-named,
+model-written procedures). The executable and design libraries share its helpers.
 
-Interface contract (every function takes ``root`` as a path; it is expanded and resolved on
-each call, and nothing is created until the first save):
-    - ``safe_name(name)`` -> the library name. Surrounding space is cut, letters are
-      lowercased and runs of whitespace become ``-``; the result must fully match
-      ``[a-z0-9][a-z0-9_-]{0,63}``, else ``LibraryError(code="bad_name")``. Nothing else is
-      rewritten: a path separator, a dot, ``..``, a NUL, a drive letter, punctuation, a
-      non-ASCII letter or a longer name is refused.
-    - ``fsm_path(root, name)`` -> the resolved path, confined to the root. A symlink
-      anywhere on it (``fsms/`` or the file) is ``unsafe_path`` (the resolved path must equal
-      the plain one).
-    - ``save_fsm(root, name, data, *, overwrite=False, inputs=(), catalog=None)`` ->
-      ``SaveResult(path, name, warnings)``. ``inputs`` are the context key names the driver
-      provides (``check_fsm``). Refused with ``invalid`` (nothing written) only when the
-      loader or ``FSMValidator`` finds an error; every other finding of ``check_fsm`` comes
-      back in ``warnings``, because the flow analysis flags hand-written FSMs that run.
-      ``catalog`` is that of ``check_fsm``: given one, a role it cannot back (a connection,
-      tool or approval it does not have, a flagged tool with no approval) is an error and the
-      save is refused; ``None`` (the default) judges nothing about the host. A MALFORMED
-      ``catalog`` is a host bug and raises ``ValueError`` before anything is written.
-      ``overwrite=False`` creates exclusively: of several concurrent creators exactly one
-      wins and the rest get ``exists``.
-    - ``list_fsms(root)`` -> ``[{name, states, valid, mtime, description}]`` sorted by name,
-      ``[]`` for a root with no ``fsms/``. ``valid`` is "loads and passes the validator". A
-      file that is not a JSON object is listed with ``valid: False`` and ``states: 0``; a
-      symlink, a directory or a file whose stem is no library name is skipped.
-    - ``load_fsm(root, name)`` -> the JSON object as stored (not validated); ``not_found``,
-      ``io``, or ``invalid`` for a file that is not a JSON object or is over
-      ``MAX_FSM_BYTES``.
-    - ``LibraryError(message, *, code, details=None)``: ``code`` is one of
-      ``LIBRARY_CODES``.
+``root`` is expanded and resolved on each call and nothing is created until the
+first save. A path is confined to the root and a symlink anywhere on it is
+``unsafe_path``. The codes of ``LIBRARY_CODES`` are wire strings.
 
-Residual: a directory swapped for a symlink between the check and the open still wins (a
-hostile local process is out of scope, as for ``resolve_within``); the directory entry is not
-fsynced; a create needs a file system with hard links (else ``io``).
+Residual: a directory swapped for a symlink between the check and the open still
+wins; the directory entry is not fsynced; a create needs hard links (else ``io``).
 """
 
 from __future__ import annotations
@@ -68,10 +39,13 @@ _DESCRIPTION_CHARS = 200
 
 
 class LibraryFailure(FSMError):
-    """Root of the two library errors: ``LibraryError`` below (the library of FSMs and executables
-    a person named, with a ``code``) and ``fsm_llm.synthesis.LibraryError`` (the procedure library
-    of ``fsm_llm.synthesis``, no code). They are different classes with different payloads and the same
-    short name: catch this root to catch both on purpose, and never one for the other."""
+    """Root of the two library errors.
+
+    ``LibraryError`` below (the libraries a person named, with a ``code``) and
+    ``fsm_llm.synthesis.LibraryError`` (the procedure library, no code) are
+    different classes with the same short name: catch this root to catch both on
+    purpose, and never one for the other.
+    """
 
 
 class LibraryError(LibraryFailure, ValueError):
@@ -97,7 +71,13 @@ class SaveResult:
 
 
 def safe_name(name: str) -> str:
-    """The library name for ``name`` (see the module contract); ``LibraryError`` ``bad_name``."""
+    """The library name for ``name``; ``LibraryError`` ``bad_name`` when it has none.
+
+    Surrounding space is cut, letters are lowercased and runs of whitespace become
+    ``-``; the result must fully match ``[a-z0-9][a-z0-9_-]{0,63}``. Nothing else
+    is rewritten: a path separator, a dot, punctuation, a non-ASCII letter or a
+    longer name is refused.
+    """
     text = re.sub(r"\s+", "-", name.strip().lower()) if isinstance(name, str) else ""
     if not _NAME_RE.fullmatch(text):
         raise LibraryError(
@@ -135,10 +115,9 @@ def _confined(root: str | os.PathLike[str], rel: str) -> Path:
             ) from exc
         # The plain path must be the resolved one: a symlink in the chain, even one that
         # stays inside the root, makes them differ. On Windows the answer for a file that
-        # another thread is creating right now can differ for a moment too (the CI log
-        # showed the refusal with no exception behind it), so a mismatch is asked again
-        # there; a real link stays different and is refused after the last try. POSIX has
-        # no such transient: a mismatch is a link and is refused at once, with no sleep.
+        # another thread is creating right now can differ for a moment too, so a mismatch
+        # is asked again there; a real link stays different and is refused after the last
+        # try. On POSIX a mismatch is a link and is refused at once, with no sleep.
         if found == wanted:
             return found
         if last or sys.platform != "win32":
@@ -150,22 +129,28 @@ def _confined(root: str | os.PathLike[str], rel: str) -> Path:
 
 
 def fsm_path(root: str | os.PathLike[str], name: str) -> Path:
-    """The confined path ``<root>/fsms/<safe_name(name)>.json`` (it need not exist)."""
+    """The confined path ``<root>/fsms/<safe_name(name)>.json`` (it need not exist).
+
+    A symlink anywhere on it is ``LibraryError`` ``unsafe_path``.
+    """
     return _confined(root, f"{_SUBDIR}/{safe_name(name)}.json")
 
 
 # What an OS error says WITHOUT the path: ``str(exc)`` of an ``OSError`` holds the absolute path of
-# the file (a temp name beside it for a write), which a reply must not carry (plan 030aea07, S-4).
+# the file (a temp name beside it for a write), which a reply must not carry.
 def _why(exc: OSError) -> str:
     return exc.strerror or type(exc).__name__
 
 
 # Read with ``regular_only`` (a plain ``open`` on a FIFO blocks a worker for good); never test ``is_file()`` first, that races.
 def _read_file(path: Path, noun: str, limit: int | None) -> bytes:
-    """The bytes of the stored file ``path``: ``not_found``, ``io`` or ``invalid`` (``noun`` is
-    the thing stored, for the messages; ``limit`` is the size in bytes past which a file is
-    ``invalid``, ``None`` for no limit). A file that is not a regular file (a FIFO, a device) is ``invalid`` and is never
-    read. The one read of a library file; ``fsm_llm.synthesis.library`` shares it."""
+    """The bytes of the stored file ``path``: the one read of a library file.
+
+    Raises ``LibraryError`` ``not_found``, ``io`` or ``invalid``. ``noun`` is the
+    thing stored, for the messages; a file over ``limit`` bytes (``None``: no
+    limit) is ``invalid``. A file that is not a regular file (a FIFO, a device) is
+    ``invalid`` and is never read.
+    """
     try:
         raw = read_bytes(path, limit, regular_only=True)
     except FileNotFoundError as exc:
@@ -186,8 +171,7 @@ def _read_file(path: Path, noun: str, limit: int | None) -> bytes:
 def _read_object(
     path: Path, noun: str = "FSM", limit: int = MAX_FSM_BYTES
 ) -> dict[str, Any]:
-    """The JSON object in ``path``, read by ``_read_file`` (``core.executable_library`` and
-    ``core.design_library`` share this); a file that is not a JSON object is ``invalid``."""
+    """The JSON object in ``path``; a file that is not a JSON object is ``invalid``."""
     raw = _read_file(path, noun, limit)
     try:
         data = json.loads(raw)
@@ -199,7 +183,11 @@ def _read_object(
 
 
 def load_fsm(root: str | os.PathLike[str], name: str) -> dict[str, Any]:
-    """The stored definition as a dict (not validated); see the module contract."""
+    """The stored definition as a dict, not validated.
+
+    Raises ``LibraryError``: ``not_found``, ``io``, or ``invalid`` for a file that
+    is not a JSON object or is over ``MAX_FSM_BYTES``.
+    """
     return _read_object(fsm_path(root, name))
 
 
@@ -207,11 +195,12 @@ def load_fsm(root: str | os.PathLike[str], name: str) -> dict[str, Any]:
 def _create(
     path: Path, text: str, overwrite: bool, what: str = "an FSM", mode: int = 0o666
 ) -> None:
-    """Write ``text`` to a temp file beside ``path``, fsync it and publish it: ``os.replace``
-    when ``overwrite``, else ``os.link`` (it fails when ``path`` exists, so exactly one
-    concurrent creator wins). The temp file is made with ``mode`` and the umask (default 0o666: the
-    umask decides; a design session file passes 0o600). ``what`` is the thing stored with its
-    article, for the ``exists`` message."""
+    """Write ``text`` to ``path`` atomically; ``LibraryError`` ``exists`` or ``io``.
+
+    Without ``overwrite`` the create is exclusive: exactly one concurrent creator
+    wins. The file is made with ``mode`` and the umask. ``what`` is the thing
+    stored with its article, for the ``exists`` message.
+    """
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(
@@ -247,7 +236,16 @@ def save_fsm(
     inputs: Iterable[str] = (),
     catalog: Any = None,
 ) -> SaveResult:
-    """Validate ``data`` and store it under ``name``; see the module contract."""
+    """Validate ``data`` and store it as ``<root>/fsms/<name>.json``.
+
+    Refused with ``LibraryError`` ``invalid`` (nothing written) only when the
+    loader or ``FSMValidator`` finds an error; every other finding of
+    ``check_fsm`` comes back in ``SaveResult.warnings``. ``inputs`` and
+    ``catalog`` are those of ``check_fsm``: a role the catalog cannot back
+    refuses the save, and a MALFORMED catalog raises ``ValueError``.
+    ``overwrite=False`` creates exclusively: of several concurrent creators
+    exactly one wins and the rest get ``exists``.
+    """
     path = fsm_path(root, name)
     report = check_fsm(data, inputs=inputs, catalog=catalog)
     # Refuse only `load_errors` (loader, validator, ``role-*`` catalog), never on `report.is_valid`: flow errors come back as warnings.
@@ -285,9 +283,11 @@ def _row(path: Path) -> dict[str, Any]:
 
 
 def _entries(root: str | os.PathLike[str], subdir: str) -> list[Path]:
-    """The library files of ``<root>/<subdir>`` sorted by name: regular ``.json`` files with a
-    library-name stem (a symlink, a directory or any other file is skipped); ``[]`` when the
-    folder is absent. Shared with ``core.executable_library``."""
+    """The library files of ``<root>/<subdir>``, sorted by name.
+
+    Regular ``.json`` files with a library-name stem; a symlink, a directory or any
+    other file is skipped. ``[]`` when the folder is absent.
+    """
     folder = _confined(root, subdir)
     try:
         entries = sorted(folder.iterdir())
@@ -306,5 +306,10 @@ def _entries(root: str | os.PathLike[str], subdir: str) -> list[Path]:
 
 
 def list_fsms(root: str | os.PathLike[str]) -> list[dict[str, Any]]:
-    """The stored FSMs, sorted by name; see the module contract."""
+    """The stored FSMs as ``{name, states, valid, mtime, description}`` rows, by name.
+
+    ``valid`` is "loads and passes the validator". A file that is not a JSON
+    object is listed with ``valid: False`` and ``states: 0``. ``[]`` for a root
+    with no ``fsms/``.
+    """
     return [_row(p) for p in _entries(root, _SUBDIR)]

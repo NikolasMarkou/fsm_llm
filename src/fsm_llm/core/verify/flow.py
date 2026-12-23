@@ -1,12 +1,10 @@
 """Static analysis over FSM graphs: shared components, data flow, liveness.
 
-A pure core module (it imports no subpackage and nothing from the engine, only
-``definitions`` and the leaf ``state_kinds``, from which the result-key rule is read). The
-validator's trap detection and the data-flow and liveness analyses share one graph primitive
-here, so a graph rule lives once. The analyses take a typed ``FSMDefinition`` and return
-plain findings; they never log and never raise on a definition the loader accepted.
-``FSMValidator.validate()`` calls neither analysis (it must never be stricter than the
-loader).
+The validator's trap detection and the data-flow and liveness analyses share one
+graph primitive here, so a graph rule lives once. The analyses take a typed
+``FSMDefinition`` and return plain findings; they never log and never raise on a
+definition the loader accepted. ``FSMValidator.validate()`` calls neither analysis
+(it must never be stricter than the loader).
 """
 
 from __future__ import annotations
@@ -31,26 +29,19 @@ from fsm_llm.core.state_kinds import kind_of
 def strongly_connected_components(
     successors: Mapping[str, Sequence[str]], order: Mapping[str, int]
 ) -> list[list[str]]:
-    """Return every strongly connected component of the graph `successors`.
+    """Every strongly connected component of the graph `successors`.
 
-    Contract:
-        successors: node -> the nodes it points at. Its keys are the node set;
-            a target that is not a key raises `KeyError`. Not mutated.
-        order: node -> position, defined for every node. Members of a
-            component are sorted by it, so the result never depends on dict
-            iteration or discovery order.
-    Returns: a list of components (each a list of nodes), every node in
-        exactly one, singletons and self-loops included (the caller decides
-        which components "loop": more than one member, or a node listed in
-        its own successors). Components come in reverse topological order of
-        the condensation: a component appears after every component it can
-        reach.
-    Raises: `KeyError` for a target that is not a node.
+    `successors` maps a node to the nodes it points at; its keys are the node set
+    and a target that is not a key raises `KeyError`. `order` maps every node to a
+    position: the members of a component are sorted by it, so the result never
+    depends on dict iteration or discovery order.
+
+    Every node is in exactly one component, singletons and self-loops included (the
+    caller decides which components "loop"). Components come in reverse topological
+    order of the condensation: a component appears after every one it can reach.
     """
     # Iterative on purpose, never recursive: a long chained FSM hits the Python
-    # recursion limit (the rule is the comment in
-    # `FSMValidator._find_trap_components`; a 5,000-node chain is pinned in
-    # tests/test_fsm_llm/test_flow_analysis.py).
+    # recursion limit.
     # Work frames are (node, index of the next successor to visit).
     index: dict[str, int] = {}
     low: dict[str, int] = {}
@@ -97,12 +88,10 @@ def strongly_connected_components(
 
 @dataclass(frozen=True)
 class FlowFinding:
-    """One defect an analysis found: plain data, no logging.
+    """One defect an analysis found, at the state id `state`.
 
-    `analysis` names the analysis ("data-flow"), `code` the defect, `state` the
-    state id it sits at, `message` a sentence quoting state ids and key names
-    only. All of it may be model-authored text: the caller defangs it before it
-    reaches a prompt.
+    `message` quotes state ids and key names only. All of it may be model-authored
+    text: the caller defangs it before it reaches a prompt.
     """
 
     analysis: str
@@ -114,9 +103,10 @@ class FlowFinding:
 def _produced(
     state: State, handler_only: frozenset[str], results: frozenset[str]
 ) -> frozenset[str]:
-    """Keys ``state`` can write on arrival or while the conversation sits in it (its kind's
-    ``produced_keys`` hook). ``results`` are the result keys of the definition:
-    classification may write a listed handler-only key, never one of them.
+    """The keys ``state`` can write: its kind's ``produced_keys`` hook.
+
+    ``results`` are the result keys of the definition: classification may write a
+    listed handler-only key, never one of them.
     """
     return kind_of(state).produced_keys(state, handler_only, results)
 
@@ -127,16 +117,18 @@ def _cleared(state: State) -> frozenset[str]:
 
 
 def _on_entry(state: State, arrival_keys: frozenset[str]) -> frozenset[str]:
-    """What is declared once `state` has applied its `clear` and its `set` keys: the
-    context its kind reads on arrival (a `call` state's inputs) is this one."""
+    """What is declared once `state` has applied its `clear` and `set` keys: the
+    context its kind reads on arrival (a `call` state's inputs)."""
     return (arrival_keys - _cleared(state)) | frozenset(state.set or ())
 
 
 def _set_findings(state: State, arrival_keys: frozenset[str]) -> list[tuple[str, str]]:
-    """`(code, message)` for each key a `set` expression of `state` reads that is not declared
-    on every path to its arrival (after `clear`, plus the keys an earlier `set` of the same
-    state wrote: the expressions run in insertion order), and one `unresolvable-read` when an
-    expression reads a key by a computed or empty name. Findings are sorted by key."""
+    """`(code, message)` for the undeclared and unresolvable reads of the `set` of `state`.
+
+    A read is declared when the key is present on every path to arrival, after
+    `clear`, or an earlier `set` of the same state wrote it (insertion order).
+    Sorted by key.
+    """
     have = set(arrival_keys - _cleared(state))
     missing: set[str] = set()
     unresolvable = False
@@ -196,13 +188,14 @@ def _forward_meet(
     entry: frozenset[str],
     edge_out: Callable[[State, Transition, frozenset[str]], frozenset[str]],
 ) -> dict[str, frozenset[str]]:
-    """Forward must-analysis: for each reachable state, the keys present on
-    arrival along EVERY path (intersection meet, greatest fixpoint, cycles
-    allowed). `entry` holds at the initial state; `edge_out(state, edge, in_)`
-    is what crossing `edge` out of `state` leaves. Unreachable states are
-    ignored (they would only poison the intersection). The transfer functions
-    are gen-kill (a state's `clear` kills, its production gens), which is
-    distributive, so the worklist result equals the meet over all paths. Targets that are not states are skipped."""
+    """Forward must-analysis: per reachable state, the keys present on arrival
+    along EVERY path (intersection meet, greatest fixpoint, cycles allowed).
+
+    `entry` holds at the initial state; `edge_out(state, edge, in_)` is what
+    crossing `edge` out of `state` leaves. The transfer functions must stay
+    gen-kill (distributive), so the worklist result equals the meet over all paths.
+    Unreachable states and targets that are not states are skipped.
+    """
     states = definition.states
     initial = definition.initial_state
     reach = (
@@ -254,11 +247,8 @@ def declared_available(
     """For each reachable state, the keys declared on EVERY path by the time
     its outgoing gates read the context (its own production included).
 
-    Contract:
-        definition: a loaded `FSMDefinition`. inputs: key names the driver
-            provides at the initial state.
-    Returns: state id -> frozenset of key names, in definition order; states
-        unreachable from the initial state are absent. Never raises.
+    `inputs` are the key names the driver provides at the initial state.
+    Unreachable states are absent. Never raises.
     """
     return _with_own_production(definition, _arrival(definition, inputs))
 
@@ -266,9 +256,11 @@ def declared_available(
 def _arrival(
     definition: FSMDefinition, inputs: Iterable[str]
 ) -> dict[str, frozenset[str]]:
-    """For each reachable state, the keys declared on EVERY path on ARRIVAL: the state's
-    own production is not in it (a kind that reads host keys, `read_keys`, is judged
-    against this set)."""
+    """For each reachable state, the keys declared on EVERY path on ARRIVAL.
+
+    The state's own production is not in it: the `read_keys` of its kind are
+    judged against this set.
+    """
     handler_only = handler_only_names(definition)
     results = result_key_names(definition)
     # A state drops its `clear` keys, then produces its own (a `clear` is a kill, so the
@@ -305,37 +297,22 @@ def analyze_data_flow(
 ) -> list[FlowFinding]:
     """G3: the data-flow defects of `definition`, in definition order.
 
-    Codes (analysis "data-flow"): `undeclared-read` (a gate reads a key that is
-    not declared on every path to it, or is handler-only and unproduced; one
-    finding per state and key), `undeclared-input` (a key a state of a kind that
-    takes host keys reads, its `read_keys`: a `call` state's inputs and choice key,
-    a `synthesize` state's inputs, is not declared on every path to ARRIVAL at it,
-    its own production not counted, and a `set` expression of any state reads a key that is not declared
-    on every path to its arrival, after its `clear` and the `set` keys before it; one finding per state and
-    key; `visits` is always declared), `unresolvable-read` (a gate or a `set` expression reads a key by a
-    computed, empty or non-string name), `bulk-extraction` (extraction
-    instructions with no declared extraction: the model could write any key),
-    `return-key-undeclared` (a return key no reachable state produces and no
-    input provides, per terminal), `return-key-not-guaranteed` (only when
-    `require_guaranteed_return_keys`: some path reaches a terminal without an
-    edge `requires_context_keys` proving the key present; `inputs` count as
-    proven at the initial state). Value tests in `logic` are treated as
-    satisfiable, so the analysis is coarse and may reject what a human would
-    accept (the repair loop absorbs that). Keys the runtime seeds or a handler
-    writes must be listed in `inputs`.
+    Codes, one finding per state and key:
 
-    Known blind spot: besides the per-field extractions it models, the pipeline
-    runs an additive bulk extraction pass when a state has extraction
-    instructions AND declared fields (src/pipeline.py, `_execute_data_extraction`),
-    and that pass can write any key that is not handler-only or internal. Only
-    the no-declaration shape is flagged (`bulk-extraction`). The with-fields
-    shape is not: flagging it would reject nearly every valid compile. The
-    analysis never counts a key only that pass could write as produced, so such
-    a gate read is reported as `undeclared-read` (a conservative reject that the
-    repair loop absorbs), never accepted.
+    - `undeclared-read`: a gate reads a key not declared on every path to it.
+    - `undeclared-input`: a key the state's kind reads on arrival (`read_keys`) or
+      a `set` expression reads is not declared on every path to ARRIVAL (after
+      `clear` and the earlier `set` keys). `visits` is always declared.
+    - `unresolvable-read`: a gate or `set` reads a key by a computed or empty name.
+    - `bulk-extraction`: extraction instructions with no declared extraction.
+    - `return-key-undeclared`: no reachable state or input provides a return key.
+    - `return-key-not-guaranteed` (with `require_guaranteed_return_keys`): a path
+      reaches a terminal with no edge `requires_context_keys` proving the key.
 
-    Contract: `definition` a loaded `FSMDefinition`; findings are plain data
-    (messages quote state ids and key names only). Never raises.
+    Value tests in `logic` count as satisfiable, so the analysis is coarse. Keys
+    the runtime seeds or a handler writes must be listed in `inputs`. A key only
+    the additive bulk extraction pass could write is never counted as produced.
+    Never raises on a loaded definition.
     """
     states = definition.states
     given = frozenset(inputs)
@@ -432,33 +409,21 @@ def analyze_liveness(
 ) -> list[FlowFinding]:
     """G4: the liveness defects of `definition`, one pass, no recursion.
 
-    Transition semantics (the evaluator's): among passing edges the lowest
-    `priority` number wins, a tie at the lowest priority between distinct
-    targets is AMBIGUOUS (a classifier call), none passing stays. Codes
-    (analysis "liveness"):
-    `trap` (a looping component of reachable states that cannot reach a
-    terminal; the validator's trap rule), `cycle-no-exit` (a looping component
-    that is not a trap but whose every edge out is unsatisfiable given
-    `declared_available(definition, inputs)` or shadowed), `shadowed-edge` (an
-    edge never chosen: an unconditional edge of strictly lower priority number
-    exists on its state), `permanent-tie` (two or more unconditional edges at
-    the state's lowest priority to distinct targets: a classifier call every
-    turn), `path-exceeds-budget` (the longest route from the initial state in
-    the component-condensed graph, a component weighing its state count,
-    minus one, is more than `max_turns`: a LOWER BOUND, loops are unbounded).
-    An edge is unconditional when no gate has a `logic` and every key its gates
-    require is guaranteed on arrival at its state on every path (an input, or a
-    key an earlier edge proved: the guaranteed tier of G3, so a loop gated only
-    on such a key shadows lower-ranked exits like a gate-free one). An edge is
-    satisfiable when it is unconditional or every key its gates read is declared
-    on every path to its state (value tests count as satisfiable; a computed read
-    is G3's finding, here it is satisfiable). Unreachable states are ignored.
+    - `trap`: a looping component of reachable states that cannot reach a terminal.
+    - `cycle-no-exit`: a looping component, no trap, whose every edge out is
+      unsatisfiable or shadowed.
+    - `shadowed-edge`: an unconditional edge of strictly lower priority number on
+      the same state always wins over it.
+    - `permanent-tie`: unconditional edges at the state's lowest priority to
+      distinct targets (a classifier call every turn).
+    - `path-exceeds-budget`: the longest route from the initial state needs more
+      than `max_turns` turns. A LOWER BOUND: loops are unbounded.
 
-    Contract: `definition` a loaded `FSMDefinition`, `inputs` key names the
-    driver provides, `max_turns` the turn budget. Findings are plain data
-    quoting state ids only; the one `trap` or `cycle-no-exit` or
-    `path-exceeds-budget` finding of a component sits at its first state in
-    definition order. Never raises.
+    An edge is unconditional when no gate has a `logic` and every key its gates
+    require is guaranteed on arrival on every path. It is satisfiable when it is
+    unconditional or every key its gates read is declared on every path; a value
+    test and a computed read count as satisfiable. The finding of a component
+    sits at its first state. Never raises on a loaded definition.
     """
     states = definition.states
     order = {sid: i for i, sid in enumerate(states)}

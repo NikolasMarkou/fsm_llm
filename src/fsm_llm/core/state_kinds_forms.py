@@ -1,13 +1,9 @@
 """The leaf piece of ``state_kinds`` that needs no registry: ``RawLintServices``.
 
-Moved out of ``state_kinds.py`` (plan b437dce8 step 2, a pure move: no body changed). The hooks
-that read the registry (``owned_result_keys``, ``kind_of``) cannot move here: a hook module that
-imports them is a cycle with the registry that builds ``KINDS`` from the hooks. A leaf like
-``kind_call.py``: it imports only the standard library and never logs.
-
-Interface contract (``fsm_llm.core.state_kinds`` re-exports the name; import it from there):
-
-- ``RawLintServices``: the facts a raw lint needs and the leaves may not import.
+A leaf: it imports only the standard library and never logs. A hook that reads the
+registry (``owned_result_keys``, ``kind_of``) cannot live here: importing them is a
+cycle with the registry that builds ``KINDS`` from the hooks. ``state_kinds``
+re-exports the name; import it from there.
 """
 
 from __future__ import annotations
@@ -19,8 +15,11 @@ from typing import Any
 
 @dataclass(frozen=True)
 class RawLintServices:
-    """What a raw lint needs and this leaf may not import (see the module
-    contract). Built once per validation by ``validator``."""
+    """The facts a raw lint needs and the leaves may not import.
+
+    The reply kinds of a completion, the default result key of an ``llm`` state and
+    the reader of the string literals of a JsonLogic node.
+    """
 
     result_kinds: tuple[str, ...]
     default_result_key: str

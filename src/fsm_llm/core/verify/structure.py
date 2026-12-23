@@ -43,17 +43,12 @@ _RESULT_KINDS: tuple[str, ...] = get_args(
 
 
 def _entries(value: Any) -> list[Any]:
-    """``value`` when it is a list, else an empty list (a raw shape the loader
-    refuses is stage 0's to report, never this pass's)."""
+    """``value`` when it is a list, else ``[]`` (a bad raw shape is stage 0's to report)."""
     return value if isinstance(value, list) else []
 
 
 def _string_literals(node: Any) -> set[str]:
-    """Every ``str`` leaf of a JsonLogic expression (keys excluded).
-
-    Walked with an explicit stack: a deeply nested data list must not raise ``RecursionError``
-    (a validator never raises on a mapping).
-    """
+    """Every ``str`` leaf of a JsonLogic expression (keys excluded)."""
     # Never make this recursive again: a condition's data list is not depth-checked.
     found: set[str] = set()
     seen: set[int] = set()
@@ -69,13 +64,8 @@ def _string_literals(node: Any) -> set[str]:
 
 
 def _condition_keys(state: dict[str, Any]) -> set[str]:
-    """Every context key a state's transition conditions gate on or read.
-
-    Contract: ``state`` is a raw state dict (already known well-typed); returns the union of
-    each condition's ``requires_context_keys`` and the keys its ``logic`` reads
-    (``definitions.logic_referenced_keys``). Read every optional list with ``or []``, never
-    ``.get(k, [])``: a dumped FSM holds an explicit ``None`` for an absent one.
-    """
+    """Every context key the transition conditions of a well-typed raw state gate on or read."""
+    # Read every optional list with `or []`, never `.get(k, [])`: a dumped FSM holds an explicit `None`.
     keys: set[str] = set()
     for transition in state.get("transitions") or []:
         for condition in transition.get("conditions") or []:
@@ -103,10 +93,11 @@ class StructureMixin:
         def _get_terminal_states(self) -> set[str]: ...
 
     def _structure_is_well_typed(self) -> bool:
-        """True when the raw dicts have the container types every later stage
-        reads: ``initial_state`` a str, ``states`` a dict of dicts, each
-        ``transitions`` (if present) a list of dicts whose ``target_state`` is
-        a str or absent/None."""
+        """True when the raw dicts have the container types every later stage reads.
+
+        ``initial_state`` a str, ``states`` a dict of dicts, each ``transitions`` a
+        list of dicts whose ``target_state`` is a str, absent or None.
+        """
         if not isinstance(self.initial_state, str) or not isinstance(self.states, dict):
             return False
         for state in self.states.values():
@@ -123,15 +114,7 @@ class StructureMixin:
         return True
 
     def _validate_fsm_structure(self):
-        """
-        Validate the basic structure of the FSM.
-
-        Checks:
-        - Initial state exists and is defined
-        - States dictionary exists
-        - All transition target states exist
-        - No orphaned states (unreachable from initial state)
-        """
+        """The initial state exists, every transition target exists, no state is orphaned."""
         # Report a structural defect once (skip what a `Schema:` error already states), but never drop this stage when stage 0 failed.
         if not self.initial_state:
             if not self._initial_state_refused:
@@ -141,13 +124,9 @@ class StructureMixin:
             self._add_structure_error(unknown_initial_state_message(self.initial_state))
             return
 
-        # NOTE (F-23): there is deliberately no "No states defined" branch here.
-        # It was unreachable -- an empty `self.states` can never contain a truthy
-        # `self.initial_state`, so the `initial_state not in self.states` arm
-        # above always fires and returns first. The message users get for an
-        # empty FSM is "Initial state 'X' not found in states", which is correct.
+        # No "No states defined" branch on purpose: an empty `self.states` always takes the
+        # arm above, whose message is the right one for an empty FSM.
 
-        # Check all target states exist
         for state_id, state in self.states.items():
             transitions = state.get("transitions", [])
             for transition in transitions:
@@ -161,30 +140,21 @@ class StructureMixin:
                         dangling_transition_message(state_id, target)
                     )
 
-        # Check for orphaned states (not reachable from initial state)
         reachable_states = self._get_reachable_states()
         orphaned_states = set(self.states.keys()) - reachable_states
         if orphaned_states:
             self._add_structure_error(orphaned_states_message(orphaned_states))
 
     def _add_structure_error(self, message: str) -> None:
-        """Add ``message`` as an error unless it was already said, by stage 0 (the text the
-        model validator raised) or by this stage."""
+        """Add ``message`` as an error unless stage 0 or this stage already said it."""
         if message not in self._stated_defects:
             self._stated_defects.add(message)
             self.result.add_error(message)
 
     def _validate_terminal_states(self):
-        """
-        Validate terminal states (states with no outgoing transitions).
-
-        Checks:
-        - At least one terminal state exists
-        - At least one terminal state is reachable from the initial state
-        """
+        """A terminal state exists and at least one is reachable from the initial state."""
         terminal_states = self._get_terminal_states()
 
-        # Check if at least one terminal state exists
         if not terminal_states:
             self.result.add_error(
                 "No terminal states found. At least one state must have no outgoing transitions."
@@ -193,7 +163,6 @@ class StructureMixin:
 
         self.result.add_info(f"Terminal states: {', '.join(terminal_states)}")
 
-        # Check if at least one terminal state is reachable
         reachable_states = self._get_reachable_states()
         reachable_terminal_states = terminal_states.intersection(reachable_states)
 
@@ -209,20 +178,18 @@ class StructureMixin:
     def _validate_required_context_keys(self):
         """Warn on a required context key that nothing gates on.
 
-        Each declared ``required_context_keys`` entry must itself be named by some transition
-        condition of the state, in its ``requires_context_keys`` or read by its ``logic``
-        (``definitions.logic_referenced_keys``): a gate on another key does not count. WARNING
-        tier by design: an ungated required key is a design smell the loader accepts, so an
-        error would make ``fsm-llm-validate`` stricter than ``API.from_file``.
+        Each ``required_context_keys`` entry must itself be named by some transition
+        condition of the state, in its ``requires_context_keys`` or read by its
+        ``logic``: a gate on another key does not count. WARNING only: the loader
+        accepts an ungated required key.
         """
         for state_id, state in self.states.items():
             # Read lists with `or []`, never `.get(k, [])`: `model_dump()` writes an explicit `None`, and a dumped FSM would be reported invalid.
             required_keys = state.get("required_context_keys") or []
 
             if not required_keys:
-                continue  # No required keys to validate
+                continue
 
-            # Every key name any transition condition actually gates on
             gated_keys = _condition_keys(state)
 
             ungated = [key for key in required_keys if key not in gated_keys]
@@ -249,14 +216,12 @@ class StructureMixin:
     def _validate_handler_only_keys(self):
         """Report a ``handler_only_keys`` entry that may protect nothing.
 
-        A security control whose failure mode is silence: a typo in the list is accepted and
-        guards no key. Never an error (the validator stays no stricter than ``API.from_file``).
-        A listed key that is a ``classification_extractions`` field name is a WARNING (the
-        list does not cover the classification channel). A listed key no state references is an
-        INFO line: that is what a key written only by a handler looks like, and the validator
-        cannot see handlers. A condition's ``logic`` references the keys
-        ``definitions.logic_referenced_keys`` returns; a key that only appears as a compared
-        literal is not read. Runs only for a non-empty list.
+        A security control whose failure mode is silence: a typo in the list is
+        accepted and guards no key. Never an error. A listed key that is a
+        ``classification_extractions`` field name is a WARNING (the list does not
+        cover the classification channel). A listed key no state references is an
+        INFO line: a key only a handler writes looks the same, and the validator
+        cannot see handlers.
         """
         listed = self.fsm_data.get("handler_only_keys") or []
         if not listed:
@@ -278,9 +243,6 @@ class StructureMixin:
                     "field name: classification writes are not covered by the list"
                 )
             elif key not in referenced:
-                # INFO, not WARNING: a key only handlers write is the list's
-                # normal use (every agent FSM lists its framework keys), and
-                # the validator cannot see handlers.
                 self.result.add_info(
                     f"handler_only_keys lists '{key}' and no state references it "
                     "(expected for a key only a handler writes; otherwise check "
@@ -290,17 +252,11 @@ class StructureMixin:
     def _validate_kind_states(self) -> None:
         """Warn on kind-specific designs that fail silently at run time.
 
-        This validator never builds a ``State``, so it asks each kind's ``lint_raw`` and
-        ``raw_result_key`` for the rules over the raw dicts. All WARNINGs, never errors (the
-        loader accepts these shapes):
-
-        - Each kind's own lint (``llm``: a result kind no transition covers; ``call``: see
-          ``kind_call.call_lint_raw``).
-        - An extraction channel (``field_extractions``, ``classification_extractions``,
-          ``required_context_keys``) naming a handler-owned key: a kind's ``raw_result_key``
-          (closed to every channel, classification included) or a ``handler_only_keys`` entry
-          (classification may write one, so ``_validate_handler_only_keys`` reports that
-          channel). The pipeline never extracts such a key, so the declaration is dead.
+        Each kind's own raw lint, and an extraction channel naming a handler-owned
+        key, which the pipeline never extracts: a kind's result key (closed to
+        every channel) or a ``handler_only_keys`` entry (classification may write
+        one, so ``_validate_handler_only_keys`` reports that channel). WARNINGs
+        only: the loader accepts these shapes.
         """
         services = RawLintServices(
             result_kinds=_RESULT_KINDS,
@@ -312,7 +268,7 @@ class StructureMixin:
             for spec in raw_kinds(state):
                 key = spec.raw_result_key(state, services)
                 if key is not None:
-                    # every extraction channel is closed to it (D-002 of plan 52ce5464)
+                    # every extraction channel is closed to it
                     result_keys[key] = spec.writer_label
                 for message in spec.lint_raw(state_id, state, self.fsm_data, services):
                     self.result.add_warning(message)
@@ -347,15 +303,10 @@ class StructureMixin:
     def _validate_unknown_keys(self):
         """Warn (never error) on FSM-JSON keys that no model field declares.
 
-        Walks the fixed-schema levels only -- FSM -> states -> transitions ->
-        conditions, and states -> field_extractions, classification_extractions
-        -> intents -- comparing each raw dict's keys against the corresponding
-        Pydantic model's `model_fields`. A misspelled OPTIONAL key (e.g.
-        `requred_context_keys`, `confidence_treshold`) is silently dropped by the
-        loader (`extra="ignore"`), so surfacing it here as a WARNING is the only
-        signal an author gets that the key had no effect. The extraction levels
-        are typed models too (B4 of plan 52ce5464, a plain extension of this
-        rule, WARNING only, never `extra="forbid"`).
+        Walks the fixed-schema levels only (FSM, states, transitions, conditions,
+        field and classification extractions, intents) and compares each raw dict's
+        keys with the `model_fields` of its model. The loader silently drops a
+        misspelled optional key, so this warning is the only signal the author gets.
 
         Warning tier only, never `add_error` (the loader accepts extra keys), and never descend into the free-form dict fields: their keys are data.
         """
@@ -423,12 +374,10 @@ class StructureMixin:
     def _validate_transition_classification_keys(self) -> None:
         """Warn on a ``transition_classification`` key that names no target.
 
-        Every key but the reserved threshold key names a target state of one of the state's own
-        transitions; the pipeline reads the config for the tied options only
-        (``config.get(opt.target_state, {})``), so a key naming anything else (a typo, a state
-        of another transition list) is never used. WARNING only: the loader accepts the shape,
-        so an error would make this validator stricter than ``API.from_file``. Shape errors are
-        the loader's.
+        Every key but the reserved threshold key must name a target state of one of
+        the state's own transitions: the pipeline reads the config for the tied
+        options only, so any other key is never used. WARNING only: the loader
+        accepts the shape.
         """
         for state_id, state in self.states.items():
             config = state.get("transition_classification")

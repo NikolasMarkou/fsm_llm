@@ -20,33 +20,21 @@ from .structure import StructureMixin
 
 
 class FSMValidator(StructureMixin, GraphMixin):
-    """
-    Validator for FSM definitions with detailed analysis capabilities.
+    """Validates an FSM definition given as a raw dict and reports on its structure.
 
-    This class performs comprehensive validation and analysis of FSM definitions,
-    identifying issues, potential problems, and providing structural insights.
-
-    Attributes:
-        fsm_data (dict[str, Any]): The FSM definition to validate
-        fsm_name (str): Name of the FSM
-        states (dict[str, Any]): States defined in the FSM
-        initial_state (str): The FSM's initial state
-        result (FSMValidationResult): Container for validation results
+    ``validate()`` is never stricter than the loader: it reports as an ERROR only
+    what makes ``FSMDefinition(**data)`` fail, and everything else as a WARNING or
+    an INFO line. It runs no flow analysis; the stricter check is ``check_fsm``.
+    A template document and the derived forms are expanded first, so every rule
+    judges the definition that will run.
     """
 
     def __init__(self, fsm_data: dict[str, Any]):
-        """
-        Initialize the validator with FSM data.
-
-        Args:
-            fsm_data: The FSM definition as a dictionary
-        """
-        # Judge what the loader will load: a dict that declares a 4.x version and holds the old
-        # state field `completion` is read as `llm` (`legacy.read_older_definition`, the one
-        # reader step), so the raw rules below see the same states. A both-spellings dict is
-        # kept as given and refused by the schema stage.
-        # A template document (a top-level `template` header, `core/definitions/expand.py`) and a
-        # `synthesize` state (`core/definitions/synthesize_form.py`) are expanded first, so every rule below judges the definition that will run; a failed
+        """Take the FSM definition as a dictionary (it is not mutated)."""
+        # Judge what the loader will load: a dict of an older declared version that holds the
+        # state field `completion` is read as `llm`, so the raw rules below see the same
+        # states. A both-spellings dict is kept as given and refused by the schema stage.
+        # A template document and the derived forms are expanded first; a failed template
         # expansion is the one error of `validate()` (`_expansion_error`).
         self._expansion_error: ValueError | None = None
         if isinstance(fsm_data, dict):
@@ -75,39 +63,31 @@ class FSMValidator(StructureMixin, GraphMixin):
         self._stated_defects: set[str] = set()
 
     def validate(self) -> FSMValidationResult:
-        """
-        Perform complete validation of the FSM.
+        """Run the validation and return its ``FSMValidationResult``.
 
-        The validation process includes multiple stages:
-        1. Basic structure validation
-        2. Terminal state validation
-        3. Required context keys validation
-        4. State complexity analysis
-        5. Cycle detection
-        6. Path analysis
-
-        Returns:
-            FSMValidationResult object containing validation results
+        Stage 0 loads the dict through ``FSMDefinition``; stage 1 checks the
+        structure and ends the run when the definition is invalid; stages 2 and 3
+        check terminal states, keys and kinds; stages 4 to 6 add INFO lines and
+        warnings on complexity, cycles and paths. Never raises on a mapping.
         """
         if self._expansion_error is not None:
             self.result.add_error(f"Template expansion failed: {self._expansion_error}")
             return self.result
 
-        # Stage 0: Pydantic schema validation (catches type errors, missing fields)
+        # Stage 0: the loader's own verdict
         self._validate_pydantic_schema()
 
         # Later stages read the raw dicts, so stop on a type-invalid shape; add no error here (stage 0 already reported it).
         if not self._structure_is_well_typed():
             return self.result
 
-        # Stage 1: Basic structure validation
+        # Stage 1
         self._validate_fsm_structure()
 
-        # If basic structure is invalid, don't continue with more detailed checks
         if not self.result.is_valid:
             return self.result
 
-        # Stage 2-3: Enhanced validation
+        # Stages 2 and 3
         self._validate_terminal_states()
         self._validate_required_context_keys()
         self._validate_handler_only_keys()
@@ -116,7 +96,7 @@ class FSMValidator(StructureMixin, GraphMixin):
         self._validate_schema_versions()
         self._validate_transition_classification_keys()
 
-        # Stage 4-6: Analysis (won't affect validity but provides insights)
+        # Stages 4 to 6: analysis, never an error
         self._analyze_state_complexity()
         self._detect_cycles()
         self._analyze_paths()
@@ -124,18 +104,11 @@ class FSMValidator(StructureMixin, GraphMixin):
         return self.result
 
     def _validate_pydantic_schema(self):
-        """Validate FSM data against the Pydantic FSMDefinition model.
+        """Stage 0: load the data through ``FSMDefinition`` and report what it refuses.
 
-        Anything that makes `FSMDefinition(**data)` -- and therefore
-        `API.from_file` -- hard-fail on a KNOWN error class is reported as an
-        ERROR: framework-authored semantic rules, absent required fields,
-        container and string length bounds, `pattern=` mismatches, numeric
-        bounds, `Literal` mismatches, and type/coercion failures.
-
-        Only pydantic error classes that are NOT on that enumerated allow-list
-        stay WARNINGS. That fail-safe branch is deliberate and load-bearing: an
-        unknown/future pydantic type string must never make this validator
-        stricter than the loader.
+        A pydantic error of a KNOWN type (the allow-list below) is an ERROR. Any
+        other type stays a WARNING on purpose: an unknown or future pydantic type
+        string must never make this validator stricter than the loader.
         """
         try:
             self._definition = FSMDefinition(**self.fsm_data)
@@ -151,25 +124,20 @@ class FSMValidator(StructureMixin, GraphMixin):
                     "assertion_error",
                     # Absent required field.
                     "missing",
-                    # Container (list/dict) length bounds — D-013.
+                    # Container (list/dict) length bounds.
                     "too_short",
                     "too_long",
-                    # String length bounds and `pattern=` — the D-029 gap.
+                    # String length bounds and `pattern=`.
                     "string_too_short",
                     "string_too_long",
                     "string_pattern_mismatch",
-                    # Numeric bounds: every `Field(ge=/le=/gt=)`. `greater_than` is
-                    # `gt=0` of a budget in seconds (`Role.max_seconds` and
-                    # `CallStateConfig.max_seconds`): the loader refuses a zero or
-                    # negative one, so it was a false green as a WARNING.
+                    # Numeric bounds: every `Field(ge=/le=/gt=)`.
                     "greater_than_equal",
                     "less_than_equal",
                     "greater_than",
                     # `Literal[...]` enum mismatch.
                     "literal_error",
-                    # Type/coercion failures. Each name below was probed against
-                    # `FSMDefinition(**data)` and confirmed reachable; none is a
-                    # speculative entry.
+                    # Type/coercion failures the loader can raise.
                     "int_parsing",
                     "int_parsing_size",
                     "int_type",
@@ -184,10 +152,10 @@ class FSMValidator(StructureMixin, GraphMixin):
                     "dict_type",
                     "list_type",
                     # A value that is no sequence given to a tuple field (`branches` of a
-                    # parallel state, plan e2f26d0e step 9.1): the loader refuses it.
+                    # parallel state).
                     "tuple_type",
-                    # Typed sub-models with `extra="forbid"` (ContextScope,
-                    # D-015): a non-dict value and an unknown key.
+                    # Typed sub-models with `extra="forbid"`: a non-dict value and an
+                    # unknown key.
                     "model_type",
                     "extra_forbidden",
                 ):
@@ -213,20 +181,10 @@ class FSMValidator(StructureMixin, GraphMixin):
 
 
 def validate_fsm_from_file(json_file: str) -> FSMValidationResult:
-    """
-    Validate an FSM definition from a JSON file.
+    """Validate the FSM definition in the JSON file *json_file*.
 
-    This function serves as the main entry point for validating FSM definitions
-    stored in JSON files.
-
-    Args:
-        json_file: Path to the JSON file containing the FSM definition
-
-    Returns:
-        FSMValidationResult object containing validation results
-
-    Raises:
-        No exceptions - all errors are captured in the result object
+    Never raises: a missing file, invalid JSON, text that is not UTF-8 and any
+    other failure is an error line of the result.
     """
     result = FSMValidationResult(json_file)
     try:

@@ -1,35 +1,10 @@
 """A small human-named store of executable documents: ``<root>/executables/<name>.json``.
 
-It shares the name rule, the confinement, the exclusive create, the object reader and the
-``LibraryError`` of ``core.fsm_library``. The documents are ENVELOPES a model may write (a
-workflow graph, an agent preset). A directory registry loads a file as OPERATOR origin and never
-applies V7, so a save is where the model-origin check runs.
-
-Interface contract (``root`` is a path, resolved on each call; nothing is created before a
-save):
-    - ``executable_path(root, name)`` -> the confined
-      ``<root>/executables/<safe_name>.json``; a symlink anywhere on it is ``unsafe_path``.
-    - ``save_executable(root, name, doc, *, allow, bases=None, resolver=None, reserved=(),
-      overwrite=False)`` -> ``SaveResult``. ``allow``, ``bases`` and ``resolver`` are those
-      of ``load_executable(origin="model")`` (a preset needs ``bases``). The ``id`` is set to
-      the name by code. A name equal in any case to an id in ``reserved`` (the
-      built-ins a registry serves) is ``bad_name``. Any error of ``check_executable`` is ``invalid`` and
-      writes nothing; warnings are ``SaveResult.warnings``.
-    - ``load_executable_doc(root, name)`` -> the stored object, not validated.
-    - ``refuse_reserved(path, reserved)`` -> ``None``, or ``LibraryError`` ``bad_name`` when
-      the stem of ``path`` equals in any case an id of ``reserved``: the one rule of
-      ``save_executable`` and of a caller's early check.
-    - ``executables_dir(root)`` -> the confined ``<root>/executables`` directory, or
-      ``None`` when it does not exist (it is never created); a symlink on the way is
-      ``unsafe_path``. The one way a runner or a builder finds the files of a library.
-    - ``executables_path(root)`` -> the same confined path whether or not it exists yet (a
-      caller can name it as a registry source before the first save).
-    - ``list_executables(root, *, bases=None, resolver=None)`` ->
-      ``[{name, kind, valid, mtime, description}]`` by name; ``valid`` is "loads as an
-      operator document" (no allow-list).
-
-A file edited by hand after the save is operator input at load; the residuals of
-``fsm_library`` hold here too.
+It shares the name rule, the confinement, the exclusive create, the object reader
+and the ``LibraryError`` of ``fsm_library``; its residuals hold here too. The
+documents are ENVELOPES a model may write. A directory registry loads a file as
+OPERATOR origin and never applies V7, so a save is where the model-origin check
+runs. A file edited by hand after the save is operator input at load.
 """
 
 from __future__ import annotations
@@ -71,12 +46,16 @@ _NOUN = "executable"
 
 
 def executable_path(root: str | os.PathLike[str], name: str) -> Path:
-    """The confined path ``<root>/executables/<safe_name(name)>.json`` (it need not exist)."""
+    """The confined path ``<root>/executables/<safe_name(name)>.json`` (it need not exist).
+
+    A symlink anywhere on it is ``LibraryError`` ``unsafe_path``.
+    """
     return _confined(root, f"{_SUBDIR}/{safe_name(name)}.json")
 
 
 def refuse_reserved(path: Path, reserved: Iterable[str]) -> None:
-    """``LibraryError`` ``bad_name`` for a stem that is the id of a built-in; see the module contract."""
+    """``LibraryError`` ``bad_name`` when the stem of ``path`` equals, in any letter
+    case, an id of ``reserved`` (the built-ins a registry serves)."""
     if path.stem.casefold() in {r.casefold() for r in reserved}:
         raise LibraryError(
             f"{path.stem!r} is the id of a built-in executable: a file cannot replace it",
@@ -85,18 +64,22 @@ def refuse_reserved(path: Path, reserved: Iterable[str]) -> None:
 
 
 def executables_path(root: str | os.PathLike[str]) -> Path:
-    """The confined ``<root>/executables`` path (it need not exist); see the module contract."""
+    """The confined ``<root>/executables`` path, whether or not it exists yet."""
     return _confined(root, _SUBDIR)
 
 
 def executables_dir(root: str | os.PathLike[str]) -> Path | None:
-    """The confined ``<root>/executables`` directory, ``None`` when absent; see the module contract."""
+    """The confined ``<root>/executables`` directory, or ``None`` when it does not exist.
+
+    It is never created here. The one way a runner or a builder finds the files
+    of a library.
+    """
     folder = executables_path(root)
     return folder if folder.is_dir() else None
 
 
 def load_executable_doc(root: str | os.PathLike[str], name: str) -> dict[str, Any]:
-    """The stored document as a dict (not validated); see the module contract."""
+    """The stored document as a dict, not validated."""
     return _read_object(executable_path(root, name), _NOUN)
 
 
@@ -112,7 +95,15 @@ def save_executable(
     reserved: Iterable[str] = (),
     overwrite: bool = False,
 ) -> SaveResult:
-    """Check ``doc`` as a model's document and store it under ``name``; see the module contract."""
+    """Check ``doc`` as a model's document and store it under ``name``.
+
+    ``allow``, ``bases`` and ``resolver`` are those of
+    ``load_executable(origin="model")`` (a preset needs ``bases``). The ``id`` is
+    set to the name by code. A name equal in any letter case to an id in
+    ``reserved`` is ``LibraryError`` ``bad_name``. Any error of
+    ``check_executable`` is ``invalid`` and writes nothing; its warnings are
+    ``SaveResult.warnings``.
+    """
     path = executable_path(root, name)
     refuse_reserved(path, reserved)
     if not isinstance(doc, dict):
@@ -154,5 +145,8 @@ def list_executables(
     bases: Any = None,
     resolver: Callable[[str, str], bool] | None = None,
 ) -> list[dict[str, Any]]:
-    """The stored executables, sorted by name; see the module contract."""
+    """The stored executables as ``{name, kind, valid, mtime, description}`` rows, by name.
+
+    ``valid`` is "loads as an operator document" (no allow-list).
+    """
     return [_row(p, bases, resolver) for p in _entries(root, _SUBDIR)]

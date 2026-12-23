@@ -1,11 +1,10 @@
-"""``check_fsm``: the one real check of an FSM definition, composed from the parts that exist.
+"""``check_fsm``: the one strict check of an FSM definition, and its executable twin.
 
-The meta-builder judge and its repair loop, the library save and the monitor validate route
-need the same answer to "is this FSM sound". It composes the loader (``FSMDefinition``),
-``FSMValidator``, the data-flow and liveness analyses of ``flow``, the model-free rules of
-this module, the role rules of ``roles`` and the team rules of ``team``. These checks stay outside
-``FSMValidator.validate()``, which is never stricter than the loader. ``check_executable``
-gives an executable document the same report shape.
+It composes the loader (``FSMDefinition``), ``FSMValidator``, the data-flow and
+liveness analyses of ``flow``, the model-free rules of this module, the role rules
+of ``roles`` and the team rules of ``team``. These checks stay outside
+``FSMValidator.validate()``, which is never stricter than the loader.
+``check_executable`` gives an executable document the same report shape.
 """
 
 from __future__ import annotations
@@ -31,9 +30,7 @@ from .result import _Finding
 from .structure import NO_GATING_EDGE
 from .validator import FSMValidator
 
-# The codes below are errors, every other finding a warning; never repair `ungated-key` and never move these checks into `FSMValidator.validate()`.
-# Flow defects that make an FSM wrong (an edge that cannot fire, a loop with no way out, a
-# gate on a key nothing collects). The other flow codes are warnings.
+# The flow defects that make an FSM wrong are errors, every other flow code a warning; never move these checks into `FSMValidator.validate()`.
 _FLOW_ERRORS = frozenset(
     {
         "undeclared-read",
@@ -48,10 +45,8 @@ _FLOW_ERRORS = frozenset(
 # The errors a hand-written FSM is stored with: the flow defects and the one team error, which
 # the loader accepts.
 _CHECK_ONLY_ERRORS = _FLOW_ERRORS | {"team-unknown-member"}
-# A warning that is shown and never asked of the model again (a long path is a design note;
-# a required key that no edge gates on is not a defect: the engine extracts the keys of the
-# outgoing edges, and a model keeps its design, so a round on it is spent for nothing; a
-# narration state is a note, see `_narration`).
+# Warnings that are shown and never asked of the model again: design notes, not defects (a
+# repair round on one is spent for nothing).
 _NOT_REPAIRED = frozenset(
     {"path-exceeds-budget", "ungated-key", "narration-state", "role-taint"}
 )
@@ -60,13 +55,12 @@ _VALIDATOR_CODES = frozenset(
     {"schema", "structure", "validator-warning", "ungated-key"}
 )
 _PASSES_FIRST = "so it passes on the first message"
-# What the message and the fix of one repair line each keep (the whole line was cut at 300, so a
-# long state id in the message used to eat the fix: plan fbd481b2 step 8.1).
+# What the message and the fix of one repair line each keep, so a long state id in the message
+# cannot cut the fix away.
 _REPAIR_PART_CHARS = 300
-# The longest repair line ``repair_text`` can write: the code and the state (each kept to the
-# default 300 of ``safe_text``), the message and the fix (``_REPAIR_PART_CHARS`` each) and the
-# 8 characters of ``" [", "]: ", " (", ")"``. A reader that sanitises a line again
-# (``meta.prompts.repair_message``) caps it at this, so it cannot cut what ``repair_text`` kept.
+# The longest repair line ``repair_text`` can write: the code and the state (the default cap of
+# ``safe_text`` each), the message and the fix and the 8 characters of ``" [", "]: ", " (", ")"``.
+# A reader that sanitises a line again caps it at this, so it cannot cut what was kept.
 REPAIR_LINE_CHARS = 2 * SAFE_TEXT_CHARS + 2 * _REPAIR_PART_CHARS + 8
 # What a repair line adds for a core message that names the defect and not the fix.
 _FIXES = (
@@ -83,8 +77,7 @@ _DANGLING_FROM = re.compile(r"transition from '([^']*)' to non-existent state")
 
 
 def _state_of(finding: _Finding) -> str:
-    """The state a validator finding sits at: the one its producer named, else the first one
-    its message names, else ``""``."""
+    """The state a finding sits at: the one named, else the first in its message, else ``""``."""
     if finding.state is not None:
         return finding.state
     message = finding.message
@@ -93,9 +86,10 @@ def _state_of(finding: _Finding) -> str:
 
 
 def with_fix(message: str) -> str:
-    """``message`` plus, for a core message that names the defect and not the fix, how to fix
-    it in parentheses; any other message unchanged. Used by ``CheckReport.repair_text`` and by
-    the meta-builder for the loader errors of its own assembly. Never raises."""
+    """``message`` plus, for a core message that names only the defect, the fix in parentheses.
+
+    Any other message is returned unchanged. Never raises.
+    """
     for needle, fix in _FIXES:
         if needle in message:
             return f"{message} ({fix})"
@@ -104,14 +98,14 @@ def with_fix(message: str) -> str:
 
 @dataclass(frozen=True)
 class CheckFinding:
-    """One defect: ``severity`` is ``error`` or ``warning``, ``code`` the defect,
-    ``state`` the state id it sits at (``""`` for the document), ``message`` one sentence.
-    ``fix`` is the repair instruction of a finding that computes its own (``""`` otherwise:
-    ``with_fix`` then adds the static one). ``state``, ``message`` and ``fix`` may quote
-    model-authored text: ``CheckReport.repair_text`` is the only way they should reach a prompt.
-    ``role`` and ``subject`` are set only by the catalog errors of ``core.verify.roles`` (the
-    role the finding is about and the connection, approval or tool name it found missing); they
-    are plain data for the engine's refusal of the same defect and are never shown or dumped."""
+    """One defect: a ``code``, the ``state`` it sits at (``""`` for the document), one sentence.
+
+    ``fix`` is the repair instruction of a finding that computes its own. ``state``,
+    ``message`` and ``fix`` may quote model-authored text: they reach a prompt only
+    through ``CheckReport.repair_text``. ``role`` and ``subject`` are set only by
+    the role catalog errors (the role and the missing connection, approval or tool
+    name), as data for the engine's refusal; they are never shown or dumped.
+    """
 
     severity: Literal["error", "warning"]
     code: str
@@ -124,7 +118,7 @@ class CheckFinding:
 
 @dataclass(frozen=True)
 class CheckReport:
-    """The verdict of ``check_fsm``: ``findings`` in order (validator, flow, rules), the
+    """The verdict of a check: ``findings`` in order (validator, flow, rules), the
     validator's ``info`` lines and the FSM name."""
 
     fsm_name: str
@@ -141,8 +135,7 @@ class CheckReport:
 
     @property
     def load_errors(self) -> list[str]:
-        """The errors of the loader and the validator only, not the flow defects: what a
-        hand-written FSM must clear to be stored (``core.fsm_library``)."""
+        """The errors of the loader and the validator only: what a library save must clear."""
         # This, not `is_valid`, is the save gate; never refuse on a flow error (most shipped example FSMs have one).
         return [
             f.message
@@ -157,12 +150,11 @@ class CheckReport:
 
     @property
     def needs_repair(self) -> bool:
-        """An error or a warning worth asking the model to fix (not a path-length note)."""
+        """True when a finding is worth asking the model to fix (not a design note)."""
         return bool(self._repairable())
 
     def as_dict(self) -> dict[str, Any]:
-        """The ``fsm-llm-validate`` JSON shape: ``fsm_name, is_valid, errors, warnings, info``.
-        Equal to the validator's own ``as_dict()`` when no flow or rule finding is added."""
+        """The ``fsm-llm-validate`` JSON shape: ``fsm_name, is_valid, errors, warnings, info``."""
         return {
             "fsm_name": self.fsm_name,
             "is_valid": self.is_valid,
@@ -172,9 +164,12 @@ class CheckReport:
         }
 
     def as_verdict(self) -> dict[str, Any]:
-        """The shape of ``as_dict`` with ``fsm-llm-validate``'s verdict: ``is_valid`` and
-        ``errors`` are ``load_errors``; ``warnings`` the validator's, then every flow and rule
-        finding's message (never flipping ``is_valid``); ``check`` lists those findings."""
+        """The shape of ``as_dict`` with the verdict of ``fsm-llm-validate``.
+
+        ``is_valid`` and ``errors`` are ``load_errors``. ``warnings`` are the
+        validator's, then the message of every flow and rule finding (a flow error
+        never flips ``is_valid``). ``check`` lists those findings.
+        """
         extra = [f for f in self.findings if f.code not in _VALIDATOR_CODES]
         own = [
             f.message
@@ -213,12 +208,12 @@ class CheckReport:
         return [f for f in self.findings if f.code not in _NOT_REPAIRED]
 
     def repair_text(self, cap: int = 2000) -> str:
-        """The repairable findings as text for a repair turn: one line each,
-        ``CODE [state]: message (fix)``, at most ``cap`` characters, then ``and K more``.
-        Control-stripped, one line each, ``[ ] < >`` defanged, so a quoted model-authored
-        name cannot spell a fence or tag. The message and the fix are each kept to
-        ``_REPAIR_PART_CHARS``, so a long state name in the message can never cut the fix away.
-        Never raises."""
+        """The repairable findings as text for a repair turn.
+
+        One line each, ``CODE [state]: message (fix)``, at most ``cap`` characters,
+        then ``and K more``. Control-stripped and ``[ ] < >`` defanged, so a quoted
+        model-authored name cannot spell a fence or tag. Never raises.
+        """
         lines: list[str | None] = []
         seen: set[str] = set()
         for f in self._repairable():
@@ -256,8 +251,8 @@ def _router(state: State) -> bool:
 
 
 def _rules(states: dict[str, State]) -> list[CheckFinding]:
-    """The model-free rules, over conversation states only (the other kinds do not reply
-    or extract the way these rules assume)."""
+    """``hollow-state``, ``negation-operands`` and ``silent-state``, over conversation
+    states only (the other kinds do not reply or extract the way these rules assume)."""
     found: list[CheckFinding] = []
     for sid, state in states.items():
         if kind_of(state).name != "conversation":
@@ -301,8 +296,10 @@ def _rules(states: dict[str, State]) -> list[CheckFinding]:
 
 
 def _waits_for(edge: Transition) -> set[str]:
-    """The keys ``edge`` waits for when every condition is a bare existence gate (keys, no
-    ``logic``); empty for an unconditional edge or one that tests a value."""
+    """The keys ``edge`` waits for when every condition is a bare existence gate.
+
+    Empty for an unconditional edge or one that tests a value.
+    """
     keys: set[str] = set()
     for c in edge.conditions or []:
         if c.logic is not None or not c.requires_context_keys:
@@ -312,9 +309,10 @@ def _waits_for(edge: Transition) -> set[str]:
 
 
 def _delete_and_redirect(states: dict[str, State], sid: str) -> str:
-    """The one structural fix of a pass-through state ``sid``: delete it and redirect the edge
-    into it (a gate shifted one question ahead is not a fix, so none is offered). Names the
-    predecessor and the successor when each is unique, else the generic form."""
+    """The fix of a pass-through state ``sid``: delete it and redirect the edge into it.
+
+    Names the predecessor and the successor when each is unique, else the generic form.
+    """
     into = [p for p, s in states.items() if p != sid and _leads_to(s, sid)]
     out = {e.target_state for e in states[sid].transitions or []} - {sid}
     head = f"Delete state '{sid}'. Point "
@@ -332,12 +330,13 @@ def _leads_to(state: State, target: str) -> bool:
 def _pass_through(
     definition: FSMDefinition, inputs: Iterable[str]
 ) -> list[CheckFinding]:
-    """``pass-through-gate``: a conversation state, not the first, whose every edge waits
-    only for keys that the edges into it ALREADY GATED ON along every path (``flow``'s
-    guaranteed set: a key a state merely declares in ``required_context_keys``, or one an
-    unconditional edge passed over, is not collected), so the gate is open on entry and the
-    state cannot wait for the user. Existence gates only: a value test may still fail, so the
-    state may wait; an unconditional edge is another rule."""
+    """``pass-through-gate``: a state whose gates are already open on entry.
+
+    A conversation state, not the first, whose every edge waits only for keys that
+    the edges into it ALREADY GATED ON along every path (``flow``'s guaranteed set),
+    so it cannot wait for the user. Existence gates only: a value test may still
+    fail, and an unconditional edge is another rule.
+    """
     states, given = definition.states, _guaranteed(definition, frozenset(inputs))
     found: list[CheckFinding] = []
     for sid, state in states.items():
@@ -378,13 +377,13 @@ def _narration(definition: FSMDefinition) -> list[CheckFinding]:
     """``narration-state``: a conversation state, not the first, that only narrates and whose
     winning edge is open, so it moves on at the user's next message whatever that says.
 
-    The winning edge is open when the edges with no gate name exactly one target at their lowest
-    priority ``P``, that target is not the state itself and no gated edge at ``P`` names another
-    target (a gated tie, a self-loop or an open tie is a state that can stay or ask the
-    classifier). The state only narrates when its ``response_instructions`` hold no ``?`` and no
-    whole word ``ask`` and it declares no extraction of any kind; a state with no
-    ``response_instructions`` at all is ``silent-state``'s and is skipped. Static: no condition is
-    evaluated. The rule is the one of ``findings/fsm-runtime-interactivity.md`` (4), rule D."""
+    The winning edge is open when the edges with no gate name exactly one target at
+    their lowest priority ``P``, that target is not the state itself and no gated
+    edge at ``P`` names another target. The state only narrates when its
+    ``response_instructions`` hold no ``?`` and no whole word ``ask`` and it declares
+    no extraction; a state with no ``response_instructions`` is ``silent-state``'s.
+    Static: no condition is evaluated.
+    """
     found: list[CheckFinding] = []
     for sid, state in definition.states.items():
         edges = state.transitions or []
@@ -435,17 +434,15 @@ def _narration(definition: FSMDefinition) -> list[CheckFinding]:
 
 # `redundant-gate` is a repaired warning of `check_fsm` only: a gated and an open edge to the SAME target with no edge able to win between them.
 def _redundant_gates(definition: FSMDefinition) -> list[CheckFinding]:
-    """``redundant-gate``: a conversation state with an edge that has a gate and an edge that
-    has none, to the same target, where the open edge is tried at the same priority as the gate
-    or after it and nothing else can win in between, so the state goes to that target whether
-    the gate holds or not.
+    """``redundant-gate``: a gated and an open edge to the same target, so the state
+    goes there whether the gate holds or not.
 
-    Per state and target: let ``P_o`` be the lowest priority number of the open edges to the
-    target and ``P_g`` that of a gated edge to it with ``P_g <= P_o`` (a gated edge tried after
-    the open one is ``shadowed-edge``'s). The gate is redundant when no edge to ANOTHER target
-    is open at ``P_o`` or lower (it would win, and the open edge is never reached) and none is
-    gated at a priority from ``P_g`` to ``P_o`` (it could win the turn the gate fails, so the gate
-    matters). Static: no condition is evaluated."""
+    Per state and target: let ``P_o`` be the lowest priority number of the open
+    edges to the target and ``P_g`` that of a gated edge to it with ``P_g <= P_o``
+    (a gated edge tried after the open one is ``shadowed-edge``'s). The gate is
+    redundant when no edge to ANOTHER target is open at ``P_o`` or lower and none is
+    gated at a priority from ``P_g`` to ``P_o``. Static: no condition is evaluated.
+    """
     found: list[CheckFinding] = []
     for sid, state in definition.states.items():
         edges = state.transitions or []
@@ -477,7 +474,7 @@ def _redundant_gates(definition: FSMDefinition) -> list[CheckFinding]:
                     f"state '{sid}' has edges to '{target}' with and without a condition, "
                     "so the condition decides nothing",
                     # the imperative first, naming the edge: a text cut at the cap keeps the
-                    # part that matters (plan fbd481b2 step 8.1)
+                    # part that matters
                     f"remove the edge to '{target}' that has no condition (remove_transition); "
                     "do not delete the conditional edge instead, its key is then no longer "
                     "collected",
@@ -495,52 +492,25 @@ def check_fsm(
 ) -> CheckReport:
     """Check the FSM definition ``data`` (a dict as loaded from JSON) as a whole.
 
-    Interface contract (callers: the meta-builder judge, the library save, the monitor
-    validate route):
-        data: any value, never mutated. ``inputs``: key names the driver provides at the
-        initial state. Returns a ``CheckReport``. The flow and rule findings run only on a
-        definition that loads.
+    ``data`` is never mutated; ``inputs`` are the key names the driver provides at
+    the initial state. Never raises for a document; a MALFORMED ``catalog`` (a host
+    bug) raises ``ValueError`` first. A document with a ``template`` header is
+    EXPANDED with ``options`` first, so the report judges the definition that runs
+    (a failed expansion is one ``structure`` error).
 
-        Errors: a loader or validator error, an FSM that does not load, and a flow defect of
-        ``_FLOW_ERRORS`` (data flow and liveness).
+    Errors: a loader or validator error and the flow defects of ``_FLOW_ERRORS``.
+    Warnings: the validator's, the other flow codes and, on a definition that
+    loads, these rules (a bare existence gate counts as a gate):
 
-        Warnings: the validator's, the other flow codes (such as ``bulk-extraction`` and
-        ``path-exceeds-budget``) and these rules:
-
-        - ``hollow-state``: ``required_context_keys`` declared and every edge out
-          unconditional.
-        - ``silent-state``: no ``response_instructions`` (a router, which extracts nothing and
-          tests a value on every edge, is exempt).
-        - ``negation-operands``: ``!`` or ``!!`` with more than one operand (``!`` reads only
-          the first, ``!!`` is then always false).
-        - ``pass-through-gate``: every edge out of a non-initial state waits only for keys
-          every path into it already collected.
-        - ``narration-state``: a non-initial state that only narrates (no ``?`` or word "ask",
-          no extraction) and whose winning edge has no gate, so it moves on at the user's next
-          message. A note: never repaired.
-        - ``redundant-gate``: an edge with a condition and another to the SAME target with
-          none, nothing able to win between them.
-        - ``unused-role``: a ``roles`` entry no state names.
-        - the team rules of ``team.py``: ``team-unknown-member`` (an error that is no load
-          error), ``wait-unsent-notice`` and ``spawn-unjoined``.
-
-        A bare existence gate (keys, no ``logic``) counts as a gate.
-
-        ``catalog``: ``None`` (the default) judges nothing about the host. A ``RoleCatalog``,
-        any object with ``facts()`` (such as ``roles.RoleFacts``) or a mapping of the facts
-        shape adds the role catalog rules of ``roles.py`` for a definition that declares
-        roles: the errors ``role-connection-unknown``, ``role-tool-unknown``,
-        ``role-approval-unknown``, ``role-flagged-tool-no-approval`` and
-        ``role-approval-without-tools`` and the warnings ``role-side-effect-unapproved`` and
-        ``role-taint`` (a note, never repaired). A definition with no roles gets the same
-        report with or without a catalog.
-
-        ``options``: template options. A document with a top-level ``template`` header is
-        EXPANDED first, so the report judges the definition that runs; a failed expansion is
-        one ``structure`` error starting "Template expansion failed".
-
-        Never raises for a document; a MALFORMED ``catalog`` (a host bug) raises
-        ``ValueError`` before anything is checked.
+    - ``hollow-state``: required keys declared and every edge out unconditional.
+    - ``silent-state``: no ``response_instructions`` (a router is exempt).
+    - ``negation-operands``: ``!`` or ``!!`` with more than one operand.
+    - ``pass-through-gate``: every edge out waits only for keys already collected.
+    - ``narration-state``: only narrates and its winning edge has no gate (a note).
+    - ``redundant-gate``: a gated and an open edge to the SAME target.
+    - ``unused-role``: a ``roles`` entry no state names.
+    - the team rules (``team.py``) and, given a ``catalog`` (a ``RoleCatalog``, an
+      object with ``facts()`` or a facts mapping), the role rules (``roles.py``).
     """
     # lazy: `roles.py` takes `CheckFinding` from this module, so the import cannot sit at the top
     from .roles import catalog_findings, read_facts, unused_role_findings
@@ -622,9 +592,10 @@ def check_fsm(
 def _body_findings(
     envelope: Any, definition: FSMDefinition | None, facts: Any
 ) -> list[CheckFinding]:
-    """The team rules and, given ``facts``, the catalog rules over the FSM body of a loaded
-    envelope (``definition`` when the load sequence already built it): ``[]`` for a body that
-    is not a mapping and a body (a pattern template) that does not load as an FSM."""
+    """The team rules and, given ``facts``, the catalog rules over the FSM body of an envelope.
+
+    ``[]`` for a body that is no mapping or (a pattern template) does not load as an FSM.
+    """
     from .roles import catalog_findings
     from .team import team_findings
 
@@ -652,19 +623,17 @@ def check_executable(
     origin: str = "model",
     catalog: Any = None,
 ) -> CheckReport:
-    """``load_executable`` as one ``CheckReport`` (callers: ``core.executable_library``, the repair loop).
+    """``load_executable`` as one ``CheckReport``.
 
-    ``allow``, ``bases``, ``resolver`` and ``origin`` are its arguments (``origin="model"`` applies
-    V7; a preset needs ``bases``). One finding per verdict line: ``code`` is the load
-    step (``schema``, ``body``, ``variables``, ``inputs``, ``contract``, ``names``, ``model``),
-    ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. An envelope whose FSM
-    body loads also gets the team rules of ``team.py`` over that body, and, given a
-    ``catalog`` (the one of ``check_fsm``), the role catalog rules of ``roles.py``, each finding
-    with its own code and ``state``. The ``unused-role`` rule is not run here, as no other rule
-    of ``check_fsm`` is. A pattern body that is a template (it does not
-    load as an FSM) has no roles to judge. Never raises for a bad document, but a
-    MALFORMED ``catalog`` (a host bug) raises ``ValueError`` first; lazy: the load sequence is
-    imported inside the call.
+    ``allow``, ``bases``, ``resolver`` and ``origin`` are its arguments; the default
+    ``origin="model"`` applies V7, and a preset needs ``bases``. One finding per
+    verdict line: ``code`` is the load step (``schema``, ``body``, ``variables``,
+    ``inputs``, ``contract``, ``names``, ``model``) and ``state`` is ``""``.
+
+    An envelope whose FSM body loads also gets the team rules and, given a
+    ``catalog``, the role catalog rules over that body; no other rule of
+    ``check_fsm`` runs here. Never raises for a bad document; a MALFORMED
+    ``catalog`` raises ``ValueError`` first.
     """
     from .executable import _load_executable
     from .roles import read_facts

@@ -1,27 +1,19 @@
 """V7 of ``load_executable``: what a model-origin document may not claim, require, declare or set.
 
-``_model_problems(envelope, allow, bodies)`` returns the refusal lines of a document that
-a model wrote: claims it may not make (``requires``, lifecycle), tools and call targets
-off the allow-list, and the settings of a body it may not carry (persona, roles, model
-settings, regex patterns, synthesize, parallel and wait states, ``origin``, reserved,
-internal, secret-looking or handler-only ``set``, ``clear`` and ``call.returns`` keys, and a
-``call`` that evaluates a graph).
-``_declared_entries`` reads the tool names or call targets the RAW states declare. A
-model-authored name reaches a message through ``fsm_llm.text.shown``. Every function is pure: it reads the dicts it is given, calls no model and
-executes nothing from the document.
+V7 judges the content, never a claim of the document:
 
-The policy gate of a graph that is a VALUE (``call.eval``) is ``eval_gate.py``, built on the
-predicates below.
+- every ``requires`` name, llm tool and ``call`` target is on the allow-list
+  (``None`` is empty), and a call target is also in ``requires.executables``;
+- ``requires.tools`` names its tools and ``lifecycle`` is ``draft``;
+- the body carries no persona, template syntax, ``roles`` table, state ``role``
+  or ``origin``, no form of ``unwritable_forms``, no key of the ``*_SETTING_KEYS``
+  tuples and no validation-rule ``pattern``;
+- no key it names is reserved, internal or secret-looking, and none it writes is
+  handler-only.
 
-It is also the ONE home of the predicates V7 shares with synthesis gate G5
-(``synthesis/policy.py`` imports them): ``refused_key_kinds``, ``document_refusals``,
-``state_claim_refusals``, ``setting_refusals``, ``declared_names``, ``MODEL_SETTING_KEYS``.
-A predicate answers with G5's refusal codes; V7 words its own line for a code and G5 its own
-message, and each keeps its own policy (V7 the allow-lists, G5 the limits and shapes). Where a
-raw state names a context key is read through ``key_positions``, as by G5 and the eval gate.
-
-Imports no engine module and no ``synthesis``; lazy like ``core.verify.executable``,
-which imports it.
+This is the ONE home of the predicates V7 shares with synthesis gate G5 and the
+``call.eval`` gate: add a refusal here, never in one gate alone. A predicate
+answers with G5's codes; each gate words its own message. Imported lazily.
 """
 
 from __future__ import annotations
@@ -57,8 +49,10 @@ def declared_names(
     state: dict[str, Any],
     reader: Literal["raw_declared_tools", "raw_declared_targets"],
 ) -> list[str | None]:
-    """What the kinds of a RAW state declare through the ``KindSpec`` hook *reader*: one entry
-    per name, ``None`` for a name that cannot be read (a model's dict, never a typed state)."""
+    """What the kinds of a RAW state declare through the ``KindSpec`` hook *reader*.
+
+    One entry per name, ``None`` for a name that cannot be read.
+    """
     return [name for spec in raw_kinds(state) for name in getattr(spec, reader)(state)]
 
 
@@ -67,9 +61,8 @@ def _declared_entries(
     reader: Literal["raw_declared_tools", "raw_declared_targets"],
 ) -> list[str | None]:
     """``declared_names`` over every RAW state of the body *fsm*."""
-    # The states as the loader will read them: a body that declares 4.x and holds the old
-    # state field `completion` loads as `llm` (`legacy.read_older_definition`), so its tools are
-    # judged here too, never skipped.
+    # The states as the loader will read them: a body of an older declared version that holds
+    # the state field `completion` loads as `llm`, so its tools are judged here too.
     try:
         fsm = read_older_definition(dict(fsm))
     except ValueError:
@@ -86,9 +79,8 @@ def _declared_entries(
 #: The keys of a classification entry that pick a model or tune its calls: always refused.
 MODEL_SETTING_KEYS = frozenset({"model", "prompt_config"})
 
-#: The keys of an `llm` state that tune its call or label it (plan b437dce8 step 23): a plain
-#: turn, a token limit and a purpose label are the operator's, refused by presence at model origin.
-# Operator settings of the compile document: a model never writes one, and V7 reads this same tuple through `setting_refusals`.
+#: The keys of an `llm` state that tune or label its call: the operator's, refused by presence
+#: at model origin. G5 and V7 read this one tuple through `setting_refusals`.
 LLM_SETTING_KEYS = ("plain", "max_tokens", "purpose", "functions", "say", "extract")
 
 
@@ -98,9 +90,12 @@ def refused_key_kinds(
     reserved: frozenset[str] = RESERVED_KEY_NAMES,
     internal_ok: bool = False,
 ) -> list[tuple[str, str]]:
-    """Why a model may not use the key *name*: ``(G5 code, words)`` pairs, ``[]`` when it may:
-    ``reserved-key`` (a name of *reserved*) or else ``internal-key`` (internal prefix, unless
-    *internal_ok*), then ``secret-key`` on its own. G5 emits every pair, V7 the first."""
+    """Why a model may not use the key *name*: ``(G5 code, words)`` pairs, ``[]`` when it may.
+
+    ``reserved-key`` (a name of *reserved*) or else ``internal-key`` (internal
+    prefix, unless *internal_ok*), then ``secret-key`` on its own. G5 emits every
+    pair, V7 the first.
+    """
     kinds: list[tuple[str, str]] = []
     if name in reserved:
         kinds.append(("reserved-key", "is reserved"))
@@ -112,9 +107,10 @@ def refused_key_kinds(
 
 
 def unwritable_forms() -> tuple[str, ...]:
-    """The fields of a RAW state a model may not write, by presence: the derived forms
-    (``synthesize``, ``retry``), then the config field of every kind whose spec is not
-    ``model_writable``."""
+    """The fields of a RAW state a model may not write, by presence.
+
+    The derived forms, then the config field of every kind that is not ``model_writable``.
+    """
     return (
         "synthesize",
         "retry",
@@ -123,14 +119,16 @@ def unwritable_forms() -> tuple[str, ...]:
 
 
 def document_refusals(doc: Mapping[str, Any]) -> list[str]:
-    """The G5 codes of what a model may not set at the top of a body, by presence: ``persona-set``,
-    ``template-set`` (a model never writes a template) and ``roles-set``, in that order."""
+    """The G5 codes of what a model may not set at the top of a body, by presence.
+
+    ``persona-set``, ``template-set`` and ``roles-set``, in that order.
+    """
     codes = []
     if doc.get("persona") is not None:
         codes.append("persona-set")
-    # The expander runs on an operator-written document only (plan 984b4c50 D-007): the header
-    # or any key of its syntax is refused whatever its values. Do NOT let `unknown-key` stand in
-    # (it names the header only) and do NOT expand a document to judge it.
+    # The expander runs on an operator-written document only: the header or any key of its
+    # syntax is refused whatever its values. Do NOT let `unknown-key` stand in (it names the
+    # header only) and do NOT expand a document to judge it.
     if template_syntax_found(doc):
         codes.append("template-set")
     # A model never writes a role: refuse the `roles` table and every `State.role` by presence, never entry by entry.
@@ -140,8 +138,10 @@ def document_refusals(doc: Mapping[str, Any]) -> list[str]:
 
 
 def state_claim_refusals(state: Mapping[str, Any]) -> list[str]:
-    """The G5 codes of the claims a model may not make on a state, by presence: ``role-set`` and
-    ``origin-set`` (only a macro expander stamps ``origin``; it is no harmless label)."""
+    """The G5 codes of the claims a model may not make on a state, by presence.
+
+    ``role-set`` and ``origin-set`` (only a macro expander stamps ``origin``).
+    """
     return [
         code
         for code, field in (("role-set", "role"), ("origin-set", "origin"))
@@ -150,9 +150,12 @@ def state_claim_refusals(state: Mapping[str, Any]) -> list[str]:
 
 
 def setting_refusals(state: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
-    """``(model-setting, key)`` for each ``MODEL_SETTING_KEYS`` key of a classification entry,
-    ``(llm-setting, key)`` for each ``LLM_SETTING_KEYS`` key of the ``llm`` object and
-    ``(regex-pattern, "")`` for each validation rule with a pattern (ReDoS) of a RAW state."""
+    """The ``(G5 code, key)`` pairs of the settings a RAW state may not carry.
+
+    ``llm-setting`` for each ``LLM_SETTING_KEYS`` key of the ``llm`` object,
+    ``model-setting`` for each ``MODEL_SETTING_KEYS`` key of a classification entry
+    and ``(regex-pattern, "")`` for each validation rule with a pattern (ReDoS).
+    """
     llm = state.get("llm")
     if isinstance(llm, dict):
         for key in LLM_SETTING_KEYS:
@@ -173,9 +176,11 @@ def setting_refusals(state: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
 def expression_reads(
     expression: object, *, visits: bool = True
 ) -> tuple[list[str], bool]:
-    """``(the sorted names a model-written expression is judged by, whether it reads a key by a
-    computed or empty name)``; ``([], False)`` for malformed logic (V3's and G1's finding).
-    ``visits`` false leaves out the reads of the visit counter."""
+    """``(sorted names an expression is judged by, whether it reads a computed or empty name)``.
+
+    ``([], False)`` for malformed logic (another check's finding). ``visits`` false
+    leaves out the reads of the visit counter.
+    """
     try:
         return (
             sorted(logic_model_reads(expression, visits=visits)),
@@ -230,11 +235,13 @@ _V7_NAMED_POSITIONS = frozenset(
 def arrival_key_problems(
     where: str, state: Mapping[str, Any], handler_only: frozenset[str]
 ) -> list[str]:
-    """V7: the context keys a RAW state names (``key_positions``) that a model may not use and
-    the secret-looking `call` parameters; also the two reads that show no name: a `set` of a
-    computed or empty name and the string form of `call.inputs`. A handler-only name is refused
-    where the state writes it through `set`, `clear` or `call.returns` and where a `set` or
-    input expression reads it. A message names the key (capped) and never a value."""
+    """V7: the context keys and `call` parameters of a RAW state that a model may not use.
+
+    Also the two reads that show no name: a `set` of a computed or empty name and
+    the string form of `call.inputs`. A handler-only name is refused where the
+    state writes it through `set`, `clear` or `call.returns` and where a `set` or
+    input expression reads it. A message names the key (capped), never a value.
+    """
     assignments = state.get("set")
     call = state.get("call")
     inputs = call.get("inputs") if isinstance(call, dict) else None
@@ -305,9 +312,9 @@ _STATE_LINES = {
 }
 
 
-#: The keys of a ``call`` state a model never writes, whatever the target (plan b437dce8 steps 9
-#: and 11, plan 8525c797 D-003): the graph a call evaluates, the caller's history, and the run a
-#: spawn starts with its inbox, roster name and handle key. G5 and V7 read this one tuple.
+#: The keys of a ``call`` state a model never writes, whatever the target: the graph a call
+#: evaluates, the caller's history, and the run a spawn starts with its inbox, roster name and
+#: handle key. G5 and V7 read this one tuple.
 CALL_SETTING_KEYS = ("eval", "preserve_history", "spawn", "inbox", "as", "handle_key")
 
 _CALL_SETTING_LINES = {
@@ -326,8 +333,7 @@ def call_setting_refusals(state: Mapping[str, Any]) -> list[str]:
 
 
 def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
-    """V7: the persona, roles, model settings, regex patterns, synthesize, parallel and wait
-    states, `origin` and the `set` and `clear` keys of a body."""
+    """V7: the settings, claims, forms and key names one body may not carry."""
     problems = [_BODY_LINES[code] for code in document_refusals(fsm)]
     states = fsm.get("states")
     handler_only = frozenset(strings_of(fsm.get("handler_only_keys")))

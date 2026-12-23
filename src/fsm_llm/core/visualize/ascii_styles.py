@@ -30,30 +30,18 @@ def generate_enhanced_ascii_diagram(
     states: dict[str, Any],
     state_metrics: dict[str, dict[str, Any]],
 ) -> list[str]:
-    """
-    Generate an enhanced ASCII diagram of the FSM.
+    """The lines of the full diagram: one box per state, stacked, with arrows.
 
-    Args:
-        graph: Dictionary mapping state_id to list of (target, desc, keys) tuples
-        initial_state: ID of the initial state
-        terminal_states: Set of terminal state IDs
-        states: Dictionary containing state definitions
-        state_metrics: Dictionary of metrics for each state
-
-    Returns:
-        list of strings representing the ASCII diagram
+    ``graph`` maps a state id to a list of ``(target, description, keys)`` tuples.
     """
-    # Organize states in a logical order
     ordered_states = sort_states_logically(
         states, initial_state, terminal_states, state_metrics
     )
 
-    # Create state boxes
     state_boxes = build_state_boxes(
         ordered_states, initial_state, terminal_states, states
     )
 
-    # Generate the diagram layout
     diagram_lines = []
 
     # First, stack states vertically

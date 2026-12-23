@@ -97,15 +97,9 @@ _ELLIPSIS = "…"
 
 
 def _fit(content: str, width: int) -> str:
-    """Shorten ``content`` to ``width``, VISIBLY and without losing the tail.
+    """Shorten ``content`` to ``width`` characters, VISIBLY and without losing the tail.
 
-    Args:
-        content: the row's logical text.
-        width: the exact number of characters available.
-
-    Returns:
-        ``content`` unchanged when it fits, otherwise ``head + "…" + tail`` of
-        exactly ``width`` characters.
+    Unchanged when it fits, else ``head + "…" + tail`` of exactly ``width`` characters.
     """
     # Middle elision, never `content[:width]`: the ellipsis makes the loss visible and the kept tail keeps same-prefix ids distinguishable.
     if len(content) <= width:
@@ -118,16 +112,10 @@ def _fit(content: str, width: int) -> str:
 
 
 def _states_box_row(vertical: str, content: str) -> str:
-    """Render one content row of a STATES-section mini box.
+    """One content row of a STATES-section mini box, of a fixed width.
 
-    Args:
-        vertical: the box style's vertical glyph (``BOX_STYLES[...]["vertical"]``).
-        content: the row's text WITHOUT either border glyph, and without any
-            padding — this function owns both.
-
-    Returns:
-        A row of exactly ``_STATES_BOX_INNER_WIDTH + 6`` characters, so that every
-        row of every box lines up with the section's outer border.
+    ``vertical`` is the box style's vertical glyph. ``content`` is the row's text
+    WITHOUT border glyphs or padding: this function owns both.
     """
     # `_fit` before `.ljust(width)` is load-bearing (`ljust` never shortens, a long id pushed the border out); callers never pre-pad `content`.
     width = _STATES_BOX_INNER_WIDTH
@@ -135,22 +123,15 @@ def _states_box_row(vertical: str, content: str) -> str:
 
 
 # Width, in characters, of the content area between the outer "│ " and " │" of any
-# top-level section box (METADATA, PERSONA, STATES, TRANSITIONS). The box border is
-# "┌" + 60 * "─" + "┐" = 62 columns, so a content row is 1 + 1 + 58 + 1 + 1 = 62.
+# top-level section box (METADATA, PERSONA, STATES, TRANSITIONS).
 _SECTION_BOX_INNER_WIDTH = 58
 
 
 def _section_box_row(content: str) -> str:
-    """Render one content row of a top-level section box.
+    """One content row of a top-level section box, as wide as the section's border.
 
-    Args:
-        content: the row's text WITHOUT either border glyph and without padding —
-            this function owns both. Callers pass the full logical line
-            (``f"Initial State: {state_id}"``), not a pre-``ljust``-ed fragment.
-
-    Returns:
-        A row of exactly ``_SECTION_BOX_INNER_WIDTH + 4`` == 62 characters, matching
-        the section's own border, for ANY input including one longer than the box.
+    ``content`` is the full logical line WITHOUT border glyphs or padding: this
+    function owns both, for ANY input including one longer than the box.
     """
     # Every bordered row goes through this helper; never a per-row `.ljust(N)` literal (hand-counted widths drift and never truncate).
     width = _SECTION_BOX_INNER_WIDTH
@@ -280,12 +261,9 @@ def find_longest_path(graph: dict[str, list], initial_state: str) -> int:
     """The number of states on the longest path from ``initial_state``.
 
     A transition back to a state already on the current path (a loop) is not
-    followed, so every state is visited once. Exact for a graph without loops.
-    With loops it is a LOWER BOUND of the longest simple path (never above it):
-    a state's best length is memoised under the path that first reached it and
-    reused under another, so the answer can depend on the order of the
-    transitions. The exact value is NP-hard in general, and a diagram label
-    does not need it.
+    followed. Exact for a graph without loops. With loops it is a LOWER BOUND of
+    the longest simple path, and it can depend on the order of the transitions:
+    the exact value is NP-hard, and a diagram label does not need it.
     """
     # best[s]: states on the longest path that starts at s (s included)
     best: dict[str, int] = {}
@@ -386,9 +364,10 @@ def sort_states_by_depth(
 
 
 def _box_row(vertical: str, content: str, box_width: int) -> str:
-    """One row of a STATE DIAGRAM box: ``vertical``, a space, ``content``,
-    padded or elided (``_fit``, head and tail kept) to ``box_width`` columns with
-    the closing ``vertical`` last. ``content`` is the text without borders."""
+    """One row of a STATE DIAGRAM box, padded or elided to ``box_width`` columns.
+
+    ``content`` is the text without borders.
+    """
     return _fit(f"{vertical} {content}", box_width - 1).ljust(box_width - 1) + vertical
 
 

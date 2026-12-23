@@ -1,77 +1,16 @@
 """``load_executable``: the load sequence V1 to V5 and V7 of an executable document.
 
-One call reports EVERY failure it can find, each line tagged by its step: ``[schema]`` (V1,
-``parse_executable``; a failure ends the call; a 1.x document is one line naming the command
-that converts it), ``[body]`` (V2, ``FSMValidator`` over the FSM body, errors, warnings and
-info copied), ``[variables]`` and ``[inputs]`` (V4: no caller
-input renders into instruction or persona text), ``[contract]`` (V5, the data-flow and
-liveness analyses against the declared contract; WARNINGS for an FSM body, so a
-built-in is never refused by such a finding, except ``undeclared-input`` of an FSM document
-(no pattern) of origin ``model``, an error), ``[names]`` (V3: the llm tool names and the
-``roles`` tool names against a listed ``requires.tools``, and every required name through
-the injected resolver) and ``[model]`` (V7, only for ``origin="model"``). V6 (strict mode)
-is not built.
+One call reports EVERY failure it can find, each line tagged by its step:
+``[schema]`` (V1; a failure ends the call), ``[body]`` (V2, ``FSMValidator`` over
+the FSM body), ``[names]`` (V3, tool names against ``requires.tools`` and the
+resolver), ``[variables]`` and ``[inputs]`` (V4, no caller input renders into
+instruction text), ``[contract]`` (V5, the flow analyses, as warnings) and
+``[model]`` (V7, only for ``origin="model"``; the rules are in
+``executable_model``). A ``pattern`` takes the sequence over INSTANCES.
 
-A ``pattern`` document takes the sequence over INSTANCES
-(``core.verify.executable_pattern``): V2 checks the default instance and, when it has
-variants, the one with every variant applied; V4 also refuses a ``{{name}}`` that is not a
-declared variable and a free-text option in instruction text; V3 also holds the ``hitl``
-capability and a ``call`` state that sets ``approval_required`` equal; V7 also refuses what
-binds code. Which documents are patterns is ``executable.adapter_label``.
-
-Interface contract:
-
-``load_executable(data, *, variables=None, resolver=None, origin="operator", allow=None,
-bases=None, base_unavailable=False) -> (envelope | None, FSMValidationResult)``.
-
-- ``data``: anything; a non-document, a document nested too deep or one the models refuse is
-  an invalid result, never an exception. The envelope is returned only when the result is
-  valid.
-- ``variables``: ``None`` checks the template as written (declared variables are noted, not
-  required); a mapping, possibly empty, fills them first: a missing, undeclared or non-text
-  value is a ``[variables]`` error, and V2 then checks the FILLED body.
-- ``resolver``: ``Callable[[str, str], bool]`` called with ``(category, name)``, the
-  category one of ``tools``, ``callables``, ``executables``. ``None`` skips resolution. This
-  module reads no registry.
-- ``bases`` (``id -> ExecutableEnvelope | None``): where a PRESET (a pattern whose body
-  ``extends`` another) finds its base. What is returned is the FLAT envelope
-  (``core.definitions.executable_preset``), checked like any pattern. A preset with no
-  ``bases``, an unknown base, a cycle or a chain over ``MAX_EXTENDS_DEPTH`` is one
-  ``[schema]`` error.
-- ``base_unavailable``: see ``load_executable``.
-- ``origin``: ``"operator"`` (a file a person wrote: V7 never applies) or ``"model"``
-  (model-written text: V7 applies).
-- ``allow``: category to the names a model may require or use; ``None`` is empty, so every
-  name is refused (fail closed).
-
-V7, judged on the content, never on a claim of the document:
-
-- Every ``requires`` tool, callable and executable is on ``allow``. Every llm tool and
-  ``call`` target the BODY declares (as written and as filled) is on ``allow`` whatever
-  ``requires`` says, and a call target is also in ``requires.executables``.
-- ``requires.tools`` may not be ``"some"``, nor ``"none"`` beside declared tools;
-  ``lifecycle`` is ``draft``.
-- The body carries no persona, template syntax, non-empty ``roles`` table, state ``role``,
-  state ``origin``, ``synthesize`` state, ``model`` or ``prompt_config`` on a
-  classification entry or validation-rule ``pattern`` (the predicates are shared with
-  synthesis gate G5, ``executable_model``).
-- Its ``set``, ``clear`` and ``call`` keys name nothing reserved, internal-prefixed,
-  secret-looking or handler-only, no ``set`` reads a computed or empty name and
-  ``call.inputs`` is not the string form.
-- A preset is judged AS WRITTEN: its base must be on ``allow["executables"]`` and it may not
-  write ``requires.tools`` ``"none"`` (that would replace its base's claim).
-- A graph body may carry no ``variants``, declared options or ``agent.context_seed``.
-
-V7 is not gate G5: text length, unknown keys and priorities stay G5's.
-Lifecycle, capabilities and contract are CLAIMS of the document, never authorization.
-
-Model-authored text (names, keys, state ids) is capped and control-stripped before it
-reaches a line (``fsm_llm.text.capped_line``): a line may be shown to a model by a repair
-loop.
-
-Imports no engine module, calls no model and executes nothing from the document. Lazy:
-nothing imports it at module top (callers import it inside the function), so
-``import fsm_llm`` and ``fsm-llm-validate`` on an FSM file never load it.
+Lifecycle, capabilities and contract are CLAIMS, never authorization. A line may
+be shown to a model, so model-authored text is capped and control-stripped first.
+The module reads no registry, calls no model and is imported lazily.
 """
 
 from __future__ import annotations
@@ -133,10 +72,7 @@ def _tool_names(fsm: Mapping[str, Any]) -> set[str]:
 
 
 def _role_tool_names(fsm: Mapping[str, Any]) -> set[str]:
-    """The tool names the RAW ``roles`` table lists (``Role.tools``), read from the dict so a
-    body that does not load is still judged: a role that holds a tool needs it in
-    ``requires.tools`` as an llm state does.
-    """
+    """The tool names the RAW ``roles`` table lists (a body that does not load is still read)."""
     roles = fsm.get("roles")
     names: set[str] = set()
     for role in roles.values() if isinstance(roles, dict) else ():
@@ -147,8 +83,8 @@ def _role_tool_names(fsm: Mapping[str, Any]) -> set[str]:
 
 
 class _Verdict:
-    """The lines of one load. A step files a line under its tag as it finds it and ``finish``
-    writes them in tag order, so the order of the steps is not the order of the report."""
+    """The lines of one load: a step files a line under its tag and ``finish`` writes
+    them in tag order, so the order of the steps is not the order of the report."""
 
     def __init__(self, name: str) -> None:
         self.result = FSMValidationResult(name)
@@ -191,7 +127,7 @@ def _read_document(
     base = written.body.extends
     if base is None:
         return written, written
-    try:  # a preset (D-033): every later step sees the flat envelope
+    try:  # a preset: every later step sees the flat envelope
         if bases is None and base_unavailable:
             verdict.note(
                 "schema",
@@ -240,8 +176,10 @@ def _fill_variables(
 def _check_bodies(
     verdict: _Verdict, instances: list[dict[str, Any]]
 ) -> FSMDefinition | None:
-    """V2: ``FSMValidator`` over each instance of the body. Returns the definition the first
-    one loaded as, ``None`` when there is none."""
+    """V2: ``FSMValidator`` over each instance of the body.
+
+    Returns the definition the first one loaded as, or ``None``.
+    """
     definition = None
     default_errors: set[str] = set()
     for index, instance in enumerate(instances):
@@ -302,7 +240,7 @@ def _check_text(
                 "warning",
                 f"{_placeholder(name)} is not a declared variable",
             )
-        else:  # the declared variables are the one text channel of a template (D-012)
+        else:  # the declared variables are the one text channel of a template
             verdict.note(
                 "variables",
                 "error",
@@ -330,9 +268,10 @@ def _check_contract(
 ) -> None:
     """V5: the data-flow and liveness findings against the declared contract.
 
-    Warnings, except a read of a key nothing writes in a plain FSM document a model wrote
-    (*model_document*; a pattern template reads keys its host supplies): that call fails every
-    run, so the document is refused (the rule the workflow V5 had).
+    Warnings, so a built-in is never refused by one. The exception is
+    ``undeclared-input`` in a plain FSM document a model wrote (*model_document*; a
+    pattern template reads keys its host supplies): that read fails every run, so
+    the document is refused.
     """
     contract = envelope.contract
     findings = (
@@ -416,9 +355,11 @@ def _load_executable(
     bases: BaseLookup | None = None,
     base_unavailable: bool = False,
 ) -> tuple[ExecutableEnvelope | None, FSMValidationResult, FSMDefinition | None]:
-    """``load_executable`` plus the definition V2 loaded from ``envelope.body.fsm``, for a
-    caller that judges the body further: ``None`` when V2 loaded something else (a pattern
-    instance, a filled or expanded body) or nothing."""
+    """``load_executable`` plus the definition V2 loaded from ``envelope.body.fsm``.
+
+    The definition is ``None`` when V2 loaded something else (a pattern instance, a
+    filled or expanded body) or nothing.
+    """
     if origin not in ("operator", "model"):
         raise ValueError(f"origin must be 'operator' or 'model', not {origin!r}")
     if base_unavailable and origin != "operator":
@@ -433,7 +374,7 @@ def _load_executable(
     fsm, buildable = _fill_variables(verdict, envelope, pattern, variables)
 
     # an FSM body as written or filled; for a pattern its DEFAULT instance and its instance
-    # with every variant applied once (D-012)
+    # with every variant applied once
     instances: list[dict[str, Any]] = [fsm] if pattern is None and fsm else []
     if pattern is not None and buildable:
         built = build_instances(pattern, variables)
@@ -467,11 +408,23 @@ def load_executable(
     bases: BaseLookup | None = None,
     base_unavailable: bool = False,
 ) -> tuple[ExecutableEnvelope | None, FSMValidationResult]:
-    """Load *data* as an executable and report every failure at once (see the module text).
+    """Load *data* as an executable document and report every failure at once.
 
-    *base_unavailable* (operator origin only) says the caller has no registry to load a
-    preset's base from (``fsm-llm-validate``): the preset gets one INFO line and is checked no
-    further, where without ``bases=`` it is an error.
+    Returns ``(envelope, result)``; the envelope only when the result is valid. Any
+    *data* is accepted: a bad document is an invalid result, never an exception.
+    A bad ``origin`` is a ``ValueError``.
+
+    - ``variables``: ``None`` checks the template as written; a mapping fills the
+      declared variables first and V2 then checks the FILLED body.
+    - ``resolver``: called with ``(category, name)``, the category one of
+      ``tools``, ``callables``, ``executables``; ``None`` skips resolution.
+    - ``origin``: ``"operator"`` (V7 never applies) or ``"model"`` (V7 applies).
+    - ``allow``: category to the names a model may require or use; ``None`` is
+      empty, so every name is refused.
+    - ``bases``: where a preset finds its base, by id; the FLAT envelope is
+      returned. A preset with no usable base is one ``[schema]`` error.
+    - ``base_unavailable`` (operator origin only): the caller has no registry, so
+      a preset gets one INFO line and is checked no further.
     """
     envelope, result, _definition = _load_executable(
         data,

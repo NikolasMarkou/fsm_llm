@@ -1,47 +1,13 @@
 """The role rules of ``check_fsm``: a role no state uses, and what the host catalog cannot back.
 
-The design is in ``docs/agents_in_fsm.md``. The
-loader (``core.definitions.role.role_problem``) refuses a role that is WRONG; the rules here
-report a role that is PROBABLY a mistake (``unused-role``) and, given the facts of a host
-catalog, a role the host cannot serve. They sit beside ``check.py``, never inside
-``FSMValidator.validate()`` (never stricter than the loader). Trust: the facts are the
-host's own, read duck-typed (core imports nothing above it); a role is NEVER judged by what
-it claims, and a name in a role is only a name.
+The loader refuses a role that is WRONG; these rules report one that is PROBABLY a
+mistake or that the host cannot serve. They sit beside ``check.py``, never inside
+``FSMValidator.validate()``. The facts are the host's own, read duck-typed; a role
+is NEVER judged by what it claims.
 
-Interface contract:
-
-- ``unused_role_findings(definition) -> list[CheckFinding]``: a LOADED ``FSMDefinition``;
-  one repairable warning per ``roles`` entry no state names, ``state`` empty; ``[]`` with
-  no table.
-- ``read_facts(source) -> RoleFacts``: the one normaliser of catalog facts. ``source`` is an
-  object with ``facts()`` (a ``RoleCatalog``) or a mapping of the frozen shape
-  ``{"connections": [...], "tools": {name: {"requires_approval", "read_only",
-  "open_world"}}, "approvals": {name: "flagged" | "policy" | "none"}}``. Fails closed with
-  ``ValueError`` naming the part (a malformed catalog is a host bug, not a finding).
-- ``RoleFacts``: the names-only, frozen plain-data form of what a catalog can back, for a
-  caller that holds no live object (the monitor, the builders, ``save_fsm``).
-  ``from_catalog``, ``from_dict`` and ``from_json`` (format in ``role_file.py``) fail closed
-  (``ValueError``); every name is held to the pattern a role's own field has. It stands
-  wherever a catalog does (``check_fsm``, ``check_executable`` and ``save_fsm`` take
-  ``catalog=``). ``RoleFacts.allow_list()`` is a builder's facts with no host (``host``
-  False): the catalog rules give ``[]`` for it.
-- ``catalog_findings(definition, facts) -> list[CheckFinding]``: every role of the table, in
-  table order, static (only ``role-taint`` reads states); a ``None`` field names nothing,
-  and ``tools`` ``None`` keeps the host's binding and is not judged. The errors set
-  ``CheckFinding.role`` and ``.subject``, which ``API(roles=)`` reads to refuse the same
-  defect (one rule, one code).
-
-Codes: errors ``role-connection-unknown``, ``role-tool-unknown``, ``role-approval-unknown``,
-``role-flagged-tool-no-approval`` and ``role-approval-without-tools`` (an approval gates only
-the tools the role LISTS, so one with no ``tools`` would replace the host's gate on tools it
-never named; the run side refuses the same shape); warnings ``role-side-effect-unapproved``
-and ``role-taint``. A ``policy`` approval is host-decided: it is never proof of cover, and on
-tools the role lists it may ask for less than the host's own gate, so the checker only
-warns. A tool with ``read_only`` ``None`` is UNANNOTATED, not side-effecting, and is worded
-so. ``role-taint`` follows DIRECT edges only (from a call state that applies an open-world
-tool, or whose role holds one, to a call state that reads one of its returned keys and whose role holds a
-tool that is not read-only): a longer path is not followed, so its absence is no proof; it
-is a note in ``check._NOT_REPAIRED``.
+The facts shape is ``{"connections": [...], "tools": {name: {"requires_approval",
+"read_only", "open_world"}}, "approvals": {name: "flagged" | "policy" | "none"}}``.
+A malformed catalog is a host bug: a ``ValueError``, never a finding.
 """
 
 from __future__ import annotations
@@ -90,10 +56,9 @@ _TOOL_NAME = re.compile(ROLE_TOOL_NAME_PATTERN)
 def unused_role_findings(definition: Any) -> list[CheckFinding]:
     """``unused-role``: an entry of ``roles`` that no state names with ``role``.
 
-    See the module contract. It is a warning and not an error: the loader accepts the table
-    (a role may be written ahead of the state that will wear it), and the entry does nothing
-    until a state names it. The role name is a loader-checked ASCII identifier, so it is safe
-    to quote in the message.
+    Takes a LOADED definition. One repairable warning per entry, never an error:
+    the loader accepts the table (a role may be written ahead of the state that
+    will wear it). ``[]`` with no table.
     """
     roles = getattr(definition, "roles", None) or {}
     if not roles:
@@ -126,17 +91,15 @@ class ToolFacts:
 
 @dataclass(frozen=True)
 class RoleFacts:
-    """What the host catalog can back, as names-only plain data (see the module contract).
+    """What the host catalog can back, as names-only plain data.
 
-    Build it with ``from_catalog``, ``from_dict`` or ``from_json``; ``read_facts`` reads a
-    hand-built instance again, so it cannot smuggle a malformed shape past the checker.
-    ``tools`` and ``approvals`` are read-only views.
+    It stands wherever a catalog does, for a caller that holds no live one. Build
+    it with ``from_catalog``, ``from_dict`` or ``from_json``, which fail closed
+    with ``ValueError``. ``read_facts`` reads a hand-built instance again, so it
+    cannot smuggle a malformed shape past the checker.
 
-    ``host`` is ``True`` for the facts of a host catalog (every constructor but ``allow_list``)
-    and ``False`` for ``allow_list()``: what a BUILDER may write with no host catalog behind it
-    (``fsm-llm-meta --allow-roles``). ``catalog_findings`` judges a role against host facts
-    only, so a role that names a connection is not "unknown to the host catalog" when there is
-    none; ``facts()`` and the frozen dict shape do not carry ``host``.
+    ``host`` is ``False`` only for ``allow_list()``: what a BUILDER may write with
+    no host catalog behind it. The catalog rules give ``[]`` for it.
     """
 
     connections: tuple[str, ...]
@@ -161,8 +124,8 @@ class RoleFacts:
 
     @classmethod
     def from_catalog(cls, catalog: object) -> RoleFacts:
-        """The facts of an object with ``facts()`` (``RoleCatalog``); ``ValueError`` if
-        *catalog* has none or the facts are malformed."""
+        """The facts of an object with ``facts()``; ``ValueError`` if it has none or
+        the facts are malformed."""
         if isinstance(catalog, Mapping):
             raise _bad(
                 "source", "must be an object with a facts() method, not a mapping"
@@ -172,8 +135,10 @@ class RoleFacts:
     @classmethod
     # Builder facts with no host catalog carry `host=False` so the catalog rules skip them; never return empty facts with `host=True`.
     def allow_list(cls) -> RoleFacts:
-        """Facts with no connection, tool or approval and NO host behind them: a builder that may
-        write persona, instructions and context scope only. The catalog rules skip it."""
+        """Facts with no connection, tool or approval and NO host behind them.
+
+        For a builder that may write persona, instructions and context scope only.
+        """
         return cls((), MappingProxyType({}), MappingProxyType({}), host=False)
 
     @classmethod
@@ -185,8 +150,10 @@ class RoleFacts:
 
     @classmethod
     def from_json(cls, path: str | os.PathLike[str]) -> RoleFacts:
-        """The names of a data-only role file (``core/verify/role_file.py`` states the format
-        and the refusals); ``ValueError`` for a file that cannot be read or is not valid."""
+        """The names of a data-only role file (format and refusals: ``role_file``).
+
+        ``ValueError`` for a file that cannot be read or is not valid.
+        """
         from .role_file import read_role_file  # lazy: role_file imports this module
 
         return read_role_file(path).facts
@@ -206,7 +173,11 @@ def _flag(where: str, name: str, value: object, *, nullable: bool) -> Any:
 
 
 def read_facts(source: object) -> RoleFacts:
-    """Normalise a catalog or its facts (see the module contract). Raises ``ValueError``."""
+    """The one normaliser of catalog facts.
+
+    ``source`` is an object with ``facts()`` (a ``RoleCatalog``, a ``RoleFacts``) or
+    a mapping of the facts shape. Fails closed with ``ValueError`` naming the part.
+    """
     host = True
     if isinstance(source, RoleFacts):
         # read again, never trusted as built: a hand-made instance is as untrusted as a
@@ -279,11 +250,11 @@ def read_facts(source: object) -> RoleFacts:
 
 
 def _check_name(rule: re.Pattern[str], kind: str, position: int, name: str) -> None:
-    """``ValueError`` unless *name* is one a role can carry (the loader's pattern for that kind).
+    """``ValueError`` unless *name* is one a role can carry (the loader's pattern).
 
-    A name no role can write is dead: the builder would offer it and refuse its own offer. The
-    refusal names the kind and the position (1-based) and never quotes the name, which failed
-    the character set it would have to be quoted from."""
+    The refusal names the kind and the 1-based position and never quotes the name,
+    which failed the character set it would have to be quoted from.
+    """
     if not rule.fullmatch(name):
         raise _bad(
             f"{kind} name no. {position}",
@@ -460,9 +431,8 @@ def _held(role: Any, facts: RoleFacts) -> list[tuple[str, ToolFacts]]:
 def _taint_sources(
     definition: Any, roles: Mapping[str, Any], facts: RoleFacts
 ) -> dict[str, tuple[str, Any]]:
-    """``{state id: (open-world tool, call config)}`` of the call states whose returns are text
-    from outside: the state applies such a tool itself (``team_recall``), or wears a role that
-    holds one."""
+    """``{state id: (open-world tool, call config)}`` of the call states whose returns
+    are text from outside: the state applies such a tool or wears a role that holds one."""
     sources: dict[str, tuple[str, Any]] = {}
     worn = _call_states(definition, roles)
     for sid, state in getattr(definition, "states", {}).items():
@@ -532,11 +502,20 @@ def _taint_findings(definition: Any, facts: RoleFacts) -> list[CheckFinding]:
 
 
 def catalog_findings(definition: Any, facts: object) -> list[CheckFinding]:
-    """The catalog rules over a LOADED definition (see the module contract).
+    """The catalog rules over every role of a LOADED definition, in table order.
 
-    ``facts`` is the result of ``read_facts`` or any source it accepts (``ValueError`` when
-    malformed). A definition with no ``roles`` table gives ``[]``. Never raises on a loaded
-    definition.
+    ``facts`` is any source ``read_facts`` accepts (``ValueError`` when malformed).
+    A ``None`` field of a role names nothing, and ``tools`` ``None`` keeps the
+    host's binding and is not judged. ``[]`` with no ``roles`` table.
+
+    Errors: ``role-connection-unknown``, ``role-tool-unknown``,
+    ``role-approval-unknown``, ``role-flagged-tool-no-approval`` and
+    ``role-approval-without-tools`` (an approval gates only the tools the role
+    LISTS). They set ``CheckFinding.role`` and ``.subject``, which the engine
+    reads to refuse the same defect. Warnings: ``role-side-effect-unapproved`` and
+    ``role-taint`` (an open-world call state hands a key to a call state whose
+    role holds a tool that is not read-only; DIRECT edges only, so its absence is
+    no proof).
     """
     catalog = read_facts(facts)
     roles = getattr(definition, "roles", None) or {}

@@ -45,25 +45,16 @@ from .shapes import (
 
 
 def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
-    """
-    Generate an enhanced ASCII visualization of an FSM.
+    """The ASCII diagram of the FSM definition dict ``fsm_data``, as one string.
 
-    Args:
-        fsm_data: The FSM definition as a dictionary
-        style: Visualization style, one of ``ASCII_STYLES``: "full", "compact"
-            or "minimal"
+    ``style`` is one of ``ASCII_STYLES``: "full", "compact" or "minimal".
 
-    Returns:
-        A string containing the ASCII visualization
-
-    Raises:
-        ValueError: if ``style`` is unknown, ``states``, a state or a transition
-            is not a mapping, a key list is not a list of strings, a
-            ``description``, ``purpose`` or ``persona`` is not text,
-            ``initial_state`` is not present in ``states``, or any transition
-            names a ``target_state`` that is not a key of ``states``. Every
-            style refuses the same input, so a renderer failure is never
-            hidden behind a half diagram.
+    Raises ``ValueError`` when ``style`` is unknown, ``states``, a state or a
+    transition is not a mapping, a key list is not a list of strings, a
+    ``description``, ``purpose`` or ``persona`` is not text, ``initial_state`` is
+    not a key of ``states`` or a transition names a ``target_state`` that is not
+    one. Every style refuses the same input, so a renderer failure is never
+    hidden behind a half diagram.
     """
     if style not in ASCII_STYLES:
         raise ValueError(
@@ -78,45 +69,36 @@ def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
     _require_initial_state(states, initial_state)
     _require_valid_transition_targets(states)
 
-    # Build a representation of the graph structure and analyze it
     graph, state_metrics = build_graph_representation(states, initial_state)
     terminal_states = {s for s, m in state_metrics.items() if m["is_terminal"]}
 
-    # Create ASCII visualization
     lines = []
 
-    # Create header based on style
     name = _one_line(fsm_data.get("name"), _DEFAULT_NAME)
     if style != "minimal":
         lines.extend(build_fancy_header(name))
     else:
-        # Simple header for minimal style
         lines.append(f"FSM: {name}")
         lines.append("")
 
-    # Add metadata based on style
     if style == "full":
         lines.extend(
             build_metadata_section(fsm_data, initial_state, state_metrics, graph)
         )
 
-        # Add persona section if available
         if persona:
             lines.extend(build_persona_section(persona))
 
-        # Add states section
         lines.extend(
             build_states_section(states, initial_state, terminal_states, state_metrics)
         )
 
-        # Add transitions section
         lines.extend(build_transitions_section(graph))
     elif style == "compact" and persona:
         # In compact mode, just show a simplified persona section
         lines.append("╭" + "─" * 60 + "╮")
-        # D-028: this row was `"│ " + ljust(10) + ljust(50) + " │"` == 64 against a
-        # 62-char border — ragged on every compact render carrying a persona,
-        # independent of state-id length.
+        # The row goes through `_section_box_row`, never hand-padded: its width must
+        # equal the border.
         _compact_label = "PERSONA:  "
         lines.append(
             _section_box_row(
@@ -129,7 +111,6 @@ def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
         lines.append("╰" + "─" * 60 + "╯")
         lines.append("")
 
-    # Create diagram based on style
     if style != "minimal":
         lines.append("")
         lines.append("╭" + "─" * 60 + "╮")
@@ -137,7 +118,6 @@ def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
         lines.append("╰" + "─" * 60 + "╯")
         lines.append("")
 
-        # Add legend
         lines.extend(
             build_legend(
                 initial_state in terminal_states,
@@ -147,7 +127,6 @@ def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
 
     lines.append("")
 
-    # Generate diagram based on selected style
     if style == "minimal":
         diagram_lines = generate_minimal_ascii_diagram(
             graph, initial_state, terminal_states, states, state_metrics
@@ -256,9 +235,7 @@ def build_persona_section(persona: str) -> list[str]:
     else:
         lines.append("│" + " Conversation Personality ".center(60) + "│")
 
-    # NOTE: this spacer used to be a hand-typed literal of 56 spaces between two
-    # glyphs — a 58-char row inside a 62-char box, ragged on EVERY render with a
-    # persona, with or without a long state id. Routed through the helper (D-028).
+    # The spacer goes through the helper too, never a hand-typed run of spaces.
     lines.append(_section_box_row(""))
 
     # Format persona with word wrapping
@@ -333,7 +310,7 @@ def build_states_section(
         purpose = state.get("purpose", "")
         if purpose:
             label = " Purpose: "
-            # `if purpose:` admits whitespace-only, which wraps to [] (D-009)
+            # `if purpose:` admits whitespace-only, which wraps to []
             wrapped_purpose = textwrap.wrap(purpose, width=width - len(label)) or [""]
             lines.append(_states_box_row(vertical, label + wrapped_purpose[0]))
             for line in wrapped_purpose[1:]:
@@ -418,7 +395,7 @@ def build_transitions_section(graph: dict[str, list]) -> list[str]:
             # never reaches `_section_box_row`'s truncation.
             if desc:
                 _why_lead = f"{continuation}└─ Why: "
-                # `if desc:` admits whitespace-only, which wraps to [] (D-009)
+                # `if desc:` admits whitespace-only, which wraps to []
                 wrapped_desc = textwrap.wrap(
                     desc, width=_SECTION_BOX_INNER_WIDTH - len(_why_lead)
                 ) or [""]

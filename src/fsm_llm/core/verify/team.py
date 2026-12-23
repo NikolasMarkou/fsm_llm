@@ -1,33 +1,10 @@
 """The team rules of ``check_fsm``: a member name nobody declares, a wait nothing can end and a
 spawn nobody joins.
 
-They read a LOADED ``FSMDefinition``, evaluate nothing and sit beside ``check.py``, never inside
-``FSMValidator.validate()`` (never stricter than the loader). Every rule is narrow on purpose: a
-notice a host sends with ``API.notify`` or ``Runner.notify``, and whatever the graph of another
-executable does, cannot be seen from one document, so a document that holds neither a spawn nor
-a ``team_notify`` gets no finding, save a wait for ``call_done``.
-
-Interface contract:
-
-- ``team_findings(definition) -> list[CheckFinding]``: the findings below, in that order, each
-  with a ``fix``; ``[]`` for a definition no rule speaks about. Never raises on a loaded
-  definition. Callers: ``check_fsm`` and ``check_executable``.
-
-Codes:
-
-- ``team-unknown-member`` (error, not a load error): a ``call`` state or a ``parallel`` branch
-  that can apply ``team_notify`` gives ``to`` a LITERAL string that is neither ``parent`` nor the
-  ``as`` of a spawn of the document. Only judged when the document declares a member: a member's
-  own graph names siblings its spawner declared, which this document cannot know. A ``to`` that
-  is an expression is never judged.
-- ``wait-unsent-notice`` (warning): a ``wait`` for ``call_done`` that nothing in the document can
-  send. ``call_done`` is sent only by the end of a run this run spawned (a ``parallel`` state
-  takes the ends of its own runs itself), so: the document spawns nothing, or the wait correlates
-  on a key that no spawn writes as its ``handle_key`` and no ``set`` or ``returns`` writes. Every
-  other notice name may come from a host or from a member and is never reported.
-- ``spawn-unjoined`` (warning): a spawning ``call`` state from which no state can be reached that
-  waits for its ``call_done`` (with no correlation, or on the spawn's ``handle_key``) or that
-  applies ``team_cancel``.
+They read a LOADED ``FSMDefinition``, evaluate nothing and sit beside ``check.py``,
+never inside ``FSMValidator.validate()`` (never stricter than the loader). Every
+rule is narrow on purpose: a notice a host sends, and whatever the graph of another
+executable does, cannot be seen from one document.
 """
 
 from __future__ import annotations
@@ -43,7 +20,7 @@ from .check import CheckFinding
 
 __all__ = ["team_findings"]
 
-#: The two team tools a rule reads, by their registered names (``engine/executables/team.py``).
+#: The two team tools a rule reads, by their registered names.
 _NOTIFY = "team_notify"
 _CANCEL = "team_cancel"
 _PARENT = "parent"
@@ -174,7 +151,19 @@ def _unjoined_spawns(
 
 
 def team_findings(definition: FSMDefinition) -> list[CheckFinding]:
-    """The team findings of a loaded *definition* (see the module contract)."""
+    """The team findings of a loaded *definition*, each with a ``fix``.
+
+    - ``team-unknown-member`` (error, not a load error): a ``team_notify`` gives
+      ``to`` a LITERAL string that is neither ``parent`` nor the ``as`` of a spawn
+      of the document. Judged only when the document declares a member.
+    - ``wait-unsent-notice`` (warning): a ``wait`` for ``call_done`` that nothing in
+      the document can send: it spawns nothing, or the wait correlates on a key
+      nothing writes. Any other notice name may come from a host.
+    - ``spawn-unjoined`` (warning): a spawning ``call`` state from which no state
+      can be reached that waits for its ``call_done`` or applies ``team_cancel``.
+
+    Never raises on a loaded definition.
+    """
     spawns = {
         sid: state.call
         for sid, state in definition.states.items()

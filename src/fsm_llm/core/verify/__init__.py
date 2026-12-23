@@ -1,17 +1,9 @@
 """FSM definition verification: the validator, the upgrade rewrite and the flow analyses.
 
-This package re-exports the public names of the validator (the one import surface, ``from
-fsm_llm.core.verify import FSMValidator``); a private helper is imported from its defining
-module, and the console script entry points ``main`` and ``main_cli`` are in ``cli``. The
-flow analyses are imported by name from ``fsm_llm.core.verify.flow``.
-
-Modules: ``result`` (``FSMValidationResult``), ``validator`` (``FSMValidator`` and
-``validate_fsm_from_file``), ``structure`` (``StructureMixin``: the structure, key and kind
-checks), ``graph`` (``GraphMixin``: complexity, cycles, paths), ``upgrade``
-(``upgrade_fsm_file``, ``UpgradeResult``), ``cli``, ``flow``, ``check`` (``check_fsm``,
-``check_executable`` and ``CheckReport``), ``roles`` and ``role_file`` (role rules and the
-role file) and ``executable`` and ``executable_pattern`` (the load
-sequence of an executable envelope: lazy, imported by name, never re-exported here).
+This package re-exports the public names of the validator. Everything else is
+imported by module name: the flow analyses (``flow``), the strict check (``check``),
+the role rules and the executable load sequence (``executable``,
+``executable_model``, ``executable_pattern``: lazy, never re-exported here).
 """
 
 from .result import FSMValidationResult

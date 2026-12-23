@@ -1,46 +1,12 @@
-"""
-Transition Evaluator Module for FSM-LLM: Intelligent State Transition Resolution.
+"""The transition evaluator: which transition of a state wins on a context, with no LLM.
 
-This module implements the core transition evaluation logic for the FSM-LLM
-architecture. It serves as the decision engine that determines whether state transitions can
-be resolved deterministically based on context and conditions, or whether a tie needs the
-classifier to choose.
+A transition passes when all its conditions pass. Among the passing transitions:
 
-Architecture Role
------------------
-The TransitionEvaluator is a critical component of the 2-pass processing model:
-
-**Pass 1 (Analysis & Evaluation)**: Data extraction, context preparation, and
-this module determines transition feasibility
-**Pass 2 (Generation)**: Response generation based on evaluation results
-
-This separation allows for:
-- More efficient processing by avoiding unnecessary LLM calls
-- Consistent transition logic independent of LLM interpretation
-- Better debugging and validation of transition decisions
-- Improved conversation flow predictability
-
-Evaluation Outcomes
--------------------
-The evaluator produces three distinct outcomes:
-
-1. **DETERMINISTIC**: Single clear transition path identified
-   - All conditions satisfied for target transition
-   - Among the transitions whose conditions pass, the one with the unique
-     lowest ``priority`` value wins outright. The gap between priorities and
-     the number of conditions play no part.
-   - Results in immediate transition without LLM consultation
-
-2. **AMBIGUOUS**: Multiple valid transition paths detected
-   - Two or more passing transitions share the lowest ``priority`` value
-   - Only a tie at the lowest priority reaches the LLM classifier, which
-     selects among the tied transitions (one candidate per distinct target); a
-     transition with a higher priority value can never beat a lower one
-
-3. **BLOCKED**: No valid transition paths available
-   - All transitions fail their required conditions
-   - Context lacks necessary data for any path
-   - May trigger error handling or user clarification prompts
+- DETERMINISTIC: one target holds the unique lowest ``priority`` value and wins
+  outright. The gap between priorities and the number of conditions play no part.
+- AMBIGUOUS: two or more targets tie at the lowest ``priority``. Only that tied
+  group reaches the classifier, one candidate per distinct target.
+- BLOCKED: no transition passes; the conversation stays in the state.
 
 No confidence is computed: ranking is by ``priority`` alone.
 """
@@ -53,9 +19,6 @@ from typing import Any
 from fsm_llm.constants import CONTEXT_KEY_VISITS
 from fsm_llm.logging import logger
 
-# --------------------------------------------------------------
-# local imports
-# --------------------------------------------------------------
 from .definitions import (
     FSMContext,
     State,
@@ -69,39 +32,28 @@ from .definitions import (
 from .definitions.arrival import visit_overlay
 from .expressions import evaluate_logic, is_missing
 
-# --------------------------------------------------------------
-# Evaluation Configuration
-# --------------------------------------------------------------
-
 
 @dataclass
 class TransitionEvaluatorConfig:
     """Configuration for transition evaluation behavior."""
 
-    # Ranking is by ``priority`` alone; the removed no-op fields are never added back as accepted-and-ignored.
+    # Ranking is by ``priority`` alone; never add an accepted-and-ignored ranking field.
 
     # Diagnostics only: a transition passes only if ALL its conditions pass whatever this flag says; never delete the field (callers pass it).
     strict_condition_matching: bool = True
 
-    # Debugging
     detailed_logging: bool = False  # Enable detailed evaluation logging
 
 
-# --------------------------------------------------------------
-# Transition Evaluator
-# --------------------------------------------------------------
-
-
 class TransitionEvaluator:
-    """
-    Evaluates state transitions to determine if they can be resolved deterministically.
+    """Decides the outcome of a state's transitions on a context.
 
-    This class implements the core logic for the 2-pass architecture's second pass,
-    deciding whether transitions can be handled automatically or need LLM assistance.
+    DETERMINISTIC, AMBIGUOUS or BLOCKED, by conditions and ``priority`` alone (see
+    the module docstring). It makes no model call: a tie is handed to the caller.
     """
 
     def __init__(self, config: TransitionEvaluatorConfig | None = None):
-        """Initialize transition evaluator with configuration."""
+        """Use *config*, or the default ``TransitionEvaluatorConfig``."""
         self.config = config or TransitionEvaluatorConfig()
         logger.debug(f"TransitionEvaluator initialized with config: {self.config}")
 
@@ -111,33 +63,24 @@ class TransitionEvaluator:
         context: FSMContext,
         extracted_data: dict[str, Any] | None = None,
     ) -> TransitionEvaluation:
-        """
-        Evaluate all possible transitions from current state.
+        """Evaluate the transitions of *current_state* on *context*.
 
-        Args:
-            current_state: Current state definition
-            context: Current FSM context
-            extracted_data: Optional data overlaid on the context. The
-                pipeline does NOT pass it: it commits the extraction first and
-                runs the CONTEXT_UPDATE handlers, so ``context`` already holds
-                what the gate must decide on (a handler's overwrite or delete
-                included). Pass it only for data not yet in ``context``.
+        ``extracted_data`` is optional data overlaid on the context. The pipeline
+        does NOT pass it: it commits the extraction and runs the CONTEXT_UPDATE
+        handlers first, so ``context`` already holds what the gate must decide on.
+        Pass it only for data not yet in ``context``.
 
-        Returns:
-            TransitionEvaluation with result and recommendations
+        Raises ``TransitionEvaluationError`` for any failure of the evaluation.
         """
         logger.debug(f"Evaluating transitions from state: {current_state.id}")
 
         try:
-            # Merge extracted data into working context
             working_context = self._prepare_working_context(context, extracted_data)
 
-            # Evaluate each transition
             evaluated = self._evaluate_individual_transitions(
                 current_state.transitions, working_context
             )
 
-            # Determine evaluation result
             return self._determine_evaluation_result(evaluated, current_state)
 
         except Exception as e:
@@ -148,8 +91,7 @@ class TransitionEvaluator:
     def _prepare_working_context(
         self, context: FSMContext, extracted_data: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """
-        Prepare working context for transition evaluation.
+        """The dict the gates are evaluated on.
 
         Non-hidden WorkingMemory buffers, overlaid by ``context.data`` (data
         wins), overlaid by newly extracted data (an extracted ``None`` never
@@ -157,13 +99,12 @@ class TransitionEvaluator:
         """
         # Start from `context.get_merged_data()`, not `context.data.copy()`: a WorkingMemory value may gate a transition, never override data.
         working_context = context.get_merged_data()
-        # The visit counter (schema 5.0): `visits.<state_id>` reads the count kept under the
-        # internal key `_visits`, 0 for a state never entered. The overlay always wins over a
-        # context key of that name (`visits` is a reserved name) and is never stored.
+        # `visits.<state_id>` reads the count kept under the internal key `_visits`, 0 for a
+        # state never entered. The overlay always wins over a context key of that name
+        # (`visits` is a reserved name) and is never stored.
         working_context[CONTEXT_KEY_VISITS] = visit_overlay(working_context)
 
         if extracted_data:
-            # Log context updates
             if self.config.detailed_logging:
                 logger.debug(f"Merging extracted data: {list(extracted_data.keys())}")
 
@@ -181,13 +122,9 @@ class TransitionEvaluator:
     def _evaluate_individual_transitions(
         self, transitions: list[Transition], context: dict[str, Any]
     ) -> list[dict[str, Any]]:
-        """
-        Evaluate each transition individually, in priority order.
+        """One dict per transition, sorted by ``priority`` (ties keep definition order).
 
-        Returns:
-            One dict per transition (``transition``, ``passes_conditions``,
-            ``failed_conditions``), sorted by ``priority`` (ties keep
-            definition order).
+        Each dict holds ``transition``, ``passes_conditions`` and ``failed_conditions``.
         """
         if not transitions:
             logger.debug("No transitions available from current state")
@@ -200,8 +137,7 @@ class TransitionEvaluator:
             for transition in transitions
         ]
 
-        # Rank by priority only; the sort is stable, so ties keep definition
-        # order (D-003).
+        # Rank by priority only; the sort is stable, so ties keep definition order.
         results.sort(key=lambda x: x["transition"].priority)
 
         if self.config.detailed_logging:
@@ -220,9 +156,9 @@ class TransitionEvaluator:
     ) -> bool:
         """Whether every condition of ``transition`` passes on ``context``.
 
-        The one definition of "passes" (the evaluator ranks with the same
-        call); ``FSMDefinition`` uses it at load time to run a synthesize
-        state's edges on sample results. ``context`` is a plain dict.
+        The one definition of "passes": the ranking uses the same call, and the
+        loader runs the edges of a result-key state on sample results with it.
+        ``context`` is a plain dict.
         """
         return bool(
             self._evaluate_single_transition(transition, context)["passes_conditions"]
@@ -233,15 +169,11 @@ class TransitionEvaluator:
     ) -> list[str]:
         """The targets that win ``transitions`` on ``context``, in definition order.
 
-        Interface contract: *transitions* is a list of ``Transition``, *context*
-        a plain dict (as for ``transition_passes``). Returns the distinct
-        targets of the passing transitions at the lowest ``priority`` number:
-        ``[]`` is BLOCKED, one target is DETERMINISTIC, two or more is
-        AMBIGUOUS (what ``evaluate_transitions`` would send to the classifier).
-        It runs the ranking ``evaluate_transitions`` runs, over the same
-        helper. Never raises on a loaded transition (a failing condition is a
-        non-passing one). The loader uses it to require that the failure edge
-        of a ``call`` or ``synthesize`` state wins outright.
+        The distinct targets of the passing transitions at the lowest ``priority``
+        number: ``[]`` is BLOCKED, one target is DETERMINISTIC, two or more is
+        AMBIGUOUS. It is the ranking ``evaluate_transitions`` runs, over a plain
+        dict. Never raises on a loaded transition (a failing condition does not
+        pass). The loader requires with it that a failure edge wins outright.
         """
         evaluated = self._evaluate_individual_transitions(transitions, context)
         return [
@@ -252,19 +184,13 @@ class TransitionEvaluator:
     def _evaluate_single_transition(
         self, transition: Transition, context: dict[str, Any]
     ) -> dict[str, Any]:
-        """
-        Evaluate a single transition against current context.
-
-        Returns:
-            Dictionary with evaluation results and metadata
-        """
+        """The result dict of one transition; one with no conditions passes."""
         evaluation_result: dict[str, Any] = {
             "transition": transition,
             "passes_conditions": True,
             "failed_conditions": [],
         }
 
-        # Evaluate conditions if present
         if transition.conditions:
             condition_results = self._evaluate_transition_conditions(
                 transition.conditions, context
@@ -277,15 +203,12 @@ class TransitionEvaluator:
     def _evaluate_transition_conditions(
         self, conditions: list[TransitionCondition], context: dict[str, Any]
     ) -> dict[str, Any]:
-        """
-        Evaluate all conditions for a transition.
+        """``{"all_pass": bool, "failed": [descriptions]}`` over *conditions*.
 
-        Returns:
-            Dictionary with condition evaluation results
+        Conditions run in ``evaluation_priority`` order; one that raises does not pass.
         """
         result: dict[str, Any] = {"all_pass": True, "failed": []}
 
-        # Sort conditions by evaluation priority
         sorted_conditions = sorted(conditions, key=lambda c: c.evaluation_priority)
 
         for condition in sorted_conditions:
@@ -313,13 +236,10 @@ class TransitionEvaluator:
     def _evaluate_single_condition(
         self, condition: TransitionCondition, context: dict[str, Any]
     ) -> bool:
-        """
-        Evaluate a single transition condition.
+        """Whether one condition passes: its required keys are present and its logic is truthy.
 
-        Returns:
-            True if condition passes, False otherwise
+        A logic error is logged and does not pass.
         """
-        # Check required context keys first
         if condition.requires_context_keys:
             missing_keys = [
                 key
@@ -332,7 +252,6 @@ class TransitionEvaluator:
                     logger.debug(f"Condition failed: missing keys {missing_keys}")
                 return False
 
-        # Evaluate JsonLogic if present
         if condition.logic:
             try:
                 passed = bool(evaluate_logic(condition.logic, context))
@@ -357,19 +276,7 @@ class TransitionEvaluator:
         evaluated: list[dict[str, Any]],
         current_state: State,
     ) -> TransitionEvaluation:
-        """Determine the final evaluation result from the evaluated transitions.
-
-        Among the passing transitions, the unique lowest ``priority`` value is DETERMINISTIC.
-        Two or more tied at the lowest priority are AMBIGUOUS, and only that tied group becomes
-        the classifier's candidate set. None passing is BLOCKED.
-
-        Args:
-            evaluated: The dicts of ``_evaluate_individual_transitions``
-            current_state: Current state definition (names the blocked state)
-
-        Returns:
-            TransitionEvaluation with result and recommendations
-        """
+        """The outcome of the dicts of ``_evaluate_individual_transitions``."""
         tied = self._winning_entries(evaluated)
         if not tied:
             return self._create_blocked_result(evaluated, current_state)
@@ -382,11 +289,9 @@ class TransitionEvaluator:
     def _winning_entries(evaluated: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """The one ranking: the passing entries at the lowest priority, one per target.
 
-        Empty when none passes (BLOCKED), one entry when the lowest priority
-        has a single target (DETERMINISTIC), two or more for a tie
-        (AMBIGUOUS). ``_determine_evaluation_result`` and ``winning_targets``
-        both read it; do not copy it (a copy with another comparison would
-        let the loader certify what the runtime then routes differently).
+        Empty is BLOCKED, one entry DETERMINISTIC, two or more AMBIGUOUS. Do not
+        copy it: a copy with another comparison would let the loader certify what
+        the runtime then routes differently.
         """
         passing_transitions = [
             entry for entry in evaluated if entry["passes_conditions"]
@@ -428,12 +333,10 @@ class TransitionEvaluator:
             f"Ambiguous transitions detected: {len(passing_transitions)} options"
         )
 
-        # Create transition options for LLM evaluation
         options = []
         for entry in passing_transitions:
             transition = entry["transition"]
 
-            # Use LLM-specific description if available, otherwise use regular description
             description = transition.llm_description or transition.description
 
             options.append(
@@ -455,7 +358,6 @@ class TransitionEvaluator:
         """Create result for blocked transitions (no valid options)."""
         logger.warning(f"No valid transitions from state: {current_state.id}")
 
-        # Collect reasons for blocking
         blocked_reasons = []
         for entry in all_transitions:
             if entry["failed_conditions"]:

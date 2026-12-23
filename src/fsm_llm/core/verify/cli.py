@@ -20,9 +20,9 @@ from .validator import validate_fsm_from_file
 def _executable_document(path: str) -> dict | None:
     """The parsed object when the file's header names an executable, else ``None``.
 
-    The route is decided by the ``schema`` header, never by the extension. A file that is
-    not readable JSON or not an object is not an executable here: it takes the FSM path, which
-    keeps its own messages.
+    The route is decided by the ``schema`` header, never by the extension. A file
+    that is not readable JSON or not an object takes the FSM path, which keeps its
+    own messages.
     """
     try:
         # a byte order mark is accepted, as the registry that loads these files accepts it
@@ -39,12 +39,12 @@ def _validate_executable(
 ) -> tuple[FSMValidationResult, bool]:
     """``(report, upgrade refused)`` of an executable document.
 
-    The loader is imported here, not at module top: ``fsm_llm.core.verify.executable`` stays
-    out of ``sys.modules`` for an FSM file (the laziness pin). No resolver is given, so names
-    are not resolved. The report is that of the document as handed in (a 1.x one is one line
-    naming ``--upgrade``), except for a 1.x document with ``--upgrade``: then it is that of
-    the converted document, or the converter's refusal lines, since the loader reads no 1.x.
+    No resolver is given, so names are not resolved. The report is that of the
+    document as handed in (a 1.x one is one line naming ``--upgrade``), except for a
+    1.x document with ``--upgrade``: then it is that of the converted document, or
+    the converter's refusal lines, since the loader reads no 1.x.
     """
+    # Imported here, never at module top: the executable loader stays out of `sys.modules` for an FSM file.
     from .executable import load_executable
 
     refused = False
@@ -67,15 +67,12 @@ def main(fsm_path, upgrade: bool = False):
             fsm_path, executable, upgrade
         )
     else:
-        # Validate FIRST, then upgrade: the report describes the file
-        # as it was handed in, its version warnings included. Upgrading first
-        # stamped the version and the report lost the findings it exists to show.
-        # An invalid file is never rewritten: `upgrade_fsm_file` loads the
-        # definition itself and refuses one that does not load.
+        # Validate FIRST, then upgrade: the report describes the file as it was handed
+        # in, its version warnings included. An invalid file is never rewritten:
+        # `upgrade_fsm_file` loads the definition itself and refuses one that does not load.
         validation_result = validate_fsm_from_file(fsm_path)
         upgrade_refused = upgrade and upgrade_fsm_file(fsm_path).refusal is not None
 
-    # Format output based on user preference
     output = json.dumps(validation_result.as_dict(), indent=2)
 
     # The report is the primary output and goes to stdout (pipeable); never route it through `logger`, which keeps the diagnostics.

@@ -1,28 +1,14 @@
 """The rules ``load_executable`` adds for a ``pattern`` document.
 
-``core.verify.executable`` runs the load sequence; the pattern rules live here as pure
-functions that return problem lines:
+``executable`` runs the load sequence; the pattern rules live here as pure functions
+that return problem lines. V2 checks the DEFAULT instance and the one with EVERY
+variant applied. V3 holds the ``hitl`` capability and a ``call`` state that sets
+``approval_required`` equal. V4 lets only a declared ``{{variable}}`` put text into
+a template. V7 refuses the variants, declared options and context seed of a
+model-written body.
 
-- V2 ``build_instances``: the FSM a pattern would run with every default (the DEFAULT
-  instance) and with EVERY variant applied once in declaration order; the caller validates
-  both as FSM bodies. An option with no default, a refused variant patch or a template that
-  does not expand is one line (``InstantiationError`` text, which never holds a value).
-- V3 ``hitl_problems``: the rule that the ``hitl`` capability and a ``call`` state that sets
-  ``approval_required`` come together.
-- V4 ``hole_text_problems``: a free-text option may not stand where instruction text is
-  read, through an expression of a template body (``{"$": ...}``, the ``over`` and ``$key`` of
-  a ``$each``); only a declared ``{{variable}}`` is the text channel of a template.
-  ``template_problems``: a template header that is not ``{id}``, an expression that reads an
-  option the schema does not declare (found statically) and a ``$`` key that is no syntax of
-  the body (a body with no header has none).
-- V7 ``model_problems``: what a graph body written by a model may not carry (variants,
-  declared options and the context seed of ``agent``, which reaches the driver).
-
-Interface contract: ``build_instances(envelope, variables) -> PatternInstances`` (never
-raises; ``problems`` are ``[body]`` error lines); ``hitl_problems(envelope, bodies)``, ``hole_text_problems(body)``,
-``template_problems(body)`` and ``model_problems(envelope)`` -> ``list[str]``. A name that
-came from a document reaches a line only through ``capped_line``. Imports no engine module;
-lazy like ``core.verify.executable``.
+A name that came from a document reaches a line only through ``capped_line``, and a
+line never holds a value. Imported lazily, like ``executable``.
 """
 
 from __future__ import annotations
@@ -57,11 +43,10 @@ __all__ = [
 ]
 
 #: The keys under which a string is instruction or persona text that a model reads. An
-#: expression may not put a free-text option under one of them (V4). Closed on purpose: a field that is
-#: added to the definition models and read by a prompt joins this tuple.
-#: ``persona`` and ``instructions`` are also the text keys of a ``roles`` entry
-#: (``Role.persona``, ``Role.instructions``, plan 32019baf step 8), so an option under a role is
-#: refused by the same scan; ``test_role_catalog_rules.py`` pins it.
+#: expression may not put a free-text option under one of them (V4). Closed on purpose: a
+#: field that is added to the definition models and read by a prompt joins this tuple.
+#: ``persona`` and ``instructions`` are also the text keys of a ``roles`` entry, so an option
+#: under a role is refused by the same scan.
 TEXT_KEYS = (
     "description",
     "purpose",
@@ -95,10 +80,13 @@ def _why(error: Exception) -> str:
 def build_instances(
     envelope: ExecutableEnvelope, variables: Mapping[str, str] | None
 ) -> PatternInstances:
-    """V2: the default instance and the every-variant instance of *envelope* (never raises).
+    """V2: the default instance and the every-variant instance of *envelope*.
 
-    *variables* ``None`` leaves each declared ``{{name}}`` as its own text (the body is checked
-    as written); a mapping fills them (the caller has already refused a bad one).
+    The default instance takes every option default; the other applies EVERY
+    variant once, in declaration order. *variables* ``None`` leaves each declared
+    ``{{name}}`` as its own text; a mapping fills them. Never raises: an option
+    with no default, a refused variant patch or a template that does not expand is
+    one ``[body]`` error line.
     """
     body = envelope.body
     values = (
@@ -129,8 +117,8 @@ def build_instances(
 
 
 def _has_gate_call(fsm: Mapping[str, Any] | None) -> bool:
-    """True when some state of *fsm* is a ``call`` state whose ``set`` writes ``approval_required``
-    as a truthy constant (the flag the engine reads from the definition, never from the context)."""
+    """True when a ``call`` state of *fsm* sets ``approval_required`` to the constant true
+    (the flag the engine reads from the definition, never from the context)."""
     states = fsm.get("states") if isinstance(fsm, Mapping) else None
     if not isinstance(states, Mapping):
         return False
@@ -150,9 +138,8 @@ def hitl_problems(
 ) -> list[str]:
     """V3: the ``hitl`` capability and a gate ``call`` state agree.
 
-    *bodies* are the template, the default instance and the every-variant instance (``None``
-    entries are skipped): the state counts when ANY of them has it, so a body with no gate
-    state can claim no ``hitl``. Each broken side is one line.
+    *bodies* are the template, the default instance and the every-variant instance
+    (``None`` entries are skipped): the state counts when ANY of them has it.
     """
     # Judged on the bodies, never on a claim: do not trust `capabilities` and do not let an option decide whether the gate exists.
     # The one gate of a pattern is the `approval_required` flag of a `call` state; the rule holds for every pattern body, not template bodies only.
@@ -175,11 +162,10 @@ def _expressions_with_parent_key(
 ) -> Iterator[tuple[Any, str | None]]:
     """``(expression, key it sits under)`` of every expression of a template in *node*.
 
-    An expression is the value of a well-formed ``{"$": expr}`` node, the ``over`` of a
-    ``$each`` spec and the ``$key`` of an object ``$each``; the first is judged under the key of
-    its parent, the other two under no key (they are not text). The ``do`` of a spec and a
-    ``$value`` are walked on. Iterative, document order; a malformed node is skipped (the
-    expander refuses it with a code).
+    An expression is the value of a well-formed ``{"$": expr}`` node (judged under
+    the key of its parent), the ``over`` of a ``$each`` spec and the ``$key`` of an
+    object ``$each`` (under no key: they are not text). Iterative, document order;
+    a malformed node is skipped (the expander refuses it).
     """
     stack: list[tuple[Any, str | None]] = [(node, parent_key)]
     while stack:
@@ -217,10 +203,10 @@ def _option_reads_of(expression: Any) -> list[str]:
 def hole_text_problems(body: GraphBody) -> list[str]:
     """V4: one line per expression of a free-text option that sits under a text key.
 
-    An expression reading a string option with no ``enum`` would put text the caller chose
-    into instruction or persona text; only a declared ``{{variable}}`` may. An ``enum`` string
-    is a vocabulary the author listed and may sit anywhere. The ops of the variants are judged
-    with the last segment of the op ``path`` as the key of an op ``value``.
+    A string option with no ``enum`` is text the caller chose: only a declared
+    ``{{variable}}`` may put text into instruction or persona text. An ``enum``
+    string is a vocabulary the author listed and may sit anywhere. An op of a
+    variant is judged with the last segment of its ``path`` as the key of its ``value``.
     """
     properties = body.options_schema.properties
     nodes: list[tuple[Any, str | None, str]] = [(body.fsm, None, "fsm")]
@@ -256,11 +242,10 @@ _SCHEMA_KEYWORDS = frozenset({"$ref", "$defs", "$schema", "$id", "$anchor", "$co
 def _dollar_problems(fsm: Any, variants: Any) -> list[str]:
     """One line per ``$`` key of a pattern body that is no template syntax of it.
 
-    A body with a ``template`` header has the syntax of the expander and nothing else; a body
-    with none has no syntax at all, only the JSON Schema keywords as data. A variant is read
-    through the value of its ops and the segments of their paths. Takes the two raw members of
-    a body (``convert_envelope`` has no model) and never raises on a JSON value. A line names
-    the option a one-key node holds. Iterative, document order.
+    A body with a ``template`` header has the syntax of the expander and nothing
+    else; a body with none has no syntax at all, only the JSON Schema keywords as
+    data. A variant is read through the value of its ops and the segments of their
+    paths. Takes the two raw members of a body and never raises on a JSON value.
     """
     if not isinstance(fsm, Mapping):
         return []
@@ -300,14 +285,13 @@ def _dollar_problems(fsm: Any, variants: Any) -> list[str]:
 
 
 def template_problems(body: GraphBody) -> list[str]:
-    """V1/V4 of the template syntax of a body: stray ``$`` keys, the header and the options its
-    expressions read.
+    """The template syntax of a body: stray ``$`` keys, the header, the options it reads.
 
-    A body with no ``template`` header has only the lines of ``_dollar_problems``. A header that is not exactly ``{id}`` (the
-    options of a pattern are its ``options_schema``, never a second declaration) and every
-    expression of the document or of a variant op that reads an option the schema does not
-    declare, one line each (names only). Static, so it holds when an option has no default and
-    the default instance cannot be built.
+    A body with no ``template`` header has only the lines of ``_dollar_problems``.
+    Else one line for a header that is not exactly ``{id}`` (the options of a
+    pattern are its ``options_schema``, never a second declaration) and one per
+    expression that reads an option the schema does not declare. Static, so it
+    holds when the default instance cannot be built.
     """
     fsm = body.fsm
     problems = _dollar_problems(body.fsm, body.variants)
@@ -336,7 +320,7 @@ def template_problems(body: GraphBody) -> list[str]:
 
 
 def model_problems(envelope: ExecutableEnvelope) -> list[str]:
-    """V7: what a graph body written by a model may not carry (empty for a workflow)."""
+    """V7: what a graph body written by a model may not carry."""
     # Judge the content and read no claim, with no early return: never refuse the kind as a whole or drop a field because another was refused.
     if not isinstance(envelope.body, GraphBody):
         return []

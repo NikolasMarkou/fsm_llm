@@ -1,16 +1,8 @@
 """FSM diagrams: the graph model (``FSMGraph``), Mermaid and DOT export, the ASCII renderer.
 
-This package re-exports the public names (the one import surface, ``from
-fsm_llm.core.visualize import build_fsm_graph``); a private helper or an ASCII building
-block is imported from its defining module, and the console script entry points ``main``
-and ``main_cli`` are in ``cli``.
-
-Modules: ``shapes`` (the malformed-input checks and small readers shared by every
-renderer), ``ascii_layout`` (glyph tables, row fitting, state ordering, state boxes),
-``ascii_render`` (``visualize_fsm_ascii`` and the diagram sections), ``ascii_styles`` (the
-full, compact and minimal diagram generators), ``graph`` (``FSMGraph``, ``to_mermaid``,
-``to_dot``, ``OUTPUT_FORMATS``) and ``cli`` (``visualize_fsm_from_file``, ``main``,
-``main_cli``).
+This package re-exports the public names; a private helper or an ASCII building
+block is imported from its defining module. The renderers read raw dicts: no loader,
+no validator and no expansion runs here.
 """
 
 from .ascii_layout import ASCII_STYLES

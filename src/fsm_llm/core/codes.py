@@ -1,34 +1,15 @@
 """The shared vocabulary of run statuses, reason codes and completion kinds.
 
-The closed vocabularies below are each a ``str`` enum whose values are the strings on the
-wire, in the executable envelope and in the event log, so a member and its string are
-interchangeable for ``==``, hashing, ``in``, ``json.dumps`` and pydantic:
+Each vocabulary is a closed ``str`` enum whose values are the strings on the wire, in
+the executable envelope and in the event log, so a member and its string are
+interchangeable for ``==``, hashing, ``in``, ``json.dumps`` and pydantic. Never
+rename a value with its identifier.
 
-- ``Status``: how a run, a step or a tool call ended (``ok``, ``failed``, ``aborted``,
-  ``running``, ``abstained``).
-- ``Reason``: why, when a status needs one. ``SUSPENSION_REASONS`` is the frozen set of
-  the three reasons a run may stop on without ending.
-- ``CompletionKind``: the ``kind`` of a ``CompletionResponse`` (``calls``, ``final``,
-  ``malformed``).
-- ``Lifecycle``: the lifecycle claim of an executable or a library procedure (``draft``,
-  ``verified``, ``trusted``, ``deprecated``, ``builtin``). A claim, never authorization.
-- ``MessageSource``: who sent a message or an input (``user``, ``run``, ``remote_client``,
-  ``simulator``). ``turn/start`` records it; ``message_source`` is the scope a caller sets
-  around its ``converse`` call.
-- ``ToolErrorCode``, ``Purpose`` and ``LlmFailureCode``: why a tool call failed, what a
-  model call was for and why a model call failed.
+Do not format a member with an f-string or ``str()``: that differs between Python
+versions for a ``str`` mixin enum. Use ``.value``.
 
-Two pure mappers (``status_of_stop_reason``, ``status_of_tool_status``) translate the agents'
-own vocabularies into this one. They take plain strings, so this module depends on neither
-agents nor synthesis. The modules that
-own those vocabularies keep their strings; ``tests/test_fsm_llm/test_codes.py`` fails when
-one drifts from the vocabulary here.
-
-Do not format a member with an f-string or ``str()``: that differs between Python versions
-for a ``str`` mixin enum. Use ``.value``.
-
-Imported by name (``from fsm_llm.core.codes import Status``); ``fsm_llm/__init__.py`` does
-not import it. Standard library only.
+The two mappers take plain strings, so this module depends on neither agents nor
+synthesis. Standard library only; imported by name.
 """
 
 from __future__ import annotations
@@ -59,10 +40,9 @@ _E = TypeVar("_E", bound=Enum)
 
 
 def _parse(cls: type[_E], value: object, name: str) -> _E:
-    """Return the member of ``cls`` for a member or an exact value string.
+    """The member of ``cls`` for a member or an exact value string.
 
-    Raises ``ValueError`` naming ``name`` and the valid values for anything
-    else (another string, ``None``, a number).
+    ``ValueError`` naming ``name`` and the valid values for anything else.
     """
     try:
         return cls(value)
@@ -221,11 +201,10 @@ _MESSAGE_SOURCE: ContextVar[MessageSource] = ContextVar(
 
 @contextmanager
 def message_source(source: MessageSource | str) -> Iterator[MessageSource]:
-    """Label the user messages of the ``with`` body (wrap one ``converse`` call, never a ``yield``).
+    """Label the user messages of the ``with`` body.
 
-    Interface contract: *source* is a ``MessageSource`` or its exact value (``ValueError``
-    otherwise); the scope resets on exit, an error included. Callers: the simulators, the
-    monitor send route.
+    Wrap one ``converse`` call, never a ``yield``. *source* is a ``MessageSource``
+    or its exact value (``ValueError`` otherwise); the scope resets on exit.
     """
     token = _MESSAGE_SOURCE.set(MessageSource.from_string(source))
     try:
@@ -339,12 +318,10 @@ _TOOL_STATUS_CODES: dict[str, tuple[Status, Reason | None]] = {
 def status_of_stop_reason(stop_reason: str) -> tuple[Status, Reason | None]:
     """Map an agent run's ``detail["stop_reason"]`` to a status and a reason.
 
-    Lossy: only a spent ``max_iterations`` budget gets a reason (``budget_spent``), and the
-    kind of budget stays in ``stop_reason``. The other forced stops (``forced_pass``,
-    ``stalled``, ``verification_failed``, ``no_result``, ``gate_failed``, ``truncated``) map to
-    ``failed`` with no reason, and ``ended`` (closed from outside) to ``aborted`` with none;
-    ``stop_reason`` stays the wire field and carries the detail. Raises ``ValueError`` for a
-    value it does not know.
+    Lossy: only a spent ``max_iterations`` budget gets a reason (``budget_spent``).
+    The other forced stops map to ``failed`` and ``ended`` to ``aborted``, with no
+    reason; ``stop_reason`` stays the wire field and carries the detail. Raises
+    ``ValueError`` for a value it does not know.
     """
     try:
         return _STOP_REASON_CODES[stop_reason]
@@ -361,9 +338,9 @@ def status_of_tool_status(tool_status: str) -> tuple[Status, Reason | None]:
     ``rejected`` is ``failed`` with ``approval_denied``; ``awaiting_approval`` is ``running``
     with ``approval_required``; ``skipped`` is ``abstained``.
 
-    ``unknown`` (a timed-out call) is deliberately NOT mapped: it raises ``ValueError``. The
-    call may still be running and may still take effect, so an unknown outcome must not be
-    reported as failed (``failed`` reads as safe to run again). Any other unrecognised value
+    ``unknown`` (a timed-out call) is deliberately NOT mapped: it raises
+    ``ValueError``. The call may still take effect, so it must not be reported as
+    failed (``failed`` reads as safe to run again). Any other unrecognised value
     raises too.
     """
     if tool_status == "unknown":

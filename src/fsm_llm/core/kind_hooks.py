@@ -1,19 +1,8 @@
 """The ``KindSpec`` hooks that read no registry: the defaults and the shared ``on_failure`` rule.
 
-A sibling leaf of ``kind_call`` and ``kind_llm``: it imports only the standard library,
-never ``fsm_llm``, never logs and never raises on a loaded state. Only ``state_kinds``
-imports it, to build the specs.
-
-Interface contract (all private to ``state_kinds``; a state is read by ``getattr`` only):
-
-- ``_no_*``: the default of a hook a kind does not set; each returns ``None``, ``()`` or
-  ``[]``.
-- ``_mentioned_keys(state)`` and ``_typed_keys(state)``: the default ``mentioned_keys`` and
-  ``typed_keys`` (contract in ``state_kinds``).
-- ``_result_key_of(config_field)``: the hook reading ``<config_field>.result_key``.
-- ``_on_failure_check(config_field, *edges)``: the ``check_state`` of ``call``,
-  ``parallel`` and ``wait``: ``on_failure`` (or each set field named in *edges*, a wait's
-  ``on_timeout``) must be a transition target.
+A leaf: it imports only the standard library, never ``fsm_llm``, never logs and never
+raises on a loaded state. Only ``state_kinds`` imports it, to build the specs. A
+``_no_*`` function is the default of a hook a kind does not set.
 """
 
 from __future__ import annotations
@@ -31,7 +20,7 @@ def _no_minted_keys(state: Any) -> tuple[str, ...]:
 
 
 def _mentioned_keys(state: Any) -> tuple[str, ...]:
-    """The default ``mentioned_keys``: see the module contract."""
+    """The default ``mentioned_keys``: every key the state declares or requires."""
     return (
         *(getattr(state, "required_context_keys", None) or []),
         *(getattr(state, "set", None) or {}),
@@ -55,7 +44,7 @@ _TYPED_KINDS = {"bool": "bool", "int": "number", "float": "number"}
 
 
 def _typed_keys(state: Any) -> dict[str, tuple[str, tuple[str, ...]]]:
-    """The default ``typed_keys``: see the module contract."""
+    """The default ``typed_keys``; a later entry of the same name wins."""
     found: dict[str, tuple[str, tuple[str, ...]]] = {
         c.field_name: ("intent", tuple(i.name for i in c.intents))
         for c in getattr(state, "classification_extractions", None) or []
@@ -100,10 +89,11 @@ def _no_state_problem(state: Any) -> str | None:
 
 
 def _on_failure_check(config_field: str, *edges: str) -> Callable[[Any], str | None]:
-    """The ``check_state`` of a result-key kind: its ``on_failure`` (and each other field named
-    in *edges* that is set: a wait's ``on_timeout``) is one of the state's transition targets (a
-    terminal state has none). The message is wire text, one wording per kind (``synthesize``,
-    ``call``, ``parallel``, ``wait``)."""
+    """The ``check_state`` of a result-key kind.
+
+    Each field named in *edges* that is set (``on_failure`` when none is named) must
+    be one of the state's transition targets. The message is wire text.
+    """
     fields = edges or ("on_failure",)
 
     def check(state: Any) -> str | None:

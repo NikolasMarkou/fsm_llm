@@ -72,21 +72,15 @@ class FSMGraph(BaseModel):
 
 
 def build_fsm_graph(fsm: FSMDefinition | dict[str, Any]) -> FSMGraph:
-    """Return the graph (states and transitions) of an FSM definition.
+    """The graph (states and transitions) of an FSM definition, descriptions untruncated.
 
-    Args:
-        fsm: an ``FSMDefinition``, or its dict form (the JSON contract). A dict
-            is not validated as an ``FSMDefinition``; a transition without
-            ``priority`` gets the ``Transition`` model's default.
+    ``fsm`` is an ``FSMDefinition`` or its dict form. A dict is not validated as
+    an ``FSMDefinition``; a transition without ``priority`` gets the model's
+    default.
 
-    Returns:
-        An ``FSMGraph`` with full, untruncated descriptions.
-
-    Raises:
-        ValueError: ``states``, a state or a transition is not a mapping,
-            ``initial_state`` is not a key of ``states``, a transition names a
-            ``target_state`` that is not one, or a field has the wrong type
-            (pydantic's ``ValidationError`` is a ``ValueError``).
+    Raises ``ValueError`` when ``states``, a state or a transition is not a
+    mapping, ``initial_state`` is not a key of ``states``, a transition names a
+    ``target_state`` that is not one, or a field has the wrong type.
     """
     # The ONE definition of an FSM's graph: never build nodes and edges elsewhere or from `build_graph_representation`, and truncate nothing here.
     data = fsm.model_dump() if isinstance(fsm, FSMDefinition) else fsm

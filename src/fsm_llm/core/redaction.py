@@ -1,9 +1,7 @@
 """The redaction walk: replace secret-shaped context values before they are logged.
 
-``redact_context`` is the walk behind the CLI context dump, the tool and field debug logs
-and the event log; it replaces a matched value and keeps the key. It lives in ``core`` so
-the tool layer can use it without importing ``context``, a sibling layer. Imports the kernel
-only (``constants``, ``logging``).
+``redact_context`` replaces a matched value and keeps the key. It lives in ``core``
+so the tool layer can use it without importing ``context``, a sibling layer.
 """
 
 from __future__ import annotations
@@ -61,8 +59,7 @@ def _redact_mapping(source: dict, depth: int, walk: _RedactionWalk) -> dict:
     """Apply the key match at one level, then recurse into the values kept."""
     result = {}
     for key, value in source.items():
-        # See constants.py D-017: a non-str key cannot be pattern-matched, so it
-        # bypasses redaction entirely. Log it rather than skipping silently --
+        # A non-str key cannot be pattern-matched, so it bypasses redaction. Log it:
         # a `bytes` key here means a secret is about to be written to a log
         # verbatim. Do NOT downgrade to debug.
         if not isinstance(key, str):
@@ -81,18 +78,14 @@ def _redact_mapping(source: dict, depth: int, walk: _RedactionWalk) -> dict:
 def redact_context(data: dict) -> dict:
     """Replace secret-shaped context values before they are written to a log.
 
-    The match is applied at every nesting level — inside nested dicts and
-    inside dicts nested in lists/tuples — so ``{"user": {"password": "x"}}``
-    is redacted like its flat equivalent. Matched KEYS stay visible and only
-    their values become ``"<redacted>"``. Recursion is bounded at
-    ``MAX_CONTEXT_FILTER_DEPTH``; anything deeper is redacted wholesale. A
-    container already on the recursion path (a cycle) becomes
-    ``"<redacted:cycle>"``. On ACYCLIC input, work is linear in the distinct
-    (container, depth) pairs, so aliased input does not blow up. A subtree
-    that meets a cycle is not memoised, so input that aliases every level AND
-    cycles can still cost exponential time; the CLI runner only redacts
-    ``get_data()`` output, which is always acyclic. The result may share one
-    redacted subtree between the places an input subtree was aliased.
+    The match is applied at every nesting level. Matched KEYS stay visible and
+    only their values become ``"<redacted>"``. Anything deeper than
+    ``MAX_CONTEXT_FILTER_DEPTH`` is redacted whole, and a container already on
+    the recursion path (a cycle) becomes ``"<redacted:cycle>"``.
+
+    Linear on ACYCLIC input; input that aliases every level AND cycles can cost
+    exponential time. The result may share one redacted subtree between the
+    places an input subtree was aliased.
     """
     walk = _RedactionWalk()
     walk.active.add(id(data))
