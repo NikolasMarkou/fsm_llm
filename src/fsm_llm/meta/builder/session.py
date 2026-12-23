@@ -1,8 +1,8 @@
 """The turn-by-turn session of the meta-builder agent (``SessionMixin``).
 
 ``start`` opens a session and never builds. ``send`` adds a user turn (``converse``, then the
-build call when the turn ends in ``build``). Every collect reply is closed with
-``META_BUILD_PROMPT``. A finished build is changed by the op lane of ``meta.design``
+engine run of the build when the turn ends in ``request``). Every collect reply is closed with
+``META_BUILD_PROMPT``. A finished build is changed by the op lane of ``fsm_llm_design``
 (``EditLane``), never by this agent.
 """
 
@@ -13,12 +13,7 @@ from typing import Any
 from fsm_llm import API
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.logging import logger
-from fsm_llm.meta.constants import (
-    META_BUILD_CALL_FAILED,
-    META_BUILD_PROMPT,
-    MetaBuildOutcome,
-    MetaErrorMessages,
-)
+from fsm_llm.meta.constants import META_BUILD_PROMPT, MetaErrorMessages
 from fsm_llm.meta.definitions import ArtifactType
 from fsm_llm.meta.exceptions import BuilderError, MetaBuilderError
 from fsm_llm.meta.prompts import build_welcome_message
@@ -83,13 +78,13 @@ class SessionMixin(_MetaBuilderSurface):
         """
         if self._api is not None:
             raise MetaBuilderError(MetaErrorMessages.CONVERSATION_ALREADY_STARTED)
-        hints = self._turn_hints("", [], build_requested=False)
         try:
-            hints[_K.ARTIFACT_TYPE] = ArtifactType(
+            kind = ArtifactType(
                 ArtifactType.FSM if artifact_type is None else artifact_type
-            ).value
+            )
         except ValueError as e:
             raise MetaBuilderError(f"Unknown artifact type: {artifact_type!r}") from e
+        hints = self._turn_hints("", [], kind, build_requested=False)
         api = self._create_api()
         # The session is set only once the conversation exists: a failed
         # start leaves the object unstarted, so ``start`` can be retried.
@@ -131,13 +126,16 @@ class SessionMixin(_MetaBuilderSurface):
         return data
 
     def _turn(self, message: str, *, build_requested: bool | None) -> str:
-        """One user turn: ``converse``; a turn that ends in ``build`` makes the build call."""
+        """One user turn: ``converse``; a turn that ends in ``request`` runs the build."""
         api, conversation_id = self._session()
-        requirements = [*(self._session_data().get(_K.REQUIREMENTS) or []), message]
-        api.update_context(
-            conversation_id,
-            self._turn_hints(message, requirements, build_requested=build_requested),
+        data = self._session_data()
+        hints = self._turn_hints(
+            message,
+            [*(data.get(_K.REQUIREMENTS) or []), message],
+            ArtifactType(data[_K.ARTIFACT_TYPE]),
+            build_requested=build_requested,
         )
+        api.update_context(conversation_id, hints)
         try:
             reply = api.converse(message, conversation_id)
             state = api.get_current_state(conversation_id)
@@ -148,19 +146,19 @@ class SessionMixin(_MetaBuilderSurface):
         if state == _S.COLLECT:
             # The build prompt is appended to the reply the user gets, not to core's stored reply; never rewrite `Conversation.exchanges` or add prompt wording instead.
             return _with_build_prompt(reply)
-        if state != _S.BUILD:
+        if state != _S.REQUEST:
             return reply
         return self._build_turn(api, conversation_id)
 
     def _build_turn(self, api: API, conversation_id: str) -> str:
-        """The build step of a ``send``; the reply reports its outcome."""
+        """The build of a ``send``; the reply reports its outcome."""
         try:
-            self._build_loop(api, conversation_id)
+            self._build(api, conversation_id)
         except BuilderError as e:
             logger.error(f"Build execution failed: {e}")
-            self._record_failed_build(api, conversation_id, e)
+            self._record_failed_build(api, conversation_id, e, judged=False)
         data = api.get_data(conversation_id)
-        # A repair round that broke a valid build leaves the session complete for the kept build; never judge completion by the FSM state alone or re-run the build.
+        # A build accepted with warnings rests in `build_failed` and still completes the session; never judge completion by the FSM state alone or re-run the build.
         if not self.is_complete() and data.get(_K.BUILD_OUTCOME) in _ACCEPTED:
             self._result = self._result_from(data)
         if self.is_complete():
@@ -177,36 +175,6 @@ class SessionMixin(_MetaBuilderSurface):
             f"I couldn't complete the build yet:\n{error_list}\n\n"
             f"Please provide the missing information, then say 'build it' again."
         )
-
-    @staticmethod
-    def _record_failed_build(
-        api: API, conversation_id: str, error: BuilderError
-    ) -> None:
-        """Route a ``build`` state whose step failed to ``build_failed``.
-
-        Recording the failure as the result (``kind`` ``call_failed``) makes the next
-        step a no-call step that takes the ``build_failed`` edge.
-        """
-        # The failure is recorded as the build state's result so the FSM's own edge goes to `build_failed`; never leave the conversation in `build` or jump with `set_conversation_state`.
-        cause = error.__cause__
-        message = (
-            f"The build call failed: {error}"
-            if isinstance(cause, LLMResponseError)
-            else f"The build reply could not be assembled: {error}"
-        )
-        api.update_context(
-            conversation_id,
-            {
-                _K.BUILD_REPLY: {
-                    "kind": META_BUILD_CALL_FAILED,
-                    "text": message,
-                    "calls": [],
-                },
-                _K.BUILD_OUTCOME: MetaBuildOutcome.INVALID,
-                _K.VALIDATION_ERRORS: [message],
-            },
-        )
-        api.advance(conversation_id)
 
     def _collect_fallback(self) -> str:
         """The canned collect reply used when the reply call failed."""

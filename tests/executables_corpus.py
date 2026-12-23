@@ -32,7 +32,6 @@ from fsm_llm.agents import fsm_definitions as fd
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.core.definitions import FSMDefinition, definition_digest, fsm_id_of
-from fsm_llm.meta import definition as meta_definition
 from fsm_llm.meta.definition import build_meta_builder_fsm
 from fsm_llm.reasoning.strategy_files import (
     FSM_NAMES,
@@ -213,14 +212,6 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
     "loop_field_context_keys": (lambda: fd.loop_field_context_keys(), False),
     "loop_field_context_keys_extra": (
         lambda: fd.loop_field_context_keys(("a", ContextKeys.TASK, "b", "a")),
-        False,
-    ),
-    "flag_condition": (
-        lambda: meta_definition._flag_condition("flag", "A flag"),
-        False,
-    ),
-    "finalize": (
-        lambda: meta_definition._finalize_fsm("n", "dflt", "s", "p", {"s": {}}),
         False,
     ),
 }

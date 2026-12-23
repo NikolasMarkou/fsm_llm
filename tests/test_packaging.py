@@ -1226,6 +1226,7 @@ _WHEEL_DATA_GLOBS = (
     "agents/patterns/*.json",
     "agents/teams/*.json",
     "synthesis/documents/*.json",
+    "meta/documents/*.json",
 )
 
 #: Non-`.py` files the wheel of the web dashboard carries, relative to its package

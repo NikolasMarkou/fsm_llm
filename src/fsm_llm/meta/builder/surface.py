@@ -39,17 +39,22 @@ class _MetaBuilderSurface:
         _only: tuple[str, ...]
         # the operator's names-only role facts: None keeps roles off
         _roles: RoleFacts | None
-        # an observer of the build loop: ``stage_hook(round, rounds)`` is called before each
-        # build call, ``round`` 0 for the first and k for repair round k of ``rounds``; it
-        # decides nothing and is ``None`` unless a design session sets it
+        # an observer of a build: ``stage_hook(round, rounds)`` is called before each build
+        # call, ``round`` 0 for the first and k for repair round k of ``rounds``; it decides
+        # nothing and is ``None`` unless a design session sets it
         stage_hook: Callable[[int, int], None] | None
 
         # HintsMixin (hints.py)
         def _turn_hints(
-            self, message: str, requirements: list[str], *, build_requested: bool | None
+            self,
+            message: str,
+            requirements: list[str],
+            artifact_type: ArtifactType,
+            *,
+            build_requested: bool | None,
         ) -> dict[str, Any]: ...
 
-        # HandlersMixin (handlers.py)
+        # PrimitivesMixin (primitives.py)
         def _create_api(self) -> API: ...
 
         def _targets_for(self, artifact_type: ArtifactType) -> tuple[Target, ...]: ...
@@ -57,10 +62,11 @@ class _MetaBuilderSurface:
         def _lookup(self) -> Callable[[str], Any]: ...
 
         # RunMixin (runs.py)
-        @staticmethod
-        def _advance_build(api: API, conversation_id: str) -> None: ...
+        def _build(self, api: API, conversation_id: str) -> None: ...
 
-        def _build_loop(self, api: API, conversation_id: str) -> None: ...
+        def _record_failed_build(
+            self, api: API, conversation_id: str, error: BuilderError, *, judged: bool
+        ) -> None: ...
 
         # SessionMixin (session.py)
         def start(self, initial_message: str = "") -> str: ...
@@ -68,11 +74,6 @@ class _MetaBuilderSurface:
         def send(self, message: str) -> str: ...
 
         def _session_data(self) -> dict[str, Any]: ...
-
-        @staticmethod
-        def _record_failed_build(
-            api: API, conversation_id: str, error: BuilderError
-        ) -> None: ...
 
         # ResultsMixin (results.py)
         def is_complete(self) -> bool: ...

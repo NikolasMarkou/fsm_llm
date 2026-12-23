@@ -1,42 +1,38 @@
-"""The single-shot API of the meta-builder agent and its build step (``RunMixin``).
+"""The single-shot API of the meta-builder agent and the build it shares with a session
+(``RunMixin``).
 
-``run`` is the build call (and its repair rounds). ``_advance_build`` runs the step of the
-``build`` state and maps a provider outage or a failed assembly handler to ``BuilderError``.
-``_build_loop`` is the bounded repair loop around it, shared by ``run`` and the build turn of a
-session.
+``run`` starts a conversation and lets the engine run the meta document to its end. ``_build``
+is that engine run for one build; a build call that did not answer or a primitive that failed is
+a ``BuilderError``, recorded as the ``build`` state's result so the document routes it.
 """
 
 from __future__ import annotations
 
-import time
+from itertools import count
 from typing import Any
 
 from fsm_llm import API
 from fsm_llm.aio import aoffload
-from fsm_llm.core.definitions import LLMResponseError
-from fsm_llm.core.verify.roles import RoleFacts
-from fsm_llm.handlers import HandlerExecutionError
+from fsm_llm.core.definitions import LLMResponseError, RunBudgetExceededError
+from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.logging import logger
 from fsm_llm.meta.constants import (
-    META_BUILD_OUTPUT_KEYS,
+    META_BUILD_CALL_FAILED,
     MetaBuildOutcome,
     MetaLogMessages,
 )
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.meta.exceptions import BuilderError, MetaValidationError
-from fsm_llm.meta.prompts import repair_turn
 
-from .judge import repair_text
-from .names import _K
+from .names import _K, _S
 from .surface import _MetaBuilderSurface
 
-# The clock of the repair loop's seconds bound (a module name so a test can replace it).
-_clock = time.monotonic
-_WORSE = (MetaBuildOutcome.INVALID, MetaBuildOutcome.MALFORMED)
+# Never time a state but `build`: the seconds budget may stop a run only before a build call, so a reply already made is always judged.
+_UNTIMED = (_S.START, _S.COLLECT, _S.REQUEST, _S.JUDGE, _S.BUILD_FAILED, _S.DONE)
 
 
 class RunMixin(_MetaBuilderSurface):
-    """The single-shot API: ``run`` and the ``build`` step shared with the turn-by-turn session."""
+    """The single-shot API: ``run`` and the build shared with the turn-by-turn session."""
 
     async def arun(
         self,
@@ -75,12 +71,9 @@ class RunMixin(_MetaBuilderSurface):
         logger.info(MetaLogMessages.META_STARTED.format(model=self.meta_config.model))
         api = self._create_api()
         try:
-            hints = self._turn_hints(task, [task], build_requested=True)
-            hints[_K.ARTIFACT_TYPE] = kind.value
+            hints = self._turn_hints(task, [task], kind, build_requested=True)
             conversation_id, _ = api.start_conversation(initial_context=hints)
-            # start -> build (entry writes the request), then the build call.
-            api.converse(task, conversation_id)
-            self._build_loop(api, conversation_id)
+            self._build(api, conversation_id)
             data = api.get_data(conversation_id)
         finally:
             api.close()
@@ -90,120 +83,83 @@ class RunMixin(_MetaBuilderSurface):
         self._result = self._result_from(data)
         return self._result
 
-    def _build_loop(self, api: API, conversation_id: str) -> None:
-        """The build call of the ``build`` state, then repair rounds while the checks fault the artifact.
+    def _build(self, api: API, conversation_id: str) -> None:
+        """Let the engine run one build, to ``done`` or to rest in ``build_failed``.
 
-        Whether another round may follow is decided BEFORE each call (and told to the judge
-        through ``REPAIR_OPEN``, so a warning-only reply takes the failure edge too). An
-        outage in a round ends the loop with the last build kept, and a round that ends worse
-        than an earlier valid build leaves that build as the result. Raises ``BuilderError``
-        when the FIRST call fails.
+        Raises ``BuilderError`` when nothing was judged: the first build call failed (chained
+        from ``LLMResponseError``) or a primitive failed. After a judged build the failure is
+        recorded and that build stands.
         """
-        # The repair is the existing `build_failed -> build -> call` edge, bounded by rounds and seconds: no new state, edge or call path, no counter on the agent, no retry of an outage.
+        failure = self._drive(api, conversation_id, observed=True)
+        if failure is None:
+            return
+        if api.get_data(conversation_id).get(_K.BUILD_OUTCOME) is None:
+            raise failure
+        logger.warning(f"A repair round ended the build: {failure}")
+        self._record_failed_build(api, conversation_id, failure, judged=True)
+
+    def _drive(
+        self, api: API, conversation_id: str, *, observed: bool = False
+    ) -> BuilderError | None:
+        """One bounded engine run from the conversation's state; what stopped it short of a
+        verdict, else ``None``. ``observed`` tells ``stage_hook`` of each build call."""
         config = self.meta_config
-        started, last_call = _clock(), 0.0
-        history: list[dict[str, str]] = []
-        previous: dict[str, Any] | None = None
-        best: dict[str, Any] | None = None
-        while True:
-            rounds = len(history) // 2
-            more = (
-                rounds < config.max_repair_rounds
-                and _clock() - started + last_call < config.max_repair_seconds
-            )
-            api.update_context(conversation_id, {_K.REPAIR_OPEN: more})
-            if self.stage_hook is not None:
-                self.stage_hook(rounds, config.max_repair_rounds)
-            called = _clock()
-            try:
-                self._advance_build(api, conversation_id)
-            except BuilderError as e:
-                if previous is None:
-                    raise
-                logger.warning(f"Repair round {rounds} ended the build loop: {e}")
-                self._keep_build(api, conversation_id, previous, e)
-                break
-            last_call = _clock() - called
-            data = api.get_data(conversation_id)
-            if data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.REPAIR:
-                best = data
-            if not more or data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.VALID:
-                break
-            reply = data.get(_K.BUILD_REPLY)
-            text = reply.get("text") if isinstance(reply, dict) else None
-            echoed = text if isinstance(text, str) else ""
-            history = [
-                *history,
-                *repair_turn(echoed, self._repair_text(data, self._roles)),
-            ]
-            # Not a user turn: the trigger the failure edge reads.
-            api.update_context(
-                conversation_id,
-                {_K.REPAIR_HISTORY: history, _K.BUILD_REQUESTED: True},
-            )
-            api.advance(
-                conversation_id
-            )  # build_failed -> build: the entry writes the request
-            previous = data
-        data = api.get_data(conversation_id)
-        if best is not None and data.get(_K.BUILD_OUTCOME) in _WORSE:
-            logger.warning("The last round broke the build: the earlier one stands")
-            self._keep_build(api, conversation_id, best, None)
-            data = api.get_data(conversation_id)
-        progress = data.get(_K.BUILD_PROGRESS)
-        if isinstance(progress, dict):
-            api.update_context(
-                conversation_id,
-                {
-                    _K.BUILD_PROGRESS: {
-                        **progress,
-                        "repair_rounds_used": len(history) // 2,
-                        "repair_seconds": round(_clock() - started, 1),
-                    }
-                },
-            )
+        hook = self.stage_hook if observed else None
+        rounds = count()
 
-    @staticmethod
-    def _repair_text(data: dict[str, Any], roles: RoleFacts | None = None) -> str:
-        """``judge.repair_text`` of the verdict recorded in the context ``data``."""
-        return repair_text(
-            data.get(_K.BUILD_OUTCOME),
-            data.get(_K.ARTIFACT_TYPE),
-            data.get(_K.VALIDATION_ERRORS) or [],
-            data.get(_K.ARTIFACT),
-            roles,
-        )
+        def before_step(_: int) -> None:
+            if hook and api.get_current_state(conversation_id) == _S.BUILD:
+                hook(next(rounds), config.max_repair_rounds)
 
-    def _keep_build(
-        self,
-        api: API,
-        conversation_id: str,
-        previous: dict[str, Any],
-        error: BuilderError | None,
-    ) -> None:
-        """After a failed repair round: the failed step is recorded (``build_failed``, only
-        for an ``error``: a judged round already took that edge) and the outputs of the
-        build before it are written back, so the last result stands."""
-        if error is not None:
-            self._record_failed_build(api, conversation_id, error)
-        api.update_context(
-            conversation_id,
-            {k: previous.get(k) for k in META_BUILD_OUTPUT_KEYS if k != _K.BUILD_REPLY},
-        )
-
-    @staticmethod
-    def _advance_build(api: API, conversation_id: str) -> None:
-        """Run the ``build`` state's step (the build call and the assembly).
-
-        Raises ``BuilderError`` when the build call failed or the assembly handler raised;
-        the step was rolled back, so the conversation is still in ``build`` with no result.
-        """
         try:
-            api.advance(conversation_id)
+            api.run_until_terminal(
+                conversation_id,
+                max_steps=8 + 2 * config.max_repair_rounds,
+                # With no repair round the seconds could refuse only the first call, so they are off: never let them stop a build that made no call.
+                max_seconds=config.max_repair_seconds
+                if config.max_repair_rounds
+                else None,
+                seconds_exempt_states=_UNTIMED,
+                before_step=before_step,
+                dwell_steps=2,
+            )
         except LLMResponseError as e:
             # A provider outage is an error, never `""` or an empty spec: `""` means only that the model answered with nothing.
-            raise BuilderError(f"Meta-builder LLM call failed: {e!s}") from e
-        except HandlerExecutionError as e:
-            raise BuilderError(
-                f"Meta-builder could not assemble the build reply: {e!s}"
-            ) from e
+            failure = BuilderError(f"The build call failed: {e!s}")
+            failure.__cause__ = e
+            return failure
+        except RunBudgetExceededError as e:
+            return BuilderError(f"The build ran out of its budget: {e!s}")
+        # Only a failed primitive counts here: a reply the provider marked malformed is a failed `build` record too, and the judge has judged it.
+        data = api.get_data(conversation_id)
+        reason = last_failure_reason(
+            {key: data[key] for key in data if key != _K.BUILD_REPLY}
+        )
+        if reason is None:
+            return None
+        return BuilderError(f"The build reply could not be assembled ({reason.value})")
+
+    def _record_failed_build(
+        self, api: API, conversation_id: str, error: BuilderError, *, judged: bool
+    ) -> None:
+        """Route a build that ``error`` stopped to ``build_failed``.
+
+        The failure becomes the ``build`` state's result (``kind`` ``call_failed``), so a
+        conversation still in ``build`` makes no call and takes that edge. With no ``judged``
+        build to stand, the failure is also the verdict.
+        """
+        # The failure is recorded as the build state's own record so the document's edge goes to `build_failed` and the next build blanks it; never jump with `set_conversation_state`.
+        message = str(error)
+        delta: dict[str, Any] = {
+            _K.BUILD_REPLY: {
+                "kind": META_BUILD_CALL_FAILED,
+                "text": message,
+                "calls": [],
+                "state": _S.BUILD,
+            }
+        }
+        if not judged:
+            delta[_K.BUILD_OUTCOME] = MetaBuildOutcome.INVALID
+            delta[_K.VALIDATION_ERRORS] = [message]
+        api.update_context(conversation_id, delta)
+        self._drive(api, conversation_id)

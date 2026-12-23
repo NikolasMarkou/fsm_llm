@@ -16,9 +16,10 @@ Interface contract (callers: ``test_builder_prompt_bytes.py`` and the regenerate
   ORDER-SENSITIVE ``json.dumps`` of the thing (a dict reordered is a changed request), over the
   exact text of a string, or the text ``error:<exception class>`` when the call raised (the test refuses a golden that holds one). Never
   raises. Cases: ``schema/<type>``, ``format/<type>/<allow-list>``, ``prompt/<type>/<variant>``,
-  ``repair/<n>``, ``request/<type>`` (the whole ``_write_build_request`` output),
-  ``assemble/<reply>`` and ``judge/<reply>/<repair_open>`` (the whole judge output: outcome,
-  artifact, errors, progress, summary, presentation), ``decompiled/<fixture>`` (every FSM
+  ``repair/<n>``, ``request/<type>`` (the transcript of ``meta_build_request`` and the response
+  format the driver writes with the build flag), ``assemble/<reply>`` and
+  ``judge/<reply>/<repair_open>`` (the outputs of ``meta_build_judge``: outcome, artifact,
+  errors, progress, summary, presentation), ``decompiled/<fixture>`` (every FSM
   document of the recorded builds and design fixtures, decompiled and assembled again) and
   ``run/<n>`` (a scripted ``MetaBuilderAgent.run`` on ``ScriptedMetaLLM``: the build request
   and the artifact) and, from step 31, the design session surfaces: ``design/ops``,
@@ -243,29 +244,55 @@ def _prompt_cases(record: dict[str, str]) -> None:
         record[f"repair/{n}"] = _safe(lambda t=text: repair_message(t))
 
 
-def _request_cases(record: dict[str, str]) -> None:
+def _agent(targets: tuple[Any, ...] = ()) -> Any:
+    """An agent with roles off whose builds may name ``targets``, for calling its primitives."""
     from fsm_llm.meta.builder import MetaBuilderAgent
+    from fsm_llm.meta.definitions import MetaBuilderConfig
+
+    agent = MetaBuilderAgent(MetaBuilderConfig(model="m"))
+    agent._targets_for = lambda _type: targets  # type: ignore[method-assign]
+    return agent
+
+
+def _request_cases(record: dict[str, str]) -> None:
     from fsm_llm.meta.constants import MetaContextKeys as K
     from fsm_llm.meta.definitions import ArtifactType
 
     targets = _targets()
+    requirements = ["a bot that greets", "and says goodbye"]
     for atype in ArtifactType:
-        context = {
-            K.ARTIFACT_TYPE: atype.value,
-            K.REQUIREMENTS: ["a bot that greets", "and says goodbye"],
-        }
-        record[f"request/{atype.value}"] = _safe(
-            lambda c=context, a=atype: MetaBuilderAgent._write_build_request(
-                c, lambda _t, a=a: targets["hand"] if a != ArtifactType.FSM else ()
-            )
-        )
+
+        def request(atype: ArtifactType = atype) -> Any:
+            agent = _agent(targets["hand"] if atype != ArtifactType.FSM else ())
+            hints = agent._turn_hints("", requirements, atype, build_requested=True)
+            return {
+                "_build_messages": agent._build_request(atype.value, requirements)[
+                    "messages"
+                ],
+                K.BUILD_RESPONSE_FORMAT: hints[K.BUILD_RESPONSE_FORMAT],
+            }
+
+        record[f"request/{atype.value}"] = _safe(request)
+
+
+def _judged(text: str, repair_open: bool) -> dict[str, Any]:
+    """The outputs of the judge primitive in the shape the golden holds: the output keys in
+    their order, ``None`` for no review text, and the progress without the totals of the run."""
+    from fsm_llm.meta.constants import MetaContextKeys as K
+
+    reply = {"kind": "final", "text": text, "calls": []}
+    out = _agent()._judge_build("fsm", reply, [], 0.0, repair_open, {})
+    del out["verdict"], out["messages"]
+    out[K.REVIEW_PRESENTATION] = out[K.REVIEW_PRESENTATION] or None
+    progress = out[K.BUILD_PROGRESS]
+    del progress["repair_rounds_used"], progress["repair_seconds"]
+    return out
 
 
 def _assembly_cases(record: dict[str, str]) -> None:
-    from fsm_llm.meta.builder import MetaBuilderAgent, assembly
+    from fsm_llm.meta.builder import assembly
     from fsm_llm.meta.builder.specs import _FSMSpec
     from fsm_llm.meta.builders.fsm import _FsmDocument
-    from fsm_llm.meta.constants import MetaContextKeys as K
     from fsm_llm.meta.definitions import ArtifactType
 
     for name, reply in _REPLIES.items():
@@ -292,13 +319,8 @@ def _assembly_cases(record: dict[str, str]) -> None:
 
         record[f"assemble/{name}"] = _safe(assemble)
         for repair_open in (False, True):
-            context = {
-                K.BUILD_REPLY: {"kind": "final", "text": text, "calls": []},
-                K.ARTIFACT_TYPE: "fsm",
-                K.REPAIR_OPEN: repair_open,
-            }
             record[f"judge/{name}/{repair_open}"] = _safe(
-                lambda c=context: MetaBuilderAgent._judge_build_reply(c)
+                lambda t=text, r=repair_open: _judged(t, r)
             )
 
 

@@ -1,7 +1,7 @@
 """``MetaBuilderAgent``: construction and session state of the meta-builder agent.
 
-The behaviour comes from its mixins: ``HintsMixin`` (``hints.py``), ``HandlersMixin``
-(``handlers.py``), ``RunMixin`` (``runs.py``), ``SessionMixin`` (``session.py``) and
+The behaviour comes from its mixins: ``HintsMixin`` (``hints.py``), ``PrimitivesMixin``
+(``primitives.py``), ``RunMixin`` (``runs.py``), ``SessionMixin`` (``session.py``) and
 ``ResultsMixin`` (``results.py``).
 """
 
@@ -18,8 +18,8 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
 from fsm_llm.meta.exceptions import MetaBuilderError
 
-from .handlers import HandlersMixin
 from .hints import HintsMixin
+from .primitives import PrimitivesMixin
 from .results import ResultsMixin
 from .runs import RunMixin
 from .session import SessionMixin
@@ -60,7 +60,9 @@ def _refuse_keywords(name: str, api_kwargs: dict[str, Any]) -> None:
         )
 
 
-class MetaBuilderAgent(HintsMixin, HandlersMixin, RunMixin, SessionMixin, ResultsMixin):
+class MetaBuilderAgent(
+    HintsMixin, PrimitivesMixin, RunMixin, SessionMixin, ResultsMixin
+):
     """Meta-builder: collect the requirements of the caller's artifact type, then build.
 
     A build is one structured completion whose JSON spec is assembled on a fresh builder

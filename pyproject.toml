@@ -170,6 +170,7 @@ fsm_llm = ["py.typed"]
 "fsm_llm.reasoning" = ["strategies/*.json"]
 "fsm_llm.agents" = ["patterns/*.json", "teams/*.json"]
 "fsm_llm.synthesis" = ["documents/*.json"]
+"fsm_llm.meta" = ["documents/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

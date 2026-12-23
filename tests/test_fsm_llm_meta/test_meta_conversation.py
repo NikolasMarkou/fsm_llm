@@ -6,10 +6,10 @@ with a scripted ``LLMInterface`` (``ScriptedMetaLLM``): the build call and
 the collect reply (Pass 2) are answered from queues, so each test states which
 model calls a conversation makes and what the user sees. The FSM state is read through the core ``API`` the agent drives.
 
-Path under test (D-011 of plan 944e2692, D-017 of plan 156336e1): ``start -> collect``
-(or ``-> build`` when the first message asks for it), ``collect -> build``
-on a build trigger, ``build -> done`` on a valid artifact else ``-> build_failed``, and
-``build_failed -> build | collect``. The artifact type is the caller's.
+Path under test: ``start -> collect`` (or ``-> request`` when the first message asks for the
+build), ``collect -> request`` on a build trigger, ``request -> build -> judge``, then
+``judge -> done`` on a valid artifact, ``-> build`` while a repair round is open, else
+``-> build_failed``, and ``build_failed -> request | collect``. The artifact type is the caller's.
 """
 
 from __future__ import annotations
@@ -164,6 +164,9 @@ class TestInteractiveBuildPerKind:
         # Two collect replies, one build: nothing else.
         assert [r.call_type for r in llm.requests] == ["completion"]
         assert len(llm.replies) == 2
+        # the collect prompt lists the context in insertion order: its bytes hold this one
+        collect = llm.replies[0].system_prompt
+        assert collect.index('"requirements":') < collect.index('"artifact_type":')
         prompt = _build_prompt(llm.build_requests()[0])
         assert "I want a support chatbot" in prompt
         assert "records the issue" in prompt
@@ -288,8 +291,8 @@ class TestBuildRetry:
         assert "Build complete!" in agent.send("build it")
         assert _state(agent) == S.DONE
         first, second = llm.build_requests()
-        # build entry cleared build_reply: the retry is a new model call, with
-        # the details in its requirement.
+        # entering build blanked its own record: the retry is a new model call,
+        # with the details in its requirement.
         assert "collect_issue and farewell" not in _build_prompt(first)
         assert "collect_issue and farewell" in _build_prompt(second)
         assert agent.get_result().is_valid
@@ -301,7 +304,7 @@ class TestBuildRetry:
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("I want a support chatbot")
         assert "FSM name is required" in agent.send("build it")
-        # build_failed -> build (p10): no collect reply in between.
+        # build_failed -> request (p20): no collect reply in between.
         replies_before = len(llm.replies)
         assert "Build complete!" in agent.send("build it")
         assert len(llm.replies) == replies_before
@@ -335,7 +338,7 @@ class TestOutages:
         assert "provider unreachable" in reply
         assert "say 'build it' again" in reply
         assert not agent.is_complete()
-        # D-023: the failure is the build state's result, so the FSM's own
+        # The failure is the build state's result, so the document's own
         # edge took the session to build_failed.
         assert _state(agent) == S.BUILD_FAILED
         data = _data(agent)
@@ -667,8 +670,9 @@ class TestMalformedBuildReplyIsAValidationError:
                 assert not agent.is_complete()
 
     def test_an_assembly_bug_routes_to_build_failed_too(self, monkeypatch):
-        """Anything the handler raises (here a planted bug) is a failed build
-        in ``send`` and ``BuilderError`` in ``run``, never a stuck session."""
+        """Anything the judge primitive raises (here a planted bug) is a failed build
+        in ``send`` and ``BuilderError`` in ``run``, never a stuck session. The engine keeps
+        the text of a tool's exception out of its record, so the error names the reason."""
 
         def broken(*args: Any, **kwargs: Any) -> Any:
             raise RuntimeError("assembly bug")
@@ -682,7 +686,7 @@ class TestMalformedBuildReplyIsAValidationError:
         assert _state(agent) == S.BUILD_FAILED
         assert agent.send("one more state") == SCRIPTED_REPLY
 
-        with pytest.raises(BuilderError, match="assembly bug"):
+        with pytest.raises(BuilderError, match=r"could not be assembled \(unexpected"):
             MetaBuilderAgent(llm_interface=llm).run("a quiz bot")
 
     def test_cli_prints_no_traceback(self, monkeypatch, capsys):

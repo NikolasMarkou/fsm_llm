@@ -1,8 +1,8 @@
 """``MetaBuilderExecutable``: the meta-builder as the one executable of kind ``pattern`` that is code.
 
 The other patterns are files an ``Agent`` runs; the meta-builder is a class (``MetaBuilderAgent``)
-that drives its own FSM, so nothing document-shaped describes it. ``fsm_llm.meta`` serves it by id
-as its source of ``executable_sources``. ``meta_build_tool`` gives a ``call`` state the same
+that binds two primitives to its own document (``documents/meta_builder.json``). ``fsm_llm.meta``
+serves it by id as its source of ``executable_sources``. ``meta_build_tool`` gives a ``call`` state the same
 build as a primitive. Neither saves anything.
 """
 

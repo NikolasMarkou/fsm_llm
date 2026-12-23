@@ -40,9 +40,9 @@
     "sha256": "7238b1bba9dc2a3d4c85bf7596b463e3e4f181fa927f730c7deb997ed9525326"
   },
   "agents/meta_builder": {
-    "digest64": "64fec68c361a22909c17925bd634fe79c71f4e0090485c4546ccf40a8b08c6fe",
-    "fsm_id": "fsm_meta_builder_64fec68c",
-    "sha256": "092d02f8ebad9cfa1c920f2195eb9c506da777391e402e84d9aa6f19fed62053"
+    "digest64": "81dbf4afd39d38b63b7ad38a28ab33217ad137dcec2187943fc8e7a323538d77",
+    "fsm_id": "fsm_meta_builder_81dbf4af",
+    "sha256": "aaaf5187795891b02b9ccd6d60afdbc85b5a6948e772eed5b0c3123aa2e5e8ab"
   },
   "agents/native_fc": {
     "digest64": "6cdb35c2c799280cbbf9c0cd1a4dc129a50b9563b6c0bafd49c9e0a39dc88592",

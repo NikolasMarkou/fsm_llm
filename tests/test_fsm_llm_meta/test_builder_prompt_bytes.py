@@ -24,4 +24,8 @@ class TestRolesOffIsByteIdenticalToTheParent:
         assert [
             n for n, v in read_golden()["cases"].items() if v.startswith("error:")
         ] == []
-        assert [n for n, v in build_record().items() if v.startswith("error:")] == []
+        now = build_record()
+        assert [n for n, v in now.items() if v.startswith("error:")] == []
+        golden = read_golden()["cases"]
+        assert sorted(now) == sorted(golden)
+        assert [name for name in now if now[name] != golden[name]] == []

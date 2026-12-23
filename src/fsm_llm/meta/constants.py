@@ -54,20 +54,20 @@ class MetaBuilderStates:
 
     START = "start"
     COLLECT = "collect"
+    REQUEST = "request"
     BUILD = "build"
+    JUDGE = "judge"
     BUILD_FAILED = "build_failed"
     DONE = "done"
 
 
 class MetaContextKeys:
-    """Context keys of the meta-builder FSM.
+    """Context keys of the meta-builder FSM that Python reads or writes.
 
-    ``ARTIFACT_TYPE`` is the caller's profile (``fsm``, ``workflow`` or ``agent``), written
-    by the driver and never by a model. ``BUILD_REPLY`` is the ``build`` state's
-    completion result. ``BUILD_MESSAGES`` and ``BUILD_RESPONSE_FORMAT`` are
-    the build request's transcript and response format (internal: no prompt,
-    extraction or ``get_data`` reaches them). Every other key is written only
-    by the driver or its handlers (``META_HANDLER_ONLY_KEYS``).
+    The driver writes ``ARTIFACT_TYPE`` (the caller's profile: ``fsm``, ``workflow`` or
+    ``agent``, never a model's), the hints of each user turn and, with the build flag,
+    ``BUILD_RESPONSE_FORMAT``. ``BUILD_REPLY`` is the ``build`` state's completion result.
+    The ``judge`` state writes every other key through its ``returns``.
     """
 
     ARTIFACT_TYPE = "artifact_type"
@@ -75,26 +75,19 @@ class MetaContextKeys:
     REQUIREMENTS = "requirements"
     LATEST_REQUEST = "latest_request"
     BUILD_REQUESTED = "build_requested"
-    # Build state: request, raw reply and the handler-assembled outcome.
-    BUILD_MESSAGES = "_build_messages"
+    MAX_REPAIR_ROUNDS = "max_repair_rounds"
+    # Internal: no prompt, extraction or ``get_data`` reaches it.
     BUILD_RESPONSE_FORMAT = "_build_response_format"
     BUILD_REPLY = "build_reply"
     BUILD_OUTCOME = "build_outcome"
     ARTIFACT = "artifact"
-    # The JSON spec the model wrote for ``ARTIFACT`` (its own words). Written by the judge only, public so ``get_data`` returns it, and NOT in
-    # ``META_HANDLER_ONLY_KEYS`` (that list is the shipped FSM definition, which stays unedited;
-    # no state declares an extraction, so nothing else writes a key).
+    # The JSON spec the model wrote for ``ARTIFACT`` (its own words).
     BUILD_SPEC = "build_spec"
     VALIDATION_ERRORS = "validation_errors"
     REVIEW_PRESENTATION = "review_presentation"
     # The assembled builder's progress record and summary (monitor view).
     BUILD_PROGRESS = "build_progress"
     BUILD_SUMMARY = "build_summary"
-    # The repair loop (internal, driver-written): the transcript after the build prompt (the
-    # earlier replies and repair messages; reset by every user turn) and whether another
-    # round may follow the build call about to be made.
-    REPAIR_HISTORY = "_repair_history"
-    REPAIR_OPEN = "_repair_open"
 
 
 class MetaBuildOutcome:
@@ -103,9 +96,8 @@ class MetaBuildOutcome:
     ``INVALID``: the reply was assembled and failed validation. ``MALFORMED``:
     the reply is not an artifact of the requested schema (a JSON-schema echo,
     or a field of the wrong type); nothing was assembled from it. ``REPAIR``:
-    an FSM with no error but warnings worth a repair round, written only while the
-    driver left a round open (``REPAIR_OPEN``); it takes the failure edge like
-    ``INVALID`` and counts as valid in a result.
+    an FSM with no error but warnings worth a repair round, written only while a round
+    is open; it takes the repair edge like ``INVALID`` and counts as valid in a result.
     """
 
     VALID = "valid"
@@ -114,9 +106,9 @@ class MetaBuildOutcome:
     MALFORMED = "malformed"
 
 
-# ``kind`` of the ``build_reply`` record ``MetaBuilderAgent.send`` writes when
-# the build call itself failed (provider outage): a ``build`` state whose
-# result key is set makes no call, so the next step routes to ``build_failed``.
+# ``kind`` of the ``build_reply`` record the driver writes when a build call did
+# not answer (a provider outage, a spent seconds budget): a ``build`` state whose
+# result key is set makes no call, and its edge on this kind goes to ``build_failed``.
 # Never a ``CompletionResponse`` kind (``calls``, ``final``, ``malformed``).
 META_BUILD_CALL_FAILED = "call_failed"
 
@@ -202,46 +194,6 @@ META_BUILD_NEGATION_FILLERS: tuple[str, ...] = (
 # The closed list of comparison words a ``when`` gate of an FSM build reply may use
 # (``meta/builder/conditions.py`` compiles them, the build schema offers them as an enum).
 META_WHEN_OPS: tuple[str, ...] = ("==", "!=", ">", ">=", "<", "<=", "in", "exists")
-
-
-class MetaHandlerNames:
-    """Names of the handlers ``MetaBuilderAgent`` registers on its API."""
-
-    BUILD_ENTRY = "meta_build_entry"
-    BUILD_REPLY = "meta_build_reply"
-
-
-# Keys of the meta-builder FSM that only the driver and its handlers write:
-# listed as core ``handler_only_keys``, so no extraction channel can plant a
-# build trigger, the artifact type or a build verdict. The two internal-prefixed
-# build keys need no entry (core never extracts an internal key, see the
-# FRAMEWORK_ONLY_KEYS comment).
-META_HANDLER_ONLY_KEYS: tuple[str, ...] = (
-    MetaContextKeys.REQUIREMENTS,
-    MetaContextKeys.LATEST_REQUEST,
-    MetaContextKeys.BUILD_REQUESTED,
-    MetaContextKeys.ARTIFACT_TYPE,
-    MetaContextKeys.BUILD_OUTCOME,
-    MetaContextKeys.ARTIFACT,
-    MetaContextKeys.VALIDATION_ERRORS,
-    MetaContextKeys.REVIEW_PRESENTATION,
-    MetaContextKeys.BUILD_REPLY,
-    MetaContextKeys.BUILD_PROGRESS,
-    MetaContextKeys.BUILD_SUMMARY,
-)
-
-
-# Keys a build writes. Cleared on ``build`` entry (a retry starts from nothing).
-META_BUILD_OUTPUT_KEYS: tuple[str, ...] = (
-    MetaContextKeys.BUILD_REPLY,
-    MetaContextKeys.BUILD_OUTCOME,
-    MetaContextKeys.ARTIFACT,
-    MetaContextKeys.BUILD_SPEC,
-    MetaContextKeys.VALIDATION_ERRORS,
-    MetaContextKeys.REVIEW_PRESENTATION,
-    MetaContextKeys.BUILD_PROGRESS,
-    MetaContextKeys.BUILD_SUMMARY,
-)
 
 
 class MetaLogMessages:

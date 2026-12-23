@@ -12,7 +12,7 @@
       "response_instructions": "",
       "transitions": [
         {
-          "target_state": "build",
+          "target_state": "request",
           "description": "The user asked to build right away",
           "priority": 10,
           "conditions": [
@@ -54,7 +54,7 @@
       "response_instructions": "You are helping the user design an FSM-LLM artifact. The context key artifact_type names its type (fsm, workflow or agent) and requirements lists everything the user has asked for so far; when validation_errors is present, the last build failed for those reasons. In 2-3 sentences: acknowledge what the user just said, note what you will include in the artifact, and ask one short follow-up question about anything still unclear. Never mention states, transitions, classification or any other internals of this assistant. End your message with this exact sentence: Say 'build it' when you're ready.",
       "transitions": [
         {
-          "target_state": "build",
+          "target_state": "request",
           "description": "The user asked to build the artifact",
           "priority": 20,
           "conditions": [
@@ -76,6 +76,92 @@
         }
       ]
     },
+    "request": {
+      "id": "request",
+      "description": "Start a build from the requirements gathered so far",
+      "purpose": "Drop the last build's outputs and write the transcript of the build request",
+      "clear": [
+        "build_requested",
+        "build_verdict",
+        "build_outcome",
+        "artifact",
+        "build_spec",
+        "validation_errors",
+        "review_presentation",
+        "build_progress",
+        "build_summary"
+      ],
+      "set": {
+        "build_base": {
+          "var": "visits.build"
+        }
+      },
+      "call": {
+        "target": "meta_build_request",
+        "inputs": {
+          "artifact_type": {
+            "var": "artifact_type"
+          },
+          "requirements": {
+            "var": "requirements"
+          }
+        },
+        "returns": {
+          "_build_messages": "value.messages",
+          "build_started": "value.started"
+        },
+        "on_failure": "build_failed",
+        "result_key": "request_result"
+      },
+      "response_instructions": "",
+      "transitions": [
+        {
+          "target_state": "build_failed",
+          "description": "The request could not be written",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "requires_context_keys": [
+                "request_result"
+              ],
+              "logic": {
+                "in": [
+                  {
+                    "var": "request_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "build",
+          "description": "The request is written",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "The call returned",
+              "requires_context_keys": [
+                "request_result"
+              ],
+              "logic": {
+                "==": [
+                  {
+                    "var": "request_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
     "build": {
       "id": "build",
       "description": "Generate the artifact spec in one structured call",
@@ -88,19 +174,170 @@
       "response_instructions": "",
       "transitions": [
         {
+          "target_state": "build_failed",
+          "description": "The build call failed",
+          "priority": 5,
+          "conditions": [
+            {
+              "description": "The driver recorded a failed call as the result",
+              "requires_context_keys": [
+                "build_reply"
+              ],
+              "logic": {
+                "===": [
+                  {
+                    "var": "build_reply.kind"
+                  },
+                  "call_failed"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "judge",
+          "description": "Judge the reply",
+          "priority": 10
+        }
+      ]
+    },
+    "judge": {
+      "id": "judge",
+      "description": "Assemble and check the reply of the build call",
+      "purpose": "Write the verdict, keep the build that stands and add the repair turn while a round is open",
+      "call": {
+        "target": "meta_build_judge",
+        "inputs": {
+          "artifact_type": {
+            "var": "artifact_type"
+          },
+          "reply": {
+            "var": "build_reply"
+          },
+          "messages": {
+            "var": "_build_messages"
+          },
+          "started": {
+            "var": "build_started"
+          },
+          "repair_open": {
+            "<=": [
+              {
+                "-": [
+                  {
+                    "var": "visits.build"
+                  },
+                  {
+                    "var": "build_base"
+                  }
+                ]
+              },
+              {
+                "var": "max_repair_rounds"
+              }
+            ]
+          },
+          "standing": {
+            "obj": [
+              "build_outcome",
+              {
+                "var": "build_outcome"
+              },
+              "artifact",
+              {
+                "var": "artifact"
+              },
+              "build_spec",
+              {
+                "var": "build_spec"
+              },
+              "validation_errors",
+              {
+                "var": "validation_errors"
+              },
+              "review_presentation",
+              {
+                "var": "review_presentation"
+              },
+              "build_progress",
+              {
+                "var": "build_progress"
+              },
+              "build_summary",
+              {
+                "var": "build_summary"
+              }
+            ]
+          }
+        },
+        "returns": {
+          "_build_messages": "value.messages",
+          "build_verdict": "value.verdict",
+          "build_outcome": "value.build_outcome",
+          "artifact": "value.artifact",
+          "build_spec": "value.build_spec",
+          "validation_errors": "value.validation_errors",
+          "review_presentation": "value.review_presentation",
+          "build_progress": "value.build_progress",
+          "build_summary": "value.build_summary"
+        },
+        "on_failure": "build_failed",
+        "result_key": "judge_result"
+      },
+      "response_instructions": "",
+      "transitions": [
+        {
+          "target_state": "build_failed",
+          "description": "The reply could not be judged",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "requires_context_keys": [
+                "judge_result"
+              ],
+              "logic": {
+                "in": [
+                  {
+                    "var": "judge_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        {
           "target_state": "done",
           "description": "The assembled artifact validated",
           "priority": 10,
           "conditions": [
             {
+              "description": "The call returned",
+              "requires_context_keys": [
+                "judge_result"
+              ],
+              "logic": {
+                "==": [
+                  {
+                    "var": "judge_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            },
+            {
               "description": "The build produced a valid artifact",
               "requires_context_keys": [
-                "build_outcome"
+                "build_verdict"
               ],
               "logic": {
                 "===": [
                   {
-                    "var": "build_outcome"
+                    "var": "build_verdict"
                   },
                   "valid"
                 ]
@@ -109,9 +346,66 @@
           ]
         },
         {
+          "target_state": "build",
+          "description": "The checks fault the reply and a repair round is open",
+          "priority": 20,
+          "conditions": [
+            {
+              "description": "The call returned",
+              "requires_context_keys": [
+                "judge_result"
+              ],
+              "logic": {
+                "==": [
+                  {
+                    "var": "judge_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            },
+            {
+              "description": "Fewer repair rounds were made than the driver allows",
+              "logic": {
+                "<=": [
+                  {
+                    "-": [
+                      {
+                        "var": "visits.build"
+                      },
+                      {
+                        "var": "build_base"
+                      }
+                    ]
+                  },
+                  {
+                    "var": "max_repair_rounds"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
           "target_state": "build_failed",
           "description": "The build did not produce a valid artifact",
-          "priority": 900
+          "priority": 900,
+          "conditions": [
+            {
+              "description": "The call returned",
+              "requires_context_keys": [
+                "judge_result"
+              ],
+              "logic": {
+                "==": [
+                  {
+                    "var": "judge_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -123,7 +417,7 @@
       "response_instructions": "",
       "transitions": [
         {
-          "target_state": "build",
+          "target_state": "request",
           "description": "The user asked to build again",
           "priority": 20,
           "conditions": [
@@ -146,7 +440,23 @@
         {
           "target_state": "collect",
           "description": "Collect more details before the next build",
-          "priority": 900
+          "priority": 900,
+          "conditions": [
+            {
+              "description": "The user's message did not ask for a build",
+              "requires_context_keys": [
+                "build_requested"
+              ],
+              "logic": {
+                "===": [
+                  {
+                    "var": "build_requested"
+                  },
+                  false
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -163,12 +473,7 @@
     "latest_request",
     "build_requested",
     "artifact_type",
-    "build_outcome",
-    "artifact",
-    "validation_errors",
-    "review_presentation",
-    "build_reply",
-    "build_progress",
-    "build_summary"
+    "max_repair_rounds",
+    "build_reply"
   ]
 }

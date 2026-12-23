@@ -417,7 +417,7 @@ class TestTheRequestCarriesTheAllowList:
         def refuse() -> Any:
             raise AssertionError("an FSM build loaded the executable registry")
 
-        monkeypatch.setattr("fsm_llm.meta.builder.handlers.default_registry", refuse)
+        monkeypatch.setattr("fsm_llm.meta.builder.primitives.default_registry", refuse)
         llm = ScriptedMetaLLM(builds=["{}"])
         _agent(llm).run("a bot")
 

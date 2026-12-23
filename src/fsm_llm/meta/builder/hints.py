@@ -1,8 +1,9 @@
-"""Keyword hints of the meta-builder agent: pure functions of one message (``HintsMixin``).
+"""Keyword hints of the meta-builder agent (``HintsMixin``).
 
 Word-boundary matching over a normalized message: whether it asks for the build
-(``_is_build_trigger``). ``_turn_hints`` bundles it into the driver-written context of one
-turn. The artifact type is the caller's (``start(artifact_type=)``) and no keyword changes it.
+(``_is_build_trigger``, a pure function of one message). ``_turn_hints`` bundles it into the
+driver-written context of one turn. The artifact type is the caller's
+(``start(artifact_type=)``) and no keyword changes it.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from fsm_llm.meta.constants import (
     META_BUILD_PHRASES,
     META_BUILD_TRIGGERS,
 )
+from fsm_llm.meta.definitions import ArtifactType
+from fsm_llm.meta.prompts import build_response_format
 
 from .names import _K
 from .surface import _MetaBuilderSurface
@@ -55,7 +58,7 @@ _TRAILING_PUNCTUATION = ".,;:!? "
 
 
 class HintsMixin(_MetaBuilderSurface):
-    """The keyword hints: pure functions of one message, and the driver-written turn context."""
+    """The keyword hints of one message and the driver-written turn context."""
 
     @staticmethod
     def _is_build_trigger(normalized: str) -> bool:
@@ -75,21 +78,31 @@ class HintsMixin(_MetaBuilderSurface):
         return False
 
     def _turn_hints(
-        self, message: str, requirements: list[str], *, build_requested: bool | None
+        self,
+        message: str,
+        requirements: list[str],
+        artifact_type: ArtifactType,
+        *,
+        build_requested: bool | None,
     ) -> dict[str, Any]:
         """Driver-written context for the next turn on ``message``.
 
         ``build_requested`` overrides the keyword trigger (``run`` always
         builds, ``start`` never does); ``None`` reads it from the message.
         """
-        normalized = _normalize_message(message)
         if build_requested is None:
-            build_requested = self._is_build_trigger(normalized)
+            build_requested = self._is_build_trigger(_normalize_message(message))
+        # The collect prompt renders the context in insertion order: keep the requirements before the type, or its bytes move.
         hints: dict[str, Any] = {
             _K.REQUIREMENTS: requirements,
             _K.LATEST_REQUEST: message,
             _K.BUILD_REQUESTED: build_requested,
-            # Every user turn starts a build with no repair history.
-            _K.REPAIR_HISTORY: [],
+            _K.ARTIFACT_TYPE: artifact_type.value,
+            _K.MAX_REPAIR_ROUNDS: self.meta_config.max_repair_rounds,
         }
+        if build_requested:
+            # A `call` return may write no internal key but a transcript, so the response format of the build comes with the flag that starts it; `roles=None` adds no byte to it.
+            hints[_K.BUILD_RESPONSE_FORMAT] = build_response_format(
+                artifact_type, self._targets_for(artifact_type), self._roles
+            )
         return hints

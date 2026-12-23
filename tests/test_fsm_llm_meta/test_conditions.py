@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.meta.builder import MetaBuilderAgent
 from fsm_llm.meta.builder.conditions import ConditionError, compile_when
+from fsm_llm.meta.builder.judge import repair_text
 from fsm_llm.meta.builders.executables import Draft
 from fsm_llm.meta.definitions import ArtifactType
 from fsm_llm.meta.exceptions import BuilderError
@@ -74,11 +74,8 @@ class TestCompileWhen:
 
     def test_the_repair_text_of_a_build_lists_an_equal_assembly_error_once(self):
         error = "Transition 'a' -> 'b': Condition op 'in' needs a value"
-        data = {
-            "validation_errors": [error, error, "other"],
-            "build_outcome": "malformed",
-        }
-        assert MetaBuilderAgent._repair_text(data).splitlines() == [error, "other"]
+        text = repair_text("malformed", "fsm", [error, error, "other"], None)
+        assert text.splitlines() == [error, "other"]
 
     def test_an_ordered_op_with_a_non_number_is_refused(self, subtests):
         for op in [">", ">=", "<", "<="]:

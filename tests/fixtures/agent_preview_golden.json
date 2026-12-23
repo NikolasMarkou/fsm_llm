@@ -1670,37 +1670,67 @@
           [
             "build",
             "build_failed",
-            900
+            5
           ],
           [
             "build",
+            "judge",
+            10
+          ],
+          [
+            "build_failed",
+            "collect",
+            900
+          ],
+          [
+            "build_failed",
+            "request",
+            20
+          ],
+          [
+            "collect",
+            "request",
+            20
+          ],
+          [
+            "judge",
+            "build",
+            20
+          ],
+          [
+            "judge",
+            "build_failed",
+            1
+          ],
+          [
+            "judge",
+            "build_failed",
+            900
+          ],
+          [
+            "judge",
             "done",
             10
           ],
           [
-            "build_failed",
-            "build",
-            20
-          ],
-          [
-            "build_failed",
-            "collect",
-            900
-          ],
-          [
-            "collect",
-            "build",
-            20
-          ],
-          [
-            "start",
+            "request",
             "build",
             10
           ],
           [
+            "request",
+            "build_failed",
+            1
+          ],
+          [
             "start",
             "collect",
             900
+          ],
+          [
+            "start",
+            "request",
+            10
           ]
         ],
         "nodes": [
@@ -1723,6 +1753,16 @@
             "done",
             false,
             true
+          ],
+          [
+            "judge",
+            false,
+            false
+          ],
+          [
+            "request",
+            false,
+            false
           ],
           [
             "start",
@@ -5210,7 +5250,7 @@
       "meta_builder": "builds its API in its own session, not through a run"
     },
     "placeholder": "<{}>",
-    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged; plan 86494fb1 step 3: g1 plan_execute and g2 PlanExecuteAgent rewritten from the tree where plan_execute ships as a graph template; every other cell is unchanged; plan 86494fb1 step 6: g1 reasoning_react (graph and real) rewritten from the tree where ReasoningReactAgent is the graph react with one more tool; every other cell is unchanged; plan e2f26d0e step 10.1: g1 self_consistency (graph, placeholders, real, route) and g2 SelfConsistencyAgent (fsm_digest) rewritten from the tree where self_consistency ships as a graph template; every other cell is unchanged; plan f2de25c6 step 5.1 (D-032): the seven g2 `class` values rewritten by hand from the old class paths to `fsm_llm.agents.agent.Agent` (create_agent builds an Agent for a file id); every fsm_digest, every g1 and g3 cell are the parent's and untouched; plan 8c77cf9e step 7: g1 auto_memory (graph and real) rewritten from the tree where the preset has the `recall` and `remember` states of the memory variant of react; every other cell is unchanged",
+    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged; plan 86494fb1 step 3: g1 plan_execute and g2 PlanExecuteAgent rewritten from the tree where plan_execute ships as a graph template; every other cell is unchanged; plan 86494fb1 step 6: g1 reasoning_react (graph and real) rewritten from the tree where ReasoningReactAgent is the graph react with one more tool; every other cell is unchanged; plan e2f26d0e step 10.1: g1 self_consistency (graph, placeholders, real, route) and g2 SelfConsistencyAgent (fsm_digest) rewritten from the tree where self_consistency ships as a graph template; every other cell is unchanged; plan f2de25c6 step 5.1 (D-032): the seven g2 `class` values rewritten by hand from the old class paths to `fsm_llm.agents.agent.Agent` (create_agent builds an Agent for a file id); every fsm_digest, every g1 and g3 cell are the parent's and untouched; plan 8c77cf9e step 7: g1 auto_memory (graph and real) rewritten from the tree where the preset has the `recall` and `remember` states of the memory variant of react; every other cell is unchanged; the meta-builder document step: g1 meta_builder (graph) rewritten from the tree where the meta-builder is a document with the call states request and judge; every other cell is unchanged",
     "stub_tool": "lookup",
     "task": "Summarize the quarterly report.",
     "written_from": "git archive of the parent commit ab2b4499"

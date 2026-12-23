@@ -2,7 +2,7 @@
 
 ``judge_reply`` assembles a reply (``assembly.assemble_reply``) and checks what it assembled;
 ``repair_text`` is what a repair round tells the model about a verdict that did not stand. Both
-are plain functions of their arguments: the meta FSM's handler (``handlers.py``) maps a verdict to
+are plain functions of their arguments: the judge primitive (``primitives.py``) maps a verdict to
 context keys, and the op lane of ``fsm_llm_design`` reads it directly.
 """
 
@@ -68,7 +68,7 @@ def judge_reply(
         # states) over the assembled FSM. Its errors join the verdict only when the
         # assembly found none: the builder's own load already named a loader failure, and
         # an edge it dropped makes the flow findings a cascade. Its warnings never
-        # invalidate a build. `check_fsm` never raises, as the judging handler must not.
+        # invalidate a build. `check_fsm` never raises, as the judge primitive must not.
         # `check_fsm` is the one verdict (loop, save, validate route): run no flow analysis or `FSMValidator` beside it, and never turn a warning into an invalid build.
         report = check_fsm(draft.document, catalog=roles)
         warnings = report.warnings

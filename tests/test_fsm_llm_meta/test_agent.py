@@ -245,25 +245,8 @@ class TestTriggersTolerateTrailingPunctuation:
     """F-AM-01: "Done." builds as "done" does."""
 
 
-_AGENT_MODULE_OF = {
-    "HintsMixin": "hints",
-    "HandlersMixin": "handlers",
-    "RunMixin": "runs",
-    "SessionMixin": "session",
-    "ResultsMixin": "results",
-}
-_METHODS_OF = {
-    "hints": ["_is_build_trigger", "_turn_hints"],
-    "handlers": ["_create_api", "_targets_for", "_lookup", "_write_build_request", "_judge_build_reply"],
-    "runs": ["arun", "run", "_advance_build", "_build_loop", "_repair_text", "_keep_build"],
-    "session": ["start", "send", "_session", "_session_data", "_turn", "_build_turn", "_record_failed_build", "_collect_fallback"],
-    "results": ["is_complete", "get_result", "get_draft", "get_internal_state", "run_interactive", "_result_from"],
-}  # fmt: skip
-
-
 class TestMetaBuilderAgentPackageLayout:
-    """``meta/builder.py`` is a package at the same dotted path (step 90 of
-    plan d454fd62): ``MetaBuilderAgent`` is a shell over five mixins."""
+    """``meta/builder`` is a package: ``MetaBuilderAgent`` is a shell over five mixins."""
 
     def test_a_log_record_is_named_after_its_module(self):
         from loguru import logger
@@ -272,21 +255,19 @@ class TestMetaBuilderAgentPackageLayout:
         logger.enable("fsm_llm")
         sink = logger.add(lambda m: names.append(m.record["name"]), level="DEBUG")
         try:
-            MetaBuilderAgent._write_build_request({"artifact_type": "fsm"})
+            MetaBuilderAgent()._build_request("fsm", ["a bot"])
             assembly.assemble_reply(ArtifactType.FSM, "no json at all")
         finally:
             logger.remove(sink)
             logger.disable("fsm_llm")
         assert [n for n in names if n.startswith("fsm_llm.meta.")] == [
-            "fsm_llm.meta.builder.handlers",
+            "fsm_llm.meta.builder.primitives",
             "fsm_llm.meta.builder.assembly",
         ]
 
 
-class TestHandlersAndAssemblyOnContexts:
-    """What the handlers and the assembly do on a context, with no conversation
-    (the old suite reached them only through whole sessions): each edge below was
-    found by a mutation that only the step-90 differential saw."""
+class TestAssemblyAndSessionWithNoConversation:
+    """What the assembly and the session readers do with no conversation."""
 
     def test_a_repeated_step_id_is_an_error_and_the_first_step_stays(self):
         reply = workflow_reply(
