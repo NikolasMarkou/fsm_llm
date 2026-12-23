@@ -266,7 +266,10 @@ def fold_stack(
 ) -> StackProjection | None:
     """Return the stack a log holds, or None when no frame 0 event carries a state.
 
-    The arguments are those of ``fold_session``. The root's ``unknown_tool_calls`` cover
+    *events* are decoded envelopes in ``seq`` order; *load_blob* maps a ``sha256:`` reference
+    to its JSON value, read once, at the end. A ``turn/end`` with outcome ``rolled_back``
+    returns to the state of its own ``turn/start``, and a crash leaves no ``turn/end``, so the
+    open turn's ``turn/start`` state stands. The root's ``unknown_tool_calls`` cover
     EVERY frame and its ``last_seq`` is the last event read. Raises ``LogPrivacyError`` for
     an event marked ``lvl`` and ``LogCorruptError`` for a frame the log cannot give back.
     """

@@ -17,7 +17,7 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
-from fsm_llm import API, FileSessionStore
+from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
@@ -308,20 +308,11 @@ class TestTheStartedMarker:
         assert (final["status"], final["reason"]) == ("failed", "run_lost")
         assert CALLS == []
 
-    async def test_a_snapshot_taken_mid_run_restores_to_run_lost_and_never_reruns(
-        self, tmp_path
-    ):
-        store = FileSessionStore(tmp_path)
-        holder: dict[str, Any] = {}
-
+    async def test_a_death_mid_run_resumes_to_run_lost_and_never_reruns(self, tmp_path):
         def snap(topic: str) -> str:
-            """Save the session while the tool runs."""
+            """Copy the log while the tool runs: what a process killed here leaves."""
             CALLS.append({"tool": "snap"})
-            holder["api"].save_session(holder["cid"])
-            # the entry saves the session again after settle: keep the mid-run file apart
-            shutil.copy(
-                holder["dir"] / f"{holder['cid']}.json", holder["dir"] / "mid.json"
-            )
+            shutil.copytree(tmp_path / "log", tmp_path / "mid")
             return topic
 
         tools = ToolRegistry()
@@ -330,22 +321,20 @@ class TestTheStartedMarker:
             _definition(_config("snap")),
             llm_interface=ScriptedLLM(default_response="r"),
             tools=tools,
-            session_store=store,
+            event_log=tmp_path / "log",
         )
         cid, _ = await api.astart_conversation({"topic": "why"})
-        holder.update(api=api, cid=cid, dir=tmp_path)
         await api.aadvance(cid)
         assert CALLS == [{"tool": "snap"}]
-        # a new process: the snapshot holds the running record WITH the marker
+        # a new process: the log holds the running record WITH the marker
         CALLS.clear()
         api2 = API.from_definition(
             _definition(_config("snap")),
             llm_interface=ScriptedLLM(default_response="r"),
             tools=tools,
-            session_store=store,
+            event_log=tmp_path / "mid",
         )
-        restored_id, _ = api2.restore_session("mid")
-        cid = restored_id
+        api2.resume(cid)
         frame = api2.conversation_stacks[cid][0].conversation_id
         before = _record(api2, frame)
         assert before["status"] == "running" and before["started"] is True

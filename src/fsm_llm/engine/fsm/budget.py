@@ -68,7 +68,7 @@ def check_turn_limits(max_steps: int | None, max_seconds: float | None) -> None:
         _check_run_budgets(1, max_seconds)
 
 
-# One private budget record per manager conversation id, charged in `_enter_turn` only; never keep the count in context, a snapshot, a session or a record shared with a parent.
+# One private budget record per manager conversation id, charged in `_enter_turn` only; never keep the count in context, a snapshot or a record shared with a parent.
 @dataclass
 class TurnBudget:
     """The limits and the count of one conversation.

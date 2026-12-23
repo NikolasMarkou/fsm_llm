@@ -25,8 +25,6 @@ import ast
 import configparser
 import fnmatch
 import importlib
-import json
-import os
 import pathlib
 import re
 import shutil
@@ -1970,51 +1968,6 @@ class TestExplicitEncodings:
             "open(p, 'w', encoding='utf-8')\n"
         )
         assert _unencoded_text_calls(good) == []
-
-    def test_a_utf8_session_file_loads_under_the_c_locale(self, tmp_path):
-        """src/fsm_llm/engine/session.py `load` read the file with the locale encoding."""
-        session = {
-            "conversation_id": "c1",
-            "fsm_id": "f1",
-            "current_state": "start",
-            "context_data": {"city": "Zürich", "note": "日本"},
-        }
-        (tmp_path / "s1.json").write_bytes(
-            json.dumps(session, ensure_ascii=False).encode("utf-8")
-        )
-        script = (
-            "import locale, sys\n"
-            "from fsm_llm.engine.session import FileSessionStore\n"
-            "assert sys.flags.utf8_mode == 0, 'UTF-8 mode is on'\n"
-            "print(locale.getpreferredencoding(False))\n"
-            "state = FileSessionStore(sys.argv[1]).load('s1')\n"
-            "print(ascii(None if state is None else state.context_data))\n"
-        )
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if k not in ("PYTHONUTF8", "PYTHONIOENCODING", "LANG", "LC_CTYPE")
-        }
-        env.update(LC_ALL="C", PYTHONCOERCECLOCALE="0")
-        proc = subprocess.run(
-            [sys.executable, "-X", "utf8=0", "-c", script, str(tmp_path)],
-            capture_output=True,
-            text=True,
-            encoding="ascii",
-            env=env,
-            cwd=tmp_path,
-            timeout=120,
-        )
-        assert proc.returncode == 0, proc.stderr
-        encoding, loaded = proc.stdout.splitlines()
-        if sys.platform == "win32":
-            # Windows has no C locale: the preferred encoding is the ANSI code page
-            # (cp1252), never UTF-8, which is the property the load must survive.
-            assert re.fullmatch(r"cp\d+", encoding.lower()), encoding
-            assert encoding.lower() != "cp65001", encoding
-        else:
-            assert encoding.lower() in ("ansi_x3.4-1968", "ascii", "us-ascii"), encoding
-        assert loaded == ascii(session["context_data"])
 
 
 # ══════════════════════════════════════════════════════════════

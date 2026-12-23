@@ -197,8 +197,8 @@ class TestARestartKeepsTheFlag:
             resumed.resume(cid)
             assert resumed.get_stack_depth(cid) == 2
             assert resumed.conversation_stacks[cid][1].preserve_history is True
-            forked, state = resumed.fork(cid, at_turn=turns)
-            assert state.stack_depth == 2
+            forked, _ = resumed.fork(cid, at_turn=turns)
+            assert resumed.get_stack_depth(forked) == 2
             assert resumed.conversation_stacks[forked][1].preserve_history is True
             for conversation in (cid, forked):
                 resumed.run_until_terminal(conversation, max_steps=10)

@@ -17,8 +17,7 @@ with a second fold:
 3. a death at EVERY event offset of one call run, and a torn tail of lengths of every line: the log
    is the acknowledged prefix, ``resume`` shows the golden view of that prefix, and the run goes on
    to the same result with one push and one pop whatever the offset;
-4. a plain ``restore_session`` in the middle of a call (the snapshot restores the root frame only)
-   restarts the call through rule (b); a stale final ``call_result`` pushes nothing.
+4. a stale final ``call_result`` pushes nothing.
 
 Offline: a scripted model, a one-class resolver, no sleep, no thread.
 """
@@ -33,7 +32,7 @@ from unittest import mock
 
 import pytest
 
-from fsm_llm import API, FileSessionStore, create_handler
+from fsm_llm import API, create_handler
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.handlers import clear_keys_on_entry
 from fsm_llm.runtime import EventLog
@@ -239,7 +238,7 @@ def _recover(
             return
         resumed, state = api.resume(cid)
         assert resumed == cid and _view(api, cid) == want, where
-        assert state.metadata.get("unknown_tool_calls", []) == [], where
+        assert state.unknown_tool_calls == [], where
         assert llm.call_history == [], where  # resuming asks no model
         if finish:
             _finish(api, cid, run=run)
@@ -420,8 +419,8 @@ class TestAForkOfACallRun:
         with EventLog(root) as log:
             before = (root / "logs" / f"{golden.cid}.jsonl").read_bytes()
             api = _api(log)
-            new_id, state = api.fork(golden.cid, at_turn=first_child_turn)
-            assert new_id != golden.cid and state.stack_depth == 2
+            new_id, _ = api.fork(golden.cid, at_turn=first_child_turn)
+            assert new_id != golden.cid and api.get_stack_depth(new_id) == 2
             assert _view(api, new_id) == golden.at(ends[first_child_turn - 1])
             assert api.conversation_stacks[new_id][1].conversation_id != golden.events[
                 golden.seqs("stack/push")[0] - 1
@@ -454,11 +453,12 @@ class TestAForkOfACallRun:
         with EventLog(root) as log:
             api = _api(log)
             for turn in range(len(ends) + 1):
-                new_id, state = api.fork(golden.cid, at_turn=turn)
+                new_id, _ = api.fork(golden.cid, at_turn=turn)
                 cut = ends[turn - 1] if turn else golden.seqs("turn/start")[0] - 1
                 want = golden.at(cut)
-                assert _view(api, new_id) == want and state.stack_depth == want[0], turn  # type: ignore[index]
-                depths.append(state.stack_depth)
+                depth = api.get_stack_depth(new_id)
+                assert _view(api, new_id) == want and depth == want[0], turn  # type: ignore[index]
+                depths.append(depth)
                 _finish(api, new_id)
                 after_the_pop = turn == len(
                     ends
@@ -469,49 +469,6 @@ class TestAForkOfACallRun:
                 )
                 api.end_conversation(new_id)
         assert depths == [1, 1, 2, 2, 1]  # non-vacuity: depth 2 seen at turns 2 and 3
-
-
-class TestAPlainRestoreMidCall:
-    def test_a_snapshot_taken_while_the_child_runs_restarts_the_call_through_rule_b(
-        self, tmp_path: Path
-    ) -> None:
-        """``save_session`` writes the ROOT frame only: the parent in the call state with the
-        ``running`` record, stack depth 2 in the file. ``restore_session`` rebuilds the root, so
-        the child is gone and the request is still in the parent's own state: the next entry
-        pushes a NEW child (rule (b)) and the restored conversation finishes with one push and
-        one pop in its own log. The source API's child is not shared. Kills: a restore that
-        trusts ``stack_depth`` of the file, or a settle that needs the child frame to exist."""
-        store = FileSessionStore(tmp_path / "sessions")
-        with EventLog(tmp_path / "source") as source_log:
-            source = _api(source_log, session_store=store)
-            cid, _ = source.start_conversation({"topic": "why"})
-            source.advance(cid)  # start -> work
-            source.advance(cid)  # the request; settle pushes the child
-            assert source.get_stack_depth(cid) == 2
-            source.save_session(cid)
-            saved = store.load(cid)
-            assert saved is not None and saved.stack_depth == 2
-            assert saved.current_state == "work"
-            assert saved.context_data["call_result"]["status"] == "running"
-            old_child = source.conversation_stacks[cid][1].conversation_id
-            with EventLog(tmp_path / "restored") as log:
-                api = _api(log, session_store=store)
-                restored = api.restore_session(cid)
-                assert restored is not None
-                new_id, _ = restored
-                assert api.get_stack_depth(new_id) == 1  # the root only
-                frame = api.conversation_stacks[new_id][0].conversation_id
-                raw = api.fsm_manager.copy_raw_context_data(frame)
-                assert raw["call_result"]["status"] == "running"
-                api.advance(new_id)  # settle at the start of the entry: the push
-                assert api.get_stack_depth(new_id) == 2
-                assert api.conversation_stacks[new_id][1].conversation_id != old_child
-                _finish(api, new_id)
-                _assert_finished(api, log, new_id, "restore mid call")
-            # the source is untouched by all of it, and finishes on its own
-            assert source.conversation_stacks[cid][1].conversation_id == old_child
-            _finish(source, cid)
-            _assert_finished(source, source_log, cid, "source after the restore")
 
 
 def _looping_api(log: EventLog, *, clear: bool) -> API:

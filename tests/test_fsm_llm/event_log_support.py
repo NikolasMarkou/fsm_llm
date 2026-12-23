@@ -5,6 +5,8 @@ chunk; ``_Wrapper(inner=None)`` is a custom interface around a real ``LiteLLMInt
 never reaches ``_send`` by itself); ``_Dead`` is a ``BaseException`` that stands for a vanished
 process; ``child_env()`` is the one environment of every child Python process of these tests
 (the scrubbed ``support._child_env`` plus ``PYTHONPATH`` when the run uses one);
+``fold_root(events, load_blob)`` is the root frame of ``fold_stack`` (``None`` when the log
+holds no state);
 ``sync_stream(call, chunks)`` reads *chunks* through ``LlmCall.astream`` the way a sync turn
 does (``aio.iterate_sync``);
 ``reopen_after_kill(open_)`` calls *open_*, retrying on ``LogLockedError`` only on Windows;
@@ -47,6 +49,7 @@ from fsm_llm.core.definitions import ResponseGenerationRequest
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.runtime import LlmCall
 from fsm_llm.runtime.events import LogLockedError
+from fsm_llm.runtime.stores import SessionProjection, fold_stack
 from fsm_llm.runtime.stores.jsonl import LOCK_SUFFIX
 from tests.conftest import current_timing_factor
 from tests.test_fsm_llm.event_log_child import BOUND_ENV
@@ -60,6 +63,13 @@ READY_SECONDS = (
     300  # a deadline, scaled by the timing factor; the child imports fsm_llm
 )
 POLL_SECONDS = 0.05
+
+
+def fold_root(
+    events: Iterable[Any], load_blob: Callable[[str], Any]
+) -> SessionProjection | None:
+    stack = fold_stack(events, load_blob)
+    return None if stack is None else stack.root
 
 
 class _Dead(BaseException):

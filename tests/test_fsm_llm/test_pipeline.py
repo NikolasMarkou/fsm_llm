@@ -1098,8 +1098,8 @@ class TestFieldExtractionWithoutUserMessage:
 
 class TestValueDigestIsStable:
     """The provenance digest of a context value (step 80 pins it: a scratch mutant that cut
-    it to 15 characters survived every test). Digests are persisted by ``save_session`` and
-    compared by equality after ``restore_session``, so the recipe is a wire format: the first
+    it to 15 characters survived every test). Digests are persisted in the event log and
+    compared by equality after a ``resume``, so the recipe is a wire format: the first
     16 hex characters of the sha256 of the sorted-key JSON, or of ``repr`` when the value has
     no JSON form."""
 

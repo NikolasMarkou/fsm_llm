@@ -173,7 +173,7 @@ def visit_overlay(data: Mapping[str, Any]) -> VisitCounts:
 def checked_visits(value: Any, state_ids: Collection[str]) -> dict[str, int]:
     """The counts of *value* that name a state of *state_ids* with a non-negative ``int``.
 
-    For counts read from a file (a saved session, an event log), where nothing is trusted:
+    For counts read from a file (an event log), where nothing is trusted:
     anything that is not a mapping gives ``{}``; a key that names no state, a ``bool``, a
     float or a negative count is dropped. Never raises.
     """

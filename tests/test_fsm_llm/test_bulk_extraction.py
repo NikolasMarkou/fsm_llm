@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
-from fsm_llm import FileSessionStore
 from fsm_llm.core.definitions import BulkExtractionRequest
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.handlers import HandlerTiming
@@ -142,23 +141,6 @@ class TestProvenanceOnlyOverwrite:
                 "HANDLER"
             )
 
-    def test_restore_session_persists_provenance(self, tmp_path):
-        """D-031 (iteration 3, was ``test_restore_session_fails_closed``):
-        provenance is persisted, so after a restore a bulk value DOES correct a
-        key the pipeline extracted (a handler-seeded key stays frozen: see
-        ``TestProvenanceIsPersisted`` in the iteration-3 seam file)."""
-        store = FileSessionStore(str(tmp_path))
-        with _Prov(_correction_fsm(), store=store) as p:
-            assert p.turn({"favorite_color": "blue"})["favorite_color"] == "blue"
-            p.api.save_session(p.cid)
-            saved_cid = p.cid
-            p.api = p.make_api()
-            restored = p.api.restore_session(saved_cid)
-            assert restored is not None
-            p.cid = restored[0]
-            assert p.api.get_data(p.cid)["favorite_color"] == "blue"
-            assert p.turn(bulk={"favorite_color": "red"})["favorite_color"] == "red"
-
 
 class TestBulkValueIsCoercedAndValidated:
     """A bulk value for a config-covered key goes through the same typed
@@ -231,26 +213,23 @@ def _bulk(reply: str):
 
 
 def _restore_on_fresh_api(p: _Prov):
-    """Save the live conversation, then restore it on a second ``API``."""
-    p.api.save_session(p.cid)
-    saved_cid = p.cid
+    """Close the ``API`` of the live conversation, then resume it on a second one."""
+    p.api.close()
     p.api = p.make_api()
-    restored = p.api.restore_session(saved_cid)
-    assert restored is not None
-    p.cid = restored[0]
+    p.api.resume(p.cid)
 
 
 class TestProvenanceIsPersisted:
-    def test_a_correction_lands_after_restore_session(self, tmp_path):
+    def test_a_correction_lands_after_a_resume(self, tmp_path):
         """port of repros/restore_prov.py: RED on b1eac34, the value stays 'blue'."""
-        with _Prov(_correction_fsm(), store=FileSessionStore(str(tmp_path))) as p:
+        with _Prov(_correction_fsm(), event_log=tmp_path) as p:
             assert p.turn({"favorite_color": "blue"})["favorite_color"] == "blue"
             _restore_on_fresh_api(p)
             assert p.api.get_data(p.cid)["favorite_color"] == "blue"
             assert p.turn(bulk={"favorite_color": "green"})["favorite_color"] == "green"
 
     def test_the_restored_correction_can_be_corrected_again(self, tmp_path):
-        with _Prov(_correction_fsm(), store=FileSessionStore(str(tmp_path))) as p:
+        with _Prov(_correction_fsm(), event_log=tmp_path) as p:
             p.turn({"favorite_color": "blue"})
             _restore_on_fresh_api(p)
             p.turn(bulk={"favorite_color": "green"})
@@ -259,29 +238,10 @@ class TestProvenanceIsPersisted:
     def test_a_handler_seeded_value_is_still_not_corrected_after_restore(
         self, tmp_path
     ):
-        with _Prov(_correction_fsm(), store=FileSessionStore(str(tmp_path))) as p:
+        with _Prov(_correction_fsm(), event_log=tmp_path) as p:
             p.api.update_context(p.cid, {"favorite_color": "teal"})
             _restore_on_fresh_api(p)
             assert p.turn(bulk={"favorite_color": "red"})["favorite_color"] == "teal"
-
-    def test_an_old_session_file_without_provenance_restores_empty(self, tmp_path):
-        store = FileSessionStore(str(tmp_path))
-        with _Prov(_correction_fsm(), store=store) as p:
-            p.turn({"favorite_color": "blue"})
-            p.api.save_session(p.cid)
-            saved = store.load(p.cid)
-            assert saved is not None
-            assert "pipeline_extracted" in saved.metadata
-            saved.metadata.pop("pipeline_extracted")  # a pre-iteration-3 file
-            store.save(p.cid, saved)
-            saved_cid = p.cid
-            p.api = p.make_api()
-            restored = p.api.restore_session(saved_cid)
-            assert restored is not None
-            p.cid = restored[0]
-            instance = p.api.fsm_manager.instances[p.cid]
-            assert not instance.context.metadata.get("_pipeline_extracted")
-            assert p.turn(bulk={"favorite_color": "red"})["favorite_color"] == "blue"
 
 
 def _say(p: _Prov, message: str, bulk: dict | None = None):

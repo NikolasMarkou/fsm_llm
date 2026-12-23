@@ -35,12 +35,13 @@ from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.runtime import EventLog, LogWriteError
 from fsm_llm.runtime import scope as scope_module
 from fsm_llm.runtime.lanes import Lanes
-from fsm_llm.runtime.stores import fold_session, read_events
+from fsm_llm.runtime.stores import read_events
 from fsm_llm.runtime.stores.jsonl import JsonlWriter
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.event_log_support import (
     _reply,
+    fold_root,
 )
 from tests.test_fsm_llm.test_async_cancel import (
     _gate_is_free,
@@ -192,7 +193,7 @@ class TestTheSweepOfTheHops:
         assert [e["outcome"] for e in events if e["type"] == "turn/end"] == [
             "rolled_back"
         ]
-        folded = fold_session(events, api.event_log.get_json)
+        folded = fold_root(events, api.event_log.get_json)
         assert folded is not None
         assert folded.current_state == before["state"]
         assert folded.conversation_history == before["history"]

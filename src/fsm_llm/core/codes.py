@@ -79,7 +79,7 @@ class Reason(str, Enum):
     ``CANCELLED``: a run ended from outside (``aborted`` with this reason). ``UNKNOWN_TARGET``:
     a ``call`` state named a target that is not resolvable or not in its closed list (``failed``
     with this reason). ``RUN_LOST``: a primitive ``call`` whose tool was started and never ended
-    (a crash, a snapshot restore, a fork inside the running window), or a frame that can no
+    (a crash, a fork inside the running window), or a frame that can no
     longer be proved or run; nothing is re-run. ``PROMPT_TOO_LARGE``: a run ended because a
     request was refused for a system prompt or user message over the cap
     (``PromptTooLargeError``); no request was sent and no provider was involved (plan 276ef57a

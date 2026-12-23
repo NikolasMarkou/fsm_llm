@@ -1,8 +1,8 @@
 """Integration-seam tests for the core-hardening set.
 
 Each test in this file pins a defect that was reproduced by probe before the
-fix landed. They exercise public seams (``FileSessionStore.save``,
-``setup_logging``) rather than private helpers.
+fix landed. They exercise public seams (``setup_logging``, the manager reads)
+rather than private helpers.
 """
 
 import concurrent.futures
@@ -18,7 +18,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from fsm_llm.constants import PROVENANCE_METADATA_KEY
-from fsm_llm.context import ContextCompactor
 from fsm_llm.context.layout import (
     FieldExtractionPromptBuilder,
     FieldExtractionPromptConfig,
@@ -27,7 +26,6 @@ from fsm_llm.context.layout import (
 )
 from fsm_llm.core.definitions import FieldExtractionConfig, FSMError, LLMResponseError
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.engine.session import FileSessionStore, SessionState
 from fsm_llm.handlers import HandlerExecutionError, HandlerTiming, create_handler
 from fsm_llm.logging import logger
 from fsm_llm.testing import MockLLM2Interface
@@ -45,8 +43,6 @@ from tests.test_fsm_llm.test_pipeline_handler_contract import (
 # Deliberate reuse: test_prompts_unit.py already owns the minimal State /
 # FSMInstance / FSMDefinition factories these tests need. Re-declaring them
 # here would be a second source of truth for the same fixture shape.
-# Aliased because this module's own ``_make_state`` builds a SessionState --
-# importing unaliased silently shadows one of the two.
 from tests.test_fsm_llm.test_prompts_unit import (
     _make_fsm_definition as _make_prompt_fsm_definition,
 )
@@ -80,58 +76,6 @@ def _run_logging_snippet(body: str) -> subprocess.CompletedProcess:
         timeout=60,
         check=True,
     )
-
-
-def _make_state(conversation_id: str = "conv-1") -> SessionState:
-    return SessionState(
-        conversation_id=conversation_id,
-        fsm_id="fsm-1",
-        current_state="start",
-        context_data={"name": "Ada"},
-    )
-
-
-class TestSessionTempFileCleanup:
-    """B2 — ``FileSessionStore.save`` must not leak a temp file on ANY failure.
-
-    Before the fix the write+rename was wrapped in ``except OSError:`` only, so
-    a non-OSError (RuntimeError, MemoryError, a TypeError out of json.dumps)
-    skipped the unlink and left a ``*.tmp`` file behind permanently.
-    """
-
-    def test_non_oserror_failure_leaves_no_temp_file(self, tmp_path):
-        store = FileSessionStore(tmp_path)
-
-        with patch(
-            "os.replace", side_effect=RuntimeError("simulated non-OSError failure")
-        ):
-            with pytest.raises(RuntimeError, match="simulated non-OSError failure"):
-                store.save("sess-1", _make_state())
-
-        assert list(tmp_path.glob("*.tmp")) == [], (
-            "save() leaked a temp file after a non-OSError failure"
-        )
-
-    def test_oserror_failure_leaves_no_temp_file(self, tmp_path):
-        """The pre-existing OSError path must keep working."""
-        store = FileSessionStore(tmp_path)
-
-        with patch("os.replace", side_effect=OSError("disk full")):
-            with pytest.raises(OSError, match="disk full"):
-                store.save("sess-1", _make_state())
-
-        assert list(tmp_path.glob("*.tmp")) == []
-
-    def test_write_failure_leaves_no_temp_file(self, tmp_path):
-        """A failure BEFORE the rename must also clean up."""
-        store = FileSessionStore(tmp_path)
-
-        with patch("json.dumps", side_effect=TypeError("unserializable")):
-            with pytest.raises(TypeError, match="unserializable"):
-                store.save("sess-1", _make_state())
-
-        assert list(tmp_path.glob("*.tmp")) == []
-        assert not os.path.exists(tmp_path / "sess-1.json")
 
 
 class TestStreamSinkReentrancyGuard:
@@ -892,17 +836,10 @@ class TestBrokenLockInvariantFailsLoud:
 
 
 # ══════════════════════════════════════════════════════════════
-# G2 — ``save_session`` composes a ``SessionState`` from 3+1
-#       SEPARATELY locked reads (``get_conversation_state`` /
-#       ``get_conversation_data`` / ``get_conversation_history``, each
-#       its own ``_read_under_lock`` acquire/release, plus a
-#       working-memory/provenance read under the structurally
-#       different ``fsm_manager._lock``). A concurrent turn landing
-#       between any two of those reads can produce a TORN snapshot:
-#       state from turn N paired with data from turn N+1. This
-#       section pins that reproduction -- RED against the current
-#       4-separate-reads implementation. See findings/residual-
-#       findings-verify.md item 1 (plan-2026-09-20T114608-a8e47b88).
+# ``FSMManager.get_conversation_snapshot`` reads state, data, history,
+# working memory and provenance under ONE lock hold. Separately locked
+# reads let a concurrent turn land between two of them and give a TORN
+# snapshot: state from turn N paired with data from turn N+1.
 # ══════════════════════════════════════════════════════════════
 
 
@@ -912,7 +849,7 @@ def _torn_snapshot_fsm() -> dict:
     ``start`` -> ``done`` fires, in the SAME pipeline turn, the instant
     ``advance`` is extracted into context -- so ``current_state == "start"``
     and ``"advance" in context_data`` can never legitimately coexist in any
-    single-threaded read of one instance. A ``save_session`` snapshot
+    single-threaded read of one instance. A snapshot
     showing that exact combination is proof of tearing across two
     separately-locked reads, not just "stale data" (which alone would not
     distinguish a race from an unlucky-but-valid before/after read).
@@ -953,134 +890,23 @@ def _torn_snapshot_fsm() -> dict:
     }
 
 
-class TestSaveSessionTornSnapshot:
-    """G2 -- ``API.save_session`` must not tear across a concurrent turn.
-
-    Post-fix, ``save_session`` reads
-    state + data + history + working memory + provenance in ONE atomic
-    ``FSMManager.get_conversation_snapshot`` call, so there is no longer a
-    gap BETWEEN separate reads for a concurrent turn to land in. The barrier
-    now wraps that single read instead: the real snapshot runs FIRST
-    (uncontended -- the concurrent thread is still parked on the barrier),
-    THEN the pause lets the concurrent turn run and FULLY COMPLETE before
-    ``save_session`` is allowed to persist. This proves the read this
-    ``save_session`` call captured is never mutated out from under it after
-    the fact -- the property a torn multi-read composition would have
-    violated. Per LESSONS.md's own gotcha, a ``threading.Barrier`` placed
-    anywhere else (e.g. after ``save_session`` returns, or a bare
-    ``time.sleep``) would not straddle a meaningful window and would not
-    discriminate a torn read from a clean one.
-    """
-
-    WAIT_TIMEOUT = 10.0
-
-    def _make_api(self, tmp_path):
-        llm = MockLLM2Interface(extraction_data={"advance": "yes"})
-        store = FileSessionStore(tmp_path)
-        api = API.from_definition(
-            _torn_snapshot_fsm(), llm_interface=llm, session_store=store
-        )
-        return api, store
-
-
-def _old_shape_snapshot_reads(fsm_manager, conversation_id: str) -> dict:
-    """Reconstruct the PRE-D-005 ``save_session`` read composition verbatim
-    (``git show f9166f8^:src/fsm_llm/api.py``, lines ~1220-1279).
-
-    Three separately-locked ``FSMManager`` reads (state, then data, then
-    history) -- each its own ``_read_under_lock`` acquire/release -- followed
-    by a 4th block that reaches directly into the live instance under
-    ``FSMManager._lock`` (NOT ``_read_under_lock``, so it never participates
-    in the call-count rendezvous below) for working memory + provenance.
-    This is used ONLY by ``TestSaveSessionSnapshotAtomicityDiscriminates``
-    below, to prove the exact shape this plan replaced is the one that
-    tears (not merely that *some* torn-looking shape exists), and to feed
-    ``API.save_session`` every key it expects when the composition is
-    injected as a stand-in for ``get_conversation_snapshot``. Never call
-    this from production code -- see the D-005 comment in `engine/api/sessions.py`.
-    """
-    current_state = fsm_manager.get_conversation_state(conversation_id)
-    context_data = fsm_manager.get_conversation_data(conversation_id)
-    conversation_history = fsm_manager.get_conversation_history(conversation_id)
-
-    with fsm_manager._lock:
-        instance = fsm_manager.instances.get(conversation_id)
-        wm_obj = instance.context.working_memory if instance is not None else None
-        provenance = (
-            dict(instance.context.metadata.get(PROVENANCE_METADATA_KEY) or {})
-            if instance is not None
-            else {}
-        )
-        # A6: save_session also
-        # expects the summary key; read in the same 4th block.
-        conversation_summary = (
-            instance.context.conversation.summary if instance is not None else None
-        )
-    working_memory = None
-    hidden_buffers: list[str] = []
-    if wm_obj is not None and hasattr(wm_obj, "to_dict"):
-        working_memory = wm_obj.to_dict()
-        hidden_buffers = sorted(getattr(wm_obj, "hidden_buffers", frozenset()))
-
-    return {
-        "current_state": current_state,
-        "context_data": context_data,
-        "conversation_history": conversation_history,
-        "working_memory": working_memory,
-        "hidden_buffers": hidden_buffers,
-        "provenance": provenance,
-        "conversation_summary": conversation_summary,
-    }
-
-
 # The snapshot test must tell one atomic read from several separate reads; an existence check is not enough.
-class TestSaveSessionSnapshotAtomicityDiscriminates:
-    """Completion-fix for review-iter-1.md concerns 1-2 (D-005 substance).
+class TestSnapshotAtomicityDiscriminates:
+    """A mechanism sensitive to HOW MANY ``FSMManager._read_under_lock`` calls a read makes.
 
-    ``TestSaveSessionTornSnapshot`` (above) proves ``save_session`` performs
-    no read AFTER its snapshot call returns -- necessary, but an adversarial
-    review showed it is NOT sufficient: with
-    ``FSMManager.get_conversation_snapshot`` monkeypatched BACK to the
-    literal pre-fix 4-separate-reads composition, that test still PASSES,
-    because its barrier sits entirely outside the (now decomposed) reads --
-    no interleaving can occur where it would matter. Its RED evidence is
-    also an existence check (``AttributeError`` because the method did not
-    exist yet at the RED commit), not a tearing check.
-
-    This class closes both gaps with a mechanism sensitive to HOW MANY
-    ``FSMManager._read_under_lock`` calls a read composition makes --
-    exactly the property D-005's fix changed (three-plus decomposed reads ->
-    one). The concurrent turn is released the instant the FIRST
-    ``_read_under_lock`` call returns, i.e. the earliest point at which
-    ``conv_lock`` could have been dropped:
-
-    - For the real, fixed ``get_conversation_snapshot`` that IS the only
-      call it makes -- the entire result (state + data + history) was
-      already captured, together, while ``conv_lock`` was held, before that
-      point. No tear is possible no matter how long the turn runs
-      afterward.
-    - For ``_old_shape_snapshot_reads`` that is only the FIRST of three
-      separate reads -- releasing the turn there reopens the exact gap G2
-      exploited: ``get_conversation_data``/``get_conversation_history``
-      acquire ``conv_lock`` fresh, AFTER the turn has already landed.
-
-    Both scenarios run inside the SAME test method, against the SAME FSM and
-    SAME rendezvous helper, so the test is self-proving (review concern 1,
-    option (b)) rather than a red/green pair whose "red" side is an
-    existence check. If ``get_conversation_snapshot`` is ever decomposed
-    back into multiple locked reads -- the regression this whole class
-    exists to catch -- ``test_fixed_snapshot_is_not_torn`` starts failing.
+    The concurrent turn is released the instant the FIRST ``_read_under_lock`` call returns,
+    the earliest point at which ``conv_lock`` could have been dropped. For
+    ``get_conversation_snapshot`` that is the only call it makes: the whole result was
+    captured together while ``conv_lock`` was held, so no tear is possible however long the
+    turn runs afterward. If it is ever decomposed into several locked reads,
+    ``test_fixed_snapshot_is_not_torn`` fails.
     """
 
     WAIT_TIMEOUT = 10.0
 
-    def _make_api(self, tmp_path):
+    def _make_api(self):
         llm = MockLLM2Interface(extraction_data={"advance": "yes"})
-        store = FileSessionStore(tmp_path)
-        api = API.from_definition(
-            _torn_snapshot_fsm(), llm_interface=llm, session_store=store
-        )
-        return api, store
+        return API.from_definition(_torn_snapshot_fsm(), llm_interface=llm)
 
     def _race_releasing_turn_after_first_read_call(self, api, conv_id, read_fn):
         """Run ``read_fn()`` concurrently with a turn that flips
@@ -1144,11 +970,11 @@ class TestSaveSessionSnapshotAtomicityDiscriminates:
             and "advance" in snapshot["context_data"]
         )
 
-    def test_fixed_snapshot_is_not_torn(self, tmp_path):
+    def test_fixed_snapshot_is_not_torn(self):
         """The real ``get_conversation_snapshot`` -- ONE ``_read_under_lock``
         call -- must show no torn pairing even though the concurrent turn is
         deliberately released the instant that single call returns."""
-        api, _ = self._make_api(tmp_path)
+        api = self._make_api()
         conv_id, _ = api.start_conversation()
         try:
             assert api.get_current_state(conv_id) == "start"
@@ -1164,45 +990,6 @@ class TestSaveSessionSnapshotAtomicityDiscriminates:
                 f"state={snapshot['current_state']!r} "
                 f"data={snapshot['context_data']!r}"
             )
-        finally:
-            api.close()
-
-
-class TestSaveSessionRaisesOnVanishedInstance:
-    """Review NOTE 9: the atomic-snapshot refactor changed ``save_session``'s
-    behavior for a conversation ended concurrently mid-save.
-
-    Pre-fix, the working-memory block read
-    ``self.fsm_manager.instances.get(current_fsm_id)`` directly, which
-    returned ``None`` -- and the pre-fix code SILENTLY saved a session with
-    no working memory -- if the instance had already been removed by a
-    concurrent ``end_conversation``. Post-fix,
-    ``get_conversation_snapshot`` -> ``_read_under_lock`` raises
-    ``FSMError`` for that same window instead. This test reproduces the
-    window deterministically (no threads needed): call
-    ``FSMManager.end_conversation`` directly, which removes the instance
-    from ``FSMManager.instances`` WITHOUT touching
-    ``API.conversation_stacks`` -- exactly the state a concurrent
-    ``API.end_conversation`` would leave mid-save, before it pops its own
-    stack entry -- then confirm ``API.save_session`` raises loudly instead
-    of the old silent no-op.
-    """
-
-    def test_save_session_raises_fsm_error_not_silent_no_op(self, tmp_path):
-        llm = MockLLM2Interface(extraction_data={"advance": "yes"})
-        store = FileSessionStore(tmp_path)
-        api = API.from_definition(
-            _torn_snapshot_fsm(), llm_interface=llm, session_store=store
-        )
-        conv_id, _ = api.start_conversation()
-        try:
-            # Simulates the instance vanishing from FSMManager mid-save while
-            # the API-level stack entry (api.conversation_stacks) still
-            # resolves -- the exact window review NOTE 9 flags.
-            api.fsm_manager.end_conversation(conv_id)
-
-            with pytest.raises(FSMError, match=conv_id):
-                api.save_session(conv_id)
         finally:
             api.close()
 
@@ -1312,34 +1099,6 @@ def _prune_provenance_fsm_nonterminal_middle() -> dict:
             },
         },
     }
-
-
-class TestContextCompactorPruneClearsProvenance:
-    """D-018 / findings/residual-findings-verify.md finding #8.
-
-    ``ContextCompactor.prune`` (and ``.compact``) delete a plaintext context
-    key via the same None-delta convention every handler uses, but the
-    matching provenance digest in ``context.metadata[PROVENANCE_METADATA_KEY]`` used
-    to survive -- a pruned low-entropy value's digest could outlive its
-    plaintext in a persisted session file, trivially reversible via a small
-    lookup table (the whole point of hashing it in the first place).
-    """
-
-    def _make_api(self, tmp_path):
-        llm = MockLLM2Interface(
-            extraction_data={"advance": "yes", "email": "user@example.com"}
-        )
-        store = FileSessionStore(tmp_path)
-        compactor = ContextCompactor(prune_on_entry={"done": {"email"}})
-        api = API.from_definition(
-            _prune_provenance_fsm(), llm_interface=llm, session_store=store
-        )
-        api.register_handler(
-            api.create_handler("pruner")
-            .at(HandlerTiming.POST_TRANSITION)
-            .do(compactor.prune)
-        )
-        return api, store
 
 
 class TestPostTransitionRollbackRestoresMetadata:

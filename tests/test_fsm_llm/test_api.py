@@ -1000,24 +1000,9 @@ class _WrapNewLocks(dict):
         super().__setitem__(key, _RecordingLock(value, f"conv:{key}", self._tracker))
 
 
-class _OneSessionStore:
-    """In-memory store that hands back one prepared ``SessionState``."""
-
-    def __init__(self, state: Any) -> None:
-        self.state = state
-
-    def save(self, session_id: str, state: Any) -> None:
-        self.state = state
-
-    def load(self, session_id: str) -> Any:
-        return self.state
-
-    def delete(self, session_id: str) -> bool:
-        return True
-
-
-def _saved_state(api: API, **overrides: Any) -> Any:
-    from fsm_llm.engine.session import SessionState
+def _restore(api: API, **overrides: Any) -> str:
+    """Start a conversation through the one restore body from a prepared projection."""
+    from fsm_llm.runtime.stores import SessionProjection
 
     fields: dict[str, Any] = {
         "conversation_id": "saved",
@@ -1026,19 +1011,11 @@ def _saved_state(api: API, **overrides: Any) -> Any:
         "context_data": {"name": "Ada"},
         "conversation_history": [{"user": "hi"}, {"system": "hello"}],
         "conversation_summary": "earlier: talked about tea",
-        "metadata": {"pipeline_extracted": {"name": {"turn": 1}}},
+        "provenance": {"name": {"turn": 1}},
         "working_memory": {"buffers": {"core": {"k": "v"}}},
     }
     fields.update(overrides)
-    return SessionState(**fields)
-
-
-def _restore_api(**overrides: Any) -> tuple[API, _OneSessionStore]:
-    api = _a2026_09_22_api()
-    store = _OneSessionStore(None)
-    api._session_store = store
-    store.state = _saved_state(api, **overrides)
-    return api, store
+    return api._restore_conversation(SessionProjection(**fields), lambda new_id: None)
 
 
 def _restored_instance(api: API, conv_id: str) -> Any:
@@ -1048,7 +1025,7 @@ def _restored_instance(api: API, conv_id: str) -> Any:
 
 class TestStep3RestoreLockOrder:
     def test_p0_3_restore_never_takes_manager_lock_under_conv_lock(self):
-        api, _ = _restore_api()
+        api = _a2026_09_22_api()
         tracker = _LockOrderTracker()
         manager = api.fsm_manager
         manager._lock = _RecordingLock(manager._lock, "manager", tracker)
@@ -1058,7 +1035,7 @@ class TestStep3RestoreLockOrder:
 
         def _run() -> None:
             try:
-                outcome["result"] = api.restore_session("saved")
+                outcome["result"] = _restore(api)
             except BaseException as exc:  # surfaced below
                 outcome["error"] = exc
 
@@ -1068,7 +1045,7 @@ class TestStep3RestoreLockOrder:
         assert "error" not in outcome, outcome.get("error")
         assert tracker.violations == []
 
-        conv_id, _ = outcome["result"]
+        conv_id = outcome["result"]
         inst = _restored_instance(api, conv_id)
         assert inst.context.conversation.summary == "earlier: talked about tea"
         assert api.get_conversation_history(conv_id) == [
@@ -1120,27 +1097,27 @@ class TestStep3RestoreLockOrder:
             )
 
     def test_p0_3_missing_summary_leaves_fresh_summary(self):
-        api, _ = _restore_api(conversation_summary=None)
-        conv_id, _ = api.restore_session("saved")
+        api = _a2026_09_22_api()
+        conv_id = _restore(api, conversation_summary=None)
         assert _restored_instance(api, conv_id).context.conversation.summary is None
 
     def test_p0_3_null_buffers_mean_default_buffers(self):
         from fsm_llm.memory import DEFAULT_BUFFERS
 
-        api, _ = _restore_api(working_memory={"buffers": None})
-        conv_id, _ = api.restore_session("saved")
+        api = _a2026_09_22_api()
+        conv_id = _restore(api, working_memory={"buffers": None})
         wm = _restored_instance(api, conv_id).context.working_memory
         assert set(wm.list_buffers()) == set(DEFAULT_BUFFERS)
 
     def test_p0_3_explicit_empty_buffers_are_honoured(self):
-        api, _ = _restore_api(working_memory={"buffers": {}, "hidden_buffers": []})
-        conv_id, _ = api.restore_session("saved")
+        api = _a2026_09_22_api()
+        conv_id = _restore(api, working_memory={"buffers": {}, "hidden_buffers": []})
         wm = _restored_instance(api, conv_id).context.working_memory
         assert wm.list_buffers() == []
         assert wm.hidden_buffers == frozenset()
 
     def test_p0_3_seed_failure_tears_down_the_new_conversation(self):
-        api, _ = _restore_api()
+        api = _a2026_09_22_api()
         before = set(api.conversation_stacks)
         with patch.object(
             api.fsm_manager,
@@ -1149,7 +1126,7 @@ class TestStep3RestoreLockOrder:
             create=True,
         ):
             with pytest.raises(FSMError, match="seed failed"):
-                api.restore_session("saved")
+                _restore(api)
         assert set(api.conversation_stacks) == before
 
 

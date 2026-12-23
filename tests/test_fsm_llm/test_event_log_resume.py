@@ -1,6 +1,6 @@
 """The seams of fork and resume (plan 5a6a1f80 step 3, roadmap row 1.4, part 1): the id-preserving
 ``FSMManager.start_conversation(conversation_id=)`` (D-008) and the ONE restore body
-(``SessionsMixin._restore_conversation``) that ``restore_session`` shares with ``fork`` and ``resume``.
+(``SessionsMixin._restore_conversation``) that ``fork`` and ``resume`` share.
 
 Part 2 (step 5) is ``API.resume`` itself, at the end of this file: the same id continues the same log
 with the writer lock taken before any read, the stack comes back with its own ids, an in-flight tool is
@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, FileSessionStore
+from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.engine.api import forks
 from fsm_llm.engine.fsm.manager import FSMManager
@@ -65,14 +65,8 @@ def _manager() -> FSMManager:
     )
 
 
-def _api(tmp_path=None, **kw) -> API:
-    store = FileSessionStore(tmp_path) if tmp_path is not None else None
-    return API(
-        fsm_definition=FSMDefinition(**_FSM),
-        llm_interface=_llm(),
-        session_store=store,
-        **kw,
-    )
+def _api(**kw) -> API:
+    return API(fsm_definition=FSMDefinition(**_FSM), llm_interface=_llm(), **kw)
 
 
 class TestManagerKeepsAnId:
@@ -100,25 +94,18 @@ class TestApiPassThrough:
 
 
 def _saved(api: API) -> tuple[str, object]:
+    """A conversation after one turn, and the projection its log folds to."""
     conversation_id, _ = api.start_conversation()
     api.converse("hello", conversation_id)
-    api.save_session(conversation_id)
-    return conversation_id, api.load_session(conversation_id)
+    log = api.event_log
+    folded = fold_stack(log.read(conversation_id), log.get_json)
+    assert folded is not None
+    return conversation_id, folded.root
 
 
 class TestOneRestoreBody:
-    def test_restore_session_goes_through_the_helper_once(self, tmp_path):
-        api = _api(tmp_path)
-        source, _ = _saved(api)
-        with patch.object(API, "_restore_conversation", autospec=True) as helper:
-            helper.return_value = "stub-id"
-            new_id, state = api.restore_session(source)
-        assert helper.call_count == 1 and new_id == "stub-id"
-        assert helper.call_args.kwargs == {}  # no id kept for a snapshot restore
-        assert state.conversation_id == source
-
-    def test_a_failing_teardown_never_masks_the_original_error(self, tmp_path):
-        api = _api(tmp_path)
+    def test_a_failing_teardown_never_masks_the_original_error(self):
+        api = _api()
         _, state = _saved(api)
 
         def refuse_end(conversation_id: str) -> None:
@@ -131,8 +118,8 @@ class TestOneRestoreBody:
                     lambda cid: (_ for _ in ()).throw(RuntimeError("record boom")),
                 )
 
-    def test_a_refused_start_raises_before_any_teardown(self, tmp_path):
-        api = _api(tmp_path)
+    def test_a_refused_start_raises_before_any_teardown(self):
+        api = _api()
         source, state = _saved(api)
         with pytest.raises(FSMError):
             api._restore_conversation(state, lambda cid: None, conversation_id="BAD id")
@@ -401,7 +388,7 @@ class TestAnInFlightToolIsReportedOnce:
         calls = [e for e in again.read(cid) if e["type"] == "tool/call"]
         assert [c["call_id"] for c in again.unknown_tool_calls(cid)] == ["c-1"]
         _, state = api2.resume(cid)
-        (unknown,) = state.metadata["unknown_tool_calls"]
+        (unknown,) = state.unknown_tool_calls
         assert (unknown["call_id"], unknown["status"]) == ("c-1", "unknown")
         events = list(again.read(cid))
         assert [
@@ -418,7 +405,7 @@ class TestAnInFlightToolIsReportedOnce:
         )
         api2.end_conversation(cid)
         _, second = api2.resume(cid)
-        assert "unknown_tool_calls" not in second.metadata
+        assert second.unknown_tool_calls == []
         results = [e for e in again.read(cid) if e["type"] == "tool/result"]
         assert sum(e["call_id"] == "c-1" for e in results) == 1
 
@@ -435,7 +422,7 @@ class TestAnInFlightToolIsReportedOnce:
             api2.resume(cid)
         assert [c["call_id"] for c in again.unknown_tool_calls(cid)] == ["c-1"]
         _, state = api2.resume(cid)
-        assert [c["call_id"] for c in state.metadata["unknown_tool_calls"]] == ["c-1"]
+        assert [c["call_id"] for c in state.unknown_tool_calls] == ["c-1"]
 
 
 class TestAKilledTurnStaysOpen:
@@ -499,7 +486,7 @@ class TestAFailureAfterTheLockFreesIt:
 
 class TestAFailedRestoreLeavesTheEndedCacheAsItWas:
     """A2 (engine audit 2.3): the teardown of a half-built restore ends the conversation, and
-    ending caches it. A failed ``restore_session``, ``fork`` or ``resume`` must not leave an
+    ending caches it. A failed ``fork`` or ``resume`` must not leave an
     "ended" entry that answers for an id that was never restored, and must not overwrite an
     entry the id legitimately had."""
 

@@ -5,7 +5,7 @@ Purpose: The one evaluator of `fsm_llm`: `API`, `FSMManager`, the 2-pass turn, t
 
 ## Scope
 
-- In: running a conversation or an executable on a validated definition: turn entries, run loops, the FSM stack, settle, notices, sessions, `fork` and `resume`, the executable registry, hosted runs, the classifier, the run context, the role catalog.
+- In: running a conversation or an executable on a validated definition: turn entries, run loops, the FSM stack, settle, notices, `fork` and `resume`, the executable registry, hosted runs, the classifier, the run context, the role catalog.
 - Out: definition models, JsonLogic, the static `KindSpec` table and the checkers (`fsm_llm.core`); provider calls (`fsm_llm.llm`); the event log store and its folds (`fsm_llm.runtime`); prompt text (`fsm_llm.context.layout`); `HandlerSystem`; `ToolRegistry` and `HumanInTheLoop` (reached lazily or by duck type).
 - The engine imports no subpackage. `agents`, `reasoning`, `synthesis` and `meta` reach it through `API`, `Executable.run` and the namespaces `EXECUTABLE_KINDS` and `EXECUTABLE_SOURCES` (entry-point groups `fsm_llm.executable_kinds`, `fsm_llm.executable_sources`).
 - Terms: a turn is one step of a conversation (a user message or a message-free `advance`). A frame is one FSM on a conversation's stack, with its own manager conversation id. A record is the dict a `call`, `parallel` or `wait` state keeps under its `result_key`. Settle applies a record after the turn committed. A leg is one stretch of work on a hosted run between two stops.
@@ -24,12 +24,12 @@ Purpose: The one evaluator of `fsm_llm`: `API`, `FSMManager`, the 2-pass turn, t
 | `classification.py` | `Classifier` |
 | `context.py` | `RunContext`, `RunBudget`, `CancelToken`; `API` reads a context by attribute and never imports this module |
 | `events.py` | The state blob, the turn boundary of the event log, `declared_internal_keys` |
-| `session.py`, `roles.py` | `SessionState` and the session stores; `RoleCatalog`, `AmbientRole` |
+| `roles.py` | `RoleCatalog`, `AmbientRole` |
 
 ## Rules
 
 Layering:
-- Inside the engine a module imports only downward: `executables` and `context.py`, then `api`, `fsm`, `turn`, `kinds`. `classification`, `roles` and `session` import none of those packages (`.importlinter`). The contracts do not see `TYPE_CHECKING` imports: keep those out of `kinds` by hand.
+- Inside the engine a module imports only downward: `executables` and `context.py`, then `api`, `fsm`, `turn`, `kinds`. `classification` and `roles` import none of those packages (`.importlinter`). The contracts do not see `TYPE_CHECKING` imports: keep those out of `kinds` by hand.
 - `import fsm_llm` must not load `executables/`, `context.py`, `fsm_llm.tools`, `fsm_llm.policy` or `fsm_llm.text`: keep the in-function imports lazy.
 - Kind-agnostic code never reads a kind's config field (`state.llm`, `state.call`): ask `kind_of(state)`. A new kind is a `KindSpec` in core, an executor in `kinds/`, a settle side in `api/`.
 
@@ -39,7 +39,7 @@ Locks and turns:
 - Leaf locks: `_fsm_cache_lock`, `API._inbox_lock`, `RunTable.lock`, `RunBudget`'s lock, `ExecutableRegistry._lock` (the one nesting is `_load_lock` then `_lock`). Under one: no other lock, no await, no I/O, no loader or callback.
 - `API._stack_lock` is not reentrant: never hold it across a manager call or an `await`, and never call a `FrameStacks` method while holding it.
 - Never resolve a definition inside a `_read_under_lock` snapshot function: a cache miss runs loader code under the gate.
-- A turn is charged only in `FSMManager._enter_turn`, after the claim. The count lives only in `_turn_budgets`, never in context, a snapshot or a session.
+- A turn is charged only in `FSMManager._enter_turn`, after the claim. The count lives only in `_turn_budgets`, never in context or a snapshot.
 - A stream claims its gate at its first step, inside the nested closure: never hoist the acquire (an abandoned generator must hold nothing). Never run settle in a stream's `finally`.
 - `_TurnSnapshot` is the one list of what a turn rolls back: a new field a turn mutates on the instance goes there. An `Exception` in Pass 1 keeps Pass 1's own commits; a failure in POST_PROCESSING or Pass 2, a cancel or an interrupt restores the whole snapshot; an abandoned stream keeps its partial reply. The manager pops the user message, the pipeline never does.
 - The order of the `except` arms in `FSMManager._turn_arms`, `_run_turn`, `_stream_turn` and `_stream_response_generation_pass` is the mechanism. Never wrap a cancel or an interrupt, and never run ERROR handlers for one.
@@ -57,7 +57,7 @@ Kinds and settle:
 - Marker before run: `started` is written, then the tool or the fan-out starts with no `await` in between. A record that carries `started` ends `failed/run_lost` and is never run again.
 - `record_belongs` is the one skip-if-set rule and `is_own_record` the one blanking rule: do not add a third.
 - An in-place record is written only through `SettleSite` (the frame is the idle top, in the expected state). A push or pop made by settle is wrapped in `expecting(...)`; a push nobody claimed is the host's and settle never pops it.
-- Never catch `BaseException` or `CancelledError` in settle: a cancel leaves the record `running`. The session is saved before the END settle.
+- Never catch `BaseException` or `CancelledError` in settle: a cancel leaves the record `running`.
 - The request of an `llm` state is its instructions, its one `<role>` section and the caller's transcript. An unpaired transcript is refused, never repaired, and the result is committed without `clean_context_keys`.
 - The executor table (`kinds/registry.py`) is closed: one executor per form, no registration function and no per-API override.
 - Conversation kind: `user_message=None` stays `None`, never `""`. A message-free bulk prompt renders context only through the scope. Field values and validation reasons are logged only through `redact_context`. `ConversationExecutor` is one shared instance: it stores no pipeline.
@@ -94,7 +94,7 @@ Executables and `Runner`:
 
 Wire strings (do not rename):
 - Record fields `status`, `state`, `mode`, `reason`, `value`, `started`, `awaiting`, `handle`, `handles`, `graph_digest`, `sends`, `deadline`, `program`; modes `frame`, `primitive`, `spawn`, `parallel`, `wait`; the value `approval` of `awaiting`.
-- The decision marks `needs_user_input`, `spawn_abandoned`, `spawn_dropped`; the stream `team-<root handle>` and its kind `team_memory`; the output key `value` of a tool executable; the field names of `SessionState` and the keys of `events.state_blob`.
+- The decision marks `needs_user_input`, `spawn_abandoned`, `spawn_dropped`; the stream `team-<root handle>` and its kind `team_memory`; the output key `value` of a tool executable; the keys of `events.state_blob`.
 
 ## Failure modes
 
@@ -123,7 +123,7 @@ Run from the git root with `.venv/bin/python -m pytest tests/test_fsm_llm/<file>
 - Rollback and cancel: `test_async_cancel.py`, `test_turn_history_rollback.py`, `test_streaming_history_seam.py`.
 - Turn and kinds: `test_pipeline.py`, `test_advance.py`, `test_classification_transitions.py`, `test_executors.py`, `test_state_kinds.py`, `test_llm_state.py`, `test_call_executor.py`, `test_caller_inputs.py`, `test_wait_engine.py`.
 - Settle and approval: `test_call_settle.py`, `test_one_graph_call_primitive.py`, `test_one_graph_parallel.py`, `test_parallel_spawned.py`, `test_approval_suspension.py`, `test_one_graph_hitl.py`, `test_call_eval.py`, `test_role_frames.py`, `test_notices.py`.
-- Restore: `test_session.py`, `test_event_log_forks.py`, `test_event_log_resume.py`.
+- Restore: `test_event_log_forks.py`, `test_event_log_resume.py`.
 - Executables and `Runner`: `test_executable_adapters.py`, `test_executable_resume.py`, `test_runner_spawn.py`, `test_team_primitives.py`, `test_one_graph_namespace.py`, `test_run_context.py`, `test_role_catalog.py`.
 - Byte pins (a failure is a behaviour change to explain, not a fixture to refresh): `tests/test_fsm_llm/fixtures/kind_equality_baseline.json` (`test_kind_equality.py`; written only by `python -m tests.test_fsm_llm.kind_corpus --write`), `tests/test_fsm_llm/fixtures/event_log_parity_golden.json` (`test_event_log_parity.py`), `tests/fixtures/role_overlay_request_bytes.json` (`test_role_overlay.py`), `tests/fixtures/run_context_parity_golden.json` (`test_run_context_adoption.py`).
 - Layout: `tests/test_fsm_llm_regression/test_import_contract.py`, `test_import_laziness.py`, `test_module_size_guard.py`, `test_patch_targets.py` (a patch aims at the module that performs the lookup, never at a package `__init__`). A public signature change needs `make api-snapshot`.

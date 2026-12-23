@@ -26,10 +26,14 @@ from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.core.definitions.arrival import checked_visits
 from fsm_llm.core.redaction import REDACTED
 from fsm_llm.engine.events import declared_internal_keys
-from fsm_llm.engine.session import SessionState, session_state_from_projection
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError
-from fsm_llm.runtime.stores import FrameProjection, fold_stack, turn_cut
+from fsm_llm.runtime.stores import (
+    FrameProjection,
+    SessionProjection,
+    fold_stack,
+    turn_cut,
+)
 from fsm_llm.runtime.stores.session import public_context
 
 from .budget import budget_kwargs
@@ -164,7 +168,9 @@ class ForkMixin(_ApiSurface):
         """Bind the event log scope of *conversation_id* (its top frame) for work outside a turn."""
         return event_scope(self, conversation_id)
 
-    def fork(self, conversation_id: str, *, at_turn: int) -> tuple[str, SessionState]:
+    def fork(
+        self, conversation_id: str, *, at_turn: int
+    ) -> tuple[str, SessionProjection]:
         """Start a NEW conversation from *conversation_id* as it stood at the end of turn *at_turn*.
 
         Returns ``(new_conversation_id, state)``: a minted id and the folded root. The new
@@ -207,9 +213,7 @@ class ForkMixin(_ApiSurface):
                 f"conversation '{conversation_id}' has no recorded state at turn {at_turn}"
             )
         prepared = [_prepare(self, log, frame) for frame in projection.frames]
-        state = session_state_from_projection(
-            projection.root, stack_depth=projection.depth
-        )
+        state = projection.root
         if state.fsm_id != self.fsm_id:
             logger.warning(
                 f"fork: '{conversation_id}' was recorded under fsm_id='{state.fsm_id}' but "
@@ -226,13 +230,13 @@ class ForkMixin(_ApiSurface):
         copy_team_memory(log, conversation_id, new_id)
         return new_id, state
 
-    def resume(self, conversation_id: str) -> tuple[str, SessionState]:
+    def resume(self, conversation_id: str) -> tuple[str, SessionProjection]:
         """Continue *conversation_id* on its own log after a crash, a close or a detach.
 
         Returns ``(conversation_id, state)``: the same id on the same log, and the folded
         root. The whole stack is rebuilt and every frame keeps its id. A turn that was open
         contributes its pre-turn state. Each tool call the log could not resolve is written
-        once as ``unknown``, listed once in ``state.metadata["unknown_tool_calls"]`` and never
+        once as ``unknown``, listed once in ``state.unknown_tool_calls`` and never
         re-run. Notices sent and not delivered go back to the inbox. A spent budget is not
         persisted: a rebuilt frame keeps the limits its push logged with a FRESH count.
 
@@ -261,16 +265,14 @@ class ForkMixin(_ApiSurface):
                 )
             prepared = [_prepare(self, log, frame) for frame in projection.frames]
             inbox = rebuilt_inbox(log, conversation_id)  # before anything is built
-            state = session_state_from_projection(
-                projection.root, stack_depth=projection.depth
-            )
+            state = projection.root
             if state.fsm_id != self.fsm_id:
                 logger.warning(
                     f"resume: '{conversation_id}' was recorded under fsm_id='{state.fsm_id}' "
                     f"but this API instance is fsm_id='{self.fsm_id}': resuming anyway"
                 )
-            lineage = {"seq": projection.root.last_seq}
-            unknown = projection.root.unknown_tool_calls
+            lineage = {"seq": state.last_seq}
+            unknown = state.unknown_tool_calls
 
             def record(root_id: str) -> None:
                 for frame in prepared:

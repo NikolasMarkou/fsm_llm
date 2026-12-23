@@ -181,7 +181,7 @@ def _check_cut(
         assert order[0] == "lock" and "read" in order, where
         assert resumed == cid and child.stack_view(api, cid) == want, where
         open_calls = _open_calls(golden.events, cut)
-        unknown = state.metadata.get("unknown_tool_calls", [])
+        unknown = state.unknown_tool_calls
         assert [c["call_id"] for c in unknown] == open_calls, where
         assert {c["status"] for c in unknown} <= {"unknown"}, where
         assert llm.call_history == [], where  # nothing is retried, no model is asked
@@ -214,9 +214,9 @@ def _check_forks(
     for turn in range(ends + 1):
         cut = golden.cut(turn)
         wanted = golden.at(cut)
-        new_id, state = api.fork(cid, at_turn=turn)
+        new_id, _ = api.fork(cid, at_turn=turn)
         assert child.stack_view(api, new_id) == wanted, f"{where}, fork at {turn}"
-        assert state.stack_depth == wanted[0]  # type: ignore[index]
+        assert api.get_stack_depth(new_id) == wanted[0]  # type: ignore[index]
         mine = list(log.read(new_id))
         # lineage: the fork says where it came from, and its own log stands alone
         assert mine[0]["source"] == "fork", where
@@ -316,10 +316,9 @@ class TestRealProcesses:
             top = api.conversation_stacks[cid][1]
             assert (top.shared_context_keys, top.preserve_history) == (["name"], True)
             assert top.return_context == {"answer": 42}
-            assert [
-                (c["call_id"], c["status"])
-                for c in state.metadata["unknown_tool_calls"]
-            ] == [("in-flight", "unknown")]
+            assert [(c["call_id"], c["status"]) for c in state.unknown_tool_calls] == [
+                ("in-flight", "unknown")
+            ]
             assert (
                 llm.call_history == []
             )  # the in-flight tool and its model call: not re-run

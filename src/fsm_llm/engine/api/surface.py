@@ -20,10 +20,10 @@ if TYPE_CHECKING:
     from fsm_llm.engine.kinds.primitives import ToolSource
     from fsm_llm.engine.kinds.targets import TargetResolver
     from fsm_llm.engine.roles import RoleCatalog
-    from fsm_llm.engine.session import SessionState, SessionStore
     from fsm_llm.handlers import HandlerSystem
     from fsm_llm.llm import LLMInterface
     from fsm_llm.runtime import EventLog
+    from fsm_llm.runtime.stores import SessionProjection
 
     from .calls import CallMarks
     from .stack import FSMStackFrame
@@ -55,7 +55,6 @@ class _ApiSurface:
         _MAX_ENDED_CACHE: int
         _inbox: dict[str, deque[dict[str, Any]]]
         _inbox_lock: threading.Lock
-        _session_store: SessionStore | None
         _event_log: EventLog
         _owns_event_log: bool
         _turn_budget: tuple[int | None, float | None]
@@ -78,7 +77,7 @@ class _ApiSurface:
 
         def _restore_conversation(
             self,
-            state: SessionState,
+            state: SessionProjection,
             record: Callable[[str], None],
             *,
             conversation_id: str | None = None,
@@ -119,8 +118,6 @@ class _ApiSurface:
         def list_active_conversations(self) -> list[str]: ...
 
         def get_stack_depth(self, conversation_id: str) -> int: ...
-
-        def save_session(self, conversation_id: str) -> None: ...
 
         def start_conversation(
             self,

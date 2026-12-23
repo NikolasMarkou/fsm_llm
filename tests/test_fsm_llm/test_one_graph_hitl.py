@@ -47,7 +47,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, FileSessionStore, HandlerTiming
+from fsm_llm import API, HandlerTiming
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMDefinition
@@ -59,6 +59,7 @@ from fsm_llm.policy import ApprovalDeniedError, ApprovalRequest, HumanInTheLoop
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.test_fsm_llm.event_log_support import tree_bytes
 from tests.test_fsm_llm.test_call_executor import _initial_call, _record
 from tests.test_fsm_llm.test_call_state import _call, _parent
 
@@ -188,7 +189,6 @@ async def _api(
     run_context: RunContext | None = None,
     event_log: EventLog | None = None,
     llm: ScriptedLLM | None = None,
-    session_store: Any = None,
 ):
     tools = _tools()
     kwargs: dict[str, Any] = {"tools": tools, "approver": approver}
@@ -196,8 +196,6 @@ async def _api(
         kwargs["context"] = run_context
     if event_log is not None:
         kwargs["event_log"] = event_log
-    if session_store is not None:
-        kwargs["session_store"] = session_store
     api = API.from_definition(
         _definition(config),
         llm_interface=llm or ScriptedLLM(default_response="r"),
@@ -679,24 +677,18 @@ class TestNothingForgesAGrant:
         assert CALLS == [] and approver.asks == []
         assert _outcome(api, frame) == ("failed", "run_lost")
 
-    async def test_no_grant_is_ever_in_the_context_the_record_or_the_snapshot(
-        self, tmp_path: Path
+    async def test_no_grant_is_ever_in_the_context_the_record_or_the_log(
+        self, log: EventLog
     ):
-        session_dir = tmp_path / "sessions"
         approver = _Approver(True)
-        api, cid, frame, _ = await _api(
-            approver=approver.hitl, session_store=FileSessionStore(session_dir)
-        )
+        api, cid, frame, _ = await _api(approver=approver.hitl, event_log=log)
         await api.aadvance(cid)
         data = api.fsm_manager.copy_raw_context_data(frame)
         assert not any(k in data for k in _GRANT_KEYS)
         assert "grant" not in json.dumps(_record(api, frame)).lower()
-        api.save_session(cid)
-        saved = "".join(
-            p.read_text(encoding="utf-8") for p in session_dir.rglob("*") if p.is_file()
-        )
+        saved = tree_bytes(log.root)
         assert (
-            saved and "approval_granted" not in saved and "ApprovalGrant" not in saved
+            saved and b"approval_granted" not in saved and b"ApprovalGrant" not in saved
         )
 
     async def test_a_grant_object_alone_does_not_run_a_later_call(self):

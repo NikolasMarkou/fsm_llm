@@ -868,13 +868,11 @@ def _a6_fsm() -> FSMDefinition:
     )
 
 
-def _a6_api(session_store: Any = None) -> tuple[API, str, MagicMock]:
+def _a6_api() -> tuple[API, str, MagicMock]:
     """``max_history_size=1`` keeps one exchange, so the first user message is
     trimmed into ``Conversation.summary`` after the second turn."""
     llm = _mock_llm()
-    api = API.from_definition(
-        _a6_fsm(), llm_interface=llm, max_history_size=1, session_store=session_store
-    )
+    api = API.from_definition(_a6_fsm(), llm_interface=llm, max_history_size=1)
     conv_id, _ = api.start_conversation()
     return api, conv_id, llm
 
@@ -888,7 +886,7 @@ def _a6_block(prompt: str) -> str:
 class TestStep06A6:
     """A6: ``Conversation.summary`` (the trimmed-history digest) reaches the
     Pass-2 and per-field prompts in a sanitized ``<conversation_summary>``
-    block, and survives ``save_session``/``restore_session``."""
+    block, and survives a ``resume``."""
 
     def test_a6_no_summary_no_block(self):
         """Guard (passes on the pre-step source): prompts without a summary
@@ -916,38 +914,14 @@ class TestStep06A6:
             # The hostile closer never terminates the block early.
             assert prompt.count("</conversation_summary>") == 1
 
-    def test_a6_legacy_session_without_summary_restores(self, tmp_path):
-        from fsm_llm.engine.session import FileSessionStore
-
-        api, conv_id, _ = _a6_api(FileSessionStore(tmp_path))
-        api.converse("hello", conv_id)
-        api.save_session(conv_id)
-
-        path = tmp_path / f"{conv_id}.json"
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        raw.pop("conversation_summary", None)
-        path.write_text(json.dumps(raw), encoding="utf-8")
-
-        restored = api.restore_session(conv_id)
-        assert restored is not None
-        new_conv_id, state = restored
-        assert state.conversation_summary is None
-        assert (
-            api.fsm_manager.instances[new_conv_id].context.conversation.summary is None
-        )
-        assert api.get_current_state(new_conv_id) == "chat"
-
-    def test_a6_restore_into_smaller_history_keeps_both_digests(self, tmp_path):
-        """D-029: the saved summary is seeded before replay, so exchanges the
+    def test_a6_resume_into_smaller_history_keeps_both_digests(self, tmp_path):
+        """D-029: the logged summary is seeded before replay, so exchanges the
         replay trims (smaller ``max_history_size``) are appended after it."""
-        from fsm_llm.engine.session import FileSessionStore
-
-        store = FileSessionStore(tmp_path)
         saver = API.from_definition(
             _a6_fsm(),
             llm_interface=_mock_llm(),
             max_history_size=2,
-            session_store=store,
+            event_log=tmp_path,
         )
         conv_id, _ = saver.start_conversation()
         for message in ("alpha one", "bravo two", "charlie three", "delta four"):
@@ -957,17 +931,15 @@ class TestStep06A6:
         ].context.conversation.summary
         assert saved_summary and "alpha one" in saved_summary
         assert "charlie three" not in saved_summary
-        saver.save_session(conv_id)
+        saver.close()
 
         loader = API.from_definition(
             _a6_fsm(),
             llm_interface=_mock_llm(),
             max_history_size=1,
-            session_store=store,
+            event_log=tmp_path,
         )
-        restored = loader.restore_session(conv_id)
-        assert restored is not None
-        new_conv_id, _ = restored
+        new_conv_id, _ = loader.resume(conv_id)
         summary = loader.fsm_manager.instances[new_conv_id].context.conversation.summary
         assert summary is not None
         assert summary.startswith(saved_summary)

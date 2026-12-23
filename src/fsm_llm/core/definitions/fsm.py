@@ -444,7 +444,7 @@ class FSMContext(BaseModel):
     # `exclude=True` means model_dump()/model_dump_json() omit this field
     # ENTIRELY (no key, not even None); model_copy(deep=True) and copy.deepcopy
     # do carry it. Persist working memory via WorkingMemory.to_dict(), as
-    # save_session does -- not via a context dump.
+    # the event log does, not via a context dump.
     working_memory: Any = Field(
         default=None,
         description=(

@@ -803,9 +803,9 @@ class _Prov:
     (absent name means "no value"); ``bulk`` is the bulk ``extracted_data``.
     """
 
-    def __init__(self, fsm: dict, store=None):
+    def __init__(self, fsm: dict, event_log=None):
         self.fsm = fsm
-        self.store = store
+        self.event_log = event_log
         self.field: dict = {}
         self.bulk: dict = {}
         self.context_updates: list[list[str]] = []
@@ -851,7 +851,7 @@ class _Prov:
 
     def make_api(self) -> API:
         api = API.from_definition(
-            self.fsm, model="gpt-4o", api_key="test", session_store=self.store
+            self.fsm, model="gpt-4o", api_key="test", event_log=self.event_log
         )
         api.register_handler(
             api.create_handler("ctx_spy")
@@ -1216,8 +1216,8 @@ class _PassTwoSpy(_Prov):
     """``_Prov`` that also records the response-generation system prompt and
     answers a streaming call, so both Pass-2 call sites can be inspected."""
 
-    def __init__(self, fsm: dict, store=None):
-        super().__init__(fsm, store)
+    def __init__(self, fsm: dict, event_log=None):
+        super().__init__(fsm, event_log)
         self.pass2: list[str] = []
 
     def _completion(self, **kwargs):
@@ -1317,8 +1317,8 @@ def _back_edge_fsm(name_extra_required: list[str] | None = None) -> dict:
 class _EdgeProv(_Prov):
     """``_Prov`` that records the kind of every Pass-1 provider call per turn."""
 
-    def __init__(self, fsm: dict, store=None):
-        super().__init__(fsm, store)
+    def __init__(self, fsm: dict, event_log=None):
+        super().__init__(fsm, event_log)
         self.kinds: list[str] = []
 
     def _completion(self, **kwargs):

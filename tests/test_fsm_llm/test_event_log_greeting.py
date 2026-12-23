@@ -7,7 +7,7 @@ conversation, so the first model call of every logged conversation was missing f
 (``start_event_scope``). Rows: the pair and its place before the start record; the durability order
 (the request is written and fsynced BEFORE the model call, census D8); the bytes (the logged blob is
 the request the provider got, and a log that is off changes nothing, census D5); a silent state, a
-restore and a resume keep their paths; fork, resume and ``EventLogSessionStore`` read a greeted log;
+restore and a resume keep their paths; fork and resume read a greeted log;
 a failed, cancelled or refused greeting releases the writer and leaves no conversation; a log killed
 INSIDE the greeting is refused by ``API.resume`` with a message, never a crash. Counts and
 sequences, never timing.
@@ -26,14 +26,13 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, FileSessionStore
+from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.engine.fsm.manager import FSMManager
-from fsm_llm.engine.session import EventLogSessionStore
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.llm.observer import OBSERVED_CALL_KEYS
 from fsm_llm.runtime import EventLog, canonical_json
-from fsm_llm.runtime.stores import fold_session, fold_stack, jsonl
+from fsm_llm.runtime.stores import fold_stack, jsonl
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_support import (
     _Dead,
@@ -153,19 +152,6 @@ class TestTheGreetingIsLogged:
         assert greeting == "" and llm.call_history == []
         assert [e["type"] for e in log.read(cid)] == ["context/record"]
 
-    def test_a_restore_session_writes_no_greeting(self, log: EventLog, tmp_path: Path):
-        store = FileSessionStore(tmp_path / "sessions")
-        api = _chat(log, session_store=store)
-        cid, _ = api.start_conversation()
-        api.save_session(cid)
-        llm = ScriptedLLM(responses={"chat": "Welcome"})
-        restored = _chat(log, llm, session_store=store)
-        restored_id, _ = restored.restore_session(cid) or (None, None)
-        assert restored_id is not None and llm.call_history == []
-        kinds = [e["type"] for e in log.read(restored_id)]
-        assert kinds == ["context/record"]
-        assert next(iter(log.read(restored_id)))["source"] == "restore"
-
     def test_the_manager_lock_sequence_of_a_start_is_the_same_in_memory_and_in_a_directory(
         self, log: EventLog
     ):
@@ -195,29 +181,20 @@ class TestTheGreetingIsLogged:
 
 
 class TestAGreetedLogIsRead:
-    def test_fold_session_and_fold_stack_read_the_start_after_the_greeting(
-        self, log: EventLog
-    ):
+    def test_fold_stack_reads_the_start_after_the_greeting(self, log: EventLog):
         cid, _ = _chat(log).start_conversation()
-        projection = fold_session(log.read(cid), log.get_json)
-        assert projection is not None and projection.current_state == "chat"
-        assert projection.conversation_history == [{"system": "Welcome"}]
         folded = fold_stack(log.read(cid), log.get_json)
         assert folded is not None and folded.depth == 1
+        assert folded.root.current_state == "chat"
+        assert folded.root.conversation_history == [{"system": "Welcome"}]
 
-    def test_fork_at_turn_zero_and_the_log_store_rebuild_a_greeted_conversation(
-        self, log: EventLog
-    ):
+    def test_fork_at_turn_zero_rebuilds_a_greeted_conversation(self, log: EventLog):
         api = _chat(log)
         cid, _ = api.start_conversation()
         api.converse("Ann", cid)
         forked_id, _ = api.fork(cid, at_turn=0)
         assert forked_id != cid
         assert api.get_conversation_history(forked_id) == [{"system": "Welcome"}]
-        restored = _chat(None, session_store=EventLogSessionStore(log)).restore_session(
-            cid
-        )
-        assert restored is not None
 
     def test_resume_of_a_greeted_log_keeps_the_greeting_and_calls_no_model(
         self, log: EventLog
@@ -326,7 +303,6 @@ class TestAFailedGreetingReleasesTheWriter:
         assert _no_writers(log)  # the refusal gave the writer lock back
         with pytest.raises(FSMError, match="no recorded state"):
             _chat(log).fork(cid, at_turn=0)
-        assert EventLogSessionStore(log).load(cid) is None  # no state to restore
 
 
 class TestTheStartId:
@@ -334,7 +310,7 @@ class TestTheStartId:
         from fsm_llm.engine.api.events import start_event_id
 
         for api in (_chat(log), _chat(None)):
-            assert start_event_id(api, True, None) is None  # restore_session
+            assert start_event_id(api, True, None) is None  # a restore
             assert start_event_id(api, False, "given-1") is None  # resume and fork
             minted = start_event_id(api, False, None)
             assert isinstance(minted, str) and len(minted) == 36

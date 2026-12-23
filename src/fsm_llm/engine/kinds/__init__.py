@@ -5,8 +5,8 @@ The turn pipeline (``engine/turn/``) is kind-agnostic: at its Pass-1 seam it ask
 executor is the docstring of ``StateExecutor`` (``base.py``); the "decide only, ``settle``
 applies" rule of the ``call``, ``parallel`` and ``wait`` kinds is stated in ``call.py``.
 
-This package sits BELOW ``engine/turn/``: it never imports the turn, the manager, the API or
-the session store. A private name is imported from its defining module and a patch aims at the
+This package sits BELOW ``engine/turn/``: it never imports the turn, the manager or the API. A
+private name is imported from its defining module and a patch aims at the
 module that performs the lookup, never at this package.
 """
 

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, FileSessionStore
+from fsm_llm import API
 from fsm_llm.core.definitions import (
     FSMDefinition,
     FSMError,
@@ -264,27 +264,6 @@ class TestTerminalResult:
 
 
 class TestPersistence:
-    def test_a_file_session_carries_the_counts_and_a_restore_adds_no_visit(
-        self, tmp_path
-    ):
-        store = FileSessionStore(tmp_path)
-        api = _api(_looping(), session_store=store)
-        cid, _ = api.start_conversation()
-        api.advance(cid)
-        api.advance(cid)
-        assert _visits(api, cid) == {"loop": 3}
-        api.save_session(cid)
-        saved = api.load_session(cid)
-        assert saved is not None
-        assert saved.metadata["completion_context"] == {"_visits": {"loop": 3}}
-        # the ordinary `a` and `b` keys are public and travel as they always did
-        other = _api(_looping(), session_store=FileSessionStore(tmp_path))
-        restored = other.restore_session(cid)
-        assert restored is not None
-        new_id, _ = restored
-        assert _visits(other, new_id) == {"loop": 3}  # not 4: a restore is no arrival
-        assert other.get_data(new_id)["a"] == 3
-
     def test_the_log_carries_the_counts_through_fork_and_resume(self, log, after_crash):
         api = _api(_looping(), event_log=log)
         cid, _ = api.start_conversation()

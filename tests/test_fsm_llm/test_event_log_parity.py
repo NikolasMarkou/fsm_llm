@@ -111,17 +111,13 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str, str],
     for name, cell in cells.CELLS.items():
         for mode, use_async in cells.MODES.items():
             for level in LEVELS:
-                work = root / f"{name}-{mode}-{level}"
-                (work / "store").mkdir(parents=True)
                 if level == "off":
-                    table[name, mode, level] = _got(
-                        cell(None, use_async, work / "store"), None
-                    )
+                    table[name, mode, level] = _got(cell(None, use_async), None)
                     continue
-                with EventLog(work / "log", privacy=level) as log:
-                    table[name, mode, level] = _got(
-                        cell(log, use_async, work / "store"), log
-                    )
+                with EventLog(
+                    root / f"{name}-{mode}-{level}" / "log", privacy=level
+                ) as log:
+                    table[name, mode, level] = _got(cell(log, use_async), log)
     return table
 
 
@@ -226,7 +222,6 @@ def bounded_runs(
             for mode, use_async in cells.MODES.items():
                 for level in ("values", "shape"):
                     work = root / f"{name}-{mode}-{level}-{bound}"
-                    (work / "store").mkdir(parents=True)
                     opened: list[int] = []
 
                     def counting(self: JsonlWriter, _seen: list[int] = opened) -> None:
@@ -239,7 +234,7 @@ def bounded_runs(
                             work / "log", privacy=level, max_open_writers=bound
                         ) as log,
                     ):
-                        run = cell(log, use_async, work / "store")
+                        run = cell(log, use_async)
                         left = log.open_writer_count()
                         got = _got(run, log)
                     table[name, mode, level, bound] = Bounded(got, len(opened), left)

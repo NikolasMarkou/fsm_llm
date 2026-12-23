@@ -11,12 +11,10 @@ before. The rows run on a bare ``API`` with a counting tool and a scripted appro
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from fsm_llm import (
     API,
-    FileSessionStore,
     clear_keys_on_entry,
 )
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
@@ -134,11 +132,11 @@ async def _start(
     approver: Any = None,
     definition: dict[str, Any] | None = None,
     context: dict[str, Any] | None = None,
-    session_store: Any = None,
+    event_log: Any = None,
 ):
     kwargs: dict[str, Any] = {"tools": tools, "approver": approver}
-    if session_store is not None:
-        kwargs["session_store"] = session_store
+    if event_log is not None:
+        kwargs["event_log"] = event_log
     api = API.from_definition(
         definition or _definition(),
         llm_interface=ScriptedLLM(default_response="r"),
@@ -285,29 +283,25 @@ class TestAFirstVisitAndAStartInTheStateAreAsBefore:
         assert tools.ran == ["v1"]
         assert _data(api, frame)["call_result"]["value"] == "v1"
 
-    async def test_a_restore_into_the_call_state_does_not_run_the_tool_again(
-        self, tmp_path: Path
+    async def test_a_resume_into_the_call_state_does_not_run_the_tool_again(
+        self, log, after_crash
     ):
-        """A crash after settle wrote the record and before the transition: the snapshot
-        holds the final record of its own state and the restored turn begins in the state."""
-        store = FileSessionStore(tmp_path / "sessions")
+        """A crash after settle wrote the record and before the transition: the log holds
+        the final record of its own state and the resumed turn begins in the state."""
         tools = _Tools()
-        api, cid, frame = await _start(tools, session_store=store)
+        api, cid, frame = await _start(tools, event_log=log)
         await api.aadvance(cid)
         assert tools.ran == ["v1"]
         assert api.fsm_manager.get_conversation_state(frame) == "work"
-        api.save_session(cid)
 
         again = _Tools()
         api2 = API.from_definition(
             _definition(),
             llm_interface=ScriptedLLM(default_response="r"),
             tools=again,
-            session_store=store,
+            event_log=after_crash(),
         )
-        restored = api2.restore_session(cid)
-        assert restored is not None
-        cid2, _state = restored
+        cid2, _state = api2.resume(cid)
         frame2 = api2.conversation_stacks[cid2][0].conversation_id
         assert _data(api2, frame2)["call_result"]["value"] == "v1"
         await api2.aadvance(cid2)

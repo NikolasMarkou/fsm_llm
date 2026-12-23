@@ -49,10 +49,9 @@ class LLMStateConfig(BaseModel):
         ``str`` id or function name, a user message with ``None`` content);
       - it is a tool-calling turn (``tools``) and the transcript holds no
         ``user`` message: the task must be in the transcript, not only in
-        ``instructions``. The transcript is an internal key that session
-        files do not carry, so a session restored in the middle of a tool
-        loop fails its next tool turn loudly instead of sending a request
-        with no task;
+        ``instructions``. The transcript is an internal key, so a
+        conversation that lost it in the middle of a tool loop fails its
+        next tool turn loudly instead of sending a request with no task;
       - a structured turn's response format is missing or not a dict.
     A reply whose tool call has no id, no tool name or arguments that are not
     a JSON object is ``kind: "malformed"`` with no calls (none of them runs).

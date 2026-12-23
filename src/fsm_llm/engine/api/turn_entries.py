@@ -28,7 +28,7 @@ from .run import _stamped
 from .stack import FSMStackFrame
 from .surface import _ApiSurface
 
-# The two helpers below are module-level functions, not API methods (a self call is a Mock under `Mock(spec=API)`), and stay two: the sync turn saves on success, the stream in a `finally`.
+# The helpers below are module-level functions, not API methods (a self call is a Mock under `Mock(spec=API)`).
 
 
 @contextmanager
@@ -61,16 +61,16 @@ def _with_greetings(
     return "\n".join([*before, *([reply] if reply else []), *after])
 
 
-# An Exception of the END settle never loses the committed turn: save the session before the settle, and never catch a cancel here.
+# An Exception of the END settle never loses the committed turn; never catch a cancel here.
 async def _settle_after(api: _ApiSurface, conversation_id: str) -> Settled:
-    """The END settle of a turn entry, after the committed turn was saved.
+    """The END settle of a turn entry, after the turn committed.
 
     Returns the greetings of the children pushed (empty when settle raised an ``Exception``,
-    which is a WARNING) and saves the session again when settle changed something. A root
-    another entry settles is not refused: its holder looks again (``wake``).
+    which is a WARNING). A root another entry settles is not refused: its holder looks again
+    (``wake``).
     """
     try:
-        settled = await settle(api, conversation_id, wake=True)
+        return await settle(api, conversation_id, wake=True)
     except Exception as error:
         logger.warning(
             f"Post-turn settle of conversation {conversation_id} failed; the next entry "
@@ -79,20 +79,6 @@ async def _settle_after(api: _ApiSurface, conversation_id: str) -> Settled:
             f"{type(error).__name__}: {error}"
         )
         return Settled()
-    if settled.changed:
-        _auto_save_session(api, conversation_id)
-    return settled
-
-
-def _auto_save_session(api: _ApiSurface, conversation_id: str) -> None:
-    """Save the session after a turn when ``api`` has a session store. A failed save is a
-    WARNING and the turn's result stands."""
-    if api._session_store is None:
-        return
-    try:
-        api.save_session(conversation_id)
-    except Exception as e:
-        logger.warning(f"Auto-save session failed: {e!s}")
 
 
 def _open_stream(
@@ -106,7 +92,7 @@ def _open_stream(
     """The one stream entry of ``API``: the eager id check, then the lazy async generator.
 
     The id is resolved NOW (``ValueError`` if unknown), so a stream never iterated holds
-    nothing. The generator saves the session in its ``finally`` (also when closed early).
+    nothing.
     """
     with _turn_errors(doing, do):
         # _get_current_fsm_conversation_id already refreshed _last_accessed.
@@ -115,46 +101,42 @@ def _open_stream(
     # The conversation gate is taken lazily in the stream's first step (an abandoned stream leaks nothing); this stays a module-level generator, never a self-dispatched method.
     async def _stream() -> AsyncGenerator[str, None]:
         with _turn_errors(doing, do):
-            try:
-                sent = False
-                frame_id = current_fsm_id
-                # A pending request (an abandoned stream, a restore, a resume, a failed
-                # greeting) is applied BEFORE the frame is read, so the message goes to the
-                # child it pushes; its greetings come first.
-                started = await settle(api, conversation_id)
-                started = await upkeep_before_turn(api, conversation_id, started)
-                for greeting in started:
-                    yield greeting
+            sent = False
+            frame_id = current_fsm_id
+            # A pending request (an abandoned stream, a restore, a resume, a failed
+            # greeting) is applied BEFORE the frame is read, so the message goes to the
+            # child it pushes; its greetings come first.
+            started = await settle(api, conversation_id)
+            started = await upkeep_before_turn(api, conversation_id, started)
+            for greeting in started:
+                yield greeting
+                sent = True
+            if started.changed:
+                frame_id = api._get_current_fsm_conversation_id(conversation_id)
+            lead = "\n" if sent else ""
+            async with aclosing(
+                event_stream(
+                    api,
+                    conversation_id,
+                    acall_stream(api.fsm_manager, manager_name, frame_id, *args),
+                )
+            ) as chunks:
+                async for chunk in chunks:
+                    if not chunk:
+                        # an empty delta carries no text: it spends neither the lead
+                        # newline nor `sent` (a later settle greeting would get a
+                        # newline with nothing before it)
+                        yield chunk
+                        continue
+                    yield lead + chunk
+                    lead = ""
                     sent = True
-                if started.changed:
-                    frame_id = api._get_current_fsm_conversation_id(conversation_id)
-                lead = "\n" if sent else ""
-                async with aclosing(
-                    event_stream(
-                        api,
-                        conversation_id,
-                        acall_stream(api.fsm_manager, manager_name, frame_id, *args),
-                    )
-                ) as chunks:
-                    async for chunk in chunks:
-                        if not chunk:
-                            # an empty delta carries no text: it spends neither the lead
-                            # newline nor `sent` (a later settle greeting would get a
-                            # newline with nothing before it)
-                            yield chunk
-                            continue
-                        yield lead + chunk
-                        lead = ""
-                        sent = True
-                # Only at the NORMAL end (never in the `finally`: an abandoned or cancelled
-                # stream defers to the next entry's settle). A pushed child's greeting is one
-                # more chunk. See the settle comment in `calls.py`.
-                for greeting in await _settle_after(api, conversation_id):
-                    yield f"\n{greeting}" if sent else greeting
-                    sent = True
-            finally:
-                # Auto-save session after stream completes or is abandoned
-                _auto_save_session(api, conversation_id)
+            # Only at the NORMAL end (never in the `finally`: an abandoned or cancelled
+            # stream defers to the next entry's settle). A pushed child's greeting is one
+            # more chunk. See the settle comment in `calls.py`.
+            for greeting in await _settle_after(api, conversation_id):
+                yield f"\n{greeting}" if sent else greeting
+                sent = True
 
     return _stream()
 
@@ -236,7 +218,7 @@ class TurnEntriesMixin(_ApiSurface):
                 ]
                 self._last_accessed[conversation_id] = time.monotonic()
 
-            if not _suppress_start:  # a restore writes its own record (restore_session)
+            if not _suppress_start:  # a restore writes its own record
                 await arecord_started(self, conversation_id)
             return conversation_id, response
 
@@ -271,9 +253,6 @@ class TurnEntriesMixin(_ApiSurface):
                 response: str = await acall(
                     self.fsm_manager, "process_message", current_fsm_id, user_message
                 )
-            # Auto-save session if store is configured: the committed turn is saved BEFORE
-            # the end settle (an error or a cancel there must not skip it), see `_settle_after`
-            _auto_save_session(self, conversation_id)
             after = await _settle_after(self, conversation_id)
             joined = _with_greetings(response, before, after)
             return response if joined is None else joined
@@ -282,7 +261,7 @@ class TurnEntriesMixin(_ApiSurface):
         """Run one step of the current state with no user message.
 
         The same turn as ``converse`` (handlers, extraction, transition
-        evaluation, Pass 2 from the post-transition state, session auto-save),
+        evaluation, Pass 2 from the post-transition state),
         resolved on the top of the FSM stack; nothing is appended to the history
         for a user and prompts carry no user message.
 
@@ -308,7 +287,6 @@ class TurnEntriesMixin(_ApiSurface):
                 result: AdvanceResult = await acall(
                     self.fsm_manager, "advance", current_fsm_id
                 )
-            _auto_save_session(self, conversation_id)
             after = await _settle_after(self, conversation_id)
             if before or after:
                 result = result.model_copy(

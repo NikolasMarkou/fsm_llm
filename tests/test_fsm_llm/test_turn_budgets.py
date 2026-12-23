@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, FileSessionStore
+from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.core.definitions import RunBudgetExceededError as Spent
 from fsm_llm.engine.fsm.manager import FSMManager
@@ -323,15 +323,13 @@ class TestNoForgery:
         with pytest.raises(Spent):
             api.converse("hi", cid)
 
-    def test_context_metadata_and_snapshot_carry_no_budget(self, tmp_path) -> None:
+    def test_context_metadata_and_snapshot_carry_no_budget(self) -> None:
         """Mutant: the counter is kept in the context. Compared against an unbudgeted twin."""
         shapes = []
         for options in ({}, {"max_steps": 5, "max_seconds": 1000.0}):
-            store = FileSessionStore(tmp_path / str(len(shapes)))
-            api, cid = _api(session_store=store, **options)
+            api, cid = _api(**options)
             api.converse("hi", cid)
             api.advance(cid)
-            api.save_session(cid)
             snapshot = api.fsm_manager.get_conversation_snapshot(cid)
             instance = api.fsm_manager.instances[cid]
             shapes.append(
@@ -342,9 +340,6 @@ class TestNoForgery:
                     sorted(snapshot["context_data"]),
                 )
             )
-            saved = tree_bytes(tmp_path / str(len(shapes) - 1))
-            for word in (b"budget", b"steps_taken", b"max_steps", b"max_seconds"):
-                assert word not in saved
         assert shapes[0] == shapes[1]
 
 
@@ -486,8 +481,8 @@ class TestEventLog:
         api.converse("k2", cid)
         with pytest.raises(Spent):
             api.converse("k3", cid)
-        forked, state = api.fork(cid, at_turn=3)
-        assert state.stack_depth == 2
+        forked, _ = api.fork(cid, at_turn=3)
+        assert api.get_stack_depth(forked) == 2
         records = api.fsm_manager._turn_budgets
         assert {
             records[forked].steps_taken,
@@ -508,19 +503,6 @@ class TestEventLog:
             second.converse("r2", cid)
             with pytest.raises(Spent):
                 second.converse("r3", cid)
-
-    def test_a_restored_session_starts_a_fresh_budget(self, tmp_path) -> None:
-        store = FileSessionStore(tmp_path)
-        api, cid = _api(session_store=store, max_steps=1)
-        api.converse("a", cid)
-        with pytest.raises(Spent):
-            api.converse("b", cid)
-        restored = api.restore_session(cid)
-        assert restored is not None
-        new_id = restored[0]
-        api.converse("c", new_id)
-        with pytest.raises(Spent):
-            api.converse("d", new_id)
 
 
 class TestLockSequence:

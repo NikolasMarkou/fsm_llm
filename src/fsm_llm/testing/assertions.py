@@ -365,7 +365,7 @@ class PathRecorder(BaseHandler):
           of every transition (at ``POST_TRANSITION``), per frame: a pushed FSM
           is its own frame with its own id. A stay adds nothing
           (``ConversationRun.states`` repeats the id, the recorder does not). A
-          conversation restored from a session records no initial state. A hop
+          conversation restored from a log records no initial state. A hop
           whose turn was rolled back later stays recorded.
         - ``path(conversation_id)``: ``ValueError`` for an id it never saw.
           ``frames`` is the tuple of conversation ids seen, in order.

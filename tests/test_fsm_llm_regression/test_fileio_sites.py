@@ -20,16 +20,13 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.memory_persistence import load_working_memory
 from fsm_llm.agents.python_tools import PythonToolLoader
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
-from fsm_llm.engine.session import EventLogSessionStore, FileSessionStore
 from fsm_llm.fileio import atomic_write
 from fsm_llm.meta.exceptions import OutputError
 from fsm_llm.meta.output import save_artifact
 from fsm_llm.runtime import EventLog, LogCorruptError
 from fsm_llm_monitor.instance_manager.examples import read_json_file
-from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_eval.support import scorer
 
 _BOUND_SECONDS = 5.0
@@ -71,19 +68,6 @@ def _bounded(fifo: Path, call: Callable[[], Any]) -> Any:
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a FIFO needs POSIX")
 class TestAFifoIsRefused:
-    def test_file_session_store(self, tmp_path):
-        fifo = _fifo(tmp_path / "s1.json")
-        store = FileSessionStore(tmp_path)
-        assert _bounded(fifo, lambda: store.load("s1")) is None
-
-    def test_legacy_session_file_of_the_event_log_store(self, tmp_path):
-        fifo = _fifo(tmp_path / "legacy" / "s1.json")
-        store = EventLogSessionStore(
-            EventLog(tmp_path / "log"), legacy_dir=tmp_path / "legacy"
-        )
-        with pytest.raises(LogCorruptError, match="not a regular file"):
-            _bounded(fifo, lambda: store.load("s1"))
-
     def test_semantic_memory_persist_path(self, tmp_path):
         fifo = _fifo(tmp_path / "memories.json")
         with pytest.raises(ValueError, match="not a regular file"):
@@ -94,11 +78,6 @@ class TestAFifoIsRefused:
         fifo = _fifo(tmp_path / "memories.json")
         with pytest.raises(ValueError, match="not a regular file"):
             _bounded(fifo, lambda: SemanticMemoryStore.load(str(fifo)))
-
-    def test_load_working_memory(self, tmp_path):
-        fifo = _fifo(tmp_path / "wm.json")
-        with pytest.raises(OSError, match="not a regular file"):
-            _bounded(fifo, lambda: load_working_memory(str(fifo)))
 
     def test_event_log_blob(self, tmp_path):
         log = EventLog(tmp_path)
@@ -140,30 +119,6 @@ class TestAFifoIsRefused:
         report = _bounded(fifo, lambda: PythonToolLoader.load_directory(tmp_path))
         assert report.tools == ()
         assert [Path(f).name for f, _ in report.errors] == ["trap.py"]
-
-
-class TestALinkedStoreFileIsStillFollowed:
-    """The session and memory readers followed a link before the FIFO fix and still do."""
-
-    def test_session_file(self, tmp_path):
-        store = FileSessionStore(tmp_path / "sessions")
-        real = tmp_path / "real.json"
-        real.write_text(
-            json.dumps(
-                {"conversation_id": "c", "fsm_id": "f", "current_state": "start"}
-            ),
-            encoding="utf-8",
-        )
-        symlink_or_skip(tmp_path / "sessions" / "s1.json", real)
-        loaded = store.load("s1")
-        assert loaded is not None and loaded.current_state == "start"
-
-    def test_working_memory_file(self, tmp_path):
-        real = tmp_path / "real.json"
-        real.write_text("{}", encoding="utf-8")
-        link = tmp_path / "link.json"
-        symlink_or_skip(link, real)
-        assert load_working_memory(str(link)) is not None
 
 
 class _Refusing:

@@ -221,7 +221,7 @@ async def push_eval(
     if inputs is None:
         return end(Reason.INPUTS_MISSING)
     value = _read(config, data)
-    # a request that was pushed before (a snapshot restored in the middle) runs the SAME graph
+    # a request that was pushed before (a log restored in the middle) runs the SAME graph
     # or none
     if recorded is not None and (isinstance(value, str) or value.digest != recorded):
         return end(Reason.RUN_LOST)

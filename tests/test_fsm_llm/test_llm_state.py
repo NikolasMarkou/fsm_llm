@@ -17,14 +17,13 @@ result key is never written, so every behaviour test below fails there.
 from __future__ import annotations
 
 import copy
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from fsm_llm import API, FileSessionStore, LLMStateConfig, State, tool_exchange
+from fsm_llm import API, LLMStateConfig, State, tool_exchange
 from fsm_llm.constants import (
     CONTEXT_KEY_RESPONSE_TEMPERATURE,
     DEFAULT_COMPLETION_MESSAGES_KEY,
@@ -876,29 +875,6 @@ class TestToolTurnWithoutATaskIsRefused:
     loop (the transcript is an internal key, not saved) sent only the
     instructions and took the model's answer to nothing as the result."""
 
-    def test_a_restore_mid_tool_loop_fails_loudly(self, tmp_path: Path):
-        fsm = _tool_fsm()
-        llm = _ScriptedLLM(
-            tool_call_reply(("add", {"a": 2, "b": 3})), final_reply("never sent")
-        )
-        store = FileSessionStore(str(tmp_path))
-        api = API.from_definition(fsm, llm_interface=llm, session_store=store)
-        api.register_handler(_tool_runner())
-        conv_id = _start(api)
-        for _ in range(3):  # intake -> call_model -> run_tools -> call_model
-            api.advance(conv_id)
-        assert api.get_current_state(conv_id) == "call_model"
-        api.save_session(conv_id)
-        (saved,) = list(tmp_path.iterdir())
-
-        restored = API.from_definition(fsm, llm_interface=llm, session_store=store)
-        restored.register_handler(_tool_runner())
-        restored_id, _ = restored.restore_session(saved.stem)
-        with pytest.raises(LLMResponseError, match="no user message"):
-            restored.advance(restored_id)
-        assert len(llm.requests) == 1  # only the call made before the save
-        assert restored.get_current_state(restored_id) == "call_model"
-
     def test_an_absent_transcript_on_a_tool_turn_is_refused(self):
         llm = _ScriptedLLM(final_reply("never sent"))
         api = _api(_tool_fsm(), llm)
@@ -1017,47 +993,6 @@ class TestToolTurnNeedsAUserMessage:
         with pytest.raises(LLMResponseError, match="no user message"):
             api.advance(conv_id)
         assert llm.requests == []
-
-    def test_a_restore_after_a_crashed_tool_turn_fails_loudly(self, tmp_path):
-        """The review's reproduction: a critical ``run_tools`` handler crashes
-        once, the session is saved with the result but not the transcript,
-        and after the restore the runner rebuilds a task-less exchange."""
-        fsm = _tool_fsm()
-        llm = _ScriptedLLM(
-            tool_call_reply(("add", {"a": 2, "b": 3})), final_reply("never sent")
-        )
-        store = FileSessionStore(str(tmp_path))
-        api = API.from_definition(fsm, llm_interface=llm, session_store=store)
-        crashed: list[bool] = []
-
-        def crash_once(context: dict[str, Any]) -> dict[str, Any]:
-            if not crashed:
-                crashed.append(True)
-                raise RuntimeError("tool host down")
-            return {}
-
-        api.register_handler(
-            create_handler("crash")
-            .on_state_entry("run_tools")
-            .critical()
-            .with_priority(1)
-            .do(crash_once)
-        )
-        conv_id = _start(api)
-        api.advance(conv_id)  # intake -> call_model
-        with pytest.raises(FSMError):
-            api.advance(conv_id)  # the call is made, run_tools entry crashes
-        assert len(llm.requests) == 1
-        api.save_session(conv_id)
-        (saved,) = list(tmp_path.iterdir())
-
-        restored = API.from_definition(fsm, llm_interface=llm, session_store=store)
-        restored.register_handler(_tool_runner())
-        restored_id, _ = restored.restore_session(saved.stem)
-        with pytest.raises(LLMResponseError, match="no user message"):
-            for _ in range(4):
-                restored.advance(restored_id)
-        assert len(llm.requests) == 1  # nothing was sent after the restore
 
     def test_a_transcript_with_the_task_still_runs(self):
         llm = _ScriptedLLM(tool_call_reply(("add", {"a": 2, "b": 3})), final_reply("5"))

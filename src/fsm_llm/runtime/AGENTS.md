@@ -1,12 +1,12 @@
 # runtime
 
 Path: `src/fsm_llm/runtime`
-Purpose: The event log every `API` writes: one append-only run of lines per conversation tree plus content-addressed blobs, in a directory (JSONL files, durable) or in memory (the default), the turn scope producers write through, and the folds behind `API.resume`, `API.fork` and a log-backed restore.
+Purpose: The event log every `API` writes: one append-only run of lines per conversation tree plus content-addressed blobs, in a directory (JSONL files, durable) or in memory (the default), the turn scope producers write through, and the fold behind `API.resume` and `API.fork`.
 
 ## Scope
 
-- Here: the event format and its safe encoder, `EventLog`, the blob store, the turn scope with its request and tool observers, the lane threads, privacy and redaction, retention, the usage fold, and in `stores/` the file writer and reader, their in-memory twin and the two folds.
-- Not here: deciding what a turn is and when an event is written (`engine/`), the observer seams (`llm/observer.py`, `core/tool_observer.py`), the purpose and role scopes (`llm/purpose.py`), applying a projection to a live conversation (`engine/api/forks.py`, `engine/session.py`), the dashboard reader (`monitor/eventlog.py`).
+- Here: the event format and its safe encoder, `EventLog`, the blob store, the turn scope with its request and tool observers, the lane threads, privacy and redaction, retention, the usage fold, and in `stores/` the file writer and reader, their in-memory twin and the fold.
+- Not here: deciding what a turn is and when an event is written (`engine/`), the observer seams (`llm/observer.py`, `core/tool_observer.py`), the purpose and role scopes (`llm/purpose.py`), applying a projection to a live conversation (`engine/api/forks.py`, `engine/api/sessions.py`), the dashboard reader (`monitor/eventlog.py`).
 - Layer: imports `core`, `llm` and the kernel only, never `engine` or anything above it (`.importlinter`). A projection is a plain dict or a pydantic model of this package, never an engine type.
 - Some helpers run with no scope bound (a manager no `API` drives): `llm_call` and `allm_call` pass through, and `to_jsonable`, `filter_context` and `filtering.visible_outputs` have callers outside the log (`engine/`, `workflows/builder.py`). A change to them changes what those callers do.
 
@@ -30,7 +30,7 @@ Purpose: The event log every `API` writes: one append-only run of lines per conv
 | `usage.py` | `usage_from_events`, `usage_by_purpose`, `usage_by_role`: usage folded from `llm/response` and `provider/error` events |
 | `stores/jsonl.py` | `JsonlStore` (the line store of a directory), `JsonlWriter` (advisory lock, `seq`, one `os.write` per append, torn-tail cut), `read_events`, `check_conversation_id`, `exclusive_lock`, `fsync_directory` |
 | `stores/memory.py` | `MemoryStore` (the line store and the blob store of a log with no directory, with the count of the lines that hold each blob and, with `history=False`, the release at each `turn/end`), `MemoryWriter` |
-| `stores/session.py` | `SessionProjection`, `migrate_session`, `projection_from_legacy_file`, `fold_session` (root frame only), and the state rule and builder both folds share (`apply_state`, `build_projection`, `public_context`) |
+| `stores/session.py` | `SessionProjection` (one frame of a log) and the state rule and builder of the fold (`apply_state`, `build_projection`, `public_context`) |
 | `stores/stack.py` | `fold_stack` (every frame, depth-indexed), its one step `move_stack` and `stack_refs` (the blobs a projection reads), `turn_cut` (the `seq` a fork cuts at), `FrameProjection`, `StackProjection`, `NON_MOVING_TYPES` |
 
 Files of a directory log: `<root>/logs/<root conversation id>.jsonl` with a `.lock` beside it, and `<root>/blobs/<2 hex>/<62 hex>`. A line is compact ASCII JSON with sorted keys and one `\n`; the envelope is `v`, `seq`, `ts`, `conversation_id`, `frame`, `type`, plus `lvl` on an event written at level `shape`.
@@ -75,11 +75,11 @@ Lanes (async mode):
 - A deferred write (`lane_after(..., ordered=True)`: the joined reply of a stream, `stack/push`) makes every later `append` of the tree wait for it, bounded by `LANE_WAIT_SECONDS`; past the bound the append is refused, never made out of order. A lane thread never waits for a lane: `settle` returns `False` at once there.
 
 Privacy and redaction:
-- Levels: `values` (the default) stores prompts, replies, user messages and states as blobs; `shape` stores no blob and no `*_ref`, marks every event `lvl`, and can never be folded, forked, resumed or restored (`LogPrivacyError`).
+- Levels: `values` (the default) stores prompts, replies, user messages and states as blobs; `shape` stores no blob and no `*_ref`, marks every event `lvl`, and can never be folded, forked or resumed (`LogPrivacyError`).
 - The level is applied in `EventLog._envelope`, which every append passes. Never filter in a producer or infer the level from a missing ref. A field that is not in `privacy.SHAPE_FIELDS` is dropped at `shape`; never list a `*_ref`, a value or free text there.
 - Built-in redaction covers context ENTRIES only: `filter_context` replaces secret-looking values (`core.redaction.redact_context`, judged by `is_forbidden_context_entry`) and drops internal-prefixed keys at every depth, keeping only the top-level names in `keep_internal`. Never keep an internal key by prefix or deny-list. `append` itself does not run this filter: pass structured context through `filter_context` first.
 - Tool arguments and the request blob of an engine-logged call go through `redact_context`; a tool result value and provider error text are never written.
-- Free text (a prompt, a reply, a user message) reaches disk as the model saw it at `values`. Only the host's `redact=` hook handles it, so the log directory is as private as a session directory.
+- Free text (a prompt, a reply, a user message) reaches disk as the model saw it at `values`. Only the host's `redact=` hook handles it, so keep the log directory private.
 - The hook runs inside the log (`put_json` and the inline arguments of a tool call), after the built-in filters, on a deep copy, and in async mode on a lane thread. It must be pure and deterministic. Any failure is `EventPayloadError` and the checkpoint it guards fails. `put_blob` (raw bytes) is refused while a hook is set.
 
 Scope:
@@ -89,8 +89,8 @@ Scope:
 
 Recovery, trust and retention:
 - A `tool/call` with no `tool/result` of the same `call_id` is `unknown`; nothing executes or retries it. A `run/start` with no later `run/end` is an open run. A `notice/send` that no `notice/deliver` names by `send_seq` is undelivered, so delivery is at least once.
-- A log is a file and may be forged. Both folds drop internal-prefixed keys of `context_data`, of a frame's `return_context` and of its `shared_context_keys`, at the one reader, never in the callers. `definition_ref` is only checked to be a JSON object here: the restore loads it and compares the `fsm_id`.
-- `fold_session` reads frame 0 only. `fold_stack` is depth-indexed in `seq` order and a `stack/push` is the only commit of a frame: never count pushes and pops or guess a lost push. A rule for a state-carrying event belongs in `session.apply_state`, which both folds share.
+- A log is a file and may be forged. The fold drops internal-prefixed keys of `context_data`, of a frame's `return_context` and of its `shared_context_keys`, at the one reader, never in the callers. `definition_ref` is only checked to be a JSON object here: the restore loads it and compares the `fsm_id`.
+- `fold_stack` is the one fold: depth-indexed in `seq` order, and a `stack/push` is the only commit of a frame. Never count pushes and pops or guess a lost push. A rule for a state-carrying event belongs in `session.apply_state`.
 - A new event type goes into `EventType`, into `PRODUCED_TYPES` once a product path writes it, into `SHAPE_FIELDS`, into `CHECKPOINT_TYPES` if it announces an act, and into `stack.NON_MOVING_TYPES` if it can arrive below the top frame without implying a pop.
 - `prune` deletes nothing unless `max_age_seconds` or `max_logs` is given. It ages a log by file mtime, skips a log whose lock is held or whose id is live, and sweeps no blob when any file cannot be read. It is for a root with no active writer on the same blobs. No background thread, no reference count.
 - Usage from events and the meter of an interface are two records of the same calls: read one, never sum them. The usage fold never reads a blob.
@@ -109,9 +109,8 @@ Every error subclasses `EventLogError(FSMError)`.
 | `LogPrivacyError` | A fold meets an event marked `lvl` (`turn_cut` reads no state and does not refuse) |
 | `EventPayloadError` | A bad conversation id or envelope field, an unencodable or oversized payload, a failing redaction hook, a blob at level `shape` |
 | `EventLogError` itself | `prune` on a log in memory, `drop` on a directory log |
-| `SessionVersionError` (also a `ValueError`) | A session payload with a `v` above the one this package reads |
 
-Plain errors: `ValueError` for an unknown event type, a bad `max_open_writers`, a bad prune limit or a bad `at_turn`; `TypeError` for a `redact` that is not callable; `FileNotFoundError` from `open_existing`, `read_events` and `projection_from_legacy_file` for a missing file. A fold returns `None` when no event of frame 0 carries a state.
+Plain errors: `ValueError` for an unknown event type, a bad `max_open_writers`, a bad prune limit or a bad `at_turn`; `TypeError` for a `redact` that is not callable; `FileNotFoundError` from `open_existing` and `read_events` for a missing file. The fold returns `None` when no event of frame 0 carries a state.
 
 ## Testing
 

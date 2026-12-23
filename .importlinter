@@ -47,7 +47,7 @@ exclude_type_checking_imports = True
 #   meta                                        L6+ the meta-builder: reads `agents`
 #   agents | synthesis | workflows | reasoning  L6  patterns and runtimes
 #   simulation | oo                             L5  (`oo` absent)
-#   engine                                      L4  API, manager, turn, kinds, session
+#   engine                                      L4  API, manager, turn, kinds
 #   handlers                                    L4  below the engine: the engine imports it, never the reverse
 #                                                   (D-016 wrote `engine : handlers`; this is stricter and holds)
 #   policy                                      L3  above `tools` (D-037, D-042): it gates a tool call
@@ -277,36 +277,34 @@ ignore_imports =
 
 # Step 79 (pipeline.py split into the layer package `engine/turn/`): the per-turn engine sits
 # below the conversation manager (`engine/fsm`, which builds a `MessagePipeline`), the `API`
-# that wraps the manager and the session store; it imports none of them, directly
+# that wraps the manager; it imports none of them, directly
 # or through another module. The layers contract orders the packages, not the modules inside
 # `engine`, so this contract stays (the internal order of the engine).
 [importlinter:contract:engine-turn-imports-no-manager-or-api]
-name = fsm_llm.engine.turn imports no manager, API or session module
+name = fsm_llm.engine.turn imports no manager or API module
 type = forbidden
 source_modules =
     fsm_llm.engine.turn
 forbidden_modules =
     fsm_llm.engine.api
     fsm_llm.engine.fsm
-    fsm_llm.engine.session
 
 # Step 80 (executors.py became the layer package `engine/kinds/`; the conversation Pass-1
 # machinery moved out of `engine/turn/` into it): the kind executors sit BELOW the turn pipeline
-# (the pipeline imports them, never the reverse) and below the manager, the API
-# and the session store. They reach the pipeline only through the `_PipelineServices` protocol
+# (the pipeline imports them, never the reverse) and below the manager and the API.
+# They reach the pipeline only through the `_PipelineServices` protocol
 # of `engine/kinds/services.py`. The contract does not see an import under `TYPE_CHECKING`
 # (`exclude_type_checking_imports`); `test_executors.py` scans every module of the package for
 # one. The `engine-turn` contract above does not forbid `engine.kinds` (the turn calls it).
 # Kept at step 95: the layers contract does not order the modules inside `engine`.
 [importlinter:contract:engine-kinds-imports-no-turn-or-manager-or-api]
-name = fsm_llm.engine.kinds imports no turn, manager, API or session module
+name = fsm_llm.engine.kinds imports no turn, manager or API module
 type = forbidden
 source_modules =
     fsm_llm.engine.kinds
 forbidden_modules =
     fsm_llm.engine.api
     fsm_llm.engine.fsm
-    fsm_llm.engine.session
     fsm_llm.engine.turn
 
 # Step 81 (api.py split into the layer package `engine/api/`): the API is the top of the engine
@@ -324,18 +322,17 @@ source_modules =
 forbidden_modules =
     fsm_llm.engine.api
 
-# Step 82 (classification.py and session.py moved into `engine/` as single modules):
-# the classifier and the session store are leaves of the engine layer. They read the kernel, `core`,
-# `llm` and `context` only; the turn, the kinds, the manager and the API import them, never the
+# Step 82 (classification.py moved into `engine/` as a single module):
+# the classifier is a leaf of the engine layer. It reads the kernel, `core`,
+# `llm` and `context` only; the turn, the kinds, the manager and the API import it, never the
 # reverse. Plan 32019baf step 7: `engine/roles.py`, the host role catalog, is a leaf too (core, `llm`, and `tools` and `policy` imported inside a function).
 # Kept at step 95: the layers contract does not order the modules inside `engine`.
-[importlinter:contract:engine-classification-and-session-are-leaves]
-name = fsm_llm.engine classification, session and roles import no engine peer
+[importlinter:contract:engine-classification-and-roles-are-leaves]
+name = fsm_llm.engine classification and roles import no engine peer
 type = forbidden
 source_modules =
     fsm_llm.engine.classification
     fsm_llm.engine.roles
-    fsm_llm.engine.session
 forbidden_modules =
     fsm_llm.engine.api
     fsm_llm.engine.fsm
@@ -358,7 +355,6 @@ source_modules =
     fsm_llm.engine.fsm
     fsm_llm.engine.kinds
     fsm_llm.engine.roles
-    fsm_llm.engine.session
     fsm_llm.engine.turn
 forbidden_modules =
     fsm_llm.engine.executables
@@ -367,7 +363,7 @@ forbidden_modules =
 # The agents modules that import no pattern module (a pattern imports them; the reverse would be
 # a cycle) and no transport (`mcp`, `remote`): the mixins and helpers of `Agent` (`agent_context`,
 # `agent_hitl`), the run-support modules a pattern reads (`outcome`, `recording`, `settings`,
-# `run_guards`, `summarization`, `aggregation`, `memory_persistence`, `untrusted_reply`,
+# `run_guards`, `summarization`, `aggregation`, `untrusted_reply`,
 # `agent_verdict` is EXCLUDED: it reads `pattern_graph`), and the shared leaves (`definitions`,
 # `exceptions`, `tools`). `constants` is a package, covered by the layers contract.
 # The meta-builder sits a layer above (`fsm_llm.meta`), so the layers contract keeps them off it.
@@ -380,7 +376,6 @@ source_modules =
     fsm_llm.agents.aggregation
     fsm_llm.agents.definitions
     fsm_llm.agents.exceptions
-    fsm_llm.agents.memory_persistence
     fsm_llm.agents.outcome
     fsm_llm.agents.recording
     fsm_llm.agents.run_guards

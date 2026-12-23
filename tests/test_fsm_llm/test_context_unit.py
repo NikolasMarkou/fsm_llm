@@ -2966,7 +2966,7 @@ def _d3_1_expected() -> dict[str, Any]:
 
 class TestStep08_1:
     """D3 completion: the node budget is a PROMPT bound only. ``get_data``,
-    ``save_session`` and ``clean_context_keys`` (which commits extracted data)
+    the state blob and ``clean_context_keys`` (which commits extracted data)
     return the whole value; aliasing is bounded by memoising each container per
     depth instead. D5 completion: ``cvc``, digit-suffixed terms, acronym
     camelCase, and credential-shaped values under a policy-suffix name."""

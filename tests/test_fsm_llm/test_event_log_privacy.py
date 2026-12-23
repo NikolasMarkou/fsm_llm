@@ -20,9 +20,8 @@ from unittest.mock import patch
 import pytest
 
 import fsm_llm
-from fsm_llm import API, FileSessionStore
+from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
-from fsm_llm.engine.session import EventLogSessionStore
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import (
@@ -37,7 +36,7 @@ from fsm_llm.runtime import (
     canonical_json,
 )
 from fsm_llm.runtime.privacy import SHAPE_FIELDS, run_redaction
-from fsm_llm.runtime.stores import fold_session, fold_stack
+from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolCall
 from tests.test_fsm_llm.event_log_support import _reply, tree_bytes, tree_files
@@ -345,38 +344,21 @@ class TestEveryFoldRefusesAShapeLog:
             _, cid, _ = _run(log)
         return cid, tmp_path / "ev"
 
-    def test_the_folds_raise_and_an_empty_log_is_still_none(self, tmp_path: Path):
+    def test_the_fold_raises_and_an_empty_log_is_still_none(self, tmp_path: Path):
         cid, root = self._built(tmp_path)
         with EventLog(root) as log:  # whatever level the reader has
-            for fold in (fold_session, fold_stack):
-                with pytest.raises(LogPrivacyError, match="shape"):
-                    fold(log.read(cid), log.get_json)
-                assert fold(iter(()), log.get_json) is None
+            with pytest.raises(LogPrivacyError, match="shape"):
+                fold_stack(log.read(cid), log.get_json)
+            assert fold_stack(iter(()), log.get_json) is None
             with pytest.raises(LogPrivacyError):
-                fold_session(log.query(cid, frame=1), log.get_json)  # any frame
+                fold_stack(log.query(cid, frame=1), log.get_json)  # any frame
 
     def test_the_marker_is_found_whatever_its_frame_or_type(self, tmp_path: Path):
         values = {"v": 1, "seq": 1, "ts": "t", "conversation_id": "c", "frame": 0}
         ok = {**values, "type": "turn/start", "state_ref": "sha256:" + "0" * 64}
         late = {**values, "seq": 2, "frame": 3, "type": "executor/start", "lvl": "x"}
-        for fold in (fold_session, fold_stack):
-            with pytest.raises(LogPrivacyError):
-                fold([ok, late], lambda ref: {})
-
-    def test_the_session_store_and_restore_raise_and_create_nothing(
-        self, tmp_path: Path
-    ):
-        cid, root = self._built(tmp_path)
-        with EventLog(root) as log:
-            store = EventLogSessionStore(log)
-            with pytest.raises(LogPrivacyError, match="state") as err:
-                store.load(cid)
-            assert isinstance(err.value, FSMError)
-            assert store.load("never-logged") is None
-            api = API(copy.deepcopy(_FSM), llm_interface=_script(), session_store=store)
-            with pytest.raises(LogPrivacyError):
-                api.restore_session(cid)
-            assert api.list_active_conversations() == []
+        with pytest.raises(LogPrivacyError):
+            fold_stack([ok, late], lambda ref: {})
 
     def test_fork_is_refused_and_leaves_the_source_alone(self, tmp_path: Path):
         with _shape(tmp_path) as log:
@@ -408,13 +390,13 @@ class TestEveryFoldRefusesAShapeLog:
             cid, _ = api.start_conversation()
             api.converse("one", cid)
         with EventLog(root) as log:  # the log was values so far: a fold works
-            assert fold_session(log.read(cid), log.get_json) is not None
+            assert fold_stack(log.read(cid), log.get_json) is not None
         with EventLog(root, privacy="shape") as log:
             api = _chat_api(log)
             api.resume(cid)  # the values prefix reads fine
             api.converse("two", cid)
             with pytest.raises(LogPrivacyError):
-                fold_session(log.read(cid), log.get_json)
+                fold_stack(log.read(cid), log.get_json)
             with pytest.raises(LogPrivacyError):
                 api.fork(cid, at_turn=2)
             forked, state = api.fork(
@@ -745,15 +727,3 @@ class TestEveryProducerGoesThroughPutJson:
                 and n.func.attr == "_refuse_values"
                 for n in ast.walk(methods[name])
             ), name
-
-
-def test_a_resume_on_a_values_log_still_restores_under_a_plain_session_store(
-    tmp_path: Path,
-):
-    """The default path is untouched: values log, no hook, snapshot restore and log restore."""
-    with EventLog(tmp_path / "ev") as log:
-        api = _chat_api(log, session_store=FileSessionStore(tmp_path / "s"))
-        cid, _ = api.start_conversation()
-        api.converse("hi", cid)
-        state = EventLogSessionStore(log).load(cid)
-    assert state is not None and state.conversation_history

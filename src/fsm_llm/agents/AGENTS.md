@@ -29,7 +29,7 @@ Purpose: the agent library of FSM-LLM. An agent pattern is a JSON document (a gr
 | `tools.py`, `tool_registries.py`, `semantic_tools.py` | Tool helpers (input recovery, `flagged_tool_names`, the `gated=` contract, `register_agent`); `CachingToolRegistry`, `RetryingToolRegistry`, `OverlayToolRegistry`; `SemanticToolRegistry` |
 | `mcp.py`, `remote.py` | Adapters: `MCPToolProvider` (MCP servers as tools); `AgentServer` and `RemoteAgentTool` (A2A over HTTP) |
 | `untrusted_reply.py` | The sizing and labelling of a tool reply that carries untrusted text; the OKF and Agent Skills tools of `packages/` read it |
-| `memory_tools.py`, `semantic_memory.py`, `memory_persistence.py`, `summarization.py` | Adapters: working-memory tools (bodies in `fsm_llm.tools.memory`), `SemanticMemoryStore`, save and load of a `WorkingMemory`, the observation summarizer |
+| `memory_tools.py`, `semantic_memory.py`, `summarization.py` | Adapters: working-memory tools (bodies in `fsm_llm.tools.memory`), `SemanticMemoryStore`, the observation summarizer |
 | `python_tools.py` | Adapter: `PythonToolLoader`, tools from folders of Python files |
 | `constants/` | `ContextKeys`, `Defaults`, message templates, state ids, `StopReason`, `FORCED_STOP_REASONS`, and the key sets of the trust boundary (`RUN_OUTPUT_KEYS`, `FRAMEWORK_ONLY_KEYS`, `RESULT_DROPPED_CONTEXT_KEYS`) |
 

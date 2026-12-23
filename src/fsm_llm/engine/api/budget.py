@@ -4,8 +4,8 @@ conversation or frame is given.
 The record, the charge and the validator live in ``engine/fsm/budget.py``; this module only
 decides WHICH limits a conversation starts with. Module-level functions, never methods called
 through ``self`` (a ``Mock(spec=API)`` double would answer a ``Mock``). A spent count is never
-carried: fork, resume and a snapshot restore start a FRESH budget, and a frame a log restore
-rebuilds passes the limits its push logged.
+carried: fork and resume start a FRESH budget, and a frame a log restore rebuilds passes the
+limits its push logged.
 """
 
 from __future__ import annotations

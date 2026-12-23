@@ -674,34 +674,6 @@
      "sha256": "645d77fa1780ecb688c498e9ccc5d1dcfbb28354477a2a7e4924eff3d4c99bb9"
     }
    ],
-   "snapshot": {
-    "context_data": {
-     "answer": "solved why",
-     "call_result": {
-      "instance_identity": "instance:reasoning.analytical",
-      "reason": null,
-      "state": "work",
-      "status": "ok",
-      "target": "reasoning.analytical",
-      "template_identity": "template:reasoning.analytical"
-     },
-     "topic": "why"
-    },
-    "conversation_history": [
-     {
-      "system": "reply 1"
-     },
-     {
-      "system": "reply 3"
-     }
-    ],
-    "conversation_summary": null,
-    "current_state": "done",
-    "fsm_id": "fsm_Caller_e381b6e3",
-    "metadata": {},
-    "stack_depth": 1,
-    "working_memory": null
-   },
    "state": "done",
    "usage": {
     "by_kind": {
@@ -764,34 +736,6 @@
      "sha256": "645d77fa1780ecb688c498e9ccc5d1dcfbb28354477a2a7e4924eff3d4c99bb9"
     }
    ],
-   "snapshot": {
-    "context_data": {
-     "answer": "solved why",
-     "call_result": {
-      "instance_identity": "instance:reasoning.analytical",
-      "reason": null,
-      "state": "work",
-      "status": "ok",
-      "target": "reasoning.analytical",
-      "template_identity": "template:reasoning.analytical"
-     },
-     "topic": "why"
-    },
-    "conversation_history": [
-     {
-      "system": "reply 1"
-     },
-     {
-      "system": "reply 3"
-     }
-    ],
-    "conversation_summary": null,
-    "current_state": "done",
-    "fsm_id": "fsm_Caller_e381b6e3",
-    "metadata": {},
-    "stack_depth": 1,
-    "working_memory": null
-   },
    "state": "done",
    "usage": {
     "by_kind": {
@@ -874,32 +818,6 @@
      "sha256": "f74b54db991f3d8de348d8fe85b413b1dbbd46760382dc23d60f986c0076cf88"
     }
    ],
-   "snapshot": {
-    "context_data": {},
-    "conversation_history": [
-     {
-      "system": "reply 1"
-     },
-     {
-      "user": "hi"
-     },
-     {
-      "system": "reply 2"
-     },
-     {
-      "user": "back"
-     },
-     {
-      "system": "reply 5"
-     }
-    ],
-    "conversation_summary": null,
-    "current_state": "talk",
-    "fsm_id": "fsm_Greeter_fb36ebde",
-    "metadata": {},
-    "stack_depth": 1,
-    "working_memory": null
-   },
    "state": "talk",
    "usage": {
     "by_kind": {
@@ -980,32 +898,6 @@
      "sha256": "f74b54db991f3d8de348d8fe85b413b1dbbd46760382dc23d60f986c0076cf88"
     }
    ],
-   "snapshot": {
-    "context_data": {},
-    "conversation_history": [
-     {
-      "system": "reply 1"
-     },
-     {
-      "user": "hi"
-     },
-     {
-      "system": "reply 2"
-     },
-     {
-      "user": "back"
-     },
-     {
-      "system": "reply 5"
-     }
-    ],
-    "conversation_summary": null,
-    "current_state": "talk",
-    "fsm_id": "fsm_Greeter_fb36ebde",
-    "metadata": {},
-    "stack_depth": 1,
-    "working_memory": null
-   },
    "state": "talk",
    "usage": {
     "by_kind": {
@@ -1409,34 +1301,6 @@
      "Tool requires parameters: ['a', 'b']. Model sent keys ['zzz'] which do not match. Provide values keyed by the expected parameter names."
     ]
    ],
-   "snapshot": {
-    "context_data": {
-     "tools_ran": 12
-    },
-    "conversation_history": [
-     {
-      "system": "reply 1"
-     },
-     {
-      "user": "go"
-     },
-     {
-      "system": "reply 2"
-     },
-     {
-      "user": "again"
-     },
-     {
-      "system": "reply 3"
-     }
-    ],
-    "conversation_summary": null,
-    "current_state": "chat",
-    "fsm_id": "fsm_Tools_de994a4c",
-    "metadata": {},
-    "stack_depth": 1,
-    "working_memory": null
-   },
    "state": "chat",
    "usage": {
     "by_kind": {
@@ -1598,34 +1462,6 @@
      "Tool requires parameters: ['a', 'b']. Model sent keys ['zzz'] which do not match. Provide values keyed by the expected parameter names."
     ]
    ],
-   "snapshot": {
-    "context_data": {
-     "tools_ran": 12
-    },
-    "conversation_history": [
-     {
-      "system": "reply 1"
-     },
-     {
-      "user": "go"
-     },
-     {
-      "system": "reply 2"
-     },
-     {
-      "user": "again"
-     },
-     {
-      "system": "reply 3"
-     }
-    ],
-    "conversation_summary": null,
-    "current_state": "chat",
-    "fsm_id": "fsm_Tools_de994a4c",
-    "metadata": {},
-    "stack_depth": 1,
-    "working_memory": null
-   },
    "state": "chat",
    "usage": {
     "by_kind": {

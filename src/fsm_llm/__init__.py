@@ -138,12 +138,7 @@ from .engine.classification import (
     Classifier,
 )
 from .engine.fsm.manager import FSMManager
-
-# --------------------------------------------------------------
-# Session Persistence
-# --------------------------------------------------------------
 from .engine.roles import RoleCatalog
-from .engine.session import FileSessionStore, SessionState, SessionStore
 
 # --------------------------------------------------------------
 # Explicit .env loading (opt-in; importing fsm_llm reads no .env file)
@@ -276,10 +271,6 @@ __all__ = [
     "WorkingMemory",
     # Roles (the host objects behind the names of a definition's roles)
     "RoleCatalog",
-    # Session persistence
-    "FileSessionStore",
-    "SessionState",
-    "SessionStore",
     # Utilities
     "load_fsm_definition",
     "load_fsm_from_file",

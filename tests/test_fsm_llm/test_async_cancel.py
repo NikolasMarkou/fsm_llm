@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, FileSessionStore
+from fsm_llm import API
 from fsm_llm.core.definitions import (
     ConversationBusyError,
     FSMError,
@@ -27,8 +27,8 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
-from fsm_llm.runtime.stores import fold_session
 from fsm_llm.testing import ScriptedLLM
+from tests.test_fsm_llm.event_log_support import fold_root
 from tests.test_fsm_llm.test_async_engine import (
     _CHAT,
     _CID,
@@ -150,7 +150,7 @@ class TestTheSweep:
             kinds.count("llm/response") + kinds.count("provider/error")
         )
         assert kinds.count("provider/error") >= 1
-        folded = fold_session(events, api.event_log.get_json)
+        folded = fold_root(events, api.event_log.get_json)
         assert folded is not None
         assert folded.current_state == before["state"]
         assert folded.conversation_history == before["history"]
@@ -168,16 +168,6 @@ class TestWhatElseACancelLeaves:
         assert await api.aconverse("two", cid) == "ok"
         with pytest.raises(RunBudgetExceededError):
             await api.aconverse("three", cid)
-
-    async def test_a_session_store_saves_nothing_for_a_cancelled_turn(self, tmp_path):
-        """Kills: an auto-save that runs on the way out of a cancelled turn."""
-        store = FileSessionStore(tmp_path)
-        llm = _Parking(default_response="ok")
-        api = API.from_definition(_CHAT(), llm_interface=llm, session_store=store)
-        cid, _ = await api.astart_conversation()
-        llm.park(1)
-        await _cancel(llm, api.aconverse("one", cid))
-        assert store.load(cid) is None
 
     async def test_a_cancelled_greeting_leaves_nothing_registered(self):
         """Kills: a greeting without a cancel arm (an instance, a lock and a budget stay under
@@ -505,7 +495,7 @@ class TestAClosedTurnAtALogWrite:
         ends = [e for e in events if e["type"] == "turn/end"]
         if ends and ends[-1]["outcome"] == "rolled_back":
             assert _seen(api, cid) == before
-            folded = fold_session(list(log.read(_CID)), log.get_json)
+            folded = fold_root(list(log.read(_CID)), log.get_json)
             assert folded.current_state == before["state"]
             assert folded.conversation_history == before["history"]
         api.close()

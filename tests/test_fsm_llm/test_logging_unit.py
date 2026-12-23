@@ -121,3 +121,46 @@ class TestHandlerCriticalFlag:
                 target_state=None,
                 context={},
             )
+
+
+@pytest.fixture
+def _c5_clean_logging():
+    """Snapshot and restore every piece of global logging state C5 touches."""
+    from loguru import logger
+
+    import fsm_llm.logging as log_module
+
+    before_ids = list(log_module._library_handler_ids)
+    before_streams = dict(log_module._stream_handler_ids)
+    added: list[int] = []
+    yield log_module, added
+    for hid in added:
+        try:
+            logger.remove(hid)
+        except ValueError:
+            pass
+    for hid in list(log_module._library_handler_ids):
+        if hid not in before_ids:
+            try:
+                logger.remove(hid)
+            except ValueError:
+                pass
+    log_module._library_handler_ids[:] = before_ids
+    log_module._stream_handler_ids.clear()
+    log_module._stream_handler_ids.update(before_streams)
+    logger.disable("fsm_llm")
+
+
+class TestAFailedFileSink:
+    def test_a_failed_add_does_not_disable_file_logging(
+        self, tmp_path, _c5_clean_logging
+    ):
+        from fsm_llm.logging import setup_logging
+
+        log_module, added = _c5_clean_logging
+        with pytest.raises(ValueError):
+            setup_logging(sink="file", level="NOT_A_LEVEL", log_dir=str(tmp_path))
+        hid = setup_logging(sink="file", level="INFO", log_dir=str(tmp_path))
+        added.append(hid)
+        assert hid != -1
+        assert hid in log_module._stream_handler_ids.values()

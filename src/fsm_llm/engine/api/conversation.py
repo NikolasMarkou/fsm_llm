@@ -49,7 +49,6 @@ from fsm_llm.engine.kinds.primitives import (
 )
 from fsm_llm.engine.kinds.targets import TargetResolver, check_targets
 from fsm_llm.engine.roles import RoleCatalog, check_roles
-from fsm_llm.engine.session import SessionStore
 from fsm_llm.handlers import (
     FSMHandler,
     HandlerErrorMode,
@@ -120,7 +119,6 @@ class API(
         handlers: list[FSMHandler] | None = None,
         handler_error_mode: HandlerErrorMode | str = HandlerErrorMode.CONTINUE,
         transition_config: TransitionEvaluatorConfig | None = None,
-        session_store: SessionStore | None = None,
         handler_timeout: float | None = None,
         max_fsm_cache_size: int = DEFAULT_MAX_FSM_CACHE_SIZE,
         *,
@@ -146,7 +144,6 @@ class API(
                 last ``max_history_size`` messages.
             handler_error_mode: What a failing handler does: ``HandlerErrorMode``
                 or its string (``"continue"``, the default, or ``"raise"``).
-            session_store: Store used by ``save_session`` and ``restore_session``.
             handler_timeout: Seconds a handler may run (``None``: no timeout). A
                 timed-out handler's thread keeps running.
             targets: ``TargetResolver`` (an object with
@@ -171,7 +168,7 @@ class API(
                 the API. An ``EventLog``: shared and left open by ``close``.
             max_steps: Default lifetime turn budget of the root conversation and of
                 every frame pushed on it (an int of at least 1; ``None``: no limit).
-                A snapshot restore, a fork and a resume start a fresh budget from it.
+                A fork and a resume start a fresh budget from it.
             max_seconds: Default lifetime wall-clock budget, as ``max_steps``.
             context: ``RunContext`` (read by attribute): its interface, log and
                 registry fill what the caller left unset (a clash is a
@@ -180,8 +177,8 @@ class API(
             **llm_kwargs: More settings of the default interface.
 
         Raises:
-            TypeError: ``executors``, ``targets``, ``roles``, ``tools`` or
-                ``approver`` of the wrong shape.
+            TypeError: ``executors`` or ``session_store`` given; ``targets``, ``roles``,
+                ``tools`` or ``approver`` of the wrong shape.
             MissingExecutorError: the definition holds a state of a kind that has no
                 executor, a ``call`` state with no resolver, or a role the catalog
                 cannot serve. The same check runs at ``push_fsm``, ``fork`` and
@@ -191,6 +188,11 @@ class API(
         if "executors" in llm_kwargs:
             raise TypeError(
                 "API() takes no 'executors' argument: the state kinds are a closed set"
+            )
+        if "session_store" in llm_kwargs:
+            raise TypeError(
+                "API() takes no 'session_store' argument: pass event_log=<directory> "
+                "and continue a conversation with resume(conversation_id)"
             )
         self._context = context
         llm_interface, event_log, targets = adopt_run_context(
@@ -314,7 +316,6 @@ class API(
         self._turn_budget = (max_steps, max_seconds)
 
         # Session persistence
-        self._session_store = session_store
         self._event_log, self._owns_event_log = open_event_log(event_log)
 
         logger.info("Enhanced API fully initialized with the 2-pass architecture")

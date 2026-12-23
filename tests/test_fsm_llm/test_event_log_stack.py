@@ -22,7 +22,6 @@ from fsm_llm import API, FSMError
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError
 from fsm_llm.runtime.stores import (
     StackProjection,
-    fold_session,
     fold_stack,
     turn_cut,
 )
@@ -133,12 +132,10 @@ def _tape(log: EventLog) -> _Tape:
 
 
 class TestTheRecoveryRule:
-    def test_both_folds_skip_an_empty_delta_reference(self, log: EventLog):
+    def test_the_fold_skips_an_empty_delta_reference(self, log: EventLog):
         tape = _tape(log)
         log.append("r1", _RECORD, frame=0, source="u", delta_ref="")
-        folded = tape.fold()
-        assert folded is not None
-        assert fold_session(log.read("r1"), log.get_json) == folded.root
+        assert tape.fold() is not None
 
     def test_a_missing_pop_is_inferred_from_an_event_at_a_lower_frame(
         self, log: EventLog

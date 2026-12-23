@@ -163,7 +163,7 @@ class TestWorkingMemorySerialization:
 # _hidden_buffers; from_dict() accepted it only as a separate kwarg,
 # defaulting to DEFAULT_HIDDEN_BUFFERS when omitted -- so a caller that
 # round-trips through to_dict()/from_dict() with NO explicit kwarg (e.g.
-# fsm_llm.agents.memory_persistence.save_working_memory/load_working_memory)
+# a host that persists a memory itself)
 # silently lost a custom hidden_buffers set on every reload.
 # ==================================================================
 
@@ -211,63 +211,54 @@ class TestWorkingMemoryFromDictValidation:
         with pytest.raises(ValueError, match="_hidden_buffers"):
             WorkingMemory.from_dict({"core": {}, "_hidden_buffers": {"m": 1}})
 
-    def test_restore_session_surfaces_corrupted_buffer_and_leaves_no_conversation(
-        self, tmp_path, mock_llm_interface
+    def test_a_restore_surfaces_a_corrupted_buffer_and_leaves_no_conversation(
+        self, mock_llm_interface
     ):
-        """Public path: a hand-corrupted session file (``buffers.core`` is a
-        string) makes ``API.restore_session`` raise with ``'core'`` in the
-        message, and the D-003 teardown (`engine/api/sessions.py`) leaves no half-restored
-        conversation registered. ``restore_session`` re-raises the original
-        exception unwrapped (``except Exception: ...; raise``), so the type
-        is the ``ValueError`` from ``from_dict``."""
-        import json
-
-        from fsm_llm import API, FileSessionStore
-
-        fsm = {
-            "name": "wm-corrupt",
-            "description": "Session corruption regression",
-            "initial_state": "start",
-            "states": {
-                "start": {
-                    "id": "start",
-                    "description": "Only state",
-                    "purpose": "Hold",
-                    "response_instructions": "Say hi",
-                }
-            },
-        }
-        store = FileSessionStore(tmp_path)
-        api = API(
-            fsm_definition=fsm,
-            llm_interface=mock_llm_interface,
-            session_store=store,
+        """A projection whose ``buffers.core`` is a string makes the restore body raise the
+        ``ValueError`` of ``from_dict`` with ``'core'`` in the message, unwrapped, and its
+        teardown leaves no half-restored conversation registered."""
+        api, restore = _restore_with_memory(
+            mock_llm_interface, {"buffers": {"core": "corrupted"}}
         )
-        conv_id, _ = api.start_conversation()
-        wm = WorkingMemory()
-        wm.set(BUFFER_CORE, "marker", "alive")
-        api.fsm_manager.instances[conv_id].context.working_memory = wm
-        api.save_session(conv_id)
-        api.end_conversation(conv_id)
-
-        session_file = tmp_path / f"{conv_id}.json"
-        raw = json.loads(session_file.read_text(encoding="utf-8"))
-        assert isinstance(raw["working_memory"]["buffers"]["core"], dict)
-        raw["working_memory"]["buffers"]["core"] = "corrupted"
-        session_file.write_text(json.dumps(raw), encoding="utf-8")
-
-        before = set(api.list_active_conversations())
         with pytest.raises(ValueError) as excinfo:
-            api.restore_session(conv_id)
+            restore()
         assert "'core'" in str(excinfo.value)
-        assert set(api.list_active_conversations()) == before
+        assert api.list_active_conversations() == []
         assert len(api.fsm_manager.instances) == 0
 
 
-class TestRestoreSessionBuffersNoneVsEmpty:
+def _restore_with_memory(mock_llm_interface, working_memory):
+    """An ``API`` and a call that starts a conversation through the one restore body from a
+    projection carrying *working_memory*."""
+    from fsm_llm.runtime.stores import SessionProjection
+
+    fsm = {
+        "name": "wm-restore",
+        "description": "Working memory restore",
+        "initial_state": "start",
+        "states": {
+            "start": {
+                "id": "start",
+                "description": "Only state",
+                "purpose": "Hold",
+                "response_instructions": "Say hi",
+            }
+        },
+    }
+    api = API(fsm_definition=fsm, llm_interface=mock_llm_interface)
+    projection = SessionProjection(
+        conversation_id="saved",
+        fsm_id=api.fsm_id,
+        current_state="start",
+        working_memory=working_memory,
+    )
+    return api, lambda: api._restore_conversation(projection, lambda new_id: None)
+
+
+class TestRestoreBuffersNoneVsEmpty:
     """Review N8 (plan-2026-09-20T165703-0d9c218e, iter-2 step 6).
 
-    ``API.restore_session`` used to pass ``wm.get("buffers") or {}`` to
+    The restore used to pass ``wm.get("buffers") or {}`` to
     ``WorkingMemory.from_dict``, collapsing "no ``buffers`` signal" (key
     missing or JSON ``null``) into the explicit-empty dict. Since iter-1
     step 4 ``from_dict({})`` honestly means ZERO buffers, so such a session
@@ -275,81 +266,41 @@ class TestRestoreSessionBuffersNoneVsEmpty:
     ``KeyError``. The caller now maps ``None`` to the DEFAULT buffers and
     leaves an explicit ``{}`` as zero buffers (that contract is unchanged).
     Not reachable via the in-repo round-trip (``to_dict`` always writes a
-    map); reachable via hand-edited files and third-party ``SessionStore``.
+    map); reachable via a hand-edited log.
     """
 
     @staticmethod
-    def _saved_session(tmp_path, mock_llm_interface, working_memory):
-        import json
-
-        from fsm_llm import API, FileSessionStore
-
-        fsm = {
-            "name": "wm-none-vs-empty",
-            "description": "Session buffers None-vs-{} regression",
-            "initial_state": "start",
-            "states": {
-                "start": {
-                    "id": "start",
-                    "description": "Only state",
-                    "purpose": "Hold",
-                    "response_instructions": "Say hi",
-                }
-            },
-        }
-        store = FileSessionStore(tmp_path)
-        api = API(
-            fsm_definition=fsm,
-            llm_interface=mock_llm_interface,
-            session_store=store,
-        )
-        conv_id, _ = api.start_conversation()
-        api.save_session(conv_id)
-        api.end_conversation(conv_id)
-
-        session_file = tmp_path / f"{conv_id}.json"
-        raw = json.loads(session_file.read_text(encoding="utf-8"))
-        raw["working_memory"] = working_memory
-        session_file.write_text(json.dumps(raw), encoding="utf-8")
-        return api, conv_id
-
-    def _restored_memory(self, api, conv_id):
-        api.restore_session(conv_id)
+    def _restored_memory(mock_llm_interface, working_memory):
+        api, restore = _restore_with_memory(mock_llm_interface, working_memory)
+        restore()
         assert len(api.fsm_manager.instances) == 1
         instance = next(iter(api.fsm_manager.instances.values()))
         return instance.context.working_memory
 
-    def test_missing_buffers_key_restores_default_buffers(
-        self, tmp_path, mock_llm_interface
-    ):
-        api, conv_id = self._saved_session(
-            tmp_path, mock_llm_interface, {"hidden_buffers": ["environment"]}
+    def test_missing_buffers_key_restores_default_buffers(self, mock_llm_interface):
+        restored = self._restored_memory(
+            mock_llm_interface, {"hidden_buffers": ["environment"]}
         )
-        restored = self._restored_memory(api, conv_id)
         assert restored.list_buffers() == list(DEFAULT_BUFFERS)
         assert restored.get(BUFFER_CORE, "x", "D") == "D"
         assert restored._hidden_buffers == frozenset({BUFFER_ENVIRONMENT})
 
-    def test_null_buffers_restores_default_buffers(self, tmp_path, mock_llm_interface):
-        api, conv_id = self._saved_session(
-            tmp_path, mock_llm_interface, {"buffers": None, "hidden_buffers": []}
+    def test_null_buffers_restores_default_buffers(self, mock_llm_interface):
+        restored = self._restored_memory(
+            mock_llm_interface, {"buffers": None, "hidden_buffers": []}
         )
-        restored = self._restored_memory(api, conv_id)
         assert restored.list_buffers() == list(DEFAULT_BUFFERS)
         assert restored.get(BUFFER_CORE, "x", "D") == "D"
         assert restored._hidden_buffers == frozenset()
 
     def test_null_buffers_without_hidden_key_keeps_default_hidden_set(
-        self, tmp_path, mock_llm_interface
+        self, mock_llm_interface
     ):
         """Review-iter-2 concern 3 (iter-2 step 6.1): a session with NO
         ``hidden_buffers`` key used to restore ``hidden_buffers=frozenset()``
         (``wm.get(...) or []``), dropping the DEFAULT ``{"metadata"}`` hidden
         set so ``metadata`` leaked into the aggregate views."""
-        api, conv_id = self._saved_session(
-            tmp_path, mock_llm_interface, {"buffers": None}
-        )
-        restored = self._restored_memory(api, conv_id)
+        restored = self._restored_memory(mock_llm_interface, {"buffers": None})
         assert restored.list_buffers() == list(DEFAULT_BUFFERS)
         assert restored._hidden_buffers == DEFAULT_HIDDEN_BUFFERS
         assert restored._hidden_buffers == frozenset({BUFFER_METADATA})
@@ -357,26 +308,22 @@ class TestRestoreSessionBuffersNoneVsEmpty:
         assert "k" not in restored.get_all_data()
 
     def test_null_buffers_with_explicit_empty_hidden_list_is_honoured(
-        self, tmp_path, mock_llm_interface
+        self, mock_llm_interface
     ):
         """Companion: an explicit ``[]`` still means NO hidden buffers."""
-        api, conv_id = self._saved_session(
-            tmp_path, mock_llm_interface, {"buffers": None, "hidden_buffers": []}
+        restored = self._restored_memory(
+            mock_llm_interface, {"buffers": None, "hidden_buffers": []}
         )
-        restored = self._restored_memory(api, conv_id)
         assert restored._hidden_buffers == frozenset()
         restored.set(BUFFER_METADATA, "k", "v")
         assert restored.get_all_data().get("k") == "v"
 
-    def test_explicit_empty_buffers_restores_zero_buffers(
-        self, tmp_path, mock_llm_interface
-    ):
+    def test_explicit_empty_buffers_restores_zero_buffers(self, mock_llm_interface):
         """Companion pin: an explicit ``{}`` still means zero buffers
         (``from_dict({})`` contract, iter-1 step 4); only ``None`` changed."""
-        api, conv_id = self._saved_session(
-            tmp_path, mock_llm_interface, {"buffers": {}, "hidden_buffers": []}
+        restored = self._restored_memory(
+            mock_llm_interface, {"buffers": {}, "hidden_buffers": []}
         )
-        restored = self._restored_memory(api, conv_id)
         assert restored.list_buffers() == []
         with pytest.raises(KeyError):
             restored.get(BUFFER_CORE, "x", "D")

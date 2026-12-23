@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, FileSessionStore, create_handler
+from fsm_llm import API, create_handler
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
 from fsm_llm.core.definitions import (
     FSMDefinition,
@@ -1331,38 +1331,23 @@ class TestThePostTurnSettleNeverLosesTheTurn:
         assert step.response == "GREETING\nSTEP-REPLY"
         assert flow.depth() == 2
 
-    async def test_the_committed_turn_is_saved_before_the_settle(self, tmp_path):
-        """A cancel in the child's greeting (after the commit): the session already holds the
-        parent in ``work`` with the ``running`` record. Kills: a save that runs only after the
-        settle (nothing would be saved), and a cancel that is swallowed."""
-        store = FileSessionStore(tmp_path / "sessions")
+    async def test_a_cancel_in_the_greeting_keeps_the_committed_turn(self):
+        """A cancel in the child's greeting (after the commit): the parent is in ``work`` with
+        the ``running`` record. Kills: a cancel that rolls the committed turn back, and a
+        cancel that is swallowed."""
         llm = _Gate(default_response="r")
-        flow = await _flow(
-            greeting="Hello.", llm=llm, steps=2, api_kwargs={"session_store": store}
-        )
+        flow = await _flow(greeting="Hello.", llm=llm, steps=2)
         llm.arm()
         task = asyncio.create_task(flow.api.aadvance(flow.cid))
         await asyncio.wait_for(llm.entered.wait(), _BOUND)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(task, _BOUND)
-        saved = store.load(flow.cid)
-        assert saved is not None and saved.current_state == "work"
-        assert saved.context_data["call_result"]["status"] == "running"
+        assert flow.api.get_current_state(flow.cid) == "work"
+        assert flow.api.get_data(flow.cid)["call_result"]["status"] == "running"
         assert flow.depth() == 1  # the turn is committed, the push is not
         await flow.api.aadvance(flow.cid)  # the next entry heals
         assert flow.depth() == 2
-
-    async def test_the_session_is_saved_again_when_the_settle_changed_the_stack(
-        self, tmp_path
-    ):
-        """The first save (the committed turn) says depth 1, the settle pushes, the second save
-        says depth 2. Kills: no second save."""
-        store = FileSessionStore(tmp_path / "sessions")
-        flow = await _flow(steps=2, api_kwargs={"session_store": store})
-        await flow.api.aadvance(flow.cid)
-        saved = store.load(flow.cid)
-        assert saved is not None and saved.stack_depth == 2
 
 
 class TestAHandPopForgetsTheMarksSettleKept:

@@ -328,23 +328,14 @@ class TestTheRecordIsNeverTheSource:
 
 
 class TestTheStartedMarker:
-    async def test_a_snapshot_taken_mid_run_restores_to_run_lost_and_never_reruns(
-        self, tmp_path
-    ):
+    async def test_a_death_mid_run_resumes_to_run_lost_and_never_reruns(self, tmp_path):
         import shutil
 
-        from fsm_llm import FileSessionStore
-
-        store = FileSessionStore(tmp_path)
-        holder: dict[str, Any] = {}
-
         def snap(query: str) -> str:
-            """Save the session while the branches run."""
+            """Copy the log while the branches run: what a process killed here leaves."""
             CALLS.append(f"snap:{query}")
-            if "mid" not in holder:
-                holder["mid"] = True
-                holder["api"].save_session(holder["cid"])
-                shutil.copy(tmp_path / f"{holder['cid']}.json", tmp_path / "mid.json")
+            if not (tmp_path / "mid").exists():
+                shutil.copytree(tmp_path / "log", tmp_path / "mid")
             return query
 
         tools = ToolRegistry()
@@ -353,10 +344,9 @@ class TestTheStartedMarker:
             _definition(_parallel(max_concurrency=1)),
             llm_interface=ScriptedLLM(default_response="r"),
             tools=tools,
-            session_store=store,
+            event_log=tmp_path / "log",
         )
         cid, _ = await api.astart_conversation({"queries": ["a", "b"]})
-        holder.update(api=api, cid=cid)
         await api.aadvance(cid)
         assert len(CALLS) == 2
         CALLS.clear()
@@ -364,9 +354,9 @@ class TestTheStartedMarker:
             _definition(_parallel(max_concurrency=1)),
             llm_interface=ScriptedLLM(default_response="r"),
             tools=tools,
-            session_store=store,
+            event_log=tmp_path / "mid",
         )
-        restored, _ = api2.restore_session("mid")
+        restored, _ = api2.resume(cid)
         frame = api2.conversation_stacks[restored][0].conversation_id
         before = _record(api2, frame)
         assert before["status"] == "running" and before["started"] is True

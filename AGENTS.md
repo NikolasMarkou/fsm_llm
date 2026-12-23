@@ -27,7 +27,7 @@ flowchart TD
     end
     subgraph layers[layer packages: ship with the core, a row imports only the rows below it]
         simulation[simulation: Simulator, play and Trial, scenario writer, Roles, stats]
-        engine[engine: API, FSMManager, turn, state kinds, classifier, sessions]
+        engine[engine: API, FSMManager, turn, state kinds, classifier]
         handlers[handlers]
         policy[policy: approval, HITL]
         tools[tools]
@@ -89,7 +89,7 @@ Each package has one `AGENTS.md` with its rules. Read it, and the one-line rule 
 
 ## Public interface
 
-`API` (`from_file`, `from_definition`, `start_conversation`, `converse`, `converse_stream`, `advance`, `run_until_terminal`, `get_data`, `push_fsm`/`pop_fsm`, `save_session`/`restore_session`, `fork`/`resume`, `detach`, `notify`, `get_suspension`, each with an `a` twin where it calls a model), `FSMManager`, `LiteLLMInterface`, `Classifier`, `RoleCatalog`, `WorkingMemory`, `create_handler`, `load_env`, the graph exports `to_mermaid` and `to_dot`. The full list is `tests/fixtures/api_snapshot.txt`.
+`API` (`from_file`, `from_definition`, `start_conversation`, `converse`, `converse_stream`, `advance`, `run_until_terminal`, `get_data`, `push_fsm`/`pop_fsm`, `fork`/`resume`, `detach`, `notify`, `get_suspension`, each with an `a` twin where it calls a model), `FSMManager`, `LiteLLMInterface`, `Classifier`, `RoleCatalog`, `WorkingMemory`, `create_handler`, `load_env`, the graph exports `to_mermaid` and `to_dot`. The full list is `tests/fixtures/api_snapshot.txt`.
 
 Model resolution: the `model=` argument, then env `LLM_MODEL`, then `ModelNotConfiguredError`. No code or command has a built-in default model. `import fsm_llm` loads no `.env`; a file is read only by `fsm_llm.load_env()` or `--env-file PATH`.
 

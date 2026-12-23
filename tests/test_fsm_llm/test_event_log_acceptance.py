@@ -3,7 +3,7 @@
 Only what the other event-log suites do not already prove (the matrix is in progress.md): the
 roadmap's "Log test" (every ``llm/request`` of a multi-turn conversation rebuilt byte for byte
 from the log) on the provider path and, per call kind, on the engine path; strangler parity of a
-real interface (replies, data, history, snapshot, ``usage()`` and the exact provider requests,
+real interface (replies, data, history, ``usage()`` and the exact provider requests,
 log on versus off, with a failed Pass 2 and its retry); and the privacy corpus run end to end
 over a real interface (key, base, header, context secrets). Bytes and counts, never timing.
 Unverified until the Windows run: nothing here opens a file itself (the files are
@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, FileSessionStore
+from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.llm.observer import OBSERVED_CALL_KEYS
@@ -108,7 +108,7 @@ class _Provider:
         )
 
 
-def _scenario(log: EventLog | None, store_dir: Path) -> SimpleNamespace:
+def _scenario(log: EventLog | None) -> SimpleNamespace:
     """Start, a tie, a push and pop, a stream, a transcript write, a failed advance and its retry."""
     provider = _Provider(fail_on="all done")
     llm = LiteLLMInterface(
@@ -117,7 +117,6 @@ def _scenario(log: EventLog | None, store_dir: Path) -> SimpleNamespace:
     api = API(
         copy.deepcopy(_FSM),
         llm_interface=llm,
-        session_store=FileSessionStore(store_dir),
         event_log=log,
     )
     with patch(COMPLETION, provider):
@@ -142,10 +141,6 @@ def _scenario(log: EventLog | None, store_dir: Path) -> SimpleNamespace:
         with pytest.raises(FSMError):
             api.advance(cid)
         replies.append(api.advance(cid).response)
-        api.save_session(cid)
-    saved = json.loads((store_dir / f"{cid}.json").read_text("utf-8"))
-    for volatile in ("saved_at", "conversation_id"):
-        saved.pop(volatile)
     return SimpleNamespace(
         cid=cid,
         provider=provider,
@@ -154,7 +149,6 @@ def _scenario(log: EventLog | None, store_dir: Path) -> SimpleNamespace:
         state=api.get_current_state(cid),
         history=api.get_conversation_history(cid),
         usage=llm.usage().model_dump(),
-        snapshot=saved,
     )
 
 
@@ -164,7 +158,7 @@ class TestTheLogTest:
     def test_log_test_every_llm_request_is_rebuilt_byte_identical(
         self, log: EventLog, tmp_path: Path
     ) -> None:
-        run = _scenario(log, tmp_path / "store")
+        run = _scenario(log)
         requests = [e for e in log.read(run.cid) if e["type"] == "llm/request"]
         # ALL provider calls, the root greeting first (plan 3f4530d3 step 2 dropped the `[1:]`)
         sent = run.provider.received
@@ -190,7 +184,7 @@ class TestTheLogTest:
     def test_the_failed_call_is_an_error_event_and_its_retry_a_new_request(
         self, log: EventLog, tmp_path: Path
     ) -> None:
-        run = _scenario(log, tmp_path / "store")
+        run = _scenario(log)
         events = list(log.read(run.cid))
         (error,) = [e for e in events if e["type"] == "provider/error"]
         assert error["error_type"] == "RuntimeError"
@@ -236,11 +230,11 @@ def _wire(method: str, request: Any) -> list[dict[str, Any]]:
 
 
 class TestStranglerParityOfARealInterface:
-    def test_log_on_and_off_agree_on_replies_state_snapshot_usage_and_provider_requests(
+    def test_log_on_and_off_agree_on_replies_state_usage_and_provider_requests(
         self, log: EventLog, tmp_path: Path
     ) -> None:
-        off = _scenario(None, tmp_path / "off")
-        on = _scenario(log, tmp_path / "on")
+        off = _scenario(None)
+        on = _scenario(log)
         assert (
             on.replies
             == off.replies
@@ -252,7 +246,7 @@ class TestStranglerParityOfARealInterface:
                 "all done",
             ]
         )
-        for field in ("data", "state", "history", "usage", "snapshot"):
+        for field in ("data", "state", "history", "usage"):
             assert getattr(on, field) == getattr(off, field), field
         assert on.usage["calls"] == len(on.provider.received) > 10
         # the provider got the same requests, in the same order, with a directory log and with the default one
@@ -267,7 +261,7 @@ class TestThePrivacyCorpusEndToEnd:
     def test_no_credential_or_context_secret_is_in_any_log_or_blob_byte(
         self, log: EventLog, tmp_path: Path
     ) -> None:
-        run = _scenario(log, tmp_path / "store")
+        run = _scenario(log)
         # non-vacuity: the provider really got the credentials, and no prompt held a secret
         assert all(
             (c["api_key"], c["api_base"], c["extra_headers"]) == (_KEY, _BASE, _HEADERS)

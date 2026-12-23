@@ -9,19 +9,17 @@ cannot run is a log fact, and a symlinked log is refused before the lock.
 from __future__ import annotations
 
 import copy
-import json
 import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from fsm_llm import API, FileSessionStore
-from fsm_llm.engine.session import EventLogSessionStore
+from fsm_llm import API
 from fsm_llm.llm import LLMInterface
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError, retention
 from fsm_llm.runtime.privacy import SHAPE_FIELDS
-from fsm_llm.runtime.stores import fold_session, fold_stack
+from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm import test_event_log_forks as _forks
@@ -231,35 +229,10 @@ class TestASymlinkedLogIsRefusedBeforeTheLock:
 _FORGED: dict[str, Any] = {"_approval_granted": _GRANT, "_run_output_keys": ["x"]}
 
 
-def _tamper(path: Path, **forged: Any) -> None:
-    """Write *forged* into the ``context_data`` of the session file at *path*."""
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    saved["context_data"].update(forged)
-    path.write_text(json.dumps(saved), encoding="utf-8")
-
-
-class TestAPlainRestoreSeedsOnlyPublicKeys:
-    """A1 (engine audit 1.1, the hole carried since 21e6f00d): a session file is a file, so its
-    ``context_data`` may hold a forged driver grant. The ONE restore body filters it; a
-    conversation start (agents seed ``_max_iterations`` there) is never filtered."""
-
-    def test_a_tampered_session_file_cannot_carry_a_grant_into_a_restore(
-        self, tmp_path: Path
-    ) -> None:
-        store = FileSessionStore(tmp_path)
-        api = API(
-            copy.deepcopy(_ROOT),
-            llm_interface=ScriptedLLM([], default_response="ok"),
-            session_store=store,
-        )
-        cid, _ = api.start_conversation()
-        api.update_context(cid, {"x": 1})
-        api.save_session(cid)
-        _tamper(tmp_path / f"{cid}.json", **_FORGED)
-        restored, _ = api.restore_session(cid) or ("", None)
-        raw = _raw(api, restored)
-        assert raw["x"] == 1
-        assert not raw.keys() & _FORGED.keys()
+class TestAStartIsNeverFiltered:
+    """The ONE restore body drops a forged internal key of a log (``TestForgedRoutesThroughResume``
+    in ``test_event_log_resume.py``); a conversation start (agents seed ``_max_iterations``
+    there) is never filtered."""
 
     def test_a_conversation_start_still_seeds_an_internal_key(self) -> None:
         """The negative control: the filter sits at the restore, never at the start."""
@@ -305,24 +278,6 @@ def forge_blob(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     monkeypatch.setattr(_forks, "_sblob", sblob)
     return lambda state, **fields: extra.setdefault(state, {}).update(fields)
-
-
-def _restore_through(log: EventLog, route: str, tid: str, at_turn: int) -> None:
-    """Rebuild the tree *tid* through *route* (fork, resume or the session store)."""
-    if route == "store":
-        api = _api(log, session_store=EventLogSessionStore(log))
-        api.restore_session(tid)
-    elif route == "fold":
-        fold_session(log.read(tid), log.get_json)
-    elif route == "stack":
-        fold_stack(log.read(tid), log.get_json)
-    else:
-        api = _api(log)
-        if route == "fork":
-            api.fork(tid, at_turn=at_turn)
-        else:
-            log.release(tid)
-            api.resume(tid)
 
 
 def _delta(log: EventLog, tid: str, delta: Any, frame: int) -> None:

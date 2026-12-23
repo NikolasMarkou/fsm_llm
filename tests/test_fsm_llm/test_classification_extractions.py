@@ -832,26 +832,6 @@ class TestStep04A4:
         mirrored = _a4_metadata(api, conv_id)[_A4_TRANSITION_KEY]
         assert mirrored == {"error": "down", "fallback": True}
 
-    def test_a4_session_save_restore_unaffected(self, tmp_path):
-        from fsm_llm.engine.session import FileSessionStore
-
-        api = API.from_definition(
-            _a3_extraction_fsm(),
-            llm_interface=_mock_llm(),
-            session_store=FileSessionStore(tmp_path),
-        )
-        conv_id, _ = api.start_conversation()
-        with _ClassifierCapture("browse", 0.95):
-            api.converse("just looking", conv_id)
-        api.save_session(conv_id)
-
-        restored = api.restore_session(conv_id)
-        assert restored is not None
-        new_conv_id, state = restored
-        assert api.get_data(new_conv_id)["intent"] == "browse"
-        # Per-turn debug records are not session state; only provenance is.
-        assert set(state.metadata) == {"pipeline_extracted"}
-
 
 def _a5_config(field_name: str) -> ClassificationExtractionConfig:
     return ClassificationExtractionConfig(

@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, FileSessionStore, RoleCatalog
+from fsm_llm import API, RoleCatalog
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.limits import EVAL_VERDICT_CACHE_SIZE
 from fsm_llm.core.verify import eval_gate
@@ -475,35 +475,6 @@ class TestRestart:
             assert bound.allow == {"kid", "ping"} and bound.digest is None
             _finish(api, cid)
         assert CALLS == []  # `note` is outside the list, also after the restart
-
-
-class TestSnapshotRestore:
-    def _saved(self, tmp_path: Path) -> tuple[FileSessionStore, str]:
-        store = FileSessionStore(tmp_path / "sessions")
-        api = api_for(parent(["ping"]), session_store=store)
-        cid, _ = api.start_conversation({"topic": "why", "procedure": _holding_graph()})
-        api.advance(cid)
-        assert api.get_stack_depth(cid) == 2
-        api.save_session(cid)
-        return store, cid
-
-    def test_another_value_under_the_recorded_digest_ends_run_lost(
-        self, tmp_path: Path
-    ) -> None:
-        store, cid = self._saved(tmp_path)
-        saved = store.load(cid)
-        assert saved is not None
-        assert saved.context_data["call_result"]["graph_digest"]
-        saved.context_data["procedure"] = _holding_graph("note")
-        store.save(cid, saved)
-        api = api_for(parent(["ping", "note"]), session_store=store)
-        restored = api.restore_session(cid)
-        assert restored is not None
-        new_id, _state = restored
-        api.advance(new_id)
-        assert api.get_stack_depth(new_id) == 1
-        assert outcome(api, new_id) == ("failed", "run_lost")
-        assert CALLS == []
 
 
 # --------------------------------------------------------------------------------------

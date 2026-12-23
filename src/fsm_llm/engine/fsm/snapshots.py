@@ -44,8 +44,7 @@ def snapshot_from_instance(inst: FSMInstance) -> dict[str, Any]:
     """The fields of ``SnapshotsMixin.get_conversation_snapshot`` read from ONE instance.
 
     The caller holds the instance's ``conv_lock`` (or owns the instance). In-memory work
-    only: no definition lookup, no manager lock. Shared with the event log's state blob,
-    so a logged state and a saved session cannot drift.
+    only: no definition lookup, no manager lock. Shared with the event log's state blob.
     """
     wm_obj = inst.context.working_memory
     working_memory: dict[str, dict[str, Any]] | None = None
@@ -62,7 +61,7 @@ def snapshot_from_instance(inst: FSMInstance) -> dict[str, Any]:
         "working_memory": working_memory,
         "hidden_buffers": hidden_buffers,
         "provenance": dict(inst.context.metadata.get(PROVENANCE_METADATA_KEY) or {}),
-        # The summary is read in the same hold as the history it complements; never through a separate call in `save_session`.
+        # The summary is read in the same hold as the history it complements; never through a separate call.
         "conversation_summary": inst.context.conversation.summary,
     }
     # The visit counter (internal, so not in `context_data`): present only for a conversation
@@ -232,7 +231,7 @@ class SnapshotsMixin:
 
     # Read everything under one `conv_lock` hold; never split this into separate getter calls (the parts would disagree).
     def get_conversation_snapshot(self, conversation_id: str) -> dict[str, Any]:
-        """Everything ``save_session`` needs, read under ONE ``conv_lock`` hold.
+        """The whole state of a conversation, read under ONE ``conv_lock`` hold.
 
         Returns a dict with ``current_state``, ``context_data`` (as
         ``get_conversation_data``), ``conversation_history``, ``working_memory``

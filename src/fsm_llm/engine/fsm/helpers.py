@@ -34,7 +34,7 @@ def _strip_internal_mapping(source: dict[Any, Any]) -> dict[Any, Any]:
         return None
 
     # No `leaf` hook here: a handler-stored object is application data for `get_data`.
-    # No node budget either: `get_data` and `save_session` must return the whole value or raise, never a truncated one.
+    # No node budget either: `get_data` and the state blob must return the whole value or raise, never a truncated one.
     return filter_context_tree(source, MAX_CONTEXT_FILTER_DEPTH, _should_drop)
 
 

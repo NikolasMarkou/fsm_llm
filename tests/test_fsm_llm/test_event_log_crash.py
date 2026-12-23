@@ -5,7 +5,7 @@ no test reads or asserts on ``ts``):
 
 1. One real child process, killed with ``Popen.kill()`` while a model call is blocked: the log
    is readable, its tail is the open turn with its ``llm/request`` last, the dead holder's lock
-   is free, and ``EventLogSessionStore`` restores the last committed turn with the transcript,
+   is free, and ``API.resume`` restores the last committed turn with the transcript,
    the in-flight tool as ``unknown`` and nothing retried. This test is NOT marked ``slow`` or
    ``integration`` (CI deselects both), and a collection test pins that no test of this file
    carries a marker.
@@ -45,7 +45,6 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
-from fsm_llm.engine.session import EventLogSessionStore
 from fsm_llm.runtime import EventLog, is_checkpoint, unresolved_tool_calls
 from fsm_llm.runtime.stores import JsonlWriter, jsonl, read_events
 from fsm_llm.testing import ScriptedLLM, final_reply
@@ -98,7 +97,7 @@ class _Scenario:
 
     ``make_llm`` builds the double, ``play(log, llm, record)`` runs the whole conversation on a
     log and calls ``record(api, conversation_id)`` after every step that wrote events,
-    ``resume(store, llm)`` builds the API that restores from a store, ``view`` reads what a
+    ``resume(log, llm)`` builds the API that resumes from a log, ``view`` reads what a
     restore must reproduce. Every model call is logged before it is made, the root greeting
     included (plan 3f4530d3 step 2 dropped ``greeting_calls``, the calls the log did not hold).
     """
@@ -106,7 +105,7 @@ class _Scenario:
     name: str
     make_llm: Callable[[], ScriptedLLM]
     play: Callable[[EventLog, Any, Callable[[API, str], None]], None]
-    resume: Callable[[EventLogSessionStore, Any], API]
+    resume: Callable[[EventLog, Any], API]
     view: Callable[[API, str], dict[str, Any]]
 
 
@@ -123,8 +122,8 @@ TOOLS = _Scenario(
     name="a completion state with a tool exchange",
     make_llm=lambda: child.ChildLLM(child.scripted_replies()),
     play=_play_tools,
-    resume=lambda store, llm: API.from_definition(
-        child.tool_fsm(), llm_interface=llm, session_store=store
+    resume=lambda log, llm: API.from_definition(
+        child.tool_fsm(), llm_interface=llm, event_log=log
     ),
     view=child.view,
 )
@@ -184,9 +183,7 @@ CHAT = _Scenario(
     name="a Pass-2 failure rolled back and then a crash",
     make_llm=_chat_llm,
     play=_play_chat,
-    resume=lambda store, llm: API(
-        copy.deepcopy(_CHAT), llm_interface=llm, session_store=store
-    ),
+    resume=lambda log, llm: API(copy.deepcopy(_CHAT), llm_interface=llm, event_log=log),
     view=_chat_view,
 )
 
@@ -292,20 +289,18 @@ def _check_death(
         assert (
             (not raw.endswith(b"\n")) if torn else (raw == b"" or raw.endswith(b"\n"))
         ), where
-        store = EventLogSessionStore(reopened)
         resumed_llm = scenario.make_llm()
-        api = scenario.resume(store, resumed_llm)
-        restored = api.restore_session(cid)
+        api = scenario.resume(reopened, resumed_llm)
         want = golden.view_after(survive)
         if want is None:
-            assert restored is None, where
+            with pytest.raises(FSMError):
+                api.resume(cid)
             return False
-        assert restored is not None, where
-        new_id, state = restored
+        new_id, state = api.resume(cid)
         assert scenario.view(api, new_id) == want, (
             where
         )  # a whole state, never a half one
-        unknown = state.metadata.get("unknown_tool_calls", [])
+        unknown = state.unknown_tool_calls
         open_calls = unresolved_tool_calls(events)
         assert [c["call_id"] for c in unknown] == [c["call_id"] for c in open_calls], (
             where
@@ -313,7 +308,7 @@ def _check_death(
         assert {c["status"] for c in unknown} <= {"unknown"}, where
         assert resumed_llm.call_history == [], (
             where
-        )  # a restore calls nothing, retries nothing
+        )  # a resume calls nothing, retries nothing
         return bool(unknown)
     finally:
         reopened.close()
@@ -334,8 +329,8 @@ def _products(use_async: bool) -> _Scenario:
         name=f"the product paths, {'async' if use_async else 'sync'} entry points",
         make_llm=cells.product_llm,
         play=lambda log, llm, record: cells.product_play(log, llm, record, use_async),
-        resume=lambda store, llm: API(
-            cells.product_fsm(), llm_interface=llm, session_store=store
+        resume=lambda log, llm: API(
+            cells.product_fsm(), llm_interface=llm, event_log=log
         ),
         view=cells.product_view,
     )
@@ -431,20 +426,17 @@ def _assert_resumes_and_continues(
         api = API.from_definition(
             child.tool_fsm(),
             llm_interface=llm,
-            session_store=EventLogSessionStore(reopened),
             event_log=reopened,
         )
-        restored = api.restore_session(cid)
-        assert restored is not None
-        new_id, state = restored
+        new_id, state = api.resume(cid)
         assert (
             child.view(api, new_id) == expected
         )  # the last committed turn, transcript included
-        unknown = state.metadata["unknown_tool_calls"]
+        unknown = state.unknown_tool_calls
         assert [(c["call_id"], c["status"]) for c in unknown] == [
             ("in-flight", "unknown")
         ]
-        assert llm.call_history == []  # the restore retried nothing
+        assert llm.call_history == []  # the resume retried nothing
         step = api.advance(
             new_id
         )  # the conversation continues from the stored transcript

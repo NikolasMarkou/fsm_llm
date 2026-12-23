@@ -1,6 +1,6 @@
 # fsm_llm
 fsm_llm.API class
-  def __init__(self, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], llm_interface: LLMInterface | None = None, model: str | None = None, api_key: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_history_size: int = 5, max_message_length: int = 1000, handlers: list[FSMHandler] | None = None, handler_error_mode: HandlerErrorMode | str = HandlerErrorMode.CONTINUE, transition_config: TransitionEvaluatorConfig | None = None, session_store: SessionStore | None = None, handler_timeout: float | None = None, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None, approver: Any = None, event_log: EventLog | str | os.PathLike[str] | None = None, max_steps: int | None = None, max_seconds: float | None = None, context: Any = None, **llm_kwargs)
+  def __init__(self, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], llm_interface: LLMInterface | None = None, model: str | None = None, api_key: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_history_size: int = 5, max_message_length: int = 1000, handlers: list[FSMHandler] | None = None, handler_error_mode: HandlerErrorMode | str = HandlerErrorMode.CONTINUE, transition_config: TransitionEvaluatorConfig | None = None, handler_timeout: float | None = None, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None, approver: Any = None, event_log: EventLog | str | os.PathLike[str] | None = None, max_steps: int | None = None, max_seconds: float | None = None, context: Any = None, **llm_kwargs)
   def aadvance(self, conversation_id: str) -> AdvanceResult
   def aadvance_stream(self, conversation_id: str) -> AsyncGenerator[str, None]
   def aconverse(self, user_message: str, conversation_id: str) -> str
@@ -21,7 +21,7 @@ fsm_llm.API class
   def end_conversation(self, conversation_id: str) -> None
   property event_log
   def event_scope(self, conversation_id: str) -> AbstractContextManager[Any]
-  def fork(self, conversation_id: str, *, at_turn: int) -> tuple[str, SessionState]
+  def fork(self, conversation_id: str, *, at_turn: int) -> tuple[str, SessionProjection]
   classmethod def from_definition(cls, fsm_definition: FSMDefinition | dict[str, Any] | None = None, *, definition: FSMDefinition | dict[str, Any] | None = None, **kwargs: Any) -> API
   classmethod def from_file(cls, path: Path | str, **kwargs: Any) -> API
   def get_conversation_history(self, conversation_id: str) -> list[dict[str, str]]
@@ -33,18 +33,15 @@ fsm_llm.API class
   def get_suspension(self, conversation_id: str) -> Reason | None
   def has_conversation_ended(self, conversation_id: str) -> bool
   def list_active_conversations(self) -> list[str]
-  def load_session(self, session_id: str) -> SessionState | None
   def notify(self, conversation_id: str, notice: str, payload: Any = None, *, correlation: str | int | None = None, source: MessageSource | str = MessageSource.USER) -> None
   def pop_fsm(self, conversation_id: str, context_to_return: dict[str, Any] | None = None, merge_strategy: str | ContextMergeStrategy = ContextMergeStrategy.UPDATE) -> str
   classmethod def process_fsm_definition(cls, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str]) -> tuple[FSMDefinition, str]
   def push_fsm(self, conversation_id: str, new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], context_to_pass: dict[str, Any] | None = None, return_context: dict[str, Any] | None = None, shared_context_keys: list[str] | None = None, preserve_history: bool = False, inherit_context: bool = True, *, max_steps: int | None = None, max_seconds: float | None = None) -> str
   def register_handler(self, handler: FSMHandler) -> None
   def register_handlers(self, handlers: list[FSMHandler]) -> None
-  def restore_session(self, session_id: str) -> tuple[str, SessionState] | None
-  def resume(self, conversation_id: str) -> tuple[str, SessionState]
+  def resume(self, conversation_id: str) -> tuple[str, SessionProjection]
   def run_until_terminal(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3) -> tuple[AdvanceResult, ...]
   def run_until_terminal_stream(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3) -> Iterator[str]
-  def save_session(self, conversation_id: str) -> None
   def start_conversation(self, initial_context: dict[str, Any] | None = None, *, max_steps: int | None = None, max_seconds: float | None = None, _suppress_start: bool = False, _conversation_id: str | None = None) -> tuple[str, str]
   def update_context(self, conversation_id: str, context_update: dict[str, Any]) -> None
 fsm_llm.AdvanceResult class(BaseModel)
@@ -275,13 +272,6 @@ fsm_llm.FieldExtractionResponse class(BaseModel)
   field is_valid: bool = True
   field validation_error: str | None = None
   field truncated: bool = False
-fsm_llm.FileSessionStore class(SessionStore)
-  def __init__(self, directory: str | Path) -> None
-  def delete(self, session_id: str) -> bool
-  def exists(self, session_id: str) -> bool
-  def list_sessions(self) -> list[str]
-  def load(self, session_id: str) -> SessionState | None
-  def save(self, session_id: str, state: SessionState) -> None
 fsm_llm.HandlerBuilder class
   def __init__(self, name: str = 'LambdaHandler')
   def at(self, *timings: HandlerTiming) -> HandlerBuilder
@@ -428,23 +418,6 @@ fsm_llm.RoleCatalog class
   def usage(self) -> LLMUsage
 fsm_llm.RunBudgetExceededError class(FSMError)
   def __init__(self, budget: Literal['steps', 'seconds', 'runs'], limit: float, steps_done: int)
-fsm_llm.SessionState class(BaseModel)
-  field conversation_id: str required
-  field fsm_id: str required
-  field current_state: str required
-  field context_data: dict[str, Any] = factory
-  field conversation_history: list[dict[str, str]] = factory
-  field stack_depth: int = 1
-  field working_memory: dict[str, Any] | None = None
-  field conversation_summary: str | None = None
-  field saved_at: str = factory
-  field metadata: dict[str, Any] = factory
-fsm_llm.SessionStore class(ABC)
-  def delete(self, session_id: str) -> bool
-  def exists(self, session_id: str) -> bool
-  def list_sessions(self) -> list[str]
-  def load(self, session_id: str) -> SessionState | None
-  def save(self, session_id: str, state: SessionState) -> None
 fsm_llm.State class(BaseModel)
   field id: str required
   field description: str required
@@ -987,16 +960,6 @@ fsm_llm.agents.MemoryEntry class
   def __init__(self, id: str, text: str, metadata: dict[str, Any] | None = None, embedding: list[float] | None = None) -> None
   classmethod def from_dict(cls, d: dict[str, Any]) -> MemoryEntry
   def to_dict(self) -> dict[str, Any]
-fsm_llm.agents.MemorySessionStore class(SessionStore)
-  def __init__(self, base: SessionStore | None = None, directory: str | Path | None = None) -> None
-  def delete(self, session_id: str) -> bool
-  def list_sessions(self) -> list[str]
-  def load(self, session_id: str) -> SessionState | None
-  def load_memory(self, session_id: str) -> WorkingMemory | None
-  def load_session_with_memory(self, session_id: str) -> tuple[SessionState | None, WorkingMemory | None]
-  def save(self, session_id: str, state: SessionState) -> None
-  def save_memory(self, session_id: str, memory: WorkingMemory) -> None
-  def save_session_with_memory(self, session_id: str, state: SessionState, memory: WorkingMemory) -> None
 fsm_llm.agents.PythonToolDefinition class
   def __init__(self, name: str, description: str, execute: Callable[..., Any], parameter_schema: dict[str, Any] = <factory>, category: str = 'general', requires_approval: bool = False, metadata: dict[str, Any] = <factory>, annotations: ToolAnnotations = <factory>, timeout_seconds: float | None = None, args_model: type[BaseModel] | None = None) -> None
   def to_tool_definition(self) -> ToolDefinition
@@ -1105,10 +1068,8 @@ fsm_llm.agents.create_agent def(pattern: str = 'react', tools: list | ToolRegist
 fsm_llm.agents.create_aggregation_tools def() -> list[ToolDefinition]
 fsm_llm.agents.create_memory_tools def(memory: WorkingMemory) -> list[ToolDefinition]
 fsm_llm.agents.create_semantic_memory_tools def(store: SemanticMemoryStore, top_k: int = 5) -> list[ToolDefinition]
-fsm_llm.agents.load_working_memory def(path: str) -> WorkingMemory
 fsm_llm.agents.make_observation_summarizer def(threshold: int, keep_last: int | None = None, summarize_fn: SummarizeFn | None = None) -> Callable[[dict[str, Any]], dict[str, Any]]
 fsm_llm.agents.remember_interaction def(memory: MemoryBackend, task: str, answer: str, metadata: dict[str, Any] | None = None) -> None
-fsm_llm.agents.save_working_memory def(memory: WorkingMemory, path: str) -> None
 fsm_llm.agents.tool def(fn: Callable[..., Any] | None = None, *, name: str | None = None, description: str | None = None, parameter_schema: dict[str, Any] | None = None, requires_approval: bool = False, annotations: ToolAnnotations | None = None, timeout_seconds: float | None = None) -> Any
 # fsm_llm.eval
 fsm_llm.eval.CaseReport class

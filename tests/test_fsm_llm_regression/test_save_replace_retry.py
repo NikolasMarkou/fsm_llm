@@ -1,11 +1,9 @@
 """Windows: a refused ``os.replace`` of an atomic save is retried, a few times, there only.
 
 CI run 43959038258 (Windows 3.15): 367 of 1,200 concurrent saves of one target raised
-``PermissionError: [WinError 5]`` because another writer's replace held it. The three
-save sites of the lockstep family (``FileSessionStore.save``, ``save_working_memory``,
-``SemanticMemoryStore._save_locked``) carry a local bounded retry (plan d7719b03, D-010:
-no shared helper, the anchors of those sites refuse one); the library overwrite
-(``core.fsm_library._create``, plan d8354ea3 A11) is the fourth, with the same schedule
+``PermissionError: [WinError 5]`` because another writer's replace held it. The save
+of ``SemanticMemoryStore._save_locked`` carries a bounded retry; the library overwrite
+(``core.fsm_library._create``, plan d8354ea3 A11) is the second, with the same schedule
 and an ``io`` ``LibraryError`` as its failure (the helper below unwraps it to the cause). The tests simulate the
 platform (``sys.platform``) and the refusal (a patched ``os.replace``) on any OS; the
 real contention only exists on Windows and is checked by the CI leg.
@@ -21,10 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from fsm_llm.agents import SemanticMemoryStore, load_working_memory, save_working_memory
+from fsm_llm.agents import SemanticMemoryStore
 from fsm_llm.core.fsm_library import LibraryError, load_fsm, save_fsm
-from fsm_llm.engine.session import FileSessionStore, SessionState
-from fsm_llm.memory import BUFFER_CORE, WorkingMemory
 
 #: The refusals a save may absorb on Windows, and the longest backoff it may add.
 ATTEMPTS = 12
@@ -33,26 +29,6 @@ MAX_TOTAL_SLEEP_SECONDS = 0.5
 
 def _embed(text: str) -> list[float]:
     return [float(len(text))]
-
-
-def _session(tmp_path: Path) -> tuple[Callable[[], None], Path, Callable[[], object]]:
-    store = FileSessionStore(tmp_path / "sessions")
-    state = SessionState(
-        conversation_id="c1", fsm_id="f", current_state="s", context_data={"k": "v"}
-    )
-    target = tmp_path / "sessions" / "c1.json"
-    return (lambda: store.save("c1", state), target, lambda: store.load("c1"))
-
-
-def _memory(tmp_path: Path) -> tuple[Callable[[], None], Path, Callable[[], object]]:
-    memory = WorkingMemory()
-    memory.set(BUFFER_CORE, "name", "Ada")
-    target = tmp_path / "wm.json"
-    return (
-        lambda: save_working_memory(memory, str(target)),
-        target,
-        lambda: load_working_memory(str(target)).get(BUFFER_CORE, "name"),
-    )
 
 
 def _semantic(tmp_path: Path) -> tuple[Callable[[], None], Path, Callable[[], object]]:
@@ -99,8 +75,8 @@ def _library(tmp_path: Path) -> tuple[Callable[[], None], Path, Callable[[], obj
 
 _SITES = pytest.mark.parametrize(
     "build",
-    [_session, _memory, _semantic, _library],
-    ids=["session", "working-memory", "semantic", "library"],
+    [_semantic, _library],
+    ids=["semantic", "library"],
 )
 
 

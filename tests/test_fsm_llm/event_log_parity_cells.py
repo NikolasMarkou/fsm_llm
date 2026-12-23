@@ -10,12 +10,11 @@ child frame through a resolver). Each runs through the SYNC entry points (no eve
 ASYNC ones (``asyncio.run``), with a log or without.
 
 Interface contract:
-    - ``CELLS``: ``{name: cell}``; ``cell(log, use_async, work) -> Run``. ``log`` is an ``EventLog``
+    - ``CELLS``: ``{name: cell}``; ``cell(log, use_async) -> Run``. ``log`` is an ``EventLog``
       or ``None`` (the default log in memory: the cell passes no ``event_log=`` argument at all, so the same cell
-      runs on a tree that predates the log keyword); ``work`` is an empty directory for the
-      session store.
+      runs on a tree that predates the log keyword).
     - ``Run``: ``outcome`` (what a caller can observe, scrubbed of clocks and ids, JSON-able:
-      replies, data, history, state, usage, the saved snapshot, one record per provider request
+      replies, data, history, state, usage, one record per provider request
       with the sha256 of its bytes), ``received`` (the raw provider kwargs, for the rebuild test)
       and ``cid`` (the root conversation id, ``None`` for an agent run).
     - ``golden_document()`` runs every cell with the default log in both modes and returns the document that
@@ -43,13 +42,12 @@ from collections.abc import Callable, Coroutine
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 from unittest import mock
 
 from litellm.types.utils import Choices, Message, ModelResponse
 
-from fsm_llm import API, FileSessionStore, HandlerTiming, create_handler
+from fsm_llm import API, HandlerTiming, create_handler
 from fsm_llm.agents import Agent
 from fsm_llm.llm import LiteLLMInterface
 from tests.test_fsm_llm.kind_corpus import _frozen_today
@@ -190,19 +188,15 @@ def observe(
     cid: str,
     llm: LiteLLMInterface,
     provider: Provider,
-    work: Path,
     **extra: Any,
 ) -> dict[str, Any]:
     """Everything a caller can see of a conversation, plus the provider requests."""
-    api.save_session(cid)
-    snapshot = json.loads((work / f"{cid}.json").read_text("utf-8"))
     return scrub(
         {
             "data": api.get_data(cid),
             "history": api.get_conversation_history(cid),
             "state": api.get_current_state(cid),
             "usage": llm.usage().model_dump(),
-            "snapshot": snapshot,
             "requests": [request_record(k) for k in provider.received],
             **extra,
         }
@@ -258,10 +252,10 @@ _CHILD = {
 }  # fmt: skip
 
 
-def greeting_cell(log: Any, use_async: bool, work: Path) -> Run:
+def greeting_cell(log: Any, use_async: bool) -> Run:
     """A speaking start, a turn, a pushed child (its greeting, a turn), a pop, a silent start."""
     llm, provider = new_interface(), Provider()
-    kw = {"llm_interface": llm, "session_store": FileSessionStore(work), **_logged(log)}
+    kw = {"llm_interface": llm, **_logged(log)}
     speaking, silent = API(_greeting_fsm(True), **kw), API(_greeting_fsm(False), **kw)
 
     async def body() -> tuple[str, list[str]]:
@@ -280,7 +274,7 @@ def greeting_cell(log: Any, use_async: bool, work: Path) -> Run:
 
     with patched(provider):
         cid, replies = drive(body(), use_async)
-    outcome = observe(speaking, cid, llm, provider, work, replies=replies)
+    outcome = observe(speaking, cid, llm, provider, replies=replies)
     return Run(outcome, provider.received, cid)
 
 
@@ -317,7 +311,7 @@ _TOOL_CALLS = [
 ]  # fmt: skip
 
 
-def tool_cell(log: Any, use_async: bool, work: Path) -> Run:
+def tool_cell(log: Any, use_async: bool) -> Run:
     """Registry tools run by a handler of a chat turn: ok, read-only, raising, truncated, an
     unknown name and a bad argument, in two turns (the handler runs before every reply)."""
     from fsm_llm.tools import ToolCall
@@ -351,7 +345,7 @@ def tool_cell(log: Any, use_async: bool, work: Path) -> Run:
     llm, provider = new_interface(), Provider()
     api = API(
         fsm, llm_interface=llm, handlers=[handler],
-        session_store=FileSessionStore(work), **_logged(log),
+        **_logged(log),
     )  # fmt: skip
 
     async def body() -> tuple[str, list[str]]:
@@ -362,11 +356,11 @@ def tool_cell(log: Any, use_async: bool, work: Path) -> Run:
 
     with patched(provider):
         cid, replies = drive(body(), use_async)
-    outcome = observe(api, cid, llm, provider, work, replies=replies, results=results)
+    outcome = observe(api, cid, llm, provider, replies=replies, results=results)
     return Run(outcome, provider.received, cid)
 
 
-def call_cell(log: Any, use_async: bool, work: Path) -> Run:
+def call_cell(log: Any, use_async: bool) -> Run:
     """A ``call`` state: the parent pushes a child frame through a resolver, the child runs on the
     message-free step loop (one speaking state, a handler writes its answer), the frame pops."""
     from tests.test_fsm_llm.test_call_settle import (
@@ -385,7 +379,7 @@ def call_cell(log: Any, use_async: bool, work: Path) -> Run:
     llm, provider = new_interface(), Provider()
     api = API.from_definition(
         _parent(None, response_instructions=""), llm_interface=llm, targets=resolver,
-        handlers=[answer], session_store=FileSessionStore(work), **_logged(log),
+        handlers=[answer], **_logged(log),
     )  # fmt: skip
 
     async def body() -> str:
@@ -396,7 +390,7 @@ def call_cell(log: Any, use_async: bool, work: Path) -> Run:
 
     with patched(provider):
         cid = drive(body(), use_async)
-    outcome = observe(api, cid, llm, provider, work, asked=resolver.asked)
+    outcome = observe(api, cid, llm, provider, asked=resolver.asked)
     return Run(outcome, provider.received, cid)
 
 
@@ -429,7 +423,7 @@ def role_fsm() -> dict[str, Any]:
     }  # fmt: skip
 
 
-def role_cell(log: Any, use_async: bool, work: Path) -> Run:
+def role_cell(log: Any, use_async: bool) -> Run:
     """A conversation whose ``talk`` state wears a role served by a catalog connection (plan
     32019baf step 19). NOT in ``CELLS``: the golden of ``CELLS`` is written from the parent of the
     event producers, which has no roles; this cell is only ever compared directory log to default log."""
@@ -440,7 +434,7 @@ def role_cell(log: Any, use_async: bool, work: Path) -> Run:
     catalog = RoleCatalog(connections={"writer": writer})
     api = API(
         role_fsm(), llm_interface=llm, roles=catalog,
-        session_store=FileSessionStore(work), **_logged(log),
+        **_logged(log),
     )  # fmt: skip
 
     async def body() -> tuple[str, list[str]]:
@@ -452,7 +446,7 @@ def role_cell(log: Any, use_async: bool, work: Path) -> Run:
     with patched(provider):
         cid, replies = drive(body(), use_async)
     outcome = observe(
-        api, cid, llm, provider, work, replies=replies,
+        api, cid, llm, provider, replies=replies,
         role_usage=catalog.usage().model_dump(),
     )  # fmt: skip
     return Run(outcome, provider.received, cid)
@@ -488,7 +482,7 @@ def _agent_outcome(
     )
 
 
-def react_cell(log: Any, use_async: bool, work: Path) -> Run:
+def react_cell(log: Any, use_async: bool) -> Run:
     """A ``react agent`` that calls the registry tool ``add`` once and then answers."""
     from fsm_llm.tools import ToolRegistry
 
@@ -512,7 +506,7 @@ def react_cell(log: Any, use_async: bool, work: Path) -> Run:
     )
 
 
-def approval_cell(log: Any, use_async: bool, work: Path) -> Run:
+def approval_cell(log: Any, use_async: bool) -> Run:
     """A ``react agent`` whose gated tool is asked for twice: the first ask is approved, the
     second denied. The callback sees the request RAW; the grant is the driver's alone."""
     from fsm_llm.policy import HumanInTheLoop
@@ -689,10 +683,7 @@ def golden_document() -> dict[str, Any]:
     document: dict[str, Any] = {}
     for name, cell in CELLS.items():
         for mode, use_async in MODES.items():
-            with TemporaryDirectory() as work:
-                document.setdefault(name, {})[mode] = cell(
-                    None, use_async, Path(work)
-                ).outcome
+            document.setdefault(name, {})[mode] = cell(None, use_async).outcome
     document[SWEEP_VIEWS] = {
         mode: sweep_views(use_async) for mode, use_async in MODES.items()
     }

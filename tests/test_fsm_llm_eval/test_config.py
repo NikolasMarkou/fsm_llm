@@ -67,7 +67,6 @@ class TestLLMSettings:
             "path",
             "handlers",
             "transition_config",
-            "session_store",
         ]:
             with subtests.test(key=key):
                 with pytest.raises(EvalConfigError, match="llm_kwargs may not set"):

@@ -18,13 +18,11 @@ import time as _real_time
 
 import pytest
 
-from fsm_llm import FileSessionStore
 from fsm_llm.core.definitions import ConversationBusyError, FSMDefinition, FSMError
 from fsm_llm.engine.api import stack as stack_module
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import bind_api_clock
-from tests.test_fsm_llm.support import _correction_fsm, _Prov
 
 # Generous relative to the work being done (all in-process, mocked LLM); small enough that a
 # genuine regression surfaces as a fast failure rather than a CI hang.
@@ -672,26 +670,6 @@ def _child_fsm() -> dict:
             },
         },
     }
-
-
-class TestStackedSaveSessionStoresTheRoot:
-    def _stacked(self, p):
-        p.api.update_context(p.cid, {"root_marker": "R"})
-        p.api.push_fsm(p.cid, _child_fsm(), inherit_context=False)
-        p.api.update_context(p.cid, {"child_marker": "C"})
-        p.api.converse("hello", p.cid)  # auto-save fires while stacked
-
-    def test_stacked_session_restores_on_a_fresh_api(self, tmp_path):
-        store = FileSessionStore(str(tmp_path))
-        with _Prov(_correction_fsm(), store=store) as p:
-            self._stacked(p)
-            saved_cid = p.cid
-            p.api = p.make_api()
-            restored = p.api.restore_session(saved_cid)
-            assert restored is not None
-            new_cid = restored[0]
-            assert p.api.get_current_state(new_cid) == "profile"
-            assert p.api.get_data(new_cid)["root_marker"] == "R"
 
 
 class TestStep7StackFrameNarrowing:

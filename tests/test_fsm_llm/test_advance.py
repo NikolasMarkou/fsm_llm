@@ -30,7 +30,6 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
     TransitionEvaluationResult,
 )
-from fsm_llm.engine.session import FileSessionStore
 from fsm_llm.llm import LLMInterface
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.testing import MockLLM2Interface
@@ -678,33 +677,6 @@ class TestAdvanceStack:
         assert (result.state_before, result.state_after) == ("plan", "done")
 
 
-class TestAdvanceSession:
-    def test_auto_save_after_a_step(self, tmp_path):
-        store = FileSessionStore(tmp_path)
-        api, conv_id = _start(
-            _trip_fsm(), _ScriptedLLM({"city": "Paris"}), session_store=store
-        )
-        assert store.load(conv_id) is None
-
-        api.advance(conv_id)
-
-        saved = store.load(conv_id)
-        assert saved is not None
-        assert saved.current_state == "plan"
-        assert saved.context_data["city"] == "Paris"
-
-    def test_failed_step_does_not_save(self, tmp_path):
-        store = FileSessionStore(tmp_path)
-        api, conv_id = _start(
-            _trip_fsm(plan_speaks=True),
-            _ScriptedLLM({"city": "Paris"}, fail_response=True),
-            session_store=store,
-        )
-        with pytest.raises(LLMResponseError):
-            api.advance(conv_id)
-        assert store.load(conv_id) is None
-
-
 class TestConverseOnASilentState:
     """Plan 07ad3f8c step 16 (D-029, D-037): a ``converse`` turn that ends on
     a silent state keeps the user exchange, makes no Pass-2 call, returns the
@@ -1223,7 +1195,7 @@ class TestAdvanceStream:
         assert len(llm.field_requests) == 1
         assert len(llm.stream_requests) == 1
 
-    # -- stack and session -------------------------------------------------
+    # -- stack -------------------------------------------------------------
 
     def test_stream_runs_the_pushed_sub_fsm(self):
         llm = _StreamingLLM({"city": "Paris"})
@@ -1253,20 +1225,6 @@ class TestAdvanceStream:
         sub_id = api.get_sub_conversation_id(conv_id)
         assert api.fsm_manager.get_conversation_state(sub_id) == "route"
 
-    def test_auto_save_after_a_streamed_step(self, tmp_path):
-        store = FileSessionStore(tmp_path)
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm, session_store=store)
-        stream = api.advance_stream(conv_id)
-        assert store.load(conv_id) is None
-
-        assert list(stream) == _CHUNKS
-
-        saved = store.load(conv_id)
-        assert saved is not None
-        assert saved.current_state == "plan"
-        assert saved.conversation_history[-1] == {"system": "".join(_CHUNKS)}
-
     def test_streamed_step_prompt_asks_for_no_acknowledgement(self):
         # Step 13 (D-035): the stream site passes the same "no message" value.
         llm = _StreamingLLM({"city": "Paris"})
@@ -1290,36 +1248,6 @@ class TestAdvanceStream:
         (request,) = llm.stream_requests
         assert "Acknowledge this transition naturally." in request.system_prompt
         assert "No user message was sent" not in request.system_prompt
-
-    def test_auto_save_when_the_stream_is_abandoned(self, tmp_path):
-        store = FileSessionStore(tmp_path)
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm, session_store=store)
-        stream = api.advance_stream(conv_id)
-        next(stream)
-        assert store.load(conv_id) is None
-
-        stream.close()
-
-        saved = store.load(conv_id)
-        assert saved is not None
-        assert saved.current_state == "plan"
-        assert saved.conversation_history[-1] == {"system": _CHUNKS[0]}
-
-    def test_auto_save_after_a_failed_stream_holds_the_rolled_back_state(
-        self, tmp_path
-    ):
-        store = FileSessionStore(tmp_path)
-        llm = _StreamingLLM({"city": "Paris"}, fail_after=1)
-        api, conv_id = _prepared_stream(llm, session_store=store)
-
-        with pytest.raises(LLMResponseError):
-            list(api.advance_stream(conv_id))
-
-        saved = store.load(conv_id)
-        assert saved is not None
-        assert saved.current_state == "collect"
-        assert "city" not in saved.context_data
 
 
 class TestAdvanceOnATerminalStateIsRefusedBeforeAnyWork:
