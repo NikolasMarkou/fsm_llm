@@ -47,7 +47,7 @@ from .support import (
     timeout_detail,
 )
 
-# Builder builds run a multi-step LLM loop — needs more time
+# A builder build runs a multi-step LLM loop and needs more time
 _BUILDER_OPERATION_TIMEOUT = 300.0
 # The repair rounds of a build stop this long before the send route gives up: the loop's
 # seconds check is predictive and leaves out the collect reply of the same send, so a
@@ -135,7 +135,7 @@ def _design_of(agent: Any, mgr: Any) -> Any:
         roles=facts,
         registry=registry,
         library_dir=library,
-        # the page's Save writes through the session (D-048): the server's own reserved ids, and
+        # the page's Save writes through the session: the server's own reserved ids, and
         # a result that names the file relative to the library
         save_port=(
             RelativeSavePort(
@@ -152,8 +152,7 @@ def _design_of(agent: Any, mgr: Any) -> Any:
 
 async def _find_saved(req: BuilderStartRequest) -> Any:
     """The saved artifact (``library_name``) or the kept design session (``resume_name``) a start
-    names, ``None`` for a plain start; 404 with no library or no such name, 400 for a name or file the
-    library refuses and for both names at once. Nothing is held while it reads."""
+    names, ``None`` for a plain start; 400 for both names at once. Nothing is held while it reads."""
     if req.resume_name is not None:
         if req.library_name is not None or req.kind is not None:
             raise HTTPException(
@@ -284,11 +283,8 @@ def _is_design(agent: Any) -> bool:
 
 
 async def _claim_session(session_id: str, *, design_only: bool = False) -> Any:
-    """Take the one slot of a session: its agent.
-
-    404 for an unknown id, 409 when a send or a command already holds the slot (the agent of a busy
-    session is not asked anything), and, with ``design_only``, 400 for a session that is not a
-    design session. The caller releases with ``_release_slot`` when its worker ends
+    """Take the one slot of a session: its agent (the agent of a busy session is not asked
+    anything). The caller releases with ``_release_slot`` when its worker ends
     (``_await_slot`` does that for a timeout or a cancel).
     """
     try:
@@ -317,11 +313,10 @@ async def _await_slot(
 ) -> Any:
     """Run ``step(*args)`` in a worker thread for a session whose slot was claimed; its result.
 
-    The bound is ``_BUILDER_OPERATION_TIMEOUT`` (504 past it). A timeout or a cancel leaves the
-    worker running and the session busy until it really ends (the store then releases it), so a
-    second request can never run on the non-re-entrant agent; a failure releases the slot and is a
-    500 with the generic detail. On success the CALLER releases, after it has read the agent for
-    its reply.
+    A timeout (``_BUILDER_OPERATION_TIMEOUT``, a 504) or a cancel leaves the worker running
+    and the session busy until it really ends (the store then releases it), so a second
+    request can never run on the non-re-entrant agent; a failure releases the slot. On
+    success the CALLER releases, after it has read the agent for its reply.
     """
     store = builder_sessions._builder_store
     work = asyncio.ensure_future(asyncio.to_thread(step, *args))
@@ -467,7 +462,7 @@ def _builder_result_fields(agent: Any) -> dict[str, Any]:
 
 def _agent_fields(agent: Any) -> dict[str, Any]:
     """What a send and a result read say of a plain agent: whether it is complete, its internal
-    state (for live monitoring) and, once complete, the result (the session stays, D-025)."""
+    state (for live monitoring) and, once complete, the result (the session stays)."""
     fields: dict[str, Any] = {
         "is_complete": agent.is_complete(),
         "internal_state": _get_builder_internal_state(agent),

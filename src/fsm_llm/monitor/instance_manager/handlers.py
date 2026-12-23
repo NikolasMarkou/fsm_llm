@@ -1,10 +1,7 @@
 """The observer handlers the manager registers on an ``API``.
 
-``_MonitorHandler`` (observe-only: it hands core's state arguments to a collector callback
-through the ``_HANDLER_STATES`` context variable), the builders over a collector's
-callbacks, and the idempotent ``register_monitor_handlers`` /
-``unregister_monitor_handlers`` / ``monitor_handlers_on``. Imports ``managed`` only (a
-context-capture handler writes into a ``ManagedAgent``).
+A monitor handler observes only: it never writes the conversation context. The core has
+no way to unregister a handler, so "unregister" switches a handler off.
 """
 
 from __future__ import annotations
@@ -36,7 +33,8 @@ class _MonitorHandler(BaseHandler):
     """Observer handler that hands the core's state arguments to a monitor
     callback.
 
-    The states come from ``should_execute`` (the handler context has no ``_target_state``) and are kept in the ``_HANDLER_STATES`` context variable, never a ``threading.local``: with ``handler_timeout`` set ``execute`` runs on a worker thread.
+    The states come from ``should_execute`` (the handler context has no
+    ``_target_state``) and are kept in the ``_HANDLER_STATES`` context variable.
     """
 
     def __init__(
@@ -109,15 +107,12 @@ def register_monitor_handlers(
     """Register observer handlers on an API instance for event collection.
 
     Idempotent per (api, collector): calling it again does not stack a second
-    set (the core has no way to unregister a handler), and the ``state_roles`` of
-    the FIRST call stay. Returns the handlers now active for this collector;
-    ``unregister_monitor_handlers`` switches them off.
+    set, and the ``state_roles`` of the FIRST call stay. Returns the handlers now
+    active for this collector.
 
-    ``state_roles`` is the instance's map of state id to role name (the launched
-    definition's): the transition and processing events of a state that wears a role
-    carry ``data["role"]`` (``EventCollector.create_handler_callbacks``), only for the frames of
-    ``api``'s own definition (``api.fsm_id``), so a pushed child is never shown wearing a role of
-    the parent. The map is read live, so the caller may fill the same dict after this call.
+    ``state_roles`` (state id to role name) is passed to
+    ``EventCollector.create_handler_callbacks`` with ``api.fsm_id``. The map is read
+    live, so the caller may fill the same dict after this call.
     """
     existing = monitor_handlers_on(api, collector)
     if existing:
@@ -143,7 +138,7 @@ def unregister_monitor_handlers(api: API, collector: EventCollector) -> int:
 
 
 def _build_monitor_handlers(collector: EventCollector) -> list[Any]:
-    """Build a list of handler objects for injection into agents via api_kwargs."""
+    """The handler objects an agent launch passes to ``create_agent(handlers=)``."""
     return list(_handlers_for(collector.create_handler_callbacks(), collector))
 
 
@@ -151,12 +146,8 @@ def _build_context_capture_handlers(
     collector: EventCollector,
     sink: ManagedAgent,
 ) -> list[Any]:
-    """Build handler objects that capture context snapshots into a ManagedAgent.
-
-    Delegates to ``EventCollector.create_context_capture_callbacks`` for the
-    actual capture logic, then wraps each callback as a handler object suitable
-    for injection into agents via ``api_kwargs["handlers"]``.
-    """
+    """Handler objects that capture context snapshots into a ManagedAgent
+    (``EventCollector.create_context_capture_callbacks``)."""
     return list(
         _handlers_for(
             collector.create_context_capture_callbacks(sink),

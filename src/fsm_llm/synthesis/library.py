@@ -1,24 +1,13 @@
-"""
-The procedure library: a content-addressed, file-backed store of compiled FSMs.
+"""The procedure library: a content-addressed, file-backed store of compiled FSMs.
 
-Layout under the library root::
+Under the root: ``definitions/<sha256>.json`` (immutable, named by its digest) and
+``records/<sha256>.json`` (its ``LibraryRecord``). The digest is the sha256 of the
+canonical dump ``API`` hashes (``definition_canonical``).
 
-    definitions/<sha256>.json   the definition, immutable, named by its digest
-    records/<sha256>.json       its ``LibraryRecord`` (lifecycle, stats, provenance)
-
-The digest is the full sha256 of the same canonical dump ``API`` hashes
-(``model_dump(exclude_defaults=True)``, sorted keys); its first 8 hex digits
-are the suffix of ``API.process_fsm_definition``'s id (pinned by a test).
-
-Trust data fails loud: a corrupt or unparseable file, a definition whose bytes
-do not hash to its name, a record that names another digest and an unreadable
-directory all raise ``LibraryError``, and a corrupt file is never overwritten.
-Stored goal text is data, never an instruction; it is capped on store.
-
-Concurrency: one lock per ``FSMLibrary`` makes each read-modify-write of a
-record atomic between threads. Two processes on one directory are last-writer
-wins on the stats (an accepted residual: counters may undercount; lifecycle
-edges and definitions stay valid).
+Trust data fails loud: a corrupt file, a definition that does not hash to its name
+and a record that names another digest raise ``LibraryError``. Stored goal text is
+data, never an instruction. Two processes on one directory are last-writer-wins on
+the stats (counters may undercount; lifecycle edges and definitions stay valid).
 """
 
 from __future__ import annotations
@@ -59,10 +48,8 @@ _LABEL_CHARS = 120  # stored model name, run id and approver
 
 
 def stored_goal(goal: str) -> str:
-    """The goal as a record stores it (one capped line). A goal compared with a stored one
-    must be made into this first: ``put`` and the executor's goal match both use it, so they
-    cannot drift. Never raises for a ``str``.
-    """
+    """The goal as a record stores it (one capped line). A goal compared with a stored
+    one must be made into this first."""
     return capped_line(goal, _GOAL_CHARS)
 
 
@@ -168,10 +155,8 @@ def _lexical(want: list[str], have: list[str]) -> float:
 def _scores(
     goal: str, texts: list[str], embed: EmbedTextsFn | None
 ) -> tuple[list[float], bool]:
-    """``(scores, embedded)`` of *texts* against *goal*: cosine over one batch
-    ``embed`` call (``embedded`` True), else (no embedder, or one that raises
-    or returns a wrong count, uneven or non-finite vectors) ``_lexical``, with
-    one WARNING for a failed embedder."""
+    """``(scores, embedded)`` of *texts* against *goal*: cosine over one batch ``embed``
+    call, else ``_lexical`` (no embedder, or a failed one: one WARNING)."""
     if embed is not None:
         try:
             rows = [[float(x) for x in v] for v in embed([goal, *texts])]
@@ -201,14 +186,11 @@ def _check_search(min_lifecycle: str, top_k: int) -> None:
 class FSMLibrary:
     """A directory of compiled procedures keyed by content digest.
 
-    Interface contract:
-        ``FSMLibrary(path)`` expands ``~`` once and resolves the root once;
-        nothing is created until the first write. Every digest argument must
-        be 64 lowercase hex characters (else ``LibraryError``); every path is
-        built through ``security.resolve_within`` and a symlinked file is
-        refused. Methods raise ``LibraryError`` for an unknown digest, a
-        corrupt entry, an illegal lifecycle edge and any I/O failure, and
-        ``SynthesisError`` for a bad argument.
+    The root is resolved once and nothing is created until the first write. A digest
+    is 64 lowercase hex characters. Methods raise ``LibraryError`` for a bad or
+    unknown digest, a corrupt entry, an illegal lifecycle edge, a symlinked file and
+    any I/O failure, and ``SynthesisError`` for a bad argument. One lock makes each
+    read-modify-write of a record atomic between threads.
     """
 
     def __init__(self, path: str | os.PathLike[str]) -> None:
@@ -319,16 +301,13 @@ class FSMLibrary:
     ) -> LibraryRecord:
         """Store *definition* and return its record.
 
-        Idempotent: the same digest returns the existing record unchanged
-        (``approved_by`` is only added when the record has no approver, and
-        ``gates_passed`` only gains gates it lacks; a ``deprecated`` record is
-        history and is returned as stored, byte for byte). A
-        different digest is a new entry; with ``parent`` (the digest of the
-        definition it repairs, which must exist) the minor version is parent's
-        plus one, else ``1.0``. ``repair`` (a patch digest) and ``replay``
-        (counts) are provenance strings of a repaired child.
-        ``lifecycle`` is ``draft`` or ``verified``.
-        ``tools_used`` is read from the definition, not from the caller.
+        Idempotent: the same digest returns the existing record (``approved_by`` is
+        added only when it has none, ``gates_passed`` only gains gates it lacks, a
+        ``deprecated`` record is returned as stored). A new digest is a new entry:
+        with ``parent`` (the digest it repairs, which must exist) the minor version
+        is the parent's plus one, else ``1.0``. ``repair`` and ``replay`` are
+        provenance strings of a repaired child. ``lifecycle`` is ``draft`` or
+        ``verified``. ``tools_used`` is read from the definition, not the caller.
         """
         if lifecycle not in (LIFECYCLE_DRAFT, LIFECYCLE_VERIFIED):
             raise SynthesisError(f"a new entry is draft or verified, not {lifecycle!r}")
@@ -411,10 +390,8 @@ class FSMLibrary:
         return self._update(digest, lambda r: self._moved(r, LIFECYCLE_VERIFIED))
 
     def ensure_verified(self, digest: str) -> LibraryRecord:
-        """The record, a ``draft`` promoted to ``verified`` inside ONE lock hold and
-        any other lifecycle returned unchanged, so a concurrent ``verify``,
-        ``approve`` or ``deprecate`` never makes it raise an illegal edge.
-        """
+        """The record, a ``draft`` promoted to ``verified`` inside one lock hold; any
+        other lifecycle is returned unchanged, so a concurrent writer raises no edge."""
         return self._update(
             digest,
             lambda r: (
@@ -435,9 +412,8 @@ class FSMLibrary:
 
     def deprecate(self, digest: str, *, keep_trusted: bool = False) -> LibraryRecord:
         """Any non-deprecated lifecycle to ``deprecated``; nothing leaves it.
-        With ``keep_trusted`` a ``trusted`` record, or one already ``deprecated``
-        (another writer retired it first), is returned unchanged; the check is
-        inside the lock, so a concurrent ``approve`` cannot be undone."""
+        With ``keep_trusted`` a ``trusted`` or already ``deprecated`` record is
+        returned unchanged, checked inside the lock."""
         keep = (LIFECYCLE_TRUSTED, LIFECYCLE_DEPRECATED)
         return self._update(
             digest,
@@ -455,11 +431,8 @@ class FSMLibrary:
         *,
         trust_after_successes: int | None = None,
     ) -> LibraryRecord:
-        """Count one run. A ``verified`` entry becomes ``trusted`` once its
-        successes reach ``trust_after_successes`` (``None``: never by count),
-        unless it is a repaired child (``repair`` provenance): only ``approve``
-        trusts that one.
-        """
+        """Count one run. A ``verified`` entry becomes ``trusted`` once its successes
+        reach ``trust_after_successes`` (``None``: never by count)."""
         if not isinstance(success, bool):
             raise SynthesisError("success must be a bool")
         if trust_after_successes is not None:
@@ -523,22 +496,15 @@ class FSMLibrary:
         embed: EmbedTextsFn | None = None,
         top_k: int = 3,
     ) -> list[LibraryMatch]:
-        """Hits for *goal*, best first (ties by digest).
+        """Hits for *goal*, best first (ties by lifecycle, version, then digest).
 
-        Scores come in two scales, told apart by ``LibraryMatch.embedded``.
-        An embedder score is a SIMILARITY claim: a cosine does not understand
-        negation, so "do not X" can sit next to "X". Without an embedder the
-        word fallback scores 1.0 only for the same goal and at most 0.5 for
-        anything else (see ``LibraryMatch``). For exact reuse pass
-        ``embed=None``.
-
-        The signature filter runs FIRST and is exact: every input the
-        procedure requires is in ``inputs_available``, its return keys cover
-        ``return_keys``, its tools are within ``tools_allowed``, it is not
-        deprecated and is at least ``min_lifecycle`` (``draft``, ``verified``
-        or ``trusted``). Only then are the survivors scored against the stored
-        goal text, so a high score can never admit a procedure the signature
-        refuses. A corrupt record raises ``LibraryError`` for the whole search.
+        The signature filter runs first and is exact (required inputs within
+        ``inputs_available``, return keys covering ``return_keys``, tools within
+        ``tools_allowed``, not deprecated, at least ``min_lifecycle``), so a high
+        score never admits a procedure the signature refuses. Scores come in two
+        scales (``LibraryMatch.embedded``): a cosine does not understand negation,
+        so for exact reuse pass ``embed=None``. A corrupt record raises
+        ``LibraryError`` for the whole search.
         """
         given = (inputs_available, return_keys, tools_allowed)
         return self._rank(True, goal, given, min_lifecycle, embed, top_k)
@@ -594,12 +560,10 @@ class FSMLibrary:
         embed: EmbedTextsFn | None = None,
         top_k: int = 1,
     ) -> list[LibraryMatch]:
-        """The records ``search`` refuses ONLY for their key names, best first.
+        """The records ``search`` refuses only for their key names, best first.
 
-        The same lifecycle and tool filter as ``search`` and the same scoring; a
-        record is kept when its inputs or return keys do NOT fit (a renamed
-        key). Never a reuse: the caller may show one to a compiler as data
-        and the result goes through every gate. Raises as ``search`` does.
+        Same lifecycle and tool filter and same scoring as ``search``. Never a reuse:
+        the caller may show one to a compiler as data. Raises as ``search`` does.
         """
         given = (inputs_available, return_keys, tools_allowed)
         return self._rank(False, goal, given, min_lifecycle, embed, top_k)

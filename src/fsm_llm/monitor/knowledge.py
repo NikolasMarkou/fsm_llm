@@ -1,23 +1,13 @@
 """The replies of the Knowledge routes (``fsm-llm-monitor --okf DIR --skills DIR``).
 
-Pure functions over the layer packages ``fsm_llm.okf`` and ``fsm_llm.skills``: no route,
-no state. Each takes the configured root (never a path from a request) and a bundle name,
-a concept id, a skill folder or a path relative to it, which the package rules check
-before any file is read (``okf.bundle_path``, ``okf.read_concept_file``,
-``skills.read_skill_file``). A refusal is the package's ``OKFError`` or ``SkillError``
-with ``details["code"]``, mapped to a status by ``server.support._raise_http``.
+Pure functions over ``fsm_llm.okf`` and ``fsm_llm.skills``: no route, no state, no cache.
+Each takes the configured root (never a path from a request) and names that the package
+rules check before any file is read. A refusal is the package's ``OKFError`` or
+``SkillError`` with ``details["code"]``.
 
 The editor ``text`` is the stored file exactly. Every field shown as a view is
-control-stripped here and escaped again by the page; a non-string frontmatter value is one
-capped line of JSON. Lists are capped at ``MAX_KNOWLEDGE_LISTED`` or
-``MAX_KNOWLEDGE_ROWS`` with a ``truncated`` flag. Every call loads the bundle or the
-skills root again (no cache, bounded by the package limits).
-
-The writes are the package writers (``okf.save_concept_file``, ``skills.save_skill_file``
-and their create and delete): a save or delete carries the digest of the file it read and
-a create is exclusive. A save answers the refreshed document in the shape of its GET. A
-validate answers the package check's issues and a bounded line diff against the stored
-file.
+control-stripped here and escaped again by the page. Lists are capped with a
+``truncated`` flag. A save answers the refreshed document in the shape of its GET.
 """
 
 from __future__ import annotations
@@ -189,13 +179,10 @@ def okf_overview(
 ) -> dict[str, Any]:
     """The overview of bundle *name*: one ``load_bundle`` and ``check_bundle``.
 
-    Interface contract: ``{name, okf_version, index_text, incomplete, count, types,
-    reserved, concepts: [{id, type, title, flags, trust}], truncated, issues,
-    issues_truncated}``. ``concepts`` are in id order, or best first for a *query*
-    (``OKFBundle.search``), deprecated ones included, filtered by *type*
-    (case-insensitive) and cut at ``MAX_KNOWLEDGE_ROWS``; ``types`` are the types
-    present; ``reserved`` names the ``index`` and ``log`` files at the bundle root
-    (opened view-only); ``incomplete`` is the fixed note or ``None``."""
+    ``concepts`` are in id order, or best first for a *query*, deprecated ones included,
+    filtered by *type* (case-insensitive) and cut at ``MAX_KNOWLEDGE_ROWS``.
+    ``reserved`` names the ``index`` and ``log`` files at the bundle root (opened
+    view-only); ``incomplete`` is the fixed note or ``None``."""
     path = _bundle_dir(root, name)
     bundle = _load(path)
     issues = check_bundle(bundle)
@@ -264,13 +251,9 @@ def _link_rows(bundle: OKFBundle, ids: list[str]) -> list[dict[str, Any]]:
 def okf_concept(root: Path, name: str, concept_id: str) -> dict[str, Any]:
     """One concept file of bundle *name*, for the viewer and the editor.
 
-    Interface contract: ``{bundle, id, text, digest, editable, reason, view, issues,
-    issues_truncated, outgoing: [{id, title}], backlinks: [{id, title}]}``. ``text``,
-    ``digest``, ``editable`` and ``reason`` are ``okf.read_concept_file`` (the stored
-    bytes; ``index`` and ``log`` are read with reason ``reserved``); ``view`` is
-    ``parse_concept_text`` of that SAME text, stripped; ``issues`` are
-    ``check_concept_text`` of it (none for a reserved file); the links come from the
-    loaded bundle (none for a reserved file). Refusals: those of the reader."""
+    ``text``, ``digest``, ``editable`` and ``reason`` are ``okf.read_concept_file`` (the
+    stored bytes); ``view`` is parsed from that SAME text, stripped. A reserved file
+    (``index``, ``log``) has no issues and no links."""
     path = _bundle_dir(root, name)
     stored = read_concept_file(path, concept_id)
     reserved = stored["reason"] == "reserved"
@@ -327,14 +310,9 @@ def _editable(root: Path, folder: str) -> tuple[bool, str | None]:
 def skills_list(root: Path) -> dict[str, Any]:
     """The skills of *root*: one ``load_skills`` (a missing root lists nothing).
 
-    Interface contract: ``{skills: [{folder, name, description, errors, warnings,
-    editable, reason}], truncated, hidden, incomplete, skipped, issues,
-    issues_truncated}``. One row per folder the loader reads, in its order, cut at
-    ``MAX_KNOWLEDGE_LISTED``; ``name`` and ``description`` are ``None`` for a folder
-    whose ``SKILL.md`` did not load (its errors say why); ``errors`` and ``warnings``
-    count the loader's issues of that folder; ``editable`` and ``reason`` are those of
-    opening its ``SKILL.md``. ``incomplete`` and ``skipped`` are the fixed notes or
-    ``None``; ``issues`` are the loader's issues of no listed folder."""
+    One row per folder the loader reads, in its order, cut at ``MAX_KNOWLEDGE_LISTED``;
+    ``name`` and ``description`` are ``None`` for a folder whose ``SKILL.md`` did not
+    load (its errors say why). ``issues`` are the loader's issues of no listed folder."""
     if not root.is_dir():
         return {
             "skills": [],
@@ -385,15 +363,11 @@ def skills_list(root: Path) -> dict[str, Any]:
 def skill_detail(root: Path, folder: str) -> dict[str, Any]:
     """One skill, for the viewer and the ``SKILL.md`` editor.
 
-    Interface contract: ``{folder, name, description, text, digest, editable, reason,
-    frontmatter: [{key, value}], body, files, files_truncated, issues,
-    issues_truncated}``. ``text``, ``digest``, ``editable`` and ``reason`` are
-    ``skills.read_skill_file`` of ``SKILL.md`` (the stored bytes); ``frontmatter``,
-    ``body``, ``name`` and ``description`` are read from that SAME text (stripped;
-    ``allowed-tools`` is a claim, reported and never enforced); ``files`` are the
-    resource paths the loader lists (``SkillCatalog.files_under``); ``issues`` are
+    ``text``, ``digest``, ``editable`` and ``reason`` are ``skills.read_skill_file`` of
+    ``SKILL.md`` (the stored bytes); ``frontmatter``, ``body``, ``name`` and
+    ``description`` are read from that SAME text, stripped. ``issues`` are
     ``check_skill_file`` of the text (a save would be refused on an error) and the
-    loader's other issues of the folder. Refusals: those of the reader."""
+    loader's other issues of the folder."""
     stored = read_skill_file(root, folder, _SKILL_MD)
     text = stored["text"]
     raw, body, _ = split_frontmatter(text)
@@ -426,9 +400,8 @@ def skill_detail(root: Path, folder: str) -> dict[str, Any]:
 
 
 def skill_file(root: Path, folder: str, path: str) -> dict[str, Any]:
-    """One file of a skill (``SKILL.md`` or a resource): ``{folder, path, text, digest,
-    editable, reason}`` from ``skills.read_skill_file`` (the stored bytes). Refusals:
-    those of the reader."""
+    """One file of a skill (``SKILL.md`` or a resource), as ``skills.read_skill_file``
+    reads it (the stored bytes)."""
     return {"folder": folder, "path": path, **read_skill_file(root, folder, path)}
 
 
@@ -480,11 +453,9 @@ def _trimmed(old: list[str], new: list[str]) -> tuple[int, int]:
 def _diff(stored: str, edited: str) -> tuple[list[dict[str, str]] | None, bool]:
     """``(rows, omitted)``: the unified diff of *stored* to *edited* as ``{kind, text}``
     rows (``kind`` in ``hunk``, ``add``, ``del``, ``ctx``, then one ``more`` row past
-    ``MAX_KNOWLEDGE_DIFF_LINES``), each text one display line, control-stripped.
-    The common head and tail are cut first (hunk line numbers stay those of the whole
-    files). ``(None, True)`` over ``MAX_KNOWLEDGE_DIFF_INPUT_LINES`` lines on either side
-    or when the lines left on each side multiply past ``MAX_KNOWLEDGE_DIFF_WORK``
-    (``difflib`` is quadratic in the worst case).
+    ``MAX_KNOWLEDGE_DIFF_LINES``). The common head and tail are cut first (hunk line
+    numbers stay those of the whole files). ``(None, True)`` when either side or the
+    work left is over its cap (``difflib`` is quadratic in the worst case).
     """
     old, new = _lines(stored), _lines(edited)
     if max(len(old), len(new)) > MAX_KNOWLEDGE_DIFF_INPUT_LINES:
@@ -543,13 +514,9 @@ def validate_okf(root: Path, name: str, concept_id: str, text: str) -> dict[str,
     """The issues and the diff of *text* saved as *concept_id* of bundle *name*; writes
     nothing.
 
-    Interface contract: ``{bundle, id, valid, issues, issues_truncated, exists,
-    stored_digest, changed, diff: [{kind, text}] | None, diff_omitted}``. ``issues`` are
-    ``okf.check_concept_text`` (``valid`` is no ``error`` among them: the check of a save
-    passes, which can still meet ``exists`` or ``conflict``); the diff is against the
-    stored file, or against an empty text when there is none (``exists`` false) or the id
-    is refused (its issue says why). Refusals: the bundle's (``bad_name``, ``not_found``),
-    a stored file that is a link or special file (``unsafe_path``), ``too_large``, ``io``."""
+    ``valid`` is no ``error`` among the issues (a save can still meet ``exists`` or
+    ``conflict``). The diff is against the stored file, or against an empty text when
+    there is none or the id is refused (its issue says why)."""
     path = _bundle_dir(root, name)
     stored = _stored(lambda: read_concept_file(path, concept_id))
     issues = check_concept_text(concept_id, text)
@@ -559,8 +526,7 @@ def validate_okf(root: Path, name: str, concept_id: str, text: str) -> dict[str,
 def _make_root(
     root: Path, error: type[OKFError] | type[SkillError], check: Callable[[], Any]
 ) -> None:
-    """Make the configured root on the first create (the ``--library`` rule: a missing
-    directory starts and the first write makes it); the root is the flag's, never a
+    """Make the configured root on the first create; the root is the flag's, never a
     request's. *check* is the package's path rule of the new name: it refuses a bad name
     before the root is touched (its ``not_found`` is the missing root itself).
     """
@@ -578,9 +544,8 @@ def _make_root(
 
 
 def create_okf_bundle(root: Path, name: str) -> dict[str, Any]:
-    """Create the empty bundle folder *name* (``okf.create_bundle``, the root made first
-    when missing) and answer its overview (the ``okf_overview`` shape). Refusals:
-    ``bad_name``, ``unsafe_path``, ``exists``, ``io``."""
+    """Create the empty bundle folder *name* (the root made first when missing) and
+    answer its overview."""
     _make_root(root, OKFError, lambda: bundle_path(root, name))
     create_bundle(root, name)
     return okf_overview(root, name)
@@ -589,14 +554,11 @@ def create_okf_bundle(root: Path, name: str) -> dict[str, Any]:
 def save_okf_concept(
     root: Path, name: str, concept_id: str, text: str, expected_digest: str | None
 ) -> dict[str, Any]:
-    """Save *text* as *concept_id* of bundle *name* (``okf.save_concept_file``: a digest
-    replaces, ``None`` creates exclusively) and answer the refreshed concept.
+    """Save *text* as *concept_id* of bundle *name* (a digest replaces, ``None`` creates
+    exclusively) and answer the refreshed concept.
 
-    Interface contract: the ``okf_concept`` shape read after the save, plus
-    ``saved_digest`` (the digest of what this save wrote; ``digest`` is that of the
-    ``text`` answered, equal unless another writer came between). Refusals: those of the
-    writer (``invalid`` carries ``details["issues"]``, ``conflict`` and ``exists`` leave
-    the disk unchanged)."""
+    ``saved_digest`` is the digest of what this save wrote; ``digest`` is that of the
+    ``text`` answered, equal unless another writer came between."""
     path = _bundle_dir(root, name)
     saved = save_concept_file(path, concept_id, text, expected_digest=expected_digest)
     return {**okf_concept(root, name, concept_id), "saved_digest": saved}
@@ -606,8 +568,7 @@ def delete_okf_concept(
     root: Path, name: str, concept_id: str, expected_digest: str
 ) -> dict[str, Any]:
     """Delete the file of *concept_id* of bundle *name* when its bytes hash to
-    *expected_digest* (``okf.delete_concept_file``): ``{bundle, id, deleted: true}``.
-    Refusals: ``conflict``, ``reserved``, ``unsafe_path``, ``not_found``, ``io``."""
+    *expected_digest*."""
     path = _bundle_dir(root, name)
     delete_concept_file(path, concept_id, expected_digest=expected_digest)
     return {"bundle": name, "id": concept_id, "deleted": True}
@@ -629,10 +590,8 @@ def validate_skill_file(
     """The issues and the diff of *text* saved as *path* of skill *folder*; writes
     nothing.
 
-    Interface contract: ``{folder, path, valid, issues, issues_truncated, exists,
-    stored_digest, changed, diff, diff_omitted}`` as for ``validate_okf``, the issues of
-    ``skills.check_skill_file``. The folder must be an existing editable skill folder
-    (``bad_name``, ``unsafe_path``, ``not_found``)."""
+    The reply is that of ``validate_okf``. The folder must be an existing editable skill
+    folder."""
     _skill_dir(root, folder, path)
     stored = _stored(lambda: read_skill_file(root, folder, path))
     issues = check_skill_file(folder, path, text, root=root)
@@ -640,9 +599,8 @@ def validate_skill_file(
 
 
 def create_skill_folder(root: Path, folder: str) -> dict[str, Any]:
-    """Create skill *folder* with its template ``SKILL.md`` (``skills.create_skill``, the
-    root made first when missing) and answer it in the ``skill_detail`` shape. Refusals:
-    ``bad_name``, ``unsafe_path``, ``exists``, ``io``."""
+    """Create skill *folder* with its template ``SKILL.md`` (the root made first when
+    missing) and answer it in the ``skill_detail`` shape."""
     _make_root(root, SkillError, lambda: skill_path(root, folder))
     create_skill(root, folder)
     return skill_detail(root, folder)
@@ -651,12 +609,9 @@ def create_skill_folder(root: Path, folder: str) -> dict[str, Any]:
 def save_skill_document(
     root: Path, folder: str, path: str, text: str, expected_digest: str | None
 ) -> dict[str, Any]:
-    """Save *text* as *path* of skill *folder* (``skills.save_skill_file``) and answer the
-    refreshed document.
-
-    Interface contract: for ``SKILL.md`` the ``skill_detail`` shape plus ``path``, for a
-    resource the ``skill_file`` shape; both plus ``saved_digest`` as in
-    ``save_okf_concept``. Refusals: those of the writer."""
+    """Save *text* as *path* of skill *folder* and answer the refreshed document: for
+    ``SKILL.md`` the ``skill_detail`` shape plus ``path``, for a resource the
+    ``skill_file`` shape; both plus ``saved_digest`` as in ``save_okf_concept``."""
     saved = save_skill_file(root, folder, path, text, expected_digest=expected_digest)
     if path == _SKILL_MD:
         reply = {**skill_detail(root, folder), "path": path}
@@ -668,8 +623,7 @@ def save_skill_document(
 def delete_skill_document(
     root: Path, folder: str, path: str, expected_digest: str
 ) -> dict[str, Any]:
-    """Delete resource *path* of skill *folder* (``skills.delete_skill_file``; never
-    ``SKILL.md``, never a folder): ``{folder, path, deleted: true}``. Refusals:
-    ``reserved``, ``conflict``, ``unsafe_path``, ``not_found``, ``bad_name``, ``io``."""
+    """Delete resource *path* of skill *folder* when its bytes hash to
+    *expected_digest*; never ``SKILL.md``, never a folder."""
     delete_skill_file(root, folder, path, expected_digest=expected_digest)
     return {"folder": folder, "path": path, "deleted": True}

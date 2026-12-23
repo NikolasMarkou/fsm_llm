@@ -1,4 +1,5 @@
-"""Routes: launch and control of a managed FSM (start, converse, end, list)."""
+"""Routes: managed FSMs (launch, converse, end, list), the library, validation and the
+Steps pipelines."""
 
 from __future__ import annotations
 
@@ -135,11 +136,9 @@ def _with_editable(
     roles: RoleFacts | None = None,
 ) -> dict[str, Any]:
     """``row`` plus ``editable`` and ``editable_reason``: whether a design session can edit that
-    saved document (the decompile round trip, as ``GET /api/library/{name}`` says, with the same
-    ``roles`` facts a design session is given). The row is otherwise as the library listed it (its
-    ``valid`` is the loader's; an FSM with a ``roles`` table is judged against the attached catalog
-    too, as the open and validate routes do); a file that cannot be read or is no kind a session
-    edits is not editable, with the reason."""
+    saved document (the decompile round trip, with the ``roles`` facts a design session is
+    given). ``valid`` is the loader's, and for an FSM with a ``roles`` table also the attached
+    catalog's. A file that cannot be read or is no kind a session edits is not editable."""
     if kind is None:
         return {**row, "editable": False, "editable_reason": _NOT_EDITED}
     try:
@@ -340,7 +339,7 @@ async def api_fsm_validate(req: ValidateFSMRequest) -> dict[str, Any]:
     )
 
 
-# --- REST API: Steps pipelines (`fsm-llm-monitor --library DIR [--tools DIR]`, plan 6790f902) ---
+# --- REST API: Steps pipelines (`fsm-llm-monitor --library DIR [--tools DIR]`) ---
 
 
 # A Steps request names a pipeline, cards, text, bounds and operator tools by name only; the tool source, targets, allow-list and library root are the server's, never a request field.

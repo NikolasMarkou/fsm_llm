@@ -1,8 +1,5 @@
-"""
-Pydantic models for fsm_llm.monitor.
-
-Defines event, metric, configuration, and snapshot models used by
-the collector, instance manager, and web dashboard.
+"""Pydantic models of fsm_llm.monitor: events, metrics, configuration, snapshots
+and the request bodies of the routes. Their field names are wire strings.
 """
 
 from __future__ import annotations
@@ -564,9 +561,9 @@ class BuilderCommandRequest(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
 
 
-# --- Knowledge page requests (plan f6945fe6; closed routes, not exported) ---
+# --- Knowledge page requests (closed routes, not exported) ---
 # A request names a bundle, a concept id, a skill folder or a path relative to it, never a
-# file-system path (D-005); the package rules judge each value, the bounds here only cap what
+# file-system path; the package rules judge each value, the bounds here only cap what
 # reaches them. A text is capped in characters at the format's byte cap (a first filter: a text
 # of more characters has more UTF-8 bytes); the byte cap itself is the package's.
 

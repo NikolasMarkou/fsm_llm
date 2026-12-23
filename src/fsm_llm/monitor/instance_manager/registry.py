@@ -3,14 +3,6 @@
 ``fsm-llm-monitor`` (``__main__``) and an ``InstanceManager`` with a library and no
 attached registry both call ``build_executable_registry``, so the registry that serves the
 agent rows and the library routes is built one way.
-
-Interface contract: ``build_executable_registry(executables=(), library=None, *,
-prog="fsm-llm-monitor")`` takes the ``--executables`` directories (a missing one is
-``FileNotFoundError``) and the library root (its ``executables`` directory is read lazily,
-so a first save may still create it; a symlinked one is ``LibraryError``) and returns an
-``ExecutableRegistry`` of the built-ins, then those directories, then the library's. With
-neither it is the plain default registry. Warnings of unreadable files go to stderr
-through ``prog``.
 """
 
 from __future__ import annotations
@@ -30,7 +22,12 @@ def build_executable_registry(
     *,
     prog: str = "fsm-llm-monitor",
 ) -> ExecutableRegistry:
-    """The built-ins plus ``executables`` plus ``<library>/executables`` (see the module contract)."""
+    """The built-ins, then the ``executables`` directories, then ``<library>/executables``.
+
+    A missing directory is ``FileNotFoundError``. The library's directory is read lazily,
+    so a first save may still create it; a symlinked one is ``LibraryError``. Warnings of
+    unreadable files go to stderr through ``prog``.
+    """
     if not executables and library is None:
         return default_registry()
     return load_directory_registry(

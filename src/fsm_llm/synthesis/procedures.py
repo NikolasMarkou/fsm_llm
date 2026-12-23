@@ -1,21 +1,8 @@
-"""Which procedures may be served: the one admission check, and the registry source that offers
-the stored ones that pass it.
+"""Which procedures may be served: the one admission check, and the registry source
+that offers the stored ones that pass it.
 
-Interface contract:
-
-- ``admission(...)`` returns the value of a ``core.codes.Reason``, or ``None`` when the procedure
-  may be served. The store of a compile asks it before the record is written, a reuse asks it of
-  each stored hit and ``procedure_source`` of each record. It never raises.
-- ``lifecycle_reason(lifecycle, min_lifecycle)``: its lifecycle part alone, for a record whose
-  lifecycle is known only after it was stored.
-- ``procedure_source(library, *, policy=None)`` returns a source factory for an
-  ``ExecutableRegistry`` (register it in its ``sources`` namespace): each call reads *library* and
-  yields one envelope document per record that may run, id ``procedure.<first 12 of the digest>``.
-  A ``draft`` or ``deprecated`` record, one that needs an approval it does not have and one that
-  fails ``admission`` are not offered. The name, description and contract are built from the
-  digest and the signature, never from the stored goal or name. A record or a definition file
-  that cannot be read is left out with one WARNING and the others are offered; ``LibraryError``
-  only for a library whose records cannot be listed.
+The store of a compile asks ``admission`` before the record is written, a reuse asks
+it of each stored hit and ``procedure_source`` of each record.
 """
 
 from __future__ import annotations
@@ -41,20 +28,17 @@ _ALLOWED_LIFECYCLES = {
 
 
 def lifecycle_reason(lifecycle: str, min_lifecycle: str) -> str | None:
-    """``lifecycle_too_low`` when *lifecycle* is below *min_lifecycle* (``verified`` or
-    ``trusted``), else ``None``."""
+    """``lifecycle_too_low`` when *lifecycle* is below *min_lifecycle* (``verified``
+    or ``trusted``), else ``None``: the lifecycle part of ``admission`` alone."""
     if lifecycle not in _ALLOWED_LIFECYCLES[min_lifecycle]:
         return Reason.LIFECYCLE_TOO_LOW.value
     return None
 
 
 def _call_targets(state: Any) -> tuple[str, ...] | None:
-    """The executable ids a loaded ``call`` state names, or ``None``.
-
-    ``None`` when the state holds no ``call`` config (never reached here: ``kind_of`` names a
-    ``call`` state only when it does) or evaluates a graph (``call.eval``: no listed target
-    judges it, so it stays refused). The names are a ``target`` alone, or every entry of a
-    ``choose`` (its closed list and its fallback).
+    """The executable ids a loaded ``call`` state names (a ``target``, or every entry
+    and the fallback of a ``choose``). ``None`` when it has no ``call`` config or
+    evaluates a graph (``call.eval``: no listed target judges it, so it is refused).
     """
     config = getattr(state, "call", None)
     if config is None or config.eval is not None:
@@ -80,19 +64,16 @@ def admission(
     approved: bool,
     gates_passed: object = None,
 ) -> str | None:
-    """The reason code a procedure may not be served, else ``None``.
+    """The ``Reason`` value for which a procedure may not be served, else ``None``.
 
-    Checked in this order: a state of a kind a procedure may not hold (``llm``, ``parallel``,
-    ``wait``, and a ``call`` that names no target or names one outside ``policy.allowed_executables``),
-    a ``lifecycle`` below ``min_lifecycle``, a record that never passed G6b when
-    ``policy.require_simulation`` (``gates_passed`` is the record's list; ``None`` means no
-    record yet, which a compile with that policy already simulated), a failed ``verify_stored``
-    under ``inputs`` and ``return_keys``, and a procedure the policy needs approved with
-    ``approved`` false. Never raises.
+    Checked in this order: a state of a kind a procedure may not hold, a
+    ``lifecycle`` below ``min_lifecycle``, a record that never passed G6b under
+    ``policy.require_simulation`` (``gates_passed`` is the record's list; ``None``
+    means no record yet, which a compile with that policy already simulated), a
+    failed ``verify_stored`` under ``inputs`` and ``return_keys``, and a procedure
+    the policy needs approved with ``approved`` false. Never raises.
     """
-    # A compile may name an executable the policy lists (G5 `call-state`), so a stored procedure
-    # may hold a `call` to one: `supported_in_procedure` stays False for `call` (it is kind-level),
-    # and the policy decides here per state. Do NOT open `llm`, `parallel` or `wait` this way.
+    # `supported_in_procedure` stays False for `call` (it is kind-level) and the policy decides per state here. Do NOT open `llm`, `parallel` or `wait` this way.
     for state in definition.states.values():
         spec = kind_of(state)
         if spec.supported_in_procedure:
@@ -145,7 +126,13 @@ def _document(definition: FSMDefinition, record: LibraryRecord) -> dict[str, Any
 def procedure_source(
     library: FSMLibrary, *, policy: SynthesisPolicy | None = None
 ) -> Callable[[], Iterator[dict[str, Any]]]:
-    """The source factory that offers the runnable procedures of *library* (see the module text)."""
+    """A source factory for an ``ExecutableRegistry`` (its ``sources`` namespace).
+
+    Each call reads *library* and yields one envelope document per record that may
+    run, id ``procedure.<first 12 of the digest>``, built from the digest and the
+    signature. A record or definition file that cannot be read is left out with one
+    WARNING; ``LibraryError`` only when the records cannot be listed.
+    """
     chosen = policy or SynthesisPolicy()
 
     def documents() -> Iterator[dict[str, Any]]:

@@ -1,11 +1,4 @@
-"""
-FSM-LLM Monitor Extension
-==========================
-
-Web-based monitoring dashboard for FSM-LLM with a Grafana-inspired dark theme.
-
-Provides real-time observability for FSM conversations, agent executions
-and system logs via a browser-based dashboard.
+"""FSM-LLM Monitor: the web dashboard for FSM conversations, agent runs and logs.
 
 Quick Start::
 

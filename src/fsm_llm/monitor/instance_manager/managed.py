@@ -1,11 +1,7 @@
 """What the manager keeps for each instance it launched.
 
-``ManagedFSM`` and ``ManagedAgent`` over one private base
-(``_ManagedBase``: the id, label, status and creation time every instance shares, and
-``_info``), the ``ManagedInstance`` union, ``_new_instance_id`` (the id a launch gives) and
-the read-only usage reads ``api_usage`` and ``catalog_usage`` (two usages are summed with
-``fsm_llm.llm.usage.add_usage``). The two classes and their base stay in ONE module:
-each ``__init__`` calls ``super().__init__`` and ``_info`` is the one place an
+``ManagedFSM`` and ``ManagedAgent`` over one private base, ``PipelineRun`` and the
+read-only usage reads ``api_usage`` and ``catalog_usage``. ``_info`` is the one place an
 ``InstanceInfo`` is built. Imports no other module of the package.
 """
 
@@ -124,7 +120,7 @@ class ManagedAgent(_ManagedBase):
         self.max_iterations = max_iterations
         self.result: Any = None  # RunResult
         self.error: str | None = None
-        # Live conversation log — populated by context capture handlers
+        # Live conversation log, filled by the context capture handlers
         self.conversation_log: list[dict[str, Any]] = []
         self._conv_lock = threading.Lock()
 
@@ -165,12 +161,10 @@ def api_usage(api: Any) -> tuple[int, LLMUsage] | None:
 def catalog_usage(catalog: RoleCatalog | None) -> list[tuple[int, LLMUsage]]:
     """``(id, usage())`` of each interface a role catalog has built so far, one per object.
 
-    The calls of a role connection are not in the API's own meter, so a total that reads only
-    ``api_usage`` leaves them out. The caller de-duplicates by the ids against every other
-    source (a connection may be the API's own interface, or shared by two catalogs). Read-only
-    like ``api_usage``; ``[]`` for no catalog, for a connection not built yet and for a
-    meter that cannot be read; never raises. There is no per-role split here: a connection is
-    not a role (two roles may share one), and the monitor's APIs write no event log.
+    The calls of a role connection are not in the API's own meter. The caller de-duplicates
+    by the ids against every other source (a connection may be the API's own interface, or
+    shared by two catalogs). Read-only like ``api_usage``; ``[]`` for no catalog, a
+    connection not built yet or a meter that cannot be read; never raises.
     """
     if catalog is None:
         return []

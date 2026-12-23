@@ -1,37 +1,8 @@
 """Steps pipelines of ``InstanceManager``: save, open for editing and run in the background.
 
-``PipelineMixin``: ``save_pipeline`` and ``open_pipeline``; ``run_pipeline``, ``pipeline_status``
-and ``cancel_pipeline``. The compile, the read-back and the tool rules are ``monitor.pipeline``'s;
-this mixin reads and writes the library with them and hosts the run.
-
-Interface contract (both need a library, else ``LibraryNotConfiguredError``; both read the
-registry, so call them from a worker thread):
-
-- ``save_pipeline(name, description, cards) -> {name, presets, warnings}``: compiles the cards,
-  refuses a tool the operator source cannot serve, checks every tool preset (V7 against the
-  operator's own allow-list) and the FSM (``check_fsm`` with the input ``request``, no error),
-  then writes the presets, the FSM and reloads the registry. A name that exists is replaced only
-  when it is itself a Steps pipeline (``read_pipeline`` accepts it) and each preset file that
-  exists is exactly a tool preset of that step; anything else is ``LibraryError`` ``exists``
-  (409), naming why. ``ValueError`` (400) for a card the compiler or a check refuses.
-- ``open_pipeline(name) -> {name, description, cards}``: ``read_pipeline`` of the stored FSM,
-  or ``ValueError("not a Steps pipeline: ...")``; ``LibraryError`` for a name that is not there.
-- ``run_pipeline(library_name, request, *, model, seconds, max_tokens) -> ManagedFSM``: returns at
-  once, before the first model call. The stored FSM must be accepted by ``read_pipeline`` (the
-  gate: a hand-edited file never runs) and every target and tool must resolve
-  (``pipeline_targets``): ``ValueError`` (400) otherwise, ``ModelNotConfiguredError`` without a
-  model, ``MonitorCapacityError`` (429) when ``max_running_agents`` runs are going or no instance
-  can be evicted. The instance (source ``pipeline:<name>``) holds a ``PipelineRun``; a daemon
-  thread starts the conversation with ``{"request": request}`` and drives it to the end with
-  ``run_until_terminal(max_steps=PIPELINE_MAX_STEPS, max_seconds=seconds * steps + slack,
-  dwell_steps=None)``. Bounds: *seconds* per step (the agents' clock), *max_tokens* of the one
-  interface.
-- ``pipeline_status(instance_id) -> dict``: ``{instance_id, name, status, steps: [{id, status,
-  reason, answer}], answer, error, budget}`` copied from memory under ``_lock``; it never waits
-  on a turn. ``KeyError`` for an unknown id, ``TypeError`` for an instance that hosts no run.
-- ``cancel_pipeline(instance_id) -> bool``: sets the flag (False when the run is over). The run
-  stops BEFORE its next step as ``cancelled``; a model call, tool call or orchestrator round in
-  flight is not interrupted, and the steps not reached stay ``pending``.
+The compile, the read-back and the tool rules are ``monitor.pipeline``'s; ``PipelineMixin``
+reads and writes the library with them and hosts the run. Save, open and run need a library
+(else ``LibraryNotConfiguredError``) and read the registry, so call them from a worker thread.
 """
 
 from __future__ import annotations
@@ -111,7 +82,7 @@ def _stored(root: Any, load: Any, name: str) -> Any:
 
 
 class PipelineMixin(_InstanceSurface):
-    """Saving and opening Steps pipelines in the attached library."""
+    """Saving, opening and running Steps pipelines of the attached library."""
 
     def _library_root(self) -> Any:
         root = self._library
@@ -120,7 +91,9 @@ class PipelineMixin(_InstanceSurface):
         return root
 
     def open_pipeline(self, name: str) -> dict[str, Any]:
-        """The cards of the saved pipeline *name* (see the module contract)."""
+        """``read_pipeline`` of the stored FSM *name*: ``{name, description, cards}``, or
+        ``ValueError("not a Steps pipeline: ...")``; ``LibraryError`` for a name that is not
+        there."""
         root = self._library_root()
         fsm_data = load_fsm(root, name)
         return read_pipeline(
@@ -133,7 +106,15 @@ class PipelineMixin(_InstanceSurface):
     def save_pipeline(
         self, name: str, description: str, cards: Sequence[dict[str, Any]]
     ) -> dict[str, Any]:
-        """Compile and save a pipeline (see the module contract)."""
+        """Compile, check and save a pipeline: ``{name, presets, warnings}``.
+
+        The cards are compiled, a tool the operator source cannot serve is refused, every
+        tool preset and the FSM are checked, then the presets and the FSM are written and
+        the registry reloaded. A name that exists is replaced only when it is itself a
+        Steps pipeline and each preset file that exists is exactly a tool preset of that
+        step; anything else is ``LibraryError`` ``exists``. ``ValueError`` for a card the
+        compiler or a check refuses.
+        """
         root = self._library_root()
         registry, tools = self.executable_registry(), self.tools
         fsm, presets = compile_pipeline(name, description, cards, registry)
@@ -199,7 +180,15 @@ class PipelineMixin(_InstanceSurface):
         seconds: float,
         max_tokens: int,
     ) -> ManagedFSM:
-        """Start the saved pipeline *library_name* in the background (see the module contract)."""
+        """Start the saved pipeline *library_name* on a daemon thread and return at once,
+        before the first model call.
+
+        The stored FSM must be accepted by ``read_pipeline`` (a hand-edited file never
+        runs) and every target and tool must resolve: ``ValueError`` otherwise,
+        ``ModelNotConfiguredError`` without a model, ``MonitorCapacityError`` when
+        ``max_running_agents`` runs are going or no instance can be evicted. *seconds* is
+        the bound of one step, *max_tokens* that of the run's one interface.
+        """
         root = self._library_root()
         if not isinstance(request, str) or not request.strip():
             raise ValueError("a run needs a request text")
@@ -247,10 +236,8 @@ class PipelineMixin(_InstanceSurface):
             name=f"pipeline-{managed.instance_id}",
             daemon=True,
         )
-        # The thread starts BEFORE it is published as `run.thread`: the rule of the agent launch
-        # (the comment in `AgentsMixin.launch_agent`). A start that raises ends the
-        # instance registered above and re-raises, so no ghost "running" pipeline stays. Do NOT
-        # assign the thread first.
+        # The thread starts BEFORE it is published as `run.thread` (do NOT assign it first); a
+        # start that raises ends the instance registered above, so no ghost run stays.
         try:
             thread.start()
         except BaseException:
@@ -327,11 +314,9 @@ class PipelineMixin(_InstanceSurface):
     def _copy_progress(self, managed: ManagedFSM, conversation_id: str | None) -> None:
         """Copy the finished steps of the root conversation into the run's status.
 
-        Only a root with no frame above it is read (``get_data`` answers for the top frame: a
-        frame's data holds no record of the steps); with a frame on top nothing changed that the
-        status shows, and the status keeps what it had. A step turns ``ok``, ``failed`` or
-        ``aborted`` with its record's reason and its answer; the first step with no final record
-        is ``running`` while the run runs.
+        Only a root with no frame above it is read (``get_data`` answers for the top frame,
+        whose data holds no record of the steps); with a frame on top the status keeps what
+        it had. The first step with no final record is ``running`` while the run runs.
         """
         run, api = managed.run, managed.api
         assert run is not None
@@ -356,7 +341,9 @@ class PipelineMixin(_InstanceSurface):
                     waiting["status"] = "running"
 
     def pipeline_status(self, instance_id: str) -> dict[str, Any]:
-        """The status of a run, copied from memory (see the module contract)."""
+        """The status of a run, copied from memory under ``_lock`` (it never waits on a
+        turn). ``KeyError`` for an unknown id, ``TypeError`` for an instance that hosts no
+        run."""
         with self._lock:
             run = self._run_of(instance_id)
             steps = [dict(s) for s in run.steps]
@@ -374,7 +361,9 @@ class PipelineMixin(_InstanceSurface):
             }
 
     def cancel_pipeline(self, instance_id: str) -> bool:
-        """Set the cancel flag of a running pipeline (see the module contract)."""
+        """Set the cancel flag of a running pipeline (False when the run is over or already
+        asked). The run stops BEFORE its next step as ``cancelled``; a model or tool call in
+        flight is not interrupted."""
         with self._lock:
             run = self._run_of(instance_id)
             if run.status != "running" or run.cancel.is_set():

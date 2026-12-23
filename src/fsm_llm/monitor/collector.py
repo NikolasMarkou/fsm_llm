@@ -1,8 +1,6 @@
-"""
-Event collector for fsm_llm.monitor.
+"""``EventCollector`` (bounded event and log buffers, metrics) and ``redact_context``.
 
-Captures FSM lifecycle events via handler hooks and log records via a loguru sink.
-Stores events in bounded deques and computes basic metrics.
+``redact_context`` is the one redaction path for everything the monitor shows.
 """
 
 from __future__ import annotations
@@ -48,10 +46,7 @@ from .exceptions import MetricCollectionError
 
 
 class EventCollector:
-    """Collects FSM lifecycle events and log records.
-
-    Thread-safe. Uses bounded deques to prevent memory leaks.
-    """
+    """Collects FSM lifecycle events and log records in bounded deques. Thread-safe."""
 
     def __init__(
         self,
@@ -107,7 +102,8 @@ class EventCollector:
     ) -> tuple[list[MonitorEvent], int]:
         """Events recorded after ``cursor``, OLDEST first, and the next cursor.
 
-        The cursor is taken under the same lock as the slice; reading the total first and slicing "newest N" later re-sent records and lost the middle of a burst.
+        The cursor is taken under the same lock as the slice, so no record is sent
+        twice and none of a burst is lost.
         """
         with self._lock:
             return self._slice_after(self._events, self._total_events, cursor, limit)
@@ -193,10 +189,7 @@ class EventCollector:
         return logs
 
     def get_metrics(self) -> MetricSnapshot:
-        """Get current metric snapshot.
-
-        Raises ``MetricCollectionError`` if metric aggregation fails.
-        """
+        """The current metric snapshot (``MetricCollectionError`` if it cannot be built)."""
         try:
             with self._lock:
                 return MetricSnapshot(
@@ -214,20 +207,15 @@ class EventCollector:
             raise MetricCollectionError(f"Failed to collect metrics: {e}") from e
 
     def clear(self) -> None:
-        """Clear all collected data.
-
-        Totals restart at zero; streaming cursors ahead of the new totals are
-        handled by :meth:`events_after` / :meth:`logs_after`.
-        """
+        """Clear all collected data; the totals restart at zero."""
         with self._lock:
             self._events.clear()
             self._logs.clear()
             self._zero_counters()
 
     def forget_conversations(self, conversation_ids: Iterable[str]) -> None:
-        """Stop counting ``conversation_ids`` as active; ids not counted are
-        ignored. For an API whose handlers were switched off (its END events
-        will never arrive). Thread-safe; touches nothing else."""
+        """Stop counting ``conversation_ids`` as active (for an API whose handlers
+        were switched off: its END events will never arrive)."""
         with self._lock:
             self._active_conversations.difference_update(conversation_ids)
 
@@ -243,8 +231,7 @@ class EventCollector:
             finally:
                 self._log_sink_id = None
 
-    # Note: __del__ was intentionally removed. Calling loguru.logger.remove()
-    # during interpreter shutdown is unreliable. Use cleanup() explicitly.
+    # No __del__: loguru's remove() is unreliable at interpreter shutdown, call cleanup().
 
     def create_loguru_sink(self) -> Any:
         """Create a loguru sink function that feeds into this collector."""
@@ -269,27 +256,14 @@ class EventCollector:
         state_roles: Mapping[str, str] | None = None,
         fsm_id: str | None = None,
     ) -> dict[str, Any]:
-        """Create callback functions for each handler timing point.
+        """One callback per handler timing name, each taking ``(context,
+        current_state=None, target_state=None)``; without ``current_state`` a
+        callback reads the context's ``_current_state``.
 
-        Returns a dict mapping timing names to callback functions
-        that can be used with the handler system.
-
-        Every callback takes ``(context, current_state=None,
-        target_state=None)``: the monitor's handler wrapper passes the states
-        the core hands to ``should_execute`` (the core never puts
-        ``_target_state`` into the handler context). Without
-        ``current_state`` the callbacks read the context's ``_current_state``.
-
-        ``state_roles`` (state id to role NAME, the launched definition's, read live so a
-        later fill of the same dict counts) lets the transition and the two processing events
-        carry ``data["role"]``: the role of the state the event is about (the state entered
-        for a transition, the current state for a processing event), only when that state
-        wears one. Otherwise, and on start, end, error and context-update events, there is no
-        ``role`` key. ``fsm_id`` (the definition ``state_roles`` belongs to, ``API.fsm_id``)
-        limits this to the frames of that definition: the handler context names its frame's
-        definition in ``_fsm_id``, so a pushed child that shares a state id with a role state of
-        the parent is not shown wearing the parent's role (a context that names no definition
-        gets no role either). With ``None`` every frame is read through the map.
+        ``state_roles`` (state id to role NAME, read live) lets the transition and the two
+        processing events carry ``data["role"]`` when their state wears one. ``fsm_id``
+        limits this to the frames of that definition (``_fsm_id`` of the handler context),
+        so a pushed child is not shown wearing a role of the parent.
         """
         return {
             "START_CONVERSATION": self._on_start_conversation,
@@ -438,12 +412,9 @@ class EventCollector:
         ctx: dict[str, Any],
         max_value_len: int = 1500,
     ) -> dict[str, str]:
-        """Extract display-worthy key-value pairs from an FSM context dict.
-
-        Filters out internal-prefixed keys, secret-looking entries (at every
-        depth), noise keys, and empty values. Values are rendered as text
-        WITHOUT calling an object's ``__str__`` (non-JSON leaves become
-        ``<redacted:Type>``).
+        """The display-worthy key-value pairs of an FSM context dict, after
+        ``redact_context``: no internal-prefixed key, noise key or empty value;
+        each value as text, cut at ``max_value_len``.
         """
         ctx = redact_context(ctx)
         out: dict[str, str] = {}
@@ -461,13 +432,9 @@ class EventCollector:
         self,
         sink: Any,
     ) -> dict[str, Any]:
-        """Create handler callbacks that capture context snapshots into *sink*.
-
-        *sink* must support ``append(entry: dict)`` and be protected by a
-        ``_conv_lock`` threading.Lock attribute (e.g. ``ManagedAgent``).
-
-        Returns a dict mapping timing names to callback functions, same
-        format as ``create_handler_callbacks`` — ready for handler registration.
+        """One callback per timing name (the ``create_handler_callbacks`` format) that
+        appends context snapshots to ``sink.conversation_log`` under ``sink._conv_lock``
+        (a ``ManagedAgent``).
         """
 
         def _capture(
@@ -534,11 +501,9 @@ class EventCollector:
 
 
 def _error_text(error: Any) -> str:
-    """The text of a handler record's ``_error``, safe to store and to push to every client.
-
-    Contract: a ``str`` is control-stripped and cut to ``MAX_EVENT_ERROR_TEXT`` characters
-    (``capped_line``); anything else goes through ``redact_non_json_leaf``, so an object is
-    shown as ``<redacted:Type>`` and its ``__str__`` is never called. Never raises.
+    """The text of a handler record's ``_error``, safe to store and to push to every client:
+    control-stripped and capped; an object is shown as ``<redacted:Type>`` and its
+    ``__str__`` is never called.
     """
     if not isinstance(error, str):
         error = str(redact_non_json_leaf(error))
@@ -590,7 +555,7 @@ def redact_context(data: Any, drop_internal: bool = True) -> Any:
     and non-JSON leaves become ``<redacted:Type>`` (their ``__str__`` is never
     called). Non-dict input is returned leaf-redacted.
 
-    This is the one redaction path for everything the monitor shows; never filter top-level keys or call ``str(value)`` before it runs.
+    Never filter top-level keys or call ``str(value)`` before it runs.
     """
     if not isinstance(data, dict):
         if isinstance(data, list | tuple):

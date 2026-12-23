@@ -1,29 +1,12 @@
-"""
-The private tools of the ``synthesis.compile`` document (``documents/compile.json``): everything a
-compile needs that a graph cannot write itself. Each is a thin shell over code that exists (the
-prompts, ``reply._judge``, the gates, ``run_g6b``, ``FSMLibrary``, the policy).
+"""The private tools of the ``synthesis.compile`` document (``documents/compile.json``):
+everything a compile needs that a graph cannot write itself. Each is a thin shell
+over the prompts, ``reply._judge``, the gates, ``run_g6b``, ``FSMLibrary`` and the
+policy.
 
-Interface contract (caller: ``host``):
-
-- ``create_compile_tools(*, policy=None, library=None, simulator=None, embed=None,
-  synthesizing_model="") -> list[ToolDefinition]``: the tools of ONE compile run. The HOST owns
-  every argument (a call input never names one) and the tools share the run's own facts: which
-  digests passed the simulation and which were approved. Build one list per run.
-- ``checked_request(goal, inputs, return_keys, min_lifecycle) -> dict``: the four inputs of a
-  compile as the document reads them, or ``ValueError`` for a blank goal or a key name that is not
-  a public identifier. Called before any model call.
-- The tools and their results (``status`` is always ``ok``; a refusal is ``refused``, a value of
-  ``core.codes.Reason``, else ``""``):
-  ``compile_reuse`` -> ``{hit, found, procedure_id, version, reference, refused}`` (a stored
-  procedure that may run for this request, else the near miss to show the model);
-  ``compile_prompt`` -> ``{messages}``; ``compile_judge`` -> ``{ok, definition, codes, messages}``
-  and ``compile_repair`` -> ``{codes, messages}`` (the transcript plus the two messages of a failed
-  round); ``compile_simulate`` -> ``{outcome, reason, findings}`` (``passed``, ``failed`` or
-  ``unable``); ``compile_review`` -> ``{needs, review, digest, refused}``; ``approve_procedure``
-  (flagged: it runs only when the frame's approver grants it) -> ``{}``; ``compile_store`` ->
-  ``{found, procedure_id, version, refused}``.
-- A malformed argument raises ``ToolArgumentError``; a library that cannot be read or written
-  raises ``LibraryError``, so the call state takes its failure edge.
+A tool result always has ``status`` ``ok``; a refusal is its ``refused`` field (a
+``core.codes.Reason`` value, else ``""``). A malformed argument raises
+``ToolArgumentError`` and a library that cannot be read or written raises
+``LibraryError``, so the call state takes its failure edge.
 """
 
 from __future__ import annotations
@@ -85,8 +68,9 @@ _WRITES = ToolAnnotations(
 def checked_request(
     goal: object, inputs: Any, return_keys: Any, min_lifecycle: object
 ) -> dict[str, Any]:
-    """The request of a compile, checked by the synthesize field's own rules; a key name must
-    also be an identifier, so it can never spell a marker. ``ValueError`` otherwise."""
+    """The four inputs of a compile as the document reads them, checked by the
+    synthesize field's own rules; a key name must also be an identifier, so it can
+    never spell a marker. ``ValueError`` otherwise, before any model call."""
     if not isinstance(goal, str) or not capped_line(goal, 1):
         raise ValueError("goal must be a non-blank string")
     config = SynthesizeConfig(
@@ -110,8 +94,8 @@ def checked_request(
 def _review_text(
     goal: str, keys: Sequence[str], report: GateReport, digest: str, simulated_: bool
 ) -> str:
-    """What the approver reads. Every line after the label is model-authored or caller text,
-    control-stripped, defanged and capped, so no field can spell the label."""
+    """What the approver reads. Every line after the label is model-authored or
+    caller text, control-stripped, defanged and capped, so none can spell the label."""
     definition = report.definition
     assert definition is not None
     states = definition.states.values()
@@ -174,8 +158,8 @@ class _Run:
     def _hit(
         self, goal: str, query: dict[str, Any], min_lifecycle: str
     ) -> tuple[LibraryRecord, FSMDefinition] | None:
-        """The best stored record that may be served for this request, with its definition,
-        else ``None``. A record that is refused is skipped, so it never holds the goal."""
+        """The best stored record that may be served for this request, with its
+        definition, else ``None``. A refused record is skipped."""
         library = self.library
         assert library is not None
         asked = (query["inputs_available"], query["return_keys"])
@@ -216,8 +200,8 @@ class _Run:
     def _reference(
         self, goal: str, query: dict[str, Any], min_lifecycle: str
     ) -> dict[str, Any]:
-        """The stored near miss for the compile prompt (``{}``: none). A hint only: a library
-        that cannot give one is no failure of the compile."""
+        """The stored near miss for the compile prompt (``{}``: none). A hint only:
+        a library that cannot give one is no failure of the compile."""
         library = self.library
         assert library is not None
         try:
@@ -383,9 +367,7 @@ class _Run:
                 approved_by=_APPROVER if approved else None,
                 lifecycle=LIFECYCLE_VERIFIED,
             )
-            # `put` is idempotent: a digest stored earlier keeps its lifecycle. A draft is
-            # verified in one lock hold (the compile just passed every gate); a deprecated one
-            # stays deprecated and is refused, never returned as a ready procedure.
+            # `put` keeps the lifecycle of a digest stored earlier: a draft is verified in one lock hold, a deprecated one is refused, never returned as a ready procedure.
             saved = self.library.ensure_verified(digest)
             if saved.lifecycle == LIFECYCLE_DEPRECATED:
                 return {**out, "refused": Reason.LIFECYCLE_TOO_LOW.value}
@@ -555,7 +537,9 @@ def create_compile_tools(
     embed: EmbedTextsFn | None = None,
     synthesizing_model: str = "",
 ) -> list[ToolDefinition]:
-    """The tools of one compile run over the host's objects (see the module docstring)."""
+    """The tools of ONE compile run. The host owns every argument (a call input
+    never names one) and the tools share the run's own facts: which digests passed
+    the simulation and which were approved. Build one list per run."""
     run = _Run(
         policy or SynthesisPolicy(), library, simulator, embed, synthesizing_model
     )

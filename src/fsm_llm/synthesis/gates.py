@@ -1,15 +1,11 @@
-"""
-Synthesis gates: G1 to G5 and G6a composed into one report, and stored-form checks.
+"""Synthesis gates: G1 to G5 and G6a composed into one report, and stored-form checks.
 
 G1 loads the compile as an ``FSMDefinition``, G2 is ``FSMValidator``, G3 and G4
-are ``fsm_llm.core.verify.flow``, G5 is ``policy.check_policy`` and G6a is the
-dead-edge dry run of ``dryrun``. Every finding
-becomes one ``GateFinding`` (converted, no shared base class). Nothing here
-raises on a hostile compile, logs or does I/O.
+are ``fsm_llm.core.verify.flow``, G5 is ``policy.check_policy`` and G6a is
+``dryrun``. Every finding becomes one ``GateFinding``. Nothing here raises on a
+hostile compile, logs or does I/O.
 
-The order is fixed: G1 and G2 first (G2 only when G1 loaded), then G3, G4, G6a and G5 together
-on the raw compile so one repair message lists everything; never stop at the first failing
-gate, and G2 is never stricter than the loader.
+Never stop at the first failing gate: one repair message lists everything.
 """
 
 from __future__ import annotations
@@ -36,9 +32,7 @@ GATES = ("G1", "G2", "G3", "G4", "G5", "G6a")
 
 
 def simulated(gates_passed: object) -> bool:
-    """Whether a record's ``gates_passed`` lists G6b: the rule ``procedures.admission``
-    applies for ``require_simulation``. Never raises.
-    """
+    """Whether a record's ``gates_passed`` lists G6b. Never raises."""
     return isinstance(gates_passed, list) and GATE_SIMULATION in gates_passed
 
 
@@ -90,13 +84,11 @@ class GateReport:
 
     def repair_text(self, cap: int = 2000) -> str:
         """The failures as text for a repair turn: one line per finding,
-        ``G3 undeclared-read [state]: message``, at most ``cap`` characters,
-        then ``and K more``. Control-stripped, one line each, and ``[ ] < >``
-        defanged, so a quoted model-authored name cannot spell a fence or tag.
-        A G4 ``cycle-no-exit`` at a state G3 already reported as
-        ``undeclared-read`` and a G6a ``edge-unfireable`` at a state G4 already
-        reported as ``shadowed-edge`` are left out (the same cause);
-        ``findings`` keeps both.
+        ``G3 undeclared-read [state]: message``, at most ``cap`` characters, then
+        ``and K more``. Model-authored text is control-stripped and defanged, so a
+        quoted name cannot spell a fence or tag. A G4 ``cycle-no-exit`` at a state
+        G3 reported as ``undeclared-read`` and a G6a ``edge-unfireable`` at a state
+        G4 reported as ``shadowed-edge`` are left out (the same cause).
         """
 
         def at(gate: str, code: str) -> set[str]:
@@ -154,13 +146,10 @@ _NOTES = {
 
 
 def _message(f: GateFinding) -> str:
-    """The text of ``f.message`` in a repair line: ``safe_text``, except that a
-    G1 unknown-operator finding is cut before its ``Allowed: [...]`` tail and
-    ends with a fixed ASCII note naming every operator of the loader's
-    ``ALLOWED_JSONLOGIC_OPERATIONS`` (sorted, comma and space joined, so ``<``
-    never touches a letter), and a G3 ``unresolvable-read`` finding ends with
-    ``_KEY_NAME_NOTE``. The model-authored parts stay defanged and capped; a
-    note is never defanged. Never raises."""
+    """The text of ``f.message`` in a repair line: ``safe_text``, except that a G1
+    unknown-operator finding is cut before its ``Allowed: [...]`` tail and ends with
+    the loader's operators as plain ASCII, and a G3 ``unresolvable-read`` finding
+    ends with ``_KEY_NAME_NOTE``. A note is never defanged. Never raises."""
     if (f.gate, f.code) == ("G3", "unresolvable-read"):
         return f"{safe_text(f.message)} {_KEY_NAME_NOTE}"
     if f.gate != "G1" or _OPERATOR_FINDING not in f.message:
@@ -231,14 +220,11 @@ def run_gates(
 ) -> GateReport:
     """Run G1 to G5 and G6a on a raw compile.
 
-    Interface contract (callers: the compiler's repair loop, the library path,
-    the executor via ``verify_stored``):
-        data: the compile as parsed, any shape (never mutated). ``inputs`` are
-        the key names the driver provides, ``return_keys`` the keys the
-        procedure must hand back (G3 requires each guaranteed). Returns a
-        ``GateReport``: every failure of G1 to G6a together (G2 to G4 and
-        G6a are skipped when G1 fails), or, when all pass, the loaded definition
-        and a copy of ``data``. Never raises.
+    ``data`` is the compile as parsed, any shape, never mutated. ``inputs`` are the
+    key names the driver provides, ``return_keys`` the keys the procedure must hand
+    back (G3 requires each guaranteed). Returns every failure together (G2 to G4
+    and G6a are skipped when G1 fails) or, when all pass, the loaded definition and
+    a copy of ``data``. Never raises.
     """
     inputs, return_keys = tuple(inputs), tuple(return_keys)
     findings: list[GateFinding] = []
@@ -284,14 +270,10 @@ def verify_stored(
 ) -> GateReport:
     """Re-verify a stored procedure before it runs.
 
-    Interface contract (callers: the library path, the executor, the tools):
-        definition: the stored form, a dict or the loaded ``FSMDefinition``
-        (dumped with ``exclude_defaults``, the library's canonical form).
-        ``inputs`` are the signature's required inputs. G1 to G6a run on it as
-        on a raw compile, so a stored dead edge is refused, and so is a form
-        an older version stored with the removed abort state (its priority 0
-        edges fail G5 ``priority-reserved``): the caller skips it and
-        compiles again. Returns the report of ``run_gates``; never raises.
+    ``definition`` is the stored form, a dict or the loaded ``FSMDefinition``
+    (dumped with ``exclude_defaults``, the library's canonical form); ``inputs``
+    are the signature's required inputs. G1 to G6a run on it as on a raw compile:
+    the caller skips a form that fails and compiles again. Never raises.
     """
     stored = (
         definition.model_dump(mode="json", exclude_defaults=True)

@@ -1,13 +1,9 @@
 """The example FSM presets: where they live and how an id is read.
 
-``find_examples_dir`` (the ``examples/`` directory of a source checkout, ``None`` in a
-wheel install), ``validate_preset_id`` (a preset id may not escape that directory),
-``read_json_file`` and ``load_preset_json``.
-
 ``find_examples_dir`` reads ``parents[4]`` because this file is four directories below the
 repository root: moving the file means changing the number. A wrong depth returns
-``None``, not an error, and the dashboard then lists no presets (``TestFindExamplesDir``
-pins the directory). Imports no other module of the package.
+``None``, not an error, and the dashboard then lists no presets. Imports no other module
+of the package.
 """
 
 from __future__ import annotations
@@ -21,18 +17,17 @@ from fsm_llm.security import resolve_within
 
 
 def find_examples_dir() -> Path | None:
-    """Locate the examples/ directory."""
+    """The ``examples/`` directory of a source checkout, ``None`` in a wheel install."""
     # parents[4] is the repo root: src/fsm_llm/monitor/instance_manager/examples.py
-    # (parents[3] was the root for the old single module instance_manager.py).
     base = Path(__file__).resolve().parents[4] / "examples"
     return base if base.exists() else None
 
 
 def validate_preset_id(preset_id: str, base: Path) -> Path:
-    """Validate a preset ID against path traversal and resolve to a file path.
+    """The file of a preset ID under *base*.
 
-    Raises ``ValueError`` if the ID is invalid or escapes the base directory.
-    Raises ``FileNotFoundError`` if the resolved path is not an existing ``.json`` file.
+    ``ValueError`` for an ID that is invalid or escapes the base directory,
+    ``FileNotFoundError`` when the path is not an existing ``.json`` file.
     """
     if ".." in preset_id or preset_id.startswith("/"):
         raise ValueError("Invalid preset ID")
@@ -69,7 +64,7 @@ def read_json_file(path: Path) -> Any:
 def load_preset_json(preset_id: str) -> dict[str, Any]:
     """Read an example FSM preset by ID.
 
-    Raises ``FileNotFoundError`` (no examples directory, or no such preset),
+    ``FileNotFoundError`` (no examples directory, or no such preset),
     ``ValueError`` (an ID that escapes the examples directory) or the JSON and
     OS errors of reading the file.
     """

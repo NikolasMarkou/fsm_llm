@@ -1,18 +1,13 @@
 """Read-only browse of a durable ``EventLog`` for the dashboard: the logs, one log's
 timeline, and the runs they hold.
 
-Only the public readers are used (``conversation_ids``, ``query``, ``read``,
-``usage_from_events``, and for the runs ``run_marks`` and ``fold_stack``): nothing
-here appends, forks, resumes or prunes, and a log the host owns is never locked. A shown event is its envelope (``seq``,
-``ts``, ``type``, ``frame``) plus the fields ``SHAPE_FIELDS`` allows for its
-type (ids, names, counts, outcomes, codes): never a ``*_ref``, a blob, a
-prompt, a reply or user text, whatever the privacy level of the log. A log
-file that is a symbolic link is skipped (the reader would follow it).
-
-A page costs one ``lstat`` of its own log and a cached usage fold: an
-unchanged file (same path, ``st_mtime_ns`` and ``st_size``) is folded once,
-and at most ``MAX_EVENTLOG_USAGE_CACHE`` folds are kept. A log with a damaged
-line is shown up to it (``skipped`` 1, ``corrupt_after_seq``).
+Only the public readers are used: nothing here appends, forks, resumes or
+prunes, and a log the host owns is never locked. A shown event is its envelope
+(``seq``, ``ts``, ``type``, ``frame``) plus the shape fields of its type (ids,
+names, counts, outcomes, codes): never a ``*_ref``, a blob, a prompt, a reply
+or user text, whatever the privacy level of the log. A log file that is a
+symbolic link is skipped (the reader would follow it). A log with a damaged
+line is shown up to it.
 """
 
 from __future__ import annotations
@@ -137,13 +132,13 @@ def timeline(
 
     At most ``MAX_EVENTLOG_EVENTS`` events after ``since_seq`` (``next_seq`` is
     the last ``seq`` shown when an event follows it, else None). ``usage`` is the
-    fold of the whole readable log (``runtime.usage``, cached), shown beside the
-    meter, never added to it; it carries ``by_role`` (``usage_by_role``) only when a call of
-    the log has a role label. A damaged line stops the reading there: ``skipped``
-    is 1 and ``corrupt_after_seq`` the last readable ``seq`` (else 0 and None).
-    Raises ``FileNotFoundError`` (404) for an id the runtime refuses or with no
-    regular log file; the id is checked by ``check_conversation_id`` before the
-    one ``lstat`` of its own path, so no path is built from unchecked text.
+    cached fold of the whole readable log, shown beside the meter, never added
+    to it; it carries ``by_role`` only when a call of the log has a role label.
+    A damaged line stops the reading there: ``skipped`` is 1 and
+    ``corrupt_after_seq`` the last readable ``seq`` (else 0 and None).
+    ``FileNotFoundError`` for an id the runtime refuses or with no regular log
+    file; the id is checked before the one ``lstat`` of its own path, so no
+    path is built from unchecked text.
     """
     try:
         check_conversation_id(conversation_id)
@@ -185,20 +180,15 @@ def timeline(
 def runs(log: EventLog) -> dict[str, Any]:
     """``{runs, truncated}``: the runs among the listed logs, open ones first.
 
-    Interface contract: one row per log that holds a ``run/start``, of the first
+    One row per log that holds a ``run/start``, of the first
     ``MAX_EVENTLOG_CONVERSATIONS`` regular logs (``truncated`` when that bound was
-    reached). A row is ``{handle, executable, status, reason, waiting, state,
-    parent, children, members, memory, notices, damaged}``: ``status`` is ``open``
-    or the status of the ``run/end``; ``waiting`` is ``awaiting_notice`` or
-    ``awaiting_approval`` for an open run whose top frame waits on a record of
-    its own, ``needs_user_input`` for one marked so, else None; ``parent`` and
-    ``children`` link spawned runs; ``members`` are the roster NAMES (the ``as``
-    of the run's spawn records and, for the root of a team tree, the roster of
-    its ``team-<root>`` stream); ``memory`` is the buffer and key NAMES of that
-    stream's memory without its hidden buffers, empty for a run that is not the
-    root of a team tree; ``notices`` counts sent and delivered per name and
-    source. Names, ids, codes and counts only: no value, payload, prompt or
-    reply. A log that cannot be read is left out or shown up to its damage.
+    reached). ``status`` is ``open`` or the status of the ``run/end``; ``waiting``
+    is ``awaiting_notice`` or ``awaiting_approval`` for an open run whose top
+    frame waits on a record of its own, ``needs_user_input`` for one marked so,
+    else None; ``members`` are roster NAMES and ``memory`` the buffer and key
+    NAMES of a team tree's memory without its hidden buffers; ``notices`` counts
+    sent and delivered per name and source. Names, ids, codes and counts only:
+    no value, payload, prompt or reply.
     """
     ids = list_logs(log)
     rows: list[dict[str, Any]] = []
@@ -340,10 +330,9 @@ def _spawned_members(stack: StackProjection | None) -> list[str]:
 def _add_team(log: EventLog, row: dict[str, Any]) -> None:
     """Add to the *row* of a root run the names of its tree's team memory, if it has one.
 
-    A ``Runner(team=True)`` keeps the roster and the memory of a tree in the stream
-    ``team-<root>``. Names leave and nothing else: a roster key whose value is a text, and
-    the key names of the buffers that are not hidden, through ``redact_context`` (a
-    secret-looking name is dropped). A stream that is a link or cannot be read adds nothing.
+    The stream is ``team-<root>``. Names leave and nothing else: a roster key whose value
+    is a text, and the key names of the buffers that are not hidden, through
+    ``redact_context``. A stream that is a link or cannot be read adds nothing.
     """
     stream = Path(log.root) / LOG_DIR / f"team-{row['handle']}{LOG_SUFFIX}"
     if not _is_regular(stream):

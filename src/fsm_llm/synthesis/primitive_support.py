@@ -1,22 +1,12 @@
-"""
-What the graph and library primitives (``primitives.py``) share: the argument checks, the size
-bound, the finding rows and the rule that a definition in a result is shipped unedited.
+"""What the graph and library primitives (``primitives.py``) share: the argument
+checks, the size bound, the finding rows and the rule that a definition in a result
+is shipped unedited.
 
-Interface contract (caller: ``primitives``):
-
-- ``Stop(result)`` is raised inside a tool body to END the call with *result*; ``stops`` is the
-  decorator that turns it into the return value.
-- ``failed(reason, **extra)`` is the failure VALUE ``{"status": "failed", "reason": ...}``.
-- ``name_list``, ``goal_text`` and ``arg`` check a call argument and raise ``ToolArgumentError`` (a malformed
-  argument is an error, not a result); ``size_problem`` is ``too-large``, ``bad-document`` or ``None``.
-- ``capped(findings, *rows)`` is ``{"findings", "more"}``: gate findings as rows, then *rows*, at most
-  ``GRAPH_MAX_FINDINGS``; ``row`` builds one defanged, capped row.
-- ``shipped(definition)`` returns the definition or ends the call ``malformed_output``/
-  ``unsafe-result`` when it is over the size cap or ``filter_context`` would change it.
-- ``entry(record)`` is the identity of a library record (digest, name, version, lifecycle).
-- Stored text is untrusted: ``labelled_text`` puts ``PROCEDURE_UNTRUSTED_LABEL`` before a stored
-  line, ``labelled`` makes a stored definition the value of that label and ``unlabelled`` reads
-  it back.
+``Stop(result)`` raised inside a tool body ends the call with *result*, and
+``stops`` turns it into the return value. ``failed`` builds the failure VALUE;
+``arg``, ``name_list`` and ``goal_text`` raise ``ToolArgumentError`` (a malformed
+argument is an error, not a result). Stored text is untrusted and leaves only
+through ``labelled_text`` and ``labelled``.
 """
 
 from __future__ import annotations
@@ -88,7 +78,8 @@ def goal_text(tool: str, value: Any) -> str:
 
 
 def size_problem(value: Any) -> str | None:
-    """``too-large`` or ``bad-document`` (not JSON, or too deep to measure), else ``None``."""
+    """``too-large`` or ``bad-document`` (not JSON, or too deep to measure), else
+    ``None``."""
     try:
         size = len(json.dumps(value, separators=(",", ":")))
     except (TypeError, ValueError, RecursionError):
@@ -110,7 +101,8 @@ def row(
 
 
 def capped(findings: Iterable[GateFinding], *rows: dict[str, str]) -> dict[str, Any]:
-    """The findings of a gate report as rows, then *rows*, at most ``GRAPH_MAX_FINDINGS``."""
+    """``{"findings", "more"}``: the findings of a gate report as rows, then *rows*,
+    at most ``GRAPH_MAX_FINDINGS``."""
     cut = GRAPH_FINDING_CHARS
     every = [
         row(f.gate, f.code, f.state, f.message, GateReport((f,)).repair_text(cut))
@@ -124,8 +116,9 @@ def capped(findings: Iterable[GateFinding], *rows: dict[str, str]) -> dict[str, 
 
 
 def shipped(definition: Any) -> dict[str, Any]:
-    """*definition* as a result carries it; it is small and ``filter_context`` changes nothing
-    in it, else the call stops (never an edited copy of what the caller wrote)."""
+    """*definition* as a result carries it: within the size cap and unchanged by
+    ``filter_context``, else the call stops ``malformed_output``/``unsafe-result``
+    (never an edited copy of what the caller wrote)."""
     if (
         size_problem(definition)
         or not isinstance(definition, dict)
@@ -136,27 +129,27 @@ def shipped(definition: Any) -> dict[str, Any]:
 
 
 def labelled_text(text: str, limit: int) -> str:
-    """Stored procedure *text* as a result carries it: one defanged line under the label."""
+    """Stored procedure *text* as a result carries it: one defanged line under the
+    label."""
     return f"{PROCEDURE_UNTRUSTED_LABEL} {safe_text(text, limit)}".rstrip()
 
 
 def labelled(definition: dict[str, Any]) -> dict[str, Any]:
-    """A stored *definition* as a result carries it: the value of one key that IS the label, so
-    a prompt that renders the result, or a ``returns`` of it, shows the label first."""
+    """A stored *definition* as a result carries it: the value of one key that IS
+    the label, so a prompt that renders the result shows the label first."""
     return {PROCEDURE_UNTRUSTED_LABEL: definition}
 
 
 def unlabelled(definition: Any) -> Any:
-    """The definition inside ``labelled``'s form, or *definition* itself: the graph primitives
-    take what ``library_get`` returned."""
+    """The definition inside ``labelled``'s form, or *definition* itself."""
     if isinstance(definition, dict) and set(definition) == {PROCEDURE_UNTRUSTED_LABEL}:
         return definition[PROCEDURE_UNTRUSTED_LABEL]
     return definition
 
 
 def entry(record: Any) -> dict[str, str]:
-    """The identity of a library record: digest, name (stored text, under the label), version
-    and lifecycle."""
+    """The identity of a library record: digest, name (stored text, under the
+    label), version and lifecycle."""
     return {
         "digest": record.digest,
         "name": labelled_text(record.name, 80),

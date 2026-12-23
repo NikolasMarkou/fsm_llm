@@ -1,56 +1,15 @@
 """What the builder routes accept and say for a design session.
 
-Pure functions, no route and no state: the request side (``parse_command``: a command name
-and its arguments, checked by name and type, into one call on a ``DesignSession``) and the
-reply side (``design_body``: the fields a builder reply carries when its session is a
-design session). The routes of ``routes_builder`` and ``routes_fsm`` do the locking, the
-worker threads and the HTTP statuses; this module only decides what is acceptable and how
-it is worded. Every text a reply carries is already plain (defanged, capped) by the design
-package; the page still escapes it.
+Pure functions, no route and no state: ``parse_command`` turns a command name and its
+arguments into one call on a ``DesignSession`` and ``design_body`` builds the fields of a
+reply. The routes do the locking, the worker threads and the HTTP statuses. Every text a
+reply carries is already plain (defanged, capped) by the design package; the page still
+escapes it.
 
-Interface contract
-------------------
-``COMMANDS``
-  the commands ``POST /api/builder/command`` runs.
-``parse_command(command, args) -> Callable[[DesignSession], DesignReply]``
-  checks the command name and each argument (name, type, range) and returns the call to
-  run on a session. Raises ``HTTPException`` 400 with a plain ``detail`` for an unknown
-  command, an unknown or missing argument or a wrong type. It never reads the session, so
-  a bad request is refused before any slot is taken. The arguments:
-
-  - ``show``, ``check``, ``undo``, ``redo``: none.
-  - ``diff``: ``a`` and ``b`` (positive integers, both optional).
-  - ``goto``: ``number``.
-  - ``fix``: exactly one of ``numbers`` (a list of positive integers), ``all`` (true) or
-    ``run`` (true: the last failed test run).
-  - ``try``: ``messages`` (a list of texts) and ``inputs`` (a mapping of texts to texts),
-    both optional (their size limits are the run port's, a report of status ``refused``).
-  - ``adopt``: ``document`` (a JSON object).
-  - ``save``: ``name`` (at most ``MAX_LIBRARY_NAME_LENGTH`` characters, optional: the name
-    this session saved under, else the loaded name) and ``allow_invalid`` (a boolean,
-    default false). Writes the current draft to the library through
-    ``DesignSession.save``, which owns the rules; no model call. A refusal is a 200 with
-    ``reply_kind`` ``refused`` and a ``reason``: ``invalid`` (the draft has check errors;
-    the page asks "save anyway" and sends ``allow_invalid``), ``exists`` (a name this
-    session does not own) or ``changed`` (an owned one somebody else changed since it was
-    loaded or saved). There is no ``overwrite`` argument: only what the session owns is
-    replaced. The reply names the file relative to the library, never an absolute path.
-  - ``save_session``: ``name`` (as for ``save``, optional: the name already kept, else the
-    loaded name; the library judges it). The session is kept in the library's ``design``
-    folder and every later change is written to it; no model call. A refusal (no library,
-    a name that exists and was not made by this session) is a 200 ``refused``.
-
-``design_body(session, reply, internal_state) -> dict``
-  the fields every builder reply of a design session carries: ``is_complete``,
-  ``internal_state``, ``design`` (the reply's own snapshot, else a fresh one) and, with a
-  reply, ``reply`` and ``response`` (the same text; ``response`` is the field older
-  clients read), ``reply_kind`` and ``reason`` when the reply has one (``invalid``,
-  ``exists`` and ``changed`` for ``save``, ``bound`` for a ``fix run`` refused because the
-  try's own time bound ended it). For a session that has a draft it also carries
-  ``artifact``, ``artifact_json``, ``artifact_type``, ``is_valid``, ``runnable``,
-  ``validation_errors``, ``validation_warnings`` and ``repair_rounds_used`` from the
-  CURRENT version, never from the agent (an edit through the op lane or an undo does not
-  move the agent's own result).
+A command the session cannot apply (a ``save`` of an invalid draft, a name the session
+does not own) is no error here: the session answers ``reply_kind`` ``refused`` with a
+``reason``. ``save`` has no ``overwrite`` argument: only what the session owns is
+replaced.
 """
 
 from __future__ import annotations
@@ -265,7 +224,12 @@ _PLAIN_CALLS: dict[str, Call] = {
 
 
 def parse_command(command: str, args: Mapping[str, Any]) -> Call:
-    """The call a command and its arguments make on a session; see the module contract."""
+    """The call a command and its arguments make on a session.
+
+    ``HTTPException`` 400 with a plain ``detail`` for an unknown command, an unknown or
+    missing argument or a wrong type. It never reads the session, so a bad request is
+    refused before any slot is taken.
+    """
     if command not in COMMANDS:
         shown = command[:40] if isinstance(command, str) else ""
         raise _bad(f"unknown command {shown!r}; the commands are {', '.join(COMMANDS)}")
@@ -298,7 +262,13 @@ def design_body(
     reply: DesignReply | None,
     internal_state: dict[str, Any],
 ) -> dict[str, Any]:
-    """The fields of a builder reply of a design session; see the module contract."""
+    """The fields of a builder reply of a design session.
+
+    ``design`` is the reply's own snapshot, else a fresh one. ``reply`` and ``response``
+    are the same text (``response`` is the field older clients read). The result fields
+    come from the CURRENT version, never from the agent: an edit through the op lane or
+    an undo does not move the agent's own result.
+    """
     design = reply.design if reply is not None else session.snapshot().as_dict()
     body: dict[str, Any] = {
         "is_complete": session.is_complete(),

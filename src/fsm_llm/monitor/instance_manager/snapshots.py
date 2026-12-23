@@ -1,9 +1,7 @@
 """Conversation snapshots and the activity list of ``InstanceManager``.
 
-``snapshot_from_api`` (one conversation of one ``API`` as a ``ConversationSnapshot``,
-fail-closed on internal keys) and ``SnapshotsMixin``: the queries over the attached API
-and every managed FSM, the cache of ended conversations, and the unified activity list of
-FSM conversations and agents.
+``snapshot_from_api`` fails closed on internal keys; ``SnapshotsMixin`` holds the queries
+over the attached API and every managed FSM and the cache of ended conversations.
 """
 
 from __future__ import annotations
@@ -139,7 +137,7 @@ class SnapshotsMixin(_InstanceSurface):
         self, conversation_id: str
     ) -> ConversationSnapshot | None:
         """Find and return a conversation snapshot from any FSM instance."""
-        # Check the attached API first (snapshot the reference under lock; D-003)
+        # Check the attached API first (snapshot the reference under lock)
         with self._lock:
             attached_api = self._attached_api
         if attached_api is not None:

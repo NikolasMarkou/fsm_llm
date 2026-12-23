@@ -1,9 +1,7 @@
-"""
-CLI entry point for fsm_llm.monitor.
+"""CLI entry point for fsm_llm.monitor: ``fsm-llm-monitor`` and
+``python -m fsm_llm.monitor`` (``--help`` lists the flags).
 
-Usage:
-    python -m fsm_llm.monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--roles FILE] [--tools DIR] [--env-file PATH]
-    fsm-llm-monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--roles FILE] [--tools DIR] [--env-file PATH]
+Everything a flag names is read and checked before the server is imported.
 """
 
 from __future__ import annotations
@@ -236,8 +234,8 @@ def _preflight(
             report_error("fsm-llm-monitor", f"error: --roles: {e}")
             sys.exit(CLI_EXIT_FAILURE)
 
-    # The operator's tool files are EXECUTED here, before the server starts, and only from this flag
-    # (plan 6790f902 D-003): a directory that is missing or is a file is one line and exit 1.
+    # The operator's tool files are EXECUTED here, before the server starts, and only from this
+    # flag: a directory that is missing or is a file is one line and exit 1.
     tools = None
     if args.tools:
         from .pipeline import load_tools

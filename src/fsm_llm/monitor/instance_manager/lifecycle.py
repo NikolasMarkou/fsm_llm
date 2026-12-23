@@ -1,9 +1,6 @@
 """Registration, ending and teardown of instances of ``InstanceManager``.
 
-``LifecycleMixin``: ``_register_instance`` (make room, add, announce), ``end_instance``
-and ``_teardown`` (shared with ``close``), ``_make_room`` (evict the oldest finished
-instance) and ``_close_fsm_api``, which closes a managed FSM's API BEFORE it detaches the
-global handlers.
+Eviction, ``api.close()`` and a thread join always run outside ``_lock``.
 """
 
 from __future__ import annotations
@@ -42,7 +39,8 @@ class LifecycleMixin(_InstanceSurface):
         """End every live conversation of a manager-owned FSM API, then detach
         the global collector's handlers.
 
-        Close before unregistering (``api.close()`` fires END_CONVERSATION and an inactive handler records nothing), with the unregister in a ``finally``; a caller-owned API (``attach_api``) is left alone.
+        Close before unregistering: ``api.close()`` fires END_CONVERSATION and an
+        inactive handler records nothing.
         """
         api = inst.api
         try:
@@ -64,8 +62,11 @@ class LifecycleMixin(_InstanceSurface):
         """Make room for ``managed``, add it with its collector and announce
         the launch.
 
-        Callers build and validate everything that can fail before this, so a refused request never evicts the oldest finished instance.
-        The capacity checks and the insert are one ``_lock`` hold while eviction (``_make_room``) stays outside it; a launch that finds its room taken makes room again, at most ``MAX_ROOM_ATTEMPTS`` times.
+        Callers build and validate everything that can fail before this, so a refused
+        request never evicts the oldest finished instance. The capacity checks and the
+        insert are one ``_lock`` hold while eviction (``_make_room``) stays outside it; a
+        launch that finds its room taken makes room again, at most ``MAX_ROOM_ATTEMPTS``
+        times.
         """
         instance_id = managed.instance_id
         for attempt in range(1, MAX_ROOM_ATTEMPTS + 1):

@@ -1,5 +1,4 @@
-"""
-Constants for the fsm_llm.synthesis package.
+"""Constants for the fsm_llm.synthesis package.
 
 Only names this package owns live here. Core names (``RESERVED_CONTEXT_KEYS``,
 the internal-prefix and secret-name rules) stay in ``fsm_llm.constants`` and are
@@ -9,6 +8,8 @@ read from there, never copied.
 from __future__ import annotations
 
 from fsm_llm.core.definitions import DEFAULT_SYNTHESIS_RESULT_KEY
+
+# the judge is not distinct from the executor or the compiler (a gate code, not a Reason)
 from fsm_llm.simulation.exceptions import (
     CODE_JUDGE_NOT_DISTINCT as CODE_JUDGE_NOT_DISTINCT,
 )
@@ -25,7 +26,6 @@ MAX_SCENARIO_TURN_CHARS = 300
 # the kinds a writer may add ---
 GATE_SIMULATION = "G6b"
 CODE_SIMULATION_INCOMPLETE = "simulation-incomplete"
-# the judge is not distinct from the executor or the compiler (a gate code, not a Reason)
 HAPPY_KIND = "happy"
 GENERATED_KINDS = ("missing_info", "correction", "off_topic", "adversarial")
 

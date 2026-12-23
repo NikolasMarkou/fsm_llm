@@ -1,5 +1,4 @@
-"""
-Exception hierarchy for the fsm_llm.synthesis package.
+"""Exception hierarchy for the fsm_llm.synthesis package.
 
 Rooted at ``fsm_llm.core.definitions.FSMError`` so a caller catching the framework's
 base error also catches every synthesis failure.
@@ -19,10 +18,10 @@ class SynthesisError(FSMError):
 
 
 class SynthesisRefusedError(SynthesisError):
-    """A procedure was refused on purpose (policy, approval, depth).
+    """A procedure was refused on purpose (a policy, an approval, the judge).
 
-    ``code`` is one of the fixed reason codes in ``constants`` (for example
-    ``approval_denied``); callers branch on it, never on the message.
+    ``code`` is a ``core.codes.Reason`` value or ``judge_not_distinct``; callers
+    branch on it, never on the message.
     """
 
     def __init__(
@@ -38,6 +37,7 @@ class SynthesisRefusedError(SynthesisError):
 class LibraryError(SynthesisError, LibraryFailure):
     """The procedure library is unreadable, corrupt, unwritable or inconsistent.
 
-    A corrupt file is never overwritten; a human fixes it. Not ``fsm_llm.core.fsm_library.
-    LibraryError`` (the library of FSMs and executables): both share the root ``LibraryFailure``.
+    A corrupt file is never overwritten; a human fixes it. Not
+    ``fsm_llm.core.fsm_library.LibraryError`` (the library of FSMs and
+    executables): both share the root ``LibraryFailure``.
     """

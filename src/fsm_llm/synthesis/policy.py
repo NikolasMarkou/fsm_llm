@@ -1,19 +1,12 @@
-"""
-Synthesis policy: the limits and the G5 policy gate.
+"""Synthesis policy: the limits and the G5 policy gate.
 
-A compile is model-written JSON, so it is untrusted. This module holds the
-closed rules every compile must meet (``check_policy``, gate G5) and the one
-decision about when a human must approve it (``needs_approval``). Pure
-functions over plain dicts: no LLM, no I/O, no logging. Nothing here raises on
-a hostile compile.
+A compile is model-written JSON, so it is untrusted. Pure functions over plain
+dicts: no LLM, no I/O, no logging, and nothing here raises on a hostile compile.
 
-The text rules are one generic walk over the whole document on purpose: a
-per-field list would miss the next field.
-
-G5 judges the RAW compile, so a classification entry is judged by an allow-list of keys
-(`model` and `prompt_config` refused), a priority must be a real int and
-`validation_rules.pattern` is refused (ReDoS); never a deny-list or a safe subset of patterns,
-and `_key_names` is the one table of name positions.
+G5 judges the RAW compile by allow-lists, never a deny-list or a safe subset of
+regex patterns. The text rules are one generic walk over the whole document on
+purpose (a per-field list would miss the next field), and `_key_names` is the one
+table of name positions.
 """
 
 from __future__ import annotations
@@ -90,9 +83,8 @@ _INTENT_KEYS = frozenset({"name", "description"})
 
 
 def _rate(name: str, value: Any, *, open_low: bool = False) -> float:
-    """A policy fraction as a float: an ``int`` or ``float`` (not a ``bool``) from
-    0, or above 0 when ``open_low``, up to 1. ``SynthesisError`` otherwise (NaN,
-    infinity and out-of-range included); never clamped."""
+    """A policy fraction as a float: a number (not a ``bool``) from 0, or above 0
+    when ``open_low``, up to 1. ``SynthesisError`` otherwise; never clamped."""
     number = isinstance(value, (int, float)) and not isinstance(value, bool)
     # the comparisons are False for NaN; an int is compared exactly
     if not (number and (0 < value if open_low else 0 <= value) and value <= 1):
@@ -106,30 +98,23 @@ def _rate(name: str, value: Any, *, open_low: bool = False) -> float:
 class SynthesisPolicy:
     """The closed rules of one synthesis registry.
 
-    Interface contract (callers: the compile tools, G5, the graph tools):
-        Every integer limit must be an ``int`` (not a ``bool``, ``float`` or
-        ``str``) from its minimum (1; ``max_repair_rounds`` 0) to ``2**63 - 1``.
-        ``max_fields_per_state`` caps the distinct key names one state
-        extracts (each is a cheap-model call per child step).
-        ``reuse_min_score`` is an ``int`` or ``float`` from 0 to 1.
-        ``max_sim_turns``, ``sim_trials``, ``max_simulation_seconds`` and
-        ``max_simulation_calls`` bound the G6b simulation (turns per scenario,
-        trials per scenario, wall seconds and model calls for one run);
-        ``max_simulation_rounds`` is how many runs one compile may spend;
-        ``require_simulation`` (a ``bool``) makes a compile without a
-        simulator an error and skips a stored record that lacks ``G6b``;
-        ``min_pass_rate`` is its bar, an ``int`` or ``float`` above 0 up to 1
-        (0 would pass every simulation).
-        ``trust_after_successes`` is ``None`` or an ``int`` from 1.
-        ``allowed_tools`` is a collection of non-blank names (a bare string is
-        refused); it is stored as a ``frozenset``. ``allowed_executables`` is the same for the
-        executable ids a ``call`` state of a compile may name (default: none). ``require_approval`` is a
-        ``bool``. ``allow_classification`` (a ``bool``, default False) puts the
-        classification paragraph in the compile prompt (``prompts.system_prompt``
-        reads it, G5 does not): set it only when the interface that runs the
-        procedures implements ``complete``. A bad value raises ``SynthesisError``
-        at construction and is never clamped; ``dataclasses.replace`` validates
-        again.
+    A bad value raises ``SynthesisError`` at construction and is never clamped
+    (``dataclasses.replace`` validates again). An integer limit is a real ``int``
+    from 1 (``max_repair_rounds`` from 0); a flag is a real ``bool``.
+
+    - ``max_fields_per_state``: the distinct key names one state extracts.
+    - ``max_sim_turns``, ``sim_trials``: turns and trials per G6b scenario;
+      ``max_simulation_seconds``, ``max_simulation_calls``: the bounds of one G6b
+      run; ``max_simulation_rounds``: runs per compile.
+    - ``require_simulation``: a compile without a simulator is an error and a
+      stored record that lacks ``G6b`` is skipped.
+    - ``min_pass_rate``: the G6b bar, above 0 up to 1. ``reuse_min_score``: 0 to 1.
+    - ``allowed_tools``, ``allowed_executables``: collections of non-blank names (a
+      bare string is refused); the second is the executable ids a ``call`` state
+      of a compile may name.
+    - ``allow_classification``: adds the classification rule to the compile prompt
+      (G5 does not read it). Set it only when the interface that runs the
+      procedures implements ``complete``.
     """
 
     max_states: int = 12
@@ -215,10 +200,9 @@ class SynthesisPolicy:
 class PolicyFinding:
     """One G5 defect: plain data, no logging.
 
-    ``code`` is one of the fixed codes of ``check_policy``; ``state`` is the
-    state id it sits at (``""`` for the document); ``message`` quotes ids and
-    key names, each capped. All of it may be model-authored: a caller defangs
-    it before it reaches a prompt.
+    ``code`` is a fixed code of ``check_policy``; ``state`` is the state id (``""``
+    for the document); ``message`` quotes capped ids and key names. All of it may be
+    model-authored: a caller defangs it before it reaches a prompt.
     """
 
     code: str
@@ -244,8 +228,8 @@ def _edges(state: dict[str, Any]) -> Iterator[dict[str, Any]]:
 
 
 def _expression_names(position: Position, expression: object) -> Iterable[str]:
-    """The names G5 judges one expression by: every segment of a ``var`` path, as the eval gate
-    reads it, and the visit counter as a reserved name. Malformed logic is gate G1's finding."""
+    """The names G5 judges one expression by (``expression_reads``). Malformed logic
+    is gate G1's finding."""
     if position in (Position.SET_READ, Position.INPUT_READ, Position.CONDITION_READ):
         return expression_reads(expression)[0]
     return ()
@@ -274,13 +258,8 @@ def _key_names(state: dict[str, Any]) -> Iterator[str]:
 
 
 def _extracted_names(state: dict[str, Any]) -> set[str]:
-    """The distinct names a state's extractions cover, read from the raw dict.
-
-    A superset of the keys the pipeline mints an extraction for
-    (``KindSpec.minted_keys`` in ``core/state_kinds.py``): the explicit
-    ``field_extractions``, the ``classification_extractions`` fields,
-    ``required_context_keys`` and the keys the state's own edges require.
-    """
+    """The distinct names a state's extractions cover, read from the raw dict: a
+    superset of the keys the pipeline mints an extraction for."""
     names: set[str] = set()
     for extraction in items_of(state.get("field_extractions")) + items_of(
         state.get("classification_extractions")
@@ -323,11 +302,10 @@ def _setting_problems(state: dict[str, Any]) -> Iterator[tuple[str, str]]:
 
 
 def _text_problems(value: object, limit: int) -> set[str]:
-    """Codes for any string under ``value``: over ``limit`` characters, or
-    holding a control or format character (a line break and a tab are fine) or
-    a lone surrogate. Iterative: a 20,000-deep document must not recurse. Each
-    container is read once (``seen``, by identity): a hand-built cyclic object
-    (JSON cannot make one) ends the walk instead of looping for good."""
+    """Codes for any string under ``value``: over ``limit`` characters, or holding a
+    control or format character (a line break and a tab are fine) or a lone
+    surrogate. Iterative (a deep document must not recurse); each container is read
+    once by identity, so a cyclic object ends the walk."""
     found: set[str] = set()
     todo = [value]
     seen: set[int] = set()
@@ -377,29 +355,17 @@ _STATE_MESSAGES = {
 def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
     """Gate G5: judge a raw compile against ``policy``.
 
-    Interface contract (callers: the gate runner, the compiler's repair loop):
-        data: the compile exactly as parsed, BEFORE any typed load (an earlier
-        gate owns typed errors), so any shape is tolerated. Returns the
-        findings, in document order, each ``gate="G5"`` with a code from
-        ``too-many-states``, ``too-many-transitions``, ``too-many-fields`` (more distinct extracted
-        names in a state than ``max_fields_per_state``), ``text-too-long``,
-        ``unknown-key``, ``persona-set``, ``roles-set`` (a non-empty ``roles`` table of
-        the definition: the whole table is refused, not its entries), ``role-set`` (a
-        state ``role``), ``reserved-key``,
-        ``internal-key``, ``secret-key``, ``control-text``,
-        ``priority-reserved``, ``priority-type``, ``model-setting`` (a
-        classification entry's ``model`` or ``prompt_config``), ``regex-pattern``,
-        ``completion-tool-not-allowed``, ``nested-synthesize``, ``origin-set`` (a state ``origin``), ``template-set`` (a top-level ``template`` key or any key of the expander's syntax: ``$``, ``$each``, ``$key``, ``$value``), ``handler-only-key`` (a ``set`` or
-        ``clear`` key the document lists in ``handler_only_keys``), ``call-state`` (a state
-        that names a ``call`` target ``allowed_executables`` does not list, or a ``parallel`` or ``wait``
-        state), ``call-setting`` (a call that sets ``eval``, ``preserve_history``, ``spawn``, ``inbox``,
-        ``as`` or ``handle_key``), ``call-key`` (a context key or call parameter of a call state V7
-        refuses) or ``bad-shape``
-        (a part that is not the object or list it must be); ``[]`` means the
-        compile passes. Raw versus loaded: a lax load coerces only the
-        priority, so only that is type-checked; every other rule reads a
-        ``str``, list or dict, which a load never converts. Never raises,
-        never mutates ``data``.
+    ``data`` is the compile exactly as parsed, before any typed load, so any shape
+    is tolerated. Returns the findings in document order (``[]`` passes), each with
+    one of the codes ``too-many-states``, ``too-many-transitions``,
+    ``too-many-fields``, ``text-too-long``, ``control-text``, ``unknown-key``,
+    ``persona-set``, ``roles-set``, ``role-set``, ``origin-set``, ``template-set``,
+    ``reserved-key``, ``internal-key``, ``secret-key``, ``handler-only-key``,
+    ``priority-reserved``, ``priority-type``, ``model-setting``, ``llm-setting``,
+    ``regex-pattern``, ``completion-tool-not-allowed``, ``nested-synthesize``,
+    ``call-state``, ``call-setting``, ``call-key`` or ``bad-shape``. Only the
+    priority is type-checked, because a lax load coerces nothing else. Never
+    raises, never mutates ``data``.
     """
     out: list[PolicyFinding] = []
     seen: set[tuple[str, str, str]] = set()

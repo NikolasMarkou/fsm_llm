@@ -1,17 +1,14 @@
-"""
-G6a, the dead-edge dry run: edges the real evaluator can never take.
+"""G6a, the dead-edge dry run: edges the real evaluator can never take.
 
-G3 and G4 count every value test as satisfiable, so a compile can pass them
-and still hold an edge no context ever opens (a bool field gated on ``== "yes"``).
-This gate searches a small, type-aware pool of values per key through
-``TransitionEvaluator`` itself and reports what no assignment fires. It is
-model-free and bounded (``MAX_ASSIGNMENTS`` per state, and ``MAX_FALLBACK_ASSIGNMENTS``
-for the whole best-effort witness search of one definition). Nothing here raises on a loaded definition,
-logs or does I/O.
+G3 and G4 count every value test as satisfiable, so a compile can pass them and
+still hold an edge no context opens (a bool field gated on ``== "yes"``). This
+gate searches a small, type-aware pool of values per key through
+``TransitionEvaluator`` itself. Model-free, bounded (``MAX_ASSIGNMENTS`` per state,
+``MAX_FALLBACK_ASSIGNMENTS`` per definition), no logging, no I/O.
 
-A finding must never be a false reject, so the gate is coarse on purpose: an edge is judged
-only inside a small fragment (anything else is unknown and counts as firing), and priority,
-ties and target collapse come from ``evaluate_transitions``, never from a copy of its rule.
+A finding must never be a false reject: an edge is judged only inside a small
+fragment, and priority, ties and target collapse come from
+``evaluate_transitions``, never from a copy of its rule.
 """
 
 from __future__ import annotations
@@ -144,11 +141,9 @@ def _finite(value: Any) -> bool:
 
 def _numbers(lits: list[Any]) -> list[float]:
     """The numeric partition: each numeric literal (a numeric string as its
-    number), 0 and 1, the midpoint of every adjacent pair and one step beyond
-    both ends. It decides every ``var <op> number`` the fragment allows. From
-    ``2**53`` up ``x + 1`` is absorbed by a float, so a step beyond a large end
-    doubles it as an ``int`` (also for an ``int`` no float can hold), and two such
-    ``int`` literals get the integer midpoint between them.
+    number), 0 and 1, the midpoint of every adjacent pair and one step beyond both
+    ends. From ``2**53`` up a float absorbs ``x + 1``, so the step beyond a large
+    end doubles it as an ``int`` (also for an ``int`` no float can hold).
     """
     found = {0.0, 1.0}
     huge: list[int] = []
@@ -180,12 +175,9 @@ def _strings(lits: list[Any]) -> list[str]:
 
 
 def _pool(narrow: tuple[str, tuple[str, ...]] | None, lits: list[Any]) -> list[Any]:
-    """The values tried for one key: absent first, then by kind. A key that is
-    not narrowed gets the filler, every literal (a string also upper-cased:
-    ``==`` ignores case), the numeric partition, 0, 1 and each numeric literal
-    also as a string (a numeric string orders and equals like its number), then
-    ``True``, ``False``, 0, 1 and ``POOL_STRINGS``. The order picks the witness:
-    a natural value before a coerced one."""
+    """The values tried for one key: absent first, then by kind. A string literal is
+    also tried upper-cased (``==`` ignores case) and a numeric one as a string. The
+    order picks the witness: a natural value before a coerced one."""
     kind, intents = narrow or ("any", ())
     exact = [v for v in lits if v is not None]
     points = _numbers(lits)
@@ -242,11 +234,10 @@ def _first_fires(
     limit: int | None = None,
     spent: list[int] | None = None,
 ) -> dict[int, dict[str, Any]] | None:
-    """Edge index -> the context (present keys only) of the FIRST assignment of
-    ``pools`` (at most ``limit`` of them, in product order) under which the
-    evaluator, run on ``state``, takes that edge's target and the edge passes,
-    for the ``wanted`` edges that have one; ``None`` on an evaluator error.
-    ``spent`` (one counter shared by many calls) gains one per assignment tried."""
+    """Edge index -> the context (present keys only) of the first assignment of
+    ``pools`` (at most ``limit``, in product order) under which the evaluator takes
+    that edge's target and the edge passes, for the ``wanted`` edges that have one.
+    ``None`` on an evaluator error. ``spent[0]`` gains one per assignment tried."""
     found: dict[int, dict[str, Any]] = {}
     for values in itertools.islice(itertools.product(*pools), limit):
         if spent is not None:
@@ -277,16 +268,12 @@ def _search(
     narrow: dict[str, tuple[str, tuple[str, ...]]],
     evaluator: TransitionEvaluator,
 ) -> tuple[dict[int, str], dict[int, dict[str, Any]]]:
-    """``(dead, witness)`` for the edges of ``state``. ``dead``: edge index ->
-    the keys it reads with their kinds, for each edge no assignment lets the
-    evaluator take. ``witness``: edge index -> the context (present keys only)
-    of the FIRST assignment under which the evaluator takes that edge's target.
-    An unknown edge is in neither. Only judged edges go to the search (an
-    unknown competitor left out can only make an edge easier to fire); a state
-    of a kind with no ``dryrun_judged`` (``llm``, ``call``, ``synthesize``)
-    yields nothing. A state whose pool product is over the cap has no ``dead``
-    (nothing is proven) and a ``witness`` only for the edges a bounded search
-    over their own keys opens.
+    """``(dead, witness)`` for the edges of ``state``. ``dead``: edge index -> the
+    keys it reads with their kinds, for each edge no assignment opens. ``witness``:
+    edge index -> the context of the first assignment that opens it. An unknown
+    edge is in neither, and only judged edges go to the search (a competitor left
+    out can only make an edge easier to fire). A state of a kind with no
+    ``dryrun_judged`` yields nothing.
     """
     edges = state.transitions or []
     scans = {i: _scan(t) for i, t in enumerate(edges)}
@@ -331,9 +318,8 @@ def _search(
 def _states(
     definition: FSMDefinition, inputs: Iterable[str]
 ) -> dict[str, tuple[dict[int, str], dict[int, dict[str, Any]]]]:
-    """The search of every state reachable over the edges, in definition order:
-    state id -> ``_search`` result. The one pass ``analyze_dryrun`` and
-    ``edge_witnesses`` both read."""
+    """State id -> ``_search`` result for every state reachable over the edges, in
+    definition order."""
     states = definition.states
     graph = {
         sid: [t.target_state for t in s.transitions or []] for sid, s in states.items()
@@ -360,18 +346,12 @@ def fallback_witness(
     spent: list[int] | None = None,
 ) -> dict[str, Any] | None:
     """A best-effort context under which the evaluator takes edge ``index`` of
-    ``state``, for an edge outside the fragment (arithmetic, a key against a
-    key). Never a verdict: only ``edge_witnesses(best_effort=True)`` calls it.
+    ``state``, for an edge outside the fragment (arithmetic, a key against a key).
 
-    Interface contract: ``narrow`` is ``_narrowing`` of the state. The keys are
-    the ones the edge reads (``var``); the pool is ``_pool`` over the scalar
-    literals at any depth plus sums and differences of the first
-    ``FALLBACK_LITERALS`` numbers, narrowed as for G6a. At most
-    ``MAX_ASSIGNMENTS`` assignments are tried, judged by the whole state, and
-    none once the shared counter ``spent`` (one per assignment tried, across
-    every edge of one ``edge_witnesses`` call) reaches ``MAX_FALLBACK_ASSIGNMENTS``.
-    Returns the present keys of the first that opens the edge, else None (also
-    for a dotted read or a computed name). Never raises.
+    ``narrow`` is ``_narrowing`` of the state. At most ``MAX_ASSIGNMENTS``
+    assignments are tried, and none once the shared counter ``spent`` reaches
+    ``MAX_FALLBACK_ASSIGNMENTS``. Returns the present keys of the first that opens
+    the edge, else None (also for a dotted read or a computed name). Never raises.
     """
     edges = state.transitions or []
     lits: list[Any] = []
@@ -413,15 +393,11 @@ def edge_witnesses(
     """For each state reachable over the edges: edge index -> the context under
     which the evaluator takes that edge's target.
 
-    Interface contract (caller: ``simulation.happy_path``; the same search as
-    ``analyze_dryrun``, run once more): ``definition`` a loaded
-    ``FSMDefinition``, ``inputs`` as there. A dead edge is absent; an edge
-    outside the fragment (unknown, it counts as firing) maps to ``None``; every
-    other edge maps to the present keys of the first assignment that opens it
-    (pool values, ``FILLER`` among them, are plain Python scalars). Never
-    raises. ``best_effort`` (``happy_path`` sets it) fills each such ``None``
-    from ``fallback_witness``; it adds a value, never removes a dead edge, and
-    ``analyze_dryrun`` never reads it.
+    The same search as ``analyze_dryrun``. A dead edge is absent; an edge outside
+    the fragment maps to ``None``; every other edge maps to the present keys of the
+    first assignment that opens it (plain Python scalars). ``best_effort`` fills
+    each ``None`` from ``fallback_witness``: it adds a value and never removes a
+    dead edge. Never raises.
     """
     found = {
         sid: {
@@ -450,14 +426,12 @@ def analyze_dryrun(
 ) -> list[FlowFinding]:
     """G6a: the dead edges of ``definition``, in definition order.
 
-    Interface contract (callers: ``run_gates`` on the raw compile, so
-    ``verify_stored`` re-runs it): ``definition`` a loaded ``FSMDefinition``,
-    ``inputs`` the key names the driver provides (never narrowed). Returns
-    plain ``FlowFinding`` rows (analysis ``"dry-run"``, messages quote state ids
-    and key names only): ``edge-unfireable`` (judged edge, no assignment of its
-    keys makes the evaluator choose its target) and ``terminal-unreachable`` (a
-    terminal reachable over the edges but not over the edges that can fire).
-    Logic outside the fragment is unknown and silent. Never raises.
+    ``inputs`` are the key names the driver provides (never narrowed). Returns
+    ``FlowFinding`` rows of analysis ``"dry-run"`` whose messages quote state ids
+    and key names only: ``edge-unfireable`` (no assignment of a judged edge's keys
+    makes the evaluator choose its target) and ``terminal-unreachable`` (a terminal
+    reachable over the edges but not over the edges that can fire). Logic outside
+    the fragment is unknown and silent. Never raises.
     """
     states = definition.states
     initial = definition.initial_state

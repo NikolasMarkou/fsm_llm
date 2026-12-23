@@ -31,10 +31,8 @@ _LLM_OPERATION_TIMEOUT = 120.0
 
 
 def timeout_detail(seconds: float, what: str = "LLM operation") -> str:
-    """The 504 text of a bounded model call: the cause and the remedy (a local model that
-    was unloaded can take longer than the cap to answer its first call; the worker thread
-    keeps running, so a retry usually finds the model loaded). ``"<what> timed out"`` is
-    the prefix clients match."""
+    """The 504 text of a bounded model call: the cause and the remedy. ``"<what> timed
+    out"`` is the prefix clients match."""
     return (
         f"{what} timed out after {seconds:g} s. The model may still be loading (a cold "
         "local model can take longer than that on its first call); wait a moment and retry."
@@ -90,15 +88,8 @@ def _clean_detail(text: str) -> str:
 def _raise_http(e: Exception, action: str) -> NoReturn:
     """Map a manager exception to an HTTP error (one mapping for all routes).
 
-    KeyError -> 404, TypeError (wrong instance type) / ValueError -> 400 (the pydantic URL
-    and input echo are stripped), LibraryError -> by its code (``_LIBRARY_STATUS``; ``io``
-    is a 500 with a generic detail), the synthesis library's own LibraryError (a launched host's
-    compile store) -> 500 ``synthesis library error``, OKFError / SkillError -> by their
-    ``details["code"]`` (``_KNOWLEDGE_STATUS``; ``io`` a 500 ``knowledge I/O error``, no code a
-    400 with a fixed detail), LibraryNotConfiguredError -> 404,
-    ConversationEndingError / ConversationBusyError -> 409, MonitorCapacityError -> 429,
-    NotImplementedError -> 501, anything else -> 500
-    with a generic detail (the exception text is logged, never returned).
+    A message that may name a path is logged and answered with a fixed detail; an
+    exception's ``details`` are never returned. A subclass is tested before its base.
     """
     if isinstance(e, HTTPException):
         raise e
@@ -191,12 +182,9 @@ _GATED = [Depends(_require_api_key)]
 def role_facts() -> RoleFacts | None:
     """The names-only facts of the catalog the monitor serves, or ``None`` when none is attached.
 
-    Contract: what the role rules of ``check_fsm`` and ``save_fsm`` judge a role against (a
-    role that names a connection, a tool or an approval the catalog lacks is an error). Names
-    and flags only: no connection, tool or approval object reaches the checker. With ``None``
-    the checker judges nothing about the host, so an FSM that names a connection is checked and
-    saved, not refused. ``ValueError`` (a 400) for a catalog whose facts are malformed (a host
-    bug).
+    Names and flags only: no connection, tool or approval object reaches the checker. With
+    ``None`` the checker judges nothing about the host, so an FSM that names a connection is
+    checked and saved, not refused. ``ValueError`` for a catalog whose facts are malformed.
     """
     catalog = get_manager().roles
     return None if catalog is None else RoleFacts.from_catalog(catalog)

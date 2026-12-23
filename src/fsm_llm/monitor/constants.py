@@ -20,7 +20,7 @@ DEFAULT_AGENT_TIMEOUT_SECONDS = 120.0
 DEFAULT_BUILDER_MAX_TOKENS = 4096  # the meta-builder default
 DEFAULT_FSM_TEMPERATURE = 0.5
 # The compile budget of a `synthesize` state, under the 120 s a route may take (the turn that
-# obtains also runs the child's greeting, D-062 of plan 276ef57a).
+# obtains also runs the child's greeting).
 SYNTHESIS_MAX_SECONDS = 90
 
 # --- Config bounds (enforced by MonitorConfig) ---
@@ -69,16 +69,14 @@ MAX_AGENT_TIMEOUT_SECONDS = 3600.0
 MAX_STUB_TOOLS = 50
 MAX_REQUEST_BODY_BYTES = 1_048_576  # 1 MiB
 MAX_BUILDER_SESSIONS = 50
-# Builder builds whose worker thread still runs: force-deleted (D-054), timed out, or a
+# Builder builds whose worker thread still runs: force-deleted, timed out, or a
 # start in flight
 MAX_ABANDONED_BUILDERS = 3
 # tries of a launch to make room (evict, then insert) when concurrent launches take it
 MAX_ROOM_ATTEMPTS = 3
 MAX_EVENTLOG_CONVERSATIONS = 200  # logs the event log list shows
 MAX_EVENTLOG_EVENTS = 500  # events one event log timeline answer carries
-MAX_EVENTLOG_USAGE_CACHE = (
-    32  # event log usage folds kept by (path, mtime, size), D-056
-)
+MAX_EVENTLOG_USAGE_CACHE = 32  # event log usage folds kept by (path, mtime, size)
 # `limit` of the events, logs and instance events routes is 1..this (422 outside); the UI asks for at most 500
 MAX_QUERY_LIMIT = 1000
 
@@ -109,11 +107,10 @@ MAX_KNOWLEDGE_VALUE_CHARS = 500
 # rules judge the value, this only bounds what reaches them (over it: 422)
 MAX_KNOWLEDGE_QUERY_CHARS = 4096
 # Lines of the stored or the edited text above which the validate route omits the diff
-# (`difflib` is quadratic in the worst case, D-018 of plan f6945fe6)
+# (`difflib` is quadratic in the worst case)
 MAX_KNOWLEDGE_DIFF_INPUT_LINES = 5000
 # Product of the line counts left on each side once the common head and tail are cut, above
-# which the diff is omitted too: the line cap alone let a repeated-line text cost seconds
-# (step 10 of plan f6945fe6, measured worst case at this cap about 0.2 s)
+# which the diff is omitted too: the line cap alone lets a repeated-line text cost seconds
 MAX_KNOWLEDGE_DIFF_WORK = 1_000_000
 MAX_KNOWLEDGE_DIFF_LINES = (
     400  # diff rows one validate reply carries, then a `more` row
@@ -121,7 +118,7 @@ MAX_KNOWLEDGE_DIFF_LINES = (
 # the 504 text of a knowledge read or write (the form of `support.LIBRARY_TIMEOUT_DETAIL`)
 KNOWLEDGE_TIMEOUT_DETAIL = "knowledge operation timed out"
 
-# --- Steps pipelines (plan 6790f902) ---
+# --- Steps pipelines ---
 PIPELINE_MAX_TASK_CHARS = (
     2000  # one card's task text (the cap of an agent's instructions)
 )
@@ -167,4 +164,4 @@ EVENT_AGENT_TOOL_CALL = "agent_tool_call"
 
 # --- Handler ---
 MONITOR_HANDLER_NAME = "fsm_llm.monitor"
-MONITOR_HANDLER_PRIORITY = 9999  # Lowest priority — observe only
+MONITOR_HANDLER_PRIORITY = 9999  # Lowest priority: observe only

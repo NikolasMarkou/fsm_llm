@@ -6,49 +6,6 @@ takes tools (``react``, or ``orchestrator``, "decompose and reason") targets one
 preset ``<pipeline>-<step>`` that names its base and its tools. The monitor never runs such a
 preset from the shared registry, where it is no frame: only a Run builds, for ONE pipeline, a
 registry of configured agents (``pipeline_targets``) over the operator's tools.
-
-Interface contract:
-
-- ``TOOL_AGENTS``: the two base ids a tool preset may extend, each with its group and label.
-- ``load_tools(path) -> (ToolRegistry, errors)``: the tools of the Python files of a directory
-  (``PythonToolLoader.load_directory``; the files are EXECUTED, trusted folders only); ``errors``
-  holds one ``(file, message)`` per file that did not load. ``FileNotFoundError`` for a path that
-  is not a directory, ``ValueError`` for a tool name two files define.
-- ``catalog(registry, tools) -> dict``: ``{agents: [{id, label, group, takes_tools,
-  description}], tools: [{name, description, flagged}], tools_available}``; the tool-free ids are
-  ``workflow_targets(registry)``. Never raises for an empty source.
-- ``tool_preset(pipeline, step, base, tool_names) -> dict``: the preset document (the tool names
-  sorted, no duplicate); ``ValueError`` for a base that is not in ``TOOL_AGENTS`` or no tool.
-- ``preset_policy(registry, tools) -> {allow, bases}``: the two bases and the unflagged tool names
-  of the operator source, as the keywords of ``save_executable`` and ``check_executable``.
-- ``check_preset(doc, registry, tools) -> CheckReport``: ``check_executable`` at origin ``model``
-  with ``preset_policy``. Never raises for a bad document.
-- ``pipeline_targets(fsm_data, registry, tools, llm_interface, *, seconds, max_iterations) ->
-  ExecutableRegistry``: a NEW registry that holds, for each target the FSM calls, a configured
-  ``Agent`` (``timeout_seconds=seconds``, the one *llm_interface*) or the graph executable
-  itself, plus the targets such a graph calls. ``ValueError`` naming the step and the target
-  or tool for a target that does not resolve, a pattern that needs tools or host code, a tool
-  that is not offered or needs approval, or a tool step on a monitor with no tool source; nothing
-  is built before the refusal and no model is called.
-- ``unresolved_targets(fsm_data, resolver) -> [(state_id, target)]``: the ``call`` targets that
-  *resolver* (an object with ``resolve_target``) does not answer, in state order.
-- ``compile_pipeline(name, description, cards, registry) -> (fsm, presets)``: a card is ``{id,
-  agent, task, tools}`` (``tools`` optional, only for an agent in ``TOOL_AGENTS``). ``fsm`` is
-  the FSM dict of ``call_chain`` (one silent ``call`` state per card, each reading its task text,
-  the run's request ``request`` and every earlier answer, each under a label) and ``presets`` the
-  tool presets by id (``<name>-<step>``), in card order. ``ValueError`` (``LibraryError`` for a
-  bad name) for no card, a step id that is not a lower-case identifier or is ``done``, ``failed``
-  or ``request``, a duplicate id, a task over ``PIPELINE_MAX_TASK_CHARS``, an agent that is not
-  offered, a tool step with no tool or a tool-free step with one. Pure: no file, no model.
-- ``check_tool_steps(cards, tools)``: ``ValueError`` naming the step and the tool for a tool that
-  is not offered or needs approval, or a tool step on a monitor with no tool source.
-- ``is_tool_preset(doc, name, step) -> bool``: *doc* is exactly what ``tool_preset`` writes for
-  that step (the one test of "a preset of ours" used by Open and by the overwrite rule).
-- ``read_pipeline(name, fsm_data, load_preset, registry) -> {name, description, cards}``: the
-  cards of a saved FSM, or ``ValueError("not a Steps pipeline: ...")``. It decompiles the FSM
-  (``load_preset(id)`` reads a preset, any failure is a refusal), COMPILES the cards again and
-  accepts only when the FSM and every preset equal what was read: whole dicts, so a hand edit
-  or an FSM another tool wrote is never accepted.
 """
 
 from __future__ import annotations
@@ -112,7 +69,12 @@ def _q(value: object) -> str:
 
 
 def load_tools(path: str) -> tuple[ToolRegistry, tuple[tuple[str, str], ...]]:
-    """The tools of the files in the directory *path* (see the module contract)."""
+    """The tools of the Python files in the directory *path*, and one ``(file, message)``
+    per file that did not load. The files are EXECUTED: trusted folders only.
+
+    ``FileNotFoundError`` for a path that is not a directory, ``ValueError`` when the
+    tools do not make one registry (a name two files define).
+    """
     if not os.path.isdir(path):
         raise FileNotFoundError(f"--tools {path}: not a directory")
     report = PythonToolLoader.load_directory(path)
@@ -123,7 +85,8 @@ def load_tools(path: str) -> tuple[ToolRegistry, tuple[tuple[str, str], ...]]:
 
 
 def catalog(registry: ExecutableRegistry, tools: ToolRegistry | None) -> dict[str, Any]:
-    """The agents a step may pick and the operator's tools (see the module contract)."""
+    """The agents a step may pick and the operator's tools: ``{agents, tools,
+    tools_available}``. The tool-free agents are ``workflow_targets(registry)``."""
     agents = [
         {
             "id": base,
@@ -163,7 +126,8 @@ def catalog(registry: ExecutableRegistry, tools: ToolRegistry | None) -> dict[st
 def tool_preset(
     pipeline: str, step: str, base: str, tool_names: Sequence[str]
 ) -> dict[str, Any]:
-    """The preset document of one tool step (see the module contract)."""
+    """The preset document of one tool step (the tool names sorted, no duplicate);
+    ``ValueError`` for a base that is not in ``TOOL_AGENTS`` or no tool."""
     if base not in TOOL_AGENTS:
         raise ValueError(
             f"a tool step extends one of {sorted(TOOL_AGENTS)}, not {base!r}"
@@ -203,7 +167,7 @@ def preset_policy(
 def check_preset(
     doc: Any, registry: ExecutableRegistry, tools: ToolRegistry | None
 ) -> CheckReport:
-    """V1 to V7 of a tool preset at origin ``model`` (see the module contract)."""
+    """``check_executable`` of a tool preset at origin ``model`` with ``preset_policy``."""
     return check_executable(doc, origin="model", **preset_policy(registry, tools))
 
 
@@ -218,7 +182,8 @@ def _call_targets(fsm_data: Any) -> list[tuple[str, str | None]]:
 
 
 def unresolved_targets(fsm_data: Any, resolver: Any) -> list[tuple[str, str]]:
-    """The ``call`` targets *resolver* does not answer (see the module contract)."""
+    """``(state_id, target)`` of the ``call`` targets that *resolver* (an object with
+    ``resolve_target``) does not answer, in state order."""
     return [
         (state_id, target)
         for state_id, target in _call_targets(fsm_data)
@@ -269,7 +234,14 @@ def pipeline_targets(
     seconds: float,
     max_iterations: int,
 ) -> ExecutableRegistry:
-    """The registry of the targets of one run (see the module contract)."""
+    """A NEW registry for one run: for each target the FSM calls, a configured ``Agent``
+    (``timeout_seconds=seconds``, the one *llm_interface*) or the graph executable itself,
+    plus the targets such a graph calls.
+
+    ``ValueError`` naming the step and the target or tool for a target that does not
+    resolve, a pattern that needs tools or host code, a tool that is not offered or needs
+    approval, or a tool step on a monitor with no tool source. No model is called.
+    """
     per_run = ExecutableRegistry()
     settings = {
         "llm_interface": llm_interface,
@@ -364,7 +336,14 @@ def compile_pipeline(
     cards: Sequence[Mapping[str, Any]],
     registry: ExecutableRegistry,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """The FSM and the tool presets of *cards* (see the module contract)."""
+    """``(fsm, presets)`` of *cards*. Pure: no file, no model.
+
+    A card is ``{id, agent, task, tools}`` (``tools`` only for an agent in ``TOOL_AGENTS``).
+    ``fsm`` has one silent ``call`` state per card, each reading its task text, the run's
+    ``request`` and every earlier answer under a label; ``presets`` are the tool presets by
+    id (``<name>-<step>``), in card order. ``ValueError`` (``LibraryError`` for a bad name)
+    for a card that does not compile.
+    """
     name = safe_name(name)
     if (
         not isinstance(description, str)
@@ -424,7 +403,8 @@ def compile_pipeline(
 def check_tool_steps(
     cards: Sequence[Mapping[str, Any]], tools: ToolRegistry | None
 ) -> None:
-    """Refuse a tool step the operator source cannot serve (see the module contract)."""
+    """``ValueError`` naming the step and the tool for a tool that is not offered or needs
+    approval, or a tool step on a monitor with no tool source."""
     for card in cards:
         if card.get("agent") in TOOL_AGENTS:
             _tool_subset(
@@ -433,7 +413,8 @@ def check_tool_steps(
 
 
 def is_tool_preset(doc: Any, name: str, step: str) -> bool:
-    """True when *doc* is exactly the tool preset of the step (see the module contract)."""
+    """True when *doc* is exactly what ``tool_preset`` writes for that step (the one test
+    of "a preset of ours")."""
     try:
         base = doc["body"]["extends"]
         return bool(doc == tool_preset(name, step, base, doc["requires"]["tools"]))
@@ -478,7 +459,13 @@ def read_pipeline(
     load_preset: Callable[[str], Any],
     registry: ExecutableRegistry,
 ) -> dict[str, Any]:
-    """The cards of a saved pipeline, or ``ValueError`` (see the module contract)."""
+    """``{name, description, cards}`` of a saved pipeline, or
+    ``ValueError("not a Steps pipeline: ...")``.
+
+    It decompiles the FSM (``load_preset(id)`` reads a preset), COMPILES the cards again
+    and accepts only when the FSM and every preset equal what was read: whole dicts, so a
+    hand edit or an FSM another tool wrote is never accepted.
+    """
     states = fsm_data.get("states") if isinstance(fsm_data, dict) else None
     if not isinstance(states, dict):
         raise _not_a_pipeline("the FSM has no states")

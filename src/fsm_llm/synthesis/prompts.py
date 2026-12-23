@@ -1,12 +1,11 @@
-"""
-Synthesis prompts: the compile system prompt, the goal fence and the repair turn.
+"""Synthesis prompts: the compile system prompt, the goal fence and the repair turn.
 
 The goal is untrusted caller text. It reaches the strong model only through
-``goal_block``; the system prompt is built from the policy alone.
+``goal_block``, which defangs it so no goal can spell a marker line; the system
+prompt is built from the policy alone.
 
-Steering is prompt text, not a schema: never send a ``response_format`` for the compile or put
-the goal or a marker line in the system message, and ``goal_block`` defangs ``[ ] < >`` and
-strips control characters so no goal can spell ``GOAL_BEGIN`` or ``GOAL_END``.
+Steering is prompt text, not a schema: never send a ``response_format`` for the
+compile or put the goal or a marker line in the system message.
 """
 
 from __future__ import annotations
@@ -44,7 +43,7 @@ REPLY_FAILURES = {
 
 #: The sentence ``normalise_extraction`` adds, per key, to a state whose edge gates
 #: on a key the state extracts: the bulk pass is the only channel for a later-turn
-#: correction and answers under the name the instructions give (D-091, D-096).
+#: correction and answers under the name the instructions give.
 KEY_NAMING = (
     "Extract {key}: the latest value the user states for it, even when an "
     "earlier value was refused."
@@ -106,23 +105,18 @@ EXAMPLE_FSM: dict[str, Any] = json.loads(_EXAMPLE_JSON)
 
 
 def operator_line() -> str:
-    """The one sentence that lists the operators the loader accepts in ``logic``.
-
-    Interface contract (caller: ``system_prompt``): no arguments; read at CALL
-    time from ``fsm_llm.constants.ALLOWED_JSONLOGIC_OPERATIONS`` (the loader's
-    own allow-list), sorted, joined by ``", "``. Never raises.
-    """
+    """The one sentence that lists the operators the loader accepts in ``logic``,
+    read at call time from the loader's own allow-list."""
     names = ", ".join(sorted(ALLOWED_JSONLOGIC_OPERATIONS))
     return f"Operators in logic (any other name is rejected): {names}."
 
 
-# The `missing` sentence exists because a compile wrote `missing` AND a range test to mean "present and in range", an edge that never fires; G6a stays, and no task is named here.
+# The `missing` sentence stops a compile from writing `missing` AND a range test to mean "present and in range", an edge that never fires; name no task here.
 def system_prompt(policy: SynthesisPolicy) -> str:
     """The compile system prompt for ``policy``: format, gate rules, example.
 
     Built from the policy only, so it never holds caller text.
-    ``policy.allow_classification`` adds one rule (``CLASSIFICATION_RULE``)
-    at the end of the list and changes nothing else.
+    ``policy.allow_classification`` adds ``CLASSIFICATION_RULE`` and nothing else.
     """
     classification = f"\n{CLASSIFICATION_RULE}" if policy.allow_classification else ""
     return f"""You compile a goal into a finite state machine (FSM) that a small \
@@ -192,9 +186,9 @@ EXAMPLE. Inputs: {", ".join(EXAMPLE_INPUTS)}. Return keys: \
 
 
 def _fence(begin: str, end: str, text: str, cap: int) -> str:
-    """``text`` as one control-stripped line capped at ``cap`` characters,
-    ``[ ] < >`` defanged (so it can never spell a marker line), between the
-    fixed ``begin`` and ``end`` lines. The one fence of this package."""
+    """``text`` as one control-stripped, defanged line capped at ``cap`` characters
+    (it can never spell a marker line), between the fixed ``begin`` and ``end``
+    lines."""
     return f"{begin}\n{safe_text(text, cap)}\n{end}"
 
 
@@ -205,15 +199,13 @@ def goal_block(goal: str) -> str:
 
 # The near-miss record is shown as valid compact JSON in a code fence longer than any backtick run in it, never defanged or cut (too long is not shown), never in the system prompt.
 def reference_block(record: dict[str, Any]) -> str | None:
-    r"""The stored near miss ``record`` as VALID JSON in a code fence, between the
+    r"""The stored near miss ``record`` as valid JSON in a code fence, between the
     ``REFERENCE_BEGIN`` and ``REFERENCE_END`` lines; ``None`` when its compact
     JSON is over ``REFERENCE_CHARS`` (a cut record is not JSON).
 
-    Interface contract: ``record`` a JSON-serialisable dict (a stored definition);
-    never raises for one. ``ensure_ascii`` keeps the text one ASCII line (control
-    characters and U+2028 are ``\u`` escapes), so no record can spell a marker line; the fence delimiter is longer than any run of
-    backticks in it. The ``[ ] < >`` characters are NOT defanged: a model copies
-    operators from this text, look-alikes included.
+    ``ensure_ascii`` keeps the text one ASCII line (control characters are ``\u``
+    escapes), so no record can spell a marker line. ``[ ] < >`` are NOT defanged:
+    a model copies operators from this text.
     """
     text = json.dumps(record, sort_keys=True, separators=(",", ":"))
     if len(text) > REFERENCE_CHARS:
@@ -232,10 +224,8 @@ def compile_messages(
 ) -> list[dict[str, str]]:
     """The first request of a compile: the system prompt and one user turn with
     the fenced goal and the (already validated, identifier-only) key names.
-    ``reference`` (a stored near miss as a dict, untrusted) is added after the
-    goal as one fenced JSON block under ``PROCEDURE_UNTRUSTED_LABEL``
-    (``reference_block``), never to the system prompt; without it, or over
-    ``REFERENCE_CHARS``, the turn is the same as ever."""
+    ``reference`` (a stored near miss, untrusted) is added after the goal through
+    ``reference_block``, never to the system prompt."""
     block = reference_block(reference) if reference else None
     earlier = f"{block}\n\n" if block else ""
     user = (

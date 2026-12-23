@@ -1,9 +1,7 @@
 """``InstanceManager``: the constructor and what no mixin owns.
 
-The class holds the constructor, the properties and ``attach_*`` calls, the loguru sink,
-``close``, the instance queries, the metrics and usage, the typed getters and the two
-event recorders. Every other method is in one mixin of this package (``snapshots``,
-``fsm``, ``agent``, ``lifecycle``, ``pipeline``).
+Every other method is in one mixin of this package (``snapshots``, ``fsm``, ``agent``,
+``lifecycle``, ``pipeline``).
 """
 
 from __future__ import annotations
@@ -58,10 +56,8 @@ class InstanceManager(
     LifecycleMixin,
     PipelineMixin,
 ):
-    """Manages multiple FSM and agent instances.
-
-    Provides launch, control, and query interfaces for both instance types,
-    with per-instance event collection and a global aggregated view.
+    """Launches, controls and queries FSM and agent instances, with one event
+    collector per instance and a global one.
     """
 
     def __init__(self, config: MonitorConfig | None = None) -> None:
@@ -94,7 +90,7 @@ class InstanceManager(
         self._skills_root: Path | None = None
         # The role catalog given by `--roles FILE` or `attach_roles` (a launch passes it to its API)
         self._roles: RoleCatalog | None = None
-        # The operator's tools given by `--tools DIR` (plan 6790f902 D-003): only `__main__` attaches
+        # The operator's tools given by `--tools DIR`: only `__main__` attaches
         # them, and a Steps run is the one place a model reaches them (`monitor.pipeline`)
         self._tools: ToolRegistry | None = None
         # The catalogs `attach_roles` replaced, by id (strong references, so an id stays unique),
@@ -105,7 +101,7 @@ class InstanceManager(
         # What the interfaces of torn-down FSM instances used (see _fold_usage)
         self._ended_usage: LLMUsage | None = None
 
-        # The registry the agent rows come from (D-007 of plan 659c07c3): attached, else loaded lazily
+        # The registry the agent rows come from: attached, else loaded lazily
         self._catalog_lock = threading.Lock()
         self._executables: ExecutableRegistry | None = None
         self._executables_attached = (
@@ -195,8 +191,8 @@ class InstanceManager(
             return self._library
 
     def attach_library(self, root: str | Path) -> None:
-        """Serve the library under *root* (``core.fsm_library`` and ``core.executable_library``: the
-        one store, this class keeps only the path; nothing is created until the first save)."""
+        """Serve the library under *root* (this class keeps only the path; nothing is created
+        until the first save)."""
         with self._lock:
             self._library = Path(root)
         # the agent rows say which files are the library's; never held with `_lock`
@@ -216,9 +212,7 @@ class InstanceManager(
 
     def attach_roles(self, catalog: RoleCatalog) -> None:
         """Serve *catalog* to the FSMs this manager launches (``TypeError`` for anything but a
-        ``RoleCatalog``). ``fsm-llm-monitor --roles FILE`` attaches the data-only one that
-        ``instance_manager.roles.build_role_catalog`` builds; a Python host may attach a full one
-        (real tools and approvals). An instance already launched keeps the catalog it was built with.
+        ``RoleCatalog``). An instance already launched keeps the catalog it was built with.
         At most ``MAX_RETIRED_ROLE_CATALOGS`` replaced catalogs are kept to be read live; the oldest
         beyond that, if no instance holds it, is folded into the ended usage and dropped (attaching
         such a catalog again counts what it used before the fold twice)."""
@@ -239,7 +233,6 @@ class InstanceManager(
             for i in self._instances.values()
         )
 
-    # A replaced role catalog is kept (bounded) and its usage read live, so a re-attached one counts once; only the oldest one no instance holds is folded into `_ended_usage`.
     def _evict_retired_roles(self) -> None:
         """Hold at most ``MAX_RETIRED_ROLE_CATALOGS`` retired catalogs: fold the oldest one no
         instance holds into ``_ended_usage`` and drop it. Only the interfaces no live source
@@ -304,9 +297,8 @@ class InstanceManager(
             return self._okf_root
 
     def attach_okf(self, root: str | Path) -> None:
-        """Serve the OKF bundles under *root* (each subfolder is one bundle; every read and
-        write is ``fsm_llm.okf.editing``'s, this class keeps only the resolved path and
-        creates nothing)."""
+        """Serve the OKF bundles under *root* (each subfolder is one bundle; this class
+        keeps only the resolved path and creates nothing)."""
         with self._lock:
             self._okf_root = Path(root).resolve()
 
@@ -318,8 +310,8 @@ class InstanceManager(
             return self._skills_root
 
     def attach_skills(self, root: str | Path) -> None:
-        """Serve the Agent Skills folders under *root* (every read and write is
-        ``fsm_llm.skills``'s, this class keeps only the resolved path and creates nothing)."""
+        """Serve the Agent Skills folders under *root* (this class keeps only the resolved
+        path and creates nothing)."""
         with self._lock:
             self._skills_root = Path(root).resolve()
 
@@ -341,15 +333,10 @@ class InstanceManager(
     def attach_api(self, api: API) -> None:
         """Show an ``API`` the caller created: its events and conversations.
 
-        Registers the monitor handlers on ``api`` (they feed the global
-        collector) and lists its conversations next to the launched ones. One
-        API is attached at a time: attaching the same one again changes
-        nothing, attaching another switches the handlers on the previous one
-        off.
-
-        Raises:
-            MonitorConnectionError: the handlers could not be registered; the
-                previously attached API (if any) stays attached.
+        Registers the monitor handlers on ``api`` and lists its conversations next
+        to the launched ones. One API is attached at a time: attaching another
+        switches the handlers on the previous one off. ``MonitorConnectionError``
+        when the handlers could not be registered; the previous API stays attached.
         """
         try:
             register_monitor_handlers(api, self._global_collector)
@@ -364,7 +351,7 @@ class InstanceManager(
             unregister_monitor_handlers(previous, self._global_collector)
             # Its handlers are off now, so its END events will never arrive:
             # stop counting its live conversations (the API stays the
-            # caller's, never closed here, D-015 of plan 5ed71cf2).
+            # caller's, never closed here).
             try:
                 live = previous.list_active_conversations()
                 # a pushed frame has a conversation id of its own, and START
@@ -382,9 +369,8 @@ class InstanceManager(
     def close(self) -> None:
         """Detach from every API, tear every instance down like
         ``end_instance`` (agents are signalled, not joined) and remove the
-        log sink (the manager can no longer be used afterwards). Runs once:
-        a second call (the server's shutdown after the caller's own) does
-        nothing."""
+        log sink (the manager can no longer be used afterwards). A second
+        call does nothing."""
         with self._lock:
             if self._closed:
                 return
@@ -412,10 +398,8 @@ class InstanceManager(
         skills: str | Path | None = None,
     ) -> None:
         """Attach each part that is given, in one order: the list the CLI flags and
-        ``_successor`` share.
-
-        Contract: each keyword is what its ``attach_*`` method takes, ``None`` skips it.
-        Raises what those methods raise; a part attached before the raise stays attached.
+        ``_successor`` share. ``None`` skips a part; a part attached before a raise
+        stays attached.
         """
         if event_log is not None:
             self.attach_event_log(event_log)
@@ -434,14 +418,11 @@ class InstanceManager(
 
     def _successor(self) -> InstanceManager:
         """A fresh manager carrying what the caller gave this one: what the server's
-        lifespan serves in place of a closed manager (D-055).
+        lifespan serves in place of a closed manager.
 
-        Contract: no arguments; returns a new, open manager with this one's config,
-        event log, library, role catalog, operator tools, knowledge roots, dashboard config and the
-        registry given to ``attach_executables``. A registry this manager built for
-        itself is NOT carried: attached is what lets an FSM with a ``call`` state
-        launch, so the successor builds its own again on first use. Instances and
-        the attached API are not carried. Raises what the constructor raises.
+        A registry this manager built for itself is NOT carried: attached is what
+        lets an FSM with a ``call`` state launch, so the successor builds its own
+        again on first use. Instances and the attached API are not carried.
         """
         fresh = InstanceManager(self.config)
         with self._catalog_lock:
@@ -533,13 +514,10 @@ class InstanceManager(
         return ended, [one for one in found if one is not None]
 
     def _usage_total(self) -> LLMUsage | None:
-        """The LLM usage of the managed FSMs and the attached API plus what
-        ended instances used, from the interfaces' read-only ``usage()`` (one
-        count per interface, however many APIs or catalogs share it); None when no
-        interface reports one. The role connections of every catalog in use are read too,
-        since a role call is not in the API's own meter; an interface that is both counts
-        once. A host that resets an attached interface's meter lowers the total: the
-        meter is the host's, never reset from here."""
+        """The LLM usage of the live sources plus what ended instances used, from
+        the interfaces' read-only ``usage()``, one count per interface however many
+        APIs or catalogs share it; None when no interface reports one. The meter is
+        the host's, never reset from here."""
         total, found = self._usage_found()
         seen: set[int] = set()
         for key, usage in found:

@@ -1,24 +1,17 @@
 """FSM-LLM Synthesis
 =================
 
-Runtime synthesis of conversation procedures: a strong model compiles a goal into a finite
-state machine, gates check it, a library stores it, and the host conversation runs it as an
-evaluated graph.
+Runtime synthesis of conversation procedures: a strong model compiles a goal into a
+finite state machine, gates check it, a library stores it, and the host
+conversation runs it as an evaluated graph.
 
-A host writes a state with a ``synthesize`` field. Core loads it as ``call`` states, and
-``SynthesisRegistry`` serves what they name: the compile, which is a document
-(``documents/compile.json``) run as a frame, and the run count of the library.
-``SynthesisRegistry.obtain`` runs the same compile with no host conversation.
+A host writes a state with a ``synthesize`` field and runs it with
+``API(**SynthesisRegistry(...).api_options())``. ``SynthesisRegistry.obtain`` runs
+the same compile with no host conversation, and ``create_graph_tools`` gives a
+``call`` state the graph and library tools.
 
-The parts under it: the policy (limits, the G5 gate), the gates (G1 to G6a, and G6b as
-``run_g6b``), the prompts and the reply judge, the library, and the graph and library
-primitives (``create_graph_tools``: six tools a ``call`` state applies in place).
-
-Import it by name, ``from fsm_llm.synthesis import SynthesisError``;
+Import it by name, ``from fsm_llm.synthesis import SynthesisRegistry``;
 ``import fsm_llm`` never loads it.
-
-Install:
-    pip install "llm-fsm[synthesis]"  (the extra adds no third-party dependency)
 """
 
 from __future__ import annotations

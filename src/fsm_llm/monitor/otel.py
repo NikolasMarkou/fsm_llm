@@ -1,9 +1,7 @@
-"""
-OpenTelemetry (OTEL) Observability Adapter.
+"""OpenTelemetry (OTEL) export of ``EventCollector`` events as spans.
 
-Wraps EventCollector events into OTEL spans and metrics using the adapter
-pattern. Does not modify the existing EventCollector — observes its events
-and exports them to OTEL-compatible backends (Jaeger, Datadog, Langfuse, etc.).
+``OTELExporter`` wraps a collector's ``record_event`` and restores it on disable.
+It never registers a global tracer provider.
 """
 
 from __future__ import annotations
@@ -71,10 +69,10 @@ def _require_otel() -> None:
 
 
 class OTELExporter:
-    """Exports EventCollector events to OpenTelemetry spans and metrics.
+    """Exports EventCollector events as OpenTelemetry spans.
 
-    Wraps the existing monitoring infrastructure without modifying it.
-    Events are converted to spans with appropriate attributes.
+    Constructing one raises ``ImportError`` without the ``otel`` extra. Without
+    an ``exporter`` the spans go to the console.
 
     Example::
 
@@ -104,10 +102,8 @@ class OTELExporter:
             provider.add_span_processor(BatchSpanProcessor(exporter))
         else:
             provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
-        # Use this provider directly rather than registering it as the process
-        # GLOBAL tracer provider. Constructing an OTELExporter must not hijack
-        # the host application's OpenTelemetry configuration.
-        # (plan_2026-05-29_0c00a594 finding otel F-01)
+        # Use this provider directly, never as the process GLOBAL tracer provider:
+        # an OTELExporter must not hijack the host's OpenTelemetry configuration.
         self._tracer = provider.get_tracer(service_name)
         self._provider = provider
 
@@ -124,11 +120,10 @@ class OTELExporter:
         logger.info(f"OTELExporter initialized for service '{service_name}'")
 
     def enable(self, collector: Any) -> None:
-        """Enable OTEL export for an EventCollector.
+        """Enable OTEL export for an EventCollector by wrapping its record_event.
 
-        Wraps the collector's record_event method to also emit OTEL spans.
-        Calling enable() multiple times on the same collector is safe — the
-        original method is stored only once and previous wrapping is replaced.
+        A second call on the same collector does nothing; a call with another
+        collector disables the previous one first.
         """
         _require_otel()
         with self._state_lock:
@@ -144,11 +139,8 @@ class OTELExporter:
             self._enabled = True
             self._original_record_event = original_record
 
-            # NOTE: This closure captures a strong reference to `self` (the
-            # OTELExporter), preventing garbage collection in CPython. Callers
-            # must keep a strong reference to the OTELExporter instance; otherwise,
-            # under non-CPython runtimes without reference-counting GC, the next
-            # event call would invoke a dead method reference.
+            # The closure holds a strong reference to this exporter, so the
+            # collector keeps it alive while the wrapper is installed.
             def wrapped_record(event: MonitorEvent) -> None:
                 original_record(event)
                 # A wrapper that another exporter or a later enable() has

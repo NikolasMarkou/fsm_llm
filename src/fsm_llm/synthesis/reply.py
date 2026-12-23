@@ -1,8 +1,8 @@
 """The reply judge of a compile: one model reply to one gate report.
 
-``_judge`` reads a compile reply (cut off or not JSON is one G1 finding; a wrong closing
-bracket is repaired once), names the gated keys in the extraction instructions and runs
-the gates. Everything here is synchronous and makes no model call.
+``_judge`` reads a compile reply (cut off or not JSON is one G1 finding; a wrong
+closing bracket is repaired once), names the gated keys in the extraction
+instructions and runs the gates. Synchronous, no model call.
 """
 
 from __future__ import annotations
@@ -30,9 +30,9 @@ _PARSER_MESSAGES = frozenset(
 
 
 def _parser_detail(text: str) -> str:
-    """`` (parser: <msg> at line L column C); fix that syntax`` when the reply's
-    first-``{``-to-last-``}`` span fails ``json.loads``, else ``""``: a
-    ``_PARSER_MESSAGES`` phrase and two integers, never reply text."""
+    """A parser note for a reply whose first-``{``-to-last-``}`` span fails
+    ``json.loads``, else ``""``: a ``_PARSER_MESSAGES`` phrase and two integers,
+    never reply text."""
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:
         return ""
@@ -53,14 +53,9 @@ _MAX_NESTING = 100
 
 def _repair_brackets(text: str) -> str | None:
     """The first-``{``-to-last-``}`` span of ``text`` with every closer of the
-    wrong kind replaced, or ``None``.
-
-    Interface contract (caller: ``_judge``, after ``extract_json_from_text``
-    found nothing): ``text`` is a reply, any shape. Returns the span only when
-    it parses with ``json.loads`` after the swaps; ``None`` for a span that is
-    missing, has a stray closer, an unclosed container or string, nests deeper
-    than ``_MAX_NESTING``, or still is not JSON. Pure; one linear scan, never
-    raises.
+    wrong kind replaced, returned only when it then parses with ``json.loads``.
+    ``None`` for a missing span, a stray closer, an unclosed container or string,
+    or nesting deeper than ``_MAX_NESTING``. Never raises.
     """
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:
@@ -141,16 +136,13 @@ def normalise_extraction(data: Any, max_chars: int) -> Any:
     """Name, in the state-level ``extraction_instructions``, every key a state
     extracts and gates on.
 
-    Interface contract (caller: ``_judge``, once per compile reply):
-        data: the parsed reply, any shape (never mutated). ``max_chars`` is the
-        policy's text cap. A state with ``field_extractions`` and an edge whose
-        ``logic`` reads such a key gets one ``KEY_NAMING`` sentence per key its
-        text does not already name (whole identifier, any case), appended after
-        the model's own text; a state with no such gate, a terminal,
-        ``llm`` or ``synthesize`` state, a classification key, a result
-        over the cap or any malformed part is left as it is. Returns ``data``
-        itself when nothing changes (so its digest is the same), else a shallow
-        copy with only the changed states replaced. Pure, idempotent, never raises.
+    ``data`` is the parsed reply, any shape, never mutated; ``max_chars`` is the
+    policy's text cap. A state with ``field_extractions`` and an edge whose
+    ``logic`` reads such a key gets one ``KEY_NAMING`` sentence per key its text
+    does not already name, appended after the model's own text. An ``llm`` or
+    ``synthesize`` state, a result over the cap and any malformed part are left as
+    they are. Returns ``data`` itself when nothing changes (so its digest is the
+    same), else a shallow copy. Idempotent, never raises.
     """
     states = data.get("states") if isinstance(data, dict) else None
     if not isinstance(states, dict):

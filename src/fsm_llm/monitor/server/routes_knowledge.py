@@ -1,13 +1,10 @@
 """Routes: the Knowledge page, OKF bundles and Agent Skills folders under the roots of
 ``fsm-llm-monitor --okf DIR --skills DIR``. The replies are built by the pure module
-``monitor.knowledge``; every route is gated by the API key and runs its file work in a
-worker thread under ``_bounded``. Without its flag a route answers 404
-``okf not configured`` or ``skills not configured``.
+``monitor.knowledge``; every route runs its file work in a worker thread under
+``_bounded``.
 
-The writes (``POST``, ``DELETE``) carry the digest the editor opened: a mismatch is a 409
-and changes nothing, and ``expected_digest`` null is an exclusive create. A refusal is
-``{detail}`` through ``_raise_http``; a save the format check refuses (code ``invalid``)
-is a 400 ``{detail, issues}`` (``_invalid_reply``).
+A refusal is ``{detail}`` through ``_raise_http``; only a save the format check refuses
+(code ``invalid``) is a 400 ``{detail, issues}`` (``_invalid_reply``).
 """
 
 from __future__ import annotations
@@ -130,7 +127,7 @@ async def api_skill_file(
     return await _read("read a skill file", knowledge.skill_file, root, folder, path)
 
 
-# --- Writes: validate, save, create and delete (step 5) ---
+# --- Writes: validate, save, create and delete ---
 
 
 # Only a save refused with code `invalid` answers 400 `{detail, issues}`; never widen `_raise_http` to put `details` in every refusal (they may name a path).

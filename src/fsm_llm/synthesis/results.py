@@ -1,17 +1,8 @@
 """The ``synthesis_result`` dict as a core ``RunResult``.
 
-A ``synthesize`` state ends with ``{status, procedure_id, version, reason}`` in its result
-key. That dict is the wire contract (edges read it) and is never
-replaced; ``synthesis_run_result`` only reads it.
-
-Interface contract: ``synthesis_run_result(result)`` takes the dict (any ``Mapping``) and
-returns a ``RunResult``: ``status`` and ``reason`` through ``Status.from_string`` and
-``Reason.from_string``; ``identity.instance_identity`` the ``procedure_id`` (the library
-digest, which is the ``definition_digest`` of the procedure body);
-``identity.template_identity`` ``None`` (a procedure has no envelope); ``detail``
-``{"version": ...}``. It never changes its argument. Failure mode: ``TypeError`` for a
-non-mapping, ``ValueError`` for a missing or unknown status or an unknown reason (never a
-guess).
+A ``synthesize`` state ends with ``{status, procedure_id, version, reason}`` in its
+result key. That dict is the wire contract (edges read it) and is never replaced;
+``synthesis_run_result`` only reads it.
 """
 
 from __future__ import annotations
@@ -26,7 +17,13 @@ __all__ = ["synthesis_run_result"]
 
 
 def synthesis_run_result(result: Mapping[str, Any]) -> RunResult:
-    """The ``RunResult`` of one ``synthesis_result`` dict (see the module text)."""
+    """The ``RunResult`` of one ``synthesis_result`` dict.
+
+    ``identity.instance_identity`` is the ``procedure_id`` (the library digest),
+    ``identity.template_identity`` ``None`` and ``detail`` ``{"version": ...}``.
+    ``TypeError`` for a non-mapping, ``ValueError`` for a missing or unknown status
+    or an unknown reason (never a guess).
+    """
     if not isinstance(result, Mapping):
         raise TypeError(f"a synthesis result is a mapping, got {type(result).__name__}")
     reason = result.get("reason")

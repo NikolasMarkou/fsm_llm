@@ -1,10 +1,9 @@
 """Agent instances of ``InstanceManager``: launch, background run, status.
 
-``AgentsMixin``: ``launch_agent`` (a daemon thread per agent), the capacity check, the body
-of the thread, the events read from the finished run, ``cancel_agent``,
-``get_agent_status`` and ``get_agent_result``; with the rows of the executable registry
-(``agent_types``, the launchable rule), the stub tool registry and the readers of an
-``RunResult`` (the agent's result: ``detail`` holds its trace, ``outputs`` its public context). An agent is launched by executable id through ``create_agent``.
+``AgentsMixin`` launches an agent by executable id through ``create_agent``, one daemon
+thread per agent, and reads its ``RunResult`` (``detail`` holds the trace, ``outputs`` the
+public context). The rows of ``agent_types`` come from the executable registry by the
+launchable rule below.
 """
 
 from __future__ import annotations
@@ -122,14 +121,10 @@ def _tool_name_ok(name: str) -> bool:
 def _agent_row(executable: Any, library: bool = False) -> dict[str, Any]:
     """One row of ``agent_types``: flags and tool names, never a text of the document.
 
-    ``library`` marks a document served from the library's ``executables`` directory: it is
-    launchable only when it needs no tool and never takes one (no stub tool is ever given
-    to a library agent).
-
-    ``needs_roles`` is true when the FSM the row draws holds a role that names a connection,
-    an approval or a tool, which only a role catalog can serve. Such an agent is still listed
-    as launchable, and a launch with no catalog is refused with the role-aware text. A
-    document with no preview cannot be read for roles and reports false.
+    ``library`` marks a document served from the library's ``executables`` directory.
+    ``needs_roles`` is true when the FSM the row draws holds a role only a role catalog can
+    serve; such an agent is still listed as launchable and a launch with no catalog is
+    refused. A document with no preview cannot be read for roles and reports false.
     """
     preview = _preview(executable)
     needs = "tools" in executable.requires.callables
@@ -153,11 +148,8 @@ def _agent_row(executable: Any, library: bool = False) -> dict[str, Any]:
 
 # The form's text fills the `task` template only when it has exactly one placeholder, as data; never invent other values or replace `ManagedAgent.task`.
 def _rendered_task(executable: Any, task: str) -> str:
-    """*task* put into the one placeholder of the ``task`` input template of *executable*, else *task*.
-
-    The form has one text, so only a template with exactly one placeholder (a library agent's
-    ``{{request}}``) is rendered; the text is data inside the template, never a placeholder of its own.
-    """
+    """*task* put into the one placeholder of the ``task`` input template of *executable* (a
+    library agent's ``{{request}}``), else *task*."""
     template = executable.contract.input_templates.get("task")
     names = scan_placeholders(template)[0] if template else set()
     if len(names) != 1:
@@ -450,11 +442,9 @@ class AgentsMixin(_InstanceSurface):
         run_task: str,
         roles: RoleCatalog | None = None,
     ) -> None:
-        """Body of the agent's background thread; ``executables`` is the registry the launch
-        read its rows from (never re-read: an ``attach_executables`` in between must not change it)
-        and ``run_task`` the task text after ``contract.input_templates`` (``managed.task`` is the
-        caller's own); ``roles`` is the monitor's catalog, passed to ``create_agent`` only for an agent
-        whose FSM holds a role that needs one."""
+        """Body of the agent's background thread. ``executables`` is the registry the launch
+        read its rows from (never re-read: an ``attach_executables`` in between must not change
+        it) and ``run_task`` the task text after ``contract.input_templates``."""
         try:
             if managed.cancel_event.is_set():
                 with self._lock:
@@ -529,11 +519,8 @@ class AgentsMixin(_InstanceSurface):
         )
 
     def cancel_agent(self, instance_id: str) -> bool:
-        """Signal an agent to cancel.
-
-        Returns False (and changes nothing) when the agent has already
-        finished: a completed or failed agent keeps its status and result.
-        """
+        """Signal an agent to cancel; False (and nothing changes) when it has
+        already finished or was already asked."""
         inst = self._get_agent(instance_id)
         with self._lock:
             finished = inst.status in TERMINAL_STATUSES or (
@@ -554,8 +541,7 @@ class AgentsMixin(_InstanceSurface):
         """``(status, result, error)`` of an agent, read under one lock so they agree.
 
         A thread that died while "running" or "cancelling" is resolved here so it never stays
-        stuck. The one rule of
-        ``get_agent_status`` and ``agent_progress``.
+        stuck.
         """
         with self._lock:
             if (
@@ -604,9 +590,7 @@ class AgentsMixin(_InstanceSurface):
     def agent_progress(self, instance_id: str) -> dict[str, Any]:
         """What the ``/ws`` tick ships of a running agent: its ``status``, the live progress
         fields of ``get_agent_status`` (only while it runs) and ``log_entries``, the size of its
-        conversation log, which is not copied (a change signal: the page refetches the status).
-
-        Raises ``KeyError`` for an unknown id (an instance destroyed mid-poll).
+        conversation log, which is not copied. ``KeyError`` for an unknown id.
         """
         inst = self._get_agent(instance_id)
         status, _result, _error = self._reconcile_agent(inst)

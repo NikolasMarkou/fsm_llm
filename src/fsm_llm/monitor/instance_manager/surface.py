@@ -1,7 +1,6 @@
 """What the mixins of ``InstanceManager`` may rely on, declared for mypy only.
 
-The attributes the constructor sets and the methods the shell and the other mixins define;
-at run time this is a no-op. A mixin that calls a method it does not define is checked
+At run time this is a no-op. A mixin that calls a method it does not define is checked
 against the declaration here; a method called only from its own mixin or from the shell
 (which inherits every mixin) needs none.
 """

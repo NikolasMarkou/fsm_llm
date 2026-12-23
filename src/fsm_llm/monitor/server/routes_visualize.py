@@ -136,10 +136,9 @@ def _fsm_dict_to_snapshot(data: dict[str, Any]) -> FSMSnapshot:
 def _graph_error_reason(error: Exception) -> str:
     """Why core could not graph a definition, for the 400 detail.
 
-    ``build_fsm_graph`` documents ``ValueError`` for a malformed shape; its
-    message names the state, transition or field. A pydantic error is reduced
-    to ``field: message`` pairs (no documentation URL, no input echo). Any
-    other exception type is not part of that contract and gets a fixed text,
+    A ``ValueError`` of ``build_fsm_graph`` names the state, transition or
+    field. A pydantic error is reduced to ``field: message`` pairs (no
+    documentation URL, no input echo). Any other exception gets a fixed text,
     so no internal message reaches the client.
     """
     if isinstance(error, ValidationError):
@@ -231,8 +230,8 @@ async def api_fsm_visualize_preset(preset_id: str) -> dict[str, Any]:
 def _scan_fsm_presets() -> dict[str, list[dict[str, str]]]:
     """Scan the examples/ directory for FSM presets (blocking disk I/O).
 
-    Returns preset metadata only — no filesystem paths exposed. Run off the
-    event loop via ``asyncio.to_thread``.
+    Returns preset metadata only, never a filesystem path. Run it off the
+    event loop.
     """
     base = find_examples_dir()
     if base is None:

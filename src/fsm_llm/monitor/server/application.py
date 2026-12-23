@@ -1,16 +1,12 @@
 """The FastAPI application of the monitor and the state it shares.
 
-This module owns the ``app`` object, every piece of process-wide state that
-``configure()`` rebinds (``_manager``, ``_api_key``, ``_flows``,
-``_CORS_ORIGIN_REGEX``, ``_requests_processed``) and the functions that read
-them (the Host and Origin checks, the middleware, the API-key dependency, the
-WebSocket authorisation). A name that ``configure()`` rebinds is read only
-here: a ``from .application import _api_key`` elsewhere would bind a stale copy.
+Owns the ``app`` object, the process-wide state that ``configure()`` rebinds
+(``_manager``, ``_api_key``, ``_CORS_ORIGIN_REGEX``) and the guards that read it
+(the Host and Origin checks, the middleware, the API-key dependency, the
+WebSocket authorisation). A rebound name is read only here: a
+``from .application import _api_key`` elsewhere would bind a stale copy.
 
-The three routes that read that state or the template directory (``/``,
-``/health``, ``/api/auth``) are registered here, so they come first. The other
-routes are in the ``routes_*`` modules and ``websocket.py``; the order the
-package ``__init__`` imports them in is the order FastAPI matches them in.
+``/``, ``/health`` and ``/api/auth`` are registered here, so they match first.
 """
 
 from __future__ import annotations
@@ -57,11 +53,9 @@ _tick_pool_lock = threading.Lock()
 
 
 def _tick_executor() -> ThreadPoolExecutor:
-    """The pool of the ``/ws`` tick gather, made on first use.
-
-    Contract: no arguments; returns the one process-wide executor (thread names
-    ``monitor-ws-tick_N``); never raises. After :func:`_shutdown_tick_executor` the
-    next call makes a fresh one (a second server run in one process).
+    """The one process-wide pool of the ``/ws`` tick gather, made on first use and
+    made again after :func:`_shutdown_tick_executor` (a second server run in one
+    process).
     """
     global _tick_pool
     with _tick_pool_lock:
@@ -88,7 +82,7 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     if _manager is not None and _manager.closed:
         # A second run in one process (a restart, a test): a closed manager has
         # no log sink and no handlers, so it is never served again.
-        # D-055: its setup is data the caller supplied, its runtime state is gone.
+        # Its setup is data the caller supplied, its runtime state is gone.
         logger.warning(
             "the configured manager was closed; serving a fresh one with its "
             "config, event log, library, role catalog, knowledge roots and dashboard config"
@@ -209,7 +203,8 @@ async def _security_guard(request: Request, call_next):
     """Host allow-list, same-origin check for state-changing requests, body
     size cap, and security headers on every response.
 
-    The Origin check on unsafe methods and the Host check must stay: CORS only governs reading responses, not sending requests.
+    The Origin check on unsafe methods and the Host check must stay: CORS only
+    governs reading responses, not sending requests.
     """
     host = request.headers.get("host")
     if not _host_allowed(host):
@@ -255,12 +250,9 @@ class _BodyCapMiddleware:
     declares no ``Content-Length`` (a chunked body), before any route or the
     API-key dependency reads it.
 
-    Contract: an http scope with a ``content-length`` header, and any other
-    scope type, passes through (``_security_guard`` judges the declared
-    length). Otherwise the body messages are buffered up to the cap plus one
-    chunk; past the cap the 413 refusal (with the security headers) is sent
-    and the rest is never read; within it, the buffered messages are replayed
-    to the app and the live ``receive`` takes over. Never raises for a body.
+    A declared length is ``_security_guard``'s to judge. Past the cap the 413 is
+    sent and the rest is never read; within it the buffered messages are replayed
+    to the app.
     """
 
     def __init__(self, app: Any) -> None:
@@ -296,7 +288,7 @@ class _BodyCapMiddleware:
 # check, the API-key dependency or any route reads a byte of it.
 app.add_middleware(_BodyCapMiddleware)
 
-# Global instance manager — set via configure()
+# Global instance manager, set via configure()
 _manager: InstanceManager | None = None
 
 # `_api_key` is re-derived on every configure() call (never the CORS "only overwrite if not None" rule) and initialised from the env var at import for a bare `uvicorn` start.
@@ -312,24 +304,16 @@ def configure(
 ) -> None:
     """Configure the global instance manager for the web server.
 
-    All arguments are keyword-only.
-
     :param manager: The ``InstanceManager`` the server reads. Defaults to a new
-        one; an installed manager that is not this one is closed. To show
-        conversations of an ``API`` you created yourself, call
-        ``manager.attach_api(api)`` and pass that manager here.
+        one; an installed manager that is not this one is closed.
     :param cors_origins: Allowed CORS origins. Unchanged when omitted (localhost, or
-        ``FSM_LLM_MONITOR_CORS_ORIGINS``). ``["*"]`` allows all origins (not
-        recommended for production).
+        ``FSM_LLM_MONITOR_CORS_ORIGINS``). ``["*"]`` allows all origins.
     :param api_key: Key a client must present (``Authorization: Bearer <key>`` or
-        ``X-API-Key``) on the gated REST routes, those that change state or return
-        run data, and on ``/ws``. Falls back to the ``FSM_LLM_MONITOR_API_KEY``
-        env var; with neither there is no auth. Unlike the other arguments it is
+        ``X-API-Key``) on the gated REST routes and on ``/ws``. Falls back to the
+        ``FSM_LLM_MONITOR_API_KEY`` env var; with neither there is no auth. It is
         re-derived on EVERY call: **calling** ``configure()`` **again without**
-        ``api_key`` **clears a key set earlier** (the env var then applies), so
-        pass it on every call or use the env var. A WARNING is logged when a set
-        key is cleared that way. An empty or whitespace-only ``api_key`` raises
-        ``ValueError``; an empty env var means no key.
+        ``api_key`` **clears a key set earlier**, so pass it on every call or use
+        the env var. An empty or whitespace-only ``api_key`` raises ``ValueError``.
     :param trusted_hosts: ``Host`` header values the server answers to (DNS
         rebinding defence). Unchanged when omitted (localhost, or
         ``FSM_LLM_MONITOR_TRUSTED_HOSTS``). ``["*"]`` disables the check (needed
@@ -362,10 +346,8 @@ def configure(
     if cors_origins is not None:
         _CORS_ORIGINS[:] = cors_origins
         _CORS_ORIGIN_REGEX = None  # Disable regex when explicit origins are provided
-        # NOTE: This mutates FastAPI's internal middleware kwargs directly.
-        # This only works when called BEFORE the first request, because Starlette
-        # builds its middleware stack lazily on first request. After that, these
-        # kwargs are no longer consulted. Do not call configure() after startup.
+        # This mutates FastAPI's middleware kwargs, which Starlette reads only until
+        # the first request: do not call configure() after startup.
         for middleware in app.user_middleware:
             if hasattr(middleware, "kwargs"):
                 if "allow_origins" in middleware.kwargs:
@@ -373,9 +355,8 @@ def configure(
                 if "allow_origin_regex" in middleware.kwargs:
                     middleware.kwargs["allow_origin_regex"] = None
 
-    # Detach the old manager (log sink, handlers on its APIs) -- but never the
-    # manager being re-installed: configure(manager=current, api_key=...) is
-    # how a caller rotates the key, and cleaning it up killed its log feed.
+    # Close the old manager (log sink, handlers on its APIs), but never the one
+    # being re-installed: configure(manager=current, api_key=...) rotates the key.
     if _manager is not None and _manager is not manager:
         _manager.close()
 
@@ -395,21 +376,15 @@ def get_manager() -> InstanceManager:
 def _require_api_key(request: Request) -> None:
     """FastAPI dependency gating mutating routes behind an optional API key.
 
-    A no-op when `_api_key` is `None` (the default); when it is set, requires a matching `Authorization: Bearer <key>` or `X-API-Key` header, else raises 401.
-
-    Timing note (do NOT assume this mirrors the CORS gotcha in `configure()`
-    above): `configure()`'s CORS mutation only takes effect if called BEFORE
-    the first request, because Starlette builds its middleware stack lazily
-    on first request. `_require_api_key` has NO such restriction — FastAPI
-    resolves `Depends(_require_api_key)` fresh on every request, reading the
-    module-level `_api_key` global at THAT time, so `configure(api_key=...)`
-    can be (and in tests, is) called again after the server has already
-    processed requests, and the new key takes effect immediately.
+    A no-op when `_api_key` is `None` (the default); when it is set, requires a
+    matching `Authorization: Bearer <key>` or `X-API-Key` header, else raises 401.
+    `_api_key` is read on every request, so a later `configure(api_key=...)`
+    takes effect at once (unlike its CORS change).
     """
     if _api_key is None:
         return
-    # The compare itself (hmac.compare_digest on surrogateescape bytes, D-016,
-    # D-020) is `security.api_key_matches`, shared with `AgentServer`.
+    # The compare itself (hmac.compare_digest on surrogateescape bytes) is
+    # `security.api_key_matches`, shared with `AgentServer`.
     if not api_key_matches(presented_api_key(request.headers), _api_key):
         raise HTTPException(status_code=401, detail="missing or invalid API key")
 
@@ -429,7 +404,9 @@ async def _ws_authorized(websocket: WebSocket) -> bool:
     """Origin and API-key checks for ``/ws`` (browsers apply no CORS to
     WebSockets, so the Origin must be checked here).
 
-    With a key configured the client must send ``{"type": "auth", "api_key": "..."}`` as its first message within 5 s; the key never goes into the URL (access logs, browser history).
+    With a key configured the client must send ``{"type": "auth", "api_key": "..."}``
+    as its first message within ``_WS_AUTH_TIMEOUT``; the key never goes into the URL
+    (access logs, browser history).
     """
     host = websocket.headers.get("host")
     if not _host_allowed(host) or not _origin_allowed(

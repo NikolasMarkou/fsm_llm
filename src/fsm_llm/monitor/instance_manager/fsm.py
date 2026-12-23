@@ -1,9 +1,8 @@
 """FSM instances of ``InstanceManager``: launch, conversations, messages.
 
-``FsmMixin``: ``launch_fsm`` (a preset or raw JSON to a managed ``API``),
-``start_conversation``, ``send_message``, ``end_conversation``, the helpers that end a
-conversation and complete the instance, ``get_fsm_conversations`` and
-``_resolve_fsm_data``.
+``FsmMixin`` builds a managed ``API`` from a preset, raw JSON or a library name and
+drives its conversations. Nothing a launch resolves (registry, synthesis, roles) comes
+from a request.
 """
 
 from __future__ import annotations
@@ -56,15 +55,13 @@ def _states_with(fsm_data: Any, field: str) -> list[str]:
 def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) -> str:
     """The 400 text for a state kind the monitor cannot run, in dashboard words.
 
-    A refusal that names a role (``details["role"]``, a role that needs a catalog the monitor has
-    not got or lacks a name of, plan 32019baf step 24) says so in ``roles.role_error_text``'s words.
-    A ``call`` state on a monitor with no executable registry keeps the text below byte
-    for byte (with ``--library`` or ``--executables`` it launches, ``_build_api``); when that state wears a role
-    (read from ``fsm_data``) one clause names the role and says it is shown, not run.
-
-    A refusal that names a role uses the ``roles.role_error_text`` words, a persona-only role is never refused, and the ``call`` text only gains one clause when the state wears a role.
-    Core's message (pass ``executors=`` or ``targets=``) is never passed through: a dashboard user cannot act on it.
-    With no executable registry a ``call`` state stays refused with the reason and the remedy (``fsm-llm-run``); never wire ``targets=`` into a chat that does not call ``finish_calls`` after each turn.
+    A refusal that names a role (``details["role"]``) uses the ``roles.role_error_text``
+    words. The ``call`` text only gains one clause when the state wears a role (read from
+    ``fsm_data``). Core's message (pass ``executors=`` or ``targets=``) is never passed
+    through: a dashboard user cannot act on it.
+    With no executable registry a ``call`` state stays refused with the reason and the
+    remedy (``fsm-llm-run``); never wire ``targets=`` into a chat that does not call
+    ``finish_calls`` after each turn.
     """
     if (text := role_error_text(e)) is not None:
         return text
@@ -128,8 +125,8 @@ def _unresolved_refusal(fsm_data: dict[str, Any], registry: Any) -> str | None:
     """The 400 text for the ``call`` targets *registry* answers with no frame, or ``None``.
 
     Without it the launch succeeds and the first step ends ``failed/unknown_target`` with an empty
-    reply (plan 6790f902 D-005). A tool preset of a Steps pipeline is such a target: it resolves to
-    no frame outside a Run, so the text sends the user to the Steps mode.
+    reply. A tool preset of a Steps pipeline is such a target: it resolves to no frame outside a
+    Run, so the text sends the user to the Steps mode.
     """
     found = unresolved_targets(fsm_data, registry)
     if not found:
@@ -156,11 +153,9 @@ def _build_api(
     """The ``API`` of a definition: the targets and tools of *synthesis* when there is one, a
     target resolver only for a ``call`` state and only when *registry* is given.
 
-    Contract: raises ``ValueError`` (a 400) for a state kind the monitor cannot run and for a role
-    that needs a catalog the monitor has not got (*roles* is the manager's catalog or ``None``; a
-    persona-only role needs none). *registry* returns the operator's executable registry (``None``
-    when the monitor was given neither ``--library`` nor ``--executables``; called at most once,
-    from a worker thread); nothing of it or of *synthesis* comes from a request.
+    ``ValueError`` (a 400) for a state kind the monitor cannot run and for a role that needs a
+    catalog the monitor has not got. *registry* returns the operator's executable registry
+    (called at most once, from a worker thread).
     """
     options = {} if synthesis is None else synthesis.api_options()
     while True:
@@ -206,8 +201,7 @@ class FsmMixin(_InstanceSurface):
     ) -> ManagedFSM:
         """Launch a new FSM instance from a preset, raw JSON or a library name.
 
-        ``library_name`` (an FSM saved with ``core.fsm_library``) is the one source of
-        its launch: beside a preset id or raw JSON it is a ``ValueError``; with no
+        ``library_name`` beside a preset id or raw JSON is a ``ValueError``; with no
         library attached it is ``LibraryNotConfiguredError``; a bad or unknown name is
         the library's own ``LibraryError``.
         """
@@ -246,9 +240,8 @@ class FsmMixin(_InstanceSurface):
     ) -> ManagedFSM:
         """Wire the monitor handlers to *api*, wrap it in a ``ManagedFSM`` and register it.
 
-        The tail of ``launch_fsm`` and of ``run_pipeline`` (*run* is the pipeline's, set before
-        the capacity check reads it): raises ``MonitorCapacityError`` (the *api* closed, nothing
-        registered) when there is no room.
+        *run* is a pipeline's, set before the capacity check reads it. ``MonitorCapacityError``
+        (the *api* closed, nothing registered) when there is no room.
         """
         # state id -> the NAME of the role it wears; the handlers below read this same dict, so
         # the events of a role state carry its role
@@ -340,14 +333,14 @@ class FsmMixin(_InstanceSurface):
         self._finish_conversation(inst, conversation_id)
 
     def _finish_conversation(self, inst: ManagedFSM, conversation_id: str) -> None:
-        """Cache the snapshot, end the conversation in the core (it fires
-        END_CONVERSATION, closing the monitor/OTEL span, and frees it), and only
-        then record it as ended: a refusal (``ConversationBusyError``)
-        propagates and leaves it unmarked. The id stays in ``conversation_ids``
-        so the conversation remains visible in the UI. An id already ended is a
-        no-op; one being ended by another caller is refused (409).
+        """Cache the snapshot, end the conversation in the core and only then
+        record it as ended: a refusal (``ConversationBusyError``) propagates and
+        leaves it unmarked. An id already ended is a no-op; one being ended by
+        another caller is refused (``ConversationEndingError``).
 
-        The check and the claim are one ``_lock`` scope and the end runs outside it (it fires END handlers) with the claim dropped in a ``finally``; never check-then-act or answer the loser with a silent success.
+        The check and the claim are one ``_lock`` scope and the end runs outside
+        it (it fires END handlers); never check-then-act or answer the loser with
+        a silent success.
         """
         with self._lock:
             if conversation_id in inst.ended_conversation_ids:

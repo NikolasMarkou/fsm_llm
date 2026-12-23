@@ -3,32 +3,6 @@
 ``BuilderSessions`` is the slot state machine behind ``routes_builder``. It knows nothing of HTTP
 or of what a session object does (the routes parse, call the agent and map a ``SessionRefused`` to
 a status); the server holds ONE instance, ``_builder_store``.
-
-Interface contract
-------------------
-``sessions`` maps a session id to ``(agent, last_used)``, ``busy`` holds the ids with a worker in
-flight and ``starting`` the tokens of the starts in flight. All are read and mutated on the event
-loop; a check and the change that depends on it share one scope of ``lock()``.
-
-``reserve(*, max_sessions, max_running) -> token``
-  take a start slot. ``SessionCapReached`` when the sessions, the running orphans and the starts
-  in flight fill ``max_sessions`` even after idle completed sessions were dropped,
-  ``RunningCapReached`` when ``max_running`` workers run with no session of their own.
-``drop_start(token)``, ``detach_start(token, work)``, ``await commit(token, agent) -> session_id``
-  the three ends of a reservation: given back now, given back when the thread behind ``work``
-  ends, or turned into a session.
-``await claim(session_id, eligible=None) -> agent``
-  take the one slot of a session. ``UnknownSession``, ``SessionBusy``, or ``SessionNotEligible``
-  when ``eligible`` says no to the stored object (no slot is taken then).
-``await release(session_id, agent)``, ``release_when_done(session_id, agent, work)``
-  give the slot back and stamp the last use, now or when the thread behind ``work`` ends. A
-  session deleted meanwhile stays deleted.
-``await lookup(session_id) -> (agent, busy) | None``
-  one read of a session; takes no slot.
-``await delete(session_id, *, force) -> bool``
-  drop a session, true when there was one; ``SessionBusy`` while it is busy, unless ``force``.
-``await sweep()``
-  drop the idle sessions unused for longer than ``SESSION_TTL_SECONDS``.
 """
 
 from __future__ import annotations
@@ -81,7 +55,13 @@ class _LoopLock(asyncio.Lock):
 
 
 class BuilderSessions:
-    """The session table of the builder routes; see the module contract."""
+    """The session table of the builder routes.
+
+    ``sessions`` maps a session id to ``(agent, last_used)``, ``busy`` holds the ids with a
+    worker in flight and ``starting`` the tokens of the starts in flight. All are read and
+    mutated on the event loop; a check and the change that depends on it share one scope of
+    ``lock()``.
+    """
 
     def __init__(self) -> None:
         self.sessions: dict[str, tuple[Any, float]] = {}
@@ -110,13 +90,19 @@ class BuilderSessions:
     # ------------------------------------------------------------------ a start
 
     async def reserve(self, *, max_sessions: int, max_running: int) -> str:
+        """Take a start slot: its token.
+
+        ``SessionCapReached`` when the sessions, the running orphans and the starts in
+        flight fill ``max_sessions`` even after idle completed sessions were dropped,
+        ``RunningCapReached`` when ``max_running`` workers run with no session of their own.
+        """
         async with self.lock():
             # A force-deleted build whose worker still runs stays counted against both bounds until its thread ends; a model call cannot be stopped.
             orphans = len(self.busy - self.sessions.keys())
             running = orphans + len(self.starting)
             held = len(self.sessions) + running
             if held >= max_sessions:
-                self.evict_completed(held - max_sessions + 1)  # D-025
+                self.evict_completed(held - max_sessions + 1)
                 if len(self.sessions) + running >= max_sessions:
                     raise SessionCapReached
             if running >= max_running:
@@ -126,6 +112,7 @@ class BuilderSessions:
         return token
 
     def drop_start(self, token: str) -> None:
+        """Give a reservation back now."""
         self.starting.discard(token)
 
     def detach_start(self, token: str, work: asyncio.Future[Any]) -> None:
@@ -140,6 +127,7 @@ class BuilderSessions:
         work.add_done_callback(_ended)  # a future already done runs it on the next tick
 
     async def commit(self, token: str, agent: Any) -> str:
+        """Turn a reservation into a session: its id."""
         session_id = f"builder-{uuid.uuid4().hex[:8]}"
         try:
             async with self.lock():
@@ -153,6 +141,9 @@ class BuilderSessions:
     async def claim(
         self, session_id: str, eligible: Callable[[Any], bool] | None = None
     ) -> Any:
+        """Take the one slot of a session: its agent. ``UnknownSession``, ``SessionBusy``,
+        or ``SessionNotEligible`` when ``eligible`` says no to the stored object (no slot
+        is taken then)."""
         async with self.lock():
             entry = self.sessions.get(session_id)
             if entry is None:
@@ -165,6 +156,8 @@ class BuilderSessions:
         return entry[0]
 
     async def release(self, session_id: str, agent: Any) -> None:
+        """Give the slot back and stamp the last use; a session deleted meanwhile stays
+        deleted."""
         async with self.lock():
             self.busy.discard(session_id)
             if session_id in self.sessions:
@@ -173,6 +166,8 @@ class BuilderSessions:
     def release_when_done(
         self, session_id: str, agent: Any, work: asyncio.Future[Any]
     ) -> None:
+        """``release`` when the thread behind ``work`` ends."""
+
         def _ended(fut: asyncio.Future[Any]) -> None:
             if not fut.cancelled():
                 fut.exception()  # retrieved: a late failure is not logged by the loop
@@ -185,18 +180,22 @@ class BuilderSessions:
     # ------------------------------------------------------------------ the table
 
     async def lookup(self, session_id: str) -> tuple[Any, bool] | None:
+        """``(agent, busy)`` of a session, or ``None``; takes no slot."""
         async with self.lock():
             entry = self.sessions.get(session_id)
             busy = session_id in self.busy
         return None if entry is None else (entry[0], busy)
 
     async def delete(self, session_id: str, *, force: bool) -> bool:
+        """Drop a session, true when there was one; ``SessionBusy`` while it is busy,
+        unless ``force``."""
         async with self.lock():
             if session_id in self.busy and not force:
                 raise SessionBusy(session_id)
             return self.sessions.pop(session_id, None) is not None
 
     async def sweep(self) -> None:
+        """Drop the idle sessions unused for longer than ``SESSION_TTL_SECONDS``."""
         now = time.time()
         async with self.lock():
             stale = [

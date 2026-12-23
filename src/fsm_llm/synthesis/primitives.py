@@ -1,37 +1,18 @@
-"""
-The graph and library primitives: six tools a ``call`` state applies in place.
+"""The graph and library primitives: six tools a ``call`` state applies in place.
 
-A graph that builds or repairs another graph needs the gates, the patch applier, the simulator and
-the library as steps it can name: ``graph_check``, ``graph_patch``, ``graph_simulate``,
-``library_search``, ``library_get`` and ``library_put`` (underscore names, a tool name allows no dot,
-plan b437dce8 D-011). Each is a thin shell over code that exists (``run_gates``, ``check_fsm``,
-``apply_json_patch``, ``run_g6b``, ``FSMLibrary``); no logic is copied here.
+The tools are thin shells over ``run_gates``, ``check_fsm``, ``apply_json_patch``,
+``run_g6b`` and ``FSMLibrary``: copy no logic here.
 
-Interface contract:
-
-- ``create_graph_tools(*, library, policy=None, simulator=None, embed=None, approve_put=False,
-  verified_put=False) -> list[ToolDefinition]``: register each on the ``ToolRegistry`` of
-  ``API(tools=)``. The HOST owns the library, policy, simulator and embedder, a call input never
-  names one. ``TypeError`` for a ``library`` that is no ``FSMLibrary``, ``ValueError`` for a
-  non-bool switch. One factory call keeps one simulation counter
-  (``policy.max_simulation_rounds``): build one per run.
-- A definition passed in is untrusted data. ``graph_check``, ``graph_simulate`` and ``library_put``
-  judge it with ``run_gates`` (G1 to G6a, G5 at the model origin); over ``GRAPH_MAX_CHARS`` of JSON
-  it is refused. Results are plain JSON: a definition in a result must survive ``filter_context``
-  unchanged (no internal-prefixed or secret-looking entry) or the call is refused, never edited.
-- A failure is a VALUE, ``{"status": "failed", "reason": <Reason value>, ...}``, with no provider
-  text (a ``returns`` of a field it lacks ends the call ``failed/return_keys_missing``); a malformed
-  ARGUMENT raises ``ToolArgumentError``. ``graph_check`` returns ``{"ok", "findings", "more"}`` (a
-  finding: ``source``, ``code``, ``state``, ``message``, ``repair_text``, defanged and capped).
-- ``library_put`` stores a ``draft`` after the gates: the gates do not judge that a definition
-  fits the goal its caller names, so no search and no ``obtain`` serves it. It stores ``verified``
-  only when the host said so: ``approve_put=True`` (the tool is then flagged, a human grants each
-  put) or ``verified_put=True`` (unflagged, for a host whose only caller is its own gated compile
-  document). It never sets ``trusted``.
-- Stored procedure text leaves under ``PROCEDURE_UNTRUSTED_LABEL``: ``library_get`` returns the
-  definition as the value of one key that is the label (``graph_check``, ``graph_patch``,
-  ``graph_simulate`` and ``library_put`` take that form back), and a stored goal or name starts
-  with the label. The result shapes are in ``docs/synthesis.md``.
+- A definition passed in is untrusted data, judged with ``run_gates`` and refused
+  over ``GRAPH_MAX_CHARS`` of JSON. A definition in a result must survive
+  ``filter_context`` unchanged or the call is refused, never edited.
+- A failure is a VALUE, ``{"status": "failed", "reason": <Reason value>, ...}``,
+  with no provider text; a malformed ARGUMENT raises ``ToolArgumentError``.
+- The gates do not judge that a definition fits the goal its caller names, so a
+  ``draft`` that ``library_put`` stored is served by no search and no ``obtain``.
+- Stored procedure text leaves under ``PROCEDURE_UNTRUSTED_LABEL``: ``library_get``
+  returns the definition as the value of one key that is the label, and a stored
+  goal or name starts with the label.
 """
 
 from __future__ import annotations
@@ -111,7 +92,8 @@ class _Kit:
         self._lock = threading.Lock()
 
     def _judged(self, definition: Any, ins: tuple[str, ...], keys: tuple[str, ...]):
-        """The definition loaded by the gates; a failure stops the call as ``compile_failed``."""
+        """The definition loaded by the gates; a failure stops the call as
+        ``compile_failed``."""
         definition = unlabelled(definition)
         if problem := size_problem(definition):
             raise Stop(failed(Reason.MALFORMED_OUTPUT, code=problem))
@@ -293,8 +275,7 @@ class _Kit:
                 gates_passed=GATES,
                 lifecycle=LIFECYCLE_VERIFIED if self.verified_put else LIFECYCLE_DRAFT,
             )
-            # `put` is idempotent: an entry already stored keeps its lifecycle. A verifying put
-            # promotes an older draft (the gates just passed); nothing here makes one trusted
+            # an entry already stored keeps its lifecycle: a verifying put promotes an older draft, and nothing here makes one trusted
             if self.verified_put:
                 saved = self.library.ensure_verified(saved.digest)
         except (LibraryError, SynthesisError):
@@ -313,7 +294,16 @@ def create_graph_tools(
     approve_put: bool = False,
     verified_put: bool = False,
 ) -> list[ToolDefinition]:
-    """The six graph and library primitives over the host's objects (see the module text)."""
+    """The six graph and library tools: register each on the ``ToolRegistry`` of
+    ``API(tools=)``.
+
+    The host owns every argument; a call input never names one. One call keeps one
+    simulation counter (``policy.max_simulation_rounds``): build one list per run.
+    ``library_put`` stores ``verified`` only with ``approve_put`` (the tool is then
+    flagged and a human grants each put) or ``verified_put`` (unflagged, for a host
+    whose only caller is its own gated document). ``TypeError`` for a ``library``
+    that is no ``FSMLibrary``, ``ValueError`` for a non-bool switch.
+    """
     if not isinstance(library, FSMLibrary):
         raise TypeError("create_graph_tools needs library= an FSMLibrary")
     if not isinstance(approve_put, bool) or not isinstance(verified_put, bool):

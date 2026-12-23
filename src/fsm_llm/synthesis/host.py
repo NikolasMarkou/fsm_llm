@@ -1,35 +1,10 @@
-"""
-``SynthesisRegistry``: what a host needs to run synthesis, in one object.
+"""``SynthesisRegistry``: what a host needs to run synthesis, in one object.
 
-A ``synthesize`` state is loaded as ``call`` states that name the executable ``synthesis.compile``
-and the tool ``synthesis_record_run``. The registry serves both: it is the ``targets=`` resolver of
-that executable (the compile document, run as a frame with its own private tools) and it puts the
-tool into the ``tools=`` registry. ``obtain`` runs the same document with no host conversation.
-
-Interface contract:
-
-- ``SynthesisRegistry(llm=None, *, model=None, library=None, policy=None, reviewer=None,
-  embed=None, simulator=None, targets=None, tools=None)``. At most one of ``llm`` (the strong
-  ``LLMInterface``) and ``model`` (a name, a ``LiteLLMInterface`` is built); with neither a compile
-  frame speaks on the host ``API``'s interface. ``reviewer`` is the approval callback
-  (``reviewer(request) -> bool``, only ``True`` approves; ``None``: a procedure that needs approval
-  is refused). ``targets`` is the host's own resolver for every other target and ``tools`` the
-  host's ``ToolRegistry``, which gets the run-count tool registered. ``ValueError`` for both
-  ``llm`` and ``model``.
-- ``admits_graph_value(result_key, data, digest) -> bool``: what the engine asks before it runs
-  the value of a synthesize state: ``True`` for a graph this registry handed out as the
-  procedure the context names and, only under a policy without ``require_approval``, for any
-  other value (the eval gate still judges it). A value that is not admitted ends
-  ``failed/run_lost`` and is never counted; after a restart the registry has handed out nothing.
-- ``API.from_definition(host, **registry.api_options(), ...)`` runs a host definition. The compile
-  and the steps around the run are turns of the conversation: ``run_until_terminal`` needs nothing
-  more, and a host that answers one user message per turn calls ``drive(api, conversation_id)``
-  after each, which advances while a synthesize state is at work and returns the replies.
-- ``obtain(goal, *, inputs=(), return_keys, min_lifecycle="verified") -> Obtained`` (``aobtain``
-  its async body): a stored procedure that may be reused, else a compile. Raises ``ValueError``
-  for bad arguments before any call, ``SynthesisRefusedError`` (``code``: a reason) for a refusal
-  and ``SynthesisError`` for a compile that never passed (``details["rounds"]``: the failure codes
-  of each round) or a provider outage (chained from ``LLMResponseError``).
+A ``synthesize`` state is loaded as ``call`` states that name the executable
+``synthesis.compile`` and the tool ``synthesis_record_run``. The registry serves
+both: it is the ``targets=`` resolver of that executable (the compile document, run
+as a frame with its own private tools) and it registers the tool. ``obtain`` runs
+the same document with no host conversation.
 """
 
 from __future__ import annotations
@@ -76,9 +51,9 @@ from .simulation import checked_roles
 
 @dataclass(frozen=True)
 class Obtained:
-    """A procedure that may run: its library digest, its definition as the compile wrote it
-    (``data``), its version (``None`` without a library) and the failure codes of each compile
-    round that did not pass before it (``()`` for a reuse)."""
+    """A procedure that may run: its library digest, its definition as the compile
+    wrote it (``data``), its version (``None`` without a library) and the failure
+    codes of each compile round that did not pass before it (``()`` for a reuse)."""
 
     digest: str
     data: dict[str, Any]
@@ -174,7 +149,17 @@ class _CompileFrame:
 
 
 class SynthesisRegistry:
-    """The host side of synthesis (see the module docstring for the contract)."""
+    """The host side of synthesis: run a host definition with
+    ``API.from_definition(host, **registry.api_options())``.
+
+    At most one of ``llm`` (the strong ``LLMInterface``) and ``model`` (a name, a
+    ``LiteLLMInterface`` is built), else ``ValueError``; with neither a compile
+    frame speaks on the host ``API``'s interface. ``reviewer`` is the approval
+    callback (``reviewer(request) -> bool``, only ``True`` approves; with ``None`` a
+    procedure that needs approval is refused). ``targets`` is the host's resolver
+    for every other target and ``tools`` the host's ``ToolRegistry``, which gets
+    the run-count tool registered.
+    """
 
     def __init__(
         self,
@@ -232,8 +217,9 @@ class SynthesisRegistry:
         return {"targets": self, "tools": self.tools}
 
     def drive(self, api: API, conversation_id: str) -> list[str]:
-        """Advance *conversation_id* while a synthesize state is at work and no procedure waits
-        for the user; the replies of those steps, empty ones left out."""
+        """Advance *conversation_id* while a synthesize state is at work and no
+        procedure waits for the user; the replies of those steps, empty ones left
+        out. For a host that answers one user message per turn: call it after each."""
         replies: list[str] = []
         for _ in range(4 * (20 + 6 * (1 + self.policy.max_repair_rounds))):
             if api.has_conversation_ended(conversation_id):
@@ -263,8 +249,8 @@ class SynthesisRegistry:
     def build(
         self, inputs: Mapping[str, Any], *, llm_interface: Any, approver: Any
     ) -> _CompileFrame:
-        """One compile run (``FrameProgram``). The host ``API``'s approver is not used: only
-        this registry's ``reviewer`` may approve a procedure."""
+        """One compile run (``FrameProgram``). The host ``API``'s approver is not
+        used: only this registry's ``reviewer`` may approve a procedure."""
         try:
             seed = checked_request(
                 inputs.get("goal"),
@@ -318,8 +304,10 @@ class SynthesisRegistry:
     def admits_graph_value(
         self, result_key: str, data: Mapping[str, Any], digest: str
     ) -> bool:
-        """Whether the run state under *result_key* may evaluate the value with *digest* (see the
-        module docstring)."""
+        """Whether the run state under *result_key* may evaluate the value with
+        *digest*: ``True`` for a graph this registry handed out as the procedure the
+        context names and, only without ``require_approval``, for any other value
+        (the eval gate still judges it). After a restart nothing was handed out."""
         procedure_id = data.get(procedure_id_key(result_key))
         with self._lock:
             issued = isinstance(procedure_id, str) and digest in self._issued.get(
@@ -334,10 +322,9 @@ class SynthesisRegistry:
         reason: Any = None,
         graph_digest: Any = None,
     ) -> dict[str, Any]:
-        """The body of ``synthesis_record_run``: counts an ``ok`` or ``failed`` run, once per
-        procedure this registry handed out. Not counted: a run of another value than the one
-        handed out (*graph_digest*, when given), a run that was lost, and an ``aborted`` run (a
-        spent frame budget says nothing about the procedure)."""
+        """The body of ``synthesis_record_run``. Not counted: a run of another value
+        than the one handed out (*graph_digest*, when given), a run that was lost,
+        and an ``aborted`` run (a spent budget says nothing about the procedure)."""
         key = procedure_id if isinstance(procedure_id, str) else ""
         with self._lock:
             values = self._issued.get(key, {})
@@ -377,7 +364,15 @@ class SynthesisRegistry:
         return_keys: Sequence[str],
         min_lifecycle: str = "verified",
     ) -> Obtained:
-        """A procedure for *goal* that may run: a reuse, else a compile (see the module text)."""
+        """A procedure for *goal* that may run: a stored one that may be reused, else
+        a compile.
+
+        Raises ``ValueError`` for bad arguments before any model call,
+        ``SynthesisRefusedError`` (``code``: a reason) for a refusal and
+        ``SynthesisError`` for a compile that never passed (``details["rounds"]``:
+        the failure codes of each round), a spent budget or a provider outage
+        (chained from ``LLMResponseError``).
+        """
         return run_sync(
             self.aobtain(
                 goal,
