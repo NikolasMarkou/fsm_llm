@@ -1,4 +1,4 @@
-"""Pydantic models of fsm_llm.monitor: events, metrics, configuration, snapshots
+"""Pydantic models of fsm_llm_monitor: events, metrics, configuration, snapshots
 and the request bodies of the routes. Their field names are wire strings.
 """
 

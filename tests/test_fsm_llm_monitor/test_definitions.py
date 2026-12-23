@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-"""Tests for fsm_llm.monitor.definitions models."""
+"""Tests for fsm_llm_monitor.definitions models."""
 
 from datetime import datetime
 
 import pytest
 
-from fsm_llm.monitor.definitions import (
+from fsm_llm_monitor.definitions import (
     ActivityItem,
     ConversationSnapshot,
     FSMSnapshot,
@@ -146,7 +146,7 @@ class TestModelToDict:
 
 class TestStubToolConfig:
     def test_defaults(self):
-        from fsm_llm.monitor.definitions import StubToolConfig
+        from fsm_llm_monitor.definitions import StubToolConfig
 
         cfg = StubToolConfig(name="search", description="Search the web")
         assert cfg.stub_response == "Tool executed successfully"

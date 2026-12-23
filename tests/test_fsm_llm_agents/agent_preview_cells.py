@@ -348,8 +348,8 @@ def compute_g3(label_chars: int | None = None) -> dict[str, Any]:
     """The bytes of ``POST /api/fsm/visualize`` for ``G3_FSM`` through the TestClient."""
     from fastapi.testclient import TestClient
 
-    from fsm_llm.monitor.instance_manager import InstanceManager
-    from fsm_llm.monitor.server import app, configure, routes_visualize
+    from fsm_llm_monitor.instance_manager import InstanceManager
+    from fsm_llm_monitor.server import app, configure, routes_visualize
 
     os.environ.pop("FSM_LLM_MONITOR_API_KEY", None)
     configure(manager=InstanceManager())

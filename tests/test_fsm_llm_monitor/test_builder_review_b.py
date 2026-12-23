@@ -19,7 +19,7 @@ from typing import Any
 import httpx
 import pytest
 
-from fsm_llm.monitor.server import app, builder_sessions
+from fsm_llm_monitor.server import app, builder_sessions
 
 from .test_builder_design import _FakePort
 

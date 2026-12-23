@@ -57,21 +57,11 @@ reasoning = []       # No additional deps; included in core install
 agents = []          # No additional deps; included in core install
 # The meta-builder (fsm_llm.meta) is stdlib plus core deps and the agents package only.
 meta = []
-monitor = [
-    # The Builder page of the dashboard hosts the design chat; the Knowledge page reads both
-    # plain-file formats.
-    "llm-fsm-design==0.16.0",
-    "llm-fsm-okf==0.16.0",
-    "llm-fsm-skills==0.16.0",
-    "fastapi>=0.100.0,<1",
-    "uvicorn>=0.20.0,<1",
-    "jinja2>=3.1.0,<4",
-]
+# The web dashboard (`fsm-llm-monitor`) is its own distribution; it brings fastapi, uvicorn and jinja2.
+monitor = ["llm-fsm-monitor==0.16.0"]
 mcp = ["mcp>=2.2,<3"]
-otel = [
-    "opentelemetry-api>=1.20.0,<2",
-    "opentelemetry-sdk>=1.20.0,<2",
-]
+# The OpenTelemetry exporter is part of the dashboard distribution.
+otel = ["llm-fsm-monitor[otel]==0.16.0"]
 a2a = ["httpx>=0.24.0,<1"]
 # Evaluation tooling (fsm_llm.eval) is stdlib plus core deps only; listed as an
 # extra so it appears in the `all` set and in the dev/CI install lists.
@@ -146,7 +136,6 @@ all = [
 fsm-llm = "fsm_llm.__main__:main_cli"
 fsm-llm-visualize = "fsm_llm.core.visualize.cli:main_cli"
 fsm-llm-validate = "fsm_llm.core.verify.cli:main_cli"
-fsm-llm-monitor = "fsm_llm.monitor.__main__:main_cli"
 fsm-llm-meta = "fsm_llm.meta.cli:main_cli"
 fsm-llm-run = "fsm_llm.run_cli:main_cli"
 fsm-llm-eval = "fsm_llm.eval.__main__:run"
@@ -171,13 +160,12 @@ namespaces = false
 [tool.setuptools]
 # The data files are listed by `package-data` below. The default of a pyproject project,
 # `include-package-data = true`, also reads MANIFEST.in and then warns that
-# `fsm_llm.monitor.static` (a data directory, not a package) is "absent from the packages
+# `fsm_llm_monitor.static` (a data directory, not a package) is "absent from the packages
 # configuration"; a newer setuptools may make that an error (roadmap row 0.1, step 113).
 include-package-data = false
 
 [tool.setuptools.package-data]
 fsm_llm = ["py.typed"]
-"fsm_llm.monitor" = ["static/**/*", "templates/*"]
 "fsm_llm.core.definitions" = ["schemas/*.json"]
 "fsm_llm.reasoning" = ["strategies/*.json"]
 "fsm_llm.agents" = ["patterns/*.json", "teams/*.json"]
@@ -213,7 +201,7 @@ markers = [
 # tox coverage env still pass `--cov=fsm_llm --cov-branch` explicitly.
 [tool.coverage.run]
 branch = true
-source = ["fsm_llm", "fsm_llm_design", "fsm_llm_okf", "fsm_llm_skills"]
+source = ["fsm_llm", "fsm_llm_design", "fsm_llm_monitor", "fsm_llm_okf", "fsm_llm_skills"]
 
 [tool.coverage.report]
 precision = 2
@@ -269,15 +257,15 @@ ignore = [
     "B017",  # tests may use assert True/False and assertRaises
 ]
 "examples/*" = ["E501"]
-"src/fsm_llm/monitor/*" = ["RUF012"]
+"packages/llm-fsm-monitor/*" = ["RUF012"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["fsm_llm", "fsm_llm_design", "fsm_llm_okf", "fsm_llm_skills"]
+known-first-party = ["fsm_llm", "fsm_llm_design", "fsm_llm_monitor", "fsm_llm_okf", "fsm_llm_skills"]
 
 [tool.mypy]
 python_version = "3.11"
 # `mypy -p <name>` finds the kernel under src/ and each distribution of packages/ through this path.
-mypy_path = "src:packages/llm-fsm-design/src:packages/llm-fsm-okf/src:packages/llm-fsm-skills/src"
+mypy_path = "src:packages/llm-fsm-design/src:packages/llm-fsm-monitor/src:packages/llm-fsm-okf/src:packages/llm-fsm-skills/src"
 warn_return_any = true
 warn_unused_configs = true
 warn_unused_ignores = true

@@ -15,8 +15,8 @@ from fastapi.testclient import TestClient
 
 from fsm_llm import RoleCatalog
 from fsm_llm.core.fsm_library import save_fsm
-from fsm_llm.monitor.server import app, configure
 from fsm_llm.testing import ScriptedLLM
+from fsm_llm_monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_roles_wiring import _PIPELINE
 

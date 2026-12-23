@@ -18,13 +18,13 @@ from fastapi.testclient import TestClient
 
 from fsm_llm import API, RoleCatalog
 from fsm_llm.core.definitions import MissingExecutorError
-from fsm_llm.monitor.instance_manager import agent as agent_mod
-from fsm_llm.monitor.instance_manager import fsm as fsm_mod
-from fsm_llm.monitor.instance_manager.roles import (
+from fsm_llm.testing import ScriptedLLM
+from fsm_llm_monitor.instance_manager import agent as agent_mod
+from fsm_llm_monitor.instance_manager import fsm as fsm_mod
+from fsm_llm_monitor.instance_manager.roles import (
     role_error_text,
 )
-from fsm_llm.monitor.server import app, configure
-from fsm_llm.testing import ScriptedLLM
+from fsm_llm_monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import QuickAgent, _manager, run_main_cli
 from tests.test_fsm_llm_monitor.test_agent_types import _doc, _user_registry, _write
 from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm

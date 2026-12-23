@@ -18,11 +18,12 @@ from fastapi.testclient import TestClient
 from fsm_llm.agents.executables import PatternExecutable
 from fsm_llm.engine.executables import default_registry
 from fsm_llm.meta.builders.executables import agent_bases
-from fsm_llm.monitor.server import app, configure
+from fsm_llm_monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_agent_types import LAUNCHABLE
+from tests.test_fsm_llm_regression.support import package_dirs
 
-_MONITOR = Path(__file__).parent.parent.parent / "src" / "fsm_llm" / "monitor"
+_MONITOR = package_dirs()["fsm_llm_monitor"]
 _OLD_NAMES = re.compile(
     r"\b(?:React|Reflexion|PlanExecute|Debate|SelfConsistency|REWOO|PromptChain"
     r"|EvaluatorOptimizer|MakerChecker|Orchestrator|ADaPT|ReasoningReact)Agent\b"

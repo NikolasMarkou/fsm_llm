@@ -1239,267 +1239,6 @@ fsm_llm.meta.build_meta_builder_fsm def() -> dict[str, Any]
 fsm_llm.meta.format_artifact_json def(artifact: dict[str, Any]) -> str
 fsm_llm.meta.format_summary def(result: MetaBuilderResult) -> str
 fsm_llm.meta.save_artifact def(artifact: dict[str, Any], path: str | Path) -> Path
-# fsm_llm.monitor
-fsm_llm.monitor.ActivityItem class(BaseModel)
-  field item_id: str required
-  field item_type: str required
-  field instance_id: str = ''
-  field label: str = ''
-  field status: str = 'active'
-  field current_step: str = ''
-  field detail: str = ''
-  field message_count: int = 0
-  field created_at: datetime = factory
-  field is_terminal: bool = False
-fsm_llm.monitor.ConversationSnapshot class(BaseModel)
-  field conversation_id: str required
-  field instance_id: str = ''
-  field current_state: str = ''
-  field state_description: str = ''
-  field is_terminal: bool = False
-  field context_data: dict[str, Any] = factory
-  field message_history: list[dict[str, str]] = factory
-  field stack_depth: int = 1
-  field last_extraction: dict[str, Any] | None = None
-  field last_transition: dict[str, Any] | None = None
-  field last_response: dict[str, Any] | None = None
-  field classification_results: dict[str, Any] | None = None
-  field transition_classification: dict[str, Any] | None = None
-  field cut_off: dict[str, Any] | None = None
-  field role: str | None = None
-fsm_llm.monitor.DEFAULT_LOG_LEVEL = 'INFO'
-fsm_llm.monitor.DEFAULT_MAX_EVENTS = 1000
-fsm_llm.monitor.DEFAULT_MAX_LOG_LINES = 5000
-fsm_llm.monitor.DEFAULT_REFRESH_INTERVAL = 1.0
-fsm_llm.monitor.DashboardAlert class(BaseModel)
-  field alert_id: str required
-  field metric: str = ''
-  field condition: str = '>'
-  field threshold: float = 0.0
-  field description: str = ''
-fsm_llm.monitor.DashboardConfig class(BaseModel)
-  field name: str = ''
-  field description: str = ''
-  field panels: list[DashboardPanel] = factory
-  field alerts: list[DashboardAlert] = factory
-  field refresh_interval_seconds: int = 30
-  field retention_hours: int = 24
-fsm_llm.monitor.DashboardPanel class(BaseModel)
-  field panel_id: str required
-  field title: str required
-  field panel_type: str = 'metric'
-  field metric: str = ''
-  field description: str = ''
-fsm_llm.monitor.EVENT_AGENT_CANCELLED = 'agent_cancelled'
-fsm_llm.monitor.EVENT_AGENT_COMPLETED = 'agent_completed'
-fsm_llm.monitor.EVENT_AGENT_FAILED = 'agent_failed'
-fsm_llm.monitor.EVENT_AGENT_ITERATION = 'agent_iteration'
-fsm_llm.monitor.EVENT_AGENT_STARTED = 'agent_started'
-fsm_llm.monitor.EVENT_AGENT_TOOL_CALL = 'agent_tool_call'
-fsm_llm.monitor.EVENT_CONTEXT_UPDATE = 'context_update'
-fsm_llm.monitor.EVENT_CONVERSATION_END = 'conversation_end'
-fsm_llm.monitor.EVENT_CONVERSATION_START = 'conversation_start'
-fsm_llm.monitor.EVENT_ERROR = 'error'
-fsm_llm.monitor.EVENT_INSTANCE_DESTROYED = 'instance_destroyed'
-fsm_llm.monitor.EVENT_INSTANCE_LAUNCHED = 'instance_launched'
-fsm_llm.monitor.EVENT_POST_PROCESSING = 'post_processing'
-fsm_llm.monitor.EVENT_PRE_PROCESSING = 'pre_processing'
-fsm_llm.monitor.EVENT_STATE_TRANSITION = 'state_transition'
-fsm_llm.monitor.EndConversationRequest class(BaseModel)
-  field conversation_id: str required
-fsm_llm.monitor.EventCollector class
-  def __init__(self, max_events: int = 1000, max_log_lines: int = 5000) -> None
-  def cleanup(self) -> None
-  def clear(self) -> None
-  def create_context_capture_callbacks(self, sink: Any) -> dict[str, Any]
-  def create_handler_callbacks(self, state_roles: Mapping[str, str] | None = None, fsm_id: str | None = None) -> dict[str, Any]
-  def create_loguru_sink(self) -> Any
-  def events_after(self, cursor: int, limit: int = 50) -> tuple[list[MonitorEvent], int]
-  def forget_conversations(self, conversation_ids: Iterable[str]) -> None
-  def get_events(self, limit: int = 0) -> list[MonitorEvent]
-  def get_logs(self, limit: int = 0, level: str | None = None) -> list[LogRecord]
-  def get_metrics(self) -> MetricSnapshot
-  def logs_after(self, cursor: int, limit: int = 50) -> tuple[list[LogRecord], int]
-  def record_event(self, event: MonitorEvent) -> None
-  def record_log(self, record: LogRecord) -> None
-  def resize(self, max_events: int, max_log_lines: int) -> None
-  static def snapshot_context(ctx: dict[str, Any], max_value_len: int = 1500) -> dict[str, str]
-  property total_logs
-fsm_llm.monitor.FSMSnapshot class(BaseModel)
-  field name: str = ''
-  field description: str = ''
-  field version: str = ''
-  field initial_state: str = ''
-  field persona: str | None = None
-  field state_count: int = 0
-  field states: list[StateInfo] = factory
-  field roles: list[RoleInfo] = factory
-fsm_llm.monitor.InstanceInfo class(BaseModel)
-  field instance_id: str required
-  field instance_type: str required
-  field label: str = ''
-  field status: str = 'running'
-  field created_at: datetime = factory
-  field source: str = 'custom'
-  field conversation_count: int = 0
-  field agent_type: str = ''
-  field task: str = ''
-fsm_llm.monitor.InstanceManager class
-  def __init__(self, config: MonitorConfig | None = None) -> None
-  def agent_preview(self, agent_type: str) -> dict[str, Any] | None
-  def agent_progress(self, instance_id: str) -> dict[str, Any]
-  def agent_types(self) -> list[dict[str, Any]]
-  def attach_api(self, api: API) -> None
-  def attach_event_log(self, log: EventLog) -> None
-  def attach_executables(self, registry: ExecutableRegistry) -> None
-  def attach_library(self, root: str | Path) -> None
-  def attach_okf(self, root: str | Path) -> None
-  def attach_roles(self, catalog: RoleCatalog) -> None
-  def attach_skills(self, root: str | Path) -> None
-  def attach_tools(self, registry: ToolRegistry) -> None
-  def cancel_agent(self, instance_id: str) -> bool
-  def cancel_pipeline(self, instance_id: str) -> bool
-  def close(self) -> None
-  property closed
-  property config
-  property dashboard_config
-  property dashboard_config_version
-  def end_conversation(self, instance_id: str, conversation_id: str) -> None
-  def end_instance(self, instance_id: str) -> None
-  property event_log
-  def executable_registry(self) -> ExecutableRegistry
-  property executables
-  def get_active_conversations(self) -> list[str]
-  def get_agent_result(self, instance_id: str) -> dict[str, Any]
-  def get_agent_status(self, instance_id: str) -> dict[str, Any]
-  def get_all_activity_snapshots(self, include_ended: bool = True) -> list[ActivityItem]
-  def get_all_conversation_snapshots(self, include_ended: bool = True) -> list[ConversationSnapshot]
-  def get_capabilities(self) -> dict[str, Any]
-  def get_conversation_snapshot(self, conversation_id: str) -> ConversationSnapshot | None
-  def get_events(self, limit: int = 50) -> list[MonitorEvent]
-  def get_fsm_conversations(self, instance_id: str) -> list[ConversationSnapshot]
-  def get_instance(self, instance_id: str) -> ManagedInstance | None
-  def get_instance_collector(self, instance_id: str) -> EventCollector | None
-  def get_metrics(self) -> MetricSnapshot
-  property global_collector
-  def launch_agent(self, agent_type: str = 'react', task: str = '', tools_config: list[StubToolConfig] | None = None, model: str | None = None, max_iterations: int = 10, timeout_seconds: float = 120.0, label: str = '') -> ManagedAgent
-  def launch_fsm(self, preset_id: str | None = None, fsm_json: dict[str, Any] | None = None, model: str | None = None, temperature: float = 0.5, label: str = '', library_name: str | None = None) -> ManagedFSM
-  property library
-  def library_reserved_ids(self) -> list[str]
-  def list_instances(self, type_filter: str | None = None) -> list[InstanceInfo]
-  property okf_root
-  def open_pipeline(self, name: str) -> dict[str, Any]
-  def pipeline_status(self, instance_id: str) -> dict[str, Any]
-  def reload_executables(self) -> None
-  property roles
-  def run_pipeline(self, library_name: str, request: str, *, model: str | None, seconds: float, max_tokens: int) -> ManagedFSM
-  def save_pipeline(self, name: str, description: str, cards: Sequence[dict[str, Any]]) -> dict[str, Any]
-  def send_message(self, instance_id: str, conversation_id: str, message: str) -> dict[str, Any]
-  property skills_root
-  def start_conversation(self, instance_id: str, initial_context: dict[str, Any] | None = None) -> tuple[str, str]
-  property tools
-fsm_llm.monitor.LaunchAgentRequest class(BaseModel)
-  field agent_type: str = 'react'
-  field task: str required
-  field model: str | None = None
-  field max_iterations: int = 10
-  field timeout_seconds: float = 120.0
-  field tools: list[StubToolConfig] = factory
-  field label: str = ''
-fsm_llm.monitor.LaunchFSMRequest class(BaseModel)
-  field preset_id: str | None = None
-  field fsm_json: dict[str, Any] | None = None
-  field library_name: str | None = None
-  field model: str | None = None
-  field temperature: float = 0.5
-  field label: str = ''
-fsm_llm.monitor.LogRecord class(BaseModel)
-  field timestamp: datetime = factory
-  field level: str = 'INFO'
-  field message: str = ''
-  field module: str = ''
-  field function: str = ''
-  field line: int = 0
-  field conversation_id: str | None = None
-fsm_llm.monitor.MONITOR_HANDLER_NAME = 'fsm_llm.monitor'
-fsm_llm.monitor.MONITOR_HANDLER_PRIORITY = 9999
-fsm_llm.monitor.MetricCollectionError class(MonitorError)
-fsm_llm.monitor.MetricSnapshot class(BaseModel)
-  field timestamp: datetime = factory
-  field active_conversations: int = 0
-  field total_events: int = 0
-  field total_errors: int = 0
-  field total_transitions: int = 0
-  field events_per_type: dict[str, int] = factory
-  field states_visited: dict[str, int] = factory
-  field active_agents: int = 0
-  field total_agent_iterations: int = 0
-  field total_tool_calls: int = 0
-  field usage: LLMUsage | None = None
-fsm_llm.monitor.MonitorCapacityError class(MonitorError)
-fsm_llm.monitor.MonitorConfig class(BaseModel)
-  field refresh_interval: float = 1.0
-  field max_events: int = 1000
-  field max_log_lines: int = 5000
-  field log_level: str = 'INFO'
-  field show_internal_keys: bool = False
-  field auto_scroll_logs: bool = True
-  field max_instances: int = 200
-  field max_running_agents: int = 8
-fsm_llm.monitor.MonitorConnectionError class(MonitorError)
-fsm_llm.monitor.MonitorError class(FSMError)
-fsm_llm.monitor.MonitorEvent class(BaseModel)
-  field event_type: str required
-  field timestamp: datetime = factory
-  field conversation_id: str | None = None
-  field source_state: str | None = None
-  field target_state: str | None = None
-  field data: dict[str, Any] = factory
-  field level: str = 'INFO'
-  field message: str = ''
-fsm_llm.monitor.MonitorInitializationError class(MonitorError)
-fsm_llm.monitor.OTELExporter class
-  def __init__(self, service_name: str = 'fsm-llm', exporter: Any | None = None) -> None
-  property active_conversations
-  def disable(self) -> None
-  def enable(self, collector: Any) -> None
-  property is_enabled
-  def shutdown(self) -> None
-fsm_llm.monitor.RoleInfo class(BaseModel)
-  field name: str required
-  field persona: str | None = None
-  field connection: str | None = None
-  field tools: list[str] | None = None
-  field approval: str | None = None
-  field scope: list[str] | None = None
-  field max_seconds: float | None = None
-fsm_llm.monitor.SendMessageRequest class(BaseModel)
-  field message: str required
-  field conversation_id: str required
-fsm_llm.monitor.StartConversationRequest class(BaseModel)
-  field initial_context: dict[str, Any] = factory
-fsm_llm.monitor.StateInfo class(BaseModel)
-  field state_id: str required
-  field description: str = ''
-  field purpose: str = ''
-  field is_initial: bool = False
-  field is_terminal: bool = False
-  field transition_count: int = 0
-  field transitions: list[TransitionInfo] = factory
-  field role: str | None = None
-fsm_llm.monitor.StubToolConfig class(BaseModel)
-  field name: str required
-  field description: str required
-  field stub_response: str = 'Tool executed successfully'
-fsm_llm.monitor.TransitionInfo class(BaseModel)
-  field target_state: str required
-  field description: str = ''
-  field priority: int = 100
-  field condition_count: int = 0
-  field has_logic: bool = False
-fsm_llm.monitor.app FastAPI
-fsm_llm.monitor.configure def(*, manager: InstanceManager | None = None, cors_origins: list[str] | None = None, api_key: str | None = None, trusted_hosts: list[str] | None = None) -> None
-fsm_llm.monitor.model_to_dict def(obj: Any) -> dict[str, Any] | None
 # fsm_llm.reasoning
 fsm_llm.reasoning.ReasoningError class(FSMError)
 fsm_llm.reasoning.ReasoningExecutionError class(ReasoningError)
@@ -1824,6 +1563,267 @@ fsm_llm_design.run_change def(report: RunReport) -> str
 fsm_llm_design.run_chat def(session: DesignSession, *, read: Callable[[str], str], write: Callable[[str], None], notice: Callable[[str], None] | None = None, opening: str = '', library: str | None = None, model: str | None = None, overwrite: bool = False, show_working: bool = False, clock: Callable[[], float] = monotonic) -> int
 fsm_llm_design.show_draft def(kind: str, document: Any) -> str
 fsm_llm_design.suggestions_from def(check: DraftCheck, *, cap: int = 12) -> tuple[Suggestion, ...]
+# fsm_llm_monitor
+fsm_llm_monitor.ActivityItem class(BaseModel)
+  field item_id: str required
+  field item_type: str required
+  field instance_id: str = ''
+  field label: str = ''
+  field status: str = 'active'
+  field current_step: str = ''
+  field detail: str = ''
+  field message_count: int = 0
+  field created_at: datetime = factory
+  field is_terminal: bool = False
+fsm_llm_monitor.ConversationSnapshot class(BaseModel)
+  field conversation_id: str required
+  field instance_id: str = ''
+  field current_state: str = ''
+  field state_description: str = ''
+  field is_terminal: bool = False
+  field context_data: dict[str, Any] = factory
+  field message_history: list[dict[str, str]] = factory
+  field stack_depth: int = 1
+  field last_extraction: dict[str, Any] | None = None
+  field last_transition: dict[str, Any] | None = None
+  field last_response: dict[str, Any] | None = None
+  field classification_results: dict[str, Any] | None = None
+  field transition_classification: dict[str, Any] | None = None
+  field cut_off: dict[str, Any] | None = None
+  field role: str | None = None
+fsm_llm_monitor.DEFAULT_LOG_LEVEL = 'INFO'
+fsm_llm_monitor.DEFAULT_MAX_EVENTS = 1000
+fsm_llm_monitor.DEFAULT_MAX_LOG_LINES = 5000
+fsm_llm_monitor.DEFAULT_REFRESH_INTERVAL = 1.0
+fsm_llm_monitor.DashboardAlert class(BaseModel)
+  field alert_id: str required
+  field metric: str = ''
+  field condition: str = '>'
+  field threshold: float = 0.0
+  field description: str = ''
+fsm_llm_monitor.DashboardConfig class(BaseModel)
+  field name: str = ''
+  field description: str = ''
+  field panels: list[DashboardPanel] = factory
+  field alerts: list[DashboardAlert] = factory
+  field refresh_interval_seconds: int = 30
+  field retention_hours: int = 24
+fsm_llm_monitor.DashboardPanel class(BaseModel)
+  field panel_id: str required
+  field title: str required
+  field panel_type: str = 'metric'
+  field metric: str = ''
+  field description: str = ''
+fsm_llm_monitor.EVENT_AGENT_CANCELLED = 'agent_cancelled'
+fsm_llm_monitor.EVENT_AGENT_COMPLETED = 'agent_completed'
+fsm_llm_monitor.EVENT_AGENT_FAILED = 'agent_failed'
+fsm_llm_monitor.EVENT_AGENT_ITERATION = 'agent_iteration'
+fsm_llm_monitor.EVENT_AGENT_STARTED = 'agent_started'
+fsm_llm_monitor.EVENT_AGENT_TOOL_CALL = 'agent_tool_call'
+fsm_llm_monitor.EVENT_CONTEXT_UPDATE = 'context_update'
+fsm_llm_monitor.EVENT_CONVERSATION_END = 'conversation_end'
+fsm_llm_monitor.EVENT_CONVERSATION_START = 'conversation_start'
+fsm_llm_monitor.EVENT_ERROR = 'error'
+fsm_llm_monitor.EVENT_INSTANCE_DESTROYED = 'instance_destroyed'
+fsm_llm_monitor.EVENT_INSTANCE_LAUNCHED = 'instance_launched'
+fsm_llm_monitor.EVENT_POST_PROCESSING = 'post_processing'
+fsm_llm_monitor.EVENT_PRE_PROCESSING = 'pre_processing'
+fsm_llm_monitor.EVENT_STATE_TRANSITION = 'state_transition'
+fsm_llm_monitor.EndConversationRequest class(BaseModel)
+  field conversation_id: str required
+fsm_llm_monitor.EventCollector class
+  def __init__(self, max_events: int = 1000, max_log_lines: int = 5000) -> None
+  def cleanup(self) -> None
+  def clear(self) -> None
+  def create_context_capture_callbacks(self, sink: Any) -> dict[str, Any]
+  def create_handler_callbacks(self, state_roles: Mapping[str, str] | None = None, fsm_id: str | None = None) -> dict[str, Any]
+  def create_loguru_sink(self) -> Any
+  def events_after(self, cursor: int, limit: int = 50) -> tuple[list[MonitorEvent], int]
+  def forget_conversations(self, conversation_ids: Iterable[str]) -> None
+  def get_events(self, limit: int = 0) -> list[MonitorEvent]
+  def get_logs(self, limit: int = 0, level: str | None = None) -> list[LogRecord]
+  def get_metrics(self) -> MetricSnapshot
+  def logs_after(self, cursor: int, limit: int = 50) -> tuple[list[LogRecord], int]
+  def record_event(self, event: MonitorEvent) -> None
+  def record_log(self, record: LogRecord) -> None
+  def resize(self, max_events: int, max_log_lines: int) -> None
+  static def snapshot_context(ctx: dict[str, Any], max_value_len: int = 1500) -> dict[str, str]
+  property total_logs
+fsm_llm_monitor.FSMSnapshot class(BaseModel)
+  field name: str = ''
+  field description: str = ''
+  field version: str = ''
+  field initial_state: str = ''
+  field persona: str | None = None
+  field state_count: int = 0
+  field states: list[StateInfo] = factory
+  field roles: list[RoleInfo] = factory
+fsm_llm_monitor.InstanceInfo class(BaseModel)
+  field instance_id: str required
+  field instance_type: str required
+  field label: str = ''
+  field status: str = 'running'
+  field created_at: datetime = factory
+  field source: str = 'custom'
+  field conversation_count: int = 0
+  field agent_type: str = ''
+  field task: str = ''
+fsm_llm_monitor.InstanceManager class
+  def __init__(self, config: MonitorConfig | None = None) -> None
+  def agent_preview(self, agent_type: str) -> dict[str, Any] | None
+  def agent_progress(self, instance_id: str) -> dict[str, Any]
+  def agent_types(self) -> list[dict[str, Any]]
+  def attach_api(self, api: API) -> None
+  def attach_event_log(self, log: EventLog) -> None
+  def attach_executables(self, registry: ExecutableRegistry) -> None
+  def attach_library(self, root: str | Path) -> None
+  def attach_okf(self, root: str | Path) -> None
+  def attach_roles(self, catalog: RoleCatalog) -> None
+  def attach_skills(self, root: str | Path) -> None
+  def attach_tools(self, registry: ToolRegistry) -> None
+  def cancel_agent(self, instance_id: str) -> bool
+  def cancel_pipeline(self, instance_id: str) -> bool
+  def close(self) -> None
+  property closed
+  property config
+  property dashboard_config
+  property dashboard_config_version
+  def end_conversation(self, instance_id: str, conversation_id: str) -> None
+  def end_instance(self, instance_id: str) -> None
+  property event_log
+  def executable_registry(self) -> ExecutableRegistry
+  property executables
+  def get_active_conversations(self) -> list[str]
+  def get_agent_result(self, instance_id: str) -> dict[str, Any]
+  def get_agent_status(self, instance_id: str) -> dict[str, Any]
+  def get_all_activity_snapshots(self, include_ended: bool = True) -> list[ActivityItem]
+  def get_all_conversation_snapshots(self, include_ended: bool = True) -> list[ConversationSnapshot]
+  def get_capabilities(self) -> dict[str, Any]
+  def get_conversation_snapshot(self, conversation_id: str) -> ConversationSnapshot | None
+  def get_events(self, limit: int = 50) -> list[MonitorEvent]
+  def get_fsm_conversations(self, instance_id: str) -> list[ConversationSnapshot]
+  def get_instance(self, instance_id: str) -> ManagedInstance | None
+  def get_instance_collector(self, instance_id: str) -> EventCollector | None
+  def get_metrics(self) -> MetricSnapshot
+  property global_collector
+  def launch_agent(self, agent_type: str = 'react', task: str = '', tools_config: list[StubToolConfig] | None = None, model: str | None = None, max_iterations: int = 10, timeout_seconds: float = 120.0, label: str = '') -> ManagedAgent
+  def launch_fsm(self, preset_id: str | None = None, fsm_json: dict[str, Any] | None = None, model: str | None = None, temperature: float = 0.5, label: str = '', library_name: str | None = None) -> ManagedFSM
+  property library
+  def library_reserved_ids(self) -> list[str]
+  def list_instances(self, type_filter: str | None = None) -> list[InstanceInfo]
+  property okf_root
+  def open_pipeline(self, name: str) -> dict[str, Any]
+  def pipeline_status(self, instance_id: str) -> dict[str, Any]
+  def reload_executables(self) -> None
+  property roles
+  def run_pipeline(self, library_name: str, request: str, *, model: str | None, seconds: float, max_tokens: int) -> ManagedFSM
+  def save_pipeline(self, name: str, description: str, cards: Sequence[dict[str, Any]]) -> dict[str, Any]
+  def send_message(self, instance_id: str, conversation_id: str, message: str) -> dict[str, Any]
+  property skills_root
+  def start_conversation(self, instance_id: str, initial_context: dict[str, Any] | None = None) -> tuple[str, str]
+  property tools
+fsm_llm_monitor.LaunchAgentRequest class(BaseModel)
+  field agent_type: str = 'react'
+  field task: str required
+  field model: str | None = None
+  field max_iterations: int = 10
+  field timeout_seconds: float = 120.0
+  field tools: list[StubToolConfig] = factory
+  field label: str = ''
+fsm_llm_monitor.LaunchFSMRequest class(BaseModel)
+  field preset_id: str | None = None
+  field fsm_json: dict[str, Any] | None = None
+  field library_name: str | None = None
+  field model: str | None = None
+  field temperature: float = 0.5
+  field label: str = ''
+fsm_llm_monitor.LogRecord class(BaseModel)
+  field timestamp: datetime = factory
+  field level: str = 'INFO'
+  field message: str = ''
+  field module: str = ''
+  field function: str = ''
+  field line: int = 0
+  field conversation_id: str | None = None
+fsm_llm_monitor.MONITOR_HANDLER_NAME = 'fsm_llm.monitor'
+fsm_llm_monitor.MONITOR_HANDLER_PRIORITY = 9999
+fsm_llm_monitor.MetricCollectionError class(MonitorError)
+fsm_llm_monitor.MetricSnapshot class(BaseModel)
+  field timestamp: datetime = factory
+  field active_conversations: int = 0
+  field total_events: int = 0
+  field total_errors: int = 0
+  field total_transitions: int = 0
+  field events_per_type: dict[str, int] = factory
+  field states_visited: dict[str, int] = factory
+  field active_agents: int = 0
+  field total_agent_iterations: int = 0
+  field total_tool_calls: int = 0
+  field usage: LLMUsage | None = None
+fsm_llm_monitor.MonitorCapacityError class(MonitorError)
+fsm_llm_monitor.MonitorConfig class(BaseModel)
+  field refresh_interval: float = 1.0
+  field max_events: int = 1000
+  field max_log_lines: int = 5000
+  field log_level: str = 'INFO'
+  field show_internal_keys: bool = False
+  field auto_scroll_logs: bool = True
+  field max_instances: int = 200
+  field max_running_agents: int = 8
+fsm_llm_monitor.MonitorConnectionError class(MonitorError)
+fsm_llm_monitor.MonitorError class(FSMError)
+fsm_llm_monitor.MonitorEvent class(BaseModel)
+  field event_type: str required
+  field timestamp: datetime = factory
+  field conversation_id: str | None = None
+  field source_state: str | None = None
+  field target_state: str | None = None
+  field data: dict[str, Any] = factory
+  field level: str = 'INFO'
+  field message: str = ''
+fsm_llm_monitor.MonitorInitializationError class(MonitorError)
+fsm_llm_monitor.OTELExporter class
+  def __init__(self, service_name: str = 'fsm-llm', exporter: Any | None = None) -> None
+  property active_conversations
+  def disable(self) -> None
+  def enable(self, collector: Any) -> None
+  property is_enabled
+  def shutdown(self) -> None
+fsm_llm_monitor.RoleInfo class(BaseModel)
+  field name: str required
+  field persona: str | None = None
+  field connection: str | None = None
+  field tools: list[str] | None = None
+  field approval: str | None = None
+  field scope: list[str] | None = None
+  field max_seconds: float | None = None
+fsm_llm_monitor.SendMessageRequest class(BaseModel)
+  field message: str required
+  field conversation_id: str required
+fsm_llm_monitor.StartConversationRequest class(BaseModel)
+  field initial_context: dict[str, Any] = factory
+fsm_llm_monitor.StateInfo class(BaseModel)
+  field state_id: str required
+  field description: str = ''
+  field purpose: str = ''
+  field is_initial: bool = False
+  field is_terminal: bool = False
+  field transition_count: int = 0
+  field transitions: list[TransitionInfo] = factory
+  field role: str | None = None
+fsm_llm_monitor.StubToolConfig class(BaseModel)
+  field name: str required
+  field description: str required
+  field stub_response: str = 'Tool executed successfully'
+fsm_llm_monitor.TransitionInfo class(BaseModel)
+  field target_state: str required
+  field description: str = ''
+  field priority: int = 100
+  field condition_count: int = 0
+  field has_logic: bool = False
+fsm_llm_monitor.app FastAPI
+fsm_llm_monitor.configure def(*, manager: InstanceManager | None = None, cors_origins: list[str] | None = None, api_key: str | None = None, trusted_hosts: list[str] | None = None) -> None
+fsm_llm_monitor.model_to_dict def(obj: Any) -> dict[str, Any] | None
 # fsm_llm_okf
 fsm_llm_okf.INCOMPLETE_CODES = ('max-total-bytes', 'max-files', 'load-deadline', 'check-deadline')
 fsm_llm_okf.OKFBundle class

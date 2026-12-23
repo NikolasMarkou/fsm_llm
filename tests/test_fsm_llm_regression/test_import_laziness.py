@@ -2,12 +2,13 @@
 
 Plan d454fd62, step 96; merged into one child process by plan ace7a8c8, step 3 (D-037). The
 package is lazy on purpose: `fsm_llm/__init__.py` never imports a subpackage (they import
-`from fsm_llm import API`, and `monitor` would drag fastapi into a core install), and the layer
+`from fsm_llm import API`, and a core import stays small), and the layer
 packages above the core (`tools`, `policy`, `simulation`) and the shared kernel modules that
 only they use (`text`, `frontmatter`, `cli_support`) load when a caller imports them by name.
 The public API needs the core layers, so those load. The distributions under `packages/`
 (import names `fsm_llm_*`) sit on top of the kernel wheel: neither `import fsm_llm` nor
-`import fsm_llm.agents` loads one.
+the import of a subpackage or of `fsm_llm.simulation` loads one (the dashboard is one of
+them, so this is also what keeps fastapi out of a core install).
 
 The allowed set is measured, not argued: `EAGER` is what `import fsm_llm` loads in a fresh
 `python -I` process (first-level names below `fsm_llm`). The test pins it exactly, so a new
@@ -72,7 +73,6 @@ SUBPACKAGES = (
     "meta",
     "reasoning",
     "workflows",
-    "monitor",
     "eval",
     "synthesis",
     "testing",
@@ -317,7 +317,7 @@ class TestImportFsmLlmIsLazy:
 
 
 class TestTheKernelLoadsNoApplicationPackage:
-    """`import fsm_llm` and `import fsm_llm.agents` load no `fsm_llm_*` module.
+    """`import fsm_llm`, a subpackage or the simulator loads no `fsm_llm_*` module.
 
     The distributions under `packages/` import the kernel wheel, never the reverse:
     an agent gets their tools when the host imports the application package by name.
@@ -326,6 +326,11 @@ class TestTheKernelLoadsNoApplicationPackage:
     @pytest.mark.parametrize("module", ["fsm_llm", "fsm_llm.agents"])
     def test_the_import_loads_no_application_module(self, module: str) -> None:
         assert application_modules_loaded_by(module) == []
+
+    def test_no_subpackage_and_no_simulator_loads_an_application_module(self) -> None:
+        # one child for all of them: a leak is named by the module that loaded
+        modules = [f"fsm_llm.{name}" for name in (*SUBPACKAGES, "simulation")]
+        assert application_modules_loaded_by(*modules) == []
 
     def test_the_probe_reports_an_application_package_that_is_imported(self) -> None:
         """The check above is not vacuous: every package on disk shows when imported."""
@@ -368,9 +373,7 @@ class TestImportSynthesisLoadsNoAgents:
     ) -> None:
         names = first_level(synthesis_modules)
 
-        assert not names & {"agents", "meta", "reasoning", "workflows", "monitor"}, (
-            names
-        )
+        assert not names & {"agents", "meta", "reasoning", "workflows"}, names
 
 
 class TestImportSimulationLoadsCoreAndKernelOnly:
@@ -386,7 +389,6 @@ class TestImportSimulationLoadsCoreAndKernelOnly:
             "meta",
             "workflows",
             "reasoning",
-            "monitor",
             "testing",
         }, names
 

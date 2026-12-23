@@ -1,5 +1,5 @@
 """
-Constants for fsm_llm.monitor package.
+Constants for fsm_llm_monitor package.
 """
 
 from __future__ import annotations

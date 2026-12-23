@@ -8,10 +8,15 @@ in coverage, or stops shipping in the sdist. Nothing errors.
 This file is that missing check. The package list is derived from the
 filesystem and `pyproject.toml`, never hardcoded, so it cannot go stale. The
 layout is ONE top-level package, `fsm_llm`, the directory `src/fsm_llm/` (found by
-`[tool.setuptools.packages.find]`), with seven extras-backed subpackages and the
+`[tool.setuptools.packages.find]`), with its extras-backed subpackages and the
 layer packages that ship with the core (`LAYER_PACKAGES`, `security` first;
 `src/fsm_llm/*/__init__.py`); the sets are derived and pinned exactly, so a
 stray second top-level package or an unlisted directory package fails here.
+
+The distributions under `packages/` are wheels of their own, released with the
+kernel at its version. Their metadata, their pins on each other, their third-party
+ranges and, for the web dashboard (`llm-fsm-monitor`), the data files of its wheel
+are checked here too; the kernel wheel holds none of their files.
 """
 
 from __future__ import annotations
@@ -159,18 +164,15 @@ LAYER_PACKAGES: frozenset[str] = frozenset(
 #: the on-disk packages that are not layer packages.
 SUBPACKAGES: frozenset[str] = _ON_DISK_PACKAGES - LAYER_PACKAGES
 
-#: The four former sibling packages that now live under `fsm_llm`, plus `eval`
-#: (added in plan-2026-09-29T061903-581c2634) and `synthesis`
-#: (added in plan-2026-11-10T194139-2cefeb61) and `testing`
-#: (added in plan-2026-11-12T073150-d454fd62) and `meta`, split out of `agents`
-#: (plan-2026-12-16T004830-b437dce8).
+#: The extras-backed subpackages of `fsm_llm`, written out by hand: a directory that
+#: appears under `src/fsm_llm/`, or leaves it, fails here until this set says so. The
+#: web dashboard is not one of them: it is the distribution `llm-fsm-monitor`.
 _EXPECTED_SUBPACKAGES = frozenset(
     {
         "agents",
         "reasoning",
         "workflows",
         "meta",
-        "monitor",
         "eval",
         "synthesis",
         "testing",
@@ -265,13 +267,13 @@ class TestEveryPackageIsWired:
         # undo the single-package layout.
         assert SRC_PACKAGES == {"fsm_llm"}, SRC_PACKAGES
 
-    def test_subpackage_list_is_exactly_the_seven(self):
+    def test_the_subpackage_list_is_the_pinned_one(self):
         assert SUBPACKAGES == _EXPECTED_SUBPACKAGES, SUBPACKAGES
 
     def test_layer_packages_are_exactly_the_non_extra_packages_on_disk(self):
-        # A directory package that is neither one of the seven extras-backed
-        # subpackages nor a layer package is a miss in this file; a layer package
-        # that is listed but absent is a stale entry.
+        # A directory package that is neither an extras-backed subpackage nor a
+        # layer package is a miss in this file; a layer package that is listed
+        # but absent is a stale entry.
         on_disk_layers = _ON_DISK_PACKAGES - _EXPECTED_SUBPACKAGES
         assert on_disk_layers == LAYER_PACKAGES, (
             f"on disk, not listed: {sorted(on_disk_layers - LAYER_PACKAGES)}; "
@@ -345,26 +347,34 @@ class TestSubpackagesImport:
 
     @pytest.mark.parametrize("sub", sorted(_EXPECTED_SUBPACKAGES))
     def test_subpackages_importable_from_fsm_llm(self, sub: str):
-        if sub == "monitor":
-            pytest.importorskip("fastapi")
         module = importlib.import_module("fsm_llm")
         importlib.import_module(f"fsm_llm.{sub}")
         assert getattr(module, sub).__name__ == f"fsm_llm.{sub}"
 
 
+#: The distribution of the web dashboard and its one import package.
+_MONITOR_DISTRIBUTION = "llm-fsm-monitor"
+_MONITOR_PACKAGE = "fsm_llm_monitor"
+
+
 def _monitor_package_data_globs() -> list[str]:
-    body = _section("pyproject.toml", "[tool.setuptools.package-data]")
-    line = re.search(r'^"fsm_llm\.monitor" = \[(.*)\]$', body, re.MULTILINE)
-    assert line is not None, '"fsm_llm.monitor" package-data entry not found'
-    return re.findall(r'"([^"]+)"', line.group(1))
+    """The package-data globs the dashboard distribution declares for its package."""
+    data = tomllib.loads(_read(f"packages/{_MONITOR_DISTRIBUTION}/pyproject.toml"))
+    return data["tool"]["setuptools"]["package-data"][_MONITOR_PACKAGE]
 
 
 class TestMonitorPackageData:
-    """Every monitor frontend file is shipped (D-006: `static/*` missed the
-    `pages/`, `services/` and `utils/` subdirectories)."""
+    """Every dashboard frontend file is shipped: a flat `static/*` glob misses the
+    `pages/`, `services/` and `utils/` subdirectories."""
+
+    def test_the_kernel_declares_no_dashboard_package_data(self):
+        # the frontend ships in the dashboard wheel: a glob for it here matches nothing
+        data = _pyproject()["tool"]["setuptools"]["package-data"]
+        assert [key for key in data if "monitor" in key] == []
+        assert "monitor" not in _ON_DISK_PACKAGES
 
     def test_monitor_package_data_covers_every_static_file(self):
-        monitor = PACKAGE_DIRS["fsm_llm"] / "monitor"
+        monitor = APP_PACKAGE_DIRS[_MONITOR_PACKAGE]
         covered = {
             path
             for pattern in _monitor_package_data_globs()
@@ -381,8 +391,49 @@ class TestMonitorPackageData:
         # glob would not cover.
         static = monitor / "static"
         assert any(p.parent != static for p in static.rglob("*") if p.is_file())
+        assert any(p.is_file() for p in (monitor / "templates").iterdir())
         missing = sorted(str(p.relative_to(monitor)) for p in wanted - covered)
         assert not missing, f"monitor files not covered by package-data: {missing}"
+
+
+def _projects() -> dict[str, dict]:
+    """`{distribution name: its [project] table}`: the kernel, then `packages/*`."""
+    tables = [
+        _pyproject(),
+        *(_distribution_pyproject(n) for n in sorted(DISTRIBUTIONS)),
+    ]
+    return {table["project"]["name"]: table["project"] for table in tables}
+
+
+def _family_requirement_problems(projects: dict[str, dict]) -> list[str]:
+    """Why a requirement one distribution of the repository places on another is wrong.
+
+    `projects` is what `_projects()` returns. Such a requirement pins the kernel's
+    version exactly (they are released together), and an extra it asks of the other
+    distribution is one that distribution declares: pip only warns about an unknown
+    extra and installs nothing for it. A project naming itself (the `all` extra of the
+    kernel) is not read.
+    """
+    version = projects[_DISTRIBUTION]["version"]
+    family = {_normalized(name): project for name, project in projects.items()}
+    problems: list[str] = []
+    for name, project in projects.items():
+        entries = [("dependencies", r) for r in project.get("dependencies", [])]
+        for extra, reqs in project.get("optional-dependencies", {}).items():
+            entries += [(f"extra:{extra}", r) for r in reqs]
+        for where, text in entries:
+            requirement = Requirement(text)
+            target = _normalized(requirement.name)
+            if target not in family or target == _normalized(name):
+                continue
+            if str(requirement.specifier) != f"=={version}":
+                problems.append(f"{name} {where}: {text} is not pinned to =={version}")
+            declared = set(family[target].get("optional-dependencies", {}))
+            problems += [
+                f"{name} {where}: {text} asks for the undeclared extra {extra!r}"
+                for extra in sorted(requirement.extras - declared)
+            ]
+    return problems
 
 
 class TestTheDistributionsOfPackages:
@@ -447,16 +498,51 @@ class TestTheDistributionsOfPackages:
         assert extra in _self_referenced_extras()
 
     def test_every_sibling_requirement_is_an_exact_pin_of_the_one_version(self):
+        # every pyproject: the kernel's extras, and what a distribution of
+        # `packages/` requires of the kernel and of the others
+        projects = _projects()
+        assert set(projects) == {_DISTRIBUTION, *DISTRIBUTIONS}
+        assert _family_requirement_problems(projects) == []
+
+    def test_the_otel_extra_is_the_one_of_the_dashboard(self):
         kernel = _pyproject()["project"]
-        siblings = {_normalized(name) for name in DISTRIBUTIONS}
-        for extra, entries in kernel["optional-dependencies"].items():
-            for entry in entries:
-                requirement = Requirement(entry)
-                if _normalized(requirement.name) in siblings:
-                    assert str(requirement.specifier) == f"=={kernel['version']}", (
-                        extra,
-                        entry,
-                    )
+        assert kernel["optional-dependencies"]["otel"] == [
+            f"{_MONITOR_DISTRIBUTION}[otel]=={kernel['version']}"
+        ]
+        assert _projects()[_MONITOR_DISTRIBUTION]["optional-dependencies"]["otel"]
+
+    @pytest.mark.parametrize(
+        "mutation,fragment",
+        [
+            ("loose sibling pin", "llm-fsm-okf>=0.1 is not pinned"),
+            ("loose kernel pin", "llm-fsm>=0.1 is not pinned"),
+            ("loose extra pin", "llm-fsm-monitor[otel] is not pinned"),
+            ("extra the sibling lacks", "undeclared extra 'otel'"),
+        ],
+    )
+    def test_a_wrong_requirement_on_a_sibling_is_reported(
+        self, mutation: str, fragment: str
+    ):
+        """The mutants of the check above, each on a copy of the real tables."""
+        projects = _projects()
+        monitor = projects[_MONITOR_DISTRIBUTION]
+        kernel = projects[_DISTRIBUTION]
+        if mutation == "loose sibling pin":
+            monitor["dependencies"] = [
+                "llm-fsm-okf>=0.1" if r.startswith("llm-fsm-okf==") else r
+                for r in monitor["dependencies"]
+            ]
+        elif mutation == "loose kernel pin":
+            monitor["dependencies"] = [
+                "llm-fsm>=0.1" if r.startswith("llm-fsm==") else r
+                for r in monitor["dependencies"]
+            ]
+        elif mutation == "loose extra pin":
+            kernel["optional-dependencies"]["otel"] = ["llm-fsm-monitor[otel]"]
+        else:
+            del monitor["optional-dependencies"]["otel"]
+        problems = _family_requirement_problems(projects)
+        assert len(problems) == 1 and fragment in problems[0], problems
 
     def test_every_install_line_names_every_distribution(self):
         lines = [
@@ -566,7 +652,16 @@ class TestEveryInstallListRequestsEveryDeclaredExtra:
         ]
 
     def test_the_declared_extras_are_the_ones_the_docs_list(self):
-        assert declared_extras() >= {"mcp", "otel", "a2a", "dev", *SUBPACKAGES}
+        sibling_extras = {name.removeprefix("llm-fsm-") for name in DISTRIBUTIONS}
+        assert "monitor" in sibling_extras  # the dashboard's extra is a sibling pin
+        assert declared_extras() >= {
+            "mcp",
+            "otel",
+            "a2a",
+            "dev",
+            *SUBPACKAGES,
+            *sibling_extras,
+        }
 
     def test_every_ci_and_refresh_install_line_requests_every_declared_extra(self):
         lines = self._ci_lines()
@@ -757,24 +852,44 @@ def _dist_stem(name: str | None = None) -> str:
     return re.sub(r"[-_.]+", "_", name).lower()
 
 
-def _declared_requirements() -> list[tuple[str, Requirement]]:
-    """(where, requirement) for every non-self requirement pyproject.toml declares.
+def _distribution_pyproject(name: str) -> dict:
+    """The parsed `pyproject.toml` of one distribution under `packages/`."""
+    return tomllib.loads(_read(f"packages/{name}/pyproject.toml"))
 
-    Reads `[project].dependencies`, every extra and `[dependency-groups]` (string
-    entries; an `{include-group = ...}` table repeats another group). A
-    `<project name>[extra]` entry is the package naming itself and is skipped.
+
+def _pyprojects() -> dict[str, dict]:
+    """Every parsed `pyproject.toml` by a label: `""` for the root, then the
+    directory name of each distribution under `packages/`."""
+    return {
+        "": _pyproject(),
+        **{name: _distribution_pyproject(name) for name in sorted(DISTRIBUTIONS)},
+    }
+
+
+def _declared_requirements() -> list[tuple[str, Requirement]]:
+    """(where, requirement) for every third-party requirement a pyproject.toml declares.
+
+    Reads the root file and the one of every distribution under `packages/`:
+    `[project].dependencies`, every extra and `[dependency-groups]` (string entries;
+    an `{include-group = ...}` table repeats another group). `where` starts with the
+    distribution's directory name for a file under `packages/`. A requirement that
+    names the kernel or a distribution of `packages/` is skipped: they are released
+    together at one version, which `TestTheDistributionsOfPackages` holds.
     """
-    data = _pyproject()
-    found: list[tuple[str, str]] = [
-        ("project.dependencies", r) for r in data["project"].get("dependencies", [])
-    ]
-    for extra, reqs in data["project"].get("optional-dependencies", {}).items():
-        found += [(f"extra:{extra}", r) for r in reqs]
-    for group, reqs in data.get("dependency-groups", {}).items():
-        found += [(f"group:{group}", r) for r in reqs if isinstance(r, str)]
+    tables = _pyprojects()
+    found: list[tuple[str, str]] = []
+    for label, data in tables.items():
+        prefix = f"{label}: " if label else ""
+        found += [
+            (f"{prefix}project.dependencies", r)
+            for r in data["project"].get("dependencies", [])
+        ]
+        for extra, reqs in data["project"].get("optional-dependencies", {}).items():
+            found += [(f"{prefix}extra:{extra}", r) for r in reqs]
+        for group, reqs in data.get("dependency-groups", {}).items():
+            found += [(f"{prefix}group:{group}", r) for r in reqs if isinstance(r, str)]
     out = [(where, Requirement(text)) for where, text in found]
-    # The project itself and its sibling distributions are released together, not pinned.
-    ours = {_normalized(data["project"]["name"]), *map(_normalized, DISTRIBUTIONS)}
+    ours = {_normalized(data["project"]["name"]) for data in tables.values()}
     return [(w, r) for w, r in out if _normalized(r.name) not in ours]
 
 
@@ -807,6 +922,41 @@ class TestDeclaredRangesMatchPins:
     suite on. The exact pins in `constraints.txt` are the tested set, so a declared
     range is acceptable only when it is bounded and contains that pin.
     """
+
+    def test_the_requirements_of_every_pyproject_are_read(self):
+        found = _declared_requirements()
+        names = {_normalized(req.name) for _, req in found}
+        # spelled out once, so a glob that finds no `packages/*` cannot pass on nothing
+        assert {"litellm", "pytest", "fastapi", "opentelemetry-sdk"} <= names
+        for name in DISTRIBUTIONS:
+            project = _distribution_pyproject(name)["project"]
+            texts = [*project.get("dependencies", [])]
+            for reqs in project.get("optional-dependencies", {}).values():
+                texts += reqs
+            third_party = {
+                _normalized(Requirement(text).name)
+                for text in texts
+                if not _normalized(Requirement(text).name).startswith(_DISTRIBUTION)
+            }
+            read = {
+                _normalized(req.name)
+                for where, req in found
+                if where.startswith(f"{name}: ")
+            }
+            assert read == third_party, name
+        assert not [w for w, r in found if _normalized(r.name).startswith("llm-fsm")]
+
+    def test_an_unbounded_requirement_of_a_distribution_is_seen(self, monkeypatch):
+        """The mutant of the reader: one loose requirement in a file under `packages/`."""
+        tables = _pyprojects()
+        tables[_MONITOR_DISTRIBUTION]["project"]["dependencies"].append("zzz>=1")
+        monkeypatch.setattr(sys.modules[__name__], "_pyprojects", lambda: tables)
+        loose = [
+            (where, str(req))
+            for where, req in _declared_requirements()
+            if not _has_upper_bound(req.specifier)
+        ]
+        assert loose == [(f"{_MONITOR_DISTRIBUTION}: project.dependencies", "zzz>=1")]
 
     def test_every_declared_requirement_has_an_upper_bound(self):
         unbounded = [
@@ -1071,13 +1221,23 @@ class TestNoRangeAdmitsAnUntestedMajor:
 #: glob would shrink both sides of the comparison and still pass.
 _WHEEL_DATA_GLOBS = (
     "py.typed",
-    "monitor/static/**/*",
-    "monitor/templates/*",
     "core/definitions/schemas/*.json",
     "reasoning/strategies/*.json",
     "agents/patterns/*.json",
     "agents/teams/*.json",
     "synthesis/documents/*.json",
+)
+
+#: Non-`.py` files the wheel of the web dashboard carries, relative to its package
+#: root. Written out by hand, like `_WHEEL_DATA_GLOBS`.
+_MONITOR_WHEEL_DATA_GLOBS = ("py.typed", "static/**/*", "templates/*")
+
+#: Paths the kernel wheel never holds: a `monitor` subpackage of `fsm_llm` (the web
+#: dashboard is the package `fsm_llm_monitor`), and the package of every distribution
+#: under `packages/` (each ships in a wheel of its own).
+_NOT_IN_THE_KERNEL_WHEEL = (
+    "fsm_llm/monitor/",
+    *(f"{package}/" for package in sorted(APP_PACKAGE_DIRS)),
 )
 
 #: Repo-root files setuptools reads while building (readme, license, manifest).
@@ -1117,23 +1277,53 @@ def _stage_tracked_tree(dest: pathlib.Path) -> None:
             shutil.copy2(source, target)
 
 
-def _expected_wheel_files(staged: pathlib.Path) -> set[str]:
-    """Wheel entries a staged tree must produce: every module, py.typed and the data."""
-    root = package_dir(staged)
+def _stage_tracked_distribution(name: str, dest: pathlib.Path) -> None:
+    """Copy the tracked files of `packages/<name>` into `dest`, as a project root.
+
+    Tracked files only, like `_stage_tracked_tree`: a file of the distribution that
+    is not committed is not built, so its absence from the wheel shows here.
+    """
+    prefix = f"packages/{name}/"
+    for rel in _tracked(prefix):
+        source = _REPO_ROOT / rel
+        if source.is_file():
+            target = dest / rel.removeprefix(prefix)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+    assert (dest / "pyproject.toml").is_file(), (
+        f"{prefix}pyproject.toml is not tracked by git: the wheel is built from "
+        "tracked files only"
+    )
+
+
+def _expected_package_files(root: pathlib.Path, globs: tuple[str, ...]) -> set[str]:
+    """Wheel entries the package directory `root` must produce: every module and the
+    data files `globs` name, each as `<package>/<path>`."""
     rels = {
         p.relative_to(root).as_posix()
         for p in root.rglob("*.py")
         if "__pycache__" not in p.parts
     }
-    for pattern in _WHEEL_DATA_GLOBS:
+    for pattern in globs:
         rels |= {
             p.relative_to(root).as_posix() for p in root.glob(pattern) if p.is_file()
         }
-    return {f"fsm_llm/{rel}" for rel in rels}
+    return {f"{root.name}/{rel}" for rel in rels}
 
 
-#: Output (stdout + stderr) of the wheel builds `_build_wheel` ran, for the warning check.
-_WHEEL_BUILD_OUTPUT: list[str] = []
+def _expected_wheel_files(staged: pathlib.Path) -> set[str]:
+    """Wheel entries a staged tree must produce: every module, py.typed and the data."""
+    return _expected_package_files(package_dir(staged), _WHEEL_DATA_GLOBS)
+
+
+def _application_paths(names: set[str]) -> list[str]:
+    """The entries of a kernel wheel listing that belong to another distribution."""
+    return sorted(n for n in names if n.startswith(_NOT_IN_THE_KERNEL_WHEEL))
+
+
+#: Output (stdout + stderr) of each wheel build `_build_wheel` ran, by the wheel it
+#: wrote, for the warning check.
+_WHEEL_BUILD_OUTPUT: dict[pathlib.Path, str] = {}
 
 
 def _build_wheel(staged: pathlib.Path, outdir: pathlib.Path) -> pathlib.Path:
@@ -1156,30 +1346,37 @@ def _build_wheel(staged: pathlib.Path, outdir: pathlib.Path) -> pathlib.Path:
         check=False,
     )
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
-    _WHEEL_BUILD_OUTPUT.append(done.stdout + done.stderr)
     wheels = sorted(outdir.glob("*.whl"))
     assert len(wheels) == 1, wheels
+    _WHEEL_BUILD_OUTPUT[wheels[0]] = done.stdout + done.stderr
     return wheels[0]
 
 
-def _wheel_file_problems(names: set[str], expected: set[str]) -> list[str]:
-    """Problems between a wheel's entries and the expected package files."""
+def _wheel_file_problems(
+    names: set[str], expected: set[str], package: str = "fsm_llm"
+) -> list[str]:
+    """Problems between a wheel's entries and the expected files of its one package."""
     problems: list[str] = []
     payload = {n for n in names if not n.split("/")[0].endswith(".dist-info")}
     for name in sorted(payload):
         if name.split("/")[0] in _NEVER_SHIPPED:
             problems.append(f"{name}: repo content that must never ship")
-        elif not name.startswith("fsm_llm/"):
-            problems.append(f"{name}: outside the top-level fsm_llm/ directory")
-    inside = {n for n in payload if n.startswith("fsm_llm/")}
+        elif not name.startswith(f"{package}/"):
+            problems.append(f"{name}: outside the top-level {package}/ directory")
+    inside = {n for n in payload if n.startswith(f"{package}/")}
     problems += [f"{n}: shipped but not expected" for n in sorted(inside - expected)]
     problems += [f"{n}: expected but not shipped" for n in sorted(expected - payload)]
     return problems
 
 
-def _dist_info_problems(wheel: pathlib.Path) -> list[str]:
-    """Problems in the wheel's metadata: project name, version and console scripts."""
-    project = _pyproject()["project"]
+def _dist_info_problems(wheel: pathlib.Path, project: dict | None = None) -> list[str]:
+    """Problems in the wheel's metadata: project name, version and console scripts.
+
+    `project` is the `[project]` table the wheel was built from; the kernel's when
+    none is given.
+    """
+    if project is None:
+        project = _pyproject()["project"]
     stem = _dist_stem(project["name"])
     problems: list[str] = []
     with zipfile.ZipFile(wheel) as archive:
@@ -1195,7 +1392,7 @@ def _dist_info_problems(wheel: pathlib.Path) -> list[str]:
         entry_points.optionxform = str  # type: ignore[assignment, method-assign]
         entry_points.read_string(archive.read(f"{wanted}/entry_points.txt").decode())
         shipped = dict(entry_points["console_scripts"])
-        declared = dict(project["scripts"])
+        declared = dict(project.get("scripts", {}))
         if shipped != declared:
             problems.append(
                 f"entry_points.txt {shipped} != [project.scripts] {declared}"
@@ -1246,7 +1443,7 @@ class TestWheelComparison:
     """The comparison itself, on synthetic wheel listings (no build)."""
 
     _EXPECTED = frozenset(
-        {"fsm_llm/__init__.py", "fsm_llm/py.typed", "fsm_llm/monitor/static/a.js"}
+        {"fsm_llm/__init__.py", "fsm_llm/py.typed", "fsm_llm/agents/patterns/a.json"}
     )
 
     def _problems(self, names: set[str]) -> list[str]:
@@ -1264,9 +1461,9 @@ class TestWheelComparison:
         ]
 
     def test_a_dropped_data_file_is_reported(self):
-        short = self._EXPECTED - {"fsm_llm/monitor/static/a.js"}
+        short = self._EXPECTED - {"fsm_llm/agents/patterns/a.json"}
         assert self._problems(short) == [
-            "fsm_llm/monitor/static/a.js: expected but not shipped"
+            "fsm_llm/agents/patterns/a.json: expected but not shipped"
         ]
 
     @pytest.mark.parametrize("top", _NEVER_SHIPPED)
@@ -1278,11 +1475,79 @@ class TestWheelComparison:
         found = self._problems(self._EXPECTED | {"other_pkg/x.py"})
         assert found == ["other_pkg/x.py: outside the top-level fsm_llm/ directory"]
 
+    def test_a_file_of_the_dashboard_in_the_kernel_wheel_is_reported(self):
+        found = self._problems(self._EXPECTED | {"fsm_llm_monitor/__init__.py"})
+        assert found == [
+            "fsm_llm_monitor/__init__.py: outside the top-level fsm_llm/ directory"
+        ]
+
+    def test_the_comparison_reads_the_package_it_is_given(self):
+        expected = {"fsm_llm_monitor/__init__.py", "fsm_llm_monitor/static/a.js"}
+        names = {
+            "fsm_llm_monitor/__init__.py",
+            "fsm_llm_monitor/zz.py",
+            "fsm_llm/__init__.py",
+            "llm_fsm_monitor-1.dist-info/METADATA",
+        }
+        assert _wheel_file_problems(names, expected, "fsm_llm_monitor") == [
+            "fsm_llm/__init__.py: outside the top-level fsm_llm_monitor/ directory",
+            "fsm_llm_monitor/zz.py: shipped but not expected",
+            "fsm_llm_monitor/static/a.js: expected but not shipped",
+        ]
+
+    def test_the_paths_of_another_distribution_are_found_in_a_listing(self):
+        # a `monitor` subpackage of the kernel, and every package of `packages/`;
+        # a kernel module whose name only starts alike is not one
+        assert {"fsm_llm_monitor/", "fsm_llm_okf/"} <= set(_NOT_IN_THE_KERNEL_WHEEL)
+        names = {
+            "fsm_llm/__init__.py",
+            "fsm_llm/monitoring.py",
+            "fsm_llm/monitor/static/a.js",
+            "fsm_llm/monitor/__init__.py",
+            "fsm_llm_monitor/server/__init__.py",
+            "fsm_llm_okf/models.py",
+        }
+        assert _application_paths(names) == [
+            "fsm_llm/monitor/__init__.py",
+            "fsm_llm/monitor/static/a.js",
+            "fsm_llm_monitor/server/__init__.py",
+            "fsm_llm_okf/models.py",
+        ]
+
+
+def _package_init_imports(tree: ast.AST) -> tuple[list[str], list[str]]:
+    """What the import statements of a package `__init__` name: `(inside, outside)`.
+
+    `inside` holds the modules of `fsm_llm` it imports, without the `fsm_llm.` prefix
+    (a relative import or an absolute one); `outside` holds every other absolute
+    module name, dotted as written.
+    """
+    inside: list[str] = []
+    outside: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.level == 1 and node.module:
+                inside.append(node.module)
+            elif node.level == 1:
+                inside += [a.name for a in node.names]
+            elif node.level == 0 and (node.module or "").startswith("fsm_llm."):
+                inside.append((node.module or "").removeprefix("fsm_llm."))
+            elif node.level == 0 and node.module:
+                outside.append(node.module)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.startswith("fsm_llm."):
+                    inside.append(alias.name.removeprefix("fsm_llm."))
+                else:
+                    outside.append(alias.name)
+    return inside, outside
+
 
 class TestPackageInitImportsNoSubpackage:
     """`import fsm_llm` loads only the core (AGENTS.md): the package `__init__`
-    has no import statement that names a subpackage. import-linter cannot say
-    this (a contract's source module includes every descendant), so it is here."""
+    has no import statement that names a subpackage, nor one that names a package of
+    a distribution under `packages/`. import-linter cannot say the first (a
+    contract's source module includes every descendant), so it is here."""
 
     def test_the_package_init_has_no_subpackage_import(self):
         root = package_dir(_REPO_ROOT)
@@ -1291,23 +1556,29 @@ class TestPackageInitImportsNoSubpackage:
         subpackages = SUBPACKAGES
         assert subpackages >= _EXPECTED_SUBPACKAGES  # non-vacuous
         tree = ast.parse((root / "__init__.py").read_text(encoding="utf-8"))
-        named: list[str] = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                if node.level == 1 and node.module:
-                    named.append(node.module)
-                elif node.level == 0 and (node.module or "").startswith("fsm_llm."):
-                    named.append(node.module.removeprefix("fsm_llm."))
-                elif node.level == 1 and not node.module:
-                    named += [a.name for a in node.names]
-            elif isinstance(node, ast.Import):
-                named += [
-                    a.name.removeprefix("fsm_llm.")
-                    for a in node.names
-                    if a.name.startswith("fsm_llm.")
-                ]
-        hits = sorted(n for n in named if n.split(".")[0] in subpackages)
+        inside, outside = _package_init_imports(tree)
+        assert inside and outside  # non-vacuous: the file has imports of both kinds
+        hits = sorted(n for n in inside if n.split(".")[0] in subpackages)
         assert not hits, f"fsm_llm/__init__.py imports subpackages: {hits}"
+        applications = sorted(n for n in outside if n.split(".")[0] in APP_PACKAGE_DIRS)
+        assert not applications, (
+            f"fsm_llm/__init__.py imports a package of packages/: {applications}"
+        )
+
+    def test_the_reader_names_what_an_init_imports(self):
+        tree = ast.parse(
+            "from .agents import create_agent\n"
+            "from . import workflows\n"
+            "from fsm_llm.core import definitions\n"
+            "import fsm_llm.meta.cli\n"
+            "import fsm_llm_monitor\n"
+            "from fsm_llm_okf.models import Bundle\n"
+            "import os\n"
+        )
+        assert _package_init_imports(tree) == (
+            ["agents", "workflows", "core", "meta.cli"],
+            ["fsm_llm_monitor", "fsm_llm_okf.models", "os"],
+        )
 
 
 @pytest.fixture(scope="module")
@@ -1323,17 +1594,38 @@ def built_wheel(tmp_path_factory):
         return wheel, set(archive.namelist()), expected
 
 
+@pytest.fixture(scope="module")
+def built_monitor_wheel(tmp_path_factory):
+    """`(wheel path, entry names, expected entries)` of the wheel of the web
+    dashboard, built from the tracked files of its distribution directory."""
+    base = tmp_path_factory.mktemp("monitor_wheel")
+    staged = base / "tree"
+    staged.mkdir()
+    _stage_tracked_distribution(_MONITOR_DISTRIBUTION, staged)
+    expected = _expected_package_files(
+        staged / "src" / _MONITOR_PACKAGE, _MONITOR_WHEEL_DATA_GLOBS
+    )
+    wheel = _build_wheel(staged, base / "out")
+    with zipfile.ZipFile(wheel) as archive:
+        return wheel, set(archive.namelist()), expected
+
+
 @pytest.mark.slow
 class TestWheelContent:
     """A real wheel, built once from the tracked tree (seconds, but a build)."""
 
     def test_the_wheel_holds_the_package_files_and_nothing_else(self, built_wheel):
         _wheel, names, expected = built_wheel
-        # Non-vacuous: modules, the typing marker and nested frontend files.
+        # Non-vacuous: modules, the typing marker and nested data files.
         assert "fsm_llm/__init__.py" in expected and "fsm_llm/py.typed" in expected
-        assert any(n.startswith("fsm_llm/monitor/static/pages/") for n in expected)
-        assert any(n.startswith("fsm_llm/monitor/templates/") for n in expected)
+        assert any(n.startswith("fsm_llm/agents/patterns/") for n in expected)
+        assert any(n.startswith("fsm_llm/core/definitions/schemas/") for n in expected)
         assert _wheel_file_problems(names, expected) == []
+
+    def test_the_wheel_holds_no_file_of_another_distribution(self, built_wheel):
+        # the web dashboard and the other packages of `packages/` ship on their own
+        _wheel, names, expected = built_wheel
+        assert _application_paths(names | expected) == []
 
     def test_the_wheel_metadata_names_the_project_and_its_scripts(self, built_wheel):
         wheel, _names, _expected = built_wheel
@@ -1342,13 +1634,13 @@ class TestWheelContent:
     def test_the_build_warns_of_no_package_missing_from_the_configuration(
         self, built_wheel
     ):
-        """setuptools (84) warned "Package 'fsm_llm.monitor.static' is absent from the
-        `packages` configuration": `include_package_data` (the default of a pyproject
-        project) read the static directories as importable packages. The data files are
-        listed by `[tool.setuptools.package-data]`, so the default is off. A newer
-        setuptools may turn that warning into an error and break the release build."""
-        assert _WHEEL_BUILD_OUTPUT, "the wheel fixture ran no build"
-        log = _WHEEL_BUILD_OUTPUT[-1]
+        """setuptools warns "Package '<a data directory>' is absent from the `packages`
+        configuration" when `include_package_data` (the default of a pyproject project)
+        reads a data directory as an importable package. The data files are listed by
+        `[tool.setuptools.package-data]`, so the default is off. A newer setuptools
+        may turn that warning into an error and break the release build."""
+        wheel, _names, _expected = built_wheel
+        log = _WHEEL_BUILD_OUTPUT[wheel]
         assert "is absent from the `packages` configuration" not in log, log[-3000:]
 
     def test_the_wheel_file_name_is_the_one_of_the_llm_fsm_distribution(
@@ -1376,6 +1668,64 @@ class TestWheelContent:
         assert len(selfref) >= _SELF_REFERENCES_TODAY, selfref
         assert all(r.marker is not None and "all" in str(r.marker) for r in selfref)
         assert [r for r in requires if _normalized(r.name) == "fsm-llm"] == []
+
+
+@pytest.mark.slow
+class TestMonitorWheelContent:
+    """The wheel of the web dashboard, built once from its tracked files: it carries
+    the frontend (`static/`, `templates/`), which the kernel wheel does not."""
+
+    def test_the_wheel_holds_the_package_files_and_nothing_else(
+        self, built_monitor_wheel
+    ):
+        _wheel, names, expected = built_monitor_wheel
+        # Non-vacuous: modules, the typing marker, nested frontend files, the page.
+        assert "fsm_llm_monitor/__init__.py" in expected
+        assert "fsm_llm_monitor/py.typed" in expected
+        assert any(n.startswith("fsm_llm_monitor/static/pages/") for n in expected)
+        assert any(n.startswith("fsm_llm_monitor/templates/") for n in expected)
+        assert _wheel_file_problems(names, expected, _MONITOR_PACKAGE) == []
+
+    def test_the_wheel_metadata_names_the_distribution_and_its_script(
+        self, built_monitor_wheel
+    ):
+        wheel, _names, _expected = built_monitor_wheel
+        project = _distribution_pyproject(_MONITOR_DISTRIBUTION)["project"]
+        assert project["scripts"] == {
+            "fsm-llm-monitor": "fsm_llm_monitor.__main__:main_cli"
+        }
+        assert _dist_info_problems(wheel, project) == []
+        assert wheel.name == f"llm_fsm_monitor-{project['version']}-py3-none-any.whl"
+
+    def test_the_wheel_requires_the_kernel_and_the_frontend_stack(
+        self, built_monitor_wheel
+    ):
+        wheel, _names, _expected = built_monitor_wheel
+        version = _pyproject()["project"]["version"]
+        with zipfile.ZipFile(wheel) as archive:
+            (meta,) = [
+                n for n in archive.namelist() if n.endswith(".dist-info/METADATA")
+            ]
+            text = archive.read(meta).decode("utf-8")
+        requires = [
+            Requirement(ln[len("Requires-Dist: ") :])
+            for ln in text.splitlines()
+            if ln.startswith("Requires-Dist: ")
+        ]
+        always = {_normalized(r.name): r for r in requires if r.marker is None}
+        assert str(always[_DISTRIBUTION].specifier) == f"=={version}"
+        assert {"fastapi", "uvicorn", "jinja2"} <= set(always)
+        optional = {_normalized(r.name): str(r.marker) for r in requires if r.marker}
+        assert set(optional) == {"opentelemetry-api", "opentelemetry-sdk"}
+        assert all("otel" in marker for marker in optional.values())
+
+    def test_the_build_warns_of_no_package_missing_from_the_configuration(
+        self, built_monitor_wheel
+    ):
+        # `static/` and `templates/` are data directories, not packages
+        wheel, _names, _expected = built_monitor_wheel
+        log = _WHEEL_BUILD_OUTPUT[wheel]
+        assert "is absent from the `packages` configuration" not in log, log[-3000:]
 
 
 def _build_sdist(staged: pathlib.Path, outdir: pathlib.Path) -> pathlib.Path:
@@ -1497,6 +1847,7 @@ class TestSdistContent:
         }
         assert "fsm_llm/__init__.py" in expected  # not vacuous
         assert shipped == expected
+        assert _application_paths(shipped) == []
 
     def test_the_sdist_ships_the_example_json_and_nothing_else_of_examples(
         self, built_whole_tree_sdist
@@ -1574,11 +1925,15 @@ def _unencoded_text_calls(tree: ast.AST) -> list[int]:
 
 
 class TestExplicitEncodings:
-    """No text-mode file call in `src/`, `scripts/` or `tests/` relies on the locale."""
+    """No text-mode file call in `src/`, `packages/`, `scripts/` or `tests/` relies on
+    the locale."""
 
     def test_no_text_file_call_without_an_encoding(self):
         offenders: list[str] = []
-        roots = [_REPO_ROOT / "src", _REPO_ROOT / "scripts", _REPO_ROOT / "tests"]
+        roots = [_REPO_ROOT / name for name in ("src", "packages", "scripts", "tests")]
+        # every source tree is read: the kernel and each package of `packages/`
+        for directory in (PACKAGE_DIRS | APP_PACKAGE_DIRS).values():
+            assert any(root in directory.parents for root in roots), directory
         for root in roots:
             for path in sorted(root.rglob("*.py")):
                 rel = path.relative_to(_REPO_ROOT)

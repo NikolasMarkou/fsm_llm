@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from fsm_llm.monitor.server import app, application, configure
+from fsm_llm_monitor.server import app, application, configure
 from tests.test_fsm_llm_monitor.support import _manager
 
 

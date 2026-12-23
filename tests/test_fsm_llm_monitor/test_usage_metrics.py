@@ -6,11 +6,11 @@ from __future__ import annotations
 from unittest import mock
 
 from fsm_llm import LLMCallCounts, LLMUsage
-from fsm_llm.monitor.instance_manager.managed import (
+from fsm_llm.testing import MockLLM2Interface
+from fsm_llm_monitor.instance_manager.managed import (
     ManagedFSM,
     api_usage,
 )
-from fsm_llm.testing import MockLLM2Interface
 from tests.test_fsm_llm_monitor.support import _manager
 
 

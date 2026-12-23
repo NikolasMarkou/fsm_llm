@@ -19,7 +19,7 @@ pytest.importorskip("fastapi")
 from fastapi import HTTPException
 from starlette.requests import Request
 
-import fsm_llm.monitor.server.application as server_module
+import fsm_llm_monitor.server.application as server_module
 from fsm_llm.agents.remote import AgentServer
 
 KEYS = ["s3cr3t", "a", "k" * 300, "\xe9", "s\xe9cret"]

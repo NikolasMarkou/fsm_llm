@@ -132,10 +132,11 @@ class TestTheLayerIsBelowTheAgents:
         "import sys\n"
         "import fsm_llm.policy\n"
         "import fsm_llm.policy.hitl, fsm_llm.policy.approval, fsm_llm.policy.constants\n"
-        "above = ('agents', 'meta', 'reasoning', 'workflows', 'monitor', 'eval', 'synthesis',\n"
-        "         'okf', 'skills', 'testing', 'runner')\n"
+        "above = ('agents', 'meta', 'reasoning', 'workflows', 'eval', 'synthesis',\n"
+        "         'testing', 'runner')\n"
         "bad = sorted(m for m in sys.modules\n"
-        "             if any(m == f'fsm_llm.{a}' or m.startswith(f'fsm_llm.{a}.') for a in above))\n"
+        "             if m.startswith('fsm_llm_')\n"
+        "             or any(m == f'fsm_llm.{a}' or m.startswith(f'fsm_llm.{a}.') for a in above))\n"
         "print('LOADED', bad)\n"
     )
 

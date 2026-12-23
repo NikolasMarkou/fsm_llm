@@ -24,16 +24,16 @@ import pytest
 from fastapi.testclient import TestClient
 from loguru import logger
 
-import fsm_llm.monitor
-import fsm_llm.monitor.server as facade
-from fsm_llm.monitor.definitions import MonitorConfig
-from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.server import application, configure
+import fsm_llm_monitor
+import fsm_llm_monitor.server as facade
+from fsm_llm_monitor.definitions import MonitorConfig
+from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.server import application, configure
 from tests.test_fsm_llm_monitor.support import server_modules
 
 # The monitor package directory as the INSTALLED package reports it: independent
 # of where any module of the server sits.
-MONITOR = Path(fsm_llm.monitor.__file__).resolve().parent
+MONITOR = Path(fsm_llm_monitor.__file__).resolve().parent
 
 _ROUTE_MODULES = (
     "routes_monitoring",
@@ -248,7 +248,7 @@ def _module_level_names(tree: ast.Module) -> set[str]:
 class TestSharedStateHasOneHome:
     def test_the_builder_lock_is_created_once_and_kept(self):
         # a lock made anew on every call would guard nothing
-        from fsm_llm.monitor.server import builder_sessions
+        from fsm_llm_monitor.server import builder_sessions
 
         store = builder_sessions._builder_store
         store._lock = None
@@ -309,6 +309,6 @@ class TestServerPackageLayout:
             logger.remove(sink)
         by_message = {m: (n, mod) for n, mod, m in records}
         cleared = next(v for k, v in by_message.items() if "is being cleared" in k)
-        assert cleared == ("fsm_llm.monitor.server.application", "application")
+        assert cleared == ("fsm_llm_monitor.server.application", "application")
         failed = next(v for k, v in by_message.items() if k.startswith("Failed to get"))
-        assert failed == ("fsm_llm.monitor.server.support", "support")
+        assert failed == ("fsm_llm_monitor.server.support", "support")

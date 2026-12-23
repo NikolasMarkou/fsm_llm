@@ -23,14 +23,14 @@ import pytest
 from fsm_llm import API
 from fsm_llm import synthesis as synthesis_pkg
 from fsm_llm.core.fsm_library import LibraryError as CoreLibraryError
-from fsm_llm.monitor.instance_manager import fsm as fsm_mod
-from fsm_llm.monitor.server import get_manager
-from fsm_llm.monitor.server.support import (
-    _raise_http,
-)
 from fsm_llm.synthesis import LibraryError as SynthesisLibraryError
 from fsm_llm.synthesis import SynthesisRegistry
 from fsm_llm.testing import ScriptedLLM
+from fsm_llm_monitor.instance_manager import fsm as fsm_mod
+from fsm_llm_monitor.server import get_manager
+from fsm_llm_monitor.server.support import (
+    _raise_http,
+)
 from tests.test_fsm_llm_monitor.test_library_routes import _serve
 from tests.test_fsm_llm_synthesis.conftest import ScriptedRunnerLLM, good_fsm
 from tests.test_fsm_llm_synthesis.rig import CONTEXT, REPLIES, make_host

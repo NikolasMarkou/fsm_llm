@@ -23,8 +23,8 @@ from fastapi.testclient import TestClient
 
 from fsm_llm.agents.executables import PatternExecutable
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.server import app, configure, routes_visualize
+from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.server import app, configure, routes_visualize
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_agent_types import _doc, _user_registry, _write
 

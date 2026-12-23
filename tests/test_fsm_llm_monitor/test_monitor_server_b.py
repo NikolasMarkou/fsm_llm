@@ -21,18 +21,18 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from fsm_llm.monitor import constants as monitor_constants
-from fsm_llm.monitor.collector import EventCollector
-from fsm_llm.monitor.definitions import (
+from fsm_llm.runtime import EventLog
+from fsm_llm_monitor import constants as monitor_constants
+from fsm_llm_monitor.collector import EventCollector
+from fsm_llm_monitor.definitions import (
     BuilderStartRequest,
     LaunchAgentRequest,
     LaunchFSMRequest,
     MonitorEvent,
     StubToolConfig,
 )
-from fsm_llm.monitor.instance_manager.managed import ManagedAgent
-from fsm_llm.monitor.server import app, configure
-from fsm_llm.runtime import EventLog
+from fsm_llm_monitor.instance_manager.managed import ManagedAgent
+from fsm_llm_monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _manager
 
 pytestmark = pytest.mark.usefixtures("reset_app")

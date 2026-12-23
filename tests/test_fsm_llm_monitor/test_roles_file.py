@@ -20,13 +20,13 @@ import pytest
 
 from fsm_llm import LiteLLMInterface, RoleCatalog
 from fsm_llm.core.definitions import FSMError
-from fsm_llm.monitor.instance_manager import roles as roles_mod
-from fsm_llm.monitor.instance_manager.roles import (
+from fsm_llm.tools import ToolCall
+from fsm_llm_monitor.instance_manager import roles as roles_mod
+from fsm_llm_monitor.instance_manager.roles import (
     STUB_TOOL_REFUSAL,
     RoleConnectionError,
     build_role_catalog,
 )
-from fsm_llm.tools import ToolCall
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 

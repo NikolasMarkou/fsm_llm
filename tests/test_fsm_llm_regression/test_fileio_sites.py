@@ -27,8 +27,8 @@ from fsm_llm.engine.session import EventLogSessionStore, FileSessionStore
 from fsm_llm.fileio import atomic_write
 from fsm_llm.meta.exceptions import OutputError
 from fsm_llm.meta.output import save_artifact
-from fsm_llm.monitor.instance_manager.examples import read_json_file
 from fsm_llm.runtime import EventLog, LogCorruptError
+from fsm_llm_monitor.instance_manager.examples import read_json_file
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_eval.support import scorer
 

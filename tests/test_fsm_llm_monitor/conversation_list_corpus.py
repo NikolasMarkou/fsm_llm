@@ -31,8 +31,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import MagicMock
 
-from fsm_llm.monitor.definitions import ConversationSnapshot, MonitorConfig
-from fsm_llm.monitor.instance_manager import (
+from fsm_llm_monitor.definitions import ConversationSnapshot, MonitorConfig
+from fsm_llm_monitor.instance_manager import (
     InstanceManager,
     ManagedAgent,
     ManagedFSM,

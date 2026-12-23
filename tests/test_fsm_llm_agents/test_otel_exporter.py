@@ -1,4 +1,4 @@
-"""OTELExporter (``fsm_llm.monitor.otel``): thread-safe span handling and the exporter lifecycle.
+"""OTELExporter (``fsm_llm_monitor.otel``): thread-safe span handling and the exporter lifecycle.
 
 Tests the monitor exporter from the agents suite; they stay here because a move would change their
 pinned (suite, class::test) ids. Skipped per test when the opentelemetry api AND sdk are missing.
@@ -19,7 +19,7 @@ def _has_otel() -> bool:
     opentelemetry-api without the sdk, and the exporter then raises.
     """
     try:
-        from fsm_llm.monitor.otel import _HAS_OTEL
+        from fsm_llm_monitor.otel import _HAS_OTEL
     except ImportError:
         return False
     return _HAS_OTEL
@@ -31,7 +31,7 @@ class TestOTELThreadSafety:
     @pytest.mark.skipif(not _has_otel(), reason="opentelemetry sdk not installed")
     def test_has_spans_lock(self):
         """OTELExporter has _spans_lock attribute."""
-        from fsm_llm.monitor.otel import OTELExporter
+        from fsm_llm_monitor.otel import OTELExporter
 
         exporter = OTELExporter(service_name="test")
         assert hasattr(exporter, "_spans_lock")
@@ -44,8 +44,8 @@ class TestOTELThreadSafety:
             InMemorySpanExporter,
         )
 
-        from fsm_llm.monitor.definitions import MonitorEvent
-        from fsm_llm.monitor.otel import OTELExporter
+        from fsm_llm_monitor.definitions import MonitorEvent
+        from fsm_llm_monitor.otel import OTELExporter
 
         # An in-memory exporter: the default console exporter would flush its batch at
         # interpreter exit into pytest's closed capture file and print a traceback after the

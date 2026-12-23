@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 import fsm_llm.meta.builder as meta_builder
 from fsm_llm.meta import ArtifactType, MetaBuilderResult
-from fsm_llm.monitor.server import app, builder_sessions, configure, routes_builder
+from fsm_llm_monitor.server import app, builder_sessions, configure, routes_builder
 from tests.test_fsm_llm_monitor.support import _manager
 
 _RESULT = MetaBuilderResult(
@@ -148,7 +148,7 @@ class _GatedSend(_Agent):
 async def _gated_scenario(agent, *during, timeout=None):
     """Send to a completed session whose send is gated; run ``during`` coroutines while it
     runs, then open the gate. ``(send outcome, what ``during`` saw, busy after)``."""
-    from fsm_llm.monitor.definitions import BuilderSendRequest
+    from fsm_llm_monitor.definitions import BuilderSendRequest
 
     builder_sessions._builder_store.sessions["c1"] = (agent, 0.0)
     if timeout is not None:

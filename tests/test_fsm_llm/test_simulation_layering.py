@@ -25,7 +25,6 @@ CONSUMERS = {
     "agents",
     "eval",
     "meta",
-    "monitor",
     "reasoning",
     "run_cli",
     "runner",
@@ -48,6 +47,14 @@ class TestTheContractShape:
         assert _names(section, "forbidden_modules") == CONSUMERS
         assert "ignore_imports" not in section["fields"]
         assert "allow_indirect_imports" not in section["fields"]
+
+    def test_the_dashboard_is_kept_off_by_the_kernel_wheel_contract(self) -> None:
+        # a distribution of `packages/`: no module of `fsm_llm` imports it, with no
+        # exception, so it needs no line in the contract of this package
+        section = _contracts()["kernel-wheel-imports-no-application"]
+        assert section["fields"]["source_modules"] == ["fsm_llm"]
+        assert "fsm_llm_monitor" in section["fields"]["forbidden_modules"]
+        assert "ignore_imports" not in section["fields"]
 
     def test_the_kernel_and_core_contracts_name_the_package(self) -> None:
         for name in ("kernel-imports-no-layer", "core-imports-no-higher-layer"):

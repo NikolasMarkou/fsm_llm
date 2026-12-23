@@ -21,9 +21,9 @@ from typing import Any
 import pytest
 
 from fsm_llm.llm import ModelNotConfiguredError
-from fsm_llm.monitor.exceptions import MonitorCapacityError
-from fsm_llm.monitor.instance_manager import pipeline as run_module
-from fsm_llm.monitor.pipeline import load_tools
+from fsm_llm_monitor.exceptions import MonitorCapacityError
+from fsm_llm_monitor.instance_manager import pipeline as run_module
+from fsm_llm_monitor.pipeline import load_tools
 from tests.test_fsm_llm_monitor.support import (
     _NAME,
     _TWO,

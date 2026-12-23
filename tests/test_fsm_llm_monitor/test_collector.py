@@ -1,17 +1,17 @@
 from __future__ import annotations
 
-"""Tests for fsm_llm.monitor.collector."""
+"""Tests for fsm_llm_monitor.collector."""
 
 from typing import Any
 
 from fsm_llm.handlers import HandlerTiming
-from fsm_llm.monitor.collector import EventCollector
-from fsm_llm.monitor.constants import (
+from fsm_llm_monitor.collector import EventCollector
+from fsm_llm_monitor.constants import (
     EVENT_ERROR,
     EVENT_STATE_TRANSITION,
 )
-from fsm_llm.monitor.definitions import LogRecord, MonitorEvent
-from fsm_llm.monitor.instance_manager import (
+from fsm_llm_monitor.definitions import LogRecord, MonitorEvent
+from fsm_llm_monitor.instance_manager import (
     register_monitor_handlers,
 )
 

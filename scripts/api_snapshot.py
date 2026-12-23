@@ -61,7 +61,6 @@ MODULES = (
     "fsm_llm.agents",
     "fsm_llm.eval",
     "fsm_llm.meta",
-    "fsm_llm.monitor",
     "fsm_llm.reasoning",
     "fsm_llm.simulation",
     "fsm_llm.synthesis",
@@ -69,6 +68,7 @@ MODULES = (
     "fsm_llm.workflows",
     # the distributions of packages/
     "fsm_llm_design",
+    "fsm_llm_monitor",
     "fsm_llm_okf",
     "fsm_llm_okf.agent_tools",
     "fsm_llm_okf.handler",

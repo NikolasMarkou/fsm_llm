@@ -294,7 +294,7 @@ class TestTheModule:
                     "fsm_llm.agents",
                     "fsm_llm.reasoning",
                     "fsm_llm.workflows",
-                    "fsm_llm.monitor",
+                    "fsm_llm_monitor",
                     "fsm_llm.synthesis",
                     "fsm_llm.eval",
                 )

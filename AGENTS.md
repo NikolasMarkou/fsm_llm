@@ -7,7 +7,7 @@ The target design is `docs/idea.md` (one page, eight laws). Read it before desig
 
 ## Scope
 
-The kernel and its library are one distribution: `llm-fsm` on PyPI (`pip install llm-fsm`; `fsm-llm` on PyPI is a different project, never install that name). Its import package `fsm_llm` is `src/fsm_llm/` (setuptools, src layout). What `docs/idea.md` does not name is a distribution of its own under `packages/`, released with the kernel at the same version and pinned to it: `llm-fsm-design` (import `fsm_llm_design`, the design chat around the meta-builder), `llm-fsm-okf` (import `fsm_llm_okf`) and `llm-fsm-skills` (import `fsm_llm_skills`). `fsm_llm` imports none of them. Always use the project virtualenv: `.venv/bin/python`.
+The kernel and its library are one distribution: `llm-fsm` on PyPI (`pip install llm-fsm`; `fsm-llm` on PyPI is a different project, never install that name). Its import package `fsm_llm` is `src/fsm_llm/` (setuptools, src layout). What `docs/idea.md` does not name is a distribution of its own under `packages/`, released with the kernel at the same version and pinned to it: `llm-fsm-design` (import `fsm_llm_design`, the design chat around the meta-builder), `llm-fsm-monitor` (import `fsm_llm_monitor`, the dashboard), `llm-fsm-okf` (import `fsm_llm_okf`) and `llm-fsm-skills` (import `fsm_llm_skills`). `fsm_llm` imports none of them. Always use the project virtualenv: `.venv/bin/python`.
 
 - In: `src/fsm_llm/`, `packages/`, `tests/`, `examples/`, `docs/idea.md`, `scripts/`, `evaluation/`, `.github/workflows/`, root build and policy files.
 - Out: `build/`, `dist/`, `logs/`, `src/fsm_llm.egg-info/`. `plans/` is gitignored.
@@ -17,7 +17,6 @@ The kernel and its library are one distribution: `llm-fsm` on PyPI (`pip install
 ```mermaid
 flowchart TD
     subgraph sub[subpackages: imported by name, never by import fsm_llm]
-        monitor[monitor]
         eval[eval]
         meta[meta]
         agents[agents]
@@ -38,8 +37,6 @@ flowchart TD
         core[core: definitions, expressions, verify, visualize]
     end
     kernel[kernel: aio, constants, logging, security, text, env, fileio, frontmatter, memory, cli_support]
-    monitor --> meta
-    monitor --> engine
     meta --> agents
     eval --> engine
     eval --> simulation
@@ -85,7 +82,8 @@ Each package has one `AGENTS.md` with its rules. Read it, and the one-line rule 
 | `security/`, `constants.py`, `aio.py`, `env.py`, `fileio.py`, `logging.py`, `memory.py`, `text.py`, `frontmatter.py`, `cli_support.py` | The kernel: standard library only, importable from anywhere |
 | `agents/` | Agent patterns as JSON files (`patterns/`) plus their primitives, MCP, A2A, memory |
 | `reasoning/`, `workflows/`, `synthesis/` | Strategies as JSON files; the workflow builder; runtime FSM synthesis behind gates G1 to G7 |
-| `meta/`, `monitor/`, `eval/`, `testing/` | The meta-builder; the FastAPI dashboard; conversation evals; public test doubles |
+| `meta/`, `eval/`, `testing/` | The meta-builder; conversation evals; public test doubles |
+| `packages/` | The distributions on top of the kernel: `llm-fsm-design` (the design chat), `llm-fsm-monitor` (the FastAPI dashboard), `llm-fsm-okf`, `llm-fsm-skills`. Each has its own `AGENTS.md` beside its code |
 | `__main__.py`, `runner.py`, `run_cli.py` | The entry modules of `fsm-llm` and `fsm-llm-run`; nothing imports them |
 | `tests/fixtures/api_snapshot.txt` | The public API snapshot: regenerate with `make api-snapshot` and review the diff, never edit by hand |
 
@@ -102,7 +100,7 @@ fsm-llm-validate --fsm <path.json>                        # validate a definitio
 fsm-llm-visualize --fsm <path.json> [--format ascii|mermaid|dot]
 fsm-llm-meta [--request TEXT --type fsm|workflow|agent]   # build an artifact with a model
 fsm-llm-design [--edit NAME | --resume NAME]              # the design chat (distribution llm-fsm-design)
-fsm-llm-monitor [--library DIR] [--event-log DIR] [--okf DIR] [--skills DIR]   # dashboard at http://127.0.0.1:8420
+fsm-llm-monitor [--library DIR] [--event-log DIR] [--okf DIR] [--skills DIR]   # dashboard at http://127.0.0.1:8420 (distribution llm-fsm-monitor)
 fsm-llm-eval run <dataset>                                # run conversation evals
 fsm-llm-okf <validate|list|show|search|export>            # Open Knowledge Format bundles (distribution llm-fsm-okf)
 fsm-llm-skills <validate|list|show> PATH...               # Agent Skills folders (distribution llm-fsm-skills)
@@ -191,7 +189,7 @@ FSM definition (JSON, default `version` 5.0):
 
 ## Dependencies
 
-Core: loguru, litellm, pydantic (>=2.11), python-dotenv, pyyaml, tenacity (needed by litellm, do not remove). Extras add third-party packages (`monitor`, `mcp`, `otel`, `a2a`, `dev`) or a sibling distribution at the exact version (`design`, `okf`, `skills`); `all` is their union. Every subpackage under `src/fsm_llm/` ships in every install. `constraints.txt` pins every direct dependency exactly and `tests/test_packaging.py` holds the ranges to the pins.
+Core: loguru, litellm, pydantic (>=2.11), python-dotenv, pyyaml, tenacity (needed by litellm, do not remove). Extras add third-party packages (`mcp`, `a2a`, `dev`) or a sibling distribution at the exact version (`design`, `monitor`, `okf`, `skills`, and `otel`, which is `llm-fsm-monitor[otel]`); `all` is their union. Every subpackage under `src/fsm_llm/` ships in every install. `constraints.txt` pins every direct dependency exactly and `tests/test_packaging.py` holds the ranges to the pins.
 
 ## Working here
 

@@ -4,8 +4,9 @@
 `fsm_llm`, the console scripts `fsm-llm*`, the GitHub URLs and the OKF product string
 `fsm-llm/<version>` (a protocol identifier written into bundles) stay as they were.
 
-Three scripts, `fsm-llm-design`, `fsm-llm-okf` and `fsm-llm-skills`, are declared by the
-distributions under `packages/` that ship their modules; every `pyproject.toml` is read.
+The scripts `fsm-llm-design`, `fsm-llm-monitor`, `fsm-llm-okf` and `fsm-llm-skills` are
+declared by the distributions under `packages/` that ship their modules; every
+`pyproject.toml` is read.
 
 `tests/test_packaging.py` holds the build-level facts (wheel, sdist and `.dist-info` names, the
 `all` extra extraction, the ban of the other project's install hint). This file holds the
@@ -30,13 +31,13 @@ SRC = REPO / "src" / "fsm_llm"
 SOURCE_TREES = [REPO / "src", *sorted((REPO / "packages").glob("*/src"))]
 
 #: The console scripts: command names, not the distribution. A rename of the
-#: distribution must leave this table byte-identical. Seven are declared by the root
-#: `pyproject.toml`, the others by their own distribution under `packages/`.
+#: distribution must leave this table byte-identical. Each is declared by the
+#: distribution that ships its module: the root `pyproject.toml` or one of `packages/`.
 SCRIPTS = {
     "fsm-llm": "fsm_llm.__main__:main_cli",
     "fsm-llm-visualize": "fsm_llm.core.visualize.cli:main_cli",
     "fsm-llm-validate": "fsm_llm.core.verify.cli:main_cli",
-    "fsm-llm-monitor": "fsm_llm.monitor.__main__:main_cli",
+    "fsm-llm-monitor": "fsm_llm_monitor.__main__:main_cli",
     "fsm-llm-meta": "fsm_llm.meta.cli:main_cli",
     "fsm-llm-run": "fsm_llm.run_cli:main_cli",
     "fsm-llm-eval": "fsm_llm.eval.__main__:run",
@@ -49,11 +50,11 @@ SCRIPTS = {
 #: the module needs (the `testing`, `eval` and `synthesis` extras add no dependency, but a
 #: user asked for the subpackage by that name).
 HINTS: list[tuple[str, tuple[str, ...]]] = [
-    ("src/fsm_llm/monitor/__init__.py", ("monitor",)),
-    ("src/fsm_llm/monitor/__main__.py", ("monitor",)),
+    ("packages/llm-fsm-monitor/src/fsm_llm_monitor/__init__.py", ("monitor",)),
+    ("packages/llm-fsm-monitor/src/fsm_llm_monitor/__main__.py", ("monitor",)),
     ("src/fsm_llm/agents/mcp.py", ("mcp",)),
     ("src/fsm_llm/agents/remote.py", ("a2a", "monitor")),
-    ("src/fsm_llm/monitor/otel.py", ("otel",)),
+    ("packages/llm-fsm-monitor/src/fsm_llm_monitor/otel.py", ("otel",)),
 ]
 
 
@@ -174,7 +175,8 @@ class TestWhatDidNotChange:
         assert "llm-fsm/" not in text
 
     def test_the_default_otel_service_name_is_the_product_name(self):
-        text = (SRC / "monitor" / "otel.py").read_text(encoding="utf-8")
+        path = REPO / "packages/llm-fsm-monitor/src/fsm_llm_monitor/otel.py"
+        text = path.read_text(encoding="utf-8")
         assert 'service_name: str = "fsm-llm"' in text
 
 
@@ -219,7 +221,7 @@ class TestTheHintsAreWhatTheCodeRaises:
             ("fsm_llm.agents.mcp", "_HAS_MCP", "_require_mcp", "mcp"),
             ("fsm_llm.agents.remote", "_HAS_HTTPX", "_require_httpx", "a2a"),
             ("fsm_llm.agents.remote", "_HAS_FASTAPI", "_require_fastapi", "monitor"),
-            ("fsm_llm.monitor.otel", "_HAS_OTEL", "_require_otel", "otel"),
+            ("fsm_llm_monitor.otel", "_HAS_OTEL", "_require_otel", "otel"),
         ],
     )
     def test_a_missing_optional_dependency_names_its_extra(

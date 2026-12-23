@@ -63,16 +63,17 @@ from fsm_llm.eval import __main__ as eval_cli
 from fsm_llm.llm import interface_model, resolve_model
 from fsm_llm.meta import MetaBuilderAgent
 from fsm_llm.meta.builders.executables import agent_bases, assemble_agent
-from fsm_llm.monitor import InstanceManager
-from fsm_llm.monitor.definitions import StubToolConfig
 from fsm_llm.reasoning import solve
 from fsm_llm.simulation import Simulator
 from fsm_llm.synthesis import SynthesisRegistry
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import registry_from
 from fsm_llm.workflows import Workflow
+from fsm_llm_monitor import InstanceManager
+from fsm_llm_monitor.definitions import StubToolConfig
 from tests.host_tools_support import with_evaluator
 from tests.test_fsm_llm_eval.support import scorer
+from tests.test_fsm_llm_regression.support import package_dirs
 
 _FSM: dict[str, Any] = {
     "name": "NoModel",
@@ -691,13 +692,13 @@ class TestMonitorRoutes:
     def _client() -> Any:
         from fastapi.testclient import TestClient
 
-        from fsm_llm.monitor.server import app, configure
+        from fsm_llm_monitor.server import app, configure
 
         configure(manager=InstanceManager())
         return TestClient(app)
 
     def test_request_models_name_no_model(self) -> None:
-        from fsm_llm.monitor.definitions import (
+        from fsm_llm_monitor.definitions import (
             BuilderStartRequest,
             LaunchAgentRequest,
             LaunchFSMRequest,
@@ -810,7 +811,6 @@ class TestPrecedence:
 # No source module names a default
 # ---------------------------------------------------------------------------
 
-_SRC = _REPO / "src" / "fsm_llm"
 _REMOVED_NAMES = frozenset({"resolve_tool_model", "DEFAULT_TOOL_MODEL"})
 _REMOVED_DEFAULTS = frozenset({"DEFAULT_LLM_MODEL"})
 
@@ -854,9 +854,13 @@ def _named_in_code(path: Path) -> set[str]:
 
 class TestNoPathNamesAModelTheCallerDidNotSet:
     def test_no_module_names_a_removed_default_in_code(self) -> None:
+        # the kernel package and every package of a distribution under `packages/`
+        trees = package_dirs(_REPO)
+        assert {"fsm_llm", "fsm_llm_monitor"} <= set(trees)
         hits = {
-            path.relative_to(_SRC).as_posix(): sorted(names)
-            for path in sorted(_SRC.rglob("*.py"))
+            path.relative_to(_REPO).as_posix(): sorted(names)
+            for tree in trees.values()
+            for path in sorted(tree.rglob("*.py"))
             if (names := _named_in_code(path))
         }
         assert hits == {}

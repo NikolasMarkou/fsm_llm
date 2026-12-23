@@ -24,10 +24,10 @@ from fsm_llm.core.codes import (
 )
 from fsm_llm.eval.cases import ConversationCase, Expectations, run_case_trial
 from fsm_llm.eval.config import EvalConfig
-from fsm_llm.monitor.definitions import MonitorConfig
-from fsm_llm.monitor.instance_manager import InstanceManager
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM, ScriptedUser
+from fsm_llm_monitor.definitions import MonitorConfig
+from fsm_llm_monitor.instance_manager import InstanceManager
 from tests.test_fsm_llm.support import _state
 
 _SRC = Path(fsm_llm.__file__).parent

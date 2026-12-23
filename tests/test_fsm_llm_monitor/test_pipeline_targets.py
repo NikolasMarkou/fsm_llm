@@ -27,8 +27,8 @@ from fsm_llm.core.executable_library import executables_path, save_executable
 from fsm_llm.engine.executables import default_registry
 from fsm_llm.engine.executables.directory import load_directory_registry
 from fsm_llm.meta.builders.executables import answer_key
-from fsm_llm.monitor import pipeline
-from fsm_llm.monitor.pipeline import (
+from fsm_llm_monitor import pipeline
+from fsm_llm_monitor.pipeline import (
     TOOL_AGENTS,
     catalog,
     check_preset,
@@ -39,7 +39,7 @@ from fsm_llm.monitor.pipeline import (
     read_pipeline,
     tool_preset,
 )
-from fsm_llm.monitor.server import app, configure
+from fsm_llm_monitor.server import app, configure
 from tests.pattern_runs import ScriptedModel
 from tests.test_fsm_llm_monitor.support import (
     _NAME,
@@ -330,7 +330,7 @@ class TestSaveAndOpen:
     def test_the_check_and_the_write_are_under_the_one_save_lock(
         self, tmp_path, tools, monkeypatch
     ):
-        from fsm_llm.monitor.instance_manager import pipeline as mixin
+        from fsm_llm_monitor.instance_manager import pipeline as mixin
 
         _, manager = self._lib(tmp_path, tools)
         held = []

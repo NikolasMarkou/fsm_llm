@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from fsm_llm import API
-from fsm_llm.monitor.instance_manager.snapshots import snapshot_from_api
 from fsm_llm.testing import ScriptedLLM
+from fsm_llm_monitor.instance_manager.snapshots import snapshot_from_api
 
 _FSM = {
     "name": "T",

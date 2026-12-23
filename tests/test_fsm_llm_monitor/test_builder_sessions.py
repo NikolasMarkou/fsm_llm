@@ -21,8 +21,8 @@ import json
 from typing import Any
 
 from fsm_llm.core.design_library import save_design
-from fsm_llm.monitor.server import builder_sessions
 from fsm_llm_design import session_durable
+from fsm_llm_monitor.server import builder_sessions
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_meta.test_design_session import _ops
 

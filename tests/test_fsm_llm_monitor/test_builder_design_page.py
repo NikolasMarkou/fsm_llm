@@ -6,9 +6,10 @@ the plan; these rows pin what a probe on a stub DOM cannot see: the markup contr
 """
 
 import re
-from pathlib import Path
 
-_MONITOR = Path(__file__).parent.parent.parent / "src" / "fsm_llm" / "monitor"
+from tests.test_fsm_llm_regression.support import package_dirs
+
+_MONITOR = package_dirs()["fsm_llm_monitor"]
 _HTML = (_MONITOR / "templates" / "index.html").read_text(encoding="utf-8")
 _CSS = (_MONITOR / "static" / "style.css").read_text(encoding="utf-8")
 _DESIGN = (_MONITOR / "static" / "pages" / "builder_design.js").read_text(

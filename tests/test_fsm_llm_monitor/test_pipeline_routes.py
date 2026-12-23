@@ -23,10 +23,10 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from fsm_llm.monitor import definitions
-from fsm_llm.monitor.instance_manager import pipeline as run_module
-from fsm_llm.monitor.pipeline import load_tools
-from fsm_llm.monitor.server import app, configure, get_manager
+from fsm_llm_monitor import definitions
+from fsm_llm_monitor.instance_manager import pipeline as run_module
+from fsm_llm_monitor.pipeline import load_tools
+from fsm_llm_monitor.server import app, configure, get_manager
 from tests.test_fsm_llm_monitor.support import _NAME, _TWO, _WAIT, _manager, _Model
 
 pytestmark = pytest.mark.usefixtures("reset_app")

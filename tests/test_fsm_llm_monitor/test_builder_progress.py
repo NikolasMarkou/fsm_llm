@@ -18,7 +18,7 @@ import time
 from typing import Any
 from unittest import mock
 
-from fsm_llm.monitor.server import builder_sessions
+from fsm_llm_monitor.server import builder_sessions
 
 from .test_builder_design import _Rig
 

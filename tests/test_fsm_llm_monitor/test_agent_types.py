@@ -27,9 +27,9 @@ from fsm_llm.core.definitions.executable import Contract
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable
 from fsm_llm.engine.executables.directory import load_directory_registry
-from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.instance_manager import agent as agent_mod
-from fsm_llm.monitor.server import app, application, configure
+from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.instance_manager import agent as agent_mod
+from fsm_llm_monitor.server import app, application, configure
 from tests.test_fsm_llm_monitor.support import _manager
 
 LAUNCHABLE = [
@@ -451,7 +451,7 @@ class TestTheExecutablesFlag:
     def _run(self, monkeypatch, *argv: str) -> pytest.ExceptionInfo[SystemExit]:
         import uvicorn
 
-        from fsm_llm.monitor import __main__ as monitor_main
+        from fsm_llm_monitor import __main__ as monitor_main
 
         monkeypatch.setattr(sys, "argv", ["fsm-llm-monitor", "--no-browser", *argv])
         monkeypatch.setattr(
@@ -471,7 +471,7 @@ class TestTheExecutablesFlag:
         monkeypatch.setattr(
             sys, "argv", ["fsm-llm-monitor", "--executables", str(tmp_path / "nope")]
         )
-        from fsm_llm.monitor import __main__ as monitor_main
+        from fsm_llm_monitor import __main__ as monitor_main
 
         with pytest.raises(SystemExit) as exc:
             monitor_main.main_cli()
@@ -509,7 +509,7 @@ class TestTheExecutablesFlag:
         assert application.get_manager().executables is None
 
     def test_help_names_the_flag(self, monkeypatch, capsys):
-        from fsm_llm.monitor import __main__ as monitor_main
+        from fsm_llm_monitor import __main__ as monitor_main
 
         monkeypatch.setattr(sys, "argv", ["fsm-llm-monitor", "--help"])
         with pytest.raises(SystemExit) as exc:

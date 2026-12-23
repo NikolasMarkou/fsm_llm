@@ -1,10 +1,10 @@
-"""Instance manager for fsm_llm.monitor.
+"""Instance manager for fsm_llm_monitor.
 
 ``manager`` holds ``InstanceManager`` (the constructor); its methods are in
 the mixins ``snapshots``, ``fsm``, ``agent``, ``lifecycle`` and ``pipeline``.
 A private name is imported from its defining module, and a patch aims at the
 module that performs the lookup (for example
-``fsm_llm.monitor.instance_manager.lifecycle.logger``), never at this package.
+``fsm_llm_monitor.instance_manager.lifecycle.logger``), never at this package.
 """
 
 from .examples import (

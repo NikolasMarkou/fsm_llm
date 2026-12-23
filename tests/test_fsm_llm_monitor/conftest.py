@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.server import configure
+from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.server import configure
 from tests.test_fsm_llm_monitor.support import _TOOLS
 
 
@@ -26,7 +26,7 @@ def _clear_monitor_api_key_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Prevent ambient FSM_LLM_MONITOR_API_KEY from leaking into tests.
 
     Bug: `configure()`
-    (`fsm_llm/monitor/server/application.py`) falls back to
+    (`fsm_llm_monitor/server/application.py`) falls back to
     ``os.environ["FSM_LLM_MONITOR_API_KEY"]`` whenever a test/fixture calls
     it without an explicit ``api_key=`` argument — which almost every
     `setup_method`/test in this package does. If a developer's or CI's
@@ -48,7 +48,7 @@ def _clear_monitor_api_key_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def rig(tmp_path, monkeypatch):
     """A ``_Rig`` of ``test_builder_design`` (one monitor over a library, a scripted model) for
     the builder route tests; the module state of the builder routes is cleared after the test."""
-    from fsm_llm.monitor.server import builder_sessions
+    from fsm_llm_monitor.server import builder_sessions
     from tests.test_fsm_llm_monitor.test_builder_design import _Rig
 
     r = _Rig(tmp_path, monkeypatch)

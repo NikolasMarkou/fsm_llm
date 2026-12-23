@@ -12,9 +12,9 @@ import pytest
 
 from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
-from fsm_llm.monitor import __main__ as monitor_main
-from fsm_llm.monitor.definitions import MonitorConfig
-from fsm_llm.monitor.instance_manager import InstanceManager
+from fsm_llm_monitor import __main__ as monitor_main
+from fsm_llm_monitor.definitions import MonitorConfig
+from fsm_llm_monitor.instance_manager import InstanceManager
 from tests.pattern_runs import ScriptedModel
 
 
@@ -118,11 +118,11 @@ class QuickAgent:
 
 
 def server_package_modules() -> list:
-    """The imported module objects of the ``fsm_llm.monitor.server`` package: the
+    """The imported module objects of the ``fsm_llm_monitor.server`` package: the
     facade and every module in it."""
     import importlib
 
-    import fsm_llm.monitor.server as facade
+    import fsm_llm_monitor.server as facade
 
     return [facade] + [
         importlib.import_module(f"{facade.__name__}.{name}")
@@ -132,14 +132,14 @@ def server_package_modules() -> list:
 
 
 def server_modules() -> dict[str, str]:
-    """The source text of every module of the ``fsm_llm.monitor.server`` package,
+    """The source text of every module of the ``fsm_llm_monitor.server`` package,
     by module name (``__init__`` included). The server is a package since step
     94 of plan d454fd62: a test that reads "the server's source" reads all of it,
     never the facade alone."""
     import inspect
     from pathlib import Path
 
-    import fsm_llm.monitor.server as facade
+    import fsm_llm_monitor.server as facade
 
     package = Path(inspect.getsourcefile(facade)).parent  # type: ignore[arg-type]
     return {

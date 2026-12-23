@@ -207,7 +207,7 @@ build_step_args() {
       src/fsm_llm/reasoning/*) ARGS+=(tests/test_fsm_llm_reasoning) ;;
       src/fsm_llm/workflows/*) ARGS+=(tests/test_fsm_llm_workflows) ;;
       src/fsm_llm/synthesis/*) ARGS+=(tests/test_fsm_llm_synthesis) ;;
-      src/fsm_llm/monitor/*) ARGS+=(tests/test_fsm_llm_monitor) ;;
+      packages/llm-fsm-monitor/*) ARGS+=(tests/test_fsm_llm_monitor) ;;
       src/fsm_llm/eval/* | scripts/eval_examples.py) ARGS+=(tests/test_fsm_llm_eval) ;;
       src/fsm_llm/testing/*) ARGS+=(tests/test_fsm_llm_testing) ;;
       packages/llm-fsm-design/*) ARGS+=(tests/test_fsm_llm_meta) ;;
@@ -247,7 +247,7 @@ common_checks() {
   check "no new em dash" em_dash_gain "$base"
   check "whitespace (git diff --check)" git --no-pager diff --check "$base" --
   check "import contracts" lint-imports
-  if [ "${ALWAYS_MYPY:-0}" = 1 ] || any_src_py; then check "mypy" "$PY" -m mypy -p fsm_llm -p fsm_llm_design -p fsm_llm_okf -p fsm_llm_skills; fi
+  if [ "${ALWAYS_MYPY:-0}" = 1 ] || any_src_py; then check "mypy" "$PY" -m mypy -p fsm_llm -p fsm_llm_design -p fsm_llm_monitor -p fsm_llm_okf -p fsm_llm_skills; fi
   check "no pip install fsm-llm hint" no_wrong_install_hint
   if [ "$mode" = push ]; then
     check "generated fixtures match their writers" verify_fixtures

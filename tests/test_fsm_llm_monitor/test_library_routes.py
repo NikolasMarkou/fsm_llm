@@ -15,9 +15,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fsm_llm import API
-from fsm_llm.monitor.instance_manager import fsm as fsm_mod
-from fsm_llm.monitor.server import app, configure, get_manager
 from fsm_llm.testing import MockLLM2Interface
+from fsm_llm_monitor.instance_manager import fsm as fsm_mod
+from fsm_llm_monitor.server import app, configure, get_manager
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_monitor.support import _manager, run_main_cli
 

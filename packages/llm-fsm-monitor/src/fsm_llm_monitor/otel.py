@@ -76,8 +76,8 @@ class OTELExporter:
 
     Example::
 
-        from fsm_llm.monitor import EventCollector
-        from fsm_llm.monitor.otel import OTELExporter
+        from fsm_llm_monitor import EventCollector
+        from fsm_llm_monitor.otel import OTELExporter
 
         collector = EventCollector()
         otel = OTELExporter(service_name="my-chatbot")

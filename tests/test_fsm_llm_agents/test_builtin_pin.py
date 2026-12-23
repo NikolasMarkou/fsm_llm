@@ -17,7 +17,7 @@ from unittest import mock
 
 import fsm_llm.agents  # noqa: F401  (registers the sources)
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.monitor.instance_manager import agent as agent_mod
+from fsm_llm_monitor.instance_manager import agent as agent_mod
 from tests.test_fsm_llm_monitor.support import _manager
 
 PIN = (

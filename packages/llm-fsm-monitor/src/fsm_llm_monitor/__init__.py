@@ -5,10 +5,10 @@ Quick Start::
     pip install "llm-fsm[monitor]"
 
     # Launch the monitor (opens browser at http://127.0.0.1:8420)
-    python -m fsm_llm.monitor
+    python -m fsm_llm_monitor
 
     # Or programmatically
-    from fsm_llm.monitor import InstanceManager, configure, app
+    from fsm_llm_monitor import InstanceManager, configure, app
     manager = InstanceManager()
     manager.attach_api(my_api)  # show an API you created yourself
     configure(manager=manager)

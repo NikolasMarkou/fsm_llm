@@ -17,9 +17,9 @@ from types import SimpleNamespace
 import pytest
 
 from fsm_llm.meta.builders.executables import compile_agent
-from fsm_llm.monitor.definitions import StubToolConfig
-from fsm_llm.monitor.instance_manager import agent as agent_mod
-from fsm_llm.monitor.instance_manager import lifecycle as lifecycle_mod
+from fsm_llm_monitor.definitions import StubToolConfig
+from fsm_llm_monitor.instance_manager import agent as agent_mod
+from fsm_llm_monitor.instance_manager import lifecycle as lifecycle_mod
 from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
 
 pytestmark = pytest.mark.usefixtures("reset_app")

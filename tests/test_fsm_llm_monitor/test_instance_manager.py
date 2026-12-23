@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Tests for fsm_llm.monitor.instance_manager."""
+"""Tests for fsm_llm_monitor.instance_manager."""
 
 import threading
 from types import SimpleNamespace
@@ -11,16 +11,16 @@ import pytest
 
 from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
-from fsm_llm.monitor.collector import EventCollector, redact_context
-from fsm_llm.monitor.definitions import MonitorConfig, StubToolConfig
-from fsm_llm.monitor.exceptions import MonitorCapacityError
-from fsm_llm.monitor.instance_manager import (
+from fsm_llm_monitor.collector import EventCollector, redact_context
+from fsm_llm_monitor.definitions import MonitorConfig, StubToolConfig
+from fsm_llm_monitor.exceptions import MonitorCapacityError
+from fsm_llm_monitor.instance_manager import (
     InstanceManager,
     ManagedAgent,
     ManagedFSM,
     snapshot_from_api,
 )
-from fsm_llm.monitor.instance_manager import agent as agent_mod
+from fsm_llm_monitor.instance_manager import agent as agent_mod
 from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
 
 
@@ -140,7 +140,7 @@ class TestAttachApi:
     def test_failed_registration_raises_and_keeps_the_previous_api(self):
         import pytest
 
-        from fsm_llm.monitor.exceptions import MonitorConnectionError
+        from fsm_llm_monitor.exceptions import MonitorConnectionError
 
         mgr = self._manager()
         mgr.attach_api(_api_with_conversations())
@@ -209,7 +209,7 @@ class TestDestroyInstance:
         mgr.global_collector.cleanup()
 
         agent = ManagedAgent(instance_id="ag1")
-        from fsm_llm.monitor.collector import EventCollector
+        from fsm_llm_monitor.collector import EventCollector
 
         collector = EventCollector()
         with mgr._lock:
@@ -235,16 +235,16 @@ class TestActivitySnapshots:
 
 class TestFindExamplesDir:
     """``find_examples_dir`` counts directories from the file that performs the
-    read (``instance_manager/examples.py``, four below the repo root); a wrong
+    read (``instance_manager/examples.py``) up to the repository root; a wrong
     depth does not raise, it returns ``None`` and the dashboard lists no
-    presets (plan d454fd62 step 93)."""
+    presets."""
 
     @staticmethod
     def _module_file():
         import inspect
         from pathlib import Path
 
-        from fsm_llm.monitor.instance_manager import find_examples_dir
+        from fsm_llm_monitor.instance_manager import find_examples_dir
 
         return Path(inspect.getsourcefile(find_examples_dir)).resolve()
 
@@ -263,7 +263,7 @@ class TestFindExamplesDir:
         return module.find_examples_dir
 
     def test_the_directory_found_is_a_real_non_empty_examples_tree(self):
-        from fsm_llm.monitor.instance_manager import find_examples_dir
+        from fsm_llm_monitor.instance_manager import find_examples_dir
 
         found = find_examples_dir()
         assert found is not None and found.is_dir()
@@ -272,21 +272,25 @@ class TestFindExamplesDir:
 
     def test_a_layout_with_no_examples_dir_returns_none_without_raising(self, tmp_path):
         # The installed (wheel) layout: nothing named ``examples`` is there.
+        # The probe is as deep as the real file, so the directory it counts up to
+        # is inside ``tmp_path``.
         probe = (
             tmp_path.resolve()
+            / "venv"
             / "lib"
             / "site-packages"
-            / "fsm_llm"
-            / "monitor"
+            / "fsm_llm_monitor"
             / "instance_manager"
             / "examples.py"
         )
         assert self._load_copy_at(probe)() is None
+        (tmp_path / "examples").mkdir()
+        assert self._load_copy_at(probe)() == tmp_path.resolve() / "examples"
 
     def test_load_preset_json_with_no_examples_dir_raises_file_not_found(
         self, monkeypatch
     ):
-        from fsm_llm.monitor.instance_manager import examples
+        from fsm_llm_monitor.instance_manager import examples
 
         monkeypatch.setattr(examples, "find_examples_dir", lambda: None)
         with pytest.raises(FileNotFoundError, match="Examples directory not found"):
@@ -312,7 +316,7 @@ class TestAgentConcurrencyHardening:
         return mgr
 
     def _inject_agent(self, mgr, inst):
-        from fsm_llm.monitor.collector import EventCollector
+        from fsm_llm_monitor.collector import EventCollector
 
         with mgr._lock:
             mgr._instances[inst.instance_id] = inst
@@ -359,7 +363,7 @@ class TestAgentConcurrencyHardening:
         assert rr["error"] == "Agent has not completed yet"
 
     def test_dashboard_config_version_increments_under_lock(self):
-        from fsm_llm.monitor.definitions import DashboardConfig
+        from fsm_llm_monitor.definitions import DashboardConfig
 
         mgr = self._make_manager()
         v0 = mgr.dashboard_config_version
@@ -440,9 +444,9 @@ class TestAgentRunEventsOnTheCoreLoop:
         import pytest
 
         pytest.importorskip("fsm_llm.agents")
-        from fsm_llm.monitor.definitions import StubToolConfig
-        from fsm_llm.monitor.instance_manager import agent as agent_mod
         from fsm_llm.testing import PromptGroundedLLM
+        from fsm_llm_monitor.definitions import StubToolConfig
+        from fsm_llm_monitor.instance_manager import agent as agent_mod
 
         llm = PromptGroundedLLM(facts=_REACT_FACTS, default_response=_REACT_ANSWER)
         real = agent_mod.create_agent
@@ -473,8 +477,8 @@ class TestDestroyClosesBeforeUnregister:
 
     def _live_manager(self, monkeypatch):
         from fsm_llm import API
-        from fsm_llm.monitor.instance_manager import fsm as fsm_mod
         from fsm_llm.testing import MockLLM2Interface
+        from fsm_llm_monitor.instance_manager import fsm as fsm_mod
 
         llm = MockLLM2Interface(response_text="What is your name?")
         real_from_definition = API.from_definition
@@ -602,19 +606,24 @@ class TestRedaction:
         assert result["final_context"] == {"answer": "ok"}
 
     def test_no_trace_steps_reader_in_the_monitor_tree(self):
-        """Nothing under ``fsm_llm/monitor`` (python, js, html, css, md) names
-        ``trace_steps``: the producer and its one reader went together."""
+        """Nothing in the ``fsm_llm_monitor`` package (python, js, html, css, md)
+        names ``trace_steps``: the producer and its one reader went together."""
         from pathlib import Path
 
-        import fsm_llm.monitor as monitor_pkg
+        import fsm_llm_monitor as monitor_pkg
 
         root = Path(monitor_pkg.__file__).parent
+        read = [
+            path
+            for path in root.rglob("*")
+            if path.is_file() and path.suffix in {".py", ".js", ".html", ".css", ".md"}
+        ]
+        # the real directory, with its frontend files beside the modules
+        assert {".py", ".js", ".html", ".css"} <= {path.suffix for path in read}
         hits = [
             path.relative_to(root).as_posix()
-            for path in root.rglob("*")
-            if path.is_file()
-            and path.suffix in {".py", ".js", ".html", ".css", ".md"}
-            and "trace_steps" in path.read_text(encoding="utf-8")
+            for path in read
+            if "trace_steps" in path.read_text(encoding="utf-8")
         ]
         assert hits == []
 
@@ -785,7 +794,7 @@ class TestCloseTearsDownEveryInstanceType:
             managed.thread.join(5)
 
 
-_PACKAGE = "fsm_llm.monitor.instance_manager"
+_PACKAGE = "fsm_llm_monitor.instance_manager"
 
 #: public name -> the module of the package that defines it (plan d454fd62 step 93)
 _MODULE_OF = {
@@ -904,7 +913,7 @@ _OLD_MEMBERS = frozenset(
 def _package_dir():
     from pathlib import Path
 
-    import fsm_llm.monitor.instance_manager as facade
+    import fsm_llm_monitor.instance_manager as facade
 
     return Path(facade.__file__).parent
 
@@ -975,7 +984,7 @@ class TestInstanceManagerEdgesOfTheSplit:
     def test_a_lexical_dot_dot_in_a_preset_id_is_refused_even_inside_the_tree(self):
         # ``sub/../x`` resolves INSIDE the examples directory: only the lexical
         # pre-check refuses it, not the confinement test.
-        from fsm_llm.monitor.instance_manager import (
+        from fsm_llm_monitor.instance_manager import (
             find_examples_dir,
             validate_preset_id,
         )
@@ -1072,8 +1081,8 @@ class TestARefusedFsmLaunchClosesItsApi:
 
     def test_the_api_is_closed_once_and_the_refusal_is_unchanged(self, monkeypatch):
         from fsm_llm import API
-        from fsm_llm.monitor.instance_manager import fsm as fsm_mod
         from fsm_llm.testing import MockLLM2Interface
+        from fsm_llm_monitor.instance_manager import fsm as fsm_mod
 
         built: list[API] = []
         real_from_definition = API.from_definition

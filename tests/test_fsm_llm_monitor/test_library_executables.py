@@ -28,8 +28,8 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import default_registry
 from fsm_llm.engine.executables.directory import load_directory_registry
 from fsm_llm.meta.builders.executables import compile_agent, compile_workflow
-from fsm_llm.monitor.instance_manager import agent as agent_mod
-from fsm_llm.monitor.server import app, configure, get_manager
+from fsm_llm_monitor.instance_manager import agent as agent_mod
+from fsm_llm_monitor.server import app, configure, get_manager
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_monitor.support import _manager, run_main_cli
 from tests.test_fsm_llm_monitor.test_library_routes import _detail, _good

@@ -17,7 +17,7 @@ Every user message is one turn. Pass 1 asks the model to extract data from the m
 | `simulation/` | Scripted users played against an FSM, and pass-rate statistics |
 | `agents/`, `reasoning/`, `workflows/` | Agent patterns and reasoning strategies as JSON files; a builder that writes a workflow as an FSM |
 | `synthesis/`, `meta/` | A model writes an FSM at run time, behind checks; an FSM built from a description or a chat |
-| `monitor/`, `eval/`, `testing/` | The web dashboard; example scoring and conversation evals; test doubles and assertions |
+| `eval/`, `testing/` | Conversation evals; test doubles and assertions |
 | `security/` | Which context keys are internal or look like secrets; path confinement |
 | `aio.py`, `constants.py`, `env.py`, `fileio.py`, `frontmatter.py`, `logging.py`, `memory.py`, `text.py`, `cli_support.py` | Shared helpers: the sync and async seam, defaults and limits, `.env` loading, atomic writes, YAML frontmatter, logging, `WorkingMemory`, text cleaning, CLI plumbing |
 | `__main__.py`, `runner.py`, `run_cli.py` | The commands `fsm-llm` and `fsm-llm-run` |

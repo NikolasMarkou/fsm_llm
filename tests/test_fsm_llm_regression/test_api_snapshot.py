@@ -19,7 +19,7 @@ import sys
 
 import pytest
 
-pytest.importorskip("fastapi")  # fsm_llm.monitor needs it, like test_packaging
+pytest.importorskip("fastapi")  # fsm_llm_monitor needs it, like test_packaging
 
 _REPO_ROOT = pathlib.Path(__file__).parents[2]
 _SCRIPT = _REPO_ROOT / "scripts" / "api_snapshot.py"

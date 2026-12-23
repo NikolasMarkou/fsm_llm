@@ -1,6 +1,6 @@
 """The example FSM presets: where they live and how an id is read.
 
-``find_examples_dir`` reads ``parents[4]`` because this file is four directories below the
+``find_examples_dir`` reads ``parents[5]`` because this file is five directories below the
 repository root: moving the file means changing the number. A wrong depth returns
 ``None``, not an error, and the dashboard then lists no presets. Imports no other module
 of the package.
@@ -18,8 +18,8 @@ from fsm_llm.security import resolve_within
 
 def find_examples_dir() -> Path | None:
     """The ``examples/`` directory of a source checkout, ``None`` in a wheel install."""
-    # parents[4] is the repo root: src/fsm_llm/monitor/instance_manager/examples.py
-    base = Path(__file__).resolve().parents[4] / "examples"
+    # parents[5] is the repo root: packages/llm-fsm-monitor/src/fsm_llm_monitor/instance_manager/examples.py
+    base = Path(__file__).resolve().parents[5] / "examples"
     return base if base.exists() else None
 
 

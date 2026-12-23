@@ -6,7 +6,7 @@ Purpose: the meta-builder of FSM-LLM. A model writes a compact spec and code com
 ## Scope
 
 - Here: `MetaBuilderAgent` (a five-state FSM run on the core `API`), the deterministic artifact builders, the `fsm-llm-meta` command (`cli.py`, entry `main_cli`), and the executable `meta_builder` with the tool `meta_build`.
-- Not here: the checkers (`core/verify/check.py`: `check_fsm`, `check_executable`), the file stores (`core/fsm_library.py`, `core/executable_library.py`), the monitor's Builder routes and page (`fsm_llm.monitor`), the agent patterns a built agent extends (`fsm_llm.agents`), the design chat that keeps changing a built draft (the distribution `llm-fsm-design`, package `fsm_llm_design`, which imports this package and is never imported by it).
+- Not here: the checkers (`core/verify/check.py`: `check_fsm`, `check_executable`), the file stores (`core/fsm_library.py`, `core/executable_library.py`), the monitor's Builder routes and page (`fsm_llm_monitor`), the agent patterns a built agent extends (`fsm_llm.agents`), the design chat that keeps changing a built draft (the distribution `llm-fsm-design`, package `fsm_llm_design`, which imports this package and is never imported by it).
 - Imported by name; `import fsm_llm` never loads it. It sits one layer above `fsm_llm.agents`, which imports nothing of it. `fsm_llm.meta.executable` is not re-exported from the package.
 - It is no agent pattern: `create_agent` does not build it. The executable `meta_builder` is served by the `meta` source of `executable_sources`, registered on import and declared as an entry point in `pyproject.toml` (after a change there run `.venv/bin/pip install -e . --no-deps`).
 

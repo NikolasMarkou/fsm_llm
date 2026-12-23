@@ -11,8 +11,10 @@ from pathlib import Path
 
 from tests.test_fsm_llm_regression.support import REPO, package_dirs, source_modules
 
-#: The kernel's own version module: every package reads it by this name.
-_ALLOWED = frozenset({("fsm_llm.__version__", "__version__")})
+
+def _private(part: str) -> bool:
+    """A leading underscore marks a private name; a dunder such as ``__version__`` is public."""
+    return part.startswith("_") and not (part.startswith("__") and part.endswith("__"))
 
 
 def private_kernel_imports(source: str) -> list[str]:
@@ -28,10 +30,8 @@ def private_kernel_imports(source: str) -> list[str]:
         for module, name in targets:
             if module != "fsm_llm" and not module.startswith("fsm_llm."):
                 continue
-            if (module, name) in _ALLOWED:
-                continue
             parts = [*module.split(".")[1:], *([name] if name else [])]
-            if any(part.startswith("_") for part in parts):
+            if any(_private(part) for part in parts):
                 found.append(f"{module}:{name}" if name else module)
     return found
 
@@ -65,6 +65,7 @@ def test_the_reader_reports_each_private_form() -> None:
         "from fsm_llm.text import _id_key, safe_text\n"
         "from fsm_llm.eval._pool import run_tracked\n"
         "from fsm_llm.__version__ import __version__\n"
+        "from fsm_llm import __version__ as core_version\n"
         "from fsm_llm_okf._x import y\n"
     )
     assert private_kernel_imports(source) == [

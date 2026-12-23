@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -13,14 +12,15 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import fsm_llm.meta.builder as meta_builder
-from fsm_llm.monitor.constants import (
+from fsm_llm_monitor.constants import (
     MAX_AGENT_ITERATIONS,
     MAX_AGENT_TIMEOUT_SECONDS,
 )
-from fsm_llm.monitor.server import app, builder_sessions, configure, routes_builder
+from fsm_llm_monitor.server import app, builder_sessions, configure, routes_builder
 from tests.test_fsm_llm_monitor.support import _manager
+from tests.test_fsm_llm_regression.support import package_dirs
 
-_MONITOR = Path(__file__).parent.parent.parent / "src" / "fsm_llm" / "monitor"
+_MONITOR = package_dirs()["fsm_llm_monitor"]
 
 
 def _html() -> str:
@@ -99,7 +99,7 @@ class TestForceDeleteOfABusyBuilderSession:
     worker thread runs on, the id stays busy until it ends and the session is never put back."""
 
     def _scenario(self, *steps):
-        from fsm_llm.monitor.definitions import BuilderSendRequest
+        from fsm_llm_monitor.definitions import BuilderSendRequest
 
         agent = _SlowBuilderAgent()
         builder_sessions._builder_store.sessions["b1"] = (agent, 0.0)
@@ -179,7 +179,7 @@ class TestAbandonedBuildsStayCounted:
     @staticmethod
     def _abandon(sid: str, agent: _SlowBuilderAgent):
         """Start a send on ``sid`` and force-delete the session while it runs."""
-        from fsm_llm.monitor.definitions import BuilderSendRequest
+        from fsm_llm_monitor.definitions import BuilderSendRequest
 
         async def go():
             builder_sessions._builder_store.sessions[sid] = (agent, 0.0)
@@ -207,8 +207,8 @@ class TestAbandonedBuildsStayCounted:
     def test_start_is_refused_at_the_bound_and_allowed_when_a_worker_ends(
         self, builder_client
     ):
-        from fsm_llm.monitor.constants import MAX_ABANDONED_BUILDERS
-        from fsm_llm.monitor.definitions import BuilderStartRequest
+        from fsm_llm_monitor.constants import MAX_ABANDONED_BUILDERS
+        from fsm_llm_monitor.definitions import BuilderStartRequest
 
         agents = [_SlowBuilderAgent() for _ in range(MAX_ABANDONED_BUILDERS)]
 

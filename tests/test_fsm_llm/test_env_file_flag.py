@@ -99,7 +99,7 @@ def _install_probe(cli: str, monkeypatch) -> None:
         import uvicorn
 
         import fsm_llm.logging as logging_mod
-        import fsm_llm.monitor.server as server
+        import fsm_llm_monitor.server as server
 
         class Server:
             started = True
@@ -138,7 +138,7 @@ def _call(cli: str, args: list[str], monkeypatch, capsys, *, probe: bool = False
             monkeypatch.setattr(sys, "argv", ["fsm-llm", "--fsm", "x.json", *args])
             code = mod.main_cli()
         else:
-            import fsm_llm.monitor.__main__ as mod
+            import fsm_llm_monitor.__main__ as mod
 
             monkeypatch.setattr(sys, "argv", ["fsm-llm-monitor", "--no-browser", *args])
             code = mod.main_cli()
@@ -201,13 +201,13 @@ class TestMonitorEventLogPath:
     def test_the_refusal_comes_before_the_server_import(
         self, tmp_path, monkeypatch, capsys
     ):
-        import fsm_llm.monitor.__main__ as mod
+        import fsm_llm_monitor.__main__ as mod
 
         target = tmp_path / "events.jsonl"
         target.write_text("{}\n", encoding="utf-8")
         # a None entry makes ``from .server import ...`` fail: were the check
         # after that import, stderr would be the dependency hint, not one line
-        monkeypatch.setitem(sys.modules, "fsm_llm.monitor.server", None)
+        monkeypatch.setitem(sys.modules, "fsm_llm_monitor.server", None)
         monkeypatch.setattr(
             sys, "argv", ["fsm-llm-monitor", "--no-browser", "--event-log", str(target)]
         )
@@ -370,7 +370,7 @@ sys.exit(cli.main_cli(["run", DATASET, "--env-file", ENV_FILE]))
 _MONITOR_PROBE = """
 import os, sys
 import uvicorn
-import fsm_llm.monitor.__main__ as cli
+import fsm_llm_monitor.__main__ as cli
 
 class Server:
     started = True
@@ -387,7 +387,7 @@ cli.main_cli()
 _REAL = {
     "eval": ["-m", "fsm_llm.eval", "run", str(_DATASET)],
     "meta": ["-m", "fsm_llm.meta.cli"],
-    "monitor": ["-m", "fsm_llm.monitor", "--no-browser"],
+    "monitor": ["-m", "fsm_llm_monitor", "--no-browser"],
 }
 
 

@@ -13,12 +13,12 @@ import copy
 import pytest
 
 from fsm_llm import API, LLMCallCounts, LLMUsage, RoleCatalog
-from fsm_llm.monitor.definitions import MonitorEvent
-from fsm_llm.monitor.instance_manager import fsm as fsm_mod
-from fsm_llm.monitor.instance_manager.managed import (
+from fsm_llm.testing import ScriptedLLM
+from fsm_llm_monitor.definitions import MonitorEvent
+from fsm_llm_monitor.instance_manager import fsm as fsm_mod
+from fsm_llm_monitor.instance_manager.managed import (
     ManagedFSM,
 )
-from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_roles_wiring import _PIPELINE
 
@@ -100,7 +100,7 @@ def _spans(event: MonitorEvent):
         InMemorySpanExporter,
     )
 
-    from fsm_llm.monitor.otel import OTELExporter
+    from fsm_llm_monitor.otel import OTELExporter
 
     memory = InMemorySpanExporter()
     exporter = OTELExporter(service_name="t", exporter=memory)
@@ -143,8 +143,8 @@ class TestAPushedChildIsNotLabelledWithTheParentsRole:
     frames of that definition read it; a pushed child with a state of the same id wears nothing."""
 
     def _events(self, push_child):
-        from fsm_llm.monitor.collector import EventCollector
-        from fsm_llm.monitor.instance_manager.handlers import (
+        from fsm_llm_monitor.collector import EventCollector
+        from fsm_llm_monitor.instance_manager.handlers import (
             register_monitor_handlers,
         )
 
@@ -169,7 +169,7 @@ class TestAPushedChildIsNotLabelledWithTheParentsRole:
         assert events and all("role" not in e.data for e in events)
 
     def test_with_a_definition_a_context_that_names_none_gets_no_role(self):
-        from fsm_llm.monitor.collector import EventCollector
+        from fsm_llm_monitor.collector import EventCollector
 
         collector = EventCollector()
         callbacks = collector.create_handler_callbacks({"b": "r"}, "fsm_X")

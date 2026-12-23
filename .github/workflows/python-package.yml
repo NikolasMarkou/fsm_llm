@@ -83,7 +83,7 @@ jobs:
           python -m pip install --upgrade pip
           # `mcp` (beyond the package extras) makes the real stdio MCP tests run instead of
           # skip (D-025/D-026 of plan-2026-09-24T091842-c1d5bfbc); mypy reads it too.
-          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,design,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-design -e packages/llm-fsm-okf -e packages/llm-fsm-skills
+          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,design,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-design -e packages/llm-fsm-monitor -e packages/llm-fsm-okf -e packages/llm-fsm-skills
       - name: Audit for suspicious .pth files
         run: python scripts/audit_pth.py
       - name: Lint with ruff
@@ -102,7 +102,7 @@ jobs:
         # Offline: the audits that call the GitHub API need a token, and no token is named here.
         run: zizmor --offline .github/workflows
       - name: Type check with mypy
-        run: python -m mypy -p fsm_llm -p fsm_llm_design -p fsm_llm_okf -p fsm_llm_skills
+        run: python -m mypy -p fsm_llm -p fsm_llm_design -p fsm_llm_monitor -p fsm_llm_okf -p fsm_llm_skills
       - name: Check the import contracts
         # The `.importlinter` contracts run as one test (`make lint-imports` is the same command).
         run: python -m pytest tests/test_fsm_llm_regression/test_import_contract.py -q
@@ -174,7 +174,7 @@ jobs:
           python -m pip install --upgrade pip
           # `mcp` (beyond the package extras) makes the real stdio MCP tests run instead of
           # skip (D-025/D-026 of plan-2026-09-24T091842-c1d5bfbc).
-          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,design,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-design -e packages/llm-fsm-okf -e packages/llm-fsm-skills
+          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,design,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-design -e packages/llm-fsm-monitor -e packages/llm-fsm-okf -e packages/llm-fsm-skills
       - name: Audit for suspicious .pth files
         run: python scripts/audit_pth.py
       - name: Test with pytest
@@ -218,7 +218,7 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           # The same line as the matrix: the audit reads the environment the tests run in.
-          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,design,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-design -e packages/llm-fsm-okf -e packages/llm-fsm-skills
+          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,design,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-design -e packages/llm-fsm-monitor -e packages/llm-fsm-okf -e packages/llm-fsm-skills
       - name: Audit the installed environment for known vulnerabilities
         # Every installed distribution, transitive ones included (the pins of constraints.txt
         # cover the direct dependencies only). The editable package itself is not on PyPI.

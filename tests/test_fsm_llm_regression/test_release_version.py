@@ -24,8 +24,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_fsm_llm_regression.support import package_dirs
+
 _ROOT = Path(__file__).resolve().parents[2]
-_SRC = _ROOT / "src" / "fsm_llm"
 
 _REPO_URL = "https://github.com/NikolasMarkou/fsm_llm"
 _RELEASE = re.compile(r"^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})(?: \[YANKED\])?$")
@@ -59,6 +60,20 @@ def _declared_in_version_file() -> str:
     raise AssertionError(
         "no __version__ string assignment in src/fsm_llm/__version__.py"
     )
+
+
+def _version_modules(root: Path = _ROOT) -> dict[str, Path]:
+    """`{dotted module: path}` of every `__version__.py` that re-exports the version.
+
+    Read from the kernel package and from every package under `packages/*/src/`. The
+    kernel's own file is left out: it is the one that defines the version."""
+    found: dict[str, Path] = {}
+    for package, directory in package_dirs(root).items():
+        for file in sorted(directory.rglob("__version__.py")):
+            parts = file.relative_to(directory).with_suffix("").parts
+            if (package, parts) != ("fsm_llm", ("__version__",)):
+                found[".".join((package, *parts))] = file
+    return found
 
 
 def _sections() -> list[tuple[str, int]]:
@@ -122,9 +137,12 @@ class TestTheVersionIsDefinedOnce:
         assert re.fullmatch(r"\d+\.\d+\.\d+", _version())
 
     def test_every_subpackage_re_exports_the_one_version(self):
-        files = sorted(_SRC.glob("*/__version__.py"))
-        assert len(files) >= 7, [f.parent.name for f in files]  # not vacuous
-        for file in files:
+        modules = _version_modules()
+        # not vacuous: the kernel's subpackages and a package under `packages/`
+        assert len(modules) >= 7, sorted(modules)
+        assert [m for m in modules if not m.startswith("fsm_llm.")], sorted(modules)
+        assert "fsm_llm.__version__" not in modules
+        for module, file in modules.items():
             tree = ast.parse(file.read_text(encoding="utf-8"))
             assigned = [
                 n
@@ -135,7 +153,6 @@ class TestTheVersionIsDefinedOnce:
                 )
             ]
             assert not assigned, f"{file.relative_to(_ROOT)} defines its own version"
-            module = f"fsm_llm.{file.parent.name}.__version__"
             assert (
                 importlib.import_module(module).__version__
                 == _declared_in_version_file()

@@ -35,9 +35,9 @@ from fastapi.testclient import TestClient
 
 import fsm_llm.meta.builder as meta_builder
 from fsm_llm.meta.builder.agent import MetaBuilderAgent as RealAgent
-from fsm_llm.monitor.server import app, builder_sessions, configure
 from fsm_llm_design import RunReport
 from fsm_llm_design import session as session_module
+from fsm_llm_monitor.server import app, builder_sessions, configure
 from tests.test_fsm_llm_meta.test_design_session import CountingLLM, _ops, say
 from tests.test_fsm_llm_meta.test_meta_fsm import _clean
 from tests.test_fsm_llm_monitor.support import _manager

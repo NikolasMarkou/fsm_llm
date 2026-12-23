@@ -16,7 +16,8 @@ Five things are held here:
 * the shape of the layers contract (the roadmap rows, the amendment of D-037: ``policy`` above
   ``tools``) and that no package on disk is left out of the layers or the kernel contract;
 * the kernel wheel imports no distribution of ``packages/``: every import package found
-  under ``packages/*/src`` is a root package and is forbidden to ``fsm_llm``;
+  under ``packages/*/src`` is a root package and is forbidden to ``fsm_llm``, and that
+  contract carries no ``ignore_imports`` line at all;
 * the mechanism is not vacuous: a forbidden import planted in a copy of the tree makes the same
   command fail, naming the contract.
 
@@ -48,25 +49,15 @@ needs_linter = pytest.mark.skipif(
 
 # `a.** -> a.**` lines: the modules of one package importing each other. They are tagged
 # `permanent` like every other ignore (the tag check has no special case for them). A
-# wildcard is allowed for these two edges and the monitor lines below, no other.
+# wildcard is allowed for these two edges only: never across a package boundary.
 PACKAGE_OWN_IGNORES = {
     "fsm_llm.core.** -> fsm_llm.core.**",
     "fsm_llm.security.** -> fsm_llm.security.**",
 }
 
-# The one wildcard debt across a package boundary: the dashboard hosts the design chat and
-# reads both file formats for its Knowledge page. These lines, in this contract only, until
-# the monitor leaves the kernel wheel. Do not add another: name the two modules instead.
+# The contract that keeps the kernel wheel off the distributions of `packages/`. It takes
+# no ignore line: an import of an application package from `fsm_llm` is fixed, not listed.
 KERNEL_WHEEL = "kernel-wheel-imports-no-application"
-MONITOR_APPLICATION_IGNORES = {
-    "fsm_llm.monitor.** -> fsm_llm_design",
-    "fsm_llm.monitor.** -> fsm_llm_design.**",
-    "fsm_llm.monitor.** -> fsm_llm_okf",
-    "fsm_llm.monitor.** -> fsm_llm_okf.**",
-    "fsm_llm.monitor.** -> fsm_llm_skills",
-    "fsm_llm.monitor.** -> fsm_llm_skills.**",
-}
-MONITOR_APPLICATION_TAG = "retired by: the monitor leaving the wheel"
 
 # The named debts: every ignore line of `.importlinter`, the two own-package lines included.
 # Edge -> how it ends. A new line is a new debt: it needs a row that retires it or a written
@@ -77,8 +68,6 @@ NAMED_DEBTS = {
     "fsm_llm.__main__ -> fsm_llm.runner": "permanent",
     # a package's own modules import each other
     **dict.fromkeys(sorted(PACKAGE_OWN_IGNORES), "permanent"),
-    # the monitor reads the OKF and Skills distributions
-    **dict.fromkeys(sorted(MONITOR_APPLICATION_IGNORES), MONITOR_APPLICATION_TAG),
 }
 
 # Kernel modules (D-014, D-016), entry modules and the test doubles: the top-level names that are
@@ -274,6 +263,17 @@ class TestTheContractRuns:
                 "fsm_llm imports no distribution of packages/",
             ),
             (
+                "fsm_llm/agents/remote.py",
+                "import fsm_llm_monitor  # planted",
+                "fsm_llm imports no distribution of packages/",
+            ),
+            (
+                "fsm_llm_monitor/instance_manager/registry.py",
+                "import fsm_llm_monitor.server  # planted",
+                "the modules of fsm_llm_monitor.instance_manager import no dashboard "
+                "server module",
+            ),
+            (
                 "fsm_llm_okf/models.py",
                 "import fsm_llm.engine  # planted",
                 "the file-format modules of fsm_llm_okf and fsm_llm_skills import no "
@@ -319,15 +319,24 @@ class TestTheContractRuns:
 
 
 def _blanket_ignores() -> list[tuple[str, str]]:
-    """Every ignore line with a wildcard that is not one of the pinned exceptions."""
+    """Every ignore line with a wildcard that is not a package importing itself."""
     return [
         (name, edge)
         for name, section in _contracts().items()
         for edge, _ in section["ignores"]
-        if "*" in edge
-        and edge not in PACKAGE_OWN_IGNORES
-        and not (name == KERNEL_WHEEL and edge in MONITOR_APPLICATION_IGNORES)
+        if "*" in edge and edge not in PACKAGE_OWN_IGNORES
     ]
+
+
+def _with_a_kernel_wheel_ignore(edge: str) -> str:
+    """The text of `.importlinter` with one tagged ignore line planted in the kernel
+    wheel contract, for the mutants below."""
+    text = CONFIG.read_text(encoding="utf-8")
+    start = text.index(f"[importlinter:contract:{KERNEL_WHEEL}]")
+    end = text.find("\n\n", start)
+    end = len(text.rstrip("\n")) if end == -1 else end
+    planted = f"\nignore_imports =\n    # permanent: planted\n    {edge}"
+    return text[:end] + planted + text[end:]
 
 
 def _untagged_ignores() -> list[tuple[str, str, str]]:
@@ -386,24 +395,27 @@ class TestTheDebts:
 
     def test_no_ignore_line_is_a_blanket(self) -> None:
         """A debt names its two modules. A wildcard is only a package importing its
-        own modules, or one of the pinned monitor lines of the kernel wheel."""
+        own modules."""
         assert _blanket_ignores() == []
 
-    def test_a_wildcard_from_another_package_is_still_a_blanket(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "edge",
+        [
+            "fsm_llm.agents.** -> fsm_llm_okf",
+            "fsm_llm.agents.remote -> fsm_llm_monitor.**",
+            # the shape of an own-package line, but not a pinned one
+            "fsm_llm.agents.** -> fsm_llm.agents.**",
+        ],
+    )
+    def test_a_wildcard_that_is_not_a_pinned_own_package_line_is_a_blanket(
+        self, edge: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The mutant of the blanket check: the exception covers no other source."""
-        text = CONFIG.read_text(encoding="utf-8")
-        edge = "fsm_llm.monitor.** -> fsm_llm_okf\n"
-        assert text.count(edge) == 1
+        """The mutant of the blanket check: a tagged wildcard line is still refused."""
         mutated = tmp_path / ".importlinter"
-        mutated.write_text(
-            text.replace(edge, "fsm_llm.agents.** -> fsm_llm_okf\n"), encoding="utf-8"
-        )
+        mutated.write_text(_with_a_kernel_wheel_ignore(edge), encoding="utf-8")
         monkeypatch.setattr(sys.modules[__name__], "CONFIG", mutated)
-        assert _blanket_ignores() == [
-            (KERNEL_WHEEL, "fsm_llm.agents.** -> fsm_llm_okf")
-        ]
+        assert _untagged_ignores() == []
+        assert _blanket_ignores() == [(KERNEL_WHEEL, edge)]
 
     def test_no_forbidden_contract_allows_indirect_imports(self) -> None:
         # a chain through another module counts, so a re-export cannot launder an import
@@ -430,6 +442,7 @@ class TestTheLayersContract:
         assert fields["root_packages"] == [
             "fsm_llm",
             "fsm_llm_design",
+            "fsm_llm_monitor",
             "fsm_llm_okf",
             "fsm_llm_skills",
         ]
@@ -440,7 +453,7 @@ class TestTheLayersContract:
 
     def test_the_rows_are_the_roadmap_rows_with_the_decided_deviations(self) -> None:
         assert self._layers() == [
-            ["serve", "monitor", "eval"],
+            ["serve", "eval"],
             ["meta"],
             ["agents", "synthesis", "workflows", "reasoning"],
             ["simulation", "oo"],
@@ -549,14 +562,25 @@ def _unforbidden_applications() -> dict[str, set[str]]:
     }
 
 
+def _kernel_wheel_ignores() -> list[str]:
+    """The ignore lines of the kernel wheel contract; the real file has none."""
+    return [edge for edge, _ in _contracts()[KERNEL_WHEEL]["ignores"]]
+
+
 class TestTheKernelWheel:
     """`fsm_llm` imports no distribution of ``packages/``, and a new one cannot be
-    forgotten: the contract is checked against the directories on disk."""
+    forgotten: the contract is checked against the directories on disk. It lists no
+    exception: an ignore line added to it fails here."""
 
     def test_the_contract_forbids_every_application_package_on_disk(self) -> None:
         on_disk = set(_application_packages())
         # spelled out once, so an empty glob cannot pass on nothing
-        assert {"fsm_llm_okf", "fsm_llm_skills"} <= on_disk
+        assert {
+            "fsm_llm_design",
+            "fsm_llm_monitor",
+            "fsm_llm_okf",
+            "fsm_llm_skills",
+        } <= on_disk
         section = _contracts()[KERNEL_WHEEL]
         assert section["type"] == "forbidden"
         assert section["fields"]["source_modules"] == ["fsm_llm"]
@@ -566,9 +590,23 @@ class TestTheKernelWheel:
             "forbidden_modules": set(),
         }
 
-    def test_the_ignores_of_the_contract_are_the_monitor_lines(self) -> None:
-        edges = {edge for edge, _ in _contracts()[KERNEL_WHEEL]["ignores"]}
-        assert edges == MONITOR_APPLICATION_IGNORES
+    def test_the_contract_has_no_ignore_line(self) -> None:
+        assert _kernel_wheel_ignores() == []
+        # an `ignore_imports =` key with nothing under it is refused too
+        assert "ignore_imports" not in _contracts()[KERNEL_WHEEL]["fields"]
+
+    def test_an_ignore_line_added_to_the_contract_is_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mutant of the check above: one tagged line that names its two modules,
+        which the tag check and the blanket check both let through."""
+        edge = "fsm_llm.agents.remote -> fsm_llm_monitor"
+        mutated = tmp_path / ".importlinter"
+        mutated.write_text(_with_a_kernel_wheel_ignore(edge), encoding="utf-8")
+        monkeypatch.setattr(sys.modules[__name__], "CONFIG", mutated)
+        assert _untagged_ignores() == [] and _blanket_ignores() == []
+        assert _kernel_wheel_ignores() == [edge]
+        assert "ignore_imports" in _contracts()[KERNEL_WHEEL]["fields"]
 
     @pytest.mark.parametrize("field", ["root_packages", "forbidden_modules"])
     def test_a_package_left_out_of_the_contract_file_is_reported(

@@ -112,10 +112,11 @@ class TestTheLayerIsBelowTheSubpackages:
         "import sys\n"
         "import fsm_llm.tools\n"
         "import fsm_llm.tools.registry, fsm_llm.tools.models\n"
-        "above = ('agents', 'meta', 'reasoning', 'workflows', 'monitor', 'eval', 'synthesis',\n"
-        "         'okf', 'skills', 'testing', 'runner')\n"
+        "above = ('agents', 'meta', 'reasoning', 'workflows', 'eval', 'synthesis',\n"
+        "         'testing', 'runner')\n"
         "bad = sorted(m for m in sys.modules\n"
-        "             if any(m == f'fsm_llm.{a}' or m.startswith(f'fsm_llm.{a}.') for a in above))\n"
+        "             if m.startswith('fsm_llm_')\n"
+        "             or any(m == f'fsm_llm.{a}' or m.startswith(f'fsm_llm.{a}.') for a in above))\n"
         "print('LOADED', bad)\n"
     )
 

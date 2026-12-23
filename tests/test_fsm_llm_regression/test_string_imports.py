@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_fsm_llm_regression.support import package_dirs
+
 SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 
 #: the callable names that load a module by a string or a path, as a name or an attribute
@@ -87,6 +89,12 @@ class TestTheRealTree:
             "a module imports by a string: the import contracts cannot see it. Use an "
             f"`import` statement, or extend ALLOWED here with a reason: {extra}"
         )
+
+    def test_no_package_under_packages_imports_by_a_string(self) -> None:
+        # the distributions on top of the kernel have contracts too, and no allowance
+        trees = {n: path for n, path in package_dirs().items() if n != "fsm_llm"}
+        assert "fsm_llm_monitor" in trees
+        assert {n: hits for n, path in trees.items() if (hits := scan(path))} == {}
 
     def test_every_allowance_is_still_used(self) -> None:
         hits = scan(SRC)

@@ -14,13 +14,13 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm.monitor import server as server_module
-from fsm_llm.monitor.definitions import (
+from fsm_llm_monitor import server as server_module
+from fsm_llm_monitor.definitions import (
     MonitorConfig,
 )
-from fsm_llm.monitor.exceptions import MetricCollectionError
-from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.server import app, configure, routes_builder, support
+from fsm_llm_monitor.exceptions import MetricCollectionError
+from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.server import app, configure, routes_builder, support
 
 STATIC = server_module.STATIC_DIR
 
@@ -40,7 +40,7 @@ def _reset_key():
 
 class TestVisualizeWithoutManager:
     """F-MS-03: a graph is drawn on the first request, with no ``configure()``
-    call of its own (``uvicorn fsm_llm.monitor.server:app``)."""
+    call of its own (``uvicorn fsm_llm_monitor.server:app``)."""
 
 
 class TestGuardRefusalsCarrySecurityHeaders:
@@ -119,8 +119,8 @@ class TestStaticPins:
 _UTF8_SCRIPT = """
 import json
 from pathlib import Path
-from fsm_llm.monitor.server import application, routes_visualize
-from fsm_llm.monitor.instance_manager import InstanceManager, find_examples_dir
+from fsm_llm_monitor.server import application, routes_visualize
+from fsm_llm_monitor.instance_manager import InstanceManager, find_examples_dir
 
 preset = "basic/form_filling/fsm.json"
 expected = json.loads(

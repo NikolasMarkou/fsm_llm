@@ -1,5 +1,5 @@
 """
-Server-level regression tests for the 2026-09-28 fsm_llm.monitor audit:
+Server-level regression tests for the 2026-09-28 fsm_llm_monitor audit:
 origin/host checks, API-key gating of sensitive reads and the WebSocket,
 error mapping, request bounds, dashboard config parsing and builder guards.
 """
@@ -19,14 +19,14 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from fsm_llm.core.definitions import ConversationBusyError
-from fsm_llm.monitor import exceptions as monitor_exceptions
-from fsm_llm.monitor.collector import EventCollector
-from fsm_llm.monitor.constants import MAX_QUERY_LIMIT
-from fsm_llm.monitor.definitions import MonitorConfig, MonitorEvent
-from fsm_llm.monitor.exceptions import MonitorCapacityError
-from fsm_llm.monitor.instance_manager import InstanceManager, validate_preset_id
-from fsm_llm.monitor.instance_manager.managed import ManagedAgent, ManagedFSM
-from fsm_llm.monitor.server import (
+from fsm_llm_monitor import exceptions as monitor_exceptions
+from fsm_llm_monitor.collector import EventCollector
+from fsm_llm_monitor.constants import MAX_QUERY_LIMIT
+from fsm_llm_monitor.definitions import MonitorConfig, MonitorEvent
+from fsm_llm_monitor.exceptions import MonitorCapacityError
+from fsm_llm_monitor.instance_manager import InstanceManager, validate_preset_id
+from fsm_llm_monitor.instance_manager.managed import ManagedAgent, ManagedFSM
+from fsm_llm_monitor.server import (
     app,
     builder_sessions,
     configure,
@@ -95,7 +95,7 @@ class TestApiKeyGating:
     def test_env_key_applies_without_configure(self):
         script = (
             "import os; os.environ['FSM_LLM_MONITOR_API_KEY']='k1';"
-            "from fsm_llm.monitor.server import application; print(application._api_key)"
+            "from fsm_llm_monitor.server import application; print(application._api_key)"
         )
         proc = subprocess.run(
             [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
@@ -419,7 +419,7 @@ class TestACancelledBuilderSendReleasesTheSession:
     def _cancel_then_finish(self) -> bool:
         import asyncio
 
-        from fsm_llm.monitor.definitions import BuilderSendRequest
+        from fsm_llm_monitor.definitions import BuilderSendRequest
 
         agent = _GatedAgent()
         builder_sessions._builder_store.sessions["b1"] = (agent, 0.0)

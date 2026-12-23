@@ -1,6 +1,6 @@
 """Node probes of the monitor's plain ES modules (plan 52ce5464 D-009).
 
-`static_probes/*.mjs` import the real modules from a copy of `monitor/static` that carries
+`static_probes/*.mjs` import the real modules from a copy of the package's `static/` that carries
 a `package.json` of `"type": "module"`, run on a DOM stand-in, and print one JSON line each.
 No bundler, no npm, no network. Without `node` 18 or newer the probes skip; on a Linux GitHub Actions
 leg that fails instead, so a CI skip cannot hide a regression.
@@ -14,7 +14,9 @@ from pathlib import Path
 
 import pytest
 
-_STATIC = Path(__file__).parent.parent.parent / "src" / "fsm_llm" / "monitor" / "static"
+from tests.test_fsm_llm_regression.support import package_dirs
+
+_STATIC = package_dirs()["fsm_llm_monitor"] / "static"
 _PROBES = Path(__file__).parent / "static_probes"
 _DESIGN_JS = (_STATIC / "pages" / "builder_design.js").read_text(encoding="utf-8")
 

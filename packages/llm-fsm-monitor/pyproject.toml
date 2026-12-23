@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77,<85"]
+build-backend = "setuptools.build_meta"
+
+[project]
+# Released together with `llm-fsm`, at the same version, and pinned to it exactly.
+name = "llm-fsm-monitor"
+version = "0.16.0"
+description = "The web dashboard of FSM-LLM: launch, watch and build FSMs, workflows and agents"
+readme = "README.md"
+authors = [{name = "Nikolas Markou", email = "nikolasmarkou@gmail.com"}]
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+    "llm-fsm==0.16.0",
+    # The Builder page hosts the design chat; the Knowledge page reads both plain-file formats.
+    "llm-fsm-design==0.16.0",
+    "llm-fsm-okf==0.16.0",
+    "llm-fsm-skills==0.16.0",
+    "fastapi>=0.100.0,<1",
+    "uvicorn>=0.20.0,<1",
+    "jinja2>=3.1.0,<4",
+]
+
+[project.optional-dependencies]
+otel = [
+    "opentelemetry-api>=1.20.0,<2",
+    "opentelemetry-sdk>=1.20.0,<2",
+]
+
+[project.urls]
+"Homepage" = "https://github.com/NikolasMarkou/fsm_llm"
+
+[project.scripts]
+fsm-llm-monitor = "fsm_llm_monitor.__main__:main_cli"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["fsm_llm_monitor*"]
+namespaces = false
+
+[tool.setuptools]
+# The data files are listed below; `include-package-data = true` would also warn that the data
+# directory `fsm_llm_monitor.static` is absent from the packages configuration.
+include-package-data = false
+
+[tool.setuptools.package-data]
+fsm_llm_monitor = ["py.typed", "static/**/*", "templates/*"]

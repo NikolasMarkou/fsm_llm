@@ -19,17 +19,18 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-import fsm_llm.monitor.instance_manager.agent as agent_src
+import fsm_llm_monitor.instance_manager.agent as agent_src
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.executables import builtin_executables
 from fsm_llm.core.definitions import ModelNotConfiguredError
 from fsm_llm.engine.executables.directory import load_directory_registry
-from fsm_llm.monitor.definitions import LaunchAgentRequest, StubToolConfig
-from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.instance_manager import agent as agent_mod
-from fsm_llm.monitor.server import app, configure
+from fsm_llm_monitor.definitions import LaunchAgentRequest, StubToolConfig
+from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.instance_manager import agent as agent_mod
+from fsm_llm_monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _WAIT, QuickAgent, _manager, _Model
 from tests.test_fsm_llm_monitor.test_agent_types import LAUNCHABLE
+from tests.test_fsm_llm_regression.support import package_dirs
 
 _STUB = StubToolConfig(name="lookup", description="A stub.", stub_response="R")
 _SETTINGS = {"model", "max_iterations", "timeout_seconds"}
@@ -351,8 +352,8 @@ class TestTheWire:
         ``test_agent_selects``); they are one default, so one of them cannot drift."""
         import inspect
 
-        from fsm_llm.monitor.instance_manager.managed import ManagedAgent
-        from fsm_llm.monitor.server import routes_visualize
+        from fsm_llm_monitor.instance_manager.managed import ManagedAgent
+        from fsm_llm_monitor.server import routes_visualize
 
         defaults = {
             "request": LaunchAgentRequest.model_fields["agent_type"].default,
@@ -431,19 +432,25 @@ _CODE_SUFFIXES = {".py", ".js", ".mjs", ".html", ".json", ".css", ".md"}
 
 
 class TestTheRetiredTablesAreGoneFromSource:
-    """Plan 659c07c3 step 7: no file under ``src/fsm_llm`` names a retired launch table.
+    """No source file of the kernel or of a distribution under ``packages/`` names a
+    retired launch table.
 
     A word-bound scan of every code, data and markdown file (a hit in a comment or a doc counts) plus an AST scan
     of every module (a name, an attribute, an import alias or a defined function or class), so
-    a table that comes back under its old name, in any language of the package, is red.
+    a table that comes back under its old name, in any language of a package, is red.
     """
 
-    _SRC = Path(__file__).parent.parent.parent / "src" / "fsm_llm"
+    _ROOT = Path(__file__).parent.parent.parent
 
     def _files(self):
+        trees = package_dirs(self._ROOT)
+        # the dashboard launches agents: its tree, scripts included, is read
+        monitor = trees["fsm_llm_monitor"]
+        assert list((monitor / "static").rglob("*.js")) and len(trees) > 1
         files = [
             p
-            for p in self._SRC.rglob("*")
+            for tree in trees.values()
+            for p in tree.rglob("*")
             if p.suffix in _CODE_SUFFIXES and "__pycache__" not in p.parts
         ]
         assert len(files) > 100
@@ -452,7 +459,7 @@ class TestTheRetiredTablesAreGoneFromSource:
     def test_no_code_or_data_file_names_a_retired_table(self):
         pattern = re.compile(r"\b(?:" + "|".join(_RETIRED) + r")\b")
         hits = [
-            f"{p.relative_to(self._SRC).as_posix()}: {m.group(0)}"
+            f"{p.relative_to(self._ROOT).as_posix()}: {m.group(0)}"
             for p in self._files()
             for m in pattern.finditer(p.read_text(encoding="utf-8"))
         ]

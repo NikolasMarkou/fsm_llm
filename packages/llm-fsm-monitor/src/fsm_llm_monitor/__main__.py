@@ -1,5 +1,5 @@
-"""CLI entry point for fsm_llm.monitor: ``fsm-llm-monitor`` and
-``python -m fsm_llm.monitor`` (``--help`` lists the flags).
+"""CLI entry point for fsm_llm_monitor: ``fsm-llm-monitor`` and
+``python -m fsm_llm_monitor`` (``--help`` lists the flags).
 
 Everything a flag names is read and checked before the server is imported.
 """
@@ -163,7 +163,7 @@ def _exit_if_about(args: argparse.Namespace) -> None:
     if args.version:
         from .__version__ import __version__
 
-        print(f"fsm_llm.monitor {__version__}")
+        print(f"fsm_llm_monitor {__version__}")
         sys.exit(CLI_EXIT_OK)
 
     if args.info:
@@ -332,7 +332,7 @@ def _serve(args: argparse.Namespace, app: Any) -> None:
 
 
 def main_cli() -> None:
-    """Main CLI entry point for fsm_llm.monitor."""
+    """Main CLI entry point for fsm_llm_monitor."""
     args = _build_parser().parse_args()
     _exit_if_about(args)
     registry, roles_catalog, tools = _preflight(args)

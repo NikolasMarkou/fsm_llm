@@ -31,22 +31,22 @@ from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import ConversationBusyError, ModelNotConfiguredError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.monitor.constants import MAX_ROOM_ATTEMPTS
-from fsm_llm.monitor.definitions import (
+from fsm_llm_monitor.constants import MAX_ROOM_ATTEMPTS
+from fsm_llm_monitor.definitions import (
     BuilderSendRequest,
     BuilderStartRequest,
     MonitorConfig,
     StubToolConfig,
 )
-from fsm_llm.monitor.exceptions import (
+from fsm_llm_monitor.exceptions import (
     MonitorCapacityError,
     MonitorInitializationError,
 )
-from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.instance_manager import agent as agent_mod
-from fsm_llm.monitor.instance_manager import lifecycle as lifecycle_mod
-from fsm_llm.monitor.instance_manager.managed import ManagedAgent, ManagedFSM
-from fsm_llm.monitor.server import (
+from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.instance_manager import agent as agent_mod
+from fsm_llm_monitor.instance_manager import lifecycle as lifecycle_mod
+from fsm_llm_monitor.instance_manager.managed import ManagedAgent, ManagedFSM
+from fsm_llm_monitor.server import (
     app,
     builder_sessions,
     configure,

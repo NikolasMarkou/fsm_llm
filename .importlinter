@@ -31,6 +31,7 @@
 root_packages =
     fsm_llm
     fsm_llm_design
+    fsm_llm_monitor
     fsm_llm_okf
     fsm_llm_skills
 include_external_packages = True
@@ -42,8 +43,8 @@ exclude_type_checking_imports = True
 # row may import every row below it, never one above. A name in parentheses is a package of the
 # roadmap that does not exist yet (`serve`, `oo`, `retrieval`): optional,
 # so it takes its place the day it is created (`runtime` did, plan 21e6f00d).
-#   serve | monitor | eval                      L7  consumers
-#   meta                                        L6+ the meta-builder: reads `agents`, read by `monitor`
+#   serve | eval                                L7  consumers
+#   meta                                        L6+ the meta-builder: reads `agents`
 #   agents | synthesis | workflows | reasoning  L6  patterns and runtimes
 #   simulation | oo                             L5  (`oo` absent)
 #   engine                                      L4  API, manager, turn, kinds, session
@@ -67,7 +68,7 @@ type = layers
 containers =
     fsm_llm
 layers =
-    (serve) | monitor | eval
+    (serve) | eval
     meta
     agents | synthesis | workflows | reasoning
     simulation | (oo)
@@ -108,7 +109,6 @@ forbidden_modules =
     fsm_llm.handlers
     fsm_llm.llm
     fsm_llm.meta
-    fsm_llm.monitor
     fsm_llm.policy
     fsm_llm.reasoning
     fsm_llm.run_cli
@@ -164,11 +164,11 @@ forbidden_modules =
     fsm_llm.testing
 
 # `simulation` (L5) is the generic simulator the consumers share: it reads no consumer. The layers
-# contract already keeps it off `eval`, `synthesis`, `agents`, `meta`, `workflows`, `reasoning` and
-# `monitor` (they sit above it); this one names them with `testing` and the entry modules, so a
-# move of the row cannot lift the rule (plan c720601d, step 2).
+# contract already keeps it off `eval`, `synthesis`, `agents`, `meta`, `workflows` and `reasoning`
+# (they sit above it); this one names them with `testing` and the entry modules, so a move of the
+# row cannot lift the rule.
 [importlinter:contract:simulation-imports-no-consumer]
-name = fsm_llm.simulation imports no eval, synthesis, agents, meta, workflows, reasoning, monitor, testing or entry module
+name = fsm_llm.simulation imports no eval, synthesis, agents, meta, workflows, reasoning, testing or entry module
 type = forbidden
 source_modules =
     fsm_llm.simulation
@@ -177,7 +177,6 @@ forbidden_modules =
     fsm_llm.agents
     fsm_llm.eval
     fsm_llm.meta
-    fsm_llm.monitor
     fsm_llm.reasoning
     fsm_llm.run_cli
     fsm_llm.runner
@@ -263,7 +262,6 @@ forbidden_modules =
     fsm_llm.llm
     fsm_llm.memory
     fsm_llm.meta
-    fsm_llm.monitor
     fsm_llm.policy
     fsm_llm.reasoning
     fsm_llm.run_cli
@@ -503,41 +501,41 @@ forbidden_modules =
 # back (a cycle the mixins would only avoid by a function-local import), and the package is read by the
 # dashboard server (`monitor/server/` imports it), so no module of it imports the server back.
 [importlinter:contract:monitor-instance-manager-mixins-do-not-import-the-shell]
-name = the mixins, helpers and surface of fsm_llm.monitor.instance_manager do not import its shell (manager.py)
+name = the mixins, helpers and surface of fsm_llm_monitor.instance_manager do not import its shell (manager.py)
 type = forbidden
 source_modules =
-    fsm_llm.monitor.instance_manager.agent
-    fsm_llm.monitor.instance_manager.examples
-    fsm_llm.monitor.instance_manager.fsm
-    fsm_llm.monitor.instance_manager.handlers
-    fsm_llm.monitor.instance_manager.lifecycle
-    fsm_llm.monitor.instance_manager.managed
-    fsm_llm.monitor.instance_manager.pipeline
-    fsm_llm.monitor.instance_manager.registry
-    fsm_llm.monitor.instance_manager.roles
-    fsm_llm.monitor.instance_manager.snapshots
-    fsm_llm.monitor.instance_manager.surface
+    fsm_llm_monitor.instance_manager.agent
+    fsm_llm_monitor.instance_manager.examples
+    fsm_llm_monitor.instance_manager.fsm
+    fsm_llm_monitor.instance_manager.handlers
+    fsm_llm_monitor.instance_manager.lifecycle
+    fsm_llm_monitor.instance_manager.managed
+    fsm_llm_monitor.instance_manager.pipeline
+    fsm_llm_monitor.instance_manager.registry
+    fsm_llm_monitor.instance_manager.roles
+    fsm_llm_monitor.instance_manager.snapshots
+    fsm_llm_monitor.instance_manager.surface
 forbidden_modules =
-    fsm_llm.monitor.instance_manager.manager
+    fsm_llm_monitor.instance_manager.manager
 
 [importlinter:contract:monitor-instance-manager-imports-no-server]
-name = the modules of fsm_llm.monitor.instance_manager import no dashboard server module
+name = the modules of fsm_llm_monitor.instance_manager import no dashboard server module
 type = forbidden
 source_modules =
-    fsm_llm.monitor.instance_manager.agent
-    fsm_llm.monitor.instance_manager.examples
-    fsm_llm.monitor.instance_manager.fsm
-    fsm_llm.monitor.instance_manager.handlers
-    fsm_llm.monitor.instance_manager.lifecycle
-    fsm_llm.monitor.instance_manager.managed
-    fsm_llm.monitor.instance_manager.pipeline
-    fsm_llm.monitor.instance_manager.registry
-    fsm_llm.monitor.instance_manager.roles
-    fsm_llm.monitor.instance_manager.snapshots
-    fsm_llm.monitor.instance_manager.surface
-    fsm_llm.monitor.instance_manager.manager
+    fsm_llm_monitor.instance_manager.agent
+    fsm_llm_monitor.instance_manager.examples
+    fsm_llm_monitor.instance_manager.fsm
+    fsm_llm_monitor.instance_manager.handlers
+    fsm_llm_monitor.instance_manager.lifecycle
+    fsm_llm_monitor.instance_manager.managed
+    fsm_llm_monitor.instance_manager.pipeline
+    fsm_llm_monitor.instance_manager.registry
+    fsm_llm_monitor.instance_manager.roles
+    fsm_llm_monitor.instance_manager.snapshots
+    fsm_llm_monitor.instance_manager.surface
+    fsm_llm_monitor.instance_manager.manager
 forbidden_modules =
-    fsm_llm.monitor.server
+    fsm_llm_monitor.server
 
 # Step 94 (monitor/server.py became the package monitor/server/: the app and its state in application.py, the
 # helpers every route uses in support.py, one module per route group, the /ws push in websocket.py). The route
@@ -547,14 +545,14 @@ forbidden_modules =
 # builder session table (no route, no HTTP), then support, then application. A route module that imported another, or application importing a route, would be a cycle at
 # import time (the registration order is the import order) and a bound copy of state `configure()` cannot reach.
 [importlinter:contract:monitor-server-layers]
-name = the modules of fsm_llm.monitor.server import only downward: websocket, route modules, support, application
+name = the modules of fsm_llm_monitor.server import only downward: websocket, route modules, support, application
 type = layers
 layers =
-    fsm_llm.monitor.server.websocket
-    fsm_llm.monitor.server.routes_agent | fsm_llm.monitor.server.routes_builder | fsm_llm.monitor.server.routes_fsm | fsm_llm.monitor.server.routes_knowledge | fsm_llm.monitor.server.routes_monitoring | fsm_llm.monitor.server.routes_visualize
-    fsm_llm.monitor.server.builder_sessions
-    fsm_llm.monitor.server.support
-    fsm_llm.monitor.server.application
+    fsm_llm_monitor.server.websocket
+    fsm_llm_monitor.server.routes_agent | fsm_llm_monitor.server.routes_builder | fsm_llm_monitor.server.routes_fsm | fsm_llm_monitor.server.routes_knowledge | fsm_llm_monitor.server.routes_monitoring | fsm_llm_monitor.server.routes_visualize
+    fsm_llm_monitor.server.builder_sessions
+    fsm_llm_monitor.server.support
+    fsm_llm_monitor.server.application
 
 # The distributions under `packages/` sit on top of the kernel wheel: `fsm_llm` imports none of them,
 # directly or through another module.
@@ -565,17 +563,9 @@ source_modules =
     fsm_llm
 forbidden_modules =
     fsm_llm_design
+    fsm_llm_monitor
     fsm_llm_okf
     fsm_llm_skills
-ignore_imports =
-    # retired by: the monitor leaving the wheel (its Builder page hosts the design chat and its
-    # Knowledge page reads both formats)
-    fsm_llm.monitor.** -> fsm_llm_design
-    fsm_llm.monitor.** -> fsm_llm_design.**
-    fsm_llm.monitor.** -> fsm_llm_okf
-    fsm_llm.monitor.** -> fsm_llm_okf.**
-    fsm_llm.monitor.** -> fsm_llm_skills
-    fsm_llm.monitor.** -> fsm_llm_skills.**
 
 # The file-format modules of OKF and Skills read plain files: no model, no engine, no agent. Only
 # `agent_tools` (the tools an agent gets) and `fsm_llm_okf.handler` sit on the engine and agents.

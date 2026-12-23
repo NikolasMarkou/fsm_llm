@@ -1,5 +1,5 @@
 """
-Exception hierarchy for fsm_llm.monitor package.
+Exception hierarchy for fsm_llm_monitor package.
 """
 
 from __future__ import annotations

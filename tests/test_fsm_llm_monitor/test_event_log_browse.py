@@ -7,9 +7,9 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from fsm_llm.monitor import eventlog
-from fsm_llm.monitor.server import app, configure
 from fsm_llm.runtime import EventLog
+from fsm_llm_monitor import eventlog
+from fsm_llm_monitor.server import app, configure
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_monitor.support import _manager
 

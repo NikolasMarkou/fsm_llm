@@ -122,9 +122,11 @@ You need Python 3.11 or newer (tested on 3.11 to 3.15).
 
     | Extra | What it adds |
     |---|---|
-    | `monitor` | The dashboard (fastapi, uvicorn, jinja2) |
+    | `monitor` | The dashboard (the package `llm-fsm-monitor`, with fastapi, uvicorn, jinja2) |
+    | `design` | The design chat (the package `llm-fsm-design`) |
+    | `okf`, `skills` | Knowledge bundles and Agent Skills folders (`llm-fsm-okf`, `llm-fsm-skills`) |
     | `mcp` | Tools from MCP servers (mcp) |
-    | `otel` | Tracing (opentelemetry-api, opentelemetry-sdk) |
+    | `otel` | Tracing for the dashboard (opentelemetry-api, opentelemetry-sdk) |
     | `a2a` | Calling agents over HTTP (httpx) |
     | `reasoning`, `agents`, `meta`, `workflows`, `eval`, `synthesis`, `testing` | Nothing extra to download; the code is already included |
     | `all` | All of the above |

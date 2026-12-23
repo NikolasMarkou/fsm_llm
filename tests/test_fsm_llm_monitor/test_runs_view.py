@@ -16,9 +16,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm.monitor.server import app, configure, get_manager
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
+from fsm_llm_monitor.server import app, configure, get_manager
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm import spawn_support as spawn
 from tests.test_fsm_llm import test_team_primitives as team_rows

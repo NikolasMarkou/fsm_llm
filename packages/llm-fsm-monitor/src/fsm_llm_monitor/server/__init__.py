@@ -1,4 +1,4 @@
-"""FastAPI web server for fsm_llm.monitor: the dashboard page and the REST and
+"""FastAPI web server for fsm_llm_monitor: the dashboard page and the REST and
 WebSocket APIs.
 
 The route modules register on ``app`` when they are imported, and FastAPI matches

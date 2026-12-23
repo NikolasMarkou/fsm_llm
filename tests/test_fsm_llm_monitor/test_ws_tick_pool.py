@@ -18,8 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm.monitor.server import app, configure
-from fsm_llm.monitor.server import websocket as websocket_module
+from fsm_llm_monitor.server import app, configure
+from fsm_llm_monitor.server import websocket as websocket_module
 from tests.test_fsm_llm_monitor.support import _manager
 
 pytestmark = pytest.mark.usefixtures("reset_app")

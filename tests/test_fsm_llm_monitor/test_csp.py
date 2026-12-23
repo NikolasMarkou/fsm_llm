@@ -19,10 +19,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm.monitor import server as monitor_server
-from fsm_llm.monitor.definitions import MonitorConfig
-from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.server import app, configure
+from fsm_llm_monitor import server as monitor_server
+from fsm_llm_monitor.definitions import MonitorConfig
+from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.server import app, configure
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 

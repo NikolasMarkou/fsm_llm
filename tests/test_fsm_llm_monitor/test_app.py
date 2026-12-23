@@ -1,22 +1,22 @@
 from __future__ import annotations
 
-"""Tests for fsm_llm.monitor web server and package."""
+"""Tests for fsm_llm_monitor web server and package."""
 
 import re
-from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from fsm_llm.monitor.constants import (
+from fsm_llm_monitor.constants import (
     MAX_AGENT_ITERATIONS,
     MAX_QUERY_LIMIT,
 )
-from fsm_llm.monitor.definitions import LogRecord, MonitorConfig
-from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.server import app, configure
-from fsm_llm.monitor.server.routes_visualize import _fsm_dict_to_snapshot
+from fsm_llm_monitor.definitions import LogRecord, MonitorConfig
+from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.server import app, configure
+from fsm_llm_monitor.server.routes_visualize import _fsm_dict_to_snapshot
+from tests.test_fsm_llm_regression.support import package_dirs
 
 
 class TestWebServer:
@@ -95,7 +95,7 @@ class TestMonitorImports:
 
     def test_monitor_error_is_in_the_fsm_error_tree(self):
         from fsm_llm import FSMError
-        from fsm_llm.monitor import MonitorCapacityError, MonitorError
+        from fsm_llm_monitor import MonitorCapacityError, MonitorError
 
         assert issubclass(MonitorError, FSMError)
         assert issubclass(MonitorCapacityError, FSMError)
@@ -104,7 +104,7 @@ class TestMonitorImports:
         assert err.details == {}
 
     def test_version(self):
-        from fsm_llm.monitor import __version__
+        from fsm_llm_monitor import __version__
 
         assert __version__ == "0.16.0"
 
@@ -112,7 +112,7 @@ class TestMonitorImports:
 class TestUiMatchesServerLimits:
     """The static UI mirrors the server constants by hand; pin them together."""
 
-    _MONITOR_DIR = Path(__file__).parent.parent.parent / "src" / "fsm_llm" / "monitor"
+    _MONITOR_DIR = package_dirs()["fsm_llm_monitor"]
 
     def _html(self) -> str:
         return (self._MONITOR_DIR / "templates" / "index.html").read_text(
@@ -211,7 +211,7 @@ class TestSettingsPageFitsOneScreen:
     section or a return to the flex rows shows up as a diff.
     """
 
-    _MONITOR_DIR = Path(__file__).parent.parent.parent / "src" / "fsm_llm" / "monitor"
+    _MONITOR_DIR = package_dirs()["fsm_llm_monitor"]
 
     def _page(self) -> str:
         html = (self._MONITOR_DIR / "templates" / "index.html").read_text(
@@ -247,7 +247,7 @@ class TestFSMVisualizeReadsTheCoreGraph:
     def test_graph_error_reason_hides_pydantic_internals_and_other_errors(self):
         from pydantic import BaseModel
 
-        from fsm_llm.monitor.server.routes_visualize import _graph_error_reason
+        from fsm_llm_monitor.server.routes_visualize import _graph_error_reason
 
         class _Node(BaseModel):
             description: str
@@ -442,7 +442,7 @@ class TestApiKeyGate:
         """
         from starlette.requests import Request
 
-        import fsm_llm.monitor.server.application as server_module
+        import fsm_llm_monitor.server.application as server_module
 
         configure(manager=InstanceManager(), api_key="s3cr3t")
         scope = {
@@ -456,7 +456,7 @@ class TestApiKeyGate:
 
     def test_empty_env_api_key_still_means_unset(self, monkeypatch):
         """D-006: FSM_LLM_MONITOR_API_KEY="" keeps its unset meaning (no auth)."""
-        from fsm_llm.monitor.server import application as server_module
+        from fsm_llm_monitor.server import application as server_module
 
         monkeypatch.setenv("FSM_LLM_MONITOR_API_KEY", "")
         configure(manager=InstanceManager())

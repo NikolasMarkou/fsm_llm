@@ -1,13 +1,13 @@
-# monitor
+# fsm_llm_monitor
 
-Path: `src/fsm_llm/monitor`
+Path: `packages/llm-fsm-monitor/src/fsm_llm_monitor` (distribution `llm-fsm-monitor`, released with `llm-fsm` at the same version)
 Purpose: The web dashboard of FSM-LLM (`fsm-llm-monitor`): a FastAPI server (REST routes and a `/ws` push) and a framework-free browser page that launch, observe and drive FSMs and agents, host the meta-builder, edit OKF and Agent Skills files and read event logs. Optional OpenTelemetry span export.
 
 ## Scope
 
 - Here: the CLI, the HTTP layer, the in-process manager of launched instances, the event and log buffers, the Steps mode of the Builder, the Knowledge replies, the read-only event log views, the front end.
 - Not here: the engine (`fsm_llm.engine`), agent patterns (`fsm_llm.agents`), the design session (`fsm_llm_design`), the file rules of OKF and Skills (`fsm_llm_okf`, `fsm_llm_skills`), the event log format (`fsm_llm.runtime`).
-- Imported by name (`fsm_llm.monitor`), never by `import fsm_llm`; no layer below imports it. The import needs the `monitor` extra (fastapi, uvicorn, jinja2); constructing `OTELExporter` needs the `otel` extra.
+- Imported by name (`fsm_llm_monitor`), never by `import fsm_llm`; no layer below imports it. The import needs the `monitor` extra (fastapi, uvicorn, jinja2); constructing `OTELExporter` needs the `otel` extra.
 - `static/**/*` and `templates/*` ship as package data. No bundler, npm or transpile: the files are served as written.
 
 ## Layout
@@ -129,6 +129,6 @@ make monitor                                                              # the 
 ```
 
 - The JS probes are `tests/test_fsm_llm_monitor/static_probes/*.mjs`, run by `test_static_js.py` on a DOM stand-in (`stub.mjs`); they need node 18 or newer and skip without it. Add a probe for a front-end behaviour fix.
-- A test patch aims at the module that performs the lookup (`fsm_llm.monitor.server.routes_visualize.build_fsm_graph`, `fsm_llm.monitor.instance_manager.agent.create_agent`), never at a package `__init__`.
-- The dashboard is at `http://127.0.0.1:8420` (`--host`, `--port`); `python -m fsm_llm.monitor` is the same entry. It starts without a model: a launch names one, else `LLM_MODEL`, else it answers 400.
+- A test patch aims at the module that performs the lookup (`fsm_llm_monitor.server.routes_visualize.build_fsm_graph`, `fsm_llm_monitor.instance_manager.agent.create_agent`), never at a package `__init__`.
+- The dashboard is at `http://127.0.0.1:8420` (`--host`, `--port`); `python -m fsm_llm_monitor` is the same entry. It starts without a model: a launch names one, else `LLM_MODEL`, else it answers 400.
 - `make lint-imports` checks the import contracts of `instance_manager/` and `server/`.
