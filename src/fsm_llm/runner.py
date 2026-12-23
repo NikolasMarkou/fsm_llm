@@ -37,12 +37,9 @@ if TYPE_CHECKING:
 def _report_failure(e: Exception) -> int:
     """Log *e*, print ``Error: <e>`` on stderr and return the failure exit code.
 
-    Interface contract: the one failure report of the REPL, shared by a definition
-    or setting that is refused at startup, the first model call
-    (``start_conversation``) and every later turn. Returns
-    ``CLI_EXIT_FAILURE`` (1, as every failure path of the CLIs; never a negative
-    code, which a shell reads as 255). Never raises for a message the terminal
-    cannot encode (``escape_unencodable_output`` ran).
+    The one failure report of the REPL: a definition or setting refused at
+    startup, the first model call and every later turn. Returns
+    ``CLI_EXIT_FAILURE`` (never a negative code, which a shell reads as 255).
     """
     logger.exception(e)
     message = capped_line(" ".join(str(e).split()), 1000)
@@ -53,10 +50,10 @@ def _report_failure(e: Exception) -> int:
 def _targets(executables: str | None, library: str | None) -> ExecutableRegistry | None:
     """The registry the ``call`` states of the chat resolve in, or ``None`` when none was given.
 
-    Interface contract: with ``--executables DIR`` or ``--library DIR`` it is the built-ins plus
-    the documents of DIR and of ``<library>/executables`` (what ``fsm-llm-run`` builds). A missing
-    ``--executables`` directory is ``FileNotFoundError``, a symlinked library folder
-    ``LibraryError``. Imported here: a chat with no ``call`` state loads none of it.
+    With ``--executables DIR`` or ``--library DIR`` it is the built-ins plus the documents
+    of DIR and of ``<library>/executables``. A missing ``--executables`` directory is
+    ``FileNotFoundError``, a symlinked library folder ``LibraryError``. The imports are
+    local: a chat with no ``call`` state loads none of it.
     """
     if executables is None and library is None:
         return None
@@ -198,7 +195,7 @@ def _turns(fsm: API, conversation_id: str) -> int | None:
                 ),
             )
         except KeyboardInterrupt:
-            # C8: Ctrl-C mid-turn ends the session cleanly (the caller still
+            # Ctrl-C mid-turn ends the session cleanly (the caller still
             # ends the conversation) instead of a traceback.
             logger.info("Interrupted during a turn")
             return CLI_EXIT_INTERRUPTED
@@ -251,21 +248,14 @@ def main(
     executables=None,
     library=None,
 ):
-    """
-    Run an interactive FSM conversation from the CLI.
+    """Run an interactive FSM conversation from the CLI and return the exit code.
 
-    Uses the public API class (not FSMManager directly) for consistency
-    with how extension packages integrate.
-
-    Interface contract: *model* is the ``--model`` flag (``None``: use env
-    ``LLM_MODEL``); *env_file* is the ``--env-file`` path (``None``: read no
-    file). *executables* and *library* are the ``--executables`` and ``--library``
-    directories: with either, a definition with a ``call`` state runs (``_targets``);
-    with neither it is refused in one line. The model is *model*, then the process environment (which an
-    *env_file* fills only where the process has no value; a blank value
-    counts as none), else
-    ``ModelNotConfiguredError``. Raises ``FileNotFoundError`` for a missing,
-    unreadable or non-UTF-8 *env_file*. Returns the exit code.
+    *model* is the ``--model`` flag and *env_file* the ``--env-file`` path (``None``:
+    read no file). With *executables* or *library* a definition with a ``call`` state
+    runs; with neither it is refused in one line. The model is *model*, then the
+    process environment (which an *env_file* fills only where the process has no
+    non-blank value), else ``ModelNotConfiguredError``. Raises ``FileNotFoundError``
+    for a missing, unreadable or non-UTF-8 *env_file*.
     """
 
     # A .env file is read only on --env-file, through ``fsm_llm.env.load_env``; do NOT search for one here or call python-dotenv directly.

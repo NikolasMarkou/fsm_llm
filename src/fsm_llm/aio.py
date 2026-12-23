@@ -2,15 +2,13 @@
 
 Kernel module (standard library only). A coroutine that never really suspends is stepped
 with ``send(None)`` on the caller's thread: :func:`run_sync` and :func:`iterate_sync` bind the
-``SYNC`` flag while they step, and :func:`acall` reads it. In sync mode ``acall`` calls the
-SYNC method of an object (so a patch of that method still intercepts); in async mode it
-awaits the ``a`` twin, else runs the sync method on a worker thread. A coroutine that really
-suspends in sync mode is a bug and raises :class:`SuspendedInSyncModeError`.
+``SYNC`` flag while they step, and :func:`acall` reads it. A coroutine that really suspends
+in sync mode is a bug and raises :class:`SuspendedInSyncModeError`.
 
 Known limit: ``SYNC`` is a ``ContextVar``, so whatever copies the current Context while it is
 set takes the sync path: ``asyncio.run`` or ``create_task`` called inside a sync-mode step and
 ``copy_context().run`` do (it works, and blocks that loop). A plain thread starts with an
-empty Context (probed on 3.11, 3.14 and 3.15), so it does not.
+empty Context, so it does not.
 """
 
 from __future__ import annotations
@@ -72,9 +70,10 @@ def async_name(name: str) -> str:
 async def acall(obj: Any, name: str, /, *args: Any, **kwargs: Any) -> Any:
     """Call ``obj.<name>`` through the transport the current mode asks for.
 
-    Sync mode (``SYNC`` set): ``obj.<name>`` itself, no suspension. Async mode: ``await
-    obj.<async_name(name)>`` when it exists, else ``obj.<name>`` on a worker thread
-    (``asyncio.to_thread``; a cancel returns at once while the worker keeps running).
+    Sync mode (``SYNC`` set): ``obj.<name>`` itself, no suspension, so a patch of the sync
+    method still intercepts. Async mode: ``await obj.<async_name(name)>`` when it exists,
+    else ``obj.<name>`` on a worker thread (a cancel returns at once while the worker keeps
+    running).
     """
     if SYNC.get():
         return getattr(obj, name)(*args, **kwargs)
@@ -87,12 +86,10 @@ async def acall(obj: Any, name: str, /, *args: Any, **kwargs: Any) -> Any:
 async def aoffload(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     """Run ``fn(*args, **kwargs)`` on a worker thread: the one worker hop of the library.
 
-    Interface contract: ``fn`` is a plain sync callable; returns its value and raises what
-    it raises. Async mode: ``asyncio.to_thread``, so the worker reads a copy of the caller's
-    Context (a ``ContextVar`` set by the caller is visible there), and a cancelled await
-    returns at once while the worker runs ``fn`` to its end (its late result is dropped).
-    Sync mode (``SYNC`` set by ``run_sync``): ``fn`` runs inline on the caller's thread
-    (there is no loop to hop to).
+    Returns what the plain sync callable ``fn`` returns and raises what it raises. Async
+    mode: ``asyncio.to_thread``, so the worker reads a copy of the caller's Context, and a
+    cancelled await returns at once while the worker runs ``fn`` to its end (its late result
+    is dropped). Sync mode: ``fn`` runs inline on the caller's thread.
     Use ``acall`` instead when the object has an ``a`` twin or a test may patch the name.
     """
     if SYNC.get():
@@ -109,16 +106,17 @@ async def aoffload_all(
 ) -> list[T]:
     """Run the plain callables *calls* at most *limit* at a time and join them.
 
-    Interface contract: returns one slot per call, in order: the value of the call, or
-    ``NOT_RUN`` for a call that was never started (``cancelled()`` was true, or an earlier call
-    raised, when its turn came). The first exception any call raises (``BaseException`` too) stops
-    the calls not yet started and is raised after every started call ended. Async mode: each call
-    is one ``to_thread`` hop under a semaphore of *limit* inside a ``TaskGroup``; a cancel of the
-    await stops the calls not yet started and returns at once while started ones run to their end
-    (their late results are dropped, as for ``aoffload``). Sync mode (``SYNC`` set): inline, one by
-    one, each in its own copy of the Context, when *limit* or the number of calls is at most 1 or
-    when a loop is already running on this thread; otherwise on one private thread that runs its
-    own loop with ``SYNC`` cleared. ``limit`` must be at least 1.
+    Returns one slot per call, in order: the value of the call, or ``NOT_RUN`` for a call that
+    was never started (``cancelled()`` was true, or an earlier call raised, when its turn came).
+    The first exception any call raises (``BaseException`` too) stops the calls not yet started
+    and is raised after every started call ended.
+
+    Async mode: each call is one ``to_thread`` hop under a semaphore of *limit*; a cancel of the
+    await stops the calls not yet started and returns at once while started ones run to their
+    end (their late results are dropped). Sync mode: inline, one by one, each in its own copy of
+    the Context, when *limit* or the number of calls is at most 1 or when a loop is already
+    running on this thread; otherwise on one private thread that runs its own loop with ``SYNC``
+    cleared. ``limit`` must be at least 1.
     """
     stop = threading.Event()
     results: list[Any] = [NOT_RUN] * len(calls)
@@ -260,10 +258,9 @@ def iterate_sync(agen: AsyncGenerator[T, None] | Iterator[T]) -> Iterator[T]:
 class _Stepper:
     """Steps a sync iterator and closes it once no worker step is inside it.
 
-    Interface contract: ``step()`` returns the next item or the ``_DONE`` marker (it raises
-    what the iterator raises) and may run inline or on a worker thread; ``close()`` runs on
-    any thread, once, and never raises ``ValueError``: a generator cannot be closed while a
-    worker is inside it, so a ``close()`` during a step is deferred to the end of that step.
+    ``step()`` returns the next item or the ``_DONE`` marker and may run inline or on a
+    worker thread. ``close()`` runs on any thread, once: a generator cannot be closed while
+    a worker is inside it, so a ``close()`` during a step is deferred to the end of that step.
     """
 
     def __init__(self, it: Iterator[Any]) -> None:
@@ -306,10 +303,9 @@ async def aiterate(source: Iterable[T] | AsyncIterable[T]) -> AsyncGenerator[T, 
 
     An async iterable is iterated natively and ``aclose``d on exit. A sync one is stepped
     inline in sync mode and one ``next`` per worker thread in async mode, so the loop is
-    never blocked. A source that is both (litellm's stream wrapper) follows the mode: its
-    sync side in sync mode, where there is no loop to run its async side on. A cancel or a
-    timeout during a worker step stays that exception at once; the sync source is closed
-    when that step ends (a worker is not stopped, as for any ``to_thread`` call).
+    never blocked. A source that is both (litellm's stream wrapper) follows the mode. A
+    cancel or a timeout during a worker step is raised at once; the sync source is closed
+    when that step ends (a worker is never stopped).
     """
     if isinstance(source, AsyncIterable) and not (
         SYNC.get() and isinstance(source, Iterable)
@@ -342,13 +338,10 @@ async def acall_stream(
 ) -> AsyncGenerator[Any, None]:
     """The stream form of :func:`acall`: yield the chunks of ``obj.<name>(...)``.
 
-    Sync mode: the SYNC method (a patch of it still intercepts), iterated inline. Async mode:
-    the ``a`` twin iterated natively, else the sync method on a worker thread, stepped one
-    ``next`` per worker call (:func:`aiterate`). Lazy: the call itself runs at the first step.
-
-    Failure: an error the source raises propagates unwrapped, as from ``obj.<name>`` itself.
-    A ``break``, a cancel or a close of this generator closes the source (``aclosing``), so a
-    provider stream is released; nothing is swallowed.
+    Sync mode: the SYNC method, iterated inline. Async mode: the ``a`` twin iterated
+    natively, else the sync method on a worker thread, stepped one ``next`` per worker call.
+    Lazy: the call itself runs at the first step. An error of the source propagates
+    unwrapped; a ``break``, a cancel or a close of this generator closes the source.
     """
     if SYNC.get():
         source = getattr(obj, name)(*args, **kwargs)

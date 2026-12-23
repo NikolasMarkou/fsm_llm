@@ -43,7 +43,7 @@ def open_bytes(
 ) -> BinaryIO:
     """Open *path* for reading bytes; the open never blocks on a FIFO.
 
-    Interface contract: the caller closes the handle. Raises ``OSError``: for a missing or
+    The caller closes the handle. Raises ``OSError``: for a missing or
     unreadable file, for a directory (``IsADirectoryError`` on POSIX), for a final symlink
     unless ``follow_symlinks``, and with ``regular_only`` for anything else the open
     handle's ``fstat`` does not call a regular file (``EINVAL``, "not a regular file").
@@ -128,19 +128,18 @@ def atomic_write(
 ) -> None:
     """Write *data* to a temp file beside *path*, fsync it and publish it as *path*.
 
-    Interface contract:
-        - *data*: ``bytes`` are written as they are; a ``str``, or what a callable writes
-          to the handle it is given, as UTF-8 text with *newline* as for ``open``.
-        - *mode* ``None``: the temp file is a ``mkstemp`` file (0600). With a *mode* it is
-          ``<temp_prefix><random hex><temp_suffix>``, created exclusively, never through
-          a link, with *mode* and the umask.
-        - *chmod*: permission bits set exactly, after the write (which clears setuid) and
-          before the fsync; a replace passes the bits of the file it replaces.
-        - Published with ``replace_with_retry``, or with ``os.link`` when *exclusive*
-          (``FileExistsError`` when *path* exists, which is then left as it was).
-        - The parent must exist. The temp file is removed on ANY failure, and every
-          exception is raised as it came; *path* is then as it was. The directory entry
-          is not fsynced."""
+    - *data*: ``bytes`` are written as they are; a ``str``, or what a callable writes
+      to the handle it is given, as UTF-8 text with *newline* as for ``open``.
+    - *mode* ``None``: the temp file is a ``mkstemp`` file (0600). With a *mode* it is
+      ``<temp_prefix><random hex><temp_suffix>``, created exclusively, never through
+      a link, with *mode* and the umask.
+    - *chmod*: permission bits set exactly, after the write (which clears setuid) and
+      before the fsync; a replace passes the bits of the file it replaces.
+    - Published with ``replace_with_retry``, or with ``os.link`` when *exclusive*
+      (``FileExistsError`` when *path* exists, which is then left as it was).
+    - The parent must exist. The temp file is removed on ANY failure, and every
+      exception is raised as it came; *path* is then as it was. The directory entry
+      is not fsynced."""
     parent = os.path.dirname(os.fspath(path)) or "."
     if mode is None:
         # The same directory: a replace across file systems raises EXDEV.
@@ -178,7 +177,7 @@ def atomic_write(
 
 # --- The rules of the two file editors (`okf.editing`, `skills.editing`) ---
 #
-# Interface contract of all of them: `refuse(code, message=None)` is the editor's own and
+# For all of them: `refuse(code, message=None)` is the editor's own and
 # returns the exception to raise (its class, its message table), never an `OSError`. None
 # takes a lock: the editor holds its own over the digest check AND the write or unlink.
 

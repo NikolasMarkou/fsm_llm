@@ -34,12 +34,10 @@ from .constants import (
 
 
 def prepare_log_record(record):
-    """Filter to ensure all log records have standard context fields.
+    """Filter that gives every log record the standard context fields.
 
-    ``conversation_id`` is defaulted for every record (the contextual human
-    format reads it). ``package`` is defaulted only for a library record: the
-    stdout, file and JSON sinks also carry host records, which must not be
-    labelled as the library's.
+    ``package`` is defaulted only for a library record: the stdout, file and JSON
+    sinks also carry host records, which must not be labelled as the library's.
     """
     if "conversation_id" not in record["extra"]:
         record["extra"]["conversation_id"] = LOG_DEFAULT_CONVERSATION_ID
@@ -59,20 +57,15 @@ _library_handler_ids: list[int] = []
 logger.disable("fsm_llm")
 
 #: Top-level packages whose log output is library output. loguru's
-#: `disable("fsm_llm")` matches `fsm_llm` and every submodule and subpackage
-#: (agents, reasoning, workflows, monitor, eval), so the one disable above
-#: silences all of them; `setup_logging()` / `enable_debug_logging()` re-enable
-#: every name listed here.
+#: `disable("fsm_llm")` matches `fsm_llm` and every submodule and subpackage, so
+#: the one disable above silences all of them; `setup_logging()` and
+#: `enable_debug_logging()` re-enable every name listed here.
 # One name only: no subpackage here and no logger.disable("fsm_llm.<sub>") anywhere (enable("fsm_llm") would no longer re-enable it).
 LIBRARY_LOGGER_NAMES: tuple[str, ...] = ("fsm_llm",)
 
 
 def enable_library_logging() -> None:
-    """Re-enable log output of every package in ``LIBRARY_LOGGER_NAMES``.
-
-    ``setup_logging()`` and the CLI entry points call it; subpackages never
-    disable logging themselves.
-    """
+    """Re-enable log output of every package in ``LIBRARY_LOGGER_NAMES``."""
     for name in LIBRARY_LOGGER_NAMES:
         logger.enable(name)
 
@@ -107,13 +100,9 @@ def _setting(
 ) -> str:
     """The first non-blank of ``value`` and the env var, case-folded, else ``default``.
 
-    One reading of a text setting for ``setup_logging`` and ``setup_cli_logging``
-    (a ``.env`` line ``FSM_LLM_LOG_LEVEL=`` is blank, ``info`` is a level).
-    Interface contract: an explicit ``value`` is returned as is (the caller
-    refuses a bad one with ``ValueError``); an env value that ``is_valid``
-    rejects is a host setting, not a call, so it is reported on stderr (once
-    per distinct ``(env_name, value)`` per process) and ``bad_env_default``, or
-    ``default`` when that is ``None``, is used. Never raises.
+    An explicit ``value`` is returned as is (the caller refuses a bad one). An env
+    value that ``is_valid`` rejects is reported on stderr, once per distinct value per
+    process, and ``bad_env_default`` (or ``default``) is used. Never raises.
     """
     text = (value or "").strip()
     if text:
@@ -136,20 +125,11 @@ def _setting(
 def setup_cli_logging(default_level: str) -> int:
     """Turn on library log output at a command-line process entry point.
 
-    Interface contract (call sites: the ``fsm-llm`` modes, ``fsm-llm-validate``,
-    ``fsm-llm-visualize``, the eval ``run()`` entry wrapper and the reasoning
-    CLI's ``--verbose``):
-        - ``default_level``: loguru level name used when ``FSM_LLM_LOG_LEVEL``
-          is unset, blank, or not a loguru level; a valid env value wins
-          (case-insensitive). An invalid one, and an unknown
-          ``FSM_LLM_LOG_FORMAT``, is reported on stderr (once per distinct value),
-          not raised.
-        - Removes loguru's pre-installed default handler (id 0: stderr, every
-          level) if it is still there, then registers one stderr handler via
-          ``setup_logging``. Returns that handler id, or -1 when a matching
-          library handler already exists.
-        - Mutates process-global loguru state. Never raises for a missing
-          handler 0.
+    ``default_level`` is the loguru level used when ``FSM_LLM_LOG_LEVEL`` is
+    unset, blank or not a loguru level (a bad env value is reported on stderr,
+    not raised). Removes loguru's default handler (id 0) if it is still there,
+    then registers one stderr handler through ``setup_logging``. Returns that
+    handler id, or -1 when a matching library handler already exists.
     """
     # Call this ONLY from a process entry point, never from library code (it enables "fsm_llm" globally); handler 0 goes, or lines print twice.
     try:
@@ -209,7 +189,7 @@ _stream_handler_ids: dict[str, int] = {}
 
 
 def _sink_key(sink: str, format: str, context: bool, log_dir: str) -> str:
-    """The one key shape ``_stream_handler_ids`` is indexed by.
+    """The key ``_stream_handler_ids`` is indexed by.
 
     A stream sink is its (sink, format, context). A file sink is its (format,
     resolved directory): ``context`` does not change what a file line holds.
@@ -232,11 +212,7 @@ def _log_json_default(obj: object) -> str:
 
 
 def _record_to_json(record) -> str:
-    """Convert a log record to a flat JSON string (JSONL).
-
-    Produces flat JSON compatible with Grafana Loki, ELK, Datadog,
-    CloudWatch, and other log aggregation systems.
-    """
+    """Convert a log record to one flat JSON line (JSONL)."""
     extra = record["extra"]
     entry = {
         "timestamp": record["time"].isoformat(),
@@ -250,7 +226,6 @@ def _record_to_json(record) -> str:
     # a bound extra named like a core field above cannot replace it.
     for key, value in extra.items():
         entry.setdefault(key, value)
-    # Include exception info if present
     if record["exception"] is not None:
         exc = record["exception"]
         entry["exception_type"] = (
@@ -293,10 +268,7 @@ def _add_file_sink(
     compression: str,
     **shared: Any,
 ) -> int:
-    """Register the rotating file sink of *format* in *log_dir* (created); the handler id.
-
-    *shared* are the ``logger.add`` keywords of every sink of ``setup_logging``.
-    """
+    """Register the rotating file sink of *format* in *log_dir* (created); the handler id."""
     os.makedirs(log_dir, exist_ok=True)
     return logger.add(
         os.path.join(log_dir, LOG_DEFAULT_FILE_PATTERN),
@@ -310,10 +282,7 @@ def _add_file_sink(
 
 
 def _add_stream_sink(sink: str, format: str, context: bool, **shared: Any) -> int:
-    """Register the stdout or stderr sink of *format*; the handler id.
-
-    *shared* are the ``logger.add`` keywords of every sink of ``setup_logging``.
-    """
+    """Register the stdout or stderr sink of *format*; the handler id."""
     output = sys.stdout if sink == LOG_SINK_STDOUT else sys.stderr
     if format == LOG_FORMAT_JSON:
         return logger.add(
@@ -339,55 +308,31 @@ def setup_logging(
     compression: str = LOG_DEFAULT_COMPRESSION,
     context: bool = False,
 ) -> int:
-    """Configure logging for fsm_llm.
-
-    Unified configuration entry point supporting streaming (stderr/stdout),
-    rotating files, and structured JSON output for log aggregation systems.
+    """Configure logging for fsm_llm and return the handler id.
 
     Args:
-        sink: Output destination — "stderr", "stdout", or "file".
-        format: Log format — "human" (colored text) or "json" (JSONL).
-            If None, reads from FSM_LLM_LOG_FORMAT env var, defaulting to "human".
-        level: Log level — "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"
-            (any case). If None or blank, reads from FSM_LLM_LOG_LEVEL env var
-            (a blank value counts as unset), defaulting to "DEBUG". An env
-            level that is not a loguru level (``WARN``, ``FATAL``) is reported
-            once on stderr and read as "WARNING", not "DEBUG".
+        sink: "stderr", "stdout" or "file".
+        format: "human" (colored text) or "json" (JSONL). ``None`` reads
+            ``FSM_LLM_LOG_FORMAT``, defaulting to "human".
+        level: A loguru level name, any case. ``None`` or blank reads
+            ``FSM_LLM_LOG_LEVEL``, defaulting to "DEBUG". An env level that is
+            not a loguru level (``WARN``, ``FATAL``) is reported once on stderr
+            and read as "WARNING".
         log_dir: Directory for log files (only used when sink="file").
-        rotation: File rotation trigger (e.g., "10 MB", "00:00", "1 week").
-        retention: How long to keep old log files (e.g., "1 month", "10 days").
-        compression: Compression for rotated files (e.g., "zip", "gz").
-        context: If True, include conversation_id in human-readable format.
-            Always included in JSON format.
+        rotation: File rotation trigger (e.g. "10 MB", "00:00", "1 week").
+        retention: How long to keep old log files (e.g. "1 month").
+        compression: Compression for rotated files (e.g. "zip", "gz").
+        context: Include conversation_id in the human format (the JSON format
+            always holds it).
 
-    Raises:
-        ValueError: ``sink`` or the resolved ``format`` is not one of the
-            ``LOG_SINK_*`` / ``LOG_FORMAT_*`` values, or the level is not a
-            loguru level. Nothing is registered then.
+    Returns the handler id (for ``logger.remove()``), or -1 when a handler for
+    the same (sink, format, context) already exists (for a file sink: the same
+    format and resolved ``log_dir``). It is left untouched, so this call's
+    ``level`` is NOT applied to it.
 
-    Returns:
-        Handler ID (can be used with logger.remove() to unregister), or
-        -1 if a handler for the same (sink, format, context) already
-        exists and was left untouched (for a file sink: the same format
-        and the same resolved ``log_dir``). Note: when that -1 short-circuit
-        fires because ``enable_debug_logging()`` already registered a
-        matching stream handler, this call's ``level`` argument is
-        silently NOT applied -- the pre-existing DEBUG handler survives
-        unchanged rather than being replaced or adjusted.
-
-    Example:
-        # Human-readable to stderr (development)
-        setup_logging()
-
-        # JSON to stdout (Docker/K8s log collection)
-        setup_logging(sink="stdout", format="json")
-
-        # JSON to rotating files (production)
-        setup_logging(sink="file", format="json", level="INFO")
-
-        # Via environment variables
-        # FSM_LLM_LOG_LEVEL=WARNING FSM_LLM_LOG_FORMAT=json
-        setup_logging()
+    Raises ``ValueError`` when ``sink`` or the resolved ``format`` is not one of
+    the ``LOG_SINK_*`` / ``LOG_FORMAT_*`` values or the level is not a loguru
+    level; nothing is registered then.
     """
     resolved_level = _setting(
         level,
@@ -445,9 +390,7 @@ def setup_logging(
 def reset_handlers() -> None:
     """Remove every handler this library registered and reset its bookkeeping.
 
-    Handlers the caller added with ``logger.add`` are left alone. An id that
-    is already gone is skipped. Afterwards ``setup_logging`` and
-    ``setup_file_logging`` register fresh handlers again. Never raises.
+    Handlers the caller added with ``logger.add`` are left alone. Never raises.
     """
     for handler_id in _library_handler_ids:
         try:
@@ -463,10 +406,9 @@ def reset_handlers() -> None:
 
 
 def setup_file_logging(log_dir: str = "logs") -> int:
-    """Set up file logging with rotation. Call explicitly when file logging is needed.
+    """Set up rotating file logging: ``setup_logging(sink="file")``.
 
-    This is a convenience wrapper around setup_logging(sink="file"): it
-    returns that call's handler id (-1 when file logging to ``log_dir`` is
+    Returns that call's handler id (-1 when file logging to ``log_dir`` is
     already set up).
     """
     return setup_logging(sink=LOG_SINK_FILE, log_dir=log_dir)
@@ -478,16 +420,9 @@ def setup_file_logging(log_dir: str = "logs") -> int:
 def enable_debug_logging() -> None:
     """Enable debug logging for development.
 
-    Drops the handlers this library registered, then registers one human
-    stderr handler at DEBUG through ``setup_logging`` (the format of
-    ``LOG_HUMAN_FORMAT``, whatever ``FSM_LLM_LOG_FORMAT`` says).
-
-    Note: the dedup against a later ``setup_logging()`` call only covers the
-    EXACT ``(stderr, human, context=False)`` triple this handler registers itself
-    under. A ``setup_logging()`` call requesting a different format (e.g.
-    ``FSM_LLM_LOG_FORMAT=json``) or ``context=True`` on the same stderr sink
-    still registers as a distinct handler and still duplicates log lines, by
-    design: those are legitimately different handler shapes.
+    Drops the handlers this library registered, then registers one human stderr
+    handler at DEBUG (whatever ``FSM_LLM_LOG_FORMAT`` says). A later ``setup_logging()``
+    with another format or ``context=True`` on stderr adds a second handler.
     """
     # Register through setup_logging() so the handler lands under its own key (no duplicate stderr handler); do NOT re-inline a stream sink or format.
     reset_handlers()

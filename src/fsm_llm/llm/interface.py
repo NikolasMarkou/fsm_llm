@@ -51,22 +51,15 @@ def tool_exchange(
 ) -> list[dict[str, Any]]:
     """The transcript messages of one tool round, paired.
 
-    Interface contract (callers: consumers of an llm state that run the
-    model's calls, e.g. a tool-running handler appending to the transcript):
-        - ``content``: the text the model wrote beside its calls; empty or
-          ``None`` gives ``content: None`` (the provider's tool-call shape).
-        - ``calls``: the round's calls, as ``ModelToolCall`` or as its JSON
-          dict ``{"id", "name", "arguments"}`` (the ``calls`` entries of a
-          llm state's result read back from context); at least one.
-        - ``results``: one tool-result text per call, in the same order.
-        - Returns new dicts: the assistant message ``{"role": "assistant",
-          "content", "tool_calls": [{"id", "type": "function", "function":
-          {"name", "arguments": <JSON text>}}]}`` followed by one
-          ``{"role": "tool", "tool_call_id", "content"}`` per call. This is
-          exactly the shape ``check_tool_transcript`` accepts as paired.
-        - Raises ``ValueError`` when ``calls`` is empty, the two lengths
-          differ, a call is not a valid ``ModelToolCall`` or a result is not
-          a ``str``.
+    ``content`` is the text the model wrote beside its calls (empty or ``None``
+    gives ``content: None``). ``calls`` are the round's calls, as ``ModelToolCall``
+    or as its JSON dict ``{"id", "name", "arguments"}``, at least one; ``results``
+    holds one tool-result text per call, in the same order.
+
+    Returns new dicts: the assistant message with its ``tool_calls`` followed by
+    one ``{"role": "tool", "tool_call_id", "content"}`` per call, the shape
+    ``check_tool_transcript`` accepts. Raises ``ValueError`` when ``calls`` is
+    empty, the lengths differ, a call is invalid or a result is not a ``str``.
     """
     if not calls:
         raise ValueError("tool_exchange needs at least one call")
@@ -108,17 +101,10 @@ def tool_exchange(
 
 
 def implements_complete(llm: Any) -> bool:
-    """Whether ``llm`` is an ``LLMInterface`` whose class overrides ``complete``.
+    """Whether ``llm`` is an ``LLMInterface`` whose ``complete`` is not the base one.
 
-    Interface contract (callers: ``Classifier(llm_interface=...)`` and ``API``, which
-    refuse an interface the classifier cannot send through):
-        - ``llm``: any object.
-        - Returns ``False`` for a non-``LLMInterface`` and for an interface
-          whose ``complete`` is the base one (which only raises
-          ``NotImplementedError``); ``True`` otherwise: a subclass override,
-          a callable assigned on the instance, or a
-          ``Mock(spec=LLMInterface)`` attribute.
-        - Never raises.
+    True for a subclass override, a callable assigned on the instance and a
+    ``Mock(spec=LLMInterface)`` attribute. Never raises.
     """
     if not isinstance(llm, LLMInterface):
         return False
@@ -139,21 +125,10 @@ provider's "LLM Provider NOT provided"."""
 def resolve_model(model: str | None = None) -> str:
     """The model name to use: *model*, else env ``LLM_MODEL``; never a default.
 
-    Interface contract (callers: ``API`` and ``Classifier`` (each only when no
-    ``llm_interface`` is injected), ``reasoning.solve``, ``agents.resolve_agent_model``,
-    the ``fsm-llm`` runner and the monitor launch routes):
-        - *model*: an explicit name or ``None``.
-        - Returns the first usable candidate, stripped: *model*, then
-          ``$LLM_MODEL`` (read now, never at import). A blank value (``""`` or
-          only whitespace, e.g. an empty ``LLM_MODEL=`` line in a ``.env``) and
-          ``PLACEHOLDER_MODEL`` count as unset at either tier. Always a
-          non-empty ``str``.
-        - Raises ``ModelNotConfiguredError`` (an ``FSMError`` and a
-          ``ValueError``) when both are unset: the library has no built-in
-          model, so a fresh install fails with a message that says how to set
-          one. A caller that holds an injected interface does not call this: the
-          ``Classifier`` and ``API`` take the model from that interface and read
-          no environment.
+    Returns the first usable candidate, stripped. ``$LLM_MODEL`` is read now,
+    never at import. A blank value and ``PLACEHOLDER_MODEL`` count as unset.
+    Raises ``ModelNotConfiguredError`` (an ``FSMError`` and a ``ValueError``) when
+    both are unset. A caller that holds an injected interface does not call this.
     """
     # Never fall back to a built-in model here: a silent default sent a fresh install to a model it never chose.
     # The placeholder is not a model: never send it to a provider and keep no second copy of the string in `agents`.
@@ -166,15 +141,7 @@ def resolve_model(model: str | None = None) -> str:
 
 
 def interface_model(llm: Any) -> str | None:
-    """The model name an injected interface states, if it states one.
-
-    Interface contract (callers: ``Classifier(llm_interface=...)`` and ``API``, which
-    refuse a ``model`` beside an injected interface unless it equals this):
-        - ``llm``: any object.
-        - Returns ``llm.model`` when it is a ``str``; ``None`` otherwise
-          (absent, ``None``, a mock attribute, any other type).
-        - Never raises.
-    """
+    """``llm.model`` when it is a ``str``, else ``None``. Never raises."""
     model = getattr(llm, "model", None)
     return model if isinstance(model, str) else None
 
@@ -206,22 +173,18 @@ def _checked_call_id(call: dict[str, Any], position: int) -> str:
 def check_tool_transcript(messages: Sequence[Any]) -> None:
     """Refuse a transcript a provider must not receive.
 
-    Interface contract (caller: the llm-state turn of the pipeline,
-    before it sends a consumer-owned transcript):
-        - Every entry is a dict whose ``role`` is ``system``, ``user``,
-          ``assistant`` or ``tool``; a ``user`` entry has non-``None``
-          content (the builder would otherwise send an instruction-shaped
-          neutral turn as the user's words).
-        - An assistant message with a non-empty ``tool_calls`` list is
-          followed directly by exactly one ``tool`` message per call, matched
-          by ``tool_call_id`` (any order); a ``tool`` message anywhere else is
-          an orphan. Every call has a non-empty ``str`` ``id``, unique within
-          its turn, and a ``function`` with a non-empty ``str`` ``name`` and
-          ``str`` ``arguments``; every result's ``tool_call_id`` equals one of
-          them exactly (no ``str()`` coercion) and its ``content`` is a
-          ``str``. ``tool_exchange`` builds this shape.
-        - Returns ``None`` for a valid transcript (an empty one included);
-          raises ``LLMResponseError`` naming the first bad entry otherwise.
+    - Every entry is a dict whose ``role`` is ``system``, ``user``, ``assistant`` or
+      ``tool``; a ``user`` entry has non-``None`` content.
+    - An assistant message with a non-empty ``tool_calls`` list is followed directly
+      by exactly one ``tool`` message per call, matched by ``tool_call_id`` (any
+      order); a ``tool`` message anywhere else is an orphan.
+    - Every call has a non-empty ``str`` ``id``, unique within its turn, and a
+      ``function`` with a non-empty ``str`` ``name`` and ``str`` ``arguments``; every
+      result's ``tool_call_id`` equals one of them exactly and its ``content`` is a
+      ``str``.
+
+    Returns ``None`` for a valid transcript (an empty one included); raises
+    ``LLMResponseError`` naming the first bad entry otherwise.
     """
     # Refuse, never repair: no dropping orphans, coercing ids, pairing by position or accepting an id-less call.
     index = 0
@@ -280,99 +243,56 @@ def check_tool_transcript(messages: Sequence[Any]) -> None:
 
 
 class LLMInterface(abc.ABC):
-    """
-    Abstract interface for LLM communication supporting the 2-pass architecture.
+    """Abstract interface for LLM communication in the 2-pass pipeline.
 
-    This interface defines methods for data extraction, response generation and the
-    ``complete`` request primitive (tool calling, plain and structured completion),
-    allowing implementations to optimize for different use cases. Transitions are
-    decided by rules, never by a method here.
+    It defines data extraction, response generation and the ``complete`` request
+    primitive. Transitions are decided by rules, never by a method here.
 
-    Async twins (``acomplete``, ``agenerate_response``, ``agenerate_response_stream``,
-    ``aextract_field``, ``aextract_bulk_data``) are not abstract: the default of each runs
-    the sync method on a worker thread (``asyncio.to_thread``; the stream steps its
-    generator one ``next`` per worker call and closes it on early exit). A cancelled await
-    returns at once but does NOT stop that thread, which runs the call to its end, so a
-    late result can land after the caller gave up. An interface that implements only the
-    ``a*`` methods cannot serve sync callers: the sync methods stay the abstract or
-    ``NotImplementedError`` ones. ``LiteLLMInterface`` and the ``fsm_llm.testing`` doubles
-    override the twins natively. In sync mode (inside ``run_sync`` or ``iterate_sync``) a
-    default runs the sync method inline, so no loop is needed. Concurrent awaits on one
-    instance run its sync method on several worker threads at once: a sync-only interface
-    must tolerate that. A ``Mock(spec=LLMInterface)`` makes every ``a*`` an ``AsyncMock``
-    whose awaited result is a child mock that ignores ``complete.return_value``: set the
-    return value of the ``a*`` method you await, or use a real double.
+    The async twins (``acomplete``, ``agenerate_response``,
+    ``agenerate_response_stream``, ``aextract_field``, ``aextract_bulk_data``) are not
+    abstract: the default of each runs the sync method on a worker thread (inline in
+    sync mode, inside ``run_sync`` or ``iterate_sync``).
+
+    - A cancelled await returns at once but does NOT stop that thread, so a late
+      result can land after the caller gave up.
+    - Concurrent awaits on one instance run its sync method on several worker threads
+      at once: a sync-only interface must tolerate that.
+    - An interface that implements only the ``a*`` methods cannot serve sync callers.
+    - A ``Mock(spec=LLMInterface)`` makes every ``a*`` an ``AsyncMock`` whose awaited
+      result ignores ``complete.return_value``: set the return value of the ``a*``
+      method you await, or use a double from ``fsm_llm.testing``.
     """
 
     @abc.abstractmethod
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        """
-        Generate user-facing response based on final state context.
+        """Generate the user-facing message from the final state context (Pass 2).
 
-        This method generates the actual message shown to users after all data
-        extraction and transition evaluation are complete.
-
-        Args:
-            request: Response generation request with final state context.
-                Never sent for a silent state (empty
-                ``response_instructions``): the pipeline makes no call there.
-                A non-``None`` ``request.temperature`` is this call's
-                sampling temperature and must be honoured (it replaces the
-                interface's own for this request only).
-
-        Returns:
-            Response generation response with user-facing message
-
-        Raises:
-            LLMResponseError: If response generation fails
+        Never called for a silent state (empty ``response_instructions``). A
+        non-``None`` ``request.temperature`` replaces the interface's own for this
+        request and must be honoured. Raises ``LLMResponseError`` on failure.
         """
         pass
 
     def generate_response_stream(
         self, request: ResponseGenerationRequest
     ) -> Iterator[str]:
-        """Stream response tokens for Pass 2 (response generation).
+        """Yield the Pass 2 reply as text chunks.
 
-        Yields individual text chunks as the LLM produces them.
-        The default implementation falls back to ``generate_response``
-        and yields the full message as a single chunk.
-
-        Args:
-            request: Response generation request with final state context.
-
-        Yields:
-            String chunks of the response as they arrive.
+        The default calls ``generate_response`` and yields the whole message as
+        one chunk.
         """
         response = self.generate_response(request)
         yield response.message
 
     def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        """
-        Extract a single specific field from user input.
+        """Extract one named field from user input.
 
-        This method performs targeted extraction of one named field with
-        custom instructions, dynamic context, and validation.  Called by
-        the engine after bulk ``extract_data`` completes.
-
-        The default implementation raises ``NotImplementedError`` so
-        existing subclasses that do not need field extraction remain
-        compatible.
-
-        Args:
-            request: Field extraction request with focused instructions.
-                ``request.context`` and ``request.validation_rules`` are a
-                contract for third-party interfaces: the pipeline fills them,
-                but ``LiteLLMInterface`` does not read them (the prompt
-                already carries the context; the pipeline applies the rules).
-
-        Returns:
-            Field extraction response with typed value and confidence
-
-        Raises:
-            LLMResponseError: If field extraction fails
-            NotImplementedError: If the subclass does not implement this
+        ``request.context`` and ``request.validation_rules`` are filled by the
+        pipeline for third-party interfaces; ``LiteLLMInterface`` does not read
+        them. Raises ``LLMResponseError`` on failure; the default raises
+        ``NotImplementedError``.
         """
         raise NotImplementedError(
             f"{type(self).__name__} does not implement extract_field. "
@@ -382,27 +302,10 @@ class LLMInterface(abc.ABC):
     def extract_bulk_data(
         self, request: BulkExtractionRequest
     ) -> DataExtractionResponse:
-        """
-        Extract free-form key/value data per a state's ``extraction_instructions``.
+        """Extract free-form key/value data per a state's ``extraction_instructions``.
 
-        This method performs untargeted bulk extraction from a single prompt,
-        for states that have ``extraction_instructions`` but no per-field
-        schema (no ``required_context_keys``/``field_extractions``). Called by
-        the pipeline's additive bulk-extraction pass.
-
-        The default implementation raises ``NotImplementedError`` so
-        existing subclasses that do not need bulk extraction remain
-        compatible.
-
-        Args:
-            request: Bulk extraction request with the extraction prompt
-
-        Returns:
-            Data extraction response with the extracted key/value data
-
-        Raises:
-            LLMResponseError: If bulk extraction fails
-            NotImplementedError: If the subclass does not implement this
+        One prompt, no per-field schema. Raises ``LLMResponseError`` on failure;
+        the default raises ``NotImplementedError``.
         """
         raise NotImplementedError(
             f"{type(self).__name__} does not implement extract_bulk_data. "
@@ -410,28 +313,17 @@ class LLMInterface(abc.ABC):
         )
 
     def complete(self, request: CompletionRequest) -> CompletionResponse:
-        """
-        Send one completion: tool calling, plain text or structured output.
+        """Send one completion: tool calling, plain text or structured output.
 
-        The one request primitive besides the Pass-1/Pass-2 methods: a caller
-        hands over the whole message list (``request.messages``) and reads a
-        typed reply. The default implementation raises ``NotImplementedError``
-        so existing subclasses that do not need it remain compatible.
+        The request holds the whole message list plus either ``tools`` (with
+        ``tool_choice``) or a ``response_format``, and optional per-call
+        ``temperature`` and ``max_tokens``. Returns ``kind="calls"`` with decoded
+        calls, ``"final"`` with the reply text, or ``"malformed"`` (a tool-call
+        turn that cannot be run; no calls).
 
-        Args:
-            request: The messages plus either ``tools`` (with ``tool_choice``)
-                or a ``response_format``, and optional per-call
-                ``temperature``/``max_tokens``.
-
-        Returns:
-            ``kind="calls"`` with decoded calls, ``"final"`` with the reply
-            text, or ``"malformed"`` (a tool-call turn that cannot be run;
-            no calls).
-
-        Raises:
-            LLMResponseError: If the provider call fails (an outage is not a
-                reply) or the reply cannot be read.
-            NotImplementedError: If the subclass does not implement this
+        Raises ``LLMResponseError`` when the provider call fails (an outage is
+        not a reply) or the reply cannot be read; the default raises
+        ``NotImplementedError``.
         """
         raise NotImplementedError(
             f"{type(self).__name__} does not implement complete. "
@@ -453,9 +345,9 @@ class LLMInterface(abc.ABC):
     ) -> AsyncGenerator[str, None]:
         """The async twin of ``generate_response_stream``.
 
-        The default steps the sync generator one ``next`` per worker-thread call (inline
-        in sync mode) and closes it when the stream ends, fails or the consumer stops
-        early (``aclose``, a cancel or a timeout; then once the step in flight ends).
+        The default steps the sync generator one ``next`` per worker-thread call and
+        closes it when the stream ends, fails or the consumer stops early (then once
+        the step in flight ends).
         """
         chunks = await aoffload(self.generate_response_stream, request)
         async with aclosing(aiterate(chunks)) as steps:

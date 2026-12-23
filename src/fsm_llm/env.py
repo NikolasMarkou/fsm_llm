@@ -20,29 +20,19 @@ def load_env(
 ) -> Path | None:
     """Read a dotenv file into ``os.environ`` and return the file used.
 
-    Interface contract (callers: hosts, and the ``--env-file`` flag of every
-    model CLI, the ``fsm-llm`` runner included, through
-    ``cli_support.load_env_file``, which turns an unreadable file into one line):
-        - *path*: a file to read. ``None`` searches for a file named ``.env``
-          from the CURRENT WORKING DIRECTORY upward (never from the package
-          location, so a checkout's own ``.env`` is not found from elsewhere).
-        - *override*: ``False`` (default) sets only the variables the process
-          does not have, so the process environment always wins over the file;
-          ``True`` lets the file replace a variable that is already set. A
-          variable the process holds as an empty or whitespace-only string
-          counts as NOT set, the rule ``llm.resolve_model`` applies to
-          ``LLM_MODEL`` (a blank value carries nothing): the file fills it
-          when the file gives it a non-blank value (a ``${VAR}`` in that value
-          resolves as for an unset variable) and leaves it as it is otherwise.
-          To keep a variable deliberately empty (``HTTP_PROXY=`` to switch a
-          proxy off for one run), do not name it in the file: the file cannot
-          tell a deliberate empty value from an unset one.
-        - Returns the ``Path`` read, or ``None`` when *path* is ``None`` and no
-          file was found (nothing is set then).
-        - Raises ``FileNotFoundError`` when an explicit *path* is not an
-          existing file (a directory included), so a typo is never silent. It
-          is an ``OSError``, which the CLI runner turns into one stderr line.
-        - Never logs or returns a value from the file.
+    *path* ``None`` searches for a file named ``.env`` from the CURRENT WORKING
+    DIRECTORY upward (never from the package location). With *override* false
+    the file sets only the variables the process does not have; true lets it
+    replace one that is already set.
+
+    A variable the process holds as an empty or whitespace-only string counts
+    as NOT set (as ``llm.resolve_model`` treats ``LLM_MODEL``): the file fills it
+    when it gives a non-blank value. To keep a variable deliberately empty
+    (``HTTP_PROXY=``), do not name it in the file.
+
+    Returns the ``Path`` read, or ``None`` when *path* is ``None`` and no file
+    was found. Raises ``FileNotFoundError`` when an explicit *path* is not an
+    existing file. Never logs or returns a value from the file.
     """
     # Opt-in only: no call at import time, no implicit load or env-var switch, no second dotenv import; the search starts at the working directory.
     if path is None:

@@ -41,13 +41,7 @@ _HISTORY_LINE_CHARS = 150
 
 
 def _cap_history_line(text: str) -> str:
-    """Cap one already-sanitized history line at ``_HISTORY_LINE_CHARS``.
-
-    Contract: takes the sanitized text; returns it unchanged when short,
-    else its first ``_HISTORY_LINE_CHARS`` characters plus ``"..."``. Never
-    raises. Shared by the field-extraction history and
-    ``build_classification_context_block`` so the two caps cannot drift.
-    """
+    """Cap one already-sanitized history line at ``_HISTORY_LINE_CHARS``, adding ``"..."``."""
     if len(text) > _HISTORY_LINE_CHARS:
         return text[:_HISTORY_LINE_CHARS] + "..."
     return text
@@ -58,12 +52,9 @@ def _history_messages(
 ) -> Iterator[tuple[str, Any]]:
     """The ``(role, message)`` pairs of ``exchanges``, one per message, in order.
 
-    Contract: the one role rule of the three history renderers (Pass-2 history,
-    field-extraction history, classifier context). ``role`` is ``"user"`` when
-    the key, lower-cased, is ``user``, else ``"system"``; any other key than
-    ``system`` is logged at WARNING and treated as ``system``. An entry with
-    several keys yields one pair per key (none is lost), and a message is
-    passed through untouched (an empty one included; the caller decides).
+    The one role rule of the history renderers: ``"user"`` when the key, lower-cased,
+    is ``user``, else ``"system"`` (any other key is logged at WARNING). An entry with
+    several keys yields one pair per key; a message is passed through untouched.
     """
     for exchange in exchanges:
         for role, message in exchange.items():
@@ -146,7 +137,6 @@ class BasePromptBuilder:
     )
 
     def __init__(self, config: BasePromptConfig | None = None):
-        """Initialize with configuration."""
         self.config = config or BasePromptConfig()
         if self.config.verbose_logging:
             logger.debug(
@@ -154,15 +144,14 @@ class BasePromptBuilder:
             )
 
     # ========================================================================
-    # TEXT SANITIZATION AND SECURITY (Enhanced from old version)
+    # TEXT SANITIZATION AND SECURITY
     # ========================================================================
 
     def _sanitize_text_for_prompt(self, text: str | None) -> str:
-        """Sanitize text to prevent XML tag confusion in prompts.
+        """Sanitize text so it cannot form an XML-like tag in a prompt.
 
-        Flattens newlines to spaces, then escapes every XML-like tag except the inert formatting
-        tags in ``_SAFE_TAGS``, an allow-list by design (see the comment on it).
-        ``None`` gives ``""``.
+        Flattens newlines to spaces, then escapes every tag except the inert
+        formatting tags in ``_SAFE_TAGS`` (an allow-list). ``None`` gives ``""``.
         """
         if text is None:
             return ""
@@ -180,10 +169,9 @@ class BasePromptBuilder:
                     # An overflow-only match holds no `>`; with a
                     # space after `<`, no `/`, and no `>` anywhere after it,
                     # it is a comparison (`latency < threshold`), not a tag.
-                    # An end-arm OPENER stays raw when the old pattern
-                    # could not match it at all, i.e. fewer than 257 characters
-                    # follow the FIRST name character (the overflow arm used to
-                    # backtrack the name to reach 257; that case still escapes).
+                    # An end-arm OPENER stays raw only when fewer than 257
+                    # characters follow the FIRST name character; a longer
+                    # one is still escaped.
                     ">" not in m.group(0)
                     and "/" not in m.group(0)
                     and m.end() > last
@@ -200,7 +188,7 @@ class BasePromptBuilder:
         )
 
     def _escape_cdata(self, text: str) -> str:
-        """Escape CDATA end sequences and XML closing tags to prevent breaking CDATA/XML blocks."""
+        """Escape CDATA end sequences and XML closing tags in text for a CDATA block."""
         # Escape CDATA end sequences (including doubled variants like ]]]]>)
         text = text.replace("]]>", "]]&gt;")
         # Escape XML closing tags that could break our prompt structure
@@ -210,11 +198,9 @@ class BasePromptBuilder:
     def _dump_json(self, obj: Any, what: str, **dumps_kwargs: Any) -> str | None:
         """``json.dumps(obj, default=str, **dumps_kwargs)``, or ``None`` with a WARNING.
 
-        Interface contract (every prompt section that embeds a JSON dump):
         ``what`` names the section in the warning. A value that cannot be dumped
         (mixed-type keys under ``sort_keys``, an int past the digit limit) drops
-        that one section instead of failing the prompt; this never raises for
-        those errors.
+        that one section instead of failing the prompt.
         """
         try:
             return json.dumps(obj, default=str, **dumps_kwargs)
@@ -225,10 +211,8 @@ class BasePromptBuilder:
     def _json_cdata_block(self, tag: str, obj: Any, what: str) -> list[str]:
         """``<tag><![CDATA[ pretty JSON of obj ]]></tag>`` plus a blank line, as lines.
 
-        Interface contract: the dump goes through ``_escape_cdata`` so it
-        cannot close the block or the prompt's own tags. Returns ``[]`` when
-        ``obj`` cannot be dumped (see ``_dump_json``). The caller has already
-        applied the security filter and the key cap.
+        The dump goes through ``_escape_cdata``. Returns ``[]`` when ``obj`` cannot
+        be dumped. The caller has already applied the security filter and the cap.
         """
         dumped = self._dump_json(obj, what, indent=1, separators=(",", ": "))
         if dumped is None:
@@ -241,11 +225,11 @@ class BasePromptBuilder:
         ]
 
     # ========================================================================
-    # HISTORY MANAGEMENT (From old version)
+    # HISTORY MANAGEMENT
     # ========================================================================
 
     def _estimate_token_count(self, text: str) -> int:
-        """Estimate token count using conservative estimates."""
+        """Estimate the token count of text, conservatively."""
         char_count = len(text)
         adjusted_count = (
             char_count
@@ -322,12 +306,7 @@ class BasePromptBuilder:
     def _limit_context_by_key_count(
         self, context_data: dict[str, Any]
     ) -> dict[str, Any]:
-        """Limit context to the most recently written keys.
-
-        Mirrors ``_limit_history_by_message_count``: dicts preserve insertion
-        order, so the tail is the most recently written state -- the same
-        "keep the newest" rule history already uses.
-        """
+        """Limit context to the most recently written keys (dict insertion order)."""
         if self.config.max_context_keys <= 0:
             return {}
         if len(context_data) <= self.config.max_context_keys:
@@ -345,24 +324,16 @@ class BasePromptBuilder:
     def _filter_context_for_security(
         self, context_data: dict[str, Any]
     ) -> dict[str, Any]:
-        """Filter context data for security purposes, at every nesting level.
+        """Filter context data for a prompt, at every nesting level.
 
-        Removes internal keys (prefixed with _, system_, etc.) and keys
-        matching forbidden security patterns (password, secret, token, api_key),
-        recursing into nested dicts and into dicts inside lists/tuples so
-        ``{"user": {"password": "x"}}`` is filtered like its flat equivalent.
-        Recursion is bounded at ``MAX_CONTEXT_FILTER_DEPTH``; a container
-        deeper than that is dropped rather than passed through unfiltered.
-        JSON-native scalars (including ``0``/``False``/``""``) pass through at
-        any depth; any other leaf becomes ``"<redacted:TypeName>"``. A
-        container already on the active recursion path (a cycle) is dropped,
-        and past ``MAX_CONTEXT_FILTER_NODES`` visited values the rest is
-        dropped with a WARNING.
+        Drops internal keys and secret-looking entries, recursing into nested dicts, lists
+        and tuples. A container deeper than ``MAX_CONTEXT_FILTER_DEPTH`` or already on the
+        active recursion path (a cycle) is dropped, never passed through unfiltered; past
+        ``MAX_CONTEXT_FILTER_NODES`` visited values the rest is dropped with a WARNING. A
+        leaf that is not JSON-native is redacted. Shared containers are not memoised (that
+        would change the output for shared acyclic data).
 
-        Non-JSON leaves are redacted through the shared ``context.filtering.redact_non_json_leaf``,
-        never passed through (``json.dumps(default=str)`` would print an object's fields, secrets
-        included). The active-path cycle guard and the node budget bound the work next to the depth
-        bound; shared containers are not memoised (that changes output for shared acyclic data).
+        With ``filter_internal_context=False`` the data is returned unfiltered.
         """
         if not self.config.filter_internal_context:
             return context_data
@@ -374,15 +345,12 @@ class BasePromptBuilder:
         )
 
     def _is_forbidden_context_key(self, key: Any, value: Any = None) -> bool:
-        """Return True if this context entry must never reach the LLM prompt.
+        """Whether this context entry must never reach the LLM prompt.
 
-        An entry is forbidden for an internal prefix (``config.internal_key_prefixes``) or when
-        ``is_forbidden_context_entry`` says so. *value* matters: for an ambiguous
-        ``<qualifier>_key`` name only the value's shape separates ``stripe_key`` from
-        ``order_key``. It is optional so that name-only callers keep working.
-
-        A non-``str`` key carries no prefix or pattern to match, so it is never forbidden, but the
-        skip is logged at WARNING and never silent: a ``bytes`` key bypasses every name check.
+        Forbidden for an internal prefix (``config.internal_key_prefixes``) or when
+        ``is_forbidden_context_entry`` says so (*value* decides an ambiguous
+        ``<qualifier>_key`` name). A non-``str`` key is never forbidden, but the skip
+        is logged at WARNING.
         """
         if not isinstance(key, str):
             logger.warning(
@@ -400,10 +368,10 @@ class BasePromptBuilder:
     ) -> Any:
         """Filter one context value; returns a drop sentinel when it must go.
 
-        ``_TOO_DEEP`` past the depth bound or on a cycle (a container already
-        in ``active``, the ids on the current recursion path);
-        ``_OVER_BUDGET`` once ``budget[0]`` visits are spent. Containers are
-        rebuilt; JSON-native leaves are returned unchanged, others redacted.
+        ``_TOO_DEEP`` past the depth bound or on a cycle (a container already in
+        ``active``, the ids on the current recursion path); ``_OVER_BUDGET`` once
+        ``budget[0]`` visits are spent. Containers are rebuilt; JSON-native leaves
+        are returned unchanged, others redacted.
         """
         budget[0] -= 1
         if budget[0] < 0:
@@ -466,7 +434,7 @@ class BasePromptBuilder:
         return filtered
 
     def _humanize_key(self, key: str) -> str:
-        """Convert technical context keys to human-readable descriptions."""
+        """Convert a technical context key to a human-readable description."""
         key_mappings = {
             "email": "email address",
             "phone": "phone number",
@@ -482,14 +450,10 @@ class BasePromptBuilder:
     def _build_enhanced_context_section(
         self, instance: FSMInstance, context: dict[str, Any] | None = None
     ) -> list[str]:
-        """Build enhanced context section with security filtering.
+        """Build the ``<current_context>`` section, security-filtered and capped.
 
-        ``context`` is an optional pre-scoped view of the context (the
-        pipeline passes ``context_scope.read_keys``-filtered data). ``None``
-        means the full ``instance.context.data``, so callers that do not scope
-        get a byte-identical section. The security filter still runs on
-        whatever is passed, so a secret-named key inside ``read_keys`` is
-        dropped.
+        ``context`` is an optional pre-scoped view; ``None`` means the full
+        ``instance.context.data``. The security filter runs on whatever is passed.
         """
         data = instance.context.data if context is None else context
         if not data:
@@ -520,12 +484,10 @@ class BasePromptBuilder:
         field_descriptions: list[str],
         notes: list[str] | None = None,
     ) -> list[str]:
-        """Build a ``<response_format>`` section with schema + field docs.
+        """Build a ``<response_format>`` section: the schema, then the field lines.
 
-        Args:
-            json_schema: The JSON schema example (will be dedented).
-            field_descriptions: Lines describing each field (tab-prefixed).
-            notes: Optional extra notes appended after the field descriptions.
+        ``json_schema`` is dedented, each of ``field_descriptions`` becomes a
+        bullet, and the first of ``notes`` is a heading over the rest.
         """
         sections = [
             "<response_format>",
@@ -554,14 +516,9 @@ class BasePromptBuilder:
         ]
 
     def _build_summary_block(self, summary: str | None) -> str:
-        """Render ``Conversation.summary`` as one sanitized line.
+        """Render ``Conversation.summary`` as one sanitized ``<conversation_summary>`` line.
 
-        Contract (shared by the base history section and the per-field
-        prompt): returns ``<conversation_summary>...</conversation_summary>``
-        with the text passed through ``_sanitize_text_for_prompt`` (tags
-        escaped, newlines flattened), or ``""`` for a None/blank summary so
-        prompts of conversations that never trimmed history stay
-        byte-identical. Never raises.
+        ``""`` for a blank summary, so a prompt with no summary keeps its bytes.
         """
         # The summary must reach the prompt but is raw user and assistant text: do NOT emit it unsanitized, inside the history CDATA, or as an empty block when there is none.
         if not summary or not summary.strip():
@@ -570,7 +527,7 @@ class BasePromptBuilder:
         return f"<conversation_summary>{text}</conversation_summary>"
 
     def _build_enhanced_history_section(self, instance: FSMInstance) -> list[str]:
-        """Build enhanced conversation history section.
+        """Build the conversation history section.
 
         A non-empty ``Conversation.summary`` of trimmed exchanges is emitted
         first as a ``<conversation_summary>`` block.
@@ -586,13 +543,11 @@ class BasePromptBuilder:
         if not recent_exchanges:
             return summary_lines
 
-        # Format and manage exchanges
         formatted_exchanges = [
             {role: self._sanitize_text_for_prompt(message)}
             for role, message in _history_messages(recent_exchanges)
         ]
 
-        # Apply history management strategy
         managed_exchanges = self._manage_conversation_history(formatted_exchanges)
 
         if managed_exchanges:

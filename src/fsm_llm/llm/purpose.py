@@ -1,29 +1,8 @@
 """The purpose and role of a model call: ContextVar labels the event log reads.
 
-``Purpose`` (``fsm_llm.core.codes``) says why a call was made. ``runtime.scope`` writes it on
-``llm/request``, ``llm/response`` and ``provider/error``. Neither label ever reaches a
-provider request.
-
-Interface contract:
-    - ``purpose_scope(purpose)``: a context manager that makes *purpose* the current one for
-      the ``with`` body and resets it on exit (an error included). Wrap a non-stream call only,
-      never a ``yield``: a generator that holds the scope open across a yield would reset a
-      token in the wrong context.
-    - ``current_purpose() -> Purpose | None``: the scope in this context, or ``None``.
-    - ``purpose_of(call_type) -> Purpose``: the label a call type implies
-      (``PURPOSE_BY_CALL_TYPE``, fallback ``COMPLETE``); also how a log event with no
-      ``purpose`` folds into usage by purpose.
-    - ``resolve_purpose(call_type) -> Purpose``: the scope when one is set, else
-      ``purpose_of(call_type)``, so no event is ever unlabeled. Never raises.
-    - ``role_scope(name)``: a context manager that makes the ROLE NAME *name* the current one
-      for the ``with`` body and resets it on exit. ``None`` is a state with no role: nothing is
-      set, the context is left as it is, and nothing is allocated (a shared no-op manager).
-      Same rule as ``purpose_scope``: wrap a non-stream call, or the single ``await`` that
-      opens or reads a stream, never a ``yield``. A label only: it never reaches a request, a
-      builder or a provider.
-    - ``current_role() -> str | None``: the role name in this context, or ``None``. The event
-      log reads it where it reads the purpose (``runtime.scope.role_field``) and writes it as
-      the ``role`` of an ``llm/request`` only.
+``Purpose`` (``fsm_llm.core.codes``) says why a call was made and the role name says who
+spoke. ``runtime.scope`` writes them on the log events of the call. Neither label ever
+reaches a provider request, a request builder or a ``CompletionRequest``.
 """
 
 from __future__ import annotations
@@ -59,7 +38,11 @@ PURPOSE_BY_CALL_TYPE: Mapping[str, Purpose] = MappingProxyType(
 
 @contextmanager
 def purpose_scope(purpose: Purpose) -> Iterator[Purpose]:
-    """Make *purpose* the current purpose for the ``with`` body (see the module docstring)."""
+    """Make *purpose* the current purpose for the ``with`` body, reset on exit.
+
+    Wrap a non-stream call only, never a ``yield``: a generator that holds the
+    scope open across a yield would reset a token in the wrong context.
+    """
     token = _PURPOSE.set(purpose)
     try:
         yield purpose
@@ -78,15 +61,14 @@ def purpose_of(call_type: str) -> Purpose:
 
 
 def resolve_purpose(call_type: str) -> Purpose:
-    """The scope when one is set, else the purpose the call type implies."""
+    """The scope when one is set, else the purpose the call type implies. Never raises."""
     return _PURPOSE.get() or purpose_of(call_type)
 
 
-# The role is a second label beside the purpose (plan 32019baf, step 10): who spoke, where the
-# purpose says why. The same rule holds, so it is a ContextVar and never a `CompletionRequest`
-# field, a request-builder input or a provider keyword (no request byte moves; the request
-# goldens and the differential of `test_role_overlay.py` hold that). It is set only around a
-# model call of a state that names a role, never for a state with no role.
+# The role is a second label beside the purpose: who spoke, where the purpose says why. It is
+# a ContextVar and never a `CompletionRequest` field, a request-builder input or a provider
+# keyword (no request byte moves). It is set only around a model call of a state that names a
+# role, never for a state with no role.
 _ROLE: ContextVar[str | None] = ContextVar("fsm_llm_role", default=None)
 
 #: What ``role_scope(None)`` returns: one reusable no-op manager, so a state with no role
@@ -104,7 +86,12 @@ def _named_role_scope(name: str) -> Iterator[str]:
 
 
 def role_scope(name: str | None) -> AbstractContextManager[str | None]:
-    """Make the role *name* current for the ``with`` body; ``None`` sets nothing."""
+    """Make the role *name* current for the ``with`` body; ``None`` sets nothing.
+
+    ``None`` is a state with no role: a shared no-op manager, nothing allocated.
+    As for ``purpose_scope``: wrap a non-stream call, or the single ``await``
+    that opens or reads a stream, never a ``yield``.
+    """
     return _NO_ROLE_SCOPE if name is None else _named_role_scope(name)
 
 

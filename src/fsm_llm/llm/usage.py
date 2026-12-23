@@ -2,21 +2,9 @@
 ``reset_usage``) shared by ``LiteLLMInterface`` and ``LiteLLMEmbedder``, plus the ONE record
 shape and the ONE fold that the event log projection (``fsm_llm.runtime.usage``) shares.
 
-Interface contract (public names; ``_UsageMeter`` and ``_Metered`` stay private):
-    - ``UsageRecord(kind, ok, counts)``: one provider call. ``ok`` false is a call that raised;
-      ``counts`` is ``(prompt, completion, total)`` tokens of an answered call, ``None`` when the
-      reply carried no usage (it then counts as ``usage_missing``).
-    - ``fold(records) -> LLMUsage``: totals plus ``by_kind`` of any iterable of records.
-      Never raises on a record it can read.
-    - ``add_usage(total, more) -> LLMUsage``: the sum of two meter snapshots, totals and
-      ``by_kind`` (``None`` is zero; ``more`` itself when ``total`` is ``None``). A meter knows
-      no roles, so the sum drops ``by_role``.
-    - ``usage_counts(reply)``: the one defensive token reader, ``None`` when absent.
-    - ``usage_kind(call_type, stream)``: the kind of a call, the one rule of ``_send`` and of the
-      projection.
-    - ``ledger_mark(owner)`` and ``ledger_since(owner, mark)``: a position in the ledger of a
-      metered interface (``None`` for any object that has none) and the usage since it. A mark
-      survives ``reset_usage()``.
+``UsageRecord(kind, ok, counts)`` is one provider call. ``ok`` false is a call that raised;
+``counts`` is ``(prompt, completion, total)`` tokens of an answered call, ``None`` when the
+reply carried no usage (it then counts as ``usage_missing``).
 """
 
 from __future__ import annotations
@@ -53,10 +41,9 @@ def _token_count(value: Any) -> int:
 def usage_counts(response: Any) -> tuple[int, int, int] | None:
     """(prompt, completion, total) tokens of a provider reply; ``None`` if absent.
 
-    Read defensively (the rules of the deleted agents bench reader):
-    ``usage`` may be a dict or an object, may be missing (streamed replies
-    carry none), and its fields may be missing or not ints. A missing
-    ``total_tokens`` is the sum of the other two.
+    Read defensively: ``usage`` may be a dict or an object, may be missing
+    (streamed replies carry none), and its fields may be missing or not ints.
+    A missing ``total_tokens`` is the sum of the other two.
     """
     usage = _reply_field(response, "usage")
     if usage is None:
@@ -125,7 +112,7 @@ def _usage_from(per_kind: Mapping[str, Mapping[str, int]]) -> LLMUsage:
 
 
 def fold(records: Iterable[UsageRecord]) -> LLMUsage:
-    """The usage of *records*: totals plus ``by_kind`` (see the module docstring)."""
+    """The usage of *records*: totals plus ``by_kind``."""
     per_kind: dict[str, dict[str, int]] = {}
     for record in records:
         counts = per_kind.setdefault(record.kind, dict.fromkeys(_COUNTER_FIELDS, 0))
@@ -137,7 +124,8 @@ def fold(records: Iterable[UsageRecord]) -> LLMUsage:
 def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
     """``total + more``, field by field and kind by kind (``None`` is zero).
 
-    The one sum of two snapshots (the monitor's totals and ``RoleCatalog.usage``).
+    The one sum of two meter snapshots. A meter knows no roles, so the sum
+    drops ``by_role``.
     """
     if total is None:
         return more
@@ -168,17 +156,12 @@ def _minus(
 class _UsageMeter:
     """The provider-call ledger of one interface instance: counters by kind, plus a marker.
 
-    Interface contract (shared by every provider call site of ``llm/providers/litellm.py``):
-    - ``record(kind, response)``: one answered call of ``kind``; its token
-      usage is read with ``usage_counts`` (a streamed call passes ``None`` and
-      counts as usage-missing). Never raises on a strange reply shape.
-    - ``record_error(kind)``: one call of ``kind`` that raised.
-    - ``snapshot(reset=...)``: a frozen ``LLMUsage`` of the calls since the marker, totals
-      plus ``by_kind``; with ``reset=True`` the marker moves to now in the same critical
-      section, so no call is lost between the read and the reset and nothing is forgotten.
-    - ``mark()`` and ``since(mark)``: a copy of the ledger now and the usage since a copy.
-    Every method holds one lock: safe when one interface is shared by
-    concurrent conversations. The lock is never held across a provider call.
+    ``record`` counts one answered call (a streamed call passes ``None`` and counts as
+    usage-missing) and ``record_error`` one call that raised. ``snapshot`` is a frozen
+    ``LLMUsage`` of the calls since the marker; with ``reset=True`` the marker moves in
+    the same critical section, so no call is lost between the read and the reset.
+    ``mark()`` copies the ledger and ``since(mark)`` gives the usage since a copy.
+    Every method holds one lock, never across a provider call.
     """
 
     def __init__(self) -> None:
@@ -223,9 +206,7 @@ _METER_CREATION_LOCK = threading.Lock()
 def _meter_of(owner: Any) -> _UsageMeter:
     """The ``_usage_meter`` of ``owner``, created on first use.
 
-    Lazy so that an instance built with ``__new__`` (no ``__init__``) still
-    counts. ``owner`` is any object that declares a class attribute
-    ``_usage_meter: _UsageMeter | None = None``.
+    Lazy so that an instance built with ``__new__`` (no ``__init__``) still counts.
     """
     meter: _UsageMeter | None = owner._usage_meter
     if meter is None:
@@ -265,10 +246,9 @@ def ledger_since(owner: object, mark: UsageMark) -> LLMUsage:
 class _Metered:
     """The provider-call ledger shared by ``LiteLLMInterface`` and the embedder.
 
-    Interface contract: a subclass sends every provider request through
-    ``_meter_of(self)`` and gets ``usage`` and ``reset_usage`` for free. The
-    ``_usage_meter`` class attribute (``None``) is what lets an instance built
-    with ``__new__`` count too.
+    A subclass sends every provider request through ``_meter_of(self)`` and gets
+    ``usage`` and ``reset_usage``. The ``_usage_meter`` class attribute (``None``)
+    is what lets an instance built with ``__new__`` count too.
     """
 
     # Provider-call counters, created on first use (see _meter_of).
@@ -277,18 +257,16 @@ class _Metered:
     def usage(self) -> LLMUsage:
         """A frozen snapshot of this object's provider-call counters.
 
-        Counts every provider request it sent since it was built or since the
-        last ``reset_usage``: totals plus ``by_kind`` (see ``LLMUsage``). Safe
-        to call while other threads use it.
+        Counts every provider request sent since it was built or since the last
+        ``reset_usage``: totals plus ``by_kind`` (see ``LLMUsage``). Thread-safe.
         """
         return _meter_of(self).snapshot()
 
     def reset_usage(self) -> LLMUsage:
         """Return the snapshot of the counters and start counting from zero.
 
-        The read and the new start are one atomic step, so a request made
-        concurrently is counted either in the returned snapshot or in the
-        next one, never lost. The ledger itself is kept (a marker moves), so a
-        position taken before the reset still reads the calls made since.
+        One atomic step: a concurrent request is counted in the returned snapshot or
+        in the next one, never lost. The ledger itself is kept (a marker moves), so a
+        mark taken before the reset still reads the calls made since.
         """
         return _meter_of(self).snapshot(reset=True)

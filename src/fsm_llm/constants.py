@@ -35,7 +35,7 @@ DEFAULT_TEMPERATURE = 0.5
 # Provider completion-call kwargs the framework owns on every call. A constructor's
 # pass-through ``**kwargs`` may not set them: ``stream`` would hand a
 # non-streaming parser a stream object, and ``response_format`` would force (or
-# silently lose) structured output the parser does not expect (audit D12).
+# silently lose) structured output the parser does not expect.
 # ``tools``/``tool_choice`` are per-request (``CompletionRequest``): set on the
 # constructor they would reach every extraction call; so would their legacy
 # OpenAI forms ``functions``/``function_call``, and ``n`` (several choices per
@@ -73,11 +73,10 @@ USAGE_KIND_COMPLETE = "complete"
 USAGE_KIND_EMBED = "embed"
 # Provider error texts that mean "this turn's TOOL CALL did not render", as
 # opposed to "the provider is unreachable" (lower-case substrings). The first
-# two are the measured shape (1 dispatch in 35 on ``ollama_chat/qwen3.5:4b``):
-# Ollama's tool-call template emitted invalid XML and litellm surfaced it as an
-# ``APIConnectionError``, so the exception class carries no information and
-# the message is all there is. Kept deliberately NARROW: a broad marker such as
-# "tool" would swallow real outages.
+# two are what Ollama gives: its tool-call template emits invalid XML and
+# litellm surfaces it as an ``APIConnectionError``, so the exception class
+# carries no information and the message is all there is. Kept deliberately
+# NARROW: a broad marker such as "tool" would swallow real outages.
 MALFORMED_TOOL_CALL_MARKERS: tuple[str, ...] = (
     "xml syntax error",
     "element <function>",
@@ -109,17 +108,16 @@ DEFAULT_MAX_STACK_DEPTH = 10
 
 # The dwell count of a bounded run (`API.run_until_terminal` and its twins, `dwell_steps=`):
 # that many steps in a row that changed nothing at the top of the stack and the run returns with
-# `needs_user_input`. Three keeps every row of the step-1 census of plan 9ee64bbc (D-014, D-015);
-# two would stop a model that extracts on its third step. It is the default of the four loops
-# (step 5); `dwell_steps=None` turns the rule off.
+# `needs_user_input`. Do NOT lower it to two: that stops a model that extracts on its third
+# step. It is the default of the four loops; `dwell_steps=None` turns the rule off.
 DEFAULT_DWELL_STEPS = 3
 
-# The notice inbox of a root conversation (`API.notify`, plan 9ee64bbc D-007, D-029): at most this
+# The notice inbox of a root conversation (`API.notify`): at most this
 # many queued notices (a full inbox refuses a new one with `FSMError` and never drops an old one),
 # each payload at most this many characters of compact JSON (a `ValueError` over it).
 MAX_NOTICE_INBOX = 100
 MAX_NOTICE_PAYLOAD_CHARS = 100_000
-# Text another run wrote (a notice whose source is `run`, plan b437dce8 D-016): each string leaf of
+# Text another run wrote (a notice whose source is `run`): each string leaf of
 # its payload is control-stripped, defanged, cut at `MAX_RUN_NOTICE_TEXT_CHARS` and starts with this
 # label before it enters a context, so a prompt that shows it shows it under the label. Fixed text:
 # it never holds peer content.
@@ -172,7 +170,7 @@ def without_spawned_handles(value: object, depth: int = 0) -> object:
     return tuple(kept) if isinstance(value, tuple) else kept
 
 
-# The open runs one `Runner` holds, indexed or starting (plan 9ee64bbc D-034): a start over it ends
+# The open runs one `Runner` holds, indexed or starting: a start over it ends
 # `failed/push_failed` and `load` leaves the rest in the log. It bounds the folds of `load` and the
 # wakes of a broadcast (an index entry itself is cheap), as `MAX_RETAINED_TEMPLATES` bounds a registry.
 DEFAULT_MAX_LIVE_RUNS = 256
@@ -185,8 +183,8 @@ DEFAULT_MAX_LIVE_RUNS = 256
 FSM_ID_HASH_LENGTH = 8
 
 # Confidence of a field value salvaged from an extraction envelope that
-# max_tokens cut off INSIDE the value (llm/parsing.py unstructured rung, D-056 of plan
-# 06a5ec0a). Below the 0.5 of every other unstructured coercion, so a field's
+# max_tokens cut off INSIDE the value (llm/parsing.py unstructured rung).
+# Below the 0.5 of every other unstructured coercion, so a field's
 # `confidence_threshold` (e.g. 0.5) can reject a cut-off artifact.
 TRUNCATED_SALVAGE_CONFIDENCE = 0.3
 
@@ -212,7 +210,7 @@ TRANSITION_CLASSIFICATION_FALLBACK_INTENT = "_stay_in_state"
 CONTEXT_KEY_AGENT_TRACE = "agent_trace"
 
 # Framework-seeded context keys a handler delta may neither set nor delete
-# (MessagePipeline.execute_handlers merge_delta, C3). Closed on purpose: other
+# (MessagePipeline.execute_handlers merge_delta). Closed on purpose: other
 # internal-prefixed keys a handler owns (agents' `_replan_count`) still merge.
 RESERVED_CONTEXT_KEYS: frozenset[str] = frozenset(
     {
@@ -232,8 +230,8 @@ RESERVED_CONTEXT_KEYS: frozenset[str] = frozenset(
 )
 
 # The per-state visit counter (schema 5.0): a gate or a `set` expression reads it as
-# `visits.<state_id>` through a public overlay, the engine keeps it under the internal key
-# (step 4 of the One Graph plan). The two names are reserved: no extraction field, `set` or
+# `visits.<state_id>` through a public overlay, the engine keeps it under the internal key.
+# The two names are reserved: no extraction field, `set` or
 # `clear` key, result key or required key may use either. `_visits` is in RESERVED_CONTEXT_KEYS
 # above (an internal-prefixed name); the public one cannot be (that table holds internal-prefixed
 # names only, pinned by a test), so it is listed here and read with `is_public_result_key`.
@@ -245,7 +243,7 @@ CONTEXT_KEY_VISITS_INTERNAL = "_visits"
 CONTEXT_KEY_WAIT_ARRIVALS = "_wait_arrivals"
 RESERVED_PUBLIC_CONTEXT_KEYS: frozenset[str] = frozenset({CONTEXT_KEY_VISITS})
 
-# `context.metadata` keys for full classification records (A4, D-005): the
+# `context.metadata` keys for full classification records: the
 # latest result per classification-extraction field, and the current turn's
 # transition-classification record.
 METADATA_KEY_CLASSIFICATION_RESULTS = "classification_results"
@@ -253,11 +251,11 @@ METADATA_KEY_TRANSITION_CLASSIFICATION = "transition_classification"
 
 # `context.metadata` key of a conversation that is a PUSHED frame (a `push_fsm` child, a `call` or
 # `synthesize` child, a frame rebuilt by `fork` or `resume`): its terminal reply is not the last one
-# of the conversation, because the parent goes on after the pop (D-050 of plan 276ef57a, D-075).
+# of the conversation, because the parent goes on after the pop.
 METADATA_KEY_NESTED_FRAME = "nested_frame"
 
 # `context.metadata` key holding {context key: value digest} for every value the
-# pipeline itself extracted (never the values). D-015 of the pipeline.
+# pipeline itself extracted (never the values).
 PROVENANCE_METADATA_KEY = "_pipeline_extracted"
 
 # Context key an agent (`fsm_llm.agents.Agent`) sets to the
@@ -269,7 +267,7 @@ CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT = "_output_response_format"
 # conversation (sync, stream, greeting) carries it as
 # `ResponseGenerationRequest.temperature`, so it applies through any interface,
 # an injected one included. Absent or None: the interface's own temperature.
-# Internal-prefixed: never extracted, never in a prompt or `get_data` (D-038).
+# Internal-prefixed: never extracted, never in a prompt or `get_data`.
 CONTEXT_KEY_RESPONSE_TEMPERATURE = "_response_temperature"
 
 # Completion state (`State.llm`, `LLMStateConfig`): the default
@@ -285,7 +283,7 @@ COMPLETION_TOOL_CHOICE_KEYWORDS: frozenset[str] = frozenset(
 )
 
 # Recent exchanges (user+assistant pairs) the pipeline gives each classifier
-# call as history (MessagePipeline._build_classifier_context, D-004).
+# call as history (MessagePipeline._build_classifier_context).
 CLASSIFIER_HISTORY_EXCHANGES = 3
 
 # Upper bound on intents in one multi-intent classification. Single source for
@@ -331,7 +329,7 @@ CLI_EXIT_FAILURE = 1
 # 128 + SIGINT, the shell convention for a Ctrl-C'd process.
 CLI_EXIT_INTERRUPTED = 130
 
-# 900 s is measured (a three-strategy workflow takes 330 s on a 9b): do NOT lower it to look strict and do NOT make it unbounded.
+# 900 s covers a multi-strategy run on a small local model: do NOT lower it to look strict and do NOT make it unbounded.
 DEFAULT_RUN_MAX_SECONDS = 900.0
 
 # --------------------------------------------------------------
@@ -360,7 +358,7 @@ MAX_JSONLOGIC_RESULT_ITEMS = 1_000
 #: alone would let reach an unusable size.
 MAX_JSONLOGIC_RESULT_CHARS = 100_000
 
-#: The bounds of the template expander (`core/definitions/expand.py`, plan 984b4c50 D-007). Nodes
+#: The bounds of the template expander (`core/definitions/expand.py`). Nodes
 #: counts every template node visited, every `$each` iteration again and every node a `$`
 #: value brings in; depth is the nesting of the template (and of a `$` value); items is the
 #: longest list one `$each` may walk; evaluations is the `$` and `$key` expressions run in one
@@ -484,7 +482,7 @@ LOG_DEFAULT_CONVERSATION_ID = "GENERAL"
 
 # Per-HandlerSystem cap on timed-handler threads still running after their
 # timeout (stragglers). At the cap a new timed call fails like a timeout
-# instead of starting another thread (the pre-C2 pool also had 4 workers).
+# instead of starting another thread.
 # One HandlerSystem serves every conversation of an `API`, so the cap is
 # shared API-wide, not per conversation.
 MAX_TIMED_HANDLER_STRAGGLERS = 4

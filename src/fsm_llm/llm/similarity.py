@@ -1,16 +1,8 @@
 """Embedding vector helpers of the LLM layer: ``EmbedTextsFn`` and ``cosine_similarity``.
 
-They live here so that a consumer of embeddings (``synthesis``) needs no ``agents`` import.
-Pure Python, no dependency, no model call.
-
-Interface contract:
-
-- ``EmbedTextsFn``: ``texts -> vectors``, one vector per text, in order (the type of the batch
-  embedding function; ``LiteLLMEmbedder.embed`` has this shape). A callable of this type raises
-  whatever its backend raises; the caller owns the degrade path.
-- ``cosine_similarity(a, b) -> float``: the cosine of two equal-length vectors, ``0.0`` when either
-  has zero norm; vectors of different length score ``0.0`` and log one WARNING (never silently
-  truncated); never raises on numeric input.
+Pure Python, no dependency, no model call. ``EmbedTextsFn`` is ``texts -> vectors``, one
+vector per text, in order (``LiteLLMEmbedder.embed`` has this shape); a callable of this type
+raises whatever its backend raises, and the caller owns the degrade path.
 """
 
 from __future__ import annotations
@@ -24,11 +16,11 @@ EmbedTextsFn = Callable[[Sequence[str]], list[list[float]]]
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
-    """Compute cosine similarity between two vectors.
+    """The cosine of two equal-length vectors; ``0.0`` when either has zero norm.
 
-    Vectors of different length (e.g. cached under another embedding model)
-    are not comparable: they score ``0.0`` and log a WARNING instead of being
-    silently truncated to the shorter length.
+    Vectors of different length (e.g. made by different embedding models) are
+    not comparable: they score ``0.0`` and log a WARNING, never truncated to the
+    shorter length.
     """
     if len(a) != len(b):
         logger.warning(

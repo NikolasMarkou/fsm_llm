@@ -22,22 +22,18 @@ class DataExtractionPromptConfig(BasePromptConfig):
 
 
 class DataExtractionPromptBuilder(BasePromptBuilder):
-    """
-    The Pass-1 builder slot of ``FSMManager``/``MessagePipeline``.
+    """The Pass 1 builder slot of ``FSMManager`` and ``MessagePipeline``.
 
-    It carries the shared ``BasePromptBuilder`` machinery (sanitizer, security
-    filter, history and context sections); the pipeline builds its bulk
-    extraction prompt inline and calls this builder for sanitization and,
-    on a turn with no user message, for the context and history sections
-    the extraction reads (``build_extraction_source_sections``).
+    The pipeline builds its bulk extraction prompt itself and calls this builder
+    for sanitization and, on a turn with no user message, for the context and
+    history sections the extraction reads.
     """
 
-    # Do NOT restore a second Pass-1 prompt here (`build_extraction_prompt` and `build_refinement_prompt` had no caller and promised keys no parser reads); change the one the pipeline sends.
+    # Do NOT add a second Pass-1 prompt here: change the one the pipeline sends.
 
     config: DataExtractionPromptConfig
 
     def __init__(self, config: DataExtractionPromptConfig | None = None):
-        """Initialize data extraction prompt builder with configuration."""
         super().__init__(config or DataExtractionPromptConfig())
 
     def build_extraction_source_sections(
@@ -45,14 +41,12 @@ class DataExtractionPromptBuilder(BasePromptBuilder):
     ) -> list[str]:
         """Render what a bulk extraction with no user message reads from.
 
-        Contract: ``context`` is the context view the state may read (the
-        pipeline passes user-visible data after ``context_scope.read_keys``).
-        Returns prompt lines: the ``<current_context>`` section (security
-        filter, then the key cap, exactly as Pass 2 renders it) followed by
-        the conversation summary and ``<conversation_history>`` section. An
-        empty ``context`` yields no context section; it never falls back to
-        the full ``instance.context.data``. Returns ``[]`` when there is
-        neither context nor history. Never raises.
+        ``context`` is the context view the state may read (already scoped by
+        ``context_scope.read_keys``). Returns prompt lines: the
+        ``<current_context>`` section (security filter, then the key cap, as Pass
+        2 renders it), then the conversation summary and history sections. An
+        empty ``context`` yields no context section; it never falls back to the
+        full ``instance.context.data``. ``[]`` when there is neither.
         """
         # These are sections of the one bulk prompt, not a second Pass-1 prompt: render them only through the shared section methods (the one path with the key filters and caps), never a bare json.dumps.
         return [
@@ -78,10 +72,9 @@ class FieldExtractionPromptConfig(BasePromptConfig):
 
 
 class FieldExtractionPromptBuilder(BasePromptBuilder):
-    """Builds focused prompts for targeted single-field extraction.
+    """Builds the prompt of one targeted single-field extraction.
 
-    Each prompt asks the LLM to extract ONE specific field, given custom
-    instructions and dynamic context.  The response schema is minimal:
+    The response schema is
     ``{"field_name": ..., "value": ..., "confidence": ..., "reasoning": ...}``.
     """
 
@@ -97,22 +90,16 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
         user_message: str | None,
         dynamic_context: dict[str, Any] | None = None,
     ) -> str:
-        """Build a focused prompt for extracting a single field.
+        """Build the system prompt for extracting a single field.
 
         Args:
-            instance: Current FSM instance (for conversation history).
-            field_config: Configuration for the field to extract.
-            user_message: The user input to extract from, or ``None`` when
-                the turn has no user message. With ``None`` the prompt asks
-                for the value the field's instructions describe, worked out
-                from the context and the recent conversation and composed by
-                the model when the instructions ask for something written,
-                decided or chosen; it carries no "User message:" line. A
-                string, the empty one included, gives the message prompt.
+            user_message: The user input to extract from, or ``None`` when the
+                turn has no user message. With ``None`` the prompt asks for the
+                value the field's instructions describe, worked out from the
+                context and the recent conversation, and carries no "User
+                message:" line. A string, the empty one included, gives the
+                message prompt.
             dynamic_context: Subset of context keys relevant to this field.
-
-        Returns:
-            Complete system prompt string.
         """
         field_name = self._sanitize_text_for_prompt(field_config.field_name)
         field_type = self._sanitize_text_for_prompt(field_config.field_type)
@@ -120,9 +107,8 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
             self._sanitize_text_for_prompt(field_config.extraction_instructions)
         ).strip()
 
-        # Build a concise, direct prompt optimized for small models.
-        # Ollama JSON schema enforcement handles output formatting,
-        # so we focus on WHAT to extract rather than HOW to format.
+        # A concise prompt for small models: the JSON schema enforces the
+        # format, so the text says WHAT to extract.
         from datetime import date as _date
 
         # With no user message the prompt must NOT say "extract from the context, null if absent" (a small model then nulls every composed field); do NOT fold the two wordings, the message path is pinned byte for byte.

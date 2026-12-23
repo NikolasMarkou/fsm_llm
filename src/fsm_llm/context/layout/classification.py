@@ -34,8 +34,7 @@ def build_classification_json_schema(
     include_reasoning: bool = True,
     include_entities: bool = True,
 ) -> dict:
-    """
-    Build a JSON Schema dict from a ClassificationSchema.
+    """Build a JSON Schema dict from a ClassificationSchema.
 
     Ordering: reasoning (CoT) precedes intent to mitigate constrained-decoding
     probability distortion.
@@ -121,16 +120,14 @@ def build_classification_system_prompt(
     *,
     user_message: str | None = "",
 ) -> str:
-    """
-    Build the system prompt for an intent classification task.
+    """Build the system prompt for an intent classification task.
 
-    Includes intent definitions and behavioral rules. The JSON schema
-    is embedded so prompt-only approaches also get structure guidance.
+    It holds the intent definitions, the rules and the JSON schema (so a
+    prompt-only approach also gets structure guidance).
 
     ``user_message`` is the text being classified; only ``None`` changes the
     prompt. ``None`` means there is no user message: the prompt then asks for
-    a classification of the current context and recent conversation. Any
-    string, the empty one included, gives the message wording.
+    a classification of the current context and recent conversation.
     """
     if config is None:
         config = ClassificationPromptConfig()
@@ -213,9 +210,8 @@ _CLASSIFICATION_CONTEXT_BUILDER = BasePromptBuilder()
 def sanitize_text_for_prompt(text: str | None) -> str:
     """Escape XML-like tags and flatten newlines in *text* for a prompt.
 
-    Public entry point to the one sanitiser every prompt builder uses
-    (``BasePromptBuilder._sanitize_text_for_prompt``); output is identical.
-    ``None`` becomes ``""``. Never raises for ``str`` or ``None`` input.
+    Public entry point to the one sanitiser every prompt builder uses; ``None``
+    becomes ``""``.
     """
     return _CLASSIFICATION_CONTEXT_BUILDER._sanitize_text_for_prompt(text)
 
@@ -225,22 +221,15 @@ def build_classification_context_block(
 ) -> str:
     """Render per-call classifier context as a ``<classification_context>`` block.
 
-    Contract (shared by ``Classifier`` and ``MessagePipeline``):
+    ``context`` keys, all optional: ``history`` (list of ``{"user"|"system": text}``
+    exchanges, oldest first; every one is rendered, the caller bounds the list),
+    ``purpose`` (str) and ``data`` (dict of context values). History and purpose are
+    sanitized and each history line is capped; ``data`` passes the security filter
+    and key cap of the Pass 2 ``<current_context>``, then its JSON is sanitized.
 
-    - ``context`` keys, all optional: ``history`` (list of
-      ``{"user"|"system": text}`` exchanges, oldest first), ``purpose`` (str),
-      ``data`` (dict of context values).
-    - Every history message and the purpose pass through
-      ``_sanitize_text_for_prompt``; each history line is then capped by
-      ``_cap_history_line`` (``_HISTORY_LINE_CHARS``); ``data`` first passes the same
-      ``_filter_context_for_security`` and key cap as Pass-2
-      ``<current_context>``, then its JSON is sanitized too.
-    - Returns ``""`` when ``context`` is None/empty or nothing survives
-      filtering, so a context-free call keeps a byte-identical system prompt.
-      Unserializable data is dropped with a WARNING; this never raises.
-    - ``user_message`` is the text being classified; only ``None`` (no user
-      message) changes the block: its lead line then says the context is
-      what to classify, not an aid to reading a message.
+    Returns ``""`` when nothing survives, so a context-free call keeps its system
+    prompt bytes. Only ``user_message=None`` (no user message) changes the block:
+    its lead line then says the context is what to classify.
     """
     if not context:
         return ""

@@ -1,86 +1,19 @@
 #!/usr/bin/env python3
-"""
-Command-line entry-point for the **FSM-LLM** framework.
-
-This module exposes a *single* public function - :pyfunc:`main_cli` - which
-implements a thin wrapper around the three high-level workflows offered by the
-package:
-
-* **run** - interactively execute an FSM-driven conversation
-* **validate** - perform static analysis on an FSM definition
-* **visualize** - produce an ASCII diagram of an FSM
-
-All heavy-lifting is delegated to the corresponding ``main`` functions in
-:pyfile:`runner.py`, :pyfile:`core/verify/cli.py`, and :pyfile:`core/visualize/cli.py`.  That
-keeps this file small while still allowing users to
-invoke the framework with the canonical
-
-------------------------------------------------------------------------------
-CLI synopsis
-------------
+"""The ``fsm-llm`` command (``python -m fsm_llm``): run, validate or visualize an FSM.
 
 .. code-block:: text
 
-   usage: python -m fsm_llm [-h]
-                            [--mode {run,validate,visualize}]
+   usage: python -m fsm_llm [-h] [--mode {run,validate,visualize}]
                             (--fsm FILE | --library DIR (--list | --name NAME))
-                            [--executables DIR]
-                            [--style {full,compact,minimal}]
+                            [--executables DIR] [--style {full,compact,minimal}]
                             [--history-size N] [--message-length L]
-                            [--model NAME] [--env-file PATH]
-                            [--version]
+                            [--model NAME] [--env-file PATH] [--version]
 
-Positional / required arguments
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-``--fsm, -f``
-    Path to a *JSON* file containing a Finite-State-Machine definition
-    (see :pyfile:`core/definitions/` for the concrete schema).
-
-Optional switches
-^^^^^^^^^^^^^^^^^
-
-``--library DIR`` with ``--list`` or ``--name NAME``
-    Use a library of named FSMs (``DIR/fsms/<name>.json``, ``fsm_llm.core.fsm_library``)
-    instead of ``--fsm``: ``--list`` prints a JSON array of ``{name, states, valid, mtime,
-    description}`` on stdout, ``--name`` runs that FSM in the chosen mode. A wrong name, an
-    FSM that does not load, or ``--list`` / ``--name`` without ``--library`` is one stderr
-    line and exit 1.
-
-``--executables DIR`` *(run only)*
-    Where the targets of the FSM's ``call`` states are: the executable documents of DIR,
-    beside the built-ins. ``--library DIR`` with ``--name`` gives them too
-    (``DIR/executables``). Without either, an FSM with a ``call`` state is refused.
-
-``--mode`` *(default: ``run``)*
-    • ``run`` - chat with the FSM using the model and environment settings
-    • ``validate`` - lint the FSM and emit a pass/fail report
-    • ``visualize`` - render an ASCII diagram to stdout
-
-``--style, -s`` *(visualize only)*
-    Rendering style: ``full`` (rich, multi-section), ``compact``, or ``minimal``.
-
-``--model, -m`` *(run only)*
-    The model name. Without it the model is the environment variable
-    ``LLM_MODEL``; with neither, ``fsm-llm`` prints one line on stderr and
-    exits 1.
-
-``--env-file`` *(run only)*
-    Read this ``.env`` file into the environment first (``fsm_llm.load_env``).
-    A variable the process already has is not replaced (a blank one counts
-    as unset). No ``.env`` file is read unless you pass this flag.
-
-``--history-size, -n``
-    Circular buffer length for conversation memory
-    (default: :pydata:`fsm_llm.constants.DEFAULT_MAX_HISTORY_SIZE`).
-
-``--message-length, -l``
-    Soft limit on characters retained per message before truncation
-    (default: :pydata:`fsm_llm.constants.DEFAULT_MAX_MESSAGE_LENGTH`).
-
-
-``--version, -v``
-    Print the package version and exit.
+``--library DIR --list`` prints the named FSMs of ``DIR/fsms`` as JSON; ``--name NAME`` runs
+one in the chosen mode. An FSM with a ``call`` state is refused unless ``--executables DIR``
+or ``--library DIR --name`` says where its targets are. The model is ``--model``, else env
+``LLM_MODEL``, else one stderr line and exit 1; no ``.env`` file is read without
+``--env-file``.
 """
 
 from __future__ import annotations
@@ -108,10 +41,12 @@ from .core.definitions import ModelNotConfiguredError
 
 
 def _use_library(parser: argparse.ArgumentParser, args: argparse.Namespace):
-    """Serve ``--library``: print the list and return an exit code, or set ``args.fsm`` to the
-    named file and return ``None`` so the chosen mode runs on it. A combination that makes no
-    sense is a usage error (exit 2); a missing ``--library``, a wrong name or an FSM that does
-    not load is one ``Error:`` line on stderr and exit 1."""
+    """Serve ``--library``: print the list and return an exit code, or set ``args.fsm``.
+
+    Returns ``None`` when the chosen mode should run on the named file. A combination
+    that makes no sense is a usage error (exit 2); a missing ``--library``, a wrong name
+    or an FSM that does not load is one ``Error:`` line on stderr and exit 1.
+    """
     from .core.fsm_library import LibraryError, fsm_path, list_fsms, load_fsm
     from .core.verify.check import check_fsm
 
@@ -141,7 +76,7 @@ def _use_library(parser: argparse.ArgumentParser, args: argparse.Namespace):
 
 
 def main_cli():
-    """Entry point for the CLI."""
+    """Entry point of the ``fsm-llm`` command; returns the exit code."""
     from .core.verify.cli import main as main_validator
     from .core.visualize import ASCII_STYLES
     from .core.visualize.cli import main as main_visualizer
@@ -215,8 +150,8 @@ def main_cli():
     if not args.fsm:
         parser.error("the following arguments are required: --fsm/-f")
 
-    # Run with the provided parameters. Ctrl-C anywhere (model load, first
-    # turn, ...) exits with the shell's SIGINT code, not a traceback (C8).
+    # Ctrl-C anywhere (model load, first turn, ...) exits with the shell's
+    # SIGINT code, not a traceback.
     try:
         if args.mode == "run":
             return main_runner(

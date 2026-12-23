@@ -17,13 +17,10 @@ from fsm_llm.core.definitions import (
 def clear_keys_delta(keys: Iterable[str], context: Mapping[str, Any]) -> dict[str, Any]:
     """The handler delta that clears ``keys`` from ``context``.
 
-    Contract (callers: :func:`clear_keys_on_entry`, ``ContextCompactor``,
-    the meta-builder): returns ``{key: None}``
-    (core deletes the key) for each key in ``keys``, in order, whose value in
-    ``context`` is not None; a key that is absent or None is left out, so
-    nothing to clear gives ``{}``. Raises ``ValueError`` when ``keys`` is not
-    a collection of ``str`` names (``None`` or a bare ``str``,
-    ``definitions.checked_key_names``).
+    Returns ``{key: None}`` (core deletes the key) for each key in ``keys``, in
+    order, whose value in ``context`` is not None; a key that is absent or None
+    is left out, so nothing to clear gives ``{}``. Raises ``ValueError`` when
+    ``keys`` is not a collection of ``str`` names (``None`` or a bare ``str``).
     """
     names = checked_key_names(keys, argument="keys")
     return {key: None for key in names if context.get(key) is not None}
@@ -35,26 +32,17 @@ def commit_with_key_rollback(
     notify: Callable[[], None],
     on_failure: Callable[[Exception], None],
 ) -> None:
-    """Write ``committed`` into ``context.data``, run ``notify``, undo only those
-    keys if ``notify`` raises.
+    """Write ``committed`` into ``context.data``, run ``notify``, undo only those keys if
+    ``notify`` raises.
 
-    Interface contract (callers: the Pass-1 commit, the arrival writes of a state, the call
-    records and ``FSMManager.update_conversation_context``): ``committed`` is the delta to write
-    (``FSMContext.update`` writes exactly its keys). ``notify`` fires the CONTEXT_UPDATE handlers
-    and takes no argument. On an ``Exception`` from ``notify``, ``on_failure(error)`` is called
-    first (the caller logs there), then each committed key is restored to its prior value, or
-    removed when it had none, and the error is re-raised unchanged. Returns ``None``.
-    ``BaseException`` is not caught.
+    ``notify`` fires the CONTEXT_UPDATE handlers. On an ``Exception`` from it,
+    ``on_failure(error)`` is called first, then each committed key is restored to its prior
+    value, or removed when it had none, and the error is re-raised unchanged.
 
-    BOUNDARY (known, deliberate): the snapshot is SHALLOW. Key coverage is exact
-    (``FSMContext.update`` writes precisely ``committed``'s keys and derives nothing, so no
-    committed key escapes the restore) but ``pre_commit`` holds the SAME objects as
-    ``context.data[key]``. A CONTEXT_UPDATE handler that mutates a pre-existing dict/list value IN
-    PLACE before failing is therefore NOT restored. Do not "fix" this with a deep copy or a full
-    ``context.data`` restore: that reintroduces a per-call copy to undo a mutation handlers are
-    contractually supposed to make by returning a delta, and would also discard the deltas of
-    CONTEXT_UPDATE handlers that already SUCCEEDED, which survive at this timing point.
-    Precedence: if a handler delta touched one of ``committed``'s keys, the rollback wins.
+    The snapshot is SHALLOW on purpose: a value a handler mutated IN PLACE is not restored.
+    Do not "fix" this with a deep copy or a full ``context.data`` restore: it would discard
+    the deltas of the handlers that already succeeded. If a handler delta touched one of
+    ``committed``'s keys, the rollback wins.
     """
     pre_commit = {key: context.data[key] for key in committed if key in context.data}
     context.update(committed)
@@ -73,9 +61,7 @@ def commit_with_key_rollback(
 def was_cut_off(response: Any) -> bool:
     """True when ``response.truncated`` is exactly ``True`` (a provider cut-off).
 
-    Contract: any object; a response without the attribute (a test double, a
-    third-party ``LLMInterface`` returning a duck-typed reply) is not cut off.
-    Never raises.
+    A response without the attribute (a double, a duck-typed reply) is not cut off.
     """
     return getattr(response, "truncated", False) is True
 
@@ -85,17 +71,11 @@ def record_cut_off(
 ) -> None:
     """Note in ``context.data[CONTEXT_KEY_CUT_OFF]`` that a model reply was cut.
 
-    Contract: ``reply=True`` records the Pass-2 reply; ``field`` appends the name
-    of an extraction (a field, or an llm state's result key) once. The
-    record is a new dict each call (copy-on-write: a snapshot a caller holds
-    never changes) holding JSON-native values only. Written straight into
-    ``context.data``: the key is internal, so it never reaches a prompt or
-    ``API.get_data``. The turn bodies (``_run_turn``, ``_stream_turn``) and the
-    greeting remove it before they start, so it describes the current turn only.
-    A streamed reply is never flagged (the stream carries no finish reason).
-    Callers: the Pass-2 reply and the bulk and field extractions in ``engine/kinds/conversation/``, and
-    the llm executor in ``engine/kinds/llm.py`` (it lives here so the
-    executors need no import of the pipeline).
+    ``reply=True`` records the Pass 2 reply; ``field`` appends the name of an extraction
+    (a field, or an llm state's result key) once. The record is a new dict each call, so
+    a snapshot a caller holds never changes. The key is internal (never in a prompt or
+    ``API.get_data``) and the turn bodies remove it before they start, so it describes
+    the current turn only. A streamed reply is never flagged.
     """
     # ONE cut-off key, set from the `truncated` flag of the LLM layer: do NOT re-derive the cut from text in an agent or add a second key per kind of reply.
     data = instance.context.data

@@ -1,17 +1,7 @@
 """Why a model call failed: the closed ``LlmFailureCode`` and run ``Reason`` of an exception.
 
-Interface contract (callers: ``runtime.scope`` when it writes ``provider/error``, and the
-places that end a run on a model error):
-    - ``reason_of_llm_error(error) -> Reason``: the run ``Reason`` of an ``LLMResponseError`` that
-      ended a run: ``PROMPT_TOO_LARGE`` for a ``PromptTooLargeError`` (the request was refused
-      before it was sent), ``PROVIDER_ERROR`` for any other. The one mapping of every place that
-      ends a run on such an error. Total: it reads the class only, never the message.
-    - ``classify_failure(exc, *, tools_sent) -> LlmFailureCode``: the code of one exception.
-      *tools_sent* says whether the failed request carried tools (a request without tools cannot
-      garble a tool call). Total and never raises: whatever it cannot place is ``UNKNOWN``.
-      It reads class NAMES of ``type(exc).__mro__``, an integer ``status_code`` and the
-      ``__cause__`` chain, and the one marker detector for a garbled tool call; it never reads
-      message text otherwise and imports no provider library.
+Both functions are total and read the class of the exception, never its message (the one
+exception is the marker detector of a garbled tool call). No provider library is imported.
 """
 
 from __future__ import annotations
@@ -69,7 +59,13 @@ def _classify_one(exc: BaseException, tools_sent: bool) -> LlmFailureCode | None
 
 
 def classify_failure(exc: BaseException, *, tools_sent: bool) -> LlmFailureCode:
-    """The ``LlmFailureCode`` of *exc* (see the module docstring)."""
+    """The ``LlmFailureCode`` of *exc*; ``UNKNOWN`` for whatever it cannot place.
+
+    *tools_sent* says whether the failed request carried tools (a request
+    without tools cannot garble a tool call). It reads class NAMES of
+    ``type(exc).__mro__``, an integer ``status_code`` and the ``__cause__``
+    chain. Never raises.
+    """
     if isinstance(exc, asyncio.CancelledError):
         return LlmFailureCode.CANCELLED
     current: BaseException | None = exc
@@ -84,7 +80,11 @@ def classify_failure(exc: BaseException, *, tools_sent: bool) -> LlmFailureCode:
 
 
 def reason_of_llm_error(error: LLMResponseError) -> Reason:
-    """The ``Reason`` a run ends with when *error* stopped it (see the module docstring)."""
+    """The ``Reason`` a run ends with when *error* stopped it.
+
+    ``PROMPT_TOO_LARGE`` for a ``PromptTooLargeError`` (the request was refused
+    before it was sent), ``PROVIDER_ERROR`` for any other.
+    """
     if isinstance(error, PromptTooLargeError):
         return Reason.PROMPT_TOO_LARGE
     return Reason.PROVIDER_ERROR

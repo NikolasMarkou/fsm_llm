@@ -1,13 +1,10 @@
-"""
-The one YAML frontmatter seam: split, bounded load, no-follow read, surrogate walk.
+"""The one YAML frontmatter seam: split, bounded load, no-follow read, surrogate walk.
 
-Shared by every file format that keeps YAML between two ``---`` lines (OKF
-documents, Agent Skills ``SKILL.md``). The text is untrusted: the loader refuses
-YAML aliases and anchors, keeps timestamps as strings, bounds size and depth
-before any parsing work, and never lets a PyYAML constructor error escape as
-anything but a note. Stdlib and ``yaml`` only, plus the kernel read of
-``fsm_llm.fileio``; imports nothing else of the package, so a format module may
-import it without a cycle.
+Shared by every file format that keeps YAML between two ``---`` lines (OKF documents,
+Agent Skills ``SKILL.md``). The text is untrusted: the loader refuses YAML aliases and
+anchors, keeps timestamps as strings, bounds size and depth before any parsing work,
+and never lets a PyYAML constructor error escape as anything but a note. Stdlib,
+``yaml`` and ``fsm_llm.fileio`` only.
 """
 
 from __future__ import annotations
@@ -72,7 +69,7 @@ def split_frontmatter(text: str) -> tuple[str | None, str, str | None]:
     """``(yaml text | None, body, problem code | None)``; BOM removed, line ends
     normalised to ``\\n``. Without a complete ``---`` block all text is body.
 
-    Interface contract: never raises; the problem code is
+    Never raises; the problem code is
     ``frontmatter-missing`` or ``frontmatter-unterminated`` when the yaml text
     is ``None``, else ``None``."""
     text = text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
@@ -139,14 +136,14 @@ def load_yaml(
 ) -> dict[Any, Any]:
     """Load the frontmatter mapping in *raw* under a size and a depth bound.
 
-    Interface contract: never raises. Returns the mapping, or ``{}`` after one
+    Never raises. Returns the mapping, or ``{}`` after one
     ``note`` call for ``frontmatter-too-large`` (over *max_bytes* UTF-8 bytes,
     checked before any parsing), ``frontmatter-too-deep`` (nesting over
     *max_depth*, or a structure the surrogate walk refuses),
     ``frontmatter-invalid`` (any parser or constructor error),
     ``frontmatter-empty`` (warning) or ``frontmatter-not-mapping``; a repeated
     key adds a ``key-duplicate`` warning and the last value wins."""
-    # SECURITY: size bound BEFORE any YAML work (pure-Python parse: up to ~27 ms/KB).
+    # SECURITY: size bound BEFORE any YAML work (the parse is pure Python and slow).
     if len(raw.encode("utf-8", "replace")) > max_bytes:
         note("error", "frontmatter-too-large", "frontmatter block is too large")
         return {}

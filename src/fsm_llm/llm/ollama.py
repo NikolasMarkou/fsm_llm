@@ -1,19 +1,10 @@
-"""
-Ollama-specific helpers for structured output compatibility.
+"""Ollama-specific helpers for structured output.
 
-Ollama models with thinking capabilities (e.g. Qwen3) activate "thinking
-mode" by default, producing ``<think>...</think>`` reasoning traces that
-corrupt structured JSON output.  Thinking and structured output cannot
-coexist in a single Ollama call (ollama/ollama#10538).
-
-This module centralises detection and parameter configuration so that
-``LiteLLMInterface`` applies the same fixes to every call, including the
-classification ``Classifier``'s (it sends through that interface):
-
-- ``reasoning_effort = "none"`` — LiteLLM (>=1.82) maps this to
-  Ollama's top-level ``think: false`` flag
-- ``temperature = 0`` — deterministic output for structured calls
-- ``json_schema`` response format with explicit schema
+Ollama models with thinking capabilities produce ``<think>...</think>`` traces by
+default, which corrupt structured JSON output. This module centralises detection and
+parameters so that ``LiteLLMInterface`` applies the same fixes to every call: thinking
+off (``reasoning_effort = "none"``), ``temperature = 0`` for structured calls and a
+``json_schema`` response format with an explicit schema.
 """
 
 from __future__ import annotations
@@ -80,12 +71,10 @@ FIELD_EXTRACTION_JSON_SCHEMA: dict = {
 
 
 def is_ollama_model(model: str) -> bool:
-    """Check if the model string targets an Ollama backend.
+    """Whether the litellm model string targets an Ollama backend.
 
-    Contract: ``model`` is a litellm model string. Returns ``True`` only for
-    the ``ollama/`` and ``ollama_chat/`` provider prefixes (case-insensitive);
-    a name that merely contains "ollama" (``openai/my-ollama-proxy``) is
-    ``False``. Never raises for a ``str``.
+    True only for the ``ollama/`` and ``ollama_chat/`` provider prefixes
+    (case-insensitive); a name that merely contains "ollama" is ``False``.
     """
     # Exact provider prefix, never a substring test: a name that merely contains "ollama" got the grammar, /nothink and temperature 0.
     return model.lower().startswith(("ollama/", "ollama_chat/"))
@@ -102,25 +91,17 @@ def apply_ollama_params(
     *,
     structured: bool = True,
 ) -> None:
-    """Apply Ollama-specific parameters to disable thinking mode.
+    """Turn thinking mode off for an Ollama model, mutating *call_params* in place.
 
-    Mutates *call_params* in place.
-
-    Args:
-        call_params: The parameter dict that the one send path of ``llm/providers/litellm.py``
-            passes to the provider completion call.
-        model: The model identifier string.
-        structured: When ``True`` (the default), also forces
-            ``temperature=0`` for deterministic structured output.
-            Set to ``False`` for response-generation calls where the
-            user's configured temperature should be preserved.
+    *structured* (the default) also forces ``temperature=0``; pass ``False`` for
+    a response-generation call, which keeps the user's temperature. A no-op for
+    any other provider.
     """
     if not is_ollama_model(model):
         return
 
-    # Disable thinking mode.  LiteLLM (>=1.82) maps
-    # ``reasoning_effort`` to Ollama's top-level ``think`` flag.
-    # ``"none"`` evaluates to ``False`` (thinking off).
+    # LiteLLM maps ``reasoning_effort`` to Ollama's top-level ``think`` flag;
+    # ``"none"`` is thinking off.
     call_params["reasoning_effort"] = "none"
 
     # Deterministic output for structured calls only
@@ -138,31 +119,17 @@ def prepare_ollama_messages(
     model: str,
     response_format: dict | None = None,
 ) -> list[dict[str, str]]:
-    """Prepare messages for Ollama structured output calls.
+    """Prepare the messages of an Ollama call; the input list is not mutated.
 
-    Applies two guide recommendations that operate at the message level
-    (as opposed to ``apply_ollama_params`` which operates on call params):
-
-    1. Prepends ``/nothink`` to the last user message — belt-and-suspenders
-       approach to ensure thinking stays off for Qwen3-family models.
-    2. Appends the JSON schema to the last user message when a
-       ``json_schema`` response format is provided, so the model sees the
-       schema as context (Ollama's grammar constrains tokens but the model
-       doesn't otherwise see the schema).
-
-    Returns a shallow copy of *messages* with the last user message
-    modified.  The original list is not mutated.
-
-    Args:
-        messages: The message list for the LLM call.
-        model: The model identifier string.
-        response_format: The ``response_format`` dict (if any) that
-            ``llm/providers/litellm.py`` sends with the provider completion call.
+    Returns a copy whose last user message has ``/nothink`` prepended (thinking
+    stays off for Qwen3-family models) and, when *response_format* is a
+    ``json_schema``, the schema appended: Ollama's grammar constrains tokens but
+    the model does not otherwise see the schema. Any other provider gets
+    *messages* back unchanged.
     """
     if not is_ollama_model(model):
         return messages
 
-    # Find the last user message
     last_user_idx = -1
     for i in range(len(messages) - 1, -1, -1):
         if messages[i].get("role") == "user":
@@ -203,19 +170,11 @@ def build_ollama_response_format(
 ) -> dict | None:
     """Build a ``json_schema`` response format for the given call type.
 
-    Args:
-        call_type: ``"data_extraction"`` or ``"field_extraction"``. Any other
-            value (``"response_generation"``, ``"classification"``) has no
-            schema here: the classifier sends its own ``response_format``.
-        field_type: Only read for ``"field_extraction"``: the declared
-            ``FieldExtractionConfig.field_type`` selects the ``value`` type union
-            (see ``_VALUE_TYPES_BY_FIELD_TYPE``). ``None`` or an unknown type
-            gives the ``any`` union (no object). Ignored for other call types.
-
-    Returns:
-        A ``response_format`` dict, or ``None`` if *call_type* has no
-        associated schema (e.g. ``response_generation``). A typed
-        ``field_extraction`` schema is a fresh copy, never the shared constant.
+    Only ``"data_extraction"`` and ``"field_extraction"`` have a schema here; any other
+    call type gives ``None`` (the classifier sends its own ``response_format``).
+    *field_type* is read for ``"field_extraction"`` only: it selects the ``value`` type
+    union, and ``None`` or an unknown type gives the ``any`` union (no object). A typed
+    schema is a fresh copy, never the shared constant.
     """
     # imported here: ``call_types`` reads the schema constants of this module
     from .call_types import profile_of

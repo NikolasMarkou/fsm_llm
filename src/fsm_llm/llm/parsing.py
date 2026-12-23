@@ -32,9 +32,8 @@ from .json_extraction import (
 from .text import remove_think_blocks, strip_think_and_fences
 
 # Shown to the END USER when no human-readable text can be recovered from a
-# model response.  Referenced from two places in
-# _parse_response_generation_response (the non-text-content branch and the
-# terminal rung's envelope guard) — one string, one place to change it.
+# model response. One string for the non-text-content branch and the envelope
+# guard of the terminal rung.
 _GENERIC_FALLBACK_MESSAGE = (
     "I'm sorry, I couldn't generate a proper response. Please try again."
 )
@@ -44,7 +43,7 @@ _GENERIC_FALLBACK_MESSAGE = (
 # by max_tokens (provider finish_reason "length") and so cannot be parsed. A
 # different text from the generic fallback on purpose: the apology retry of
 # generate_response fires on the generic message only, and a retry at the same
-# max_tokens would be cut at the same place (D-024).
+# max_tokens would be cut at the same place.
 _CUT_OFF_FALLBACK_MESSAGE = (
     "I'm sorry, my answer was cut off before it was finished. "
     "Please try again or ask for a shorter answer."
@@ -55,21 +54,18 @@ _CUT_OFF_FALLBACK_MESSAGE = (
 # (`{"field_name": ..., "value": ..., "confidence": ..., "reasoning": ...}`)
 # besides `value`. In an envelope-shaped reply (one carrying `value` or
 # `field_name`) a field with one of these names never reads that key as its
-# value in `_field_value` (plan-2026-09-29T103145-06a5ec0a D-035).
+# value in `_field_value`.
 _FIELD_ENVELOPE_KEYS = frozenset({"field_name", "confidence", "reasoning"})
 
 
 def _field_value(data: dict[str, Any], field_name: str) -> Any:
     """Read a single-field extraction value from a parsed reply.
 
-    Returns ``data["value"]`` unless it is absent or ``None``, else ``data[field_name]``
-    (``None`` when neither is set), so ``{"value": null, "<field>": "a@b"}`` reads ``"a@b"``.
-    Never raises for a ``dict``.
-
-    A field named after a single-field envelope key (``_FIELD_ENVELOPE_KEYS``)
-    reads ``data["value"]`` only when the reply is envelope-shaped (it carries
-    ``value`` or ``field_name``); a flat ``{"confidence": 0.8}`` for a field
-    named ``confidence`` still returns ``0.8``.
+    Returns ``data["value"]`` unless it is absent or ``None``, else
+    ``data[field_name]`` (``None`` when neither is set). A field named after an
+    envelope key (``_FIELD_ENVELOPE_KEYS``) reads only ``data["value"]`` when the
+    reply is envelope-shaped (it carries ``value`` or ``field_name``); a flat
+    ``{"confidence": 0.8}`` for a field named ``confidence`` still returns ``0.8``.
     """
     value = data.get("value")
     if value is not None:
@@ -91,21 +87,13 @@ _FIELD_ENVELOPE_PREFIX = re.compile(
 def _salvage_envelope_value(raw: str, field_name: str) -> tuple[bool, Any, bool]:
     """Read the value out of raw text that is this field's extraction envelope.
 
-    Args:
-        raw: stripped reply text that the JSON rungs could not parse.
-        field_name: the field being extracted.
-
-    Returns:
-        ``(False, None, False)`` when ``raw`` does not open with
-        ``{"field_name": "<field_name>", "value": ``. Otherwise ``(True,
-        value, truncated)``: the fully decoded value when it is complete
-        (a complete string with escapes JSON does not define keeps them
-        literally), else the decoded prefix of a cut-off string value, else
-        the raw text of a cut-off object/array/literal; ``None`` when nothing
-        usable is left. ``truncated`` is True when the value itself was cut
-        off (a number that runs to the end of the reply counts as cut).
-
-    Failure mode: none, never raises.
+    Returns ``(False, None, False)`` when ``raw`` does not open with
+    ``{"field_name": "<field_name>", "value": ``. Otherwise ``(True, value,
+    truncated)``: the decoded value when it is complete, else the decoded prefix
+    of a cut-off string, else the raw text of a cut-off object, array or literal;
+    ``None`` when nothing usable is left. ``truncated`` is True when the value
+    itself was cut off (a number that runs to the end of the reply counts as
+    cut). Never raises.
     """
     match = _FIELD_ENVELOPE_PREFIX.match(raw)
     if match is None or _decode_json_string_prefix(match.group(1))[0] != field_name:
@@ -129,12 +117,10 @@ def _salvage_envelope_value(raw: str, field_name: str) -> tuple[bool, Any, bool]
 
 
 def _finish_reason(response: Any) -> str | None:
-    """The provider's ``finish_reason`` of a reply: ``choices[0].finish_reason``.
+    """The provider's ``finish_reason`` of a raw reply, the one reader of it.
 
-    Contract: ``response`` is a raw provider reply (any shape). Returns the
-    reason as a non-empty ``str``, or ``None`` when the reply has no choices,
-    no such attribute, or a value that is not a ``str``. Never raises. This is
-    the one reader; every ``finish_reason`` of this module comes from here.
+    Returns a non-empty ``str``, or ``None`` when the reply has no choices, no
+    such attribute or a value that is not a ``str``. Never raises.
     """
     try:
         reason = response.choices[0].finish_reason
@@ -144,11 +130,9 @@ def _finish_reason(response: Any) -> str | None:
 
 
 def cut_off_note(max_tokens: int | None) -> str:
-    """The sentence that names a reply cut off at ``max_tokens``.
+    """The sentence that names a reply cut off at ``max_tokens``, with advice.
 
-    Contract: ``max_tokens`` is the limit that was in force (``None`` when
-    unknown). Returns one sentence, with advice, for an error message or a
-    ``validation_error``. Never raises.
+    ``max_tokens`` is the limit that was in force (``None`` when unknown).
     """
     limit = f"max_tokens={max_tokens}" if max_tokens is not None else "max_tokens"
     return (
@@ -165,11 +149,8 @@ _CutOffResponse = TypeVar(
 def _flag_cut_off(parsed: _CutOffResponse, response: Any) -> _CutOffResponse:
     """``parsed`` with ``truncated=True`` when the provider cut ``response`` off.
 
-    Contract: ``parsed`` is the ``ResponseGenerationResponse`` or
-    ``FieldExtractionResponse`` read from the raw provider ``response``. Returns
-    ``parsed`` itself when ``_finish_reason(response)`` is not ``length`` (or it
-    is flagged already), else a copy with ``truncated=True``. Never raises. The
-    one place the flag is set on either response; the pipeline reads it.
+    Returns ``parsed`` itself when the finish reason is not ``length`` (or it is
+    flagged already), else a copy. The one place the flag is set.
     """
     if _finish_reason(response) == FINISH_REASON_LENGTH and not parsed.truncated:
         return parsed.model_copy(update={"truncated": True})
@@ -177,22 +158,10 @@ def _flag_cut_off(parsed: _CutOffResponse, response: Any) -> _CutOffResponse:
 
 
 def _safe_str(value: Any) -> str | None:
-    """Coerce a MODEL-SUPPLIED value into a value the capped models will accept.
+    """``value`` cut to ``RESPONSE_TEXT_MAX_LENGTH`` when it is a ``str``, else ``None``.
 
-    Args:
-        value: any value read off a parsed LLM JSON payload.
-
-    Returns:
-        ``value`` truncated to ``RESPONSE_TEXT_MAX_LENGTH`` when it is a ``str``;
-        ``None`` for every other type.
-
-    Failure mode: none — total function, never raises.  It exists so that an
-    optional ``str | None`` field carrying ``max_length=5000``
-    (``ResponseGenerationResponse.reasoning``, ``FieldExtractionResponse.reasoning``)
-    or an unannotated-but-typed field (``message_type``) cannot fail model
-    construction just because the model padded it.  Callers that need a
-    REQUIRED ``str`` field slice directly instead, so mypy keeps the non-optional
-    type.
+    For a model-supplied value of an optional capped field, so padding by the
+    model cannot fail the construction of a response. Never raises.
     """
     return value[:RESPONSE_TEXT_MAX_LENGTH] if isinstance(value, str) else None
 
@@ -261,8 +230,8 @@ def _field_from_mapping(
 ) -> FieldExtractionResponse:
     """The response for a ``value`` already read off ``data``.
 
-    ``default_confidence`` scores a reply with no usable-as-finite ``confidence``:
-    1.0 for a whole-JSON reply, 0.95 for JSON found in text (D-001, core/coerce.py).
+    ``default_confidence`` scores a reply with no finite ``confidence``: 1.0 for a
+    whole-JSON reply, 0.95 for JSON found in text.
     """
     try:
         confidence = coerce_confidence(
@@ -275,9 +244,8 @@ def _field_from_mapping(
         field_name=field_name,
         value=value,
         confidence=confidence,
-        # D-020: `reasoning` carries max_length=5000 here too
-        # (core/definitions/pass_models.py): same trapdoor class as
-        # ResponseGenerationResponse.reasoning.
+        # `reasoning` carries max_length=5000 here too, as on
+        # ResponseGenerationResponse: cut it, or a padded one fails construction.
         reasoning=_safe_str(data.get("reasoning")),
     )
 
@@ -297,7 +265,7 @@ def _structured_field(
         if value is None and isinstance(data.get("extracted_data"), dict):
             value = data["extracted_data"].get(request.field_name)
         return _field_from_mapping(data, request.field_name, value, 1.0)
-    # D-016: TypeError is caught here as well as ValueError, so no
+    # TypeError is caught here as well as ValueError, so no
     # model-supplied shape breaches the ladder from this PRIMARY rung.
     except (json.JSONDecodeError, ValueError, TypeError) as e:
         logger.warning(
@@ -414,31 +382,19 @@ class ParseMixin:
 
     @staticmethod
     def _recover_content_from_trace(trace: str) -> str | None:
-        """Recover the answer string from an already-resolved reasoning trace.
+        """Recover the answer from an already-resolved reasoning trace.
 
-        Shared JSON-scan body of ``_extract_content_from_thinking``. Kept as a
-        separate static helper so BOTH the non-streaming reader (which resolves a
-        full ``Message``) and the streaming tail guard (which joins per-chunk
-        ``reasoning_content`` fragments accumulated across the stream) recover
-        content through one identical code path.
-
-        Contract:
-            - Parameter: ``trace`` — the raw reasoning-trace string (already
-              resolved via ``resolve_reasoning_trace``; a non-empty ``str``).
-            - Returns the last balanced JSON object found in ``trace`` (preferred,
-              as the final answer), else the last non-empty line, else ``None``.
-            - Never raises; a span that is not JSON is skipped.
+        Returns the last balanced JSON object in ``trace``, else the last
+        non-empty line, else ``None``. Never raises. The non-streaming reader and
+        the streaming tail guard both recover through this one body.
         """
-        # The objects come from the one string-aware scanner
-        # (`llm.json_extraction.balanced_json_objects`), outermost spans only: a line
-        # scan plus a string-blind brace count returned an inner one-line
-        # fragment or a lone `}` for a pretty-printed object. The last object
-        # wins here (the first-wins split with `extract_json_from_text` is
-        # the open D-023 and stays as it is).
+        # The objects come from the one string-aware scanner, outermost spans
+        # only; never a line scan with a string-blind brace count (it returned
+        # an inner fragment or a lone `}`). The last object wins here, while
+        # `extract_json_from_text` is first-wins.
         objects = balanced_json_objects(trace)
         if objects:
             return objects[-1]
-        # Fallback: use the last substantial line
         lines = [line.strip() for line in trace.strip().split("\n") if line.strip()]
         return lines[-1] if lines else None
 
@@ -464,7 +420,6 @@ class ParseMixin:
         self, content: Any, response: Any
     ) -> ResponseGenerationResponse:
         """The terminal rung: the reply of content that held no usable envelope."""
-        # Extract message from dict content if possible
         if isinstance(content, dict) and "message" in content:
             content = str(content["message"])
         elif isinstance(content, dict) or isinstance(content, list):
@@ -478,8 +433,7 @@ class ParseMixin:
         elif not isinstance(content, str):
             content = str(content)
 
-        # Handle unstructured response (plain text)
-        # In this case, use the entire content as the message
+        # Plain text: the whole content is the message.
         # The terminal rung must stay construct-safe: keep the 5000-char slice, nothing below it catches a raise.
         # Never emit a serialized envelope as user-facing text: recover its `message` or say something generic.
         # Prose that merely contains JSON passes through on purpose: no text shape separates it from a leaked envelope, so never widen the guard.

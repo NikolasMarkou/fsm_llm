@@ -1,14 +1,9 @@
 """Prompt builders for the extraction, classification and response calls.
 
 The builders keep the FSM structure out of the prompts, sanitize the text they embed, filter
-secret-looking context entries, bound the history and wrap JSON data in CDATA. Pass 2 is
-written from the final state of the turn.
-
-The package is the one import surface of the prompt layout (``from fsm_llm.context.layout
-import BasePromptBuilder``); each name is re-exported here from its defining module (``base``,
-``extraction``, ``response``, ``classification``), and a patch or a private-name import aims at
-that module. The sanitizer's tag allow-list and tag pattern (``_SAFE_TAGS``, ``_TAG_PATTERN``)
-stay together on ``BasePromptBuilder`` in ``base``.
+secret-looking context entries, bound the history and wrap JSON data in CDATA. Each name is
+re-exported here from its defining module; a patch or a private-name import aims at that
+module.
 """
 
 from .base import (

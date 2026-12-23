@@ -1,12 +1,7 @@
-"""
-Working memory management for FSM-LLM.
+"""Working memory: named buffers that organize context by function.
 
-Provides structured, named memory buffers for organizing agent context
-by function (core data, scratch/transient, environment/tool results,
-reasoning traces) rather than a flat key-value bag.
-
-Inspired by CoALA (Cognitive Architectures for Language Agents) and
-Cognitive Workspace (CW) research on structured working memory.
+``WorkingMemory`` holds core data, scratch data, tool results and reasoning
+traces in separate buffers instead of one flat key-value bag.
 """
 
 from __future__ import annotations
@@ -61,45 +56,24 @@ def _same_value(current: Any, expected: Any) -> bool:
 class WorkingMemory:
     """Structured working memory with named buffers.
 
-    Organizes context data into functionally distinct buffers:
+    The default buffers are ``core`` (primary conversation data), ``scratch``
+    (transient data of the current step), ``environment`` (tool and API results) and
+    ``reasoning`` (traces, plan state). A write to an unknown buffer creates it.
 
-    - **core**: Primary conversation data (user info, extracted fields,
-      accumulated facts). Persists across state transitions.
-    - **scratch**: Transient data for the current processing step.
-      Intended to be cleared between turns.
-    - **environment**: Tool call results, API responses, file system
-      state. Updated by tool execution handlers.
-    - **reasoning**: Agent reasoning traces, hypotheses, plan state.
-      Used by reasoning-heavy agent patterns.
-
-    Custom buffers can be added at construction or dynamically.
-
-    **Prompt reach (what the LLM and the rules see).** When attached as
-    ``FSMContext.working_memory``, non-hidden buffer data is merged UNDER the
-    flat ``context.data`` (``data`` wins on a key collision) by
-    ``FSMContext.get_merged_data()``. That merge feeds the transition
-    evaluator (a buffer key can satisfy a condition), the Pass-2
-    ``<current_context>`` block at all three response sites (sync, stream,
-    greeting), the Pass-1 per-field extraction prompt (a field whose
-    ``FieldExtractionConfig.context_keys`` is left at ``None``), and both
-    classifier call sites; prompts are scoped by the state's ``read_keys``.
-    A field with explicit ``context_keys`` reads raw ``context.data`` only
-    (narrowed by the state's ``read_keys`` first), and the bulk extraction
-    pass sees ``data`` only. Hidden buffers reach
-    none of these. ``API.update_context`` and handler return values write
-    ``context.data`` only; nothing syncs a buffer into ``data`` or back.
+    Prompt reach: when attached as ``FSMContext.working_memory``, the data of the
+    non-hidden buffers is merged UNDER ``context.data`` (``data`` wins on a key
+    collision) by ``FSMContext.get_merged_data()``. The merge feeds the transition
+    evaluator, the Pass 2 context block, both classifier calls and the prompt of a
+    field whose ``context_keys`` is ``None``. A field with explicit ``context_keys``
+    and the bulk extraction pass read ``context.data`` only. Hidden buffers reach
+    none of these, and nothing syncs a buffer into ``data`` or back.
 
     Example::
 
         memory = WorkingMemory()
         memory.set("core", "user_name", "Alice")
-        memory.set("environment", "search_result", {"title": "..."})
-
-        # Flat view of every buffer
-        all_data = memory.get_all_data()  # {"user_name": "Alice", "search_result": {...}}
-
-        # Search across all buffers
-        results = memory.search("Alice")  # [("core", "user_name", "Alice")]
+        memory.get_all_data()    # {"user_name": "Alice"}
+        memory.search("Alice")   # [("core", "user_name", "Alice")]
     """
 
     def __init__(
@@ -108,25 +82,17 @@ class WorkingMemory:
         initial_data: dict[str, Any] | None = None,
         hidden_buffers: frozenset[str] | set[str] | None = None,
     ) -> None:
-        """Initialize working memory with named buffers.
+        """Create the buffers.
 
         Args:
-            buffers: Buffer names to create. ``None`` (the default) means
-                (core, scratch, environment, reasoning). An explicit empty
-                sequence (``[]`` / ``()``) means NO buffers -- it is not
-                treated as "use the defaults", so ``from_dict({})`` and
-                ``WorkingMemory(buffers=[])`` both yield an empty memory.
-            initial_data: Data to populate the core buffer with. If no
-                ``core`` buffer is among *buffers* the data is dropped and
-                a warning is logged naming the key count and buffer list.
-            hidden_buffers: Buffer names to exclude from aggregate views
-                (``get_all_data``) and ``search``.
-                Hidden buffers carry orchestration metadata that should
-                not appear in LLM prompts.  Defaults to ``{"metadata"}``.
+            buffers: Buffer names. ``None`` means the four defaults; an explicit
+                empty sequence means NO buffers.
+            initial_data: Data for the ``core`` buffer, dropped with a warning
+                when *buffers* names no ``core`` buffer.
+            hidden_buffers: Buffer names kept out of ``get_all_data`` and
+                ``search``. Defaults to ``{"metadata"}``.
 
-        Raises:
-            ValueError: If the reserved name ``"_hidden_buffers"`` appears in
-                *buffers*.
+        Raises ``ValueError`` if *buffers* holds the reserved ``"_hidden_buffers"``.
         """
         # An explicit empty sequence means NO buffers: do NOT write `buffers or DEFAULT_BUFFERS`; a caller that wants the defaults passes None.
         buffer_names = buffers if buffers is not None else DEFAULT_BUFFERS
@@ -155,10 +121,7 @@ class WorkingMemory:
 
     @property
     def hidden_buffers(self) -> frozenset[str]:
-        """Buffer names excluded from aggregate views (read-only).
-
-        Returns the instance's own ``frozenset``, which is already immutable.
-        """
+        """Buffer names excluded from aggregate views (an immutable ``frozenset``)."""
         # Do NOT add a setter: every write goes through the frozenset re-wrap in __init__ and __setstate__.
         return self._hidden_buffers
 
@@ -167,37 +130,16 @@ class WorkingMemory:
     # ------------------------------------------------------------------
 
     def get(self, buffer: str, key: str, default: Any = None) -> Any:
-        """Get a value from a specific buffer.
-
-        Args:
-            buffer: Buffer name.
-            key: Key to look up.
-            default: Value to return if key not found.
-
-        Returns:
-            The value, or *default* if not found.
-
-        Raises:
-            KeyError: If the buffer does not exist.
-        """
+        """Return the value of *key* in *buffer*, or *default*; ``KeyError`` for no buffer."""
         with self._lock:
             if buffer not in self._buffers:
                 raise KeyError(f"Buffer '{buffer}' does not exist")
             return self._buffers[buffer].get(key, default)
 
     def set(self, buffer: str, key: str, value: Any) -> None:
-        """Set a value in a specific buffer.
+        """Set a value, creating the buffer if needed.
 
-        Creates the buffer if it does not exist.
-
-        Args:
-            buffer: Buffer name.
-            key: Key to store.
-            value: Value to store.
-
-        Raises:
-            ValueError: If *buffer* is the reserved name ``"_hidden_buffers"``
-                (see ``to_dict``).
+        Raises ``ValueError`` for the reserved buffer name ``"_hidden_buffers"``.
         """
         with self._lock:
             is_new = buffer not in self._buffers
@@ -209,23 +151,11 @@ class WorkingMemory:
     def set_if(self, buffer: str, key: str, expected: Any, value: Any) -> bool:
         """Compare-and-set one key under the lock; return whether it was written.
 
-        Args:
-            buffer: Buffer name (created when the write happens, as ``set`` does).
-            key: Key to store.
-            expected: The value the key must hold now, or ``MISSING`` for "the key is absent"
-                (set-if-absent). A buffer that does not exist holds no key.
-            value: Value to store when the check passes.
-
-        Returns:
-            True when written, False when the current value was not *expected* (nothing changes).
-
-        Equality is ``==`` only between two values of one built-in scalar type (``int``,
-        ``float``, ``bool``, ``str``, ``bytes``, ``None``...), so no user ``__eq__`` runs under
-        the lock; any other value matches by identity.
-
-        Raises:
-            ValueError: If *buffer* is the reserved name ``"_hidden_buffers"``, whatever
-                *expected* is.
+        *expected* is the value the key must hold now, or ``MISSING`` for "the key is
+        absent" (a buffer that does not exist holds no key). Equality is ``==`` only
+        between two values of one built-in scalar type, so no user ``__eq__`` runs
+        under the lock; any other value matches by identity. Raises ``ValueError``
+        for the reserved buffer name, whatever *expected* is.
         """
         self._check_buffer_name(buffer)
         with self._lock:
@@ -237,15 +167,7 @@ class WorkingMemory:
             return True
 
     def delete(self, buffer: str, key: str) -> bool:
-        """Delete a key from a specific buffer.
-
-        Args:
-            buffer: Buffer name.
-            key: Key to delete.
-
-        Returns:
-            True if the key existed and was deleted, False otherwise.
-        """
+        """Delete a key from a buffer; return whether it existed."""
         with self._lock:
             if buffer not in self._buffers:
                 return False
@@ -255,17 +177,7 @@ class WorkingMemory:
             return False
 
     def get_buffer(self, name: str) -> dict[str, Any]:
-        """Get a copy of all data in a buffer.
-
-        Args:
-            name: Buffer name.
-
-        Returns:
-            Copy of the buffer contents.
-
-        Raises:
-            KeyError: If the buffer does not exist.
-        """
+        """Return a shallow copy of one buffer; ``KeyError`` when it does not exist."""
         with self._lock:
             if name not in self._buffers:
                 raise KeyError(f"Buffer '{name}' does not exist")
@@ -303,26 +215,16 @@ class WorkingMemory:
     # ------------------------------------------------------------------
 
     def get_all_data(self) -> dict[str, Any]:
-        """Flatten all buffers into a single dict.
+        """Flatten the non-hidden buffers into one dict.
 
-        When the same key exists in multiple buffers, the **core** buffer
-        wins; among the others the most recently created buffer wins
-        (non-core buffers are merged in creation order, so a later buffer
-        overwrites an earlier one's value for the same key). Hidden
-        buffers are never merged.
-
-        Returns:
-            Merged dictionary of all buffer contents.
+        On a key collision the ``core`` buffer wins; among the others the buffer
+        created last wins.
         """
         with self._lock:
             return self._get_all_data_locked()
 
     def _get_all_data_locked(self) -> dict[str, Any]:
-        """Lock-free body of :meth:`get_all_data`.
-
-        Caller MUST already hold ``self._lock``: the merge is the one body behind the
-        lock, so a caller already inside the lock does not re-acquire it.
-        """
+        """Body of :meth:`get_all_data`. Caller MUST already hold ``self._lock``."""
         merged: dict[str, Any] = {}
         shadowed: list[str] = []
 
@@ -352,20 +254,11 @@ class WorkingMemory:
     # ------------------------------------------------------------------
 
     def search(self, query: str, limit: int = 20) -> list[tuple[str, str, Any]]:
-        """Search across all buffers for keys or values matching a query.
+        """Search the non-hidden buffers for a case-insensitive substring.
 
-        Performs case-insensitive substring matching on:
-        - Key names
-        - String values
-        - String representations of non-string values
-
-        Args:
-            query: Search string.
-            limit: Maximum number of results to return.
-
-        Returns:
-            List of (buffer_name, key, value) tuples, ordered by
-            buffer priority (core first).
+        A key name, a string value or the ``str()`` of any other value may match.
+        Returns at most *limit* ``(buffer_name, key, value)`` tuples, the ``core``
+        buffer first.
         """
         if not query:
             return []
@@ -449,23 +342,12 @@ class WorkingMemory:
     _HIDDEN_BUFFERS_DICT_KEY = "_hidden_buffers"
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize to a plain dict of dicts, plus the hidden-buffer set.
+        """Serialize to a dict of buffer name to contents, plus the hidden-buffer set.
 
-        The copy is SHALLOW: only the buffer mappings are copied. Buffer
-        VALUES are shared by reference with the live memory, so mutating a
-        nested list/dict inside the returned structure mutates the buffer
-        (and vice versa). Mirrors the caveat on
-        ``FSMManager.get_conversation_snapshot`` in ``engine/fsm/snapshots.py``; deep-copy
-        the result if you need isolation.
-
-        Returns:
-            Dictionary mapping buffer names to their contents, PLUS one extra
-            ``"_hidden_buffers"`` key (sorted list of hidden buffer names), so
-            ``from_dict()`` round-trips a custom ``hidden_buffers`` set.
-            ``"_hidden_buffers"`` is not a buffer name and CANNOT become one: every
-            path that creates a buffer goes through ``_create_buffer_locked()``,
-            which raises ``ValueError`` for it (a buffer of that name would be
-            overwritten here, contents and all).
+        The extra key ``"_hidden_buffers"`` (a sorted list) lets ``from_dict()``
+        restore a custom hidden set; it is reserved and can never be a buffer name.
+        The copy is SHALLOW: buffer values are shared by reference with the live
+        memory, so deep-copy the result if you need isolation.
         """
         # The hidden-buffer set is embedded in the same flat dict under `"_hidden_buffers"` so a round trip keeps it; `from_dict()` MUST pop it first.
         with self._lock:
@@ -485,30 +367,15 @@ class WorkingMemory:
         # import annotations`. Same type as before — annotation-only.
         hidden_buffers: frozenset[str] | builtins.set[str] | None = None,
     ) -> WorkingMemory:
-        """Deserialize from a plain dict of dicts.
+        """Build a memory from the dict ``to_dict()`` returns.
 
-        Args:
-            data: Dictionary mapping buffer names to their contents. May also
-                carry the ``"_hidden_buffers"`` key ``to_dict()`` emits: it is
-                popped before the remaining keys are treated as buffer names, and
-                used as the DEFAULT hidden-buffer set.
-            hidden_buffers: Buffer names to exclude from aggregate views.
-                Takes precedence over an embedded ``"_hidden_buffers"`` key
-                in *data* when both are given.
-                Defaults to ``DEFAULT_HIDDEN_BUFFERS`` when NEITHER is given
-                (e.g. a hand-built dict with no such key).
+        An embedded ``"_hidden_buffers"`` key of *data* is popped first and is the
+        default hidden set; *hidden_buffers* wins over it, and with neither the set
+        is ``DEFAULT_HIDDEN_BUFFERS``.
 
-        Returns:
-            New WorkingMemory instance.
-
-        Raises:
-            ValueError: If a buffer body is not a ``dict`` (``None``
-                included -- a corrupted session file must fail loudly, not
-                restore as an empty buffer), or if the embedded
-                ``"_hidden_buffers"`` value is not a ``list``/``tuple``/
-                ``set``/``frozenset`` whose elements are all ``str`` (a
-                bare ``str`` is rejected, never iterated character by
-                character). The message names the offending buffer / key.
+        Raises ``ValueError`` if a buffer body is not a ``dict`` (``None`` included),
+        or the embedded hidden set is not a list, tuple, set or frozenset of ``str``
+        (a bare ``str`` is refused).
         """
         data = dict(data)  # shallow copy: never mutate the caller's dict
         embedded_hidden = data.pop(cls._HIDDEN_BUFFERS_DICT_KEY, None)
@@ -539,12 +406,9 @@ class WorkingMemory:
     # These hooks serve copy, deepcopy and pickle: the unpicklable lock is EXCLUDED from the state and rebuilt, never shared with a copy.
     # Copy the buffer mappings INSIDE the lock (a live reference raced a concurrent `set()`); do NOT turn the rebuild back into a bare reference.
     def __getstate__(self) -> dict[str, Any]:
-        """Return a picklable SNAPSHOT: everything except the unpicklable lock.
+        """Return a picklable snapshot without the lock, built while it is held.
 
-        The snapshot is materialised while the lock is held, so a concurrent
-        writer can neither corrupt the copier's iteration nor be observed
-        half-applied. Buffered values are shared by reference; only the
-        mappings are rebuilt.
+        Only the buffer mappings are rebuilt; buffered values are shared by reference.
         """
         with self._lock:
             return {

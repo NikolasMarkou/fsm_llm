@@ -30,15 +30,14 @@ from .filtering import filter_context_tree, redact_non_json_leaf
 class ContextCompactor:
     """Configurable context compaction for FSM conversations.
 
-    Removes transient keys each turn and prunes state-specific keys on
-    transitions.  Designed to be used as handler callbacks via the fluent
-    ``HandlerBuilder`` API::
+    ``compact`` clears *transient_keys* every turn and ``prune`` clears the keys
+    *prune_on_entry* maps to a state when that state is entered. Both are handler
+    callbacks::
 
         compactor = ContextCompactor(
-            transient_keys={"action_result", "action_errors"},
-            prune_on_entry={"review": {"structure_done", "connections_done"}},
+            transient_keys={"action_result"},
+            prune_on_entry={"review": {"structure_done"}},
         )
-
         api.register_handler(
             api.create_handler("compactor")
             .at(HandlerTiming.PRE_PROCESSING)
@@ -49,11 +48,6 @@ class ContextCompactor:
             .at(HandlerTiming.POST_TRANSITION)
             .do(compactor.prune)
         )
-
-    Args:
-        transient_keys: Keys cleared every turn (PRE_PROCESSING).
-        prune_on_entry: Mapping of ``state_name`` → set of keys to clear
-            when that state is entered (POST_TRANSITION).
     """
 
     def __init__(
@@ -72,14 +66,10 @@ class ContextCompactor:
         }
 
     def compact(self, context: dict[str, Any]) -> dict[str, Any]:
-        """Clear transient keys from the previous turn.
+        """Clear the transient keys of the previous turn (a ``PRE_PROCESSING`` callback).
 
-        Intended as a ``PRE_PROCESSING`` handler callback. Returns ``None`` for every transient key
-        holding a value in *context* (``context.commit.clear_keys_delta``, the one clear rule).
-
-        Only the delta is returned: this method never touches ``context.data`` or
-        ``context.metadata``. The deletion, and the cleanup of the key's provenance digest, happen in
-        ``merge_delta`` of ``MessagePipeline.execute_handlers``, as for every handler delta.
+        Returns a delta of ``None`` for every transient key holding a value in
+        *context*; it never touches ``context.data`` itself.
         """
         removals = clear_keys_delta(self.transient_keys, context)
         if removals:
@@ -87,10 +77,10 @@ class ContextCompactor:
         return removals
 
     def prune(self, context: dict[str, Any]) -> dict[str, Any]:
-        """Clear state-specific keys when entering a new state.
+        """Clear state-specific keys on entry (a ``POST_TRANSITION`` callback).
 
-        Intended as a ``POST_TRANSITION`` handler callback. Reads ``_current_state`` (set by the
-        pipeline on every transition) to choose the keys. Returns a delta only, like ``compact``.
+        Reads ``_current_state`` to choose the keys. Returns a delta only, like
+        ``compact``.
         """
         target = context.get("_current_state", "")
         removals = clear_keys_delta(self.prune_on_entry.get(target, set()), context)
@@ -105,29 +95,15 @@ class ContextCompactor:
         conversation: Any,
         llm_interface: LLMInterface | None = None,
     ) -> str | None:
-        """Summarize older conversation exchanges into a compact representation.
+        """Summarize the exchanges of *conversation* into ``conversation.summary``.
 
-        If *llm_interface* is provided, uses it to generate an LLM-powered
-        summary. Otherwise, falls back to a simple text concatenation of
-        message previews.
-
-        This method is designed to be called explicitly or registered as a
-        handler callback. It updates ``conversation.summary`` in place and
-        returns the summary text.
-
-        Args:
-            conversation: A ``Conversation`` instance whose exchanges
-                should be summarized.
-            llm_interface: Optional ``LLMInterface`` for LLM-powered
-                summarization. If ``None``, uses simple text extraction.
-
-        Returns:
-            The summary text, or ``None`` if no exchanges to summarize.
+        With an *llm_interface* the summary is one model call; without one, or when
+        that call fails (a WARNING), it is the joined message previews. The summary
+        is stored in place and returned; ``None`` when there is no exchange.
         """
         if not hasattr(conversation, "exchanges") or not conversation.exchanges:
             return None
 
-        # Build text from all exchanges for summarization
         lines = exchange_preview_lines(conversation.exchanges, 200)
 
         if not lines:
@@ -176,27 +152,14 @@ def clean_context_keys(
 ) -> dict[str, Any]:
     """Clean invalid keys from context data, at every nesting level.
 
-    Drops empty-string keys, internal-prefixed keys and, by default, ``None`` values. Empty lists
-    and empty strings are preserved as they can be semantically meaningful (e.g.
-    ``{"allergies": []}`` means "no allergies"), at every depth. A secret-looking entry is only
-    warned about unless *strip_forbidden_keys* is set. A value that is not JSON-native is
-    redacted, and a non-``str`` key skips the name checks with a WARNING.
+    Drops empty-string keys, internal-prefixed keys and, by default, ``None`` values.
+    Empty lists and empty strings are kept (``{"allergies": []}`` means "no
+    allergies"). A secret-looking entry is only warned about unless
+    *strip_forbidden_keys* is set. A value that is not JSON-native is redacted, and
+    a non-``str`` key skips the name checks with a WARNING.
 
-    The same filter applies recursively to nested dicts and to dicts inside lists and tuples, so
-    ``{"user": {"password": "x"}}`` and ``{"users": [{"password": "x"}]}`` are treated like their
-    flat equivalents. Recursion is bounded at ``MAX_CONTEXT_FILTER_DEPTH``; anything deeper, and
-    a reference cycle, is dropped rather than passed through unfiltered.
-
-    Args:
-        data: Dictionary to clean
-        conversation_id: For logging context
-        remove_none_values: Remove keys with None values
-        strip_forbidden_keys: Remove keys matching forbidden security patterns
-            (password, secret, token, api_key) instead of just warning
-
-    Returns:
-        Cleaned dictionary with invalid keys removed. Nested dicts/lists are
-        rebuilt (new objects); scalar values are returned unchanged.
+    Anything nested deeper than ``MAX_CONTEXT_FILTER_DEPTH``, and a reference cycle,
+    is dropped, never passed through unfiltered. *conversation_id* is for logging.
     """
     log = logger.bind(conversation_id=conversation_id)
     removed_keys: list[str] = []
@@ -205,9 +168,8 @@ def clean_context_keys(
     def should_drop(key: Any, value: Any, full_key: str) -> str | None:
         """Return a removal reason, or ``None`` to keep ``key``.
 
-        The ``isinstance(key, str)`` guard stays ABOVE the emptiness check (below it, the falsy
-        non-``str`` keys ``0``, ``False`` and ``()`` were dropped as empty), and a non-``str`` key
-        is logged at WARNING, never skipped silently.
+        The ``isinstance(key, str)`` guard stays ABOVE the emptiness check (else the
+        falsy non-``str`` keys ``0``, ``False`` and ``()`` are dropped as empty).
         """
         if not isinstance(key, str):
             log.warning(
@@ -219,22 +181,18 @@ def clean_context_keys(
                 return "None value"
             return None
 
-        # Check for empty-string keys
         if not key:
             return "empty key"
 
-        # Check for None values
         if remove_none_values and value is None:
             return "None value"
 
-        # Check for internal prefix patterns
         if has_internal_prefix(key):
             return "internal key prefix"
 
-        # Check for forbidden security patterns. `value` feeds layer 2
-        # (the value-shape check), which decides the ambiguous
-        # `<qualifier>_key` shape on the VALUE's shape -- the NAME cannot
-        # separate `stripe_key` from `order_key`.
+        # `value` feeds the value-shape check, which decides an ambiguous
+        # `<qualifier>_key` name: the NAME cannot separate `stripe_key` from
+        # `order_key`.
         if is_forbidden_context_entry(key, value):
             if strip_forbidden_keys:
                 return "forbidden security pattern"

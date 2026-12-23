@@ -26,19 +26,9 @@ def _fill_empty_user_turns(
 ) -> list[dict[str, Any]]:
     """Give every user turn without text a provider-safe content.
 
-    Args:
-        messages: the provider message list of one request. A ``user``
-            content of ``None`` means there is no user message; a string is
-            the user's message, empty or not.
-
-    Returns:
-        A new list of new dicts. A ``user`` content of ``None`` becomes
-        ``NEUTRAL_USER_TURN``, a ``""`` or whitespace-only one becomes
-        ``EMPTY_USER_MESSAGE_TURN``; every other message is copied unchanged
-        (an ``assistant`` tool-call message keeps ``content: None`` and its
-        ``tool_calls``). The input is not mutated.
-
-    Failure mode: none, never raises for a list of dicts.
+    Returns a new list of new dicts. A ``user`` content of ``None`` (no user message)
+    becomes ``NEUTRAL_USER_TURN``, a blank one ``EMPTY_USER_MESSAGE_TURN``; every other
+    message is copied unchanged (an assistant tool-call message keeps ``content: None``).
     """
     # `None` and an empty string are different facts: never collapse them, a filler turn sent for a real empty message reads as the user's utterance.
     filled: list[dict[str, Any]] = []
@@ -82,15 +72,9 @@ def _connection_params(
 ) -> dict[str, Any]:
     """The connection part of a provider request: model, kwargs, timeout, retries.
 
-    Interface contract (shared by ``LiteLLMInterface._build_call_params`` and
-    ``LiteLLMEmbedder.embed``):
-    - ``kwargs``: the owner's constructor kwargs (``api_key``, ``api_base``,
-      ...); keys in ``reserved`` are dropped, the rest go first so the
-      explicit params below cannot be overridden by them.
-    - ``timeout``: sent when not ``None``. ``retries``: sent as the SDK's
-      ``max_retries`` when above 0, otherwise omitted (SDK default).
-    - Returns a new dict; the caller adds its call-specific params. Never
-      raises.
+    ``kwargs`` are the owner's constructor kwargs; keys in ``reserved`` are dropped and
+    the rest go first, so they cannot override the explicit params. ``timeout`` is sent
+    when not ``None``; ``retries`` as the SDK's ``max_retries`` when above 0.
     """
     params: dict[str, Any] = {
         **{k: v for k, v in kwargs.items() if k not in reserved},
@@ -106,11 +90,7 @@ def _connection_params(
 
 
 class RequestMixin:
-    """The provider request builder of ``LiteLLMInterface``: ``_build_call_params`` and
-    the model-specific parameters.
-
-    Mixed into ``LiteLLMInterface``; ``self`` is that interface.
-    """
+    """The provider request builder of ``LiteLLMInterface``, mixed into it."""
 
     if TYPE_CHECKING:
         # Provided by ``LiteLLMInterface`` (declared for mypy only).
@@ -135,46 +115,24 @@ class RequestMixin:
         temperature: float | None = None,
         max_tokens: int | None = None,
     ) -> dict[str, Any]:
-        """
-        Build the ``litellm.completion(**call_params)`` kwargs shared by
-        ``_make_llm_call`` (non-streaming), ``generate_response_stream`` and
-        ``complete``. A user turn without text is filled by
-        ``_fill_empty_user_turns`` (``None``: the neutral instruction; empty
-        string: the empty-message placeholder); no other message is touched
-        and the caller's list is not mutated.
+        """Build the ``litellm.completion(**call_params)`` kwargs of every request.
 
         This is the one request builder: do not split it per caller, do not change
         ``max_retries`` to ``num_retries``, and ``stream=True`` only adds
-        ``"stream": True``.
+        ``"stream": True``. A user turn without text is filled by
+        ``_fill_empty_user_turns``; the caller's list is not mutated.
 
-        Args:
-            messages: Message list for LLM
-            call_type: Type of call for optimization
-            response_format: Optional response format override for constrained
-                decoding (e.g., JSON schema enforcement).
-            stream: Whether this call is a streaming call (adds
-                ``"stream": True``; never applies the forced-structured-output
-                branch, though that branch's own ``call_type`` gate already
-                makes it a no-op for the streaming caller's call_type).
-            tools: OpenAI function schemas (``complete`` only). Sent as given,
-                with ``tool_choice`` (``"auto"`` when ``None``), and never
-                gated on litellm's supported-params list: it omits tools for
-                models that call them natively (``ollama/``). The caller never
-                passes ``response_format`` with tools (``CompletionRequest``
-                refuses it).
-            tool_choice: see ``tools``.
-            temperature: per-call temperature; ``None`` keeps the interface's.
-            max_tokens: per-call max tokens; ``None`` keeps the interface's.
+        ``response_format`` is sent only when the model supports it (else a
+        WARNING). ``tools`` are sent as given, with ``tool_choice`` (``"auto"`` when
+        ``None``), and never gated on litellm's supported-params list: it omits
+        tools for models that call them natively. ``temperature`` and
+        ``max_tokens`` are per call; ``None`` keeps the interface's.
 
-        Returns:
-            The kwargs dict ready to pass to ``litellm.completion(**...)``.
+        Raises ``ValueError`` for ``tools`` and a ``response_format`` in one request.
         """
-        # Check for structured output support
         supported_params = self._supported_openai_params()
 
-        # The connection part (kwargs first, then model, timeout, max_retries;
-        # retry-layer rationale at _connection_params) is shared with
-        # LiteLLMEmbedder.
+        # The connection part is shared with LiteLLMEmbedder.
         call_params = _connection_params(
             self.model,
             self.kwargs,
@@ -201,14 +159,10 @@ class RequestMixin:
             call_params["tools"] = tools
             call_params["tool_choice"] = "auto" if tool_choice is None else tool_choice
 
-        # Add structured output if supported and beneficial.
-        # Do NOT force structured output for response_generation — the
-        # response is user-facing natural language, not structured data
-        # UNLESS an explicit response_format was provided (e.g., for
-        # schema-enforced agent output). This branch never fires for a
-        # streaming call: streaming's call_type is always
-        # "response_generation", never "data_extraction"/"field_extraction".
-        # It never fires for a tool turn either (see the tool rules above).
+        # Do NOT force structured output for response_generation: the reply is
+        # user-facing natural language unless an explicit response_format was
+        # given. So this branch never fires for a streaming call (its call_type
+        # is always "response_generation") and never for a tool turn.
         if (
             tools is None
             and supported_params
@@ -224,9 +178,8 @@ class RequestMixin:
             else:
                 call_params["response_format"] = {"type": "json_object"}
 
-        # Apply explicit response_format override (e.g., from output_schema).
-        # This allows schema-enforced output for response_generation calls
-        # when the caller provides a JSON schema.
+        # An explicit response_format (e.g. from output_schema) overrides the
+        # forced one, also for a response_generation call.
         if (
             response_format is not None
             and supported_params
@@ -258,9 +211,9 @@ class RequestMixin:
     def _typed_field_format(self, field_type: str) -> dict[str, Any] | None:
         """The ``response_format`` of one field extraction, when its type decides it.
 
-        Ollama only: a field-typed grammar, so the model cannot wrap the answer in an
-        object (LV-01, ``llm/ollama.py``). ``None`` for every other provider, which
-        keeps the builder's own ``json_object`` format.
+        Ollama only: a field-typed grammar, so the model cannot wrap the answer in
+        an object. ``None`` for every other provider, which keeps the builder's own
+        ``json_object`` format.
         """
         if not is_ollama_model(self.model):
             return None
@@ -274,19 +227,14 @@ class RequestMixin:
         response_format: dict[str, Any] | None = None,
         tool_turn: bool = False,
     ) -> None:
-        """Apply model-specific parameters to the LLM call.
+        """Apply provider quirks (Ollama's thinking mode) to *call_params* in place.
 
-        Handles quirks of specific model providers (e.g. Ollama's thinking
-        mode) by mutating *call_params* in place. A call is structured
-        (temperature 0 on Ollama) when its call type parses JSON, or when it
-        sends a ``response_format`` and its call type is not free text (Pass
-        2 keeps the user's temperature with an ``output_schema``). A tool
-        turn (``tool_turn``) is never structured, whatever its call type.
+        A call is structured (temperature 0 on Ollama) when its call type parses
+        JSON, or when it sends a ``response_format`` and its call type is not free
+        text (Pass 2 keeps the user's temperature with an ``output_schema``). A
+        tool turn (``tool_turn``) is never structured, whatever its call type.
         """
         # On Ollama a response_format call runs at temperature 0 unless its call type is free text, and a tool turn keeps the caller's temperature.
-        # Ollama: disable thinking mode and force deterministic output
-        # for structured calls (data extraction, classification, a
-        # response_format completion).
         profile = profile_of(call_type)
         is_structured = not tool_turn and (
             profile.json_reply

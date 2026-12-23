@@ -3,11 +3,6 @@
 A call type is the free-string label of one model call. Every rule of this layer that reads it
 (the forced ``response_format`` and the Ollama temperature of the request builder, the Ollama
 schema, the usage kind, the purpose a logged call implies) reads it here.
-
-Interface contract:
-    - ``CALL_PROFILES``: the profile of every call type the framework knows, read-only.
-    - ``profile_of(call_type) -> CallProfile``: that profile, else the all-default one (a
-      ``complete`` request of the caller's own type). Never raises for a ``str``.
 """
 
 from __future__ import annotations

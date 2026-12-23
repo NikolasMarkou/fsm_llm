@@ -2,26 +2,8 @@
 
 ``LLMInterface`` has one request primitive, ``complete`` (tool calling, plain and structured
 completion), and the calls of the 2-pass pipeline: ``extract_field`` and ``extract_bulk_data``
-(Pass 1, no user-facing text), ``generate_response`` and ``generate_response_stream`` (Pass 2,
-written from the state after the transition). Each has an async twin (``acomplete`` and so on).
-Transitions are decided by rules; a model is asked only to break a tie, through the
-classifier. The layer imports only ``core`` and the kernel.
-
-``__init__`` re-exports the public names with a static ``__all__``; a private helper is
-imported from its defining module.
-
-- ``interface``: ``LLMInterface``, ``tool_exchange``, ``check_tool_transcript``,
-  ``resolve_model``, ``PLACEHOLDER_MODEL``, the connection defaults.
-- ``providers.litellm``: ``LiteLLMInterface`` and the ONE ``import litellm`` of the package
-  with its environment guard and banner setting; ``providers.request``: the one provider
-  request builder; ``providers.call`` and ``providers.send``: the non-streaming call and what
-  surrounds a send; ``providers.reply``: the reader of a ``complete`` reply and of a garbled
-  tool-call error; ``providers.embedder``: ``LiteLLMEmbedder``.
-- ``usage``: the per-instance provider-call meter.
-- ``observer``, ``purpose``, ``failures``: the request seam and the labels of the event log.
-- ``parsing``, ``text``, ``json_extraction``: reply parsing and reply text helpers.
-- ``ollama``: Ollama parameter helpers; ``similarity``: ``EmbedTextsFn`` and
-  ``cosine_similarity``.
+(Pass 1), ``generate_response`` and ``generate_response_stream`` (Pass 2). Each has an async
+twin (``acomplete`` and so on). The layer imports only ``core`` and the kernel.
 
 ``completion``, ``embedding`` and ``get_supported_openai_params`` are NOT names of this
 package: a test replaces them on the module whose code looks them up

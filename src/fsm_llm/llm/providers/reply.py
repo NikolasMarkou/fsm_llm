@@ -1,10 +1,8 @@
 """Reading what litellm gives back for a ``complete`` request: the reply normaliser and the
 garbled-tool-call test of a provider error.
 
-Imports no litellm (``providers/litellm.py`` owns that import): a reply is read by attribute,
-in the OpenAI shape litellm returns (``choices[0].message``, ``tool_calls``, JSON-text
-arguments), and an error by the text litellm surfaces. ``is_malformed_tool_call_error`` and
-``decode_tool_arguments`` are re-exported by ``fsm_llm.llm``.
+Imports no litellm: a reply is read by attribute, in the OpenAI shape litellm returns, and
+an error by the text litellm surfaces.
 """
 
 from __future__ import annotations
@@ -27,14 +25,10 @@ from fsm_llm.logging import logger
 def is_malformed_tool_call_error(exc: BaseException, *, tools_sent: bool) -> bool:
     """Whether a provider error is a garbled TOOL CALL rather than an outage.
 
-    Interface contract (caller: ``LiteLLMInterface.complete``):
-        - ``tools_sent``: whether the failed request carried tools. A request
-          without tools cannot garble a tool call, so it is never one.
-        - Returns ``True`` only when the error text contains one of
-          ``MALFORMED_TOOL_CALL_MARKERS`` (case-insensitive); everything not
-          positively identified is ``False`` (fail closed: an unrecognised
-          failure stays a failure).
-        - Never raises.
+    A request without tools (``tools_sent`` false) cannot garble a tool call.
+    True only when the error text contains one of
+    ``MALFORMED_TOOL_CALL_MARKERS`` (case-insensitive); fail closed: an
+    unrecognised failure stays a failure. Never raises.
     """
     if not tools_sent:
         return False
@@ -45,12 +39,9 @@ def is_malformed_tool_call_error(exc: BaseException, *, tools_sent: bool) -> boo
 def decode_tool_arguments(raw: Any) -> dict[str, Any] | None:
     """The arguments of one tool call as a dict, or ``None`` when malformed.
 
-    Interface contract (caller: the ``complete`` reply normaliser):
-        - A dict is returned as-is. A JSON string is decoded and must decode
-          to an object. ``None`` or blank text means "no arguments": ``{}``.
-        - Anything else (undecodable text; a JSON array, number, string or
-          ``null``; any other type) returns ``None``: the call must not run.
-        - Never raises.
+    A dict is returned as-is. A JSON string must decode to an object. ``None``
+    or blank text means "no arguments": ``{}``. Anything else returns ``None``:
+    the call must not run. Never raises.
     """
     if raw is None:
         return {}
@@ -67,28 +58,16 @@ def decode_tool_arguments(raw: Any) -> dict[str, Any] | None:
 def _completion_response(response: Any) -> CompletionResponse:
     """Normalise one provider reply into a ``CompletionResponse``.
 
-    Contract:
-        - No reply or no ``choices``: ``LLMResponseError("Empty response from
-          LLM")``. A choice without ``message`` or a message without
-          ``content`` (or another unreadable shape): ``LLMResponseError``
-          ("Malformed LLM response shape: ...") chained from the error.
-        - ``content`` is the text when it is a non-empty ``str``; a ``dict``
-          content is sent back as its JSON text; empty content is ``None``.
-          With no tool call, an empty content is recovered from the reasoning
-          trace (``resolve_reasoning_trace``); with tool calls it is not
-          (``content: None`` is their normal shape).
-        - ``tool_calls`` is absent, ``None``, empty, or an iterable of calls
-          (a list in every litellm reply), read once into a list; a ``str``,
-          ``bytes``, mapping or non-iterable is ``LLMResponseError``
-          ("Malformed LLM response shape: ...").
-        - Tool calls: every call needs a non-empty ``str`` id, unique within
-          the turn, a function name and arguments that decode to a JSON object
-          (``decode_tool_arguments``); if ANY call fails that, the turn is
-          ``malformed`` with no calls, the valid ones included, and its text
-          kept.
-        - Total: returns a ``CompletionResponse`` or raises
-          ``LLMResponseError``, never another exception, whatever the reply's
-          shape (``complete`` also wraps anything unforeseen raised here).
+    - No reply or no ``choices`` is ``LLMResponseError("Empty response from LLM")``;
+      any other unreadable shape is ``LLMResponseError`` ("Malformed LLM response
+      shape: ...").
+    - ``content`` is the text when it is a non-empty ``str``; a ``dict`` content
+      becomes its JSON text. With no tool call, an empty content is recovered from
+      the reasoning trace; with tool calls it stays ``None`` (their normal shape).
+    - Every tool call needs a non-empty ``str`` id, unique within the turn, a
+      function name and arguments that decode to a JSON object; if ANY call fails
+      that, the turn is ``malformed`` with no calls and its text kept.
+    - Total: never raises anything but ``LLMResponseError``.
     """
     choices = getattr(response, "choices", None) if response else None
     if not choices:

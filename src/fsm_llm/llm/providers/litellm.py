@@ -1,11 +1,10 @@
 """``LiteLLMInterface``: the provider implementation, and the ONE module of the package that
 imports litellm.
 
-This module owns the ``import litellm`` line with its ``LITELLM_MODE`` guard, the
-``suppress_debug_info`` setting, and the ``completion``, ``acompletion`` and
-``get_supported_openai_params`` bindings the interface looks up; ``embedding`` and
-``aembedding`` are bound here for ``providers/embedder.py``. A test that replaces a provider
-call patches the module that looks it up.
+It owns the ``import litellm`` line with its ``LITELLM_MODE`` guard, the ``suppress_debug_info``
+setting and the provider bindings (``embedding`` and ``aembedding`` are bound here for
+``providers/embedder.py``). A test that replaces a provider call patches the module that looks
+it up.
 """
 
 from __future__ import annotations
@@ -90,7 +89,7 @@ _APOLOGY_COUNT_LOCK = threading.Lock()
 
 # Top-level keys of the bulk-extraction envelope the pipeline asks for
 # (`{"extracted_data": {...}, "confidence": ..., "reasoning": ...}`). Dropped
-# from a FLAT reply's data in `extract_bulk_data` (D-009, audit D4).
+# from a FLAT reply's data in `extract_bulk_data`.
 _BULK_ENVELOPE_KEYS = frozenset({"confidence", "reasoning"})
 
 
@@ -101,16 +100,17 @@ litellm.suppress_debug_info = True
 class LiteLLMInterface(
     RequestMixin, ParseMixin, CallMixin, SendMixin, LLMInterface, _Metered
 ):
-    """
-    LiteLLM-based implementation supporting multiple providers.
+    """The LiteLLM implementation of ``LLMInterface``, for any provider litellm routes.
 
-    This implementation uses LiteLLM to communicate with various LLM providers
-    while maintaining the 2-pass architecture interface.
+    Each ``a*`` method is the one body and the sync name is ``run_sync`` (a stream:
+    ``iterate_sync``) over it. Every public method raises ``LLMResponseError`` for a
+    provider, network or parse failure, chained from its cause. Each request is
+    counted once on the instance's usage meter (``usage()``, ``reset_usage()``).
     """
 
     # (model, result) of the last successful get_supported_openai_params call.
     _supported_params_memo: tuple[str, list[str] | None] | None = None
-    # Times the D-020 apology retry fired on this instance (read-only for callers).
+    # Times the apology retry fired on this instance (read-only for callers).
     apology_retry_count: int = 0
     # Every request goes through ``_send`` or ``_asend`` (one send family), so the request
     # observer sees it.
@@ -130,46 +130,25 @@ class LiteLLMInterface(
         retries: int = 0,
         **kwargs,
     ):
-        """
-        Initialize LiteLLM interface with configuration.
+        """Configure the connection.
 
         Args:
-            model: Model identifier (e.g., "gpt-4o", "claude-3-opus")
-            api_key: Optional API key (uses environment if not provided)
-            temperature: Sampling temperature (0.0-1.0)
-            max_tokens: Maximum tokens for responses
-            timeout: Timeout in seconds for LLM API calls (None for no timeout)
-            retries: Number of ADDITIONAL attempts the provider SDK makes after a
-                failed call, i.e. `retries=N` yields at most N+1 provider requests.
-                Only TRANSIENT failures are retried (connection errors, timeouts,
-                429, 5xx). Deterministic client errors are NOT retried: a 400 bad
-                request or a 401 auth failure costs exactly one request and fails
-                immediately, so a malformed prompt or a wrong API key does not
-                multiply in cost.
+            model: Model identifier as litellm names it (e.g. "gpt-4o").
+            api_key: Optional API key, sent per request and never written to the
+                environment; without it the provider's environment variable is used.
+            temperature: Sampling temperature, 0.0 to 2.0.
+            max_tokens: Maximum tokens of a reply, at least 1.
+            timeout: Seconds one provider call may take (``None`` for no timeout).
+            retries: ADDITIONAL attempts the provider SDK makes after a transient
+                failure (connection error, timeout, 429, 5xx; never a 400 or 401).
+                The value REPLACES the SDK's own retry count: at 0 or below nothing
+                is sent and the SDK default applies, so a small positive value can
+                lower resilience. Ignored by providers not routed through the
+                OpenAI SDK (Ollama).
+            **kwargs: Additional LiteLLM parameters, sent with every request.
 
-                This parameter REPLACES the provider SDK's own retry count rather
-                than adding to it. Retry is NOT off by default: with `retries=0`
-                the parameter is omitted entirely and the SDK's built-in default
-                (2 additional attempts on transient errors, with exponential
-                backoff) still applies — the request carries no retry setting of ours.
-                The practical consequence is that `retries=1` LOWERS resilience
-                below the default; only values >= 3 increase it. Measured against
-                a local server returning a persistent 429: omitted -> 3 requests,
-                retries=1 -> 2, retries=2 -> 3, retries=4 -> 5.
-
-                PROVIDER-DEPENDENT: this parameter is honored by providers routed
-                through the OpenAI SDK. It is a NO-OP for providers that are not
-                (measured: `ollama_chat/*` and `ollama/*` make exactly 1 request
-                regardless of `retries`). Setting it against ollama neither helps
-                nor hurts; it is silently ignored.
-
-                Cost: retries multiply worst-case wall clock per turn on transient
-                failures, roughly (N+1) x timeout plus the SDK's backoff waits.
-                Backoff behavior is the SDK's own and is not configured here.
-
-                Values <= 0 are treated as "leave the SDK default alone" (no
-                validation ceremony).
-            **kwargs: Additional LiteLLM parameters
+        Raises ``ValueError`` for a blank *model*, a temperature outside the range
+        or ``max_tokens`` below 1.
         """
         _checked_model(model)
         if not 0.0 <= temperature <= 2.0:
@@ -187,13 +166,12 @@ class LiteLLMInterface(
         self.kwargs = kwargs
         _warn_reserved_kwargs("LiteLLMInterface", kwargs, RESERVED_LLM_CALL_KWARGS)
 
-        # Configure API keys based on model type
         self._configure_api_keys(api_key)
 
         logger.info(f"Initialized LiteLLM interface with model: {model}")
 
     def _configure_api_keys(self, api_key: str | None) -> None:
-        """Configure API keys via kwargs (avoids global os.environ mutation)."""
+        """Keep the API key in ``self.kwargs``; never write it to ``os.environ``."""
         if not api_key:
             logger.debug("No API key provided, using environment variables")
             return
@@ -204,11 +182,9 @@ class LiteLLMInterface(
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        """
-        Generate response using LLM focused on final state context.
+        """Generate the user-facing reply of Pass 2 (``run_sync`` over the twin).
 
-        This method creates prompts that generate appropriate user-facing responses
-        based on the final state context and all extracted information.
+        A reply with no usable text is retried once.
         """
         return run_sync(self.agenerate_response(request))
 
@@ -224,13 +200,11 @@ class LiteLLMInterface(
                 f"Final state context: current state, transition: {request.transition_occurred}"
             )
 
-            # Prepare messages for response generation
             messages: list[dict[str, str | None]] = [
                 {"role": "system", "content": request.system_prompt},
                 {"role": "user", "content": request.user_message},
             ]
 
-            # Get LLM response
             response = await acall(
                 self,
                 "_make_llm_call",
@@ -243,7 +217,6 @@ class LiteLLMInterface(
 
             logger.debug(f"Response generation completed in {response_time:.2f}s")
 
-            # Parse response for response generation
             parsed = _flag_cut_off(
                 self._parse_response_generation_response(
                     response, structured=request.response_format is not None
@@ -288,12 +261,10 @@ class LiteLLMInterface(
     def generate_response_stream(
         self, request: ResponseGenerationRequest
     ) -> Iterator[str]:
-        """Stream response tokens for Pass 2 using LiteLLM streaming.
+        """Stream the Pass 2 reply as text chunks.
 
-        Pass 1 (extraction) is never streamed — it must complete fully
-        for transition evaluation.  This method only streams Pass 2
-        (user-facing response generation). Lazy: nothing is sent before the first
-        ``next``; closing the iterator closes the provider stream.
+        Lazy: nothing is sent before the first ``next``; closing the iterator
+        closes the provider stream. Pass 1 is never streamed.
         """
         return iterate_sync(self.agenerate_response_stream(request))
 
@@ -337,11 +308,8 @@ class LiteLLMInterface(
                     delta = getattr(choices[0], "delta", None)
                     if delta is None:
                         continue
-                    # Accumulate reasoning the same way content is accumulated: a
-                    # provider may stream `reasoning_content` as one fragment per
-                    # chunk. Reuse the shared resolver so a Delta is read via the
-                    # same field precedence as a Message — never hand-roll the
-                    # `getattr(..., "thinking")` lookup here.
+                    # Read a Delta through the shared resolver (the field precedence
+                    # of a Message); never hand-roll the `thinking` lookup here.
                     frag = resolve_reasoning_trace(delta)
                     if frag:
                         reasoning_parts.append(frag)
@@ -355,13 +323,10 @@ class LiteLLMInterface(
             if held:
                 yield held
 
-            # Same two tail guards _make_llm_call applies: a stream whose every
-            # delta.content is "" is a FAILURE, not a silent empty reply. Recover
-            # the answer from the reasoning trace ACCUMULATED across all chunks
-            # (matching the non-streaming path, which sees the full assembled
-            # message) — not just the final delta; otherwise a provider that
-            # streams reasoning incrementally leaves only the last fragment
-            # available and recovery fails where the non-streaming path succeeds.
+            # A stream whose every delta.content is "" is a FAILURE, never a silent
+            # empty reply. Recover from the reasoning trace ACCUMULATED across all
+            # chunks, never the final delta alone: a provider may stream the
+            # reasoning one fragment per chunk.
             if not "".join(accumulated):
                 full_trace = "".join(reasoning_parts)
                 recovered = (
@@ -431,37 +396,21 @@ class LiteLLMInterface(
     ) -> DataExtractionResponse:
         """Extract free-form key/value data per a state's extraction_instructions.
 
-        Interface contract (mirrors ``extract_field``'s error boundary):
-            - Parses whatever the LLM returns via ``_make_llm_call``, reusing
-              the same ``<think>``/fence-stripping and JSON-parsing logic as
-              ``_parse_field_extraction_response``.
-            - A response with no ``extracted_data``/dict-shaped payload
-              (content is neither a ``str`` nor a ``dict``, or the parsed
-              ``extracted_data``/top-level value isn't a ``dict``) resolves to
-              an EMPTY ``DataExtractionResponse`` — this is "the model found
-              nothing", not a failure, so it is NOT raised as
-              ``LLMResponseError``.
-            - Non-object JSON (``[1, 2]``, ``null``, ``42``) is the same
-              "found nothing" case and resolves to an empty response.
-            - When ``json.loads`` fails on the stripped text,
-              ``recover_json_object`` is tried ONCE (prose around a JSON object,
-              e.g. ``Sure! {"a": 1}``) before giving up. Envelope salvage is
-              not: an object that does not parse (a trailing comma) is a failure.
-            - Any actual failure (unparseable text, transport/parsing error)
-              raises ``LLMResponseError``, wrapping the underlying cause.
-            - Filtering of ``None``/empty-string/empty-dict values out of
-              ``extracted_data`` is the CALLER's job (``engine/kinds/conversation/extraction.py``'s merge
-              logic), not this method's — this method returns the extraction
-              verbatim, except that a FLAT reply (no ``extracted_data``
-              wrapper) loses its top-level ``confidence``/``reasoning``
-              envelope keys (the confidence is still read from it).
+        - A reply that is no dict-shaped payload, non-object JSON included, is an
+          EMPTY ``DataExtractionResponse`` ("the model found nothing"), never an
+          error.
+        - Text that is not JSON gets ``recover_json_object`` ONCE (prose around a
+          JSON object), never envelope salvage; if that fails it is a failure.
+        - A failure raises ``LLMResponseError``, chained from its cause.
+        - A FLAT reply (no ``extracted_data`` wrapper) loses its top-level
+          ``confidence`` and ``reasoning`` keys; the caller filters empty values.
         """
         return run_sync(self.aextract_bulk_data(request))
 
     async def aextract_bulk_data(
         self, request: BulkExtractionRequest
     ) -> DataExtractionResponse:
-        """The async twin of ``extract_bulk_data`` and its one body (contract: see there)."""
+        """The async twin of ``extract_bulk_data`` and its one body."""
         try:
             messages: list[dict[str, str | None]] = [
                 {"role": "system", "content": request.system_prompt},
@@ -476,7 +425,7 @@ class LiteLLMInterface(
                 try:
                     data = json.loads(content)
                 except json.JSONDecodeError as e:
-                    # One recovery rung (D-010): prose around a JSON object.
+                    # One recovery rung: prose around a JSON object.
                     # `recover_json_object`, not `extract_json_from_text`: the
                     # keys here are free, so keys the chat envelope salvage
                     # reads out of unparseable text are not an extraction.
@@ -515,8 +464,8 @@ class LiteLLMInterface(
                 confidence = coerce_confidence(data.get("confidence", 1.0), 1.0)
             except (TypeError, ValueError):
                 # An uncoercible score (`"high"`, `null`, `{...}`) must not
-                # discard the extracted data: fall back to the field default
-                # (D-023). The signal is lost, the data is not.
+                # discard the extracted data: fall back to the field default.
+                # The signal is lost, the data is not.
                 confidence = 1.0
             return DataExtractionResponse(
                 extracted_data=extracted, confidence=confidence
@@ -535,28 +484,16 @@ class LiteLLMInterface(
     def complete(self, request: CompletionRequest) -> CompletionResponse:
         """Send one completion through the shared builder and read the reply.
 
-        The request is built by ``_build_call_params`` like every other call:
-        connection kwargs, timeout, the filled user turns, ``tools`` (never
-        gated on litellm's supported-params list) or a ``response_format``
-        (sent only when the model supports it, else a WARNING), per-call
-        temperature and max_tokens, and Ollama preparation (thinking off,
-        ``/nothink`` on the last user turn, the schema echoed into it; a
-        ``response_format`` call runs at temperature 0). A ``seed`` is sent
-        only when this interface was built with one.
-
-        Returns:
-            The normalised reply (see ``CompletionResponse``). A provider error
-            that names a garbled tool call, on a request with tools, is a
-            ``malformed`` reply rather than an error.
-
-        Raises:
-            LLMResponseError: the provider call failed, chained from its
-                error, or the reply could not be read.
+        ``tools`` are sent as given; a ``response_format`` only when the model
+        supports it (else a WARNING). A provider error that names a garbled tool
+        call, on a request with tools, is a ``malformed`` reply, not an error.
+        Raises ``LLMResponseError`` when the provider call fails or the reply
+        cannot be read.
         """
         return run_sync(self.acomplete(request))
 
     async def acomplete(self, request: CompletionRequest) -> CompletionResponse:
-        """The async twin of ``complete`` and the one body: ``complete`` is ``run_sync`` over it."""
+        """The async twin of ``complete`` and its one body."""
         # One request primitive: no second builder, completion binding or per-kind method; building the request is inside the error boundary too.
         try:
             call_params = self._build_call_params(
@@ -591,7 +528,7 @@ class LiteLLMInterface(
         except LLMResponseError:
             raise
         except Exception as e:
-            # Broad catch is intentional: reading a reply is total (D-039);
+            # Broad catch is intentional: reading a reply is total;
             # a shape the normaliser did not foresee is a garbled reply.
             error_msg = f"Malformed LLM response shape: {e!s}"
             logger.error(error_msg)
@@ -600,14 +537,10 @@ class LiteLLMInterface(
     def _send(self, call_params: dict[str, Any], *, call_type: str) -> Any:
         """Send one built request to the provider: the one ``completion`` call.
 
-        Every sync provider request of this interface (Pass 1, Pass 2, stream,
-        ``complete``) goes through here (the async ones through ``_asend``); the raw provider reply (a stream
-        iterator when ``call_params["stream"]``) is returned and errors
-        propagate unchanged. Each request is counted once on this instance's
-        usage meter, under the kind of ``call_type`` (``stream`` for a
-        streamed call): a raising request as a call and an error, a streamed
-        one as a call with usage missing (its chunks carry no usage on
-        Ollama, and the reply is not read here).
+        Returns the raw provider reply (a stream iterator when streaming); errors
+        propagate unchanged. The request is counted once on the usage meter under
+        the kind of ``call_type`` (``stream`` for a streamed call): a raising one as a
+        call and an error, a streamed one as a call with usage missing.
         """
         kind, meter, token = self._begin_send(call_params, call_type)
         try:
@@ -620,10 +553,10 @@ class LiteLLMInterface(
         return self._finished_send(meter, kind, token, call_params, call_type, response)
 
     async def _asend(self, call_params: dict[str, Any], *, call_type: str) -> Any:
-        """The async twin of ``_send``: the one ``acompletion`` call, through the same family.
+        """The async twin of ``_send``: the one ``acompletion`` call.
 
-        The meter and the observer are fed by the same three helpers as in ``_send``, in
-        the same order, so a request counts once and is logged once on either transport.
+        It feeds the meter and the observer through the same helpers in the same
+        order, so a request counts once and is logged once on either transport.
         """
         # Two transports, one send family: `acompletion` uses the same builder and send helpers; never write a second send path or count in a public method.
         kind, meter, token = await self._abegin_send(call_params, call_type)
@@ -638,11 +571,10 @@ class LiteLLMInterface(
         )
 
     def _supported_openai_params(self) -> list[str] | None:
-        """Return litellm's supported-param list for ``self.model``, memoised.
+        """Return litellm's supported-param list for ``self.model``, memoised per model.
 
-        Only a successful result is memoised (a ``None`` "unknown model" answer
-        included); an exception propagates and the next call retries. The memo
-        is keyed by the model string, so reassigning ``self.model`` refreshes it.
+        Only a successful result is memoised (``None`` for an unknown model included);
+        an exception propagates and the next call retries.
         """
         memo = self._supported_params_memo
         if memo is not None and memo[0] == self.model:

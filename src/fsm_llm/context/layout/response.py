@@ -23,17 +23,11 @@ class ResponsePromptConfig(BasePromptConfig):
 
 
 class ResponseGenerationPromptBuilder(BasePromptBuilder):
-    """
-    Builds prompts for generating user-facing responses after state transitions.
-
-    This builder creates prompts that focus on generating appropriate responses
-    based on the final state context and extracted user data.
-    """
+    """Builds the Pass 2 system prompt: the reply written from the final state."""
 
     config: ResponsePromptConfig
 
     def __init__(self, config: ResponsePromptConfig | None = None):
-        """Initialize response generation prompt builder."""
         super().__init__(config or ResponsePromptConfig())
 
     def build_response_prompt(
@@ -57,39 +51,20 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         An argument that adds nothing leaves the prompt byte for byte as it is without it.
 
         Args:
-            instance: FSM instance with context and history
-            state: Current (final) state definition
-            fsm_definition: FSM definition for persona
-            extracted_data: Data extracted in Pass 1
-            transition_occurred: Whether a state transition occurred
-            previous_state: Previous state if transition occurred
-            user_message: Original user message. ``None`` is a step without a
-                user message (``API.advance``): the prompt then asks for the
-                state's output as its response instructions describe it, and
-                for no acknowledgement of a message, of new information or of
-                a state change. A string, ``""`` included (the greeting,
-                ``converse("")``), builds the conversational prompt.
+            user_message: ``None`` is a step without a user message (``API.advance``):
+                the prompt then asks for the state's output and for no acknowledgement
+                of a message or a state change. A string, ``""`` included (the
+                greeting), builds the conversational prompt.
             plain_text_response: Ask for plain user-facing text instead of the
-                ``{"message", "reasoning"}`` JSON envelope. The streaming path
-                sets this so the yielded tokens and the stored history are the
-                same plain text. Default ``False``: the JSON envelope.
-            context: Optional context view to render in ``<current_context>``
-                (already scoped by ``context_scope.read_keys``). ``None`` uses
-                the full ``instance.context.data``.
-            rejected_corrections: Values the user asked for that the extraction
-                step refused to apply. ``None`` or empty adds nothing.
-            extraction_failed: The bulk extraction call of this turn raised;
-                adds one plain line saying a restated or corrected value may not
-                have been stored. ``False`` adds nothing.
+                ``{"message", "reasoning"}`` JSON envelope (the streaming path).
+            context: Optional context view for ``<current_context>``, already scoped
+                by ``context_scope.read_keys``. ``None`` uses ``instance.context.data``.
+            rejected_corrections, extraction_failed: see
+                ``_build_rejected_corrections_section``.
             nested_frame: The instance is a pushed frame (its parent goes on after
-                the pop): a state with no transitions is then not the last reply
-                and keeps the follow-up line.
-            role: The ``Role`` the state wears (``MessagePipeline.role_for``), or
-                ``None``. Only a role that sets ``persona`` or ``instructions`` adds
-                a ``<role>`` section, right after ``<final_state_context>``.
-
-        Returns:
-            System prompt focused on response generation
+                the pop): a state with no transitions is then not the last reply.
+            role: The ``Role`` the state wears, or ``None``. Only a role that sets
+                ``persona`` or ``instructions`` adds a ``<role>`` section.
         """
         logger.debug(f"Building response generation prompt for state: {state.id}")
 
@@ -165,11 +140,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
     def _build_response_task_section(
         self, *, user_message: str | None = ""
     ) -> list[str]:
-        """Build enhanced task definition section for response generation.
-
-        ``user_message=None`` (a step without a user message) gets the
-        no-message wording; any string keeps the conversational one.
-        """
+        """Build the task section; ``user_message=None`` gets the no-message wording."""
         # A step with no user message gets its own wording (the conversational one made the model thank nobody); key it on `None`, never on `""` (the greeting and `converse("")` stay byte-identical).
         if user_message is None:
             return self._build_task_section("""
@@ -193,7 +164,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
     def _build_persona_section(
         self, instance: FSMInstance, fsm_definition: FSMDefinition
     ) -> list[str]:
-        """Build persona section for consistent response generation."""
+        """Build the ``<persona>`` section, or nothing when there is no persona."""
         persona = instance.persona or fsm_definition.persona
         if not persona:
             return []
@@ -201,19 +172,11 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         return ["<persona>", self._sanitize_text_for_prompt(persona), "</persona>", ""]
 
     def _build_role_section(self, role: Role | None) -> list[str]:
-        """Build the ``<role>`` section: the persona and the instructions of the state's role.
+        """Build the ``<role>`` section: the persona and instructions of the state's role.
 
-        Interface contract: ``role`` is the ``Role`` of the state or ``None``. Returns ``[]``
-        (no byte) for ``None`` and for a role with neither ``persona`` nor ``instructions``
-        (a role that only routes a model or narrows a scope says nothing to the reply). Else
-        ``<role>`` holding ``<role_persona>`` and/or ``<role_instructions>``, each only when set.
-        Both texts are operator text and go through the sanitizer of ``<persona>`` and of the
-        state's ``<response_instructions>`` (``_sanitize_text_for_prompt``: tags escaped,
-        newlines flattened). Never raises.
-
-        The section is Pass-2 only: the extraction and classification prompts stay role-free, as
-        they are persona-free, so a role changes what an extraction MEANS only through the model
-        that serves it.
+        ``[]`` for ``None`` and for a role with neither. Else ``<role>`` holding
+        ``<role_persona>`` and/or ``<role_instructions>``, each sanitized like
+        ``<persona>``.
         """
         # Role text is a `<role>` section of Pass 2 only, after the state context: do NOT replace the persona section (it moves the prefix bytes of the conversation) or put role text in Pass 1.
         if role is None or not (role.persona or role.instructions):
@@ -248,7 +211,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         *,
         user_message: str | None = "",
     ) -> list[str]:
-        """Build final state context section.
+        """Build the ``<final_state_context>`` section.
 
         ``user_message=None`` (a step without a user message) leaves out the
         ``<transition_info>`` line: there is nobody to acknowledge it to.
@@ -293,7 +256,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         return sections
 
     def _build_user_message_section(self, user_message: str) -> list[str]:
-        """Build user message context section."""
+        """Build the ``<user_message>`` section, or nothing for an empty message."""
         if not user_message:
             return []
 
@@ -307,7 +270,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
     def _build_extracted_data_section(
         self, extracted_data: dict[str, Any]
     ) -> list[str]:
-        """Build extracted data context section."""
+        """Build the ``<extracted_data>`` section from the security-filtered data."""
         if not extracted_data:
             return []
 
@@ -323,16 +286,11 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
     ) -> list[str]:
         """Build the ``<rejected_corrections>`` block.
 
-        When the user asked for a change the store refused, Pass 2 is told so and the stored value
-        stands (else the reply says "updated" about data that never changed); it is not emitted
-        for values the user did not ask for, and it keeps the security filter and CDATA escaping
-        of ``<extracted_data>``.
-
-        ``extraction_failed`` adds ONE plain line (before the block, if
-        any) because the automatic re-extraction of the user's latest message
-        raised and a restated value may not have been stored; it is worded
-        "may not", not "was not", since a per-field call of the same turn can
-        have succeeded.
+        It tells Pass 2 that a change the user asked for was refused and the stored
+        value stands (else the reply says "updated" about data that never changed).
+        ``extraction_failed`` adds ONE plain line before the block: a restated value
+        "may not" have been stored (a per-field call of the same turn can have
+        succeeded).
         """
         notice = (
             [
@@ -368,12 +326,11 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
     def _build_response_format_section(
         self, plain_text: bool = False, *, user_message: str | None = ""
     ) -> list[str]:
-        """Build response format section.
+        """Build the response format section.
 
         ``plain_text=True`` replaces the JSON envelope with a plain-text
-        instruction (streaming path, see ``build_response_prompt``).
-        ``user_message=None`` (a step without a user message) keeps both
-        formats and drops their conversational notes.
+        instruction (the streaming path). ``user_message=None`` keeps both formats
+        and drops their conversational notes.
         """
         if user_message is None:
             if plain_text:
@@ -438,12 +395,11 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
     def _build_response_guidelines_section(
         self, *, user_message: str | None = "", terminal: bool = False
     ) -> list[str]:
-        """Build detailed guidelines section for response generation.
+        """Build the guidelines section.
 
-        ``user_message=None`` (a step without a user message) gets guidelines
-        with no acknowledgement or follow-up question. ``terminal`` (the state
-        the reply is written for has no transitions) swaps the follow-up line
-        of the conversational guidelines for the closing line.
+        ``user_message=None`` gets guidelines with no acknowledgement or follow-up
+        question. ``terminal`` (the state the reply is written for has no
+        transitions) swaps the follow-up line for the closing line.
         """
         if user_message is None:
             return self._build_guidelines("""

@@ -1,8 +1,7 @@
 """``LiteLLMEmbedder``: the one ``embedding`` call of fsm_llm.
 
-The ``embedding`` and ``aembedding`` bindings come from ``fsm_llm.llm.providers.litellm``, the one
-module that imports litellm; a test that replaces one patches
-``fsm_llm.llm.providers.embedder.embedding`` or ``.aembedding``, the module whose code looks it up.
+A test that replaces a provider call patches ``fsm_llm.llm.providers.embedder.embedding`` or
+``.aembedding``, the module whose code looks it up.
 """
 
 from __future__ import annotations
@@ -25,13 +24,9 @@ from .request import _checked_model, _connection_params, _warn_reserved_kwargs
 class LiteLLMEmbedder(_Metered):
     """Text embeddings through LiteLLM: the one ``embedding`` call of fsm_llm.
 
-    An embedder has its own model and connection kwargs (``api_key``,
-    ``api_base``, ...), separate from any chat interface, and its own usage
-    counters (kind ``embed``). Ollama models (``ollama/...``) need nothing
-    extra: litellm reads ``OLLAMA_API_BASE`` (default
-    ``http://localhost:11434``) itself.
-
-    Example::
+    An embedder has its own model and connection kwargs (``api_key``, ``api_base``,
+    ...), separate from any chat interface, and its own usage counters (kind
+    ``embed``)::
 
         embedder = LiteLLMEmbedder("ollama/embeddinggemma-2:740m")
         vectors = embedder.embed(["first text", "second text"])
@@ -47,21 +42,18 @@ class LiteLLMEmbedder(_Metered):
         retries: int = 0,
         **kwargs: Any,
     ) -> None:
-        """
+        """Configure the embedder.
+
         Args:
-            model: Embedding model identifier (e.g. ``"ollama/embeddinggemma-2:740m"``,
-                ``"text-embedding-3-small"``).
+            model: Embedding model identifier (e.g. ``"text-embedding-3-small"``).
             api_key: Optional API key (the environment is used when omitted).
             timeout: Seconds per provider request (``None`` for no timeout).
-            retries: The SDK's ``max_retries``; same semantics as
-                ``LiteLLMInterface`` (0 leaves the SDK default; a no-op on Ollama).
+            retries: The SDK's ``max_retries``, as for ``LiteLLMInterface``.
             **kwargs: Additional litellm embedding parameters (``api_base``,
-                ``dimensions``, ...). Keys in
-                ``constants.RESERVED_EMBEDDING_CALL_KWARGS`` are ignored with a
-                WARNING.
+                ``dimensions``, ...). Keys in ``RESERVED_EMBEDDING_CALL_KWARGS``
+                are ignored with a WARNING.
 
-        Raises:
-            ValueError: ``model`` is empty.
+        Raises ``ValueError`` for an empty ``model``.
         """
         _checked_model(model)
         self.model = model
@@ -75,25 +67,19 @@ class LiteLLMEmbedder(_Metered):
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """Embed ``texts`` in one provider request, one vector per text, in order.
 
-        ``run_sync`` over ``aembed``, the one body.
-
-        No texts means no request and ``[]``. Provider errors propagate
-        unchanged (callers keep their own degrade paths); each request is
-        counted once on this embedder's meter, a raising one as an error.
-
-        Raises:
-            TypeError: ``texts`` is a single string or holds a non-string.
-            LLMResponseError: the reply does not hold one numeric vector per
-                text.
+        No texts means no request and ``[]``. Provider errors propagate unchanged;
+        each request is counted once on this embedder's meter. Raises ``TypeError``
+        when ``texts`` is a single string or holds a non-string, ``LLMResponseError``
+        when the reply does not hold one numeric vector per text.
         """
         return run_sync(self.aembed(texts))
 
     async def aembed(self, texts: Sequence[str]) -> list[list[float]]:
-        """The async twin of ``embed`` and the one body: same results, meter and errors."""
+        """The async twin of ``embed`` and its one body."""
         if isinstance(texts, str):
             raise TypeError("texts must be a sequence of strings")
-        # Materialised before the type check: checking an iterator consumed it
-        # and the batch came out empty (no request, no error, review area 1).
+        # Materialise before the type check: checking an iterator consumes it
+        # and the batch comes out empty (no request, no error).
         batch = list(texts)
         if not all(isinstance(t, str) for t in batch):
             raise TypeError("texts must be a sequence of strings")

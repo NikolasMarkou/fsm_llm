@@ -8,34 +8,11 @@ Usage:
                                  | --notify HANDLE NOTICE [--payload JSON] [--correlation V]
                                  | --list-waiting | --expire) [--library DIR]
 
-The executables are the built-ins (patterns, presets, strategies) plus the documents of
-``DIR/executables`` (``core.executable_library``: what ``fsm-llm-meta --library DIR`` saves), loaded as
-operator input beside the built-ins, which they never replace. ``ID`` is matched exactly, else in any
-case (the registry refuses two ids that differ only in case). An FSM of ``DIR/fsms`` is not an
-executable: ``fsm-llm --library DIR --name ID`` chats with it.
-
-Each ``--input KEY=VALUE`` is DATA, text only: it fills a declared input or a placeholder of a
-``contract.input_templates`` entry (the one rendering path of ``Executable.run``) and is never
-instruction text, a variable or an engine key. The run is ``registry.get(ID).run(inputs, context=
-RunContext(llm_interface, registry, max_seconds))``: the model is ``--model``, else ``LLM_MODEL``, else
-``ModelNotConfiguredError`` (no built-in model). The budget ``--max-seconds`` defaults to 900 s
-(measurements in ``docs/cli.md``) and is read between steps, so a step in flight finishes first.
-
-Output: the status line, the declared outputs and the answer on stdout; with ``--json`` stdout is
-exactly one JSON object (``id``, ``kind``, ``model``, ``seconds``, then the ``RunResult`` fields) and
-the prose goes to stderr. ``--list`` prints a JSON array of ``{name, kind, valid, mtime,
-description}`` of the library (nothing is created and no model is needed).
-
-Exit codes: 0 when the run ended ``ok``; 1 for any other status, an unknown id, a refused input or
-any failure; 2 for a usage error; 130 on Ctrl-C.
-
-With ``--event-log DIR`` the run is hosted by a ``Runner`` over a values event log in DIR, so it can
-stop to wait (``running``, exit 0, its handle and reason printed), spawn runs and be continued by a
-later invocation: ``--resume`` (one leg, ``--message`` is the user's message), ``--notify`` (one
-notice for the run), ``--expire`` (the sweep of spent wait deadlines) and ``--list-waiting`` (a JSON
-array, no model needed). Every mode but the list and a first run loads the log as ``Runner.load``
-does: open spawned runs continue and owed ``call_done`` notices are delivered. Before it exits the
-command waits, up to ``--max-seconds``, for the runs spawned in it.
+The documents of ``DIR/executables`` never replace a built-in. Each ``--input KEY=VALUE`` is
+DATA, text only: never instruction text, a variable or an engine key. With ``--event-log DIR``
+the run is hosted by a ``Runner``, so it can wait, spawn runs and be continued later.
+Exit codes: 0 for ``ok`` (hosted: also ``running``), 1 for any failure, 2 for a usage error,
+130 on Ctrl-C.
 """
 
 from __future__ import annotations
@@ -237,12 +214,10 @@ def _check_flags(args: argparse.Namespace) -> dict[str, str]:
 def _registry(library: Path | None, *, must_exist: bool = True) -> ExecutableRegistry:
     """The built-in executables, plus ``<library>/executables`` when that directory exists.
 
-    Contract: a ``library`` that is not a directory is ``FileNotFoundError`` (``--list`` passes
-    ``must_exist=False``: an absent library lists nothing, as ``fsm-llm --library DIR --list``
-    does) and a symlinked
-    ``executables`` is ``LibraryError`` (both one stderr line); a missing ``executables`` adds
-    nothing and is not created; each refused file is one stderr warning and a built-in id is never
-    replaced (``directory.with_directories``).
+    A ``library`` that is not a directory is ``FileNotFoundError`` unless
+    ``must_exist=False`` (``--list``: an absent library lists nothing). A missing
+    ``executables`` adds nothing and is not created; each refused file is one stderr
+    warning and a built-in id is never replaced.
     """
     builtins = default_registry()
     if library is None:
@@ -367,8 +342,8 @@ def _hosted(
 ) -> int:
     """Every mode with ``--event-log``: one ``Runner`` over the log for the life of the command.
 
-    Contract: only a first run creates the directory; an ``FSMError`` or ``ValueError`` of the
-    Runner is one ``ExecutableError`` line; the Runner and the log are closed on every path.
+    Only a first run creates the directory; an ``FSMError`` of the Runner is one
+    ``ExecutableError`` line; the Runner and the log are closed on every path.
     """
     root: Path = args.event_log
     if not root.is_dir() and (not args.id or root.exists()):
@@ -427,8 +402,10 @@ def _finish(
     model: str | None,
     started: float,
 ) -> int:
-    """Report where the run stands once its spawned runs are through: exit 0 for ``ok`` and for
-    ``running`` (a suspension is no failure), else 1."""
+    """Report where the run stands once its spawned runs are through.
+
+    Exit 0 for ``ok`` and for ``running`` (a suspension is no failure), else 1.
+    """
     handle = result.handle
     if handle is not None:
         _drain(args, runner)
@@ -591,9 +568,9 @@ def _host_expire(
 def main(argv: Sequence[str] | None = None) -> int:
     """Run ``fsm-llm-run`` and return its exit code (0, 1 or 130).
 
-    Interface contract: a usage error or ``--help`` raises ``SystemExit`` (argparse, code 2); a
-    missing model, an unknown id, a refused input, a library that cannot be read or any ``OSError``
-    is one stderr line and exit 1, never a traceback.
+    A usage error or ``--help`` raises ``SystemExit`` (argparse, code 2); a missing
+    model, an unknown id, a refused input, a library that cannot be read or any
+    ``OSError`` is one stderr line and exit 1, never a traceback.
     """
     return run_cli(
         _build_parser(),

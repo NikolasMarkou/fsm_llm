@@ -1,11 +1,9 @@
 """``SendMixin``: what surrounds the one provider call of ``LiteLLMInterface`` (observer, usage
 meter, cut-off warning).
 
-``_send`` and ``_asend`` stay in ``providers/litellm.py``: they hold the module-level
-``completion`` and ``acompletion`` lookups that a test patches, and ``observer.is_observed``
-reads ``vars(c)`` of the class that defines ``_send``, ``_asend`` and the ``observes_requests``
-marker. Nothing here looks up a provider binding, so this module imports neither litellm nor
-``providers/litellm.py``.
+``_send`` and ``_asend`` stay in ``providers/litellm.py``: they hold the provider lookups a
+test patches, and ``observer.is_observed`` reads the class that defines them. This module
+imports neither litellm nor ``providers/litellm.py``.
 """
 
 from __future__ import annotations
@@ -39,9 +37,8 @@ class SendMixin:
     ) -> tuple[str, _UsageMeter, SendHandle | None]:
         """What comes BEFORE the provider call: the usage kind, the meter, the observer token.
 
-        One of the three helpers of the send family (``_begin_send``, ``_failed_send``,
-        ``_finished_send``); ``begin_send`` fails closed, so a refusing observer stops the
-        call before it is made.
+        ``begin_send`` fails closed, so a refusing observer stops the call before it
+        is made.
         """
         kind, meter = self._kind_and_meter(call_params, call_type)
         # The observer gets an allow-listed copy and is not a counter; begin_send fails closed.

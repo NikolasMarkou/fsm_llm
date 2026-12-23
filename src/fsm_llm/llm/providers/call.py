@@ -1,10 +1,7 @@
-"""``CallMixin``: the non-streaming request of ``LiteLLMInterface`` (``_make_llm_call``, the
-``run_sync`` wrapper of its one body ``_amake_llm_call``) and the reasoning-trace readers it
-uses, plus ``warn_bypassed_twins``, the subclass guard for sync overrides.
+"""``CallMixin``: the non-streaming request of ``LiteLLMInterface`` and the reasoning-trace
+readers it uses, plus ``warn_bypassed_twins``, the subclass guard for sync overrides.
 
-Nothing here looks up a provider binding (``completion`` and the like stay in ``litellm.py``,
-where a test patches them), so this module imports neither litellm nor
-``providers/litellm.py``.
+This module imports neither litellm nor ``providers/litellm.py``.
 """
 
 from __future__ import annotations
@@ -48,11 +45,9 @@ def _is_machinery(frame: FrameType) -> bool:
 def warn_bypassed_twins(cls: type, twins: Iterable[str] = _SYNC_TWINS) -> None:
     """Warn once per sync twin that ``cls`` defines without its async twin.
 
-    Interface contract: ``cls`` is a class being created (call it from ``__init_subclass__``:
-    ``LiteLLMInterface`` with the default ``twins``); ``twins`` are the sync names to check. A name of ``twins`` defined in the body of
-    ``cls`` and not its ``async_name`` gets one ``RuntimeWarning`` attributed to the first frame
-    outside this package, ``abc`` and any ``__init_subclass__`` (the class statement, also
-    through an intermediate class with its own hook); nothing else is read or changed.
+    Call it from ``__init_subclass__``. The ``RuntimeWarning`` is attributed to the first
+    frame outside this package, ``abc`` and any ``__init_subclass__`` (the class statement
+    a user wrote); nothing else is read or changed.
     """
     # This only warns and changes no dispatch: never make `acall` MRO-aware, and an `a` twin overridden alone is supported and not warned.
     for name in twins:
@@ -71,10 +66,7 @@ def warn_bypassed_twins(cls: type, twins: Iterable[str] = _SYNC_TWINS) -> None:
 
 
 class CallMixin:
-    """``_make_llm_call`` and the thinking-trace helpers of ``LiteLLMInterface``.
-
-    Mixed into ``LiteLLMInterface``; ``self`` is that interface.
-    """
+    """``_make_llm_call`` and the reasoning-trace helpers, mixed into ``LiteLLMInterface``."""
 
     if TYPE_CHECKING:
         # Provided by ``RequestMixin`` and ``LiteLLMInterface`` (declared for mypy only).
@@ -99,19 +91,11 @@ class CallMixin:
         *,
         temperature: float | None = None,
     ) -> Any:
-        """
-        Make LLM API call with appropriate configuration.
+        """Make one non-streaming provider call and return the raw reply.
 
-        Args:
-            messages: Message list for LLM
-            call_type: Type of call for optimization
-            response_format: Optional response format override for constrained
-                decoding (e.g., JSON schema enforcement).
-            temperature: per-call temperature (a Pass-2 request's
-                ``temperature``); ``None`` keeps the interface's.
-
-        Returns:
-            Raw LLM response
+        ``temperature`` is per call (``None`` keeps the interface's). Raises
+        ``LLMResponseError`` for a reply with no choices, no message or no content
+        the reasoning trace can fill.
         """
         return run_sync(
             self._amake_llm_call(
@@ -135,34 +119,23 @@ class CallMixin:
             temperature=temperature,
         )
 
-        # Make the API call
         response = await acall(self, "_send", call_params, call_type=call_type)
 
-        # Validate response structure. `getattr(response, "choices", None)`
-        # replaces `hasattr(response, "choices") and response.choices` -- see the
-        # comment of ``LiteLLMInterface.agenerate_response_stream`` for why this
-        # "not falsy" shape is safe to convert.
+        # An absent and a present-but-falsy `choices` are both an invalid reply.
         choices = getattr(response, "choices", None) if response else None
         if not choices:
             raise LLMResponseError("Invalid response structure from LLM")
 
         choice = choices[0]
-        # `getattr(choice, "message", None) is not None` replaces
-        # `hasattr(choice, "message")` -- safe, since a `message` attribute
-        # present-but-`None` falls through to the SAME raise via the `content`
-        # check below either way (`hasattr(None, "content")` is `False`).
-        #
-        # The SECOND check is deliberately LEFT as `hasattr()`, not converted.
-        # `hasattr` is required: a real Message may carry `content=None` (a reasoning-only reply), which `getattr(..., None)` cannot tell from an absent attribute.
+        # The `content` check stays `hasattr`: a real Message may carry `content=None` (a reasoning-only reply), which `getattr(..., None)` cannot tell from an absent attribute.
         message = getattr(choice, "message", None)
         if message is None or not hasattr(message, "content"):
             raise LLMResponseError("Response missing message content")
 
         content = message.content
         if not content:
-            # H3: `content` is falsy — empty string OR None. Ollama reasoning-
-            # only replies arrive as content=None (not ""), so this must fire
-            # on None too, else C2 recovery never runs in production.
+            # `content` is falsy: an empty string OR None. An Ollama reasoning-only
+            # reply arrives as content=None, so the recovery must fire on None too.
             content = self._extract_content_from_thinking(choice.message)
             if content is not None:
                 choice.message.content = content
@@ -174,15 +147,11 @@ class CallMixin:
 
     @staticmethod
     def _extract_content_from_thinking(message) -> str | None:
-        """Extract structured content from a model's reasoning/thinking trace.
+        """Recover the answer from a model's reasoning trace, or ``None`` without one.
 
-        Some models (e.g. Qwen 3.5 via Ollama) place the actual answer in a
-        reasoning field and leave ``content`` empty or ``None``. This helper
-        tries to recover the last JSON object from that trace, falling back to
-        the last non-empty line.
-
-        Returns the extracted content string, or ``None`` if no reasoning
-        trace is present.
+        Some models put the answer in a reasoning field and leave ``content``
+        empty or ``None``. Returns the last JSON object of the trace, else its
+        last non-empty line.
         """
         # The trace field is resolved by the one shared `resolve_reasoning_trace`; never read `.thinking` alone here (litellm renames it).
         trace = resolve_reasoning_trace(message)

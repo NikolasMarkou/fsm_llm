@@ -16,22 +16,13 @@ from fsm_llm.logging import logger
 def _match_brace_partners(text: str, brace_positions: list[int]) -> dict[int, int]:
     r"""Map each ``{`` position in *text* to the index of the ``}`` balancing it.
 
-    Contract:
-        - ``brace_positions`` must be the ascending list of every ``{`` index in
-          ``text`` (i.e. ``[m.start() for m in re.finditer(r"\{", text)]``).
-        - Returns ``{start: end}`` for every start whose balanced-brace scan
-          terminates. Starts that never balance before end-of-text are ABSENT
-          from the mapping (callers must use ``.get()``).
-        - Each span is the one a JSON-string/escape-aware scan begun *at that
-          start position with a fresh in-string state* would find — not the one
-          a single global scan from index 0 would find. The two differ whenever
-          an earlier lone ``"`` shifts the global in-string parity, e.g.
-          ``'he said " {"a": 1}'``; the per-start reading is load-bearing (see
-          the comments in this module).
-        - Linear rather than quadratic: spans resolve innermost-first
-          (descending start order) so an outer scan jumps over an already
-          resolved nested span instead of re-walking it.
-        - Never raises for any ``str`` input.
+    ``brace_positions`` must be the ascending list of every ``{`` index in ``text``. A
+    start that never balances is ABSENT from the mapping (use ``.get()``).
+
+    Each span is the one a string- and escape-aware scan begun *at that start with a
+    fresh in-string state* finds, not the one a single global scan finds: an earlier
+    lone ``"`` shifts the global in-string parity (``'he said " {"a": 1}'``). Linear:
+    spans resolve innermost-first, so an outer scan jumps over a resolved nested span.
     """
     partner: dict[int, int] = {}
     text_len = len(text)
@@ -64,8 +55,7 @@ def _match_brace_partners(text: str, brace_positions: list[int]) -> dict[int, in
                 if char == "{":
                     nested_end = partner.get(i)
                     if nested_end is None:
-                        # The nested span never balances, so neither can this
-                        # one — the original scan would have run to end-of-text.
+                        # The nested span never balances, so neither can this one.
                         break
                     # Resume just past the nested span. Its closing `}` is
                     # outside a string, so the string/escape state is clean.
@@ -83,16 +73,9 @@ def _match_brace_partners(text: str, brace_positions: list[int]) -> dict[int, in
 def balanced_json_objects(text: str) -> list[str]:
     """The outermost balanced ``{...}`` spans of *text* that parse as JSON.
 
-    Interface contract (caller: ``llm.py`` reasoning-trace recovery):
-        - *text*: any ``str`` (anything else gives ``[]``).
-        - Returns the source text of each outermost span (one that is not
-          inside an earlier returned span), in order of appearance, that
-          ``json.loads`` accepts; the objects inside a span that does not
-          parse are skipped with it (as ``extract_json_from_text`` does).
-          ``[]`` when there is none.
-        - String and escape aware (a ``}`` inside a JSON string does not end
-          a span): it reads spans through ``_match_brace_partners``.
-        - Never raises.
+    Returns the source text of each span, in order of appearance; the objects
+    inside a span that does not parse are skipped with it. String and escape
+    aware. ``[]`` for a non-``str``. Never raises.
     """
     if not isinstance(text, str):
         return []
@@ -128,19 +111,12 @@ def _keep_undefined_escapes(text: str) -> str:
 def _decode_json_string_prefix(body: str) -> tuple[str, bool]:
     """Decode the body of a JSON string literal that may be cut off.
 
-    Args:
-        body: the text after the opening quote.
-
-    Returns:
-        ``(text, complete)``. ``text`` is the unescaped text up to the closing
-        quote, or up to the cut when there is none (a dangling ``\\``, a
-        partial ``\\uXXXX`` and a trailing unpaired high surrogate are
-        dropped). An escape JSON does not define (``\\d``, ``\\U``) is kept
-        literally, and text that still cannot be decoded is returned raw, so
-        the model's characters are never lost. ``complete`` is True when the
-        closing quote was found.
-
-    Failure mode: none, never raises.
+    ``body`` is the text after the opening quote. Returns ``(text, complete)``:
+    the unescaped text up to the closing quote, or up to the cut (a dangling
+    backslash, a partial unicode escape and a trailing unpaired high surrogate
+    are dropped). An escape JSON does not define is kept literally, and text
+    that still cannot be decoded is returned raw. ``complete`` is True when the
+    closing quote was found. Never raises.
     """
     end = len(body)
     complete = False
@@ -177,24 +153,14 @@ def _decode_json_string_prefix(body: str) -> tuple[str, bool]:
 
 
 def extract_json_from_text(text: str) -> dict[str, Any] | None:
-    """
-    Enhanced JSON extraction from text with multiple fallback strategies.
+    """Extract a JSON object from model text, with fallback strategies.
 
-    This function handles various formats of JSON that might be returned
-    by LLMs, including code blocks, partial JSON, and embedded structures.
     It is ``recover_json_object`` (a real JSON object found in the text) and,
     when that finds none, ``salvage_envelope`` (known reply keys read out of
     text that does not parse).
 
-    Args:
-        text: Text potentially containing JSON data
-
-    Returns:
-        Extracted JSON object (always a ``dict``) or ``None`` if extraction
-        fails. A JSON value that is not an object (``42``, ``[1, 2]``,
-        ``true``, ``"hi"``, ``null``) is NOT an extraction result and yields
-        ``None``; callers may rely on ``isinstance(result, dict)`` without a
-        further check.
+    Returns a ``dict`` or ``None``. A JSON value that is not an object (``42``,
+    ``[1, 2]``, ``null``) is not an extraction result and yields ``None``.
     """
     result, unparsed = _recover(text)
     if unparsed is None:
@@ -208,11 +174,9 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
 def recover_json_object(text: str) -> dict[str, Any] | None:
     """The JSON object *text* holds: the whole text, a fenced block or a balanced span.
 
-    Interface contract (callers: ``extract_json_from_text`` through ``_recover``, and a
-    caller that must not accept envelope salvage, such as bulk extraction):
-        - Returns a ``dict`` that ``json.loads`` produced from *text* or from a part of it,
-          else ``None``. No key is ever read out of text that does not parse.
-        - Never raises.
+    Returns a ``dict`` that ``json.loads`` produced from *text* or a part of it,
+    else ``None``. No key is ever read out of text that does not parse (use it
+    where envelope salvage must not be accepted). Never raises.
     """
     return _recover(text)[0]
 
@@ -220,9 +184,9 @@ def recover_json_object(text: str) -> dict[str, Any] | None:
 def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
     """Strategies 1 to 3: ``(object, None)``, or ``(None, text for salvage)``.
 
-    ``(None, None)`` when there is nothing to salvage from either (empty text, or text
-    that parses cleanly to a non-object, D-010). The second item otherwise is *text* with
-    a fenced non-object blanked (D-029): the one string salvage may read.
+    ``(None, None)`` when there is nothing to salvage (empty text, or text that
+    parses cleanly to a non-object). The second item otherwise is *text* with a
+    fenced non-object blanked: the one string salvage may read.
     """
     if not isinstance(text, str) or not text.strip():
         return None, None
@@ -252,11 +216,11 @@ def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
                 json_str = text[body_start:fence_close].strip()
                 logger.debug("Found JSON in code block")
                 result = json.loads(json_str)
-                # D-010: a fenced non-object (`[1,2]`) is treated exactly like
+                # A fenced non-object (`[1,2]`) is treated exactly like
                 # an undecodable fence and falls through to Strategy 3.
                 if isinstance(result, dict):
                     return result, None
-                # RA-04: the fenced span is skipped, otherwise the brace scan
+                # The fenced span is skipped, otherwise the brace scan
                 # would return the object inside a fenced array (`[{"a":1}]`).
                 # Blank the fenced span in place (positions kept), never cut the text there: an object before the fence was lost, and Strategy 4 reads this same string.
                 scan_text = (
@@ -276,14 +240,14 @@ def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
         closing_index = _match_brace_partners(scan_text, brace_positions)
 
         skip_until = -1
-        # First-wins on purpose, unlike Strategy 4: a last-wins flip returned a restated schema example instead of the answer and was reverted.
+        # First-wins on purpose, unlike Strategy 4: last-wins returns a restated schema example instead of the answer.
         for start_pos in brace_positions:
             if start_pos <= skip_until:
                 continue  # Skip positions inside a previously scanned span
 
             end_pos = closing_index.get(start_pos)
             if end_pos is None:
-                continue  # Never balances before end of text — try next start
+                continue  # Never balances before end of text: try next start
 
             # Found complete JSON object
             json_str = scan_text[start_pos : end_pos + 1]
@@ -306,25 +270,19 @@ def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
 def salvage_envelope(text: str) -> dict[str, Any] | None:
     """Strategy 4: read the known reply keys out of text that holds no parseable object.
 
-    Interface contract (caller: ``extract_json_from_text``):
-        - *text*: the unparsed text ``_recover`` hands on (a fenced non-object already
-          blanked, D-029), never the raw reply.
-        - Returns the chat and classifier envelope keys found (``message``, ``intent``,
-          ``confidence``, ``reasoning``, ``selected_transition``, ``extracted_data``), the
-          last occurrence of each, or ``None`` when no meaningful key is left. A regex
-          read, so it is not an object the model wrote: a caller whose keys are free
-          (bulk extraction) must use ``recover_json_object`` instead.
-        - Never raises.
+    *text* is the unparsed text ``_recover`` hands on, never the raw reply. Returns the
+    envelope keys found (``message``, ``intent``, ``confidence``, ``reasoning``,
+    ``selected_transition``, ``extracted_data``), the last occurrence of each, or ``None``
+    when no meaningful key is left. It is a regex read, not an object the model wrote:
+    a caller whose keys are free must use ``recover_json_object``. Never raises.
     """
     try:
         closing_index = _match_brace_partners(
             text, [m.start() for m in re.finditer(r"\{", text)]
         )
-        # Simple string values. `intent` is a quoted string value, so it rides
-        # the same last-match-wins loop below. Without it, a recoverable
-        # classification intent in garbled text silently degrades to
-        # `fallback_intent` even though `meaningful_keys` claims to
-        # cover it. See findings G4.
+        # Simple string values. `intent` rides the same last-match-wins loop:
+        # without it a recoverable classification intent in garbled text
+        # degrades to `fallback_intent`.
         string_keys = ("message", "selected_transition", "reasoning", "intent")
 
         extracted: dict[str, Any] = {}
@@ -340,16 +298,11 @@ def salvage_envelope(text: str) -> dict[str, Any] | None:
             if matches:
                 extracted[key] = _decode_json_string_prefix(matches[-1] + '"')[0]
 
-        # `confidence` is an UNQUOTED number, so the quoted-string loop above
-        # cannot capture it. Extract it separately, same last-match-wins
-        # rationale. The pattern consumes a FULL numeric token — optional sign,
-        # fraction, AND scientific-notation exponent — so `1e-3` is read as
-        # 0.001, not silently truncated to "1" -> 1.0 (the G6-class silent
-        # max-certainty defect; see findings CF2). The trailing negative
-        # lookahead `(?![0-9.eE])` rejects malformed multi-dot / dangling-`e`
-        # tokens (e.g. "1.2.3", "1e") outright rather than capturing a partial
-        # prefix. The float() guard stays as a belt-and-suspenders skip. See
-        # findings G4/CF2.
+        # `confidence` is an UNQUOTED number, read separately, last match wins.
+        # The pattern consumes a FULL numeric token (sign, fraction AND
+        # exponent), so `1e-3` is 0.001 and never cut to "1" -> 1.0. The
+        # negative lookahead `(?![0-9.eE])` rejects a malformed token ("1.2.3",
+        # "1e") outright instead of capturing a prefix of it.
         confidence_matches = re.findall(
             r'"confidence"\s*:\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![0-9.eE])',
             text,
@@ -375,19 +328,14 @@ def salvage_envelope(text: str) -> dict[str, Any] | None:
                 except json.JSONDecodeError:
                     extracted["extracted_data"] = {}
 
-        # CF5: `intent`/`confidence` are AUXILIARY classification keys. G4 added
-        # their capture here, which flipped a previously-None result into a dict
-        # for garbled free text that merely mentions one of them — a real
-        # cross-package hazard for non-classification callers (e.g. a lenient
-        # all-optional structured-output schema in an agent would
-        # then build a partial model from a stray `"confidence": 0.8` substring).
-        # Keep a lone auxiliary key ONLY when a co-occurring PRIMARY payload key
-        # is present IN THE TEXT — message/selected_transition/value/
-        # extracted_data, or the OTHER member of the intent/confidence pair
-        # (mutual reinforcement: a genuine classification payload carries both).
-        # A malformed-but-present counterpart key (e.g. `"confidence": 1.2.3`
-        # that fails to parse) still counts as co-occurring, so a recoverable
-        # intent survives. See findings CF5.
+        # `intent` and `confidence` are AUXILIARY keys: free text that merely
+        # mentions one must not become a dict (a lenient all-optional schema
+        # would build a partial model from a stray `"confidence": 0.8`).
+        # Keep a lone auxiliary key ONLY when a PRIMARY payload key is present
+        # IN THE TEXT (message, selected_transition, value, extracted_data) or
+        # the OTHER member of the intent/confidence pair is. A counterpart key
+        # that is present but malformed (`"confidence": 1.2.3`) still counts,
+        # so a recoverable intent survives.
         def _key_present_in_text(key: str) -> bool:
             return re.search(rf'"{key}"\s*:', text) is not None
 
@@ -401,9 +349,8 @@ def salvage_envelope(text: str) -> dict[str, Any] | None:
             if "confidence" in extracted and not _key_present_in_text("intent"):
                 extracted.pop("confidence", None)
 
-        # Only return if we have structurally meaningful keys, not just auxiliary ones.
-        # Includes keys used by classification (intent, confidence) and response
-        # generation (message, reasoning) callers — not just data extraction.
+        # Return only structurally meaningful keys: those of data extraction,
+        # classification (intent, confidence) and response generation.
         meaningful_keys = {
             "selected_transition",
             "extracted_data",

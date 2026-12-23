@@ -1,34 +1,18 @@
 """The request observer seam of the ``llm`` layer.
 
-``LiteLLMInterface._send`` and ``_asend`` are the one provider call, on its two transports.
-They call the helpers below around ``completion(**call_params)`` or ``await
-acompletion(**call_params)`` so a consumer above this layer (the event log of
-``fsm_llm.runtime``) can see the exact provider request. This module knows no consumer:
-the layer rule is that ``llm`` never imports ``runtime``; the consumer installs an object
+``LiteLLMInterface._send`` and ``_asend`` call the helpers below around the one provider
+call, so a consumer above this layer (the event log of ``fsm_llm.runtime``) can see the
+exact provider request. ``llm`` never imports ``runtime``: the consumer installs an object
 that implements ``RequestObserver``.
 
-Interface contract:
-- ``install_observer(observer) -> Token`` makes ``observer`` the active one for the current
-  context (a ``ContextVar``, never process-global); ``reset_observer(token)`` undoes it
-  and must run in the context that installed it. ``install_observer(None)`` installs
-  "no observer", which is how a caller suppresses the seam for one call. A thread sees
-  the observer only when started through ``contextvars.copy_context().run``.
-- ``begin_send(call_params, *, call_type)`` returns ``None`` without an observer (nothing
-  is built), else a ``SendHandle``. The observer gets a NEW dict of the keys in
-  ``OBSERVED_CALL_KEYS`` (the values are shared with the request: treat them read-only).
-  An exception from ``RequestObserver.begin_send`` PROPAGATES: the call is not made.
-- ``abegin_send`` and ``aend_send`` are the async twins: the observer's class may define
-  ``abegin_send`` and ``aend_send`` (awaited), else its sync methods are called inline. The
-  failure hook has no twin (a plain append).
-- ``end_send(handle, response)`` and ``fail_send(handle, error)`` never raise: an observer
-  error is logged as a WARNING (type name only) and the call goes on. A streamed call gets
-  ``end_send`` with the iterator, never read.
-- ``is_observed(interface)`` is true only for an interface that sets ``observes_requests =
-  True`` (``LiteLLMInterface``) AND whose ``_send`` and ``_asend`` are the ones that class
-  family defines: a subclass that overrides either without restating the marker is not
-  observed (it may never call the hooks), so the engine logs its calls itself; a double or a
-  mock is not observed either. A subclass that overrides ``_send`` or ``_asend`` and calls the
-  hooks sets the marker again.
+- The active observer is a ``ContextVar``, never process-global; ``install_observer(None)``
+  suppresses the seam for one call. A thread sees the observer only when started through
+  ``contextvars.copy_context().run``.
+- The observer gets a NEW dict of the keys in ``OBSERVED_CALL_KEYS`` (values shared with the
+  request: treat them read-only).
+- An exception from ``RequestObserver.begin_send`` PROPAGATES: the call is not made.
+  ``end_send`` and ``fail_send`` never raise (a WARNING with the type name only). A
+  streamed call gets ``end_send`` with the iterator, never read.
 """
 
 from __future__ import annotations
@@ -94,7 +78,10 @@ def _allowed(call_params: dict[str, Any]) -> dict[str, Any]:
 
 
 def begin_send(call_params: dict[str, Any], *, call_type: str) -> SendHandle | None:
-    """Tell the active observer a request is about to be sent; propagate its refusal."""
+    """Tell the active observer a request is about to be sent; propagate its refusal.
+
+    Returns ``None`` without an observer (nothing is built), else a ``SendHandle``.
+    """
     observer = _ACTIVE.get()
     if observer is None:
         return None
@@ -106,8 +93,11 @@ def begin_send(call_params: dict[str, Any], *, call_type: str) -> SendHandle | N
 async def abegin_send(
     call_params: dict[str, Any], *, call_type: str
 ) -> SendHandle | None:
-    """The async twin of ``begin_send``: awaits the observer's ``abegin_send`` when its CLASS
-    defines one (else its sync ``begin_send``)."""
+    """The async twin of ``begin_send``.
+
+    Awaits the observer's ``abegin_send`` when its CLASS defines one, else calls its
+    sync ``begin_send`` inline.
+    """
     observer = _ACTIVE.get()
     if observer is None:
         return None
@@ -157,8 +147,8 @@ def is_observed(interface: object) -> bool:
 
     The marker ``observes_requests`` must be true, and the class that defines ``_send`` (and
     the one that defines ``_asend``) must not be MORE derived than the class that defines the
-    marker (a subclass that replaces either and does not restate the marker is logged by the
-    engine instead, so the fail closed checkpoint holds for it).
+    marker. A subclass that replaces either without restating the marker is not observed (the
+    engine logs its calls itself); a double or a mock is not observed either.
     """
     if getattr(interface, "observes_requests", False) is not True:
         return False

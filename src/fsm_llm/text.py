@@ -1,33 +1,8 @@
-"""
-Untrusted-text hygiene shared by every output path (a kernel module).
+"""Untrusted-text hygiene shared by every output path (a kernel module).
 
-Interface contract (every name of ``__all__`` is also re-exported by ``fsm_llm.okf``,
-where the helpers began):
-    - ``strip_unsafe_text(text, *, multiline=False)`` -> ``str``: ANSI escapes and
-      control (Cc), format (Cf) and surrogate (Cs) characters removed, except
-      ZWNJ, ZWJ and soft hyphen between two visible characters; a line break or
-      tab becomes one space unless ``multiline`` keeps ``\\n`` and ``\\t``.
-    - ``capped_line(value, cap=OKF_SUMMARY_FIELD_CHARS)`` -> ``str``: stripped,
-      trimmed, capped one-line text; ``""`` for a non-string.
-    - ``safe_text(text, cap=SAFE_TEXT_CHARS)`` -> ``str``: ``capped_line`` with ``[ ] < >``
-      defanged by ``SKILL_DEFANG``, so the text can spell no fence or tag; the one
-      defang of model-authored text (``synthesis`` and ``simulation`` both use it).
-    - ``capped_issues(issues, cap, stops, kind)`` -> the list capped at *cap*, one
-      ``kind`` info ``issues-truncated`` for the rest (``ValueError`` on an
-      unknown severity).
-    - ``capped_note(emit, cap, what)`` -> a ``note(severity, code, message)``
-      callback that passes at most *cap* warnings to *emit*, then one info.
-    - ``text_page(text, offset, size)`` -> ``(page, next offset or None, length)``.
-    - ``iso_utc(value)`` -> ISO 8601 text with an explicit UTC offset.
-Two more are imported by name and are not part of ``__all__``:
-    - ``shown(value, cap=60)`` -> ``str``: ``repr`` of ``capped_line(value, cap)``, how a
-      name from an untrusted document appears inside a message.
-    - ``capped_lines(lines, cap, reserve, used=0)`` -> ``list[str]``: the leading *lines*
-      that fit in ``cap - reserve`` characters, then one ``and K more`` line when one
-      did not.
-Standard library and ``fsm_llm.constants`` only (``frontmatter`` for a type name
-under ``TYPE_CHECKING``); no OKF or Agent Skills model, no logging, never raises
-on text content. Not imported by ``fsm_llm/__init__.py``.
+``safe_text`` is the one defang of model-authored text. ``shown`` and ``capped_lines``
+are imported by name and are not part of ``__all__``. Standard library and
+``fsm_llm.constants`` only; no logging, and nothing here raises on text content.
 """
 
 from __future__ import annotations

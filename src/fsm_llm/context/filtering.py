@@ -31,24 +31,20 @@ _DROP_REASONS = ((_TOO_DEEP, "too_deep"), (_CYCLE, "cycle"))
 
 
 class ContextFilterError(FSMError, ValueError):
-    """``filter_context_tree`` refused a cyclic input whose aliasing would
-    unfold past its work ceiling. Raised instead of returning a partial value
-    (see ``filter_context_tree``'s contract)."""
+    """``filter_context_tree`` refused a cyclic input aliased past its work ceiling.
+
+    Raised instead of returning a partial value.
+    """
 
 
 def _cycle_reaching_containers(source: Any) -> tuple[set[int], int]:
-    """Return ``(reaching, distinct_items)`` for the dict/list/tuple graph
-    under *source*.
+    """Return ``(reaching, distinct_items)`` for the dict/list/tuple graph under *source*.
 
-    Contract:
-        - ``reaching``: the ``id()`` of every container that lies on a cycle
-          or can reach one. Every other container's subtree is acyclic, so
-          nothing under it can be on the walker's active path wherever it is
-          met (it would then reach itself).
-        - ``distinct_items``: the summed length of every DISTINCT container.
-        - Iterative Tarjan SCC (no recursion limit), linear in the distinct
-          graph; never calls anything on a leaf. Never raises for a
-          dict/list/tuple graph.
+    ``reaching`` holds the ``id()`` of every container that lies on a cycle or
+    can reach one; the subtree of every other container is acyclic.
+    ``distinct_items`` is the summed length of every DISTINCT container.
+    Iterative Tarjan SCC, linear in the distinct graph; never calls anything on
+    a leaf.
     """
     containers = (dict, list, tuple)
     index: dict[int, int] = {}
@@ -140,24 +136,14 @@ _VALUE_SCALAR_TYPES = frozenset(
 def redact_non_json_leaf(value: Any) -> Any:
     """Return *value* if it is a JSON-native leaf, else a type-name placeholder.
 
-    Contract:
-        - ``None`` and instances of ``str``/``int``/``float``/``bool`` (including
-          subclasses such as ``StrEnum``/``IntEnum``) are returned unchanged,
-          as are values whose EXACT type is ``datetime.date``/``datetime``/
-          ``time``/``timedelta``, ``decimal.Decimal`` or ``uuid.UUID``.
-        - Anything else (pydantic model, dataclass, ``MappingProxyType``, set,
-          bytes, arbitrary object, a subclass of a value scalar) becomes
-          ``"<redacted:TypeName>"``.
-        - Never raises; never calls ``str()``/``repr()`` on *value*.
-        - Shared by ``prompts.BasePromptBuilder``'s walker and
-          ``context.clean_context_keys`` (as ``filter_context_tree``'s
-          ``leaf`` hook) and by ``redacting_json_default`` (the
-          ``FileSessionStore.save`` ``default=`` hook);
-          ``fsm._strip_internal_mapping`` does NOT use it.
+    ``None`` and instances of ``str``, ``int``, ``float`` and ``bool`` are returned
+    unchanged, as are values whose EXACT type is a stdlib value scalar (a date,
+    time, timedelta, ``Decimal`` or ``UUID``). Anything else becomes
+    ``"<redacted:TypeName>"``.
 
-    Redact, never drop (the model still learns the key exists) and never ``str()`` the object:
-    its ``__str__`` carried ``password='...'`` fields past every key filter; ``get_data``'s
-    walker does not use this hook, a handler-stored object is legitimate data there.
+    Redact, never drop (the model still learns the key exists), and never call
+    ``str()`` or ``repr()`` on *value*: an object's ``__str__`` can carry its secret
+    fields past every key filter. Never raises.
     """
     # The stdlib value scalars stay (a date in context is ordinary data): do NOT widen this to `isinstance` or to types with a "safe-looking" `__str__`.
     if (
@@ -170,15 +156,10 @@ def redact_non_json_leaf(value: Any) -> Any:
 
 
 def redacting_json_default(value: Any) -> str:
-    """``json.dumps`` ``default=`` hook for every writer that emits context or
-    trace values outside the process: on disk (``FileSessionStore.save``,
-    ``fsm_llm.agents.memory_persistence``), into an LLM prompt
-    (``fsm_llm.reasoning``) or over a socket
-    (``fsm_llm.monitor``'s dashboard websocket).
+    """``json.dumps`` ``default=`` hook for context or trace values leaving the process.
 
-    Returns ``str(value)`` only for an exact stdlib value scalar (the
-    ``redact_non_json_leaf`` keep-set; json never calls ``default`` for its
-    other kept types), else ``"<redacted:TypeName>"``. Never raises.
+    Returns ``str(value)`` only for an exact stdlib value scalar (the keep-set
+    of ``redact_non_json_leaf``), else ``"<redacted:TypeName>"``. Never raises.
     """
     # Do NOT go back to `default=str` (an object's `__str__` carried a secret to disk, a prompt and the dashboard) and do NOT copy the scalar type set here: reuse the leaf hook.
     redacted = redact_non_json_leaf(value)
@@ -194,72 +175,22 @@ def filter_context_tree(
 ) -> dict[Any, Any]:
     """Recursively filter a mapping's keys, bounded at ``max_depth``.
 
-    This walker owns only the recursion shape, never a caller's policy: ``None``-stripping,
-    ``remove_none_values`` and ``is_forbidden_context_entry`` never become walker-level concepts,
-    because the ``get_data`` caller must stay a bare internal-prefix check with a no-op ``on_drop``.
+    The walker owns only the recursion shape, never a caller's policy.
 
-    Contract:
-        - ``source``: the mapping to filter (rebuilt into a new dict; never
-          mutated in place).
-        - ``max_depth``: the caller's own depth bound (e.g.
-          ``MAX_CONTEXT_FILTER_DEPTH`` from ``constants.py`` for both current
-          callers, though the walker itself has no opinion on that constant).
-        - ``should_drop(key, value, full_key) -> reason | None``: called once
-          per key at every mapping level. Return a reason string to drop the
-          key (its value is never visited); return ``None`` to keep it (the
-          value is then recursed into if it is itself a container). The
-          predicate MAY have its own side effects (e.g. logging a warning for
-          a non-``str`` key, or recording a "kept but flagged" key) -- the
-          walker never inspects or requires anything beyond the return value.
-        - ``on_drop(full_key, reason)``: called for every drop, whether from
-          ``should_drop`` returning a reason or from the depth bound being
-          exceeded (in which case ``reason`` is the literal string
-          ``"too_deep"`` -- callers that want depth-drops to log/format
-          differently from a policy drop must check for this exact value).
-          Defaults to a no-op.
-        - Depth: the top-level mapping is depth 0 and every nested container
-          (a dict value or a list/tuple element) sits one level deeper than
-          its parent; one deeper than ``max_depth`` is dropped.
-        - Scalars pass through unchanged at any depth (or through ``leaf``
-          when given); only dict/list/tuple containers are ever subject to
-          the depth bound.
-        - Fail-closed at the bound: a container deeper than ``max_depth`` is
-          dropped, never returned unfiltered.
-        - ``leaf(value) -> value``: optional, applied to every non-container
-          value that is kept (``None`` = identity). Policy stays with the
-          caller: it is a closure, like ``should_drop``.
-        - Cycles: a container already on the ACTIVE recursion path is dropped
-          with reason ``"cycle"``. A container reached twice WITHOUT a cycle
-          (shared, acyclic) is filtered at every occurrence and gives the
-          same value at each (equal, and when it cannot reach a cycle the
-          SAME object, like ``copy.deepcopy`` preserves aliasing).
-        - Never truncates: the result is either the whole filtered value or
-          an exception. A linear pre-scan (``_cycle_reaching_containers``)
-          finds every container that lies on or can reach a cycle (skipped
-          for a plain ``dict`` whose values are all leaves). Every
-          OTHER container is memoised per ``(container, depth)`` wherever it
-          sits, even when the context holds a cycle elsewhere, so aliasing
-          costs linear work and ``should_drop``/``on_drop`` run once per
-          distinct container per depth, not once per path. Cycle-reaching
-          containers are walked per path (the active-path guard makes their
-          result path-dependent); if those walks charge more than
-          ``MAX_CONTEXT_FILTER_NODES + CONTEXT_FILTER_CYCLIC_WORK_FACTOR *
-          distinct_items`` items it raises ``ContextFilterError`` (only a
-          cycle that is itself heavily aliased gets there).
-        - Four call sites today: `fsm.py::_strip_internal_mapping` (silent,
-          bare-prefix predicate), `context.py::clean_mapping` (5-reason
-          predicate, logging `on_drop`), `pipeline.py::_json_native_values`
-          (forbidden-entry predicate on the classification `context_snapshot`)
-          and `monitor/collector.py::redact_context` (the dashboard's display
-          filter, with a `leaf` hook) -- a "same shape, different behavior"
-          extraction, not a policy merge.
-
-    The depth bound does not bound work (3-way aliasing at 14 levels is 3**14 paths), so an
-    active-path ``id()`` set drops a true cycle next to it; never a global ``seen`` set, which
-    drops the second occurrence of a shared list.
-    The walker never truncates, because its callers return or commit the data: no node budget
-    here (one silently cut a 150,000-item list) and cyclic input over the work ceiling raises.
-    Memoise per subtree, never a container that can reach a cycle and never one global acyclic bit.
+    - ``source`` is rebuilt into a new dict, never mutated in place.
+    - ``should_drop(key, value, full_key) -> reason | None`` is called once per key
+      at every mapping level. A reason drops the key (its value is never visited).
+    - ``on_drop(full_key, reason)`` is called for every drop. The walker's own
+      reasons are the literal strings ``"too_deep"`` and ``"cycle"``.
+    - ``leaf(value) -> value`` is applied to every kept non-container value.
+    - Depth: the top-level mapping is depth 0 and a nested container sits one level
+      deeper than its parent. One deeper than ``max_depth`` is dropped, never
+      returned unfiltered.
+    - A container already on the ACTIVE recursion path (a cycle) is dropped; a
+      shared acyclic one is kept at every occurrence (never a global ``seen`` set).
+    - Never truncates: no node budget. A container that cannot reach a cycle is
+      memoised per ``(container, depth)``; one that can is walked per path, and
+      past the work ceiling the call raises ``ContextFilterError``.
     """
     # A plain dict of leaves skips only the pre-scan: do NOT widen this to Mapping or dict subclasses (the pre-scan walks their keys) or add a truncating shortcut.
     reaching: set[int]

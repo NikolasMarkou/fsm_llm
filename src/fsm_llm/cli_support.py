@@ -1,16 +1,9 @@
-"""
-The skeleton shared by ``fsm-llm-okf`` and ``fsm-llm-skills`` (the ``fsm-llm``
-runner uses only the unencodable-output escape): exit-code mapping,
-BrokenPipe parking, the unencodable-output escape, the ``--max-seconds`` argument
-and the ``validate`` report. Each CLI keeps its parser, commands, loader and
-program name. It also holds the ``--env-file`` flag of the CLIs that need a model
-(``fsm-llm``, ``fsm-llm-eval``, ``fsm-llm-meta``, ``python -m fsm_llm.reasoning``,
-``fsm-llm-monitor``); the okf, skills, validate and visualize CLIs call no model
-and never get it. Interface contract: ``run_cli`` returns 0, 1 or 130 and lets a
-``BrokenPipeError`` (on Windows also the ``EINVAL`` ``OSError`` of a closed pipe) and a
-usage ``SystemExit`` through; ``exit_main`` never returns; ``report_issues`` prints and returns 0 or 1. Imports stdlib,
-``constants``, ``env.load_env`` and ``text.capped_line`` / ``text.strip_unsafe_text``
-only (a kernel module, held by an import contract); not imported by ``fsm_llm/__init__.py``.
+"""The skeleton shared by the command-line entry points: exit-code mapping, BrokenPipe
+parking, the unencodable-output escape, the ``--max-seconds`` argument, the ``validate``
+report and the ``--env-file`` flag (only for a CLI that can build a model interface).
+
+``run_cli`` returns 0, 1 or 130 and lets a broken pipe and a usage ``SystemExit`` through;
+``exit_main`` never returns. A kernel module.
 """
 
 from __future__ import annotations
@@ -85,9 +78,8 @@ def add_max_seconds(
 def add_env_file(parser: argparse.ArgumentParser) -> None:
     """Add ``--env-file PATH`` (dest ``env_file``, default ``None``) to *parser*.
 
-    Interface contract: only a CLI that can build a model interface adds it.
-    Pair it with :func:`apply_env_file`, called after parsing and before the
-    model is resolved.
+    Only a CLI that can build a model interface adds it. Pair it with
+    :func:`apply_env_file`, called after parsing and before the model is resolved.
     """
     parser.add_argument(
         "--env-file",
@@ -104,10 +96,9 @@ def add_env_file(parser: argparse.ArgumentParser) -> None:
 def load_env_file(path: str | os.PathLike[str]) -> None:
     """``load_env(path)`` with a one-line failure for every CLI.
 
-    Interface contract: raises ``FileNotFoundError`` for a path that is not a
-    file (the ``load_env`` text) and, for a file that cannot be read or decoded,
-    one that names the path and the class of failure (``permission denied`` or
-    ``not UTF-8 text``) and never a byte of the file; other errors pass through.
+    Raises ``FileNotFoundError`` for a path that is not a file and, for a file that
+    cannot be read or decoded, one that names the path and the class of failure
+    (``permission denied`` or ``not UTF-8 text``), never a byte of the file.
     """
     try:
         load_env(path)
@@ -123,13 +114,10 @@ def load_env_file(path: str | os.PathLike[str]) -> None:
 def apply_env_file(args: argparse.Namespace) -> None:
     """Read ``args.env_file`` (when given) with ``load_env_file``.
 
-    Interface contract: a no-op when the flag is absent or ``None``. The file
-    fills only variables the process has not set (an empty or whitespace-only
-    one counts as not set, as for ``resolve_model``), so the model precedence
-    is the ``--model`` flag, the process environment, the file, then
-    ``ModelNotConfiguredError``. Raises ``FileNotFoundError`` for a path that is
-    not a file or cannot be read or decoded (:func:`load_env_file`); every
-    caller turns it into one stderr line and exit 1.
+    The file fills only variables the process has not set (a blank one counts as not
+    set), so the model precedence is the ``--model`` flag, the process environment,
+    the file, then ``ModelNotConfiguredError``. Raises ``FileNotFoundError`` as
+    :func:`load_env_file` does; every caller turns it into one stderr line and exit 1.
     """
     path = getattr(args, "env_file", None)
     if path is not None:
@@ -187,13 +175,9 @@ def run_cli(
 def _is_broken_pipe(exc: BaseException) -> bool:
     """Whether *exc* says the reader of stdout is gone.
 
-    Interface contract: ``True`` for a ``BrokenPipeError`` on every platform, and on
-    Windows (``sys.platform == "win32"``, read at call time) also for an ``OSError``
-    whose ``errno`` is ``EINVAL`` and which names no file (``filename`` is ``None``):
-    that is what a write or flush to a closed pipe raises there. Windows maps a bad
-    path (a ``<`` or ``|`` in a name) to ``EINVAL`` too, but that error names the file
-    and is an ordinary error. Any other error, or ``EINVAL`` elsewhere, is ``False``.
-    Raises nothing.
+    True for a ``BrokenPipeError``, and on Windows also for an ``OSError`` whose
+    ``errno`` is ``EINVAL`` and which names no file (a write to a closed pipe). A bad
+    path gives ``EINVAL`` there too, but that error names the file.
     """
     if isinstance(exc, BrokenPipeError):
         return True
