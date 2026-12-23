@@ -46,9 +46,6 @@ HINTS: list[tuple[str, tuple[str, ...]]] = [
     ("src/fsm_llm/agents/mcp.py", ("mcp",)),
     ("src/fsm_llm/agents/remote.py", ("a2a", "monitor")),
     ("src/fsm_llm/monitor/otel.py", ("otel",)),
-    ("src/fsm_llm/synthesis/__init__.py", ("synthesis",)),
-    ("src/fsm_llm/eval/__init__.py", ("eval",)),
-    ("src/fsm_llm/testing/__init__.py", ("testing",)),
 ]
 
 
