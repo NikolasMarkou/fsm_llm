@@ -228,7 +228,7 @@ class TestTheHappyPath:
         assert list(api.fsm_manager.instances) == [flow.frame]  # no child left
 
     async def test_the_child_receives_only_the_declared_inputs(self):
-        """Kills (D1): ``inherit_context=True`` or an input set built from the whole context (the
+        """Kills (D1): an input set built from the whole context (the
         child would hold ``_approval_granted``, the secret-looking entry and the extras)."""
         flow = await _flow(
             steps=2,
@@ -476,12 +476,9 @@ class TestEveryFailureHasItsReason:
         cid, _ = await api.astart_conversation()
         plain = kc._fsm("Plain", "p", kc._state("p", response_instructions=""))
         for _ in range(DEFAULT_MAX_STACK_DEPTH - 2):
-            await api.apush_fsm(cid, copy.deepcopy(plain), inherit_context=False)
+            await api.apush_fsm(cid, copy.deepcopy(plain))
         await api.apush_fsm(
-            cid,
-            _parent(response_instructions=""),
-            {"topic": "why"},
-            inherit_context=False,
+            cid, _parent(response_instructions=""), inputs={"topic": "why"}
         )
         assert api.get_stack_depth(cid) == DEFAULT_MAX_STACK_DEPTH
         # start -> work: the arrival writes the request; settle refuses the push
@@ -501,16 +498,16 @@ class TestEveryFailureHasItsReason:
         ``push_failed``, and nothing is left behind. Kills: a refusal that escapes the entry."""
         flow = await _flow()
         flow.resolver.definitions[_TARGET] = FSMDefinition(**_child_definition())
-        original = flow.api.apush_fsm
+        original = flow.api._apush
 
         async def refused(*args: Any, **kwargs: Any) -> str:
             raise ValueError("the stack refuses this definition")
 
-        flow.api.apush_fsm = refused  # type: ignore[method-assign]
+        flow.api._apush = refused  # type: ignore[method-assign]
         try:
             await flow.api.aadvance(flow.cid)
         finally:
-            flow.api.apush_fsm = original  # type: ignore[method-assign]
+            flow.api._apush = original  # type: ignore[method-assign]
         assert flow.record() == _final("failed", "push_failed")
         assert flow.depth() == 1
         assert (await flow.api.aadvance(flow.cid)).state_after == "apology"
@@ -556,7 +553,7 @@ class TestEveryFailureHasItsReason:
 
 class TestTheStackMovedOn:
     """What settle writes or pops after the top frame changed under it: ``update_context`` and
-    ``pop_fsm`` both act on the top, so each must look again."""
+    the pop both act on the top, so each must look again."""
 
     @staticmethod
     def _side() -> dict[str, Any]:
@@ -571,7 +568,7 @@ class TestTheStackMovedOn:
         )
 
     async def test_a_pop_does_not_take_a_frame_pushed_after_the_child_was_judged(self):
-        """The outcome of the ended child is computed and then ``pop_fsm`` reads the top again.
+        """The outcome of the ended child is computed and then the pop reads the top again.
         Kills: a pop that takes the frame pushed in between and merges the call's final record
         into the ended child."""
         from fsm_llm.engine.api import calls
@@ -587,7 +584,7 @@ class TestTheStackMovedOn:
             merged = real(*args, **kwargs)
             if pending:
                 pending.clear()
-                api.push_fsm(flow.cid, self._side(), inherit_context=False)
+                api.push_fsm(flow.cid, self._side())
             return merged
 
         with patch.object(calls, "_outcome", judged):
@@ -620,7 +617,7 @@ class TestAFrameTheHostPushed:
         llm.arm()
         step = asyncio.ensure_future(api.aadvance(flow.cid))
         await asyncio.wait_for(llm.entered.wait(), _BOUND)
-        await api.apush_fsm(flow.cid, self._side(), inherit_context=False)
+        await api.apush_fsm(flow.cid, self._side())
         side = api.conversation_stacks[flow.cid][-1].conversation_id
         llm.release.set()
         await asyncio.wait_for(step, _BOUND)
@@ -649,7 +646,7 @@ class TestAFrameTheHostPushed:
             await step
         assert flow.depth() == 1 and flow.record()["status"] == "running"
 
-        await api.apush_fsm(flow.cid, self._ended(), inherit_context=False)
+        await api.apush_fsm(flow.cid, self._ended())
         settled = await settle(api, flow.cid)
         assert not settled.changed
         assert flow.depth() == 2
@@ -663,22 +660,22 @@ class TestAFrameTheHostPushed:
     async def test_a_frame_pushed_as_the_pop_begins_is_not_the_frame_that_is_popped(
         self,
     ):
-        """The last window: settle has checked the top and ``pop_fsm`` has not read it yet (a
+        """The last window: settle has checked the top and the pop has not read it yet (a
         push from another thread). Kills: a pop that takes whatever is on top by then."""
         flow = await _flow(steps=1)
         api = flow.api
         await api.aadvance(flow.cid)  # the request and the push
         child = flow.child_frame()
-        real = api.pop_fsm
+        real = api._pop
         pending = [True]
 
         def pop(*args: Any, **kwargs: Any) -> str:
             if pending:
                 pending.clear()
-                api.push_fsm(flow.cid, self._side(), inherit_context=False)
+                api.push_fsm(flow.cid, self._side())
             return real(*args, **kwargs)
 
-        with patch.object(api, "pop_fsm", pop):
+        with patch.object(api, "_pop", pop):
             await api.aadvance(flow.cid)  # the child's last step, then its pop
         assert not pending
         frames = api.conversation_stacks[flow.cid]
@@ -853,17 +850,17 @@ class TestCancel:
         self,
     ):
         flow = await _flow(steps=2)
-        original = flow.api.apush_fsm
+        original = flow.api._apush
 
         async def cancelled(*args: Any, **kwargs: Any) -> str:
             raise asyncio.CancelledError
 
-        flow.api.apush_fsm = cancelled  # type: ignore[method-assign]
+        flow.api._apush = cancelled  # type: ignore[method-assign]
         try:
             with pytest.raises(asyncio.CancelledError):
                 await flow.api.aadvance(flow.cid)
         finally:
-            flow.api.apush_fsm = original  # type: ignore[method-assign]
+            flow.api._apush = original  # type: ignore[method-assign]
         assert flow.depth() == 1 and flow.record()["status"] == "running"
         assert flow.api._call_marks.settling == set()
         await flow.api.aadvance(flow.cid)
@@ -1121,13 +1118,13 @@ async def _run_sequence(
         handlers=handlers,
     )
     pushed: list[str] = []
-    original = api.apush_fsm
+    original = api._apush
 
     async def spy(root_id: str, child: Any, *args: Any, **kwargs: Any) -> Any:
         pushed.append(child.name)
         return await original(root_id, child, *args, **kwargs)
 
-    api.apush_fsm = spy  # type: ignore[method-assign]
+    api._apush = spy  # type: ignore[method-assign]
     cid, _ = await api.astart_conversation({"topic": "why"})
     await api.arun_until_terminal(cid, max_steps=30)
     return api, cid, pushed
@@ -1186,17 +1183,17 @@ class TestTwoCallStates:
 async def _leave_running(flow: Flow) -> None:
     """Commit the next step (the request) and cancel its push: the parent holds the ``running``
     record and no child, as an abandoned stream, a restore or a resume leave it."""
-    original = flow.api.apush_fsm
+    original = flow.api._apush
 
     async def cancelled(*args: Any, **kwargs: Any) -> str:
         raise asyncio.CancelledError
 
-    flow.api.apush_fsm = cancelled  # type: ignore[method-assign]
+    flow.api._apush = cancelled  # type: ignore[method-assign]
     try:
         with pytest.raises(asyncio.CancelledError):
             await flow.api.aadvance(flow.cid)
     finally:
-        flow.api.apush_fsm = original  # type: ignore[method-assign]
+        flow.api._apush = original  # type: ignore[method-assign]
     assert flow.depth() == 1 and flow.record()["status"] == "running"
 
 

@@ -819,9 +819,8 @@ class TestThroughLiteLLMInterface:
 
 
 class TestPushedChildOwnsItsCompletionResult:
-    """Review area 2, concern 1: a pushed child inherited the parent's
-    completion result, skipped its own model call (skip-if-set) and
-    answered with the parent's reply."""
+    """A pushed child never starts with a result key it owns, even when the push names it:
+    it would skip its own model call (skip-if-set) and answer with the parent's reply."""
 
     def _parent(self) -> dict[str, Any]:
         parent = _tool_fsm()
@@ -842,10 +841,10 @@ class TestPushedChildOwnsItsCompletionResult:
         api.advance(conv_id)
         assert api.get_data(conv_id)[_RESULT]["text"] == "parent answer"
 
-        api.push_fsm(
-            conv_id,
-            child,
-            context_to_pass={_MESSAGES: [{"role": "user", "content": "child task"}]},
+        api.push_fsm(conv_id, child, inputs=[_RESULT])
+        assert _RESULT not in api.get_data(conv_id)
+        api.update_context(
+            conv_id, {_MESSAGES: [{"role": "user", "content": "child task"}]}
         )
         api.advance(conv_id)
         api.advance(conv_id)
@@ -856,18 +855,6 @@ class TestPushedChildOwnsItsCompletionResult:
             "content": "child task",
         }
         assert api.get_data(conv_id)[_RESULT]["text"] == "child answer"
-
-    def test_an_explicitly_passed_result_is_kept(self):
-        child = _tool_fsm()
-        child["name"] = "Child"
-        llm = _ScriptedLLM(final_reply("parent answer"))
-        api = _api(self._parent(), llm)
-        conv_id = _start(api, "parent task")
-        api.advance(conv_id)
-        api.advance(conv_id)
-        handed = {"kind": "final", "text": "handed over", "calls": []}
-        api.push_fsm(conv_id, child, context_to_pass={_RESULT: handed})
-        assert api.get_data(conv_id)[_RESULT] == handed
 
 
 class TestToolTurnWithoutATaskIsRefused:

@@ -347,11 +347,10 @@ class TestVB9WrongSanitizationTag:
 
 
 class TestVB11MergeTriggersAllKeys:
-    """VB11: _merge_context_with_strategy should only pass changed keys."""
+    """VB11: the merge of a pop passes only the changed keys."""
 
     def test_update_only_passes_diff(self):
         from fsm_llm.engine.api.conversation import API
-        from fsm_llm.engine.api.stack import ContextMergeStrategy
 
         api = API.__new__(API)
         api._stack_lock = __import__("threading").Lock()
@@ -364,13 +363,11 @@ class TestVB11MergeTriggersAllKeys:
         }
         api.fsm_manager = mock_manager
 
-        api._merge_context_with_strategy(
-            "conv1", {"new_key": "new_value"}, ContextMergeStrategy.UPDATE
-        )
+        api._merge_into("conv1", {"new_key": "new_value", "stable": "same"})
 
         # new_key is new, so a write happens, and it carries ONLY the changed key.
         call_args = mock_manager.update_conversation_context.call_args
-        assert call_args is not None, "UPDATE with a new key must write the diff"
+        assert call_args is not None, "a new key must be written"
         passed_context = call_args[0][1]
         assert passed_context == {"new_key": "new_value"}, (
             f"Unchanged keys must not be in the update: {passed_context}"

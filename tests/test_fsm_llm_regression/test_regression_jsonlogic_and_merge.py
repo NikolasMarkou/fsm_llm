@@ -162,53 +162,6 @@ class TestTransitionDecisionExcludedFromJsonMode:
         assert callers == [], f"transition_decision now reaches llm.py via {callers}"
 
 
-# ── VB4: UPDATE merge includes return_context ────
-
-
-class TestUpdateMergeReturnContext:
-    """VB4: UPDATE merge should include return_context and context_to_return keys."""
-
-    def test_update_includes_return_context_keys(self):
-        """return_context keys should pass through UPDATE merge even if not in shared_keys."""
-        from fsm_llm.engine.api.conversation import API
-        from fsm_llm.engine.api.stack import ContextMergeStrategy, FSMStackFrame
-
-        api = MagicMock(spec=API)
-        api.conversation_stacks = {
-            "conv1": [
-                FSMStackFrame(
-                    fsm_definition=_frame_definition("fsm1"),
-                    conversation_id="inner1",
-                    shared_context_keys=["shared_key"],
-                    return_context={},
-                ),
-                FSMStackFrame(
-                    fsm_definition=_frame_definition("fsm2"),
-                    conversation_id="inner2",
-                    shared_context_keys=["shared_key"],
-                    return_context={"custom_result": "value"},
-                ),
-            ]
-        }
-        api.fsm_manager = MagicMock()
-        api.fsm_manager.get_conversation_data.return_value = {"existing": "data"}
-        api.fsm_manager.update_conversation_context = MagicMock()
-
-        # Call the real method
-        API._merge_context_with_strategy(
-            api,
-            "inner1",
-            {"custom_result": "value", "shared_key": "shared_val"},
-            ContextMergeStrategy.UPDATE,
-        )
-
-        # Both keys are new to the current context, so the diff is non-empty and
-        # UPDATE must write it through.
-        api.fsm_manager.update_conversation_context.assert_called_once()
-        merged = api.fsm_manager.update_conversation_context.call_args[0][1]
-        assert merged == {"custom_result": "value", "shared_key": "shared_val"}
-
-
 # ── VB5: end_conversation tears down stack wrong order ────
 
 

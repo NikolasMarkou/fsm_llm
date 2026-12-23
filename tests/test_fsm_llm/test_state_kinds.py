@@ -213,7 +213,6 @@ class TestResultKeyReaders:
         ("path", "name", "owner"),
         [
             ("core/definitions/fsm.py", "handler_only_names", None),
-            ("engine/api/push_support.py", "_build_push_context", "PushSupportMixin"),
         ],
     )
     def test_no_reader_branches_on_a_kind_config(self, path, name, owner):

@@ -305,16 +305,11 @@ def stack_view(api: API, cid: str) -> tuple[int, list[tuple[str, dict[str, Any]]
     ]
 
 
-PUSH_OPTIONS: dict[str, Any] = {
-    "context_to_pass": {"topic": "x"},
-    "return_context": {"answer": 42},
-    "shared_context_keys": ["name"],
-    "preserve_history": True,
-}
+PUSH_OPTIONS: dict[str, Any] = {"inputs": {"topic": "x"}}
 
 
 def stacked_start(api: API, log: EventLog) -> str:
-    """A root turn, a push with options, the transcript and a tool exchange at frame 1."""
+    """A root turn, a push with an input, the transcript and a tool exchange at frame 1."""
     cid, _ = api.start_conversation()
     assert api.converse("Ann", cid) == "root reply"
     api.push_fsm(cid, tool_fsm(), **PUSH_OPTIONS)
@@ -324,9 +319,9 @@ def stacked_start(api: API, log: EventLog) -> str:
 
 
 def stacked_finish(api: API, cid: str) -> None:
-    """The model answers, the child pops with a merge, a root turn, a second push left open."""
+    """The model answers, the child pops with a return, a root turn, a second push left open."""
     api.advance(cid)  # call_model -> done, at frame 1
-    api.pop_fsm(cid, context_to_return={"result": 5})
+    api.pop_fsm(cid, returns={"result": "topic"})
     assert api.converse("again", cid) == "root reply"
     api.push_fsm(cid, tool_fsm())
 

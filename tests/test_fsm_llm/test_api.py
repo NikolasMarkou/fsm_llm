@@ -781,7 +781,7 @@ class TestStep14_1:
         api, ends = _c12_api()
         conv_id, _ = api.start_conversation(initial_context={"note": "n"})
         child_def = _c3_fsm().model_copy(update={"name": "child"})
-        api.push_fsm(conv_id, child_def)
+        api.push_fsm(conv_id, child_def, inputs=["note"])
         child_id = api._get_current_fsm_conversation_id(conv_id)
         assert child_id != conv_id
         for held in (child_id, conv_id):

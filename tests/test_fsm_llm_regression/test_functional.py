@@ -356,7 +356,7 @@ class TestFSMStacking:
     def test_context_inheritance(
         self, greeting_fsm_dict, sub_fsm_dict, mock_llm2_interface
     ):
-        """Pushing FSM inherits parent context."""
+        """A pushed FSM gets the inputs the host names."""
         mock_llm2_interface.extraction_data = {"user_name": "Diana"}
 
         api = API(
@@ -364,9 +364,8 @@ class TestFSMStacking:
             llm_interface=mock_llm2_interface,
         )
         conv_id, _ = api.start_conversation(initial_context={"user_name": "Diana"})
-        api.push_fsm(conv_id, sub_fsm_dict, shared_context_keys=["user_name"])
+        api.push_fsm(conv_id, sub_fsm_dict, inputs=["user_name"])
 
-        # Sub-FSM should have inherited user_name
         data = api.get_data(conv_id)
         assert data.get("user_name") == "Diana"
 

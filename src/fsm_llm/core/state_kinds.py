@@ -283,8 +283,8 @@ class KindSpec:
     # The `State` field holding the kind's config model; None for the default kind.
     config_field: str | None = None
     # The context key the kind writes its result to, or None. Such a key is
-    # handler-only: no extraction may write it, and `API.push_fsm` drops the
-    # parent's value of it from the child's initial context.
+    # handler-only: no extraction may write it, and a push drops a caller's
+    # value of it from the child's initial context.
     result_key: Callable[[Any], str | None] = _no_result_key
     # The result key of a state whose config names none. None for `llm` too: its
     # default is a kernel constant this leaf cannot import.

@@ -228,14 +228,16 @@ def main():
             if state == "product_route" and depth == 1:
                 print("  [Pushing ProductSpecialist FSM]")
                 # push_fsm pushes AND starts the sub-FSM, returning its initial response.
-                push_response = fsm.push_fsm(conv_id, product_fsm_def)
+                # The sub-FSM gets the inputs named here and nothing else.
+                push_response = fsm.push_fsm(conv_id, product_fsm_def, inputs=["topic"])
                 print(f"  [Level 2 - ProductSpecialist] {push_response}")
 
             # Check if we should push to warranty specialist
             if state == "warranty_handoff" and depth == 2:
                 print("  [Pushing WarrantySpecialist FSM]")
-                # push_fsm pushes AND starts the sub-FSM, returning its initial response.
-                push_response = fsm.push_fsm(conv_id, warranty_fsm_def)
+                push_response = fsm.push_fsm(
+                    conv_id, warranty_fsm_def, inputs=["topic", "inquiry_type"]
+                )
                 print(f"  [Level 3 - WarrantySpecialist] {push_response}")
 
             try:
@@ -256,7 +258,11 @@ def main():
             # Pop if conversation at current level ended
             if fsm.has_conversation_ended(conv_id) and depth > 1:
                 print(f"  [Popping from level {depth}]")
-                fsm.pop_fsm(conv_id)
+                # hand everything the level collected back to the level below
+                collected = [
+                    k for k, v in fsm.get_data(conv_id).items() if v is not None
+                ]
+                fsm.pop_fsm(conv_id, returns={key: key for key in collected})
 
         # Final summary
         print(f"\nFinal stack depth: {fsm.get_stack_depth(conv_id)}")

@@ -1012,7 +1012,7 @@ def _scenario_completion() -> dict[str, Any]:
     form.advance(form_id)
     form.advance(form_id)
 
-    # The result key of a completion state is dropped from a pushed child.
+    # A child that owns no such result key takes a completion result as a named input.
     push_llm = ScriptedLLM([final_reply("5")], default_response="Fine.")
     push = API.from_definition(_tool_fsm(), llm_interface=push_llm)
     push_id, _ = push.start_conversation(
@@ -1021,7 +1021,7 @@ def _scenario_completion() -> dict[str, Any]:
     push.advance(push_id)
     push.advance(push_id)
     child = _fsm("Child", "only", _state("only", response_instructions="Hi"))
-    push.push_fsm(push_id, child, inherit_context=True)
+    push.push_fsm(push_id, child, inputs=["completion_result"])
     inherited = sorted(key for key in push.get_data(push_id) if not key.startswith("_"))
 
     llm.assert_exhausted()

@@ -310,10 +310,10 @@ class TestAShapeLog:
     def test_a_pushed_frame_records_names_and_counts_only(self, tmp_path: Path):
         with _shape(tmp_path) as log, _c_log_capture() as messages:
             api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
-            cid, _ = api.start_conversation()
-            api.push_fsm(cid, copy.deepcopy(_CHILD), return_context={"k": "TOPSECRET"})
+            cid, _ = api.start_conversation({"k": "TOPSECRET"})
+            api.push_fsm(cid, copy.deepcopy(_CHILD), inputs=["k"])
             child = api.get_sub_conversation_id(cid)
-            api.pop_fsm(cid, context_to_return={"result": "TOPSECRET"})
+            api.pop_fsm(cid, returns={"result": "k"})
             push, pop = _events(log, cid, "stack/push", "stack/pop")
         # no producer even tried a blob: a refused put would be a swallowed WARNING
         assert [m for m in messages if "event log" in m] == []

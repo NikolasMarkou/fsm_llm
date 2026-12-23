@@ -78,7 +78,7 @@ class TestTheTwins:
         """Kills: an ``apush_fsm`` that is missing, that returns no greeting or adds no frame."""
         api, llm, cid = await _api()
         before = len(llm.call_history)
-        reply = await api.apush_fsm(cid, _kid(), {"seed": 1}, inherit_context=False)
+        reply = await api.apush_fsm(cid, _kid(), inputs={"seed": 1})
         assert reply == "r"
         assert api.get_stack_depth(cid) == 2
         assert len(llm.call_history) == before + 1  # the child's greeting, nothing else
@@ -89,20 +89,12 @@ class TestTheTwins:
         """The same push through both names gives the same reply, depth, top state and frame."""
         sync_api, _, sync_cid = await _api()
         async_api, _, async_cid = await _api()
-        kwargs: dict[str, Any] = {
-            "context_to_pass": {"k": "v"},
-            "return_context": {"r": 1},
-            "shared_context_keys": ["k"],
-            "inherit_context": False,
-        }
+        kwargs: dict[str, Any] = {"inputs": {"k": "v"}, "max_steps": 4}
         sync_reply = sync_api.push_fsm(sync_cid, _kid(), **kwargs)
         async_reply = await async_api.apush_fsm(async_cid, _kid(), **kwargs)
         assert sync_reply == async_reply
         frames = [
-            [
-                (f.fsm_id, f.return_context, f.shared_context_keys, f.preserve_history)
-                for f in api.conversation_stacks[cid]
-            ]
+            [(f.fsm_id, f.preserve_history) for f in api.conversation_stacks[cid]]
             for api, cid in ((sync_api, sync_cid), (async_api, async_cid))
         ]
         assert frames[0] == frames[1] and len(frames[0]) == 2
@@ -121,14 +113,12 @@ class TestTheTwins:
 
         monkeypatch.setattr(API, "apush_fsm", recorder)
         api = API.from_definition(_CHAT(), llm_interface=ScriptedLLM())
-        out = api.push_fsm(
-            "cid", {"d": 1}, {"a": 1}, {"b": 2}, ["c"], True, False, max_steps=3
-        )
+        out = api.push_fsm("cid", {"d": 1}, inputs=["a"], max_steps=3)
         assert out == "from the body"
         assert seen == [
             (
-                ("cid", {"d": 1}, {"a": 1}, {"b": 2}, ["c"], True, False),
-                {"max_steps": 3, "max_seconds": None},
+                ("cid", {"d": 1}),
+                {"inputs": ["a"], "max_steps": 3, "max_seconds": None},
             )
         ]
 

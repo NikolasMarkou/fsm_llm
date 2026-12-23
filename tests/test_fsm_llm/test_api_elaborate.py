@@ -22,7 +22,6 @@ from fsm_llm.core.definitions import (
     TransitionCondition,
 )
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.engine.api.stack import ContextMergeStrategy
 from fsm_llm.llm import LLMInterface
 from tests.test_fsm_llm.support import configure_mock_extract_field
 
@@ -608,426 +607,194 @@ def sub_form_fsm():
 
 
 class TestAdvancedFSMStacking:
-    """Test complex FSM stacking scenarios."""
+    """A host push hands the child only the inputs it names and a host pop gives the parent
+    only the keys it names, as a ``call`` state does."""
 
-    def test_deep_nested_stacking(
-        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
-    ):
-        """Test deeply nested FSM stacking with context inheritance."""
-        response_messages = [
-            "Welcome! Let's start the form.",
-            "Let's collect your address information.",
-            "Validating your address...",
-            "Address validated successfully!",
-            "Returning to main form with your address.",
-        ]
-
-        # Set up mock responses
-        mock_llm_interface.generate_response.side_effect = [
-            ResponseGenerationResponse(message=msg) for msg in response_messages
-        ]
-
-        api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
-
-        # Start main conversation
-        conv_id, _ = api.start_conversation({"user_id": "test_user"})
-
-        # Check initial stack depth
-        initial_stack_length = len(api.conversation_stacks[conv_id])
-        assert initial_stack_length == 1
-
-        # Navigate to personal info (this will trigger a transition)
-        api.converse("Start form", conv_id)
-
-        # Push address sub-form with inheritance
-        api.push_fsm(
-            conversation_id=conv_id,
-            new_fsm_definition=sub_form_fsm,
-            context_to_pass={"form_section": "address"},
-            shared_context_keys=["user_id"],
-            inherit_context=True,
-            preserve_history=True,
-        )
-
-        # Verify stack depth increased
-        assert len(api.conversation_stacks[conv_id]) == 2
-
-        # Work through address collection - provide address data that satisfies transition conditions
-        try:
-            api.converse("My address is 123 Main St, Anytown, 12345", conv_id)
-        except Exception:
-            # If transitions are blocked due to missing context, that's expected in this test scenario
-            pass
-
-        # Verify we can get the current state (should be in sub-FSM)
-        current_state = api.get_current_state(conv_id)
-        assert current_state in [
-            "collect_address",
-            "validate_address",
-            "address_complete",
-        ]
-
-        # Pop back to main FSM
-        response = api.pop_fsm(
-            conversation_id=conv_id,
-            context_to_return={"address_validated": True, "address_data": "complete"},
-            merge_strategy=ContextMergeStrategy.UPDATE,
-        )
-
-        # Verify stack depth decreased
-        assert len(api.conversation_stacks[conv_id]) == 1
-        assert isinstance(response, str)
-
-        # Verify context was merged
-        data = api.get_data(conv_id)
-        assert data["user_id"] == "test_user"  # Preserved from original
-        assert data["address_validated"] is True  # From sub-FSM
-        assert data["address_data"] == "complete"  # From sub-FSM
-
-    def test_multiple_parallel_stacking_scenarios(
-        self, multi_step_form_fsm, sub_form_fsm, decision_tree_fsm, mock_llm_interface
-    ):
-        """Test multiple independent conversations with stacking."""
-        mock_llm_interface.generate_response.return_value = ResponseGenerationResponse(
+    @staticmethod
+    def _api(fsm, llm) -> API:
+        llm.generate_response.return_value = ResponseGenerationResponse(
             message="Processing..."
         )
+        return API(fsm_definition=fsm, llm_interface=llm)
 
-        api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
+    def test_the_child_gets_only_the_named_inputs(
+        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
+    ):
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation(
+            {"user_id": "u1", "session_id": "s1", "private_data": "stays"}
+        )
+        api.push_fsm(conv_id, sub_form_fsm, inputs=["user_id"])
+        assert len(api.conversation_stacks[conv_id]) == 2
+        assert api.get_data(conv_id) == {"user_id": "u1"}
 
-        # Start multiple conversations
+    def test_a_push_with_no_inputs_hands_nothing_over(
+        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
+    ):
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation({"user_id": "u1"})
+        api.push_fsm(conv_id, sub_form_fsm)
+        assert api.get_data(conv_id) == {}
+
+    def test_inputs_may_be_expressions_over_the_current_frame(
+        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
+    ):
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation({"user_id": "u1", "count": 2})
+        api.push_fsm(
+            conv_id,
+            sub_form_fsm,
+            inputs={
+                "owner": {"var": "user_id"},
+                "form_section": "address",
+                "many": {">": [{"var": "count"}, 1]},
+            },
+        )
+        assert api.get_data(conv_id) == {
+            "owner": "u1",
+            "form_section": "address",
+            "many": True,
+        }
+
+    def test_a_missing_input_refuses_the_push_and_leaves_the_stack(
+        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
+    ):
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation({"user_id": "u1"})
+        with pytest.raises(FSMError, match="input it names is missing"):
+            api.push_fsm(conv_id, sub_form_fsm, inputs=["user_id", "absent"])
+        assert len(api.conversation_stacks[conv_id]) == 1
+        assert not api._pending_push_ids and not api._temp_fsm_definitions
+
+    def test_an_input_a_call_could_not_declare_is_refused(
+        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
+    ):
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation({"user_id": "u1"})
+        for declared in (["_internal"], ["api_key"], {"x": {"no_such_op": [1]}}):
+            with pytest.raises(ValueError):
+                api.push_fsm(conv_id, sub_form_fsm, inputs=declared)
+        assert len(api.conversation_stacks[conv_id]) == 1
+
+    def test_the_parent_gets_back_only_the_named_returns(
+        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
+    ):
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation({"user_id": "u1", "kept": "parent"})
+        api.push_fsm(conv_id, sub_form_fsm, inputs=["user_id"])
+        api.update_context(
+            conv_id, {"address": "1 Main St", "kept": "child", "scratch": "x"}
+        )
+        response = api.pop_fsm(conv_id, returns={"address_data": "address"})
+        assert "address_data" in response
+        assert api.get_data(conv_id) == {
+            "user_id": "u1",
+            "kept": "parent",
+            "address_data": "1 Main St",
+        }
+
+    def test_a_pop_with_no_returns_hands_nothing_back(
+        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
+    ):
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation({"user_id": "u1"})
+        api.push_fsm(conv_id, sub_form_fsm, inputs=["user_id"])
+        api.update_context(conv_id, {"user_id": "changed", "added": "child"})
+        assert api.pop_fsm(conv_id) == "Resumed previous conversation."
+        assert api.get_data(conv_id) == {"user_id": "u1"}
+
+    def test_a_missing_return_refuses_the_pop_and_keeps_the_frame(
+        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
+    ):
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation({"user_id": "u1"})
+        api.push_fsm(conv_id, sub_form_fsm)
+        api.update_context(conv_id, {"address": "1 Main St"})
+        with pytest.raises(FSMError, match="returns name is missing"):
+            api.pop_fsm(conv_id, returns={"a": "address", "b": "absent"})
+        assert len(api.conversation_stacks[conv_id]) == 2
+        api.pop_fsm(conv_id)
+        assert api.get_data(conv_id) == {"user_id": "u1"}  # nothing was merged
+
+    def test_independent_conversations_stack_independently(
+        self, multi_step_form_fsm, sub_form_fsm, decision_tree_fsm, mock_llm_interface
+    ):
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
         conv_id1, _ = api.start_conversation({"user": "Alice"})
         conv_id2, _ = api.start_conversation({"user": "Bob"})
-
-        # Push different sub-FSMs to each conversation
-        api.push_fsm(
-            conversation_id=conv_id1,
-            new_fsm_definition=sub_form_fsm,
-            context_to_pass={"task": "address"},
-        )
-        api.push_fsm(
-            conversation_id=conv_id2,
-            new_fsm_definition=decision_tree_fsm,
-            context_to_pass={"task": "support"},
-        )
-
-        # Verify independent stacking
+        api.push_fsm(conv_id1, sub_form_fsm, inputs=["user"])
+        api.push_fsm(conv_id2, decision_tree_fsm, inputs=["user"])
         assert len(api.conversation_stacks[conv_id1]) == 2
         assert len(api.conversation_stacks[conv_id2]) == 2
+        assert api.get_data(conv_id1) == {"user": "Alice"}
+        assert api.get_data(conv_id2) == {"user": "Bob"}
 
-        # For testing, don't actually process messages that might cause transition errors
-        # Just verify the stacking worked and data isolation exists
-
-        # Verify data isolation by checking the pushed context
-        # Get the context from the pushed FSMs (top of stack)
-        current_fsm_id1 = api._get_current_fsm_conversation_id(conv_id1)
-        current_fsm_id2 = api._get_current_fsm_conversation_id(conv_id2)
-
-        data1 = api.fsm_manager.get_conversation_data(current_fsm_id1)
-        data2 = api.fsm_manager.get_conversation_data(current_fsm_id2)
-
-        assert data1["user"] == "Alice"
-        assert data2["user"] == "Bob"
-        assert data1["task"] == "address"
-        assert data2["task"] == "support"
-
-    def test_context_flow_with_stacking(
-        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
+    def test_a_nested_workflow_returns_through_every_frame(
+        self, multi_step_form_fsm, sub_form_fsm, decision_tree_fsm, mock_llm_interface
     ):
-        """Test context flow analysis in stacked FSMs."""
-        mock_llm_interface.generate_response.return_value = ResponseGenerationResponse(
-            message="Collecting address"
-        )
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation({"user_id": "complex_user"})
+        api.push_fsm(conv_id, sub_form_fsm, inputs=["user_id"])
+        api.push_fsm(conv_id, decision_tree_fsm, inputs=["user_id"])
+        assert len(api.conversation_stacks[conv_id]) == 3
 
-        api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
-
-        conv_id, _ = api.start_conversation(
-            {
-                "user_id": "user123",
-                "session": "session456",
-                "metadata": {"source": "web"},
-            }
-        )
-
-        # Push sub-FSM with specific sharing configuration
-        api.push_fsm(
-            conversation_id=conv_id,
-            new_fsm_definition=sub_form_fsm,
-            context_to_pass={"sub_task": "address_collection"},
-            shared_context_keys=["user_id", "session"],
-            return_context={"expected_return": "address_data"},
-            preserve_history=True,
-        )
-
-        # Verify stack structure
+        api.update_context(conv_id, {"verdict": "requires_technical_support"})
+        api.pop_fsm(conv_id, returns={"validation_result": "verdict"})
         assert len(api.conversation_stacks[conv_id]) == 2
 
-        # Verify the stack frames have proper configuration
-        stack_frames = api.conversation_stacks[conv_id]
-
-        # Main FSM frame
-        main_frame = stack_frames[0]
-        assert main_frame.fsm_definition == multi_step_form_fsm
-
-        # Sub FSM frame
-        sub_frame = stack_frames[1]
-        assert sub_frame.fsm_definition == sub_form_fsm
-        assert sub_frame.shared_context_keys == ["user_id", "session"]
-        assert sub_frame.return_context == {"expected_return": "address_data"}
-        assert sub_frame.preserve_history is True
-
-    def test_context_merge_strategies(
-        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
-    ):
-        """Test different context merge strategies when popping FSMs."""
-        mock_llm_interface.generate_response.return_value = ResponseGenerationResponse(
-            message="Updated context"
-        )
-
-        api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
-
-        conv_id, _ = api.start_conversation(
-            {"user_id": "original_user123", "existing_data": "should_remain"}
-        )
-
-        # Push sub-FSM
-        api.push_fsm(
-            conversation_id=conv_id,
-            new_fsm_definition=sub_form_fsm,
-            shared_context_keys=["user_id"],
-        )
-
-        # Test UPDATE merge strategy (default behavior)
+        api.update_context(conv_id, {"address_status": "needs_validation"})
         api.pop_fsm(
-            conversation_id=conv_id,
-            context_to_return={"new_field": "new_value", "user_id": "updated_user123"},
-            merge_strategy=ContextMergeStrategy.UPDATE,
+            conv_id,
+            returns={
+                "validation_result": "validation_result",
+                "address_status": "address_status",
+            },
         )
-
-        # Verify context was merged with UPDATE strategy
-        data = api.get_data(conv_id)
-        # shared_context_keys takes sub-FSM's value (inherited original), overriding context_to_return
-        assert data["user_id"] == "original_user123"
-        assert data["existing_data"] == "should_remain"  # Should remain
-        assert data["new_field"] == "new_value"  # Should be added
-
-    def test_preserve_history_functionality(
-        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
-    ):
-        """Test that history preservation works correctly in stacked FSMs."""
-        mock_llm_interface.generate_response.return_value = ResponseGenerationResponse(
-            message="Processing request"
-        )
-
-        api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
-
-        conv_id, _ = api.start_conversation()
-
-        # Have some conversation in the main FSM
-        api.converse("Hello", conv_id)
-        api.converse("I want to start the form", conv_id)
-
-        # Get initial history length
-        initial_history = api.get_conversation_history(conv_id)
-        initial_length = len(initial_history)
-
-        # Push sub-FSM with history preservation
-        api.push_fsm(
-            conversation_id=conv_id,
-            new_fsm_definition=sub_form_fsm,
-            preserve_history=True,
-        )
-
-        # Have conversation in sub-FSM
-        api.converse("Please collect my address", conv_id)
-
-        # Pop back to main FSM
-        api.pop_fsm(conversation_id=conv_id, merge_strategy=ContextMergeStrategy.UPDATE)
-
-        # Verify history was preserved (should have more entries than initial)
-        final_history = api.get_conversation_history(conv_id)
-        assert len(final_history) >= initial_length
+        assert api.get_data(conv_id) == {
+            "user_id": "complex_user",
+            "validation_result": "requires_technical_support",
+            "address_status": "needs_validation",
+        }
 
     def test_error_handling_in_stacked_fsms(
         self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
     ):
-        """Test error handling when working with stacked FSMs."""
         api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
-
         conv_id, _ = api.start_conversation()
-
-        # Test error when trying to pop from empty stack (only main FSM)
         with pytest.raises((FSMError, ValueError), match="Cannot pop from FSM stack"):
-            api.pop_fsm(
-                conversation_id=conv_id, merge_strategy=ContextMergeStrategy.UPDATE
-            )
-
-        # Test error with non-existent conversation
+            api.pop_fsm(conv_id)
         with pytest.raises((FSMError, ValueError), match="Conversation not found"):
-            api.push_fsm(
-                conversation_id="non_existent_id", new_fsm_definition=sub_form_fsm
-            )
+            api.push_fsm("non_existent_id", sub_form_fsm)
 
-        # Test error with invalid merge strategy
-        api.push_fsm(conversation_id=conv_id, new_fsm_definition=sub_form_fsm)
-
-        # This should work fine (testing valid merge strategy)
-        api.pop_fsm(
-            conversation_id=conv_id, merge_strategy=ContextMergeStrategy.PRESERVE
-        )
-
-    def test_complex_nested_workflow(
-        self, multi_step_form_fsm, sub_form_fsm, decision_tree_fsm, mock_llm_interface
-    ):
-        """Test a complex nested workflow with multiple FSM types."""
-        # Set up mock responses for complex workflow
-        mock_llm_interface.generate_response.return_value = ResponseGenerationResponse(
-            message="Workflow step completed"
-        )
-
-        api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
-
-        conv_id, _ = api.start_conversation({"user_id": "complex_user"})
-
-        # Push address collection sub-form
-        api.push_fsm(
-            conversation_id=conv_id,
-            new_fsm_definition=sub_form_fsm,
-            context_to_pass={"form_section": "address"},
-            shared_context_keys=["user_id"],
-        )
-
-        # Push decision tree for address validation
-        api.push_fsm(
-            conversation_id=conv_id,
-            new_fsm_definition=decision_tree_fsm,
-            context_to_pass={"validation_type": "address"},
-            shared_context_keys=["user_id"],
-        )
-
-        # Now we should have 3 FSMs in the stack
-        assert len(api.conversation_stacks[conv_id]) == 3
-
-        # Pop decision tree without processing messages to avoid transition errors
-        response1 = api.pop_fsm(
-            conversation_id=conv_id,
-            context_to_return={"validation_result": "requires_technical_support"},
-            merge_strategy=ContextMergeStrategy.UPDATE,
-        )
-
-        assert len(api.conversation_stacks[conv_id]) == 2
-        assert isinstance(response1, str)
-
-        # Get current context from sub_form_fsm before popping to carry forward validation_result
-        current_sub_fsm_data = api.get_data(conv_id)
-        validation_result = current_sub_fsm_data.get("validation_result")
-
-        # Pop address form - explicitly carry forward validation_result
-        response2 = api.pop_fsm(
-            conversation_id=conv_id,
-            context_to_return={
-                "address_status": "technical_validation_needed",
-                **(
-                    {"validation_result": validation_result}
-                    if validation_result
-                    else {}
-                ),
-            },
-            merge_strategy=ContextMergeStrategy.UPDATE,
-        )
-
-        assert len(api.conversation_stacks[conv_id]) == 1
-        assert isinstance(response2, str)
-
-        # Verify final context has data from all FSMs
-        final_data = api.get_data(conv_id)
-        assert final_data["user_id"] == "complex_user"  # Original
-        assert (
-            final_data["validation_result"] == "requires_technical_support"
-        )  # From decision tree
-        assert (
-            final_data["address_status"] == "technical_validation_needed"
-        )  # From address form
-
-    def test_selective_context_merging(
+    def test_the_removed_options_are_refused_by_name(
         self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
     ):
-        """Test selective context merging with shared context keys."""
-        mock_llm_interface.generate_response.return_value = ResponseGenerationResponse(
-            message="Context processed"
-        )
-
-        api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
-
-        conv_id, _ = api.start_conversation(
-            {
-                "user_id": "selective_user",
-                "session_id": "session123",
-                "private_data": "should_not_merge",
-            }
-        )
-
-        # Push sub-FSM with selective sharing
-        api.push_fsm(
-            conversation_id=conv_id,
-            new_fsm_definition=sub_form_fsm,
-            shared_context_keys=["user_id"],  # Only share user_id
-            context_to_pass={"form_type": "address"},
-        )
-
-        # Verify sub-FSM has correct context
-        sub_fsm_data = api.get_data(conv_id)
-        assert sub_fsm_data["user_id"] == "selective_user"  # Shared
-        assert sub_fsm_data["form_type"] == "address"  # Passed
-        # session_id and private_data should be inherited since inherit_context defaults to True
-
-        # Pop with selective merge strategy
-        api.pop_fsm(
-            conversation_id=conv_id,
-            context_to_return={
-                "user_id": "updated_selective_user",  # This should merge back (in shared_context_keys)
-                "address_data": "collected",  # This should NOT be merged (not in shared_context_keys)
-                "temp_data": "should_not_persist",  # This should NOT be merged (not in shared_context_keys)
-            },
-            merge_strategy=ContextMergeStrategy.UPDATE,
-        )
-
-        # Verify selective merge worked correctly
-        final_data = api.get_data(conv_id)
-
-        # With UPDATE strategy, all context_to_return keys are merged
-        assert (
-            final_data["user_id"] == "selective_user"
-        )  # shared_context_keys returns sub-FSM's inherited value
-        assert (
-            final_data["session_id"] == "session123"
-        )  # Should remain unchanged (not affected by selective merge)
-        assert (
-            final_data["private_data"] == "should_not_merge"
-        )  # Should remain unchanged (not affected by selective merge)
-
-        # With UPDATE strategy, context_to_return keys ARE merged (plus shared_context_keys)
-        assert "address_data" in final_data  # Merged via context_to_return
-        assert "temp_data" in final_data  # Merged via context_to_return
-
-
-class TestPopMergeStrategies:
-    """What ``pop_fsm`` does with the context a popped frame hands back. Found by a step-81
-    mutant (every pop merged as ``UPDATE``) that no unit test killed: only the 200-program
-    differential did."""
-
-    @staticmethod
-    def _popped(
-        strategy: Any, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
-    ) -> dict[str, Any]:
-        api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
-        conv_id, _ = api.start_conversation({"kept": "parent"})
-        api.push_fsm(conversation_id=conv_id, new_fsm_definition=sub_form_fsm)
-        api.pop_fsm(
-            conversation_id=conv_id,
-            context_to_return={"kept": "child", "added": "child"},
-            merge_strategy=strategy,
-        )
-        return api.get_data(conv_id)
+        api = self._api(multi_step_form_fsm, mock_llm_interface)
+        conv_id, _ = api.start_conversation({"user_id": "u1"})
+        removed_push: dict[str, Any] = {
+            "context_to_pass": {"a": 1},
+            "return_context": {"a": 1},
+            "shared_context_keys": ["user_id"],
+            "preserve_history": True,
+            "inherit_context": False,
+        }
+        for name, value in removed_push.items():
+            with pytest.raises(TypeError, match=name):
+                api.push_fsm(conv_id, sub_form_fsm, **{name: value})
+        with pytest.raises(TypeError):
+            api.push_fsm(conv_id, sub_form_fsm, {"a": 1})  # no positional options
+        assert len(api.conversation_stacks[conv_id]) == 1
+        api.push_fsm(conv_id, sub_form_fsm)
+        for name, value in {
+            "context_to_return": {"a": 1},
+            "merge_strategy": "update",
+        }.items():
+            with pytest.raises(TypeError, match=name):
+                api.pop_fsm(conv_id, **{name: value})
+        with pytest.raises(TypeError):
+            api.pop_fsm(conv_id, {"a": 1})
+        assert len(api.conversation_stacks[conv_id]) == 2
+        assert not hasattr(__import__("fsm_llm"), "ContextMergeStrategy")
 
 
 # ======================================================================

@@ -84,17 +84,6 @@ def _api(**kw: Any) -> API:
     )
 
 
-class TestSeedingIsQuiet:
-    def test_push_fsm_seeding_inherited_internal_keys(self):
-        api = _api()
-        cid, _ = api.start_conversation(initial_context={"_max_iterations": 3})
-
-        def run() -> None:
-            api.push_fsm(cid, _fsm(), inherit_context=True)
-
-        assert _internal_warnings(_warnings(run)) == []
-
-
 class TestTheSignalStaysWhereItIs:
     """The accidental write paths: unchanged by the removal above."""
 

@@ -453,7 +453,8 @@ class TestTheProducers:
         cid, _ = api.start_conversation()
         api.push_fsm(cid, copy.deepcopy(_CHILD))
         child_id = api.get_sub_conversation_id(cid)
-        api.pop_fsm(cid, context_to_return={"result": 1})
+        api.update_context(cid, {"note": 1})
+        api.pop_fsm(cid, returns={"result": "note"})
         push, pop = _events(log, cid, "stack/push", "stack/pop")
         assert (push["frame"], push["depth"], push["child_conversation_id"]) == (
             0,

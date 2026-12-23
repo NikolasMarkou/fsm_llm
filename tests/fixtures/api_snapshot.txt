@@ -8,7 +8,7 @@ fsm_llm.API class
   def advance(self, conversation_id: str) -> AdvanceResult
   def advance_stream(self, conversation_id: str) -> Iterator[str]
   def anotify(self, conversation_id: str, notice: str, payload: Any = None, *, correlation: str | int | None = None, source: MessageSource | str = MessageSource.USER) -> None
-  def apush_fsm(self, conversation_id: str, new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], context_to_pass: dict[str, Any] | None = None, return_context: dict[str, Any] | None = None, shared_context_keys: list[str] | None = None, preserve_history: bool = False, inherit_context: bool = True, *, max_steps: int | None = None, max_seconds: float | None = None) -> str
+  def apush_fsm(self, conversation_id: str, new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], *, inputs: list[str] | dict[str, Any] | str | None = None, max_steps: int | None = None, max_seconds: float | None = None) -> str
   def arun_until_terminal(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], Awaitable[None] | None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3) -> tuple[AdvanceResult, ...]
   def arun_until_terminal_stream(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], Awaitable[None] | None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3) -> AsyncGenerator[str, None]
   def astart_conversation(self, initial_context: dict[str, Any] | None = None, *, max_steps: int | None = None, max_seconds: float | None = None, _suppress_start: bool = False, _conversation_id: str | None = None) -> tuple[str, str]
@@ -34,9 +34,9 @@ fsm_llm.API class
   def has_conversation_ended(self, conversation_id: str) -> bool
   def list_active_conversations(self) -> list[str]
   def notify(self, conversation_id: str, notice: str, payload: Any = None, *, correlation: str | int | None = None, source: MessageSource | str = MessageSource.USER) -> None
-  def pop_fsm(self, conversation_id: str, context_to_return: dict[str, Any] | None = None, merge_strategy: str | ContextMergeStrategy = ContextMergeStrategy.UPDATE) -> str
+  def pop_fsm(self, conversation_id: str, *, returns: dict[str, str] | None = None) -> str
   classmethod def process_fsm_definition(cls, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str]) -> tuple[FSMDefinition, str]
-  def push_fsm(self, conversation_id: str, new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], context_to_pass: dict[str, Any] | None = None, return_context: dict[str, Any] | None = None, shared_context_keys: list[str] | None = None, preserve_history: bool = False, inherit_context: bool = True, *, max_steps: int | None = None, max_seconds: float | None = None) -> str
+  def push_fsm(self, conversation_id: str, new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], *, inputs: list[str] | dict[str, Any] | str | None = None, max_steps: int | None = None, max_seconds: float | None = None) -> str
   def register_handler(self, handler: FSMHandler) -> None
   def register_handlers(self, handlers: list[FSMHandler]) -> None
   def resume(self, conversation_id: str) -> tuple[str, SessionProjection]
@@ -116,9 +116,6 @@ fsm_llm.ContextCompactor class
   def compact(self, context: dict[str, Any]) -> dict[str, Any]
   def prune(self, context: dict[str, Any]) -> dict[str, Any]
   def summarize(self, conversation: Any, llm_interface: LLMInterface | None = None) -> str | None
-fsm_llm.ContextMergeStrategy class(str, Enum)
-  ContextMergeStrategy.UPDATE = 'update'
-  ContextMergeStrategy.PRESERVE = 'preserve'
 fsm_llm.ContextScope class(BaseModel)
   field read_keys: list[str] | None = None
   field write_keys: list[str] | None = None

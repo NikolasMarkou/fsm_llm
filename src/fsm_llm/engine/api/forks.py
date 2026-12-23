@@ -24,7 +24,6 @@ from fsm_llm.constants import (
 )
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.core.definitions.arrival import checked_visits
-from fsm_llm.core.redaction import REDACTED
 from fsm_llm.engine.events import declared_internal_keys
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError
@@ -62,7 +61,6 @@ class _Prepared:
     definition: FSMDefinition
     fsm_id: str
     internal: dict[str, Any]
-    return_context: dict[str, Any]
 
 
 def _frame_internal(
@@ -127,18 +125,11 @@ def _prepare(api: _ApiSurface, log: EventLog, frame: FrameProjection) -> _Prepar
     # a configuration fact, not a log fact: raised as itself, not as `LogCorruptError`
     _require_target_resolver(definition, api._targets)
     _require_roles(definition, api._roles, api._targets)
-    kept = {k: v for k, v in frame.return_context.items() if v != REDACTED}
-    if len(kept) != len(frame.return_context):
-        logger.warning(
-            f"fork: dropped {len(frame.return_context) - len(kept)} redacted entr(ies) "
-            f"of the return context of {where}: a placeholder must not merge into the parent"
-        )
     return _Prepared(
         frame=frame,
         definition=definition,
         fsm_id=fsm_id,
         internal=_frame_internal(definition, frame.state.completion_context),
-        return_context=kept,
     )
 
 
@@ -346,8 +337,6 @@ class ForkMixin(_ApiSurface):
                     FSMStackFrame(
                         fsm_definition=prepared.definition,
                         conversation_id=child_id,
-                        return_context=prepared.return_context,
-                        shared_context_keys=prepared.frame.shared_context_keys,
                         preserve_history=prepared.frame.preserve_history,
                         fsm_id=fsm_id,
                     )
@@ -376,8 +365,8 @@ class ForkMixin(_ApiSurface):
             fsm_id,
             prepared.definition,
             depth,
-            return_context=prepared.return_context,
-            shared_context_keys=prepared.frame.shared_context_keys,
+            return_context={},
+            shared_context_keys=(),
             preserve_history=prepared.frame.preserve_history,
             limits=budget,
         )

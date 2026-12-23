@@ -699,7 +699,7 @@ class TestANestedOrRoleCompile:
 
 
 class TestAPushedHostOwnsItsSynthesisResult:
-    def test_a_stale_inherited_result_routes_nothing(self, valid_fsm):
+    def test_a_stale_result_a_push_names_routes_nothing(self, valid_fsm):
         stale = {
             "status": "ok",
             "procedure_id": "stale",
@@ -707,8 +707,10 @@ class TestAPushedHostOwnsItsSynthesisResult:
             "reason": None,
         }
         rig = make_rig(valid_fsm, context={**CONTEXT, "synthesis_result": stale})
-        rig.api.push_fsm(rig.conv, make_host())  # inherit_context defaults to True
+        rig.api.push_fsm(
+            rig.conv, make_host(), inputs=["topic", "noise_note", "synthesis_result"]
+        )
         rig.step_until(lambda r: r.state != "start")
         assert (
             rig.state == "reuse" and rig.depth == 3
-        )  # it compiles, whatever it inherited
+        )  # it compiles: the push dropped the result key the child owns

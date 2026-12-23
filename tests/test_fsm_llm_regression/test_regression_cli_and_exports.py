@@ -15,21 +15,6 @@ import pytest
 
 
 # ----------------------------------------------------------------
-# H-2: ContextMergeStrategy must be exported
-# ----------------------------------------------------------------
-
-
-class TestContextMergeStrategyExport:
-    """Verify ContextMergeStrategy is importable from top-level."""
-
-    def test_import_from_fsm_llm(self):
-        """H-2: Must be importable from fsm_llm."""
-        from fsm_llm import ContextMergeStrategy
-
-        assert ContextMergeStrategy is not None
-
-
-# ----------------------------------------------------------------
 # H-3: Phantom workflow CLI entry point removed
 # ----------------------------------------------------------------
 

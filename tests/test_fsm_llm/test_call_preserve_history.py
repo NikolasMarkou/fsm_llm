@@ -75,10 +75,10 @@ def _speaking(name: str) -> dict[str, Any]:
     }
 
 
-class TestPushFsmPreservesTheHistory:
-    """``push_fsm(preserve_history=True)`` is the same push body."""
+class TestAHostPushHandsOverNoHistory:
+    """The history is handed over by the ``call`` form only: a host push has no such option."""
 
-    def _run(self, **push: Any):
+    def _run(self):
         llm = ScriptedLLM(default_response="noted")
         api = API.from_definition(_speaking("Root"), llm_interface=llm)
         cid, _ = api.start_conversation({})
@@ -87,42 +87,14 @@ class TestPushFsmPreservesTheHistory:
         conversation.add_user_message("my order is 4711")
         conversation.add_system_message("I will look at order 4711")
         llm.call_history.clear()
-        api.push_fsm(cid, _speaking("Sub"), inherit_context=False, **push)
+        api.push_fsm(cid, _speaking("Sub"))
         child = api.conversation_stacks[cid][1].conversation_id
         return api, cid, llm, child
 
-    def test_without_the_flag_the_child_sees_none_of_it(self):
+    def test_the_child_sees_none_of_it(self):
         api, _, llm, child = self._run()
         assert "4711" not in repr(llm.call_history)
         assert api.fsm_manager.get_conversation_history(child) == [{"system": "noted"}]
-
-    def test_a_resume_keeps_it(self, tmp_path: Path):
-        """The push logs the child's state after its greeting, history included."""
-
-        def api_on(log: EventLog) -> API:
-            return API.from_definition(
-                _speaking("Root"),
-                llm_interface=ScriptedLLM(default_response="noted"),
-                event_log=log,
-            )
-
-        with EventLog(tmp_path) as log:
-            api = api_on(log)
-            cid, _ = api.start_conversation({})
-            api.converse("my order is 4711", cid)
-            api.push_fsm(cid, _speaking("Sub"), preserve_history=True)
-            before = api.fsm_manager.get_conversation_history(
-                api.conversation_stacks[cid][1].conversation_id
-            )
-            assert {"user": "my order is 4711"} in before
-            api.detach(cid)
-            api.close()
-        with EventLog(tmp_path) as log:
-            api = api_on(log)
-            api.resume(cid)
-            child = api.conversation_stacks[cid][1].conversation_id
-            assert api.fsm_manager.get_conversation_history(child) == before
-            api.close()
 
 
 class _Counting(ToolRegistry):

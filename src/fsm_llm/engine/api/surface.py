@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import os
     from collections import Counter, deque
-    from collections.abc import AsyncGenerator, Callable, Iterator
+    from collections.abc import AsyncGenerator, Callable, Iterator, Mapping
 
     from fsm_llm.core.definitions import AdvanceResult, FSMDefinition
     from fsm_llm.engine.fsm.manager import FSMManager
@@ -104,13 +104,21 @@ class _ApiSurface:
             self,
             conversation_id: str,
             new_fsm_definition: FSMDefinition,
-            context_to_pass: dict[str, Any] | None = None,
+            handed: dict[str, Any] | None = None,
             *,
+            declared: Any = None,
             preserve_history: bool = False,
-            inherit_context: bool = True,
             max_steps: int | None = None,
             max_seconds: float | None = None,
             child_id: str | None = None,
+        ) -> str: ...
+
+        def _pop(
+            self,
+            conversation_id: str,
+            merged: dict[str, Any] | None = None,
+            *,
+            returns: Mapping[str, str] | None = None,
         ) -> str: ...
 
         def end_conversation(self, conversation_id: str) -> None: ...
@@ -128,27 +136,6 @@ class _ApiSurface:
             _suppress_start: bool = False,
             _conversation_id: str | None = None,
         ) -> tuple[str, str]: ...
-
-        async def apush_fsm(
-            self,
-            conversation_id: str,
-            new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str],
-            context_to_pass: dict[str, Any] | None = None,
-            return_context: dict[str, Any] | None = None,
-            shared_context_keys: list[str] | None = None,
-            preserve_history: bool = False,
-            inherit_context: bool = True,
-            *,
-            max_steps: int | None = None,
-            max_seconds: float | None = None,
-        ) -> str: ...
-
-        def pop_fsm(
-            self,
-            conversation_id: str,
-            context_to_return: dict[str, Any] | None = None,
-            merge_strategy: Any = ...,
-        ) -> str: ...
 
         def update_context(
             self, conversation_id: str, context_update: dict[str, Any]

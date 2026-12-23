@@ -301,20 +301,15 @@ class _Watched(EventLog):
         return seq
 
 
-def _scenario(api: API, push_options: dict[str, Any] | None = None) -> str:
-    """Start, a root turn, a push (with options), a child turn and delta, a pop with a merge,
+def _scenario(api: API) -> str:
+    """Start, a root turn, a push with an input, a child turn and delta, a pop with a return,
     a root turn, a second push left open."""
     cid, _ = api.start_conversation()
     assert api.converse("Ann", cid) == "root reply"
-    api.push_fsm(
-        cid,
-        copy.deepcopy(_KID),
-        context_to_pass={"topic": "x"},
-        **(push_options or {}),
-    )
+    api.push_fsm(cid, copy.deepcopy(_KID), inputs={"topic": "x"})
     assert api.converse("hi", cid) == "kid bye"
     api.update_context(cid, {"note": "n"})
-    api.pop_fsm(cid, context_to_return={"result": 1})
+    api.pop_fsm(cid, returns={"result": "note"})
     assert api.converse("again", cid) == "root reply"
     api.push_fsm(cid, copy.deepcopy(_KID))
     return cid
@@ -327,25 +322,15 @@ def _of(log: EventLog, cid: str, *types: EventType) -> list[dict[str, Any]]:
 class TestTheLiveStackRecords:
     def test_the_push_carries_what_a_restore_needs(self, log: EventLog):
         api = API(copy.deepcopy(_ROOT), llm_interface=_llm(), event_log=log)
-        cid = _scenario(
-            api,
-            {
-                "return_context": {"answer": 42, "password": "hunter2"},
-                "shared_context_keys": ["name"],
-                "preserve_history": True,
-            },
-        )
+        cid = _scenario(api)
         first, second = _of(log, cid, EventType.STACK_PUSH)
         state = log.get_json(first["state_ref"])
-        assert (
-            state["current_state"] == "hello" and state["context_data"]["topic"] == "x"
-        )
-        assert first["shared_context_keys"] == ["name"]
-        assert first["preserve_history"] is True
-        returned = log.get_json(first["return_context_ref"])
-        assert returned["answer"] == 42 and "hunter2" not in str(returned)
-        assert second["shared_context_keys"] == [] and not second["preserve_history"]
-        assert log.get_json(second["return_context_ref"]) == {}
+        assert state["current_state"] == "hello"
+        assert state["context_data"] == {"topic": "x"}  # the named input, nothing else
+        # the stored fields of a push keep their names; a host push writes them empty
+        for push in (first, second):
+            assert push["shared_context_keys"] == [] and not push["preserve_history"]
+            assert log.get_json(push["return_context_ref"]) == {}
         assert log.get_json(second["definition_ref"])["name"] == "Kid"
 
 
@@ -383,7 +368,7 @@ class TestAPopOfAFrameAnotherPopAlreadyTookDown:
 
         def pop(name: str) -> None:
             try:
-                api.pop_fsm(cid, context_to_return={name: 1})
+                api.pop_fsm(cid)
                 outcomes[name] = None
             except BaseException as error:
                 outcomes[name] = error
@@ -405,7 +390,7 @@ class TestAPopOfAFrameAnotherPopAlreadyTookDown:
         self, log: EventLog
     ):
         api, cid = self._api(log)
-        api.pop_fsm(cid, context_to_return={"result": 1})
+        api.pop_fsm(cid)
         with pytest.raises(FSMError):
             api.pop_fsm(cid)
         assert len(_of(log, cid, EventType.STACK_POP)) == 1
@@ -416,10 +401,10 @@ async def _ascenario(api: API) -> str:
     """The async twin of ``_scenario`` (same calls, the push and the turns awaited)."""
     cid, _ = await api.astart_conversation()
     assert await api.aconverse("Ann", cid) == "root reply"
-    await api.apush_fsm(cid, copy.deepcopy(_KID), context_to_pass={"topic": "x"})
+    await api.apush_fsm(cid, copy.deepcopy(_KID), inputs={"topic": "x"})
     assert await api.aconverse("hi", cid) == "kid bye"
     api.update_context(cid, {"note": "n"})
-    api.pop_fsm(cid, context_to_return={"result": 1})
+    api.pop_fsm(cid, returns={"result": "note"})
     assert await api.aconverse("again", cid) == "root reply"
     await api.apush_fsm(cid, copy.deepcopy(_KID))
     return cid

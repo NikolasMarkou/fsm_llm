@@ -313,9 +313,6 @@ class TestRealProcesses:
             resumed, state = reopen_after_kill(lambda: api.resume(cid))
             assert resumed == cid
             assert _normal(child.stack_view(api, cid)) == expected  # the pre-turn state
-            top = api.conversation_stacks[cid][1]
-            assert (top.shared_context_keys, top.preserve_history) == (["name"], True)
-            assert top.return_context == {"answer": 42}
             assert [(c["call_id"], c["status"]) for c in state.unknown_tool_calls] == [
                 ("in-flight", "unknown")
             ]

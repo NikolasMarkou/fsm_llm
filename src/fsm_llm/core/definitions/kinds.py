@@ -457,8 +457,8 @@ class CallStateConfig(CallApplication):
     number among the passing edges; an earlier edge that also passes and a tie are refused:
     keep it to the result key and put a retry gate on an edge with a LOWER number).
     ``max_steps`` and ``max_seconds`` bound the call
-    (the budget of the pushed frame). ``preserve_history`` (5.0, default false) pushes the
-    child frame as ``push_fsm(preserve_history=True)`` does: the child starts with the caller's
+    (the budget of the pushed frame). ``preserve_history`` (5.0, default false) hands the
+    child frame the caller's history: the child starts with the caller's
     exchanges as its conversation history and the pop adds a
     ``_sub_conversation_summary`` to the caller. It applies to a FRAME target (a ``choose``
     target included); a call that resolves to a tool has no history to give and ends

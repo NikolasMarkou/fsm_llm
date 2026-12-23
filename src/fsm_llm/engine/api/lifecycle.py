@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from .stack import FSMStackFrame
 
 # The ``merge_strategy`` of the ``stack/pop`` of a frame an ``end_conversation`` dropped: it merged
-# nothing (the fold never reads the field; a hand pop writes ``update`` or ``preserve``).
+# nothing (the fold never reads the field; a pop writes ``update``).
 _DROPPED_MERGE = "none"
 
 # Bound of the per-API cache of ended-conversation snapshots (oldest evicted).

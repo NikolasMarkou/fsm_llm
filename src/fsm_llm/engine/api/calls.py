@@ -110,7 +110,7 @@ async def settle(
     *wake* it is not refused: the holder of the mark is told to look again before it lets go
     and nothing is done here. *waiting_only* applies only the record of a waiting top (a
     wait, or a pending approval, whose approver is asked again): no pop and no push, so no
-    greeting can be lost. An error of ``pop_fsm`` propagates and the next settle retries.
+    greeting can be lost. An error of the pop propagates and the next settle retries.
     """
     settled = Settled()
     frames = frame_stacks(api).snapshot(root_id)
@@ -265,11 +265,11 @@ async def _try_pop(
     lost = (lost or lost_frame(api, top.conversation_id)) and not retry
     if not (retry or ended or spent is not None or failed or lost):
         return False  # the child is alive and inside its budget
-    context_to_return: dict[str, Any] | None
+    merged: dict[str, Any] | None
     if retry:
-        context_to_return = None  # the merge landed before the end was refused
+        merged = None  # the merge landed before the end was refused
     elif config.eval is not None:
-        context_to_return = popped_eval(
+        merged = popped_eval(
             api,
             top,
             parent,
@@ -280,7 +280,7 @@ async def _try_pop(
             ended=ended,
         )
     elif program or lost:
-        context_to_return = popped_context(
+        merged = popped_context(
             api,
             root_id,
             top,
@@ -292,7 +292,7 @@ async def _try_pop(
             spent=spent,
         )
     else:
-        context_to_return = _outcome(
+        merged = _outcome(
             api,
             top,
             state.id,
@@ -302,12 +302,12 @@ async def _try_pop(
             ended=ended,
             parent_definition=parent.fsm_definition,
         )
-    # `pop_fsm` takes whatever is on top: a frame pushed since `top` was judged is not this child
+    # the pop takes whatever is on top: a frame pushed since `top` was judged is not this child
     if not frame_is_top(api, root_id, top, top_state_id):
         return False
     try:
         with expecting(root_id, top.conversation_id):
-            api.pop_fsm(root_id, context_to_return)
+            api._pop(root_id, merged)
     except FrameMoved:
         return False  # nothing was merged or ended: a later settle looks again
     except Exception:
@@ -316,7 +316,7 @@ async def _try_pop(
         landed = now.get(config.result_key)
         with api._stack_lock:
             # only a frame that is still on the stack can be retried: an end that raised after
-            # the teardown removed it, and `pop_fsm` already forgot its marks
+            # the teardown removed it, and the pop already forgot its marks
             # (`ledger.release_dropped_frames`); a clean pop did the same
             on_stack = any(
                 frame.conversation_id == top.conversation_id

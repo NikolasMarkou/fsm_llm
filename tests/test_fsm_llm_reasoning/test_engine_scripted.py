@@ -681,7 +681,7 @@ class TestFailingPop:
         def _explode(*args: Any, **kwargs: Any) -> str:
             raise RuntimeError("pop exploded")
 
-        engine.prepare = lambda api: monkeypatch.setattr(api, "pop_fsm", _explode)
+        engine.prepare = lambda api: monkeypatch.setattr(api, "_pop", _explode)
 
         with pytest.raises(ReasoningExecutionError, match="pop exploded") as info:
             engine.run()
@@ -813,7 +813,7 @@ class TestPartialContextReadFailure:
                     raise ValueError(f"Unknown conversation ID: {conversation_id}")
                 return original_get_data(conversation_id)
 
-            monkeypatch.setattr(api, "pop_fsm", failing_pop)
+            monkeypatch.setattr(api, "_pop", failing_pop)
             monkeypatch.setattr(api, "get_data", get_data)
 
         engine.prepare = prepare

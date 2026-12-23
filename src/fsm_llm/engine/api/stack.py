@@ -1,22 +1,24 @@
-"""FSM stacking of ``API`` (``StackMixin``): ``push_fsm``, ``pop_fsm``, the context merge on pop,
-the top-of-stack resolver, and the two public stack types ``FSMStackFrame`` and
-``ContextMergeStrategy``.
+"""FSM stacking of ``API`` (``StackMixin``): ``push_fsm``, ``pop_fsm``, the top-of-stack
+resolver and the public stack type ``FSMStackFrame``.
 
-``_stack_lock`` is a plain non-reentrant ``Lock``, never held across an ``FSMManager`` call or
-an await. ``apush_fsm`` is the one push body and ``push_fsm`` its ``run_sync`` wrapper.
+A host push hands the child only the inputs it names and a host pop gives the parent only the
+keys it names, as a ``call`` state does: ``_apush`` and ``_pop`` are the one push body and the
+one pop body of both. ``_stack_lock`` is a plain non-reentrant ``Lock``, never held across an
+``FSMManager`` call or an await.
 """
 
 from __future__ import annotations
 
 import os
 import time
-from enum import Enum
+from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from fsm_llm.aio import acall, run_sync
 from fsm_llm.core.definitions import FSMDefinition, FSMError
+from fsm_llm.core.definitions.kinds import checked_public_names
 from fsm_llm.logging import logger
 
 from .budget import budget_kwargs
@@ -35,6 +37,7 @@ from .helpers import (
     _unexpected_error,
 )
 from .ledger import register_pending_push, release_dropped_frames, release_pending_push
+from .pop_outcome import declared_returns
 from .push_support import PushSupportMixin
 from .settle_site import FrameMoved, claim_pop, claim_push
 
@@ -44,71 +47,48 @@ class FSMStackFrame(BaseModel):
 
     fsm_definition: FSMDefinition
     conversation_id: str
-    return_context: dict[str, Any] = Field(default_factory=dict)
-    shared_context_keys: list[str] = Field(default_factory=list)
     preserve_history: bool = False
     # Content-hash id of this frame's definition; every construction site must set it, or the temp-definition cleanup under-counts and evicts a definition in use.
     fsm_id: str | None = None
 
-    model_config = {"arbitrary_types_allowed": True}
+    model_config = {"arbitrary_types_allowed": True, "extra": "forbid"}
 
 
-class ContextMergeStrategy(str, Enum):
-    """Context merge strategies for FSM stack operations."""
-
-    UPDATE = "update"
-    PRESERVE = "preserve"
-
-    @classmethod
-    def from_string(cls, value: str | ContextMergeStrategy) -> ContextMergeStrategy:
-        """Convert string or enum to ContextMergeStrategy."""
-        if isinstance(value, cls):
-            return value
-
-        if isinstance(value, str):
-            try:
-                return cls(value.lower().strip())
-            except ValueError as e:
-                valid_values = [e_member.value for e_member in cls]
-                raise ValueError(
-                    f"Invalid merge strategy '{value}'. Must be one of: {valid_values}"
-                ) from e
-
-        raise ValueError(f"Invalid type for merge strategy: {type(value)}")
+# The ``merge_strategy`` a ``stack/pop`` logs for a pop that merged: a stored field, never renamed.
+_MERGE = "update"
 
 
 class StackMixin(PushSupportMixin):
-    """The FSM stack of one ``API``: push, pop, merge, and the top-of-stack lookups."""
+    """The FSM stack of one ``API``: push, pop and the top-of-stack lookups."""
 
     def push_fsm(
         self,
         conversation_id: str,
         new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str],
-        context_to_pass: dict[str, Any] | None = None,
-        return_context: dict[str, Any] | None = None,
-        shared_context_keys: list[str] | None = None,
-        preserve_history: bool = False,
-        inherit_context: bool = True,
         *,
+        inputs: list[str] | dict[str, Any] | str | None = None,
         max_steps: int | None = None,
         max_seconds: float | None = None,
     ) -> str:
         """Push a new FSM onto the conversation's stack and return its greeting.
 
+        The new frame starts with the values of ``inputs`` and nothing else of the frame below.
+
         Args:
-            context_to_pass: Entries set in the new frame's initial context, after the
-                inherited ones (``inherit_context``: the current frame's context data).
-            return_context: Entries merged into the frame below at the pop.
-            shared_context_keys: Keys of the new frame copied to the frame below at the pop.
-            preserve_history: Start the new frame with the current frame's exchanges as its
-                own conversation history; the pop then adds ``_sub_conversation_summary``
-                to the frame below.
+            inputs: What the new frame is handed, declared as a ``call`` state declares its
+                own (``CallStateConfig``): a list of context keys of the current frame, a
+                mapping ``{name: JsonLogic expression}`` over its context, or the key that
+                holds the whole argument object. The frame filter of a call applies: an
+                internal-prefixed or secret-looking name and a result key of the new FSM
+                are dropped.
             max_steps, max_seconds: Lifetime turn budget of the NEW frame (never shared with
                 the parent), instead of the ``API`` default. The greeting is not a turn.
 
         Raises:
-            ValueError: an invalid budget (before anything is registered) or definition.
-            FSMError: an unknown conversation, a stack at its depth limit, or a failed push.
+            ValueError: an invalid budget (before anything is registered), definition or
+                ``inputs`` declaration.
+            FSMError: an unknown conversation, a stack at its depth limit, an input the
+                current frame does not hold, or a failed push.
             MissingExecutorError: the definition needs an executor, a resolver or a role this
                 ``API`` lacks.
         """
@@ -116,27 +96,18 @@ class StackMixin(PushSupportMixin):
             self.apush_fsm(
                 conversation_id,
                 new_fsm_definition,
-                context_to_pass,
-                return_context,
-                shared_context_keys,
-                preserve_history,
-                inherit_context,
+                inputs=inputs,
                 max_steps=max_steps,
                 max_seconds=max_seconds,
             )
         )
 
-    # `apush_fsm` is the one push body and `push_fsm` its `run_sync` wrapper; never hold `_stack_lock` across the manager await or catch a cancel here.
     async def apush_fsm(
         self,
         conversation_id: str,
         new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str],
-        context_to_pass: dict[str, Any] | None = None,
-        return_context: dict[str, Any] | None = None,
-        shared_context_keys: list[str] | None = None,
-        preserve_history: bool = False,
-        inherit_context: bool = True,
         *,
+        inputs: list[str] | dict[str, Any] | str | None = None,
         max_steps: int | None = None,
         max_seconds: float | None = None,
     ) -> str:
@@ -146,31 +117,31 @@ class StackMixin(PushSupportMixin):
         return await self._apush(
             conversation_id,
             new_fsm_definition,
-            context_to_pass,
-            return_context,
-            shared_context_keys,
-            preserve_history,
-            inherit_context,
+            declared=inputs,
             max_steps=max_steps,
             max_seconds=max_seconds,
         )
 
+    # The one push body of a host push and of a `call` state; never hold `_stack_lock` across the manager await or catch a cancel here.
     async def _apush(
         self,
         conversation_id: str,
         new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str],
-        context_to_pass: dict[str, Any] | None = None,
-        return_context: dict[str, Any] | None = None,
-        shared_context_keys: list[str] | None = None,
-        preserve_history: bool = False,
-        inherit_context: bool = True,
+        handed: dict[str, Any] | None = None,
         *,
+        declared: Any = None,
+        preserve_history: bool = False,
         max_steps: int | None = None,
         max_seconds: float | None = None,
         child_id: str | None = None,
     ) -> str:
-        """The one push body. ``child_id`` is an id ``settle`` chose for a program frame, so
-        what it bound to the id is there when the child starts (``None``: a new one)."""
+        """Start a child frame with ``handed``, the values ``settle`` read and filtered for a
+        ``call`` state, or with ``declared``, the ``inputs`` of a host push, read and filtered
+        here the same way.
+
+        ``preserve_history`` is the field of the ``call`` form. ``child_id`` is an id
+        ``settle`` chose for a program frame, so what it bound to the id is there when the
+        child starts (``None``: a new one)."""
         budget = budget_kwargs(self, max_steps, max_seconds)
         # the frame settle decided this child belongs on; None for a push of the host
         parent_id = claim_push(conversation_id, new_fsm_definition)
@@ -196,13 +167,13 @@ class StackMixin(PushSupportMixin):
                 pending_id = processed_fsm_id
 
             current_fsm_id = self._get_current_fsm_conversation_id(conversation_id)
-            initial_context = self._build_push_context(
-                current_fsm_id,
-                context_to_pass,
-                preserve_history,
-                inherit_context,
-                child_definition=processed_fsm_def,
-            )
+            initial_context = dict(handed or {})
+            if declared:
+                initial_context = self._host_inputs(
+                    current_fsm_id, processed_fsm_def, declared
+                )
+            if preserve_history:
+                self._inherit_history(current_fsm_id, initial_context)
             if child_id is None:
                 # a child of an evaluated or a role frame starts inside its bound
                 child_id = bound_id = bind_pushed(self, current_fsm_id)
@@ -226,8 +197,6 @@ class StackMixin(PushSupportMixin):
                 new_frame = FSMStackFrame(
                     fsm_definition=processed_fsm_def,
                     conversation_id=new_conversation_id,
-                    return_context=return_context or {},
-                    shared_context_keys=shared_context_keys or [],
                     preserve_history=preserve_history,
                     fsm_id=processed_fsm_id,
                 )
@@ -258,9 +227,9 @@ class StackMixin(PushSupportMixin):
                 processed_fsm_id,
                 processed_fsm_def,
                 stack_depth,
-                return_context=new_frame.return_context,
-                shared_context_keys=new_frame.shared_context_keys,
-                preserve_history=new_frame.preserve_history,
+                return_context={},
+                shared_context_keys=(),
+                preserve_history=preserve_history,
                 limits=budget,
             )
             logger.info(
@@ -285,22 +254,33 @@ class StackMixin(PushSupportMixin):
                     )
 
     def pop_fsm(
-        self,
-        conversation_id: str,
-        context_to_return: dict[str, Any] | None = None,
-        merge_strategy: str | ContextMergeStrategy = ContextMergeStrategy.UPDATE,
+        self, conversation_id: str, *, returns: dict[str, str] | None = None
     ) -> str:
-        """Pop the top FSM off the stack, merge its context into the frame below and return
-        a resume message (``FSMError`` when only one FSM remains).
+        """Pop the top FSM off the stack and return a resume message (``FSMError`` when only
+        one FSM remains).
 
-        Merged, the later winning: the frame's ``return_context``, *context_to_return*, then
-        its ``shared_context_keys``. ``merge_strategy`` ``update`` overwrites the keys of the
-        frame below; ``preserve`` adds only the keys it lacks.
+        ``returns`` maps a key of the frame below to a key of the popped frame, as the
+        ``returns`` of a ``call`` state does: every entry is required, and nothing else of
+        the popped frame reaches the frame below. A missing entry raises ``FSMError`` and
+        pops nothing.
 
         On ``ConversationBusyError`` (ending the child was refused) the frame stays, but the
-        parent may already hold the merged return keys; a retry merges again. An end that fails
-        AFTER the teardown (an END handler raised) drops the frame, then raises that error.
+        parent may already hold the returned keys; a retry writes them again. An end that
+        fails AFTER the teardown (an END handler raised) drops the frame, then raises that
+        error.
         """
+        return self._pop(conversation_id, returns=returns)
+
+    def _pop(
+        self,
+        conversation_id: str,
+        merged: dict[str, Any] | None = None,
+        *,
+        returns: Mapping[str, str] | None = None,
+    ) -> str:
+        """The one pop body of a host pop and of a ``call`` state: ``merged`` holds the values
+        ``settle`` derived for the parent, ``returns`` is the declaration of a host pop, read
+        here from the popped frame by the same rule."""
         # Snapshot the frames under `_stack_lock`, release it for the manager calls, retake it only to pop; a wide hold blocks other conversations for the whole teardown.
         expected = claim_pop(conversation_id)
         with self._stack_lock:
@@ -320,21 +300,24 @@ class StackMixin(PushSupportMixin):
             # Snapshot frame references: do NOT call fsm_manager inside this lock
             current_frame = stack[-1]
             previous_frame = stack[-2]
-            merge_strategy_enum = ContextMergeStrategy.from_string(merge_strategy)
 
         # FSM manager operations outside the lock (they acquire per-conversation ``TurnGate``s)
         try:
             current_fsm_context = self._get_frame_context(current_frame)
-            context_to_merge = self._collect_pop_context(
-                current_frame, current_fsm_context, context_to_return
-            )
-
-            if context_to_merge:
-                self._merge_context_with_strategy(
-                    previous_frame.conversation_id,
-                    context_to_merge,
-                    merge_strategy_enum,
+            if returns:
+                checked_public_names(
+                    [*returns, *returns.values()], argument="pop_fsm returns"
                 )
+                raw = self.fsm_manager.copy_raw_context_data(
+                    current_frame.conversation_id
+                )
+                merged = declared_returns(returns, raw or {})
+                if merged is None:
+                    raise FSMError(
+                        "pop_fsm: a key its returns name is missing from the popped frame"
+                    )
+            if merged:
+                self._merge_into(previous_frame.conversation_id, merged)
 
             if current_frame.preserve_history:
                 self._preserve_sub_conversation_summary(
@@ -373,14 +356,14 @@ class StackMixin(PushSupportMixin):
             # the frame is gone: its call marks and temp definitions go
             release_dropped_frames(self, [current_frame.conversation_id])
 
-            response = self._generate_resume_message(context_to_merge)
+            response = self._generate_resume_message(merged or {})
             record_pop(
                 self,
                 conversation_id,
                 current_frame.conversation_id,
                 current_frame.fsm_id,
-                merge_strategy_enum.value,
-                len(context_to_merge or {}),
+                _MERGE,
+                len(merged or {}),
                 stack_depth,
                 parent_id=previous_frame.conversation_id,
             )
@@ -410,39 +393,6 @@ class StackMixin(PushSupportMixin):
                 f"Sub-FSM context would be lost during pop."
             ) from e
 
-    def _collect_pop_context(
-        self,
-        frame: FSMStackFrame,
-        fsm_context: dict[str, Any],
-        context_to_return: dict[str, Any] | None,
-    ) -> dict[str, Any]:
-        """Collect context to merge back when popping an FSM."""
-        result: dict[str, Any] = {}
-        if frame.return_context:
-            result.update(frame.return_context)
-        if context_to_return:
-            result.update(context_to_return)
-        # Explicitly-requested shared keys are honored regardless of prefix:
-        # fall back to the sub-FSM's raw context.data for internal-prefixed
-        # keys that get_conversation_data() filters out.
-        raw_context = (
-            self.fsm_manager.copy_raw_context_data(frame.conversation_id) or {}
-        )
-        missing_keys = []
-        for key in frame.shared_context_keys or []:
-            if key in fsm_context:
-                result[key] = fsm_context[key]
-            elif key in raw_context:
-                result[key] = raw_context[key]
-            else:
-                missing_keys.append(key)
-        if missing_keys:
-            logger.warning(
-                f"Shared context keys not found in sub-FSM: {missing_keys}. "
-                f"These will not be merged back to parent FSM."
-            )
-        return result
-
     def _preserve_sub_conversation_summary(
         self,
         current_frame: FSMStackFrame,
@@ -463,48 +413,25 @@ class StackMixin(PushSupportMixin):
                     "exchange_count": len(current_history),
                 }
             }
-            self._merge_context_with_strategy(
-                previous_frame.conversation_id,
-                summary_context,
-                ContextMergeStrategy.UPDATE,
-            )
+            self._merge_into(previous_frame.conversation_id, summary_context)
         except (FSMError, ValueError) as e:
             logger.warning(f"Could not preserve sub-conversation summary: {e!s}")
 
-    def _merge_context_with_strategy(
-        self,
-        conversation_id: str,
-        context_to_merge: dict[str, Any],
-        strategy: ContextMergeStrategy = ContextMergeStrategy.UPDATE,
-    ) -> None:
-        """Merge context using specified strategy."""
-        if not context_to_merge:
-            return
-
+    def _merge_into(self, conversation_id: str, values: dict[str, Any]) -> None:
+        """Write *values* into the frame *conversation_id*, the changed keys only (an
+        unchanged key would fire the handlers of a context update for nothing)."""
         try:
-            current_context = self.fsm_manager.get_conversation_data(conversation_id)
+            current = self.fsm_manager.get_conversation_data(conversation_id)
         except (FSMError, ValueError) as ctx_err:
             logger.warning(
                 f"Could not retrieve context for {conversation_id}: {ctx_err}"
             )
-            current_context = {}
-
-        if strategy == ContextMergeStrategy.UPDATE:
-            merged_context = {**current_context, **context_to_merge}
-        else:  # ContextMergeStrategy.PRESERVE: the enum has two members
-            merged_context = current_context.copy()
-            for key, value in context_to_merge.items():
-                if key not in current_context:
-                    merged_context[key] = value
-
-        # Only pass changed keys to avoid triggering handlers for unchanged data
-        diff = {
-            k: v
-            for k, v in merged_context.items()
-            if k not in current_context or current_context[k] != v
+            current = {}
+        changed = {
+            k: v for k, v in values.items() if k not in current or current[k] != v
         }
-        if diff:
-            self.fsm_manager.update_conversation_context(conversation_id, diff)
+        if changed:
+            self.fsm_manager.update_conversation_context(conversation_id, changed)
 
     def _generate_resume_message(self, merged_context: dict[str, Any]) -> str:
         """Generate message for resuming previous FSM."""

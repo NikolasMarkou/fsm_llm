@@ -53,8 +53,7 @@ class _Expected:
     claimed: bool = False
 
 
-# A context variable and not a keyword: a host may override ``apush_fsm`` or ``pop_fsm`` with their
-# public parameters, and a push by a sibling task must not see what settle expects.
+# A context variable and not a keyword: a push by a sibling task must not see what settle expects.
 _EXPECTED: ContextVar[_Expected | None] = ContextVar("settle_expected", default=None)
 
 

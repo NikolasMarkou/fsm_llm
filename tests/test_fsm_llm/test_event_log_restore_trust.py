@@ -61,7 +61,7 @@ class TestARestoredFrameCarriesNoInternalKey:
         first = api.fork(tid, at_turn=2)[0]
         (push,) = _of(log, first, _PUSH)
         assert push["shared_context_keys"] == []
-        assert log.get_json(push["return_context_ref"]) == {"answer": 1}
+        assert log.get_json(push["return_context_ref"]) == {}
 
 
 class TestPruneStatsAgainBeforeTheUnlink:

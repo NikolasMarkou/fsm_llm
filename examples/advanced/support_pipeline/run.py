@@ -15,7 +15,7 @@ Key Concepts:
     - Classification-driven FSM selection
     - FSM stacking: push specialist FSMs, pop back to main
     - Handlers at multiple timing points for analytics
-    - ContextMergeStrategy for context flow between FSMs
+    - Named inputs and returns for context flow between FSMs
     - Shared context keys across stacked FSMs
 
 Usage:
@@ -37,7 +37,6 @@ from fsm_llm import (
     ClassificationPromptConfig,
     ClassificationSchema,
     Classifier,
-    ContextMergeStrategy,
     IntentDefinition,
 )
 from fsm_llm.handlers import HandlerTiming
@@ -449,18 +448,18 @@ def main():
             ctx = api.get_data(conv_id)
             specialist_fsm = SPECIALIST_FSMS[intent]()
 
-            # Push specialist FSM
+            # Push specialist FSM: it gets the three inputs named here and nothing else
+            api.update_context(
+                conv_id,
+                {
+                    "customer_name": ctx.get("customer_name") or "Customer",
+                    "issue_summary": ctx.get("issue_summary") or user_input,
+                },
+            )
             specialist_response = api.push_fsm(
                 conv_id,
                 specialist_fsm,
-                context_to_pass={
-                    "customer_name": ctx.get("customer_name", "Customer"),
-                    "issue_summary": ctx.get("issue_summary", user_input),
-                    "classified_intent": intent,
-                },
-                shared_context_keys=["customer_name"],
-                preserve_history=True,
-                inherit_context=True,
+                inputs=["customer_name", "issue_summary", "classified_intent"],
             )
 
             metrics["specialist_sessions"].append(
@@ -478,19 +477,27 @@ def main():
                 specialist_state = api.get_current_state(conv_id)
 
                 if specialist_state == terminal:
-                    # Pop back to main FSM
+                    # Pop back to main FSM: it gets the two returns named here (a
+                    # return is required, so a key the specialist never set gets a default)
                     specialist_ctx = api.get_data(conv_id)
-                    pop_response = api.pop_fsm(
+                    api.update_context(
                         conv_id,
-                        context_to_return={
-                            "specialist_resolved": specialist_ctx.get(
-                                "specialist_resolved", False
+                        {
+                            "specialist_resolved": bool(
+                                specialist_ctx.get("specialist_resolved")
                             ),
                             "resolution_details": specialist_ctx.get(
-                                "resolution_details", ""
-                            ),
+                                "resolution_details"
+                            )
+                            or "",
                         },
-                        merge_strategy=ContextMergeStrategy.UPDATE,
+                    )
+                    pop_response = api.pop_fsm(
+                        conv_id,
+                        returns={
+                            "specialist_resolved": "specialist_resolved",
+                            "resolution_details": "resolution_details",
+                        },
                     )
                     print("\n  [Back to main support]")
                     print(f"\nAgent: {pop_response}")

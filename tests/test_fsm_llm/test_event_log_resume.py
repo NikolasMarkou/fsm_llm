@@ -602,18 +602,3 @@ class TestForgedRoutesThroughResume:
         raw = _raw(api, "kid-1")
         assert raw[_MESSAGES] == transcript and raw["keep"] == 1
         assert not raw.keys() & {"_approval_granted", "_run_output_keys", "_counter"}
-
-    def test_a_placeholder_in_the_return_context_is_dropped_with_a_warning(
-        self, log: EventLog
-    ) -> None:
-        api = _logged_api(log)
-        tid = _forge(
-            log,
-            api,
-            child=_KIDS,
-            return_context={"api_token": "<redacted>", "answer": 42},
-        )
-        with patch("fsm_llm.engine.api.forks.logger") as warned:
-            self._resume(log, api, tid)
-        assert api.conversation_stacks[tid][1].return_context == {"answer": 42}
-        assert warned.warning.call_count == 1

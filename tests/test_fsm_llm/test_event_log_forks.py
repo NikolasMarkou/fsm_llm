@@ -12,7 +12,6 @@ from __future__ import annotations
 import copy
 import threading
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -97,9 +96,7 @@ def _stacked(api: API, depth: int = 2, **push_options: Any) -> str:
     cid, _ = api.start_conversation()
     api.converse("Ann", cid)
     for _ in range(depth - 1):
-        api.push_fsm(
-            cid, copy.deepcopy(_KIDS), context_to_pass={"topic": "x"}, **push_options
-        )
+        api.push_fsm(cid, copy.deepcopy(_KIDS), inputs={"topic": "x"}, **push_options)
     api.converse("hi", cid)
     return cid
 
@@ -361,21 +358,6 @@ class TestForgedRoutes:
         )
         new_id, _ = api.fork(tid, at_turn=2)
         assert "_my_transcript" not in _raw(api, _kid_id(api, new_id))
-
-    def test_a_placeholder_in_the_return_context_is_dropped_with_a_warning(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log)
-        tid = _forge(
-            log,
-            api,
-            child=_KIDS,
-            return_context={"api_token": "<redacted>", "answer": 42},
-        )
-        with patch("fsm_llm.engine.api.forks.logger") as warned:
-            new_id, _ = api.fork(tid, at_turn=2)
-        assert api.conversation_stacks[new_id][1].return_context == {"answer": 42}
-        assert warned.warning.call_count == 1
 
 
 class TestADefinitionTheLogCannotGiveBack:

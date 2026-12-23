@@ -16,8 +16,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
-from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
 from fsm_llm.core.codes import Reason
@@ -252,8 +251,8 @@ async def _push_plan(
     ambient: AmbientRole | None = None,
     bound: EvalScope | None = None,
 ) -> bool:
-    """The push of a frame: the stack bound, ``apush_fsm`` with ONLY the data of
-    ``plan.inputs`` (``filter_caller_inputs``) and ``inherit_context=False``, the marks.
+    """The push of a frame: the stack bound, the one push body with ONLY the data of
+    ``plan.inputs`` (``filter_caller_inputs``), the marks.
 
     ``ambient`` (the role of the call state) and ``bound`` (the scope of an evaluated graph
     value) are kept under the child's id BEFORE the child starts, so its greeting runs under
@@ -292,20 +291,15 @@ async def _push_plan(
         api.fsm_manager._bindings.bind(child, ambient=ambient, scope=bound)
     pushed = False
     try:
-        # `_apush` for a frame whose id is already chosen: a host may override the public
-        # `apush_fsm` with its public parameters, so it is never handed a private keyword
-        push: Any = (
-            api.apush_fsm if child is None else partial(api._apush, child_id=child)
-        )
         with expecting(root_id, top.conversation_id, plan.definition):
-            greeting = await push(
+            greeting = await api._apush(
                 root_id,
                 plan.definition,
-                context_to_pass=handed,
+                handed,
                 preserve_history=preserve_history,
-                inherit_context=False,
                 max_steps=plan.max_steps,
                 max_seconds=plan.max_seconds,
+                child_id=child,
             )
         pushed = True
     except FrameMoved as error:

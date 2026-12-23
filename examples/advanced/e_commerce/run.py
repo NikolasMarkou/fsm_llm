@@ -19,7 +19,7 @@ import os
 import sys
 from typing import Any
 
-from fsm_llm import API, ContextMergeStrategy
+from fsm_llm import API
 
 
 def create_main_customer_service_fsm() -> dict[str, Any]:
@@ -288,6 +288,11 @@ def create_product_recommendation_fsm() -> dict[str, Any]:
     }
 
 
+def _or_default(key: str, default: str) -> dict[str, Any]:
+    """A JsonLogic expression: the context value of *key*, or *default* when it is unset."""
+    return {"if": [{"var": key}, {"var": key}, default]}
+
+
 def run_stacking_example():
     """
     Run the complete FSM stacking example with realistic interactions.
@@ -349,32 +354,16 @@ def run_stacking_example():
                 # Create product recommendation FSM
                 product_fsm = create_product_recommendation_fsm()
 
-                # Push the product recommendation FSM onto the stack
+                # Push the product recommendation FSM onto the stack: it gets the
+                # inputs named here (a JsonLogic expression per name) and nothing else
                 specialist_response = api.push_fsm(
                     conv_id,
                     product_fsm,
-                    context_to_pass={
-                        "customer_name": current_context.get(
-                            "customer_name", "Customer"
-                        ),
-                        "initial_budget": current_context.get(
-                            "budget_range", "$800-1200"
-                        ),
-                        "product_category": current_context.get(
-                            "product_category", "laptop"
-                        ),
+                    inputs={
+                        "customer_name": _or_default("customer_name", "Customer"),
+                        "initial_budget": _or_default("budget_range", "$800-1200"),
+                        "product_category": _or_default("product_category", "laptop"),
                     },
-                    return_context={
-                        "specialist_session_completed": True,
-                        "referral_source": "main_customer_service",
-                    },
-                    shared_context_keys=[
-                        "customer_name",
-                        "session_id",
-                        "final_recommendations",
-                    ],
-                    preserve_history=True,
-                    inherit_context=True,
                 )
 
                 print(f"Product Specialist: {specialist_response}")
@@ -400,17 +389,18 @@ def run_stacking_example():
                         specialist_context = api.get_data(conv_id)
                         print(f"Specialist context: {list(specialist_context.keys())}")
 
-                        # Pop back to main FSM with comprehensive context return
+                        # Pop back to main FSM: the specialist writes its outcome and
+                        # the pop returns the keys named here, nothing else
+                        outcome = {
+                            "product_recommendations_completed": True,
+                            "recommended_product": "Lenovo ThinkPad E14",
+                            "specialist_notes": "Customer prefers portable laptop for programming",
+                            "estimated_price": "$1100",
+                            "customer_satisfaction": "high",
+                        }
+                        api.update_context(conv_id, outcome)
                         return_response = api.pop_fsm(
-                            conv_id,
-                            context_to_return={
-                                "product_recommendations_completed": True,
-                                "recommended_product": "Lenovo ThinkPad E14",
-                                "specialist_notes": "Customer prefers portable laptop for programming",
-                                "estimated_price": "$1100",
-                                "customer_satisfaction": "high",
-                            },
-                            merge_strategy=ContextMergeStrategy.UPDATE,
+                            conv_id, returns={key: key for key in outcome}
                         )
 
                         print(f"Back to Customer Service: {return_response}")

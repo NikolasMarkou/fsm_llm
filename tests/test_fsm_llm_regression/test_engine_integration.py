@@ -8,8 +8,6 @@ the interaction between extensions and core.
 
 from __future__ import annotations
 
-import inspect
-
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.reasoning import solve
@@ -258,19 +256,3 @@ class TestTypeMappingAliases:
         """Every ReasoningType enum value should map to itself."""
         for rt in ReasoningType:
             assert map_reasoning_type(rt.value) == rt.value
-
-
-class TestNoMergeStrategyAlias:
-    """H4: no alias of ``ContextMergeStrategy`` comes from the constants module (the solve
-    merges nothing itself: the ``call`` state of the orchestrator does, D-031)."""
-
-    def test_the_solve_imports_no_merge_strategy_alias(self):
-        from fsm_llm.reasoning import solving
-
-        source = inspect.getsource(solving)
-        assert "from .constants import" in source
-        import_line = next(
-            line for line in source.split("\n") if "from .constants import" in line
-        )
-        assert "MergeStrategy" not in import_line
-        assert "ContextMergeStrategy" not in source

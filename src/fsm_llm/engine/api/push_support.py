@@ -1,5 +1,5 @@
-"""The push support of ``API`` (``PushSupportMixin``): the depth check, the initial context of a
-pushed child, and the cleanup of a failed push.
+"""The push support of ``API`` (``PushSupportMixin``): the depth check, the inputs of a host
+push, the history a ``call`` hands over, and the cleanup of a failed push.
 
 ``StackMixin`` (``stack.py``) inherits this class. ``_stack_lock`` is the plain non-reentrant
 ``Lock`` of the API, never held across an ``FSMManager`` call or an await.
@@ -10,16 +10,23 @@ from __future__ import annotations
 from typing import Any
 
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
-from fsm_llm.core.definitions import FSMDefinition, FSMError
-from fsm_llm.core.state_kinds import kind_of
+from fsm_llm.core.definitions import CallApplication, FSMDefinition, FSMError
+from fsm_llm.engine.kinds.call_inputs import (
+    InputSide,
+    call_inputs,
+    filter_caller_inputs,
+)
 from fsm_llm.logging import logger
 
 from .ledger import release_pending_push
 from .surface import _ApiSurface
 
+# The target of the call application a host push stands for: a name, never resolved.
+_HOST_TARGET = "host"
+
 
 class PushSupportMixin(_ApiSurface):
-    """The depth check, the child's initial context and the cleanup of a failed push."""
+    """The depth check, what a child is handed and the cleanup of a failed push."""
 
     def _validate_stack_depth(self, conversation_id: str) -> None:
         """Raise FSMError if FSM stack depth limit is reached."""
@@ -30,48 +37,37 @@ class PushSupportMixin(_ApiSurface):
                 f"conversation {conversation_id}. Cannot push more FSMs."
             )
 
-    def _build_push_context(
-        self,
-        current_fsm_id: str,
-        context_to_pass: dict[str, Any] | None,
-        preserve_history: bool,
-        inherit_context: bool,
-        *,
-        child_definition: FSMDefinition,
+    def _host_inputs(
+        self, frame_id: str, child: FSMDefinition, declared: Any
     ) -> dict[str, Any]:
-        """Build the initial context of a pushed FSM: the inherited data, then
-        ``context_to_pass``, then the caller's history under ``_inherited_history``.
+        """What a host push hands *child*: *declared* read from the frame *frame_id* as a
+        ``call`` state reads its ``inputs``, then the frame filter of a call.
 
-        The inherited part never carries a ``result_key`` a kind of ``child_definition``
-        owns (``KindSpec.result_key``); ``context_to_pass`` may set it.
+        ``ValueError`` for a declaration a call could not make, ``FSMError`` for a missing
+        input.
         """
-        initial_context: dict[str, Any] = {}
+        application = CallApplication(target=_HOST_TARGET, inputs=declared)
+        data = self.fsm_manager.copy_raw_context_data(frame_id) or {}
+        values = call_inputs(application, data, copy_values=True)
+        if values is None:
+            raise FSMError(
+                "push_fsm: an input it names is missing from the current frame"
+            )
+        return filter_caller_inputs(
+            values,
+            side=InputSide.FRAME,
+            source=f"FSM '{child.name}'",
+            definition=child,
+        )
 
-        if inherit_context:
-            try:
-                initial_context.update(
-                    self.fsm_manager.get_conversation_data(current_fsm_id)
-                )
-            except KeyError as e:
-                logger.warning(f"Could not inherit context (missing key): {e!s}")
-            # Never inherit a result key a child llm state owns (the child would skip its call and answer with the parent's reply); an explicit `context_to_pass` still passes it.
-            # The loop drops what a kind owns; never add a second rule by state origin (a stale inherited `synthesis_result` routes nothing).
-            for state in child_definition.states.values():
-                key = kind_of(state).result_key(state)
-                if key is not None:
-                    initial_context.pop(key, None)
-
-        if context_to_pass:
-            initial_context.update(context_to_pass)
-
-        if preserve_history:
-            try:
-                history = self.fsm_manager.get_conversation_history(current_fsm_id)
-                initial_context["_inherited_history"] = history
-            except (FSMError, ValueError) as e:
-                logger.warning(f"Could not preserve history: {e!s}")
-
-        return initial_context
+    def _inherit_history(self, frame_id: str, initial_context: dict[str, Any]) -> None:
+        """Put the exchanges of the frame *frame_id* under ``_inherited_history``: the child
+        of a ``call`` with ``preserve_history`` starts with them as its own history."""
+        try:
+            history = self.fsm_manager.get_conversation_history(frame_id)
+            initial_context["_inherited_history"] = history
+        except (FSMError, ValueError) as e:
+            logger.warning(f"Could not preserve history: {e!s}")
 
     def _rollback_push(
         self,

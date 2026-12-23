@@ -105,15 +105,12 @@ def _outcome(
         )
     merged: dict[str, Any] = {}
     if config.returns:
-        for parent_key, child_key in config.returns.items():
-            # The target's declared answer key wins over a child key that happens to be named `answer` (else a child's own `answer` replaces a strategy's solution).
-            if child_key == ANSWER_OUTPUT and pushed is not None and pushed.answer_key:
-                child_key = pushed.answer_key
-            value = child_data.get(child_key)
-            # a transcript (the one internal return) is written by a tool, never by a child frame
-            if value is None or has_internal_prefix(parent_key):
-                return settled(Status.FAILED, Reason.RETURN_KEYS_MISSING)
-            merged[parent_key] = value
+        found = declared_returns(
+            config.returns, child_data, None if pushed is None else pushed.answer_key
+        )
+        if found is None:
+            return settled(Status.FAILED, Reason.RETURN_KEYS_MISSING)
+        merged = found
     elif pushed is not None and pushed.returns:
         merged = _mapped_returns(
             state_id,
@@ -130,6 +127,26 @@ def _outcome(
             "nothing is merged"
         )
     return {**merged, **settled(Status.OK, None)}
+
+
+def declared_returns(
+    returns: Mapping[str, str],
+    child_data: Mapping[str, Any],
+    answer_key: str | None = None,
+) -> dict[str, Any] | None:
+    """The values *returns* (``{parent_key: child_key}``) give the parent, or ``None`` when
+    one is missing: every entry is required. The one rule of a ``call`` state and a host pop."""
+    merged: dict[str, Any] = {}
+    for parent_key, child_key in returns.items():
+        # The target's declared answer key wins over a child key that happens to be named `answer` (else a child's own `answer` replaces a strategy's solution).
+        if child_key == ANSWER_OUTPUT and answer_key:
+            child_key = answer_key
+        value = child_data.get(child_key)
+        # a transcript (the one internal return) is written by a tool, never by a child frame
+        if value is None or has_internal_prefix(parent_key):
+            return None
+        merged[parent_key] = value
+    return merged
 
 
 def _handler_written(definition: FSMDefinition) -> frozenset[str]:

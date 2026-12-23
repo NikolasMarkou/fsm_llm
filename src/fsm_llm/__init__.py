@@ -129,7 +129,6 @@ from .core.visualize import (
 # Main API Components
 # --------------------------------------------------------------
 from .engine.api.conversation import API
-from .engine.api.stack import ContextMergeStrategy
 
 # --------------------------------------------------------------
 # Intent Classification
@@ -191,7 +190,6 @@ __all__ = [
     "__version__",
     # Core API
     "API",
-    "ContextMergeStrategy",
     "FSMManager",
     # Explicit .env loading
     "load_env",

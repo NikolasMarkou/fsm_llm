@@ -165,7 +165,7 @@ class TestSettleAsksTheRunner:
         ask = runner.aspawn
 
         async def moved(*args: Any, **kwargs: Any) -> Reason | None:
-            await api.apush_fsm(cid, copy.deepcopy(side), inherit_context=False)
+            await api.apush_fsm(cid, copy.deepcopy(side))
             return await ask(*args, **kwargs)
 
         runner.aspawn = moved  # type: ignore[method-assign]
