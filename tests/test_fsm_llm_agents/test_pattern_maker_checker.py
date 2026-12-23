@@ -105,7 +105,7 @@ class TestMakerCheckerIsAPatternAgent:
         texts = build_maker_checker_field_instructions("MAKERTEXT", "CHECKERTEXT")
 
         def field(state: str, name: str) -> str:
-            fields = fsm["states"][state]["field_extractions"]
+            fields = fsm["states"][state]["conversation"]["field_extractions"]
             return next(f for f in fields if f["field_name"] == name)[
                 "extraction_instructions"
             ]

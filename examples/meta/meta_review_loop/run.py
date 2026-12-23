@@ -94,9 +94,11 @@ def main():
                 "greeting": {
                     "id": "greeting",
                     "description": "Welcome the customer",
-                    "purpose": "Greet and ask about recent purchase",
-                    "extraction_instructions": "Extract customer_name if mentioned",
-                    "response_instructions": "Greet warmly and ask about their recent purchase experience",
+                    "conversation": {
+                        "purpose": "Greet and ask about recent purchase",
+                        "extraction_instructions": "Extract customer_name if mentioned",
+                        "response_instructions": "Greet warmly and ask about their recent purchase experience",
+                    },
                     "transitions": [
                         {
                             "target_state": "collect_rating",
@@ -109,9 +111,11 @@ def main():
                 "collect_rating": {
                     "id": "collect_rating",
                     "description": "Get satisfaction rating",
-                    "purpose": "Collect 1-5 rating",
-                    "extraction_instructions": "Extract satisfaction_rating as integer 1-5",
-                    "response_instructions": "Ask for a rating from 1 to 5",
+                    "conversation": {
+                        "purpose": "Collect 1-5 rating",
+                        "extraction_instructions": "Extract satisfaction_rating as integer 1-5",
+                        "response_instructions": "Ask for a rating from 1 to 5",
+                    },
                     "transitions": [
                         {
                             "target_state": "handle_complaint",
@@ -146,9 +150,11 @@ def main():
                 "handle_complaint": {
                     "id": "handle_complaint",
                     "description": "Address complaints",
-                    "purpose": "Gather complaint details for escalation",
-                    "extraction_instructions": "Extract complaint_details",
-                    "response_instructions": "Empathize and ask for specific feedback about what went wrong",
+                    "conversation": {
+                        "purpose": "Gather complaint details for escalation",
+                        "extraction_instructions": "Extract complaint_details",
+                        "response_instructions": "Empathize and ask for specific feedback about what went wrong",
+                    },
                     "transitions": [
                         {
                             "target_state": "thank_you",
@@ -161,9 +167,11 @@ def main():
                 "ask_testimonial": {
                     "id": "ask_testimonial",
                     "description": "Request testimonial",
-                    "purpose": "Collect positive testimonial",
-                    "extraction_instructions": "Extract testimonial_text",
-                    "response_instructions": "Thank them and ask if they'd share a brief testimonial",
+                    "conversation": {
+                        "purpose": "Collect positive testimonial",
+                        "extraction_instructions": "Extract testimonial_text",
+                        "response_instructions": "Thank them and ask if they'd share a brief testimonial",
+                    },
                     "transitions": [
                         {
                             "target_state": "thank_you",
@@ -176,9 +184,11 @@ def main():
                 "thank_you": {
                     "id": "thank_you",
                     "description": "End conversation",
-                    "purpose": "Thank customer and close",
-                    "extraction_instructions": "No extraction needed",
-                    "response_instructions": "Thank the customer warmly for their feedback",
+                    "conversation": {
+                        "purpose": "Thank customer and close",
+                        "extraction_instructions": "No extraction needed",
+                        "response_instructions": "Thank the customer warmly for their feedback",
+                    },
                     "transitions": [],
                 },
             },

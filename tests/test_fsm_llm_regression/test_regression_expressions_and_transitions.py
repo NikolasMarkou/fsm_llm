@@ -69,7 +69,9 @@ class TestHighPriorityTransition:
         state = State(
             id="s1",
             description="Test state",
-            purpose="Testing",
+            conversation={
+                "purpose": "Testing",
+            },
             transitions=[
                 Transition(target_state="s2", description="Go forward", priority=600)
             ],
@@ -92,7 +94,9 @@ class TestHighPriorityTransition:
         state = State(
             id="s1",
             description="Test state",
-            purpose="Testing",
+            conversation={
+                "purpose": "Testing",
+            },
             transitions=[Transition(target_state="s2", description="Go", priority=900)],
         )
         from fsm_llm.core.definitions import FSMContext
@@ -228,26 +232,37 @@ class TestCycleNormalization:
                 "A": State(
                     id="A",
                     description="State A",
-                    purpose="A",
+                    conversation={
+                        "purpose": "A",
+                    },
                     transitions=[Transition(target_state="B", description="to B")],
                 ),
                 "B": State(
                     id="B",
                     description="State B",
-                    purpose="B",
+                    conversation={
+                        "purpose": "B",
+                    },
                     transitions=[Transition(target_state="C", description="to C")],
                 ),
                 "C": State(
                     id="C",
                     description="State C",
-                    purpose="C",
+                    conversation={
+                        "purpose": "C",
+                    },
                     transitions=[
                         Transition(target_state="A", description="to A"),
                         Transition(target_state="end", description="to end"),
                     ],
                 ),
                 "end": State(
-                    id="end", description="End", purpose="Done", state_type="terminal"
+                    id="end",
+                    description="End",
+                    conversation={
+                        "purpose": "Done",
+                    },
+                    state_type="terminal",
                 ),
             },
         )
@@ -408,7 +423,13 @@ class TestTransitionInfoInPrompt:
         from fsm_llm.core.definitions import State
 
         builder = ResponseGenerationPromptBuilder()
-        state = State(id="confirm", description="Confirm details", purpose="Confirm")
+        state = State(
+            id="confirm",
+            description="Confirm details",
+            conversation={
+                "purpose": "Confirm",
+            },
+        )
         sections = builder._build_final_state_context_section(
             state, transition_occurred=True, previous_state="collect_info"
         )

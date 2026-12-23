@@ -96,7 +96,12 @@ class TestFloatingPointTiebreaker:
         t1 = Transition(target_state="state_a", description="A", priority=50)
         t2 = Transition(target_state="state_b", description="B", priority=100)
         current_state = State(
-            id="start", description="Start", purpose="Start", transitions=[t1, t2]
+            id="start",
+            description="Start",
+            conversation={
+                "purpose": "Start",
+            },
+            transitions=[t1, t2],
         )
 
         # Simulate scores with near-zero but not exactly zero confidence gap
@@ -180,7 +185,9 @@ class TestContextCleaningEmptyCommit:
                     "s1": {
                         "id": "s1",
                         "description": "s1",
-                        "purpose": "s1",
+                        "conversation": {
+                            "purpose": "s1",
+                        },
                         "transitions": [
                             {"target_state": "s2", "description": "go", "priority": 100}
                         ],
@@ -188,7 +195,9 @@ class TestContextCleaningEmptyCommit:
                     "s2": {
                         "id": "s2",
                         "description": "s2",
-                        "purpose": "s2",
+                        "conversation": {
+                            "purpose": "s2",
+                        },
                         "transitions": [],
                     },
                 },
@@ -263,7 +272,9 @@ class TestPopFsmStackOrder:
                     "s1": {
                         "id": "s1",
                         "description": "s1",
-                        "purpose": "s1",
+                        "conversation": {
+                            "purpose": "s1",
+                        },
                         "transitions": [
                             {"target_state": "s2", "description": "go", "priority": 100}
                         ],
@@ -271,7 +282,9 @@ class TestPopFsmStackOrder:
                     "s2": {
                         "id": "s2",
                         "description": "s2",
-                        "purpose": "s2",
+                        "conversation": {
+                            "purpose": "s2",
+                        },
                         "transitions": [],
                     },
                 },

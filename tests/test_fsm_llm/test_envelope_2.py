@@ -18,15 +18,19 @@ _FSM: dict[str, Any] = {
         "a": {
             "id": "a",
             "description": "d",
-            "purpose": "p",
-            "response_instructions": "say hello",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "say hello",
+            },
             "transitions": [{"target_state": "b", "description": "go"}],
         },
         "b": {
             "id": "b",
             "description": "d",
-            "purpose": "p",
-            "response_instructions": "say bye",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "say bye",
+            },
         },
     },
 }

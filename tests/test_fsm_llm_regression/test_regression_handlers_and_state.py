@@ -24,10 +24,18 @@ class TestTransitionBookkeeping:
                 "state_A": {
                     "id": "state_A",
                     "description": "a",
-                    "purpose": "p",
+                    "conversation": {
+                        "purpose": "p",
+                    },
                     "transitions": [{"target_state": "state_B", "description": "go"}],
                 },
-                "state_B": {"id": "state_B", "description": "b", "purpose": "p"},
+                "state_B": {
+                    "id": "state_B",
+                    "description": "b",
+                    "conversation": {
+                        "purpose": "p",
+                    },
+                },
             },
         )
         manager = FSMManager(fsm_loader=lambda _: definition, llm_interface=MagicMock())

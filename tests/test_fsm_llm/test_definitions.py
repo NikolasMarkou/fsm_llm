@@ -62,7 +62,7 @@ class TestStep7SharedEntityCoercer:
 
 def _with_rules(rules: dict[str, Any]) -> dict[str, Any]:
     data = _fsm()
-    data["states"]["a"]["field_extractions"] = [
+    data["states"]["a"]["conversation"]["field_extractions"] = [
         {
             "field_name": "age",
             "field_type": "int",
@@ -172,7 +172,9 @@ def _fsm_with_data_list(data: Any) -> dict[str, Any]:
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "p",
+                "conversation": {
+                    "purpose": "p",
+                },
                 "transitions": [
                     {
                         "target_state": "b",
@@ -186,7 +188,13 @@ def _fsm_with_data_list(data: Any) -> dict[str, Any]:
                     }
                 ],
             },
-            "b": {"id": "b", "description": "b", "purpose": "p"},
+            "b": {
+                "id": "b",
+                "description": "b",
+                "conversation": {
+                    "purpose": "p",
+                },
+            },
         },
     }
 

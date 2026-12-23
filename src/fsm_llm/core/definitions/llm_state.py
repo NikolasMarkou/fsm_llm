@@ -89,7 +89,7 @@ class LLMStateConfig(BaseModel):
         only, it never reaches a request).
       - ``say`` (5.0): the reply to the user is this state's OWN call text. Pass 2 of a turn
         that ends (stays) on the state speaks the record's text with no model call,
-        exactly as a state-level ``say`` does; a record that failed, asks for tools or holds no text leaves
+        exactly as the ``say`` of a conversation does; a record that failed, asks for tools or holds no text leaves
         Pass 2 as it was. A model never writes it.
 
     Frozen; unknown fields are refused.

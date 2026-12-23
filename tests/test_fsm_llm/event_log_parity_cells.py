@@ -50,6 +50,7 @@ from litellm.types.utils import Choices, Message, ModelResponse
 from fsm_llm import API
 from fsm_llm.agents import Agent
 from fsm_llm.llm import LiteLLMInterface
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -208,13 +209,15 @@ def _never() -> list[dict[str, Any]]:
 
 
 def _state(name: str, says: str, **extra: Any) -> dict[str, Any]:
-    return {
-        "id": name,
-        "description": f"The {name} state",
-        "purpose": f"Do the {name} work",
-        "response_instructions": says,
-        **extra,
-    }
+    return raw_state(
+        {
+            "id": name,
+            "description": f"The {name} state",
+            "purpose": f"Do the {name} work",
+            "response_instructions": says,
+            **extra,
+        }
+    )
 
 
 def _greeting_fsm(speaking: bool) -> dict[str, Any]:

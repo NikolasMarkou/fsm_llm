@@ -33,9 +33,11 @@ def build_fsm() -> dict:
             "collecting": {
                 "id": "collecting",
                 "description": "Collect items from the user",
-                "purpose": "Add items to a growing list",
-                "extraction_instructions": "Extract any new item mentioned by the user as 'new_item'. Also count total items mentioned so far as 'item_count'.",
-                "response_instructions": "Acknowledge the item and ask if they have more to add. List all items collected so far.",
+                "conversation": {
+                    "purpose": "Add items to a growing list",
+                    "extraction_instructions": "Extract any new item mentioned by the user as 'new_item'. Also count total items mentioned so far as 'item_count'.",
+                    "response_instructions": "Acknowledge the item and ask if they have more to add. List all items collected so far.",
+                },
                 "transitions": [
                     {
                         "target_state": "summarize",
@@ -66,9 +68,11 @@ def build_fsm() -> dict:
             "summarize": {
                 "id": "summarize",
                 "description": "Summarize collected items",
-                "purpose": "Present a final summary of all items",
-                "extraction_instructions": "None",
-                "response_instructions": "Present a nice summary of all the items collected, organized in a list",
+                "conversation": {
+                    "purpose": "Present a final summary of all items",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Present a nice summary of all the items collected, organized in a list",
+                },
                 "transitions": [],
             },
         },

@@ -82,8 +82,6 @@ def _trip_fsm(field: dict) -> dict:
             "intro": {
                 "id": "intro",
                 "description": "Intro",
-                "purpose": "Move on",
-                "response_instructions": "",
                 "transitions": [
                     {"target_state": "collect", "description": "Go", "priority": 100}
                 ],
@@ -91,10 +89,12 @@ def _trip_fsm(field: dict) -> dict:
             "collect": {
                 "id": "collect",
                 "description": "Collect the city",
-                "purpose": "Get the city",
-                "extraction_instructions": "",
-                "field_extractions": [field],
-                "response_instructions": "",
+                "conversation": {
+                    "purpose": "Get the city",
+                    "extraction_instructions": "",
+                    "field_extractions": [field],
+                    "response_instructions": "",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -113,8 +113,10 @@ def _trip_fsm(field: dict) -> dict:
             "done": {
                 "id": "done",
                 "description": "Done",
-                "purpose": "Report",
-                "response_instructions": "Report the city",
+                "conversation": {
+                    "purpose": "Report",
+                    "response_instructions": "Report the city",
+                },
             },
         },
     }
@@ -261,7 +263,10 @@ def _library_log() -> Iterator[list[str]]:
 
 
 def _log_fsm(fields: list[dict], *, targets: tuple[str, ...] = ("b",)) -> dict:
-    end = {"description": "end", "purpose": "end", "response_instructions": "Bye."}
+    end = {
+        "description": "end",
+        "conversation": {"purpose": "end", "response_instructions": "Bye."},
+    }
     return {
         "name": "LogProbe",
         "description": "log redaction",
@@ -270,9 +275,11 @@ def _log_fsm(fields: list[dict], *, targets: tuple[str, ...] = ("b",)) -> dict:
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "collect",
-                "response_instructions": "Reply.",
-                "field_extractions": fields,
+                "conversation": {
+                    "purpose": "collect",
+                    "response_instructions": "Reply.",
+                    "field_extractions": fields,
+                },
                 "transitions": [
                     {"target_state": t, "description": f"go to {t}"} for t in targets
                 ],

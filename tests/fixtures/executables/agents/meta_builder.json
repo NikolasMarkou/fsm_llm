@@ -7,9 +7,6 @@
     "start": {
       "id": "start",
       "description": "Route the first message of the session",
-      "purpose": "Build right away when asked to, else collect the requirements",
-      "extraction_instructions": "",
-      "response_instructions": "",
       "transitions": [
         {
           "target_state": "request",
@@ -42,8 +39,11 @@
     "collect": {
       "id": "collect",
       "description": "Gather the artifact's requirements from the user",
-      "purpose": "Acknowledge each detail, ask about what is unclear and invite the user to say 'build it'",
-      "extraction_instructions": "",
+      "conversation": {
+        "purpose": "Acknowledge each detail, ask about what is unclear and invite the user to say 'build it'",
+        "extraction_instructions": "",
+        "response_instructions": "You are helping the user design an FSM-LLM artifact. The context key artifact_type names its type (fsm, workflow or agent) and requirements lists everything the user has asked for so far; when validation_errors is present, the last build failed for those reasons. In 2-3 sentences: acknowledge what the user just said, note what you will include in the artifact, and ask one short follow-up question about anything still unclear. Never mention states, transitions, classification or any other internals of this assistant. End your message with this exact sentence: Say 'build it' when you're ready."
+      },
       "context_scope": {
         "read_keys": [
           "artifact_type",
@@ -51,7 +51,6 @@
           "validation_errors"
         ]
       },
-      "response_instructions": "You are helping the user design an FSM-LLM artifact. The context key artifact_type names its type (fsm, workflow or agent) and requirements lists everything the user has asked for so far; when validation_errors is present, the last build failed for those reasons. In 2-3 sentences: acknowledge what the user just said, note what you will include in the artifact, and ask one short follow-up question about anything still unclear. Never mention states, transitions, classification or any other internals of this assistant. End your message with this exact sentence: Say 'build it' when you're ready.",
       "transitions": [
         {
           "target_state": "request",
@@ -79,7 +78,6 @@
     "request": {
       "id": "request",
       "description": "Start a build from the requirements gathered so far",
-      "purpose": "Drop the last build's outputs and write the transcript of the build request",
       "clear": [
         "build_requested",
         "build_verdict",
@@ -113,7 +111,6 @@
         "on_failure": "build_failed",
         "result_key": "request_result"
       },
-      "response_instructions": "",
       "transitions": [
         {
           "target_state": "build_failed",
@@ -165,13 +162,11 @@
     "build": {
       "id": "build",
       "description": "Generate the artifact spec in one structured call",
-      "purpose": "Ask the model for the whole artifact spec as JSON matching the per-type schema",
       "llm": {
         "response_format_key": "_build_response_format",
         "messages_key": "_build_messages",
         "result_key": "build_reply"
       },
-      "response_instructions": "",
       "transitions": [
         {
           "target_state": "build_failed",
@@ -204,7 +199,6 @@
     "judge": {
       "id": "judge",
       "description": "Assemble and check the reply of the build call",
-      "purpose": "Write the verdict, keep the build that stands and add the repair turn while a round is open",
       "call": {
         "target": "meta_build_judge",
         "inputs": {
@@ -284,7 +278,6 @@
         "on_failure": "build_failed",
         "result_key": "judge_result"
       },
-      "response_instructions": "",
       "transitions": [
         {
           "target_state": "build_failed",
@@ -412,9 +405,6 @@
     "build_failed": {
       "id": "build_failed",
       "description": "The last build failed validation",
-      "purpose": "Route the user's next message: build again or collect more details",
-      "extraction_instructions": "",
-      "response_instructions": "",
       "transitions": [
         {
           "target_state": "request",
@@ -463,8 +453,6 @@
     "done": {
       "id": "done",
       "description": "The artifact is built and valid",
-      "purpose": "End the session with the valid artifact",
-      "response_instructions": "",
       "transitions": []
     }
   },

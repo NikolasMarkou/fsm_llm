@@ -133,21 +133,23 @@ def _toy_doc(*, tools: bool = True) -> dict[str, Any]:
                 "description": "d",
                 "initial_state": "start",
                 "persona": "p",
-                "version": "5.0",
+                "version": "6.0",
                 "states": {
                     "start": {
                         "id": "start",
                         "description": "pick",
-                        "purpose": "pick a tool",
-                        "required_context_keys": ["tool_name"],
-                        "field_extractions": [
-                            {
-                                "field_name": "tool_name",
-                                "field_type": "str",
-                                "extraction_instructions": "Extract the tool name.",
-                            }
-                        ],
-                        "response_instructions": "",
+                        "conversation": {
+                            "purpose": "pick a tool",
+                            "required_context_keys": ["tool_name"],
+                            "field_extractions": [
+                                {
+                                    "field_name": "tool_name",
+                                    "field_type": "str",
+                                    "extraction_instructions": "Extract the tool name.",
+                                }
+                            ],
+                            "response_instructions": "",
+                        },
                         "transitions": [
                             {
                                 "$each": {
@@ -182,8 +184,10 @@ def _toy_doc(*, tools: bool = True) -> dict[str, Any]:
                     "answer": {
                         "id": "answer",
                         "description": "answer",
-                        "purpose": "answer",
-                        "response_instructions": "Answer the task. {{seam_note}}",
+                        "conversation": {
+                            "purpose": "answer",
+                            "response_instructions": "Answer the task. {{seam_note}}",
+                        },
                     },
                     "$each": [
                         {
@@ -194,8 +198,6 @@ def _toy_doc(*, tools: bool = True) -> dict[str, Any]:
                                 "$value": {
                                     "id": pick,
                                     "description": "Apply",
-                                    "purpose": "run",
-                                    "response_instructions": "",
                                     "call": {
                                         "target": {"$": {"var": "tool.name"}},
                                         "inputs": [],
@@ -278,7 +280,7 @@ def _toy_doc(*, tools: bool = True) -> dict[str, Any]:
                 "without_tools": [
                     {
                         "op": "replace",
-                        "path": "/states/answer/response_instructions",
+                        "path": "/states/answer/conversation/response_instructions",
                         "value": "Answer the task without tools. {{seam_note}}",
                     }
                 ]

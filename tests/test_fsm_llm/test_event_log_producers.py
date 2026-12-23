@@ -125,12 +125,16 @@ _FSM: dict[str, Any] = {
             "left",
             extraction_instructions="Extract the mood",
             response_instructions="Left reply",
+            transitions=[{"target_state": "pause", "description": "on"}],
+        ),
+        "pause": _state(
+            "pause",
+            response_instructions="Working on it",
             transitions=[{"target_state": "call_model", "description": "on"}],
         ),
         "alt": _state("alt", response_instructions="Alt reply"),
         "call_model": _state(
             "call_model",
-            response_instructions="Working on it",
             llm={"tools": [_ADD], "instructions": "You add."},
             transitions=[
                 {
@@ -228,6 +232,13 @@ _TABLE: dict[str, list[tuple[int, str]]] = {
         (0, "turn/end"),
     ],
     "update": [(0, "context/record")],
+    "enter": [
+        (0, "turn/start"),
+        (0, "executor/start"),
+        (0, "executor/result"),
+        (0, "transition"),
+        (0, "turn/end"),
+    ],
     "advance": [
         (0, "turn/start"),
         (0, "executor/start"),
@@ -250,7 +261,7 @@ def _script() -> ScriptedLLM:
             "intake": "hi",
             "left": "left reply",
             "alt": "alt reply",
-            "call_model": "working",
+            "pause": "working",
             "done": "all done",
             "hello": "child hello",
             "bye": "child bye",
@@ -311,6 +322,8 @@ def _run(
         },
     )
     mark("update", cid)
+    assert api.advance(cid).response is None  # into the llm state, which says nothing
+    mark("enter", cid)
     assert api.advance(cid).response == "all done"
     mark("advance", cid)
     return api, cid, spans
@@ -332,7 +345,7 @@ class TestTheExpectedTable:
     def test_seq_is_strictly_increasing_and_contiguous(self, log: EventLog):
         _, cid, _ = _run(log)
         seqs = [e["seq"] for e in log.read(cid)]
-        assert seqs == list(range(1, len(seqs) + 1)) and len(seqs) == 46
+        assert seqs == list(range(1, len(seqs) + 1)) and len(seqs) == 51
 
     def test_every_logged_request_has_one_outcome_and_the_counts_match(
         self, log: EventLog
@@ -378,12 +391,14 @@ class TestTheProducers:
             ("conversation", "intake"),
             ("conversation", "hello"),
             ("conversation", "left"),
+            ("conversation", "pause"),
             ("llm", "call_model"),
         ]
         assert [(e["extracted_keys"], e["extraction_failed"]) for e in results] == [
             (["name"], False),
             ([], False),
             (["mood"], False),
+            ([], False),
             (["completion_result"], False),
         ]
         assert "Ann" not in repr(list(log.read(cid)))
@@ -407,7 +422,8 @@ class TestTheProducers:
         assert got == [
             (0, "intake", "left", "ambiguous", True, 100, ["alt", "left"]),
             (1, "hello", "bye", "deterministic", True, 100, None),
-            (0, "left", "call_model", "deterministic", True, 100, None),
+            (0, "left", "pause", "deterministic", True, 100, None),
+            (0, "pause", "call_model", "deterministic", True, 100, None),
             (0, "call_model", "done", "deterministic", True, 100, None),
         ]
 

@@ -13,6 +13,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.llm import LLMInterface
 from tests.host_tools_support import with_evaluator
 from tests.pattern_fsms import build_evalopt_fsm
@@ -84,16 +85,16 @@ class TestBuildEvalOptFsm:
     def test_states_have_extraction_instructions(self):
         fsm = build_evalopt_fsm()
         for state_id in ("generate", "refine"):
-            assert "extraction_instructions" in fsm["states"][state_id], (
-                f"State '{state_id}' missing extraction_instructions"
-            )
+            assert "extraction_instructions" in raw_conversation(
+                fsm["states"][state_id]
+            ), f"State '{state_id}' missing extraction_instructions"
 
     def test_states_have_response_instructions(self):
         fsm = build_evalopt_fsm()
-        for state_id in ("generate", "evaluate", "judge", "refine", "output"):
-            assert "response_instructions" in fsm["states"][state_id], (
-                f"State '{state_id}' missing response_instructions"
-            )
+        for state_id in ("generate", "refine", "output"):
+            assert "response_instructions" in raw_conversation(
+                fsm["states"][state_id]
+            ), f"State '{state_id}' missing response_instructions"
 
 
 # -------------------------------------------------------------------------

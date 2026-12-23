@@ -1,9 +1,8 @@
 """``StateResult`` and the arrival rules of a state.
 
-Beside its kind a state may carry five optional fields: ``set`` (context key to a JsonLogic
+Beside its form a state may carry four optional fields: ``set`` (context key to a JsonLogic
 expression, evaluated in insertion order when the state is entered), ``clear`` (keys dropped
-on entry, before ``set``), ``say`` (static text shown to the user with no model call),
-``result`` (a ``StateResult`` on a terminal state) and ``origin`` (written by a macro
+on entry, before ``set``), ``result`` (a ``StateResult`` on a terminal state) and ``origin`` (written by a macro
 expander). None of them is a state kind.
 
 The loader applies these rules to EVERY origin: a model-origin gate (G5, V7) adds refusals
@@ -70,18 +69,11 @@ class StateResult(BaseModel):
 def arrival_state_problem(state: Any) -> str | None:
     """The first arrival rule *state* breaks, as a message with no state prefix, else ``None``.
 
-    Refused: ``say`` beside ``response_instructions``; a ``set`` or ``clear`` key that is not
+    Refused: a ``set`` or ``clear`` key that is not
     a public name (``checked_public_names``; ``agent_trace`` is allowed in a ``set`` only); a
     ``clear`` that lists a key twice; a ``set`` expression that fails
     ``check_logic_operators``; a ``result`` on a state with transitions.
     """
-    if getattr(state, "say", None) is not None and (
-        getattr(state, "response_instructions", None) is not None
-    ):
-        return (
-            "say and response_instructions are two reply sources: a state sets one "
-            "(say is static text, no model call)"
-        )
     assignments = getattr(state, "set", None)
     if assignments:
         # `agent_trace` is the one framework key a `set` may write: the trace an agent document
@@ -200,7 +192,7 @@ def definition_counts_visits(definition: Any) -> bool:
     """Whether the engine keeps the visit counter for *definition*.
 
     True when the definition reads ``visits`` (``definition_reads_visits``) or a state has
-    ``set``, ``clear`` or ``say``. Otherwise the engine writes no ``_visits`` key, so the
+    ``set``, ``clear`` or a ``say``. Otherwise the engine writes no ``_visits`` key, so the
     context, snapshots and log blobs hold nothing for it. Memoized per definition object.
     """
     return _visits_answers(definition)[0]
@@ -251,11 +243,11 @@ def _applications(state: Any) -> list[Any]:
 
 
 def _has_arrival_effects(definition: Any) -> bool:
-    """True when a state has ``set``, ``clear`` or ``say`` (the engine then keeps the counter)."""
+    """True when a state has ``set``, ``clear`` or a ``say`` (the engine then keeps the counter)."""
     return any(
         getattr(state, "set", None)
         or getattr(state, "clear", None)
-        or getattr(state, "say", None) is not None
+        or getattr(getattr(state, "conversation", None), "say", None) is not None
         for state in getattr(definition, "states", {}).values()
     )
 

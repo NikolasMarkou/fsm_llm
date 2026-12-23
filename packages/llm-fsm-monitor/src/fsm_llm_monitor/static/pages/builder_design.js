@@ -408,7 +408,7 @@ export function summaryCardsHtml(artifact, kind) {
             const role = typeof st.role === 'string' && st.role ? `<span class="role-badge">${esc(_text(st.role, 40))}</span>` : '';  // only a state that wears a role
             const badges = (id === a.initial_state ? _badge('initial', 'start') : '') + (trans.length ? '' : _badge('terminal', 'end')) + role;
             const targets = [...new Set(trans.map(t => _obj(t).target_state).filter(Boolean))];
-            return _card(id, badges, _firstText(st, ['purpose', 'description']), targets.length ? `to ${targets.join(', ')}` : 'ends here');
+            return _card(id, badges, _firstText({ ..._obj(st.conversation), description: st.description }, ['purpose', 'description']), targets.length ? `to ${targets.join(', ')}` : 'ends here');
         });
     } else if (kind === 'agent') {
         const body = _obj(a.body || a);

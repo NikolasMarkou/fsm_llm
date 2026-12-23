@@ -376,18 +376,18 @@ def _with_instructions(
     block = f"Agent instructions: {text}\n\n"
     states: dict[str, Any] = {}
     for name, state in fsm_def.get("states", {}).items():
-        state = dict(state)
+        form = dict(state.get("conversation") or {})
         for key in ("response_instructions", "extraction_instructions"):
-            if state.get(key):
-                state[key] = block + state[key]
-        if state.get("field_extractions"):
-            state["field_extractions"] = [
+            if form.get(key):
+                form[key] = block + form[key]
+        if form.get("field_extractions"):
+            form["field_extractions"] = [
                 {**fe, "extraction_instructions": block + fe["extraction_instructions"]}
                 if fe.get("extraction_instructions")
                 else fe
-                for fe in state["field_extractions"]
+                for fe in form["field_extractions"]
             ]
-        states[name] = state
+        states[name] = {**state, "conversation": form} if form else state
     return {**fsm_def, "states": states}
 
 

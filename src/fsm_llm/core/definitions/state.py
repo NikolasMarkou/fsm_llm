@@ -9,13 +9,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from fsm_llm.constants import (
     RESERVED_PUBLIC_CONTEXT_KEYS,
     TRANSITION_CLASSIFICATION_THRESHOLD_KEY,
-    has_internal_prefix,
 )
 from fsm_llm.core.state_kinds import kind_of, state_problem
 
 from .arrival import StateResult, arrival_state_problem
-from .classification import ClassificationExtractionConfig
-from .extraction import FieldExtractionConfig
+from .conversation import ConversationStateConfig
 from .kinds import (
     CallStateConfig,
     ContextScope,
@@ -24,7 +22,6 @@ from .limits import (
     ARRIVAL_MAX_KEYS,
     ASCII_IDENTIFIER_PATTERN,
     STATE_ORIGIN_MAX_LENGTH,
-    STATE_TEXT_MAX_LENGTH,
 )
 from .llm_state import LLMStateConfig
 from .parallel import ParallelStateConfig
@@ -34,11 +31,7 @@ from .wait import WaitStateConfig
 
 
 class State(BaseModel):
-    """
-    Enhanced state definition for the 2-pass architecture.
-
-    Separates data extraction concerns from response generation.
-    """
+    """One state: what it binds on entry, at most one form (what it does), its transitions."""
 
     id: str = Field(
         ...,
@@ -55,51 +48,8 @@ class State(BaseModel):
         max_length=300,
     )
 
-    purpose: str = Field(
-        ...,
-        description="What should be accomplished in this state",
-        min_length=1,
-        max_length=500,
-    )
-
-    extraction_instructions: str | None = Field(
-        None,
-        description="Instructions for data extraction in this state",
-        max_length=5000,
-    )
-
-    response_instructions: str | None = Field(
-        None,
-        description="Instructions for response generation in this state",
-        max_length=5000,
-    )
-
     transitions: list[Transition] = Field(
         default_factory=list, description="Available transitions from this state"
-    )
-
-    required_context_keys: list[str] | None = Field(
-        default=None, description="Context keys that should be collected"
-    )
-
-    extraction_retries: int = Field(
-        default=1,
-        ge=0,
-        le=3,
-        description=(
-            "Number of refinement extraction passes when confidence is low "
-            "or required_context_keys are missing. 0 disables multi-pass."
-        ),
-    )
-
-    extraction_confidence_threshold: float = Field(
-        default=0.0,
-        ge=0.0,
-        le=1.0,
-        description=(
-            "Minimum confidence for extraction to be accepted without retry. "
-            "0.0 disables confidence-based retry (only missing-key retry applies)."
-        ),
     )
 
     transition_classification: dict[str, Any] | None = Field(
@@ -109,24 +59,6 @@ class State(BaseModel):
             "dict: user-provided config with custom intent descriptions and thresholds. "
             "None: auto-generate classification schema from transition descriptions. "
             "Classification is always-on for ambiguous transitions."
-        ),
-    )
-
-    field_extractions: list[FieldExtractionConfig] | None = Field(
-        default=None,
-        description=(
-            "Targeted field extractions to run after bulk extraction. "
-            "Each entry extracts a single named field with custom instructions, "
-            "dynamic context selection, and validation rules."
-        ),
-    )
-
-    classification_extractions: list[ClassificationExtractionConfig] | None = Field(
-        default=None,
-        description=(
-            "Classification-based extractions to run during Pass 1. "
-            "Each entry classifies user input into predefined categories "
-            "and stores the result in context for transition evaluation."
         ),
     )
 
@@ -140,56 +72,47 @@ class State(BaseModel):
         ),
     )
 
-    # One optional field (`completion` until version 5.0, no second spelling): Pass 1 is one `complete` call over a consumer-owned transcript, never `Conversation.exchanges`.
+    # The forms: at most one, and none means the state only binds (`set`, `clear`) and routes. Core only LOADS them. Do not add a form here without a `KindSpec` and an executor, and do not let a model write `parallel` or `wait` (G5 and V7 refuse them).
+    conversation: ConversationStateConfig | None = Field(
+        default=None,
+        description=(
+            "Conversation state: one turn with a person. Pass 1 extracts data from the "
+            "user's message and Pass 2 writes the reply."
+        ),
+    )
+
     llm: LLMStateConfig | None = Field(
         default=None,
         description=(
             "LLM state: Pass 1 is one LLM completion (tool calling or a "
             "structured turn) over a consumer-owned transcript in context; the "
-            "record is written to its result_key. Excludes "
-            "field_extractions, classification_extractions, "
-            "required_context_keys and extraction_instructions."
+            "record is written to its result_key."
         ),
     )
 
-    # One optional, additive field. Core only LOADS it; the engine's call executor and
-    # settle step run the target. Do NOT make `call` a conversation or llm option (a call
-    # state declares no extraction and no model call), do NOT resolve `choose.targets_from`
-    # here (core has no registry; the closed `targets` is required), and do NOT make
-    # `FSMValidator.validate()` stricter than this loader.
     call: CallStateConfig | None = Field(
         default=None,
         description=(
             "Call state: the engine runs one target (an executable id, or one "
             "chosen from a closed list by a context key) and writes the outcome to "
-            "result_key. Excludes llm and every extraction field."
+            "result_key."
         ),
     )
 
-    # One optional field, so no `fsm_id` moves for a definition that omits it. Core only
-    # LOADS it; the engine's parallel executor decides and `settle` applies the branches. Do
-    # NOT make it a conversation or llm option, do NOT give a branch a frame (a branch is
-    # one tool or a run of its own), and do NOT let a model write it (G5 through
-    # `KindSpec.raw_declared_targets`, V7 outright).
     parallel: ParallelStateConfig | None = Field(
         default=None,
         description=(
             "Parallel state: the engine applies several tools at once (a fixed list of "
             "branches, or one per item of a context list) and writes one record to "
-            "result_key. Excludes llm, call and every extraction field."
+            "result_key."
         ),
     )
 
-    # One optional field, so no `fsm_id` moves for a definition that omits it. Core only
-    # LOADS it (`wait.WaitStateConfig`) and reads no clock: the engine checks a deadline. Do
-    # NOT make it a conversation or llm option, and do NOT let a model write it (G5 through
-    # `KindSpec.raw_declared_targets`, V7 outright).
     wait: WaitStateConfig | None = Field(
         default=None,
         description=(
             "Wait state: the run waits for a notice of the given name from outside; the "
-            "notice is recorded under result_key and the declared returns are merged. "
-            "Excludes llm, call, parallel and every extraction field."
+            "notice is recorded under result_key and the declared returns are merged."
         ),
     )
 
@@ -210,7 +133,7 @@ class State(BaseModel):
         pattern=ASCII_IDENTIFIER_PATTERN,
     )
 
-    # Five optional fields, each None, so a definition that omits them keeps its `fsm_id`.
+    # Four optional fields, each None, so a definition that omits them keeps its `fsm_id`.
     # They are NOT a state kind: do NOT add a config model for them to the kind registry, do
     # NOT make any of them a `kind_of` input, and do NOT resolve `set` names or expressions
     # here (the rules are `arrival.arrival_state_problem` and `arrival_problem`, so the
@@ -234,16 +157,6 @@ class State(BaseModel):
             "(public, non-reserved, non-secret names that are no result key)."
         ),
         max_length=ARRIVAL_MAX_KEYS,
-    )
-
-    say: str | None = Field(
-        default=None,
-        description=(
-            "Static text shown to the user on this state with no model call (plain "
-            "text, no template)."
-        ),
-        min_length=1,
-        max_length=STATE_TEXT_MAX_LENGTH,
     )
 
     result: StateResult | None = Field(
@@ -314,6 +227,17 @@ class State(BaseModel):
     def _refuse_removed_fields(cls, data: Any) -> Any:
         """Refuse a removed field name: pydantic would otherwise drop the unknown key and
         load a state with no work to do."""
+        moved = (
+            [name for name in ConversationStateConfig.model_fields if name in data]
+            if isinstance(data, dict)
+            else []
+        )
+        if moved:
+            raise ValueError(
+                f"the state field(s) {moved} are settings of the conversation form: write "
+                f'"conversation": {{"{moved[0]}": ...}} '
+                "(scripts/convert_to_conversation_form.py rewrites a file)"
+            )
         if isinstance(data, dict) and "completion" in data:
             raise ValueError("the state field 'completion' is named 'llm': write 'llm'")
         if isinstance(data, dict) and data.get("synthesize") is not None:
@@ -329,60 +253,14 @@ class State(BaseModel):
         return data
 
     @model_validator(mode="after")
-    def _validate_extraction_configs(self) -> State:
-        """Reject state configs that can never work.
-
-        A plain ValueError, never a warning, so the loader and ``fsm-llm-validate`` agree: such a state can never be satisfied.
-        Duplicates are checked per list, never across the two: an extraction named like a classification field is its below-threshold fallback (``_conversation_minted_keys``).
-        """
-        for channel, configs in (
-            ("field_extractions", self.field_extractions),
-            ("classification_extractions", self.classification_extractions),
-        ):
-            names = [c.field_name for c in configs or []]
-            duplicates = sorted({name for name in names if names.count(name) > 1})
-            if duplicates:
-                raise ValueError(
-                    f"State '{self.id}': field_name(s) {duplicates} are declared "
-                    f"more than once in {channel}"
-                )
-        # The same rule for the names of both extraction channels: an internal-prefixed
-        # key is stripped from an extraction after a wasted call, and a blank one would
-        # be committed as a context key. A padded name is not refused (only emptiness
-        # after `strip()` is).
-        for channel, names in (
-            ("required_context_keys", self.required_context_keys or []),
-            ("field_extractions", [c.field_name for c in self.field_extractions or []]),
-            (
-                "classification_extractions",
-                [c.field_name for c in self.classification_extractions or []],
-            ),
-        ):
-            bad_keys = [
-                key for key in names if not key.strip() or has_internal_prefix(key)
-            ]
-            if bad_keys:
-                raise ValueError(
-                    f"State '{self.id}': {channel} {bad_keys} are empty or "
-                    "internal-prefixed and can never be extracted"
-                )
-        # The visit counter's public name is the engine's overlay and is never extracted:
-        # not as a field, not as a required key, and not as a key an edge requires (the
-        # pipeline mints an extraction for each).
+    def _validate_kind(self) -> State:
+        """Refuse an edge that requires a reserved name, and a broken rule of the kind."""
         reserved = sorted(
             {
                 key
-                for key in (
-                    *(self.required_context_keys or []),
-                    *(c.field_name for c in self.field_extractions or []),
-                    *(c.field_name for c in self.classification_extractions or []),
-                    *(
-                        key
-                        for t in self.transitions
-                        for c in t.conditions or []
-                        for key in c.requires_context_keys or []
-                    ),
-                )
+                for t in self.transitions
+                for c in t.conditions or []
+                for key in c.requires_context_keys or []
                 if key in RESERVED_PUBLIC_CONTEXT_KEYS
             }
         )
@@ -391,7 +269,7 @@ class State(BaseModel):
                 f"State '{self.id}': {reserved} are reserved names (the visit counter) "
                 "and can never be extracted or required"
             )
-        # The rules of each kind (forbidden declarations, needs a transition,
+        # The rules of each kind (one form at most, needs a transition,
         # on_failure must be a target) live with the kind: `state_kinds.state_problem`.
         problem = state_problem(self)
         if problem is not None:
@@ -410,7 +288,6 @@ class State(BaseModel):
     # `kind` is a plain property over the kind registry: a field, `computed_field` or `PrivateAttr` would reach `model_dump` and move every `fsm_id`.
     @property
     def kind(self) -> str:
-        """The state's kind name: ``conversation``, ``llm``,
-        ``call``, ``parallel`` or ``wait`` (see ``fsm_llm.core.state_kinds``). Derived from the config
-        fields; not part of the definition, its dump or its ``fsm_id``."""
+        """The name of the state's form, ``conversation`` for a state with none (see
+        ``fsm_llm.core.state_kinds``). Not part of the definition, its dump or its ``fsm_id``."""
         return kind_of(self).name

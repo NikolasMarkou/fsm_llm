@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from starlette.requests import Request
 
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.core.visualize import build_fsm_graph
 from fsm_llm.logging import logger
 
@@ -112,7 +113,7 @@ def _fsm_dict_to_snapshot(data: dict[str, Any]) -> FSMSnapshot:
             StateInfo(
                 state_id=state_id,
                 description=state_def.get("description", ""),
-                purpose=state_def.get("purpose", ""),
+                purpose=raw_conversation(state_def).get("purpose", ""),
                 is_initial=(state_id == initial_state),
                 is_terminal=len(transitions_raw) == 0,
                 transition_count=len(transitions_raw),

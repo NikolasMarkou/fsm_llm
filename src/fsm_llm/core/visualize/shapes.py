@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from fsm_llm.core.state_kinds import raw_conversation
+
 # What an FSM without a name is called in every renderer.
 _DEFAULT_NAME = "Unnamed FSM"
 
@@ -104,8 +106,8 @@ def _require_text_fields(fsm_data: dict[str, Any]) -> None:
     """Reject a definition whose optional text fields hold something but text.
 
     ``ValueError`` naming the field (and the state) when ``description``,
-    ``purpose`` or ``persona`` of the definition, ``description`` or ``purpose`` of
-    a state, or ``description`` of a transition is not text; ``None`` or absent is
+    ``purpose`` or ``persona`` of the definition, ``description`` of a state or
+    ``purpose`` of its conversation, or ``description`` of a transition is not text; ``None`` or absent is
     read as empty. Call it after ``_require_definition_shapes``. For the ASCII
     renderer only: the graph exporters refuse the same input through pydantic.
     """
@@ -120,8 +122,8 @@ def _require_text_fields(fsm_data: dict[str, Any]) -> None:
     for field in ("description", "purpose", "persona"):
         check(fsm_data, field, "the definition")
     for state_id, state in fsm_data.get("states", {}).items():
-        for field in ("description", "purpose"):
-            check(state, field, f"state {state_id!r}")
+        check(state, "description", f"state {state_id!r}")
+        check(raw_conversation(state), "purpose", f"state {state_id!r}")
         for transition in _transitions_of(state):
             check(transition, "description", f"a transition of state {state_id!r}")
 

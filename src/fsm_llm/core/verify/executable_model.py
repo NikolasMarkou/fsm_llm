@@ -29,7 +29,7 @@ from fsm_llm.core.definitions.transition import (
     logic_has_unresolvable_reads,
     logic_model_reads,
 )
-from fsm_llm.core.state_kinds import KINDS, raw_kinds
+from fsm_llm.core.state_kinds import KINDS, raw_conversation, raw_kinds
 from fsm_llm.text import shown as _shown
 
 from .key_positions import (
@@ -108,7 +108,7 @@ def unwritable_forms() -> tuple[str, ...]:
 
     return (
         *DERIVED_FORMS,
-        *(s.config_field for s in KINDS if s.config_field and not s.model_writable),
+        *(s.config_field for s in KINDS if not s.model_writable),
     )
 
 
@@ -155,11 +155,12 @@ def setting_refusals(state: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
         for key in LLM_SETTING_KEYS:
             if key in llm:
                 yield "llm-setting", key
-    for entry in items_of(state.get("classification_extractions")):
+    form = raw_conversation(state)
+    for entry in items_of(form.get("classification_extractions")):
         if isinstance(entry, dict):
             for key in sorted(str(k) for k in entry if k in MODEL_SETTING_KEYS):
                 yield "model-setting", key
-    for extraction in items_of(state.get("field_extractions")):
+    for extraction in items_of(form.get("field_extractions")):
         rules = (
             extraction.get("validation_rules") if isinstance(extraction, dict) else None
         )

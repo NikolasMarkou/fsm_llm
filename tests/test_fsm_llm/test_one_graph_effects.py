@@ -21,6 +21,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.events import state_blob
 from fsm_llm.testing import ScriptedLLM
+from tests.state_shapes import raw_state
 
 
 def _state(state_id: str, **fields: Any) -> dict[str, Any]:
@@ -28,11 +29,13 @@ def _state(state_id: str, **fields: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "id": state_id,
         "description": state_id,
-        "purpose": state_id,
+        "conversation": {
+            "purpose": state_id,
+        },
     }
     if "say" not in fields:
         base["response_instructions"] = ""
-    return {**base, **fields}
+    return raw_state({**base, **fields})
 
 
 def _edge(

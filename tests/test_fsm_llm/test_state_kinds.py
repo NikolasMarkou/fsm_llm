@@ -68,11 +68,11 @@ class TestRegistryShape:
             "wait",
         ]
 
-    def test_the_default_kind_is_the_first_and_the_only_one_without_a_config_field(
-        self,
-    ):
+    def test_the_first_kind_is_the_one_of_a_state_with_no_form(self):
         assert sk.KINDS[0] is sk.CONVERSATION
-        assert [s.name for s in sk.KINDS if s.config_field is None] == ["conversation"]
+        bare = State(id="s", description="d", transitions=_plain_state().transitions)
+        assert bare.conversation is None and sk.kind_of(bare) is sk.CONVERSATION
+        assert sk.CONVERSATION.minted_keys(bare) == ()
 
     def test_the_vocabulary_enum_equals_the_registry_names(self):
         assert [m.value for m in sk.StateKindName] == [s.name for s in sk.KINDS]
@@ -82,13 +82,12 @@ class TestRegistryShape:
 
     def test_config_fields_equal_the_model_valued_optional_fields_of_state(self):
         """Guards: a new `State` kind field with no spec (and a spec naming no field)."""
-        declared = {s.config_field for s in sk.KINDS if s.config_field}
+        declared = {s.config_field for s in sk.KINDS}
         assert declared == _model_config_fields() - _NOT_KIND_FIELDS
 
     def test_every_config_field_exists_on_state(self):
         for spec in sk.KINDS:
-            if spec.config_field:
-                assert spec.config_field in State.model_fields
+            assert spec.config_field in State.model_fields
 
     def test_specs_are_frozen(self):
         with pytest.raises(Exception):
@@ -156,20 +155,6 @@ class TestKindIsNotData:
 class TestHooks:
     """The declarative hooks equal the rule the code applies today."""
 
-    def test_the_forbidden_declarations_are_state_fields(self):
-        for spec in sk.KINDS:
-            for field in spec.forbidden_declarations:
-                assert field in State.model_fields
-
-    def test_the_forbidden_sets_equal_the_loader_lists(self):
-        assert sk.LLM.forbidden_declarations == (
-            "field_extractions",
-            "classification_extractions",
-            "required_context_keys",
-            "extraction_instructions",
-        )
-        assert sk.CONVERSATION.forbidden_declarations == ()
-
     def test_dryrun_judged_is_false_only_for_the_two_config_kinds(self):
         assert sk.CONVERSATION.dryrun_judged is True
         assert sk.LLM.dryrun_judged is False
@@ -226,14 +211,12 @@ class TestResultKeyReaders:
         done = {
             "id": "ask",
             "description": "d",
-            "purpose": "p",
             "llm": {**_completion(), "result_key": "answer_slot"},
             "transitions": [{"target_state": "work", "description": "go"}],
         }
         work = {
             "id": "work",
             "description": "d",
-            "purpose": "p",
             "synthesize": {
                 **_synthesize(),
                 "return_keys": ["answer_slot"],
@@ -258,7 +241,13 @@ class TestResultKeyReaders:
                 }
             ],
         }
-        end = {"id": "end", "description": "d", "purpose": "p"}
+        end = {
+            "id": "end",
+            "description": "d",
+            "conversation": {
+                "purpose": "p",
+            },
+        }
         with pytest.raises(ValueError, match="result_key of a llm state"):
             FSMDefinition(
                 name="n",
@@ -273,65 +262,6 @@ class TestMintingHooks:
     """Plan d454fd62 step 48: the minting rule and the produced-keys rule live in
     the registry; the pipeline and the flow analyses read the hooks, and the hand
     mirror in flow_analysis is gone."""
-
-    @staticmethod
-    def _old_minted(state: State) -> list[str]:
-        """Frozen oracle: the rule `ConversationPass1._build_field_configs_from_state`
-        spelled before the hook (ordered list of the config field names)."""
-        if (
-            state.llm is not None
-            or state.synthesize is not None
-            or state.call
-            is not None  # the call kind is newer than this oracle: it mints none
-        ):
-            return []
-        required: list[str] = list(state.required_context_keys or [])
-        for transition in state.transitions or []:
-            for condition in transition.conditions or []:
-                for key in condition.requires_context_keys or []:
-                    if key not in required:
-                        required.append(key)
-        owned = {c.field_name for c in state.classification_extractions or []}
-        required = [k for k in required if k not in owned]
-        names: list[str] = []
-        if required:
-            names = list(required)
-        if state.field_extractions:
-            explicit = {fc.field_name for fc in state.field_extractions}
-            names = [n for n in names if n not in explicit]
-            names.extend(fc.field_name for fc in state.field_extractions)
-        return names
-
-    @staticmethod
-    def _old_produced(state: State, handler_only: frozenset[str]) -> set[str]:
-        """Frozen oracle: `flow_analysis._produced` and `_minted_keys` before the hooks."""
-        minted: set[str] = set()
-        if (
-            state.llm is None
-            and state.synthesize is None
-            and state.call is None
-            and state.parallel is None
-        ):
-            minted = set(state.required_context_keys or [])
-            for transition in state.transitions or []:
-                for condition in transition.conditions or []:
-                    minted.update(condition.requires_context_keys or [])
-            owned = {c.field_name for c in state.classification_extractions or []}
-            minted = (minted - owned) | {
-                f.field_name for f in state.field_extractions or []
-            }
-        keys = minted | {c.field_name for c in state.classification_extractions or []}
-        keys -= handler_only
-        # plan 31d45e86 step 3: a `set` key is written on arrival, so it is produced (the graph
-        # templates of react and reflexion, plan b6b24aef step 5, are the first corpus rows to hold one)
-        keys |= set(state.set or {})
-        # a `call` state also produces the keys its `returns` writes (the `rewoo` graph, plan 86494fb1,
-        # is the first corpus row that declares one)
-        keys |= set(state.call.returns if state.call is not None else ())
-        # and a `parallel` state the keys of its `returns` (plan e2f26d0e step 10.2: the parallel_react batch)
-        keys |= set(state.parallel.returns if state.parallel is not None else ())
-        config = state.llm or state.synthesize or state.call or state.parallel
-        return keys | {config.result_key} if config is not None else keys
 
     def _states(self):
         for name, (raw, _options) in _CORPUS.items():
@@ -395,100 +325,15 @@ class TestMintingHooks:
 
 class TestStateValidationHooks:
     """Plan d454fd62 step 49: the State validator asks the registry for the rules
-    of a kind (forbidden declarations, the per-kind state check), so a new kind
-    needs no edit in it; every refusal text is byte-equal to the parent's."""
-
-    _FIELDS: ClassVar[dict[str, Any]] = {
-        "field_extractions": [
-            {"field_name": "a", "field_type": "str", "extraction_instructions": "a"}
-        ],
-        "classification_extractions": [
-            {
-                "field_name": "c",
-                "intents": [
-                    {"name": "x", "description": "x"},
-                    {"name": "y", "description": "y"},
-                ],
-                "fallback_intent": "y",
-            }
-        ],
-        "required_context_keys": ["k"],
-        "extraction_instructions": "extract",
-    }
-
-    @staticmethod
-    def _old_refusal(raw: dict[str, Any]) -> str | None:
-        """Frozen oracle: the text the State validator built for the completion
-        and synthesize rules before the hooks (None when it accepts)."""
-        sid = raw["id"]
-        completion, synthesize = raw.get("llm"), raw.get("synthesize")
-        extraction = (
-            "field_extractions",
-            "classification_extractions",
-            "required_context_keys",
-            "extraction_instructions",
-        )
-        if completion is not None:
-            conflicts = [n for n in extraction if raw.get(n)]
-            if conflicts:
-                return f"State '{sid}': a llm state cannot also declare {conflicts}"
-            if not raw.get("transitions"):
-                return (
-                    f"State '{sid}': an llm state needs a transition "
-                    "(a terminal state runs no turn)"
-                )
-        if synthesize is not None:
-            conflicts = [n for n in ("llm", *extraction) if raw.get(n)]
-            if conflicts:
-                return (
-                    f"State '{sid}': a synthesize state cannot also declare {conflicts}"
-                )
-            targets = {t["target_state"] for t in raw.get("transitions") or []}
-            if synthesize["on_failure"] not in targets:
-                return (
-                    f"State '{sid}': synthesize on_failure "
-                    f"{synthesize['on_failure']!r} must be one of the state's "
-                    "transition targets (a terminal state has none)"
-                )
-        return None
-
-    @staticmethod
-    def _shapes():
-        """Every combination of kind configs, declared channels, and edges."""
-        import itertools
-
-        channels = list(TestStateValidationHooks._FIELDS)
-        for has_completion, has_synthesize in itertools.product([0, 1], repeat=2):
-            for picked in [(), *((c,) for c in channels), tuple(channels)]:
-                for edges in ("none", "t", "other"):
-                    raw: dict[str, Any] = {
-                        "id": "s",
-                        "description": "d",
-                        "purpose": "p",
-                    }
-                    if has_completion:
-                        raw["llm"] = _completion()
-                    if has_synthesize:
-                        raw["synthesize"] = _synthesize()
-                    for name in picked:
-                        raw[name] = copy.deepcopy(
-                            TestStateValidationHooks._FIELDS[name]
-                        )
-                    if edges != "none":
-                        raw["transitions"] = [
-                            {
-                                "target_state": "t" if edges == "t" else "u",
-                                "description": "go",
-                            }
-                        ]
-                    yield raw
+    of a kind (one form at most, the per-kind state check), so a new kind needs no
+    edit in it."""
 
     def test_the_validator_reads_no_kind_config(self):
-        """Guards (D-015): `State._validate_extraction_configs` never reads
+        """Guards (D-015): `State._validate_kind` never reads
         `.llm` or `.synthesize` (a new kind would need an edit there)."""
         node = _function_node(
             _PKG / "core" / "definitions" / "state.py",
-            "_validate_extraction_configs",
+            "_validate_kind",
             "State",
         )
         assert _config_attributes(node) == set()
@@ -502,28 +347,27 @@ class TestStateValidationHooks:
         )
 
     def test_a_kind_with_its_own_rules_needs_no_edit_in_the_validator(self):
-        """A spec registered at runtime brings its own forbidden declarations and
-        its own state check; `state_problem` applies both."""
+        """A spec registered at runtime brings its own state check; `state_problem` applies
+        it, after the one rule every kind shares: one form at most."""
         from dataclasses import replace
 
         marker = replace(
             sk.CONVERSATION,
             name="marker",
             config_field="marker",
-            forbidden_declarations=("extraction_instructions",),
             check_state=lambda s: None if s.transitions else "a marker needs an edge",
         )
         # the hooks read a state by getattr only, so any object with the fields works
         state = SimpleNamespace(
-            id="s", marker=object(), extraction_instructions="x", transitions=[]
+            id="s", marker=object(), conversation=object(), transitions=[]
         )
         original = sk.KINDS
         sk.KINDS = (*original, marker)
         try:
             assert sk.state_problem(state) == (
-                "a marker state cannot also declare ['extraction_instructions']"
+                "a marker state cannot also declare ['conversation']"
             )
-            state.extraction_instructions = None
+            state.conversation = None
             assert sk.state_problem(state) == "a marker needs an edge"
         finally:
             sk.KINDS = original
@@ -561,7 +405,9 @@ def _host_definition(
         "start": {
             "id": "start",
             "description": "d",
-            "purpose": "p",
+            "conversation": {
+                "purpose": "p",
+            },
             "transitions": [
                 {"target_state": t, "description": "go"} for t in ["work", *extra]
             ],
@@ -569,7 +415,6 @@ def _host_definition(
         "work": {
             "id": "work",
             "description": "d",
-            "purpose": "p",
             "synthesize": {
                 "goal": "g",
                 "return_keys": ["k"],
@@ -578,8 +423,20 @@ def _host_definition(
             },
             "transitions": edges,
         },
-        "end": {"id": "end", "description": "d", "purpose": "p"},
-        "fail": {"id": "fail", "description": "d", "purpose": "p"},
+        "end": {
+            "id": "end",
+            "description": "d",
+            "conversation": {
+                "purpose": "p",
+            },
+        },
+        "fail": {
+            "id": "fail",
+            "description": "d",
+            "conversation": {
+                "purpose": "p",
+            },
+        },
         **extra,
     }
     return {
@@ -611,7 +468,6 @@ def _host_scenarios() -> dict[str, dict[str, Any]]:
         "ask": {
             "id": "ask",
             "description": "d",
-            "purpose": "p",
             "llm": {**_completion(), "result_key": "answer_slot"},
             "transitions": [{"target_state": "end", "description": "go"}],
         }
@@ -620,7 +476,6 @@ def _host_scenarios() -> dict[str, dict[str, Any]]:
         "nested": {
             "id": "nested",
             "description": "d",
-            "purpose": "p",
             "synthesize": {
                 "goal": "g",
                 "return_keys": ["z"],
@@ -788,13 +643,14 @@ class TestVerifierHooks:
     @staticmethod
     def _old_mentions(state: State) -> list[str]:
         """Frozen oracle: the names `dryrun._mentions` collected before the hook."""
+        form = state.conversation
         return [
-            *(state.required_context_keys or []),
+            *((form and form.required_context_keys) or []),
             *(
                 state.set or {}
             ),  # a `set` key is mentioned (arrival fields, plan 31d45e86 step 3)
-            *(f.field_name for f in state.field_extractions or []),
-            *(c.field_name for c in state.classification_extractions or []),
+            *(f.field_name for f in (form and form.field_extractions) or []),
+            *(c.field_name for c in (form and form.classification_extractions) or []),
             *(
                 key
                 for t in state.transitions or []
@@ -807,11 +663,12 @@ class TestVerifierHooks:
     def _old_typed(state: State) -> dict[str, tuple[str, tuple[str, ...]]]:
         """Frozen oracle: the typed keys `dryrun._narrowing` built before the hook."""
         kinds = {"bool": "bool", "int": "number", "float": "number"}
+        form = state.conversation
         found = {
             c.field_name: ("intent", tuple(i.name for i in c.intents))
-            for c in state.classification_extractions or []
+            for c in (form and form.classification_extractions) or []
         }
-        for f in state.field_extractions or []:
+        for f in (form and form.field_extractions) or []:
             found[f.field_name] = (kinds.get(f.field_type, "any"), ())
         return found
 
@@ -852,17 +709,18 @@ class TestVerifierHooks:
                 )
         handler_only = set(fsm_data.get("handler_only_keys") or [])
         for state_id, state in states.items():
+            form = state.get("conversation") or {}
             declared = [
                 ("field_extractions", fe.get("field_name"))
-                for fe in state.get("field_extractions") or []
+                for fe in form.get("field_extractions") or []
             ]
             declared += [
                 ("classification_extractions", ce.get("field_name"))
-                for ce in state.get("classification_extractions") or []
+                for ce in form.get("classification_extractions") or []
             ]
             declared += [
                 ("required_context_keys", key)
-                for key in state.get("required_context_keys") or []
+                for key in form.get("required_context_keys") or []
             ]
             for channel, key in declared:
                 if key in result_keys or (
@@ -1048,14 +906,19 @@ class TestVerifierHooks:
                 state: dict[str, Any] = {
                     "id": "a",
                     "description": "d",
-                    "purpose": "p",
                     "llm": completion,
                     "transitions": edges,
                 }
-                other: dict[str, Any] = {"id": "b", "description": "d", "purpose": "p"}
+                other: dict[str, Any] = {
+                    "id": "b",
+                    "description": "d",
+                    "conversation": {
+                        "purpose": "p",
+                    },
+                }
                 if channel:
-                    other["required_context_keys"] = [channel]
-                    other["field_extractions"] = [
+                    other["conversation"]["required_context_keys"] = [channel]
+                    other["conversation"]["field_extractions"] = [
                         {"field_name": channel, "field_type": "str"}
                     ]
                 raw = {
@@ -1100,14 +963,16 @@ class TestVerifierHooks:
                 "ask": {
                     "id": "ask",
                     "description": "d",
-                    "purpose": "p",
-                    "field_extractions": [
-                        {
-                            "field_name": "ok",
-                            "field_type": "bool",
-                            "extraction_instructions": "ok",
-                        }
-                    ],
+                    "conversation": {
+                        "purpose": "p",
+                        "field_extractions": [
+                            {
+                                "field_name": "ok",
+                                "field_type": "bool",
+                                "extraction_instructions": "ok",
+                            }
+                        ],
+                    },
                     "transitions": [
                         {
                             "target_state": "done",
@@ -1121,7 +986,13 @@ class TestVerifierHooks:
                         }
                     ],
                 },
-                "done": {"id": "done", "description": "d", "purpose": "p"},
+                "done": {
+                    "id": "done",
+                    "description": "d",
+                    "conversation": {
+                        "purpose": "p",
+                    },
+                },
             },
         )
 
@@ -1179,17 +1050,25 @@ class TestVerifierHooks:
                 "a": {
                     "id": "a",
                     "description": "d",
-                    "purpose": "p",
-                    "field_extractions": [
-                        {
-                            "field_name": "k",
-                            "field_type": "str",
-                            "extraction_instructions": "k",
-                        }
-                    ],
+                    "conversation": {
+                        "purpose": "p",
+                        "field_extractions": [
+                            {
+                                "field_name": "k",
+                                "field_type": "str",
+                                "extraction_instructions": "k",
+                            }
+                        ],
+                    },
                     "transitions": [loop, leave],
                 },
-                "b": {"id": "b", "description": "d", "purpose": "p"},
+                "b": {
+                    "id": "b",
+                    "description": "d",
+                    "conversation": {
+                        "purpose": "p",
+                    },
+                },
             },
         )
         assert [f.code for f in analyze_liveness(definition)] == []
@@ -1222,15 +1101,19 @@ class TestVerifierHooks:
                 "a": {
                     "id": "a",
                     "description": "d",
-                    "purpose": "p",
+                    "conversation": {
+                        "purpose": "p",
+                    },
                     "marker": {"key": "mk", "x": 1},
                     "transitions": [{"target_state": "b", "description": "go"}],
                 },
                 "b": {
                     "id": "b",
                     "description": "d",
-                    "purpose": "p",
-                    "required_context_keys": ["mk"],
+                    "conversation": {
+                        "purpose": "p",
+                        "required_context_keys": ["mk"],
+                    },
                 },
             },
         }
@@ -1240,35 +1123,6 @@ class TestVerifierHooks:
         warnings = FSMValidator(raw).validate().warnings
         assert "marker state 'a' says ['key', 'x']" in warnings
         assert any("State 'b' required_context_keys names 'mk'" in w for w in warnings)
-
-    def test_a_kind_that_forbids_bulk_extraction_cannot_raise_the_bulk_finding(self):
-        """`analyze_data_flow` asks the kind (its forbidden declarations) instead of
-        testing `.llm`: a state built around the loader with both is silent
-        for the kinds that refuse the declaration, and flagged for the default."""
-        from fsm_llm.core.verify.flow import analyze_data_flow
-
-        def definition(**extra):
-            return FSMDefinition(
-                name="T",
-                description="t",
-                initial_state="a",
-                states={
-                    "a": {
-                        "id": "a",
-                        "description": "d",
-                        "purpose": "p",
-                        "extraction_instructions": "get it",
-                        "transitions": [{"target_state": "b", "description": "go"}],
-                    },
-                    "b": {"id": "b", "description": "d", "purpose": "p"},
-                },
-            )
-
-        loaded = definition()
-        assert [f.code for f in analyze_data_flow(loaded)] == ["bulk-extraction"]
-        bypass = loaded.states["a"].model_copy(update={"llm": _completion_config()})
-        loaded.states["a"] = bypass
-        assert analyze_data_flow(loaded) == []
 
 
 class TestToolAndProcedureHooks:
@@ -1440,11 +1294,16 @@ class TestToolAndProcedureHooks:
                 "a": {
                     "id": "a",
                     "description": "d",
-                    "purpose": "p",
                     "llm": _completion(),
                     "transitions": [{"target_state": "t", "description": "go"}],
                 },
-                "t": {"id": "t", "description": "d", "purpose": "p"},
+                "t": {
+                    "id": "t",
+                    "description": "d",
+                    "conversation": {
+                        "purpose": "p",
+                    },
+                },
             },
         )
 
@@ -1558,8 +1417,9 @@ class TestLeafModule:
 
 
 class TestMovedRuleKeepsItsPointer:
-    def test_the_definitions_pointer_names_the_new_home_of_the_rule(self):
-        text = (_PKG / "core" / "definitions" / "state.py").read_text(encoding="utf-8")
+    def test_the_definitions_pointer_names_the_home_of_the_rule(self):
+        path = _PKG / "core" / "definitions" / "conversation.py"
+        text = path.read_text(encoding="utf-8")
         assert "_conversation_minted_keys" in text
 
 
@@ -1573,7 +1433,6 @@ class TestTheWaitKind:
         return State(
             id="hold",
             description="Wait",
-            purpose="Wait for the payment",
             wait=config,
             transitions=[{"target_state": "sorry", "description": "failed"}],
         )
@@ -1595,17 +1454,6 @@ class TestTheWaitKind:
         assert sk.WAIT.requires_targets is False
         assert sk.WAIT.supported_in_procedure is False
         assert sk.WAIT.dryrun_judged is False
-
-    def test_it_excludes_the_other_forms_and_every_extraction(self):
-        assert set(sk.WAIT.forbidden_declarations) == {
-            "llm",
-            "call",
-            "parallel",
-            "field_extractions",
-            "classification_extractions",
-            "required_context_keys",
-            "extraction_instructions",
-        }
 
     def test_it_reads_its_correlation_key_and_produces_its_returns(self):
         plain = self._state()

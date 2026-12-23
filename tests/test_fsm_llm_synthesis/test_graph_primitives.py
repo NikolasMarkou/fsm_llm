@@ -48,7 +48,7 @@ def _run(tools: dict[str, Any], name: str, **arguments: Any) -> dict[str, Any]:
 def _broken() -> dict[str, Any]:
     """``good_fsm`` whose extraction is named ``reply``: it cannot return ``answer``."""
     fsm = good_fsm()
-    fsm["states"]["ask"]["field_extractions"][0]["field_name"] = "reply"
+    fsm["states"]["ask"]["conversation"]["field_extractions"][0]["field_name"] = "reply"
     edge = fsm["states"]["ask"]["transitions"][0]["conditions"][0]
     edge["requires_context_keys"] = ["reply"]
     return fsm
@@ -247,7 +247,7 @@ class TestStoredTextIsLabelled:
         """The six tools over a library that already holds a verified procedure."""
         lib = FSMLibrary(tmp_path / "lib")
         fsm = good_fsm()
-        fsm["states"]["done"]["response_instructions"] = self._EVIL
+        fsm["states"]["done"]["conversation"]["response_instructions"] = self._EVIL
         report = run_gates(fsm, SynthesisPolicy(), return_keys=("answer",))
         assert report.definition is not None, report.findings
         saved = lib.put(
@@ -286,7 +286,6 @@ def _graph(draft: Any) -> dict[str, Any]:
         return {
             "id": sid,
             "description": f"apply {target}",
-            "purpose": f"apply {target}",
             "call": {
                 "target": target,
                 "inputs": inputs,
@@ -330,14 +329,18 @@ def _graph(draft: Any) -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "finished",
-                "purpose": "wrap up",
-                "response_instructions": "Say the draft was repaired",
+                "conversation": {
+                    "purpose": "wrap up",
+                    "response_instructions": "Say the draft was repaired",
+                },
             },
             "apology": {
                 "id": "apology",
                 "description": "failed",
-                "purpose": "apologise",
-                "response_instructions": "Apologise",
+                "conversation": {
+                    "purpose": "apologise",
+                    "response_instructions": "Apologise",
+                },
             },
         },
     }

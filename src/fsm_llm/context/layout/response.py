@@ -216,31 +216,36 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         ``user_message=None`` (a step without a user message) leaves out the
         ``<transition_info>`` line: there is nobody to acknowledge it to.
         """
+        form = state.conversation
+        if form is None:
+            raise ValueError(
+                f"state '{state.id}' has no conversation, so it has no reply"
+            )
         sections = [
             "<final_state_context>",
             f"<current_state>{state.id}</current_state>",
-            f"<purpose>{self._sanitize_text_for_prompt(state.purpose)}</purpose>",
+            f"<purpose>{self._sanitize_text_for_prompt(form.purpose)}</purpose>",
         ]
 
         # Add response-specific instructions
-        if state.response_instructions:
+        if form.response_instructions:
             sections.extend(
                 [
                     "<response_instructions>",
                     textwrap.dedent(
-                        self._sanitize_text_for_prompt(state.response_instructions)
+                        self._sanitize_text_for_prompt(form.response_instructions)
                     ).strip(),
                     "</response_instructions>",
                 ]
             )
 
         # Add information still needed
-        if state.required_context_keys:
+        if form.required_context_keys:
             sections.append("<information_still_needed>")
             sections.append(
                 "If any of these are still needed, naturally work toward collecting them:"
             )
-            for key in state.required_context_keys:
+            for key in form.required_context_keys:
                 natural_key = self._humanize_key(key)
                 sections.append(f"- {natural_key}")
             sections.append("</information_still_needed>")

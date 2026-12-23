@@ -40,6 +40,7 @@ from fsm_llm.core.verify.roles import RoleFacts, ToolFacts, read_facts
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolAnnotations, ToolRegistry
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm import role_overlay_corpus as roc
 from tests.test_fsm_llm.test_role_catalog_rules import (
     CODES,
@@ -387,7 +388,7 @@ class TestSaveFsmWithACatalog:
 
 
 def _state(sid: str, **fields: Any) -> dict[str, Any]:
-    return {"id": sid, "description": sid, "purpose": sid, **fields}
+    return raw_state({"id": sid, "description": sid, "purpose": sid, **fields})
 
 
 _NEVER = [{"description": "never", "logic": {"==": [1, 2]}}]

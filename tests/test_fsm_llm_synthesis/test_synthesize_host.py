@@ -16,6 +16,7 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import LLMResponseError, MissingExecutorError
 from fsm_llm.core.results import RunResult
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import EventLog
 from fsm_llm.synthesis import (
@@ -492,8 +493,8 @@ class TestTheGraphIsJudgedAgainBeforeItRuns:
 def _reworded(graph: dict[str, Any]) -> dict[str, Any]:
     swapped = copy.deepcopy(graph)
     for state in swapped["states"].values():
-        if state.get("response_instructions"):
-            state["response_instructions"] = "UNREVIEWED TEXT"
+        if raw_conversation(state).get("response_instructions"):
+            state["conversation"]["response_instructions"] = "UNREVIEWED TEXT"
     return swapped
 
 
@@ -676,7 +677,7 @@ class TestANestedOrRoleCompile:
 
     def test_a_compile_that_names_a_model_is_repaired_before_it_runs(self, valid_fsm):
         bad = copy.deepcopy(valid_fsm)
-        bad["states"]["ask"]["classification_extractions"] = [
+        bad["states"]["ask"]["conversation"]["classification_extractions"] = [
             {
                 "field_name": "mood",
                 "intents": [

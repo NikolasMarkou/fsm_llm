@@ -252,8 +252,10 @@ class TestRefusals:
                     "a": {
                         "id": "a",
                         "description": "d",
-                        "purpose": "p",
-                        "response_instructions": "hi",
+                        "conversation": {
+                            "purpose": "p",
+                            "response_instructions": "hi",
+                        },
                     }
                 },
             },

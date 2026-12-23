@@ -45,21 +45,17 @@ def _parent(target: str = _TARGET) -> dict[str, Any]:
         return {
             "id": name,
             "description": name,
-            "purpose": name,
-            "response_instructions": "",
         }
 
     return {
         "name": "host",
         "description": "Delegates one task",
         "initial_state": "ask",
-        "version": "5.0",
+        "version": "6.0",
         "states": {
             "ask": {
                 "id": "ask",
                 "description": "delegate",
-                "purpose": "delegate",
-                "response_instructions": "",
                 "call": {
                     "target": target,
                     "inputs": ["task"],

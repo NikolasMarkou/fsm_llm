@@ -150,10 +150,12 @@ A bot is a JSON file. This one has two steps: learn the user's name, then say go
     "ask_name": {
       "id": "ask_name",
       "description": "Find out the user's name",
-      "purpose": "Learn the user's name",
-      "extraction_instructions": "Extract the user's name if they gave it",
-      "response_instructions": "Greet the user and ask for their name if you do not know it yet",
-      "required_context_keys": ["name"],
+      "conversation": {
+        "purpose": "Learn the user's name",
+        "extraction_instructions": "Extract the user's name if they gave it",
+        "response_instructions": "Greet the user and ask for their name if you do not know it yet",
+        "required_context_keys": ["name"]
+      },
       "transitions": [
         {
           "target_state": "goodbye",
@@ -171,8 +173,10 @@ A bot is a JSON file. This one has two steps: learn the user's name, then say go
     "goodbye": {
       "id": "goodbye",
       "description": "Say goodbye",
-      "purpose": "Wrap up the conversation",
-      "response_instructions": "Say a short goodbye to the user by name. Do not ask a question"
+      "conversation": {
+        "purpose": "Wrap up the conversation",
+        "response_instructions": "Say a short goodbye to the user by name. Do not ask a question"
+      }
     }
   }
 }

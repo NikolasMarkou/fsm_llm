@@ -29,8 +29,9 @@ from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
+from tests.state_shapes import raw_state
 
-_NEW_FIELDS = ("set", "clear", "say", "result", "origin")
+_NEW_FIELDS = ("set", "clear", "result", "origin")
 
 
 def _definition(
@@ -47,28 +48,32 @@ def _definition(
         "initial_state": "a",
         **top,
         "states": {
-            "a": {
-                "id": "a",
-                "description": "a",
-                "purpose": "p",
-                "response_instructions": "hi",
-                "transitions": [
-                    {"target_state": "b", "description": "go", "priority": 10}
-                ],
-                **(start or {}),
-            },
-            "b": {
-                "id": "b",
-                "description": "b",
-                "purpose": "p",
-                "response_instructions": "bye",
-                **(end or {}),
-            },
+            "a": raw_state(
+                {
+                    "id": "a",
+                    "description": "a",
+                    "purpose": "p",
+                    "response_instructions": "hi",
+                    "transitions": [
+                        {"target_state": "b", "description": "go", "priority": 10}
+                    ],
+                    **(start or {}),
+                }
+            ),
+            "b": raw_state(
+                {
+                    "id": "b",
+                    "description": "b",
+                    "purpose": "p",
+                    "response_instructions": "bye",
+                    **(end or {}),
+                }
+            ),
         },
     }
     for state in data["states"].values():
-        if "say" in state:
-            state.pop("response_instructions", None)
+        if "say" in state["conversation"]:
+            state["conversation"].pop("response_instructions", None)
     return data
 
 
@@ -83,7 +88,7 @@ def _refused(data: dict[str, Any]) -> str:
 class TestTheFieldsLoad:
     def test_a_state_without_them_has_every_field_at_none(self):
         state = FSMDefinition(**_definition()).states["a"]
-        assert [getattr(state, name) for name in _NEW_FIELDS] == [None] * 5
+        assert [getattr(state, name) for name in _NEW_FIELDS] == [None] * 4
 
     def test_none_of_them_is_a_state_kind(self):
         state = FSMDefinition(
@@ -173,12 +178,12 @@ class TestTheIdentityOfADefinitionWithoutTheFields:
     # Recorded on the PARENT commit (default version 4.4) with `_definition()`: an omitted
     # version keeps its id across the bump to 5.0, an explicit "4.4" moves (BREAKING), an
     # explicit older one never moved.
-    OMITTED = "fsm_Pin_abfe5111"
+    OMITTED = "fsm_Pin_efa298c1"
     DIGEST = "abfe511108451a9508d6c20003f50a17d1a7152326cc1db5d06606ff5cf1575f"
 
     def test_the_default_spelled_out_is_the_omitted_id(self):
-        assert SCHEMA_VERSION_DEFAULT == "5.0"
-        explicit = FSMDefinition(**_definition(version="5.0"))
+        assert SCHEMA_VERSION_DEFAULT == "6.0"
+        explicit = FSMDefinition(**_definition(version="6.0"))
         assert fsm_id_of(explicit) == self.OMITTED
 
 

@@ -30,9 +30,11 @@ def build_fsm() -> dict:
             "attendee_info": {
                 "id": "attendee_info",
                 "description": "Collect attendee personal information",
-                "purpose": "Gather name and company details",
-                "extraction_instructions": "Extract 'attendee_name' (full name) and 'company' (organization name).",
-                "response_instructions": "Welcome the attendee to TechSummit 2026 registration. The conference features 4 tracks: AI and Machine Learning, Cloud Native Infrastructure, Cybersecurity, and Developer Experience. There are 120+ sessions, 50 workshops, and 3 keynote speakers from major tech companies. Registration tiers: Community ($299, sessions only), Professional ($799, sessions + workshops + lunch), and VIP ($1,499, all access + speaker dinner + priority seating). Early bird pricing ends May 1st with 25% discount. Group rates of 10+ get an additional 15% off. The venue is accessible with live captioning for keynotes. Hotel partner rates start at $189/night at the Marriott Marquis connected via skybridge. Ask for their full name and company/organization.",
+                "conversation": {
+                    "purpose": "Gather name and company details",
+                    "extraction_instructions": "Extract 'attendee_name' (full name) and 'company' (organization name).",
+                    "response_instructions": "Welcome the attendee to TechSummit 2026 registration. The conference features 4 tracks: AI and Machine Learning, Cloud Native Infrastructure, Cybersecurity, and Developer Experience. There are 120+ sessions, 50 workshops, and 3 keynote speakers from major tech companies. Registration tiers: Community ($299, sessions only), Professional ($799, sessions + workshops + lunch), and VIP ($1,499, all access + speaker dinner + priority seating). Early bird pricing ends May 1st with 25% discount. Group rates of 10+ get an additional 15% off. The venue is accessible with live captioning for keynotes. Hotel partner rates start at $189/night at the Marriott Marquis connected via skybridge. Ask for their full name and company/organization.",
+                },
                 "transitions": [
                     {
                         "target_state": "ticket_selection",
@@ -50,9 +52,11 @@ def build_fsm() -> dict:
             "ticket_selection": {
                 "id": "ticket_selection",
                 "description": "Select registration tier",
-                "purpose": "Choose ticket type and track preferences",
-                "extraction_instructions": "Extract 'ticket_tier' (community, professional, or vip) and 'preferred_track' (AI, cloud, security, or devex).",
-                "response_instructions": "Present the three registration tiers with pricing. Ask which tier they prefer and which track interests them most.",
+                "conversation": {
+                    "purpose": "Choose ticket type and track preferences",
+                    "extraction_instructions": "Extract 'ticket_tier' (community, professional, or vip) and 'preferred_track' (AI, cloud, security, or devex).",
+                    "response_instructions": "Present the three registration tiers with pricing. Ask which tier they prefer and which track interests them most.",
+                },
                 "transitions": [
                     {
                         "target_state": "logistics",
@@ -70,9 +74,11 @@ def build_fsm() -> dict:
             "logistics": {
                 "id": "logistics",
                 "description": "Collect logistics preferences",
-                "purpose": "Handle travel and accommodation needs",
-                "extraction_instructions": "Extract 'needs_hotel' (yes or no) and 'dietary_preference' (any dietary needs for meals).",
-                "response_instructions": "Ask about hotel needs (partner rate $189/night at Marriott Marquis) and any dietary preferences for conference meals.",
+                "conversation": {
+                    "purpose": "Handle travel and accommodation needs",
+                    "extraction_instructions": "Extract 'needs_hotel' (yes or no) and 'dietary_preference' (any dietary needs for meals).",
+                    "response_instructions": "Ask about hotel needs (partner rate $189/night at Marriott Marquis) and any dietary preferences for conference meals.",
+                },
                 "transitions": [
                     {
                         "target_state": "confirmation",
@@ -90,9 +96,11 @@ def build_fsm() -> dict:
             "confirmation": {
                 "id": "confirmation",
                 "description": "Confirm registration",
-                "purpose": "Summarize and confirm all details",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the registration: attendee name, company, ticket tier, preferred track, hotel needs, and dietary preferences. Confirm the TechSummit 2026 registration.",
+                "conversation": {
+                    "purpose": "Summarize and confirm all details",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the registration: attendee name, company, ticket tier, preferred track, hotel needs, and dietary preferences. Confirm the TechSummit 2026 registration.",
+                },
                 "transitions": [],
             },
         },

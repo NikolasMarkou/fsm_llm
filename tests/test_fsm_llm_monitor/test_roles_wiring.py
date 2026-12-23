@@ -80,8 +80,10 @@ _PIPELINE = {
         "start": {
             "id": "start",
             "description": "Greet",
-            "purpose": "Begin",
-            "response_instructions": "Greet the user",
+            "conversation": {
+                "purpose": "Begin",
+                "response_instructions": "Greet the user",
+            },
             "transitions": [
                 {"target_state": "draft", "description": "go", "priority": 100}
             ],
@@ -89,9 +91,11 @@ _PIPELINE = {
         "draft": {
             "id": "draft",
             "description": "Write",
-            "purpose": "Write a draft",
+            "conversation": {
+                "purpose": "Write a draft",
+                "response_instructions": "Write the draft",
+            },
             "role": "writer",
-            "response_instructions": "Write the draft",
         },
     },
 }

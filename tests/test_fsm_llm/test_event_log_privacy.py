@@ -201,7 +201,7 @@ class TestAShapeLog:
                 ]
                 assert got == _TABLE[name], name
             assert (
-                len(events) == 46
+                len(events) == 51
             )  # the root greeting's pair and two extractions included
             assert {e["lvl"] for e in events} == {"shape"}
             assert not [e for e in events if any(k.endswith("_ref") for k in e)]

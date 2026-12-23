@@ -1443,7 +1443,6 @@ def _lookup_fsm(query: Any = None) -> dict[str, Any]:
             "lookup": {
                 "id": "lookup",
                 "description": "First",
-                "purpose": "Look the concepts up",
                 "call": {
                     "target": "okf_concepts",
                     "inputs": inputs,
@@ -1473,8 +1472,10 @@ def _lookup_fsm(query: Any = None) -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "Last",
-                "purpose": "Wrap up",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "Wrap up",
+                    "response_instructions": "Say goodbye",
+                },
             },
         },
     }

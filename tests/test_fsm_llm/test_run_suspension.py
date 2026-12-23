@@ -142,8 +142,10 @@ def _say_loop_fsm(exit_logic: dict[str, Any]) -> dict[str, Any]:
     loop = {
         "id": "loop",
         "description": "loop",
-        "purpose": "loop",
-        "say": "Still here.",
+        "conversation": {
+            "purpose": "loop",
+            "say": "Still here.",
+        },
         "transitions": [
             kc._go("done", priority=1, conditions=leave),
             kc._go("loop", priority=2),

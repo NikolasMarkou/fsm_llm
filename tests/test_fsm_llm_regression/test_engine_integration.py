@@ -85,16 +85,12 @@ class TestReasoningSolveIntegration:
             fsm_dict = load_fsm(fsm_name)
             fsm_def = FSMDefinition(**fsm_dict)
             for state_id, state in fsm_def.states.items():
-                if state.set is not None and not state.response_instructions:
-                    continue  # its `set` writes the keys: nothing to extract
-                if state.result is not None:
-                    continue  # the failed end of the orchestrator says nothing
-                if state.call is not None:
-                    continue  # a call state declares no extraction (D-031)
-                assert state.extraction_instructions is not None, (
+                if state.conversation is None:
+                    continue  # a call, or a state that only binds and routes
+                assert state.conversation.extraction_instructions is not None, (
                     f"FSM '{fsm_name}' state '{state_id}' has no extraction_instructions"
                 )
-                assert len(state.extraction_instructions.strip()) > 0, (
+                assert len(state.conversation.extraction_instructions.strip()) > 0, (
                     f"FSM '{fsm_name}' state '{state_id}' has empty extraction_instructions"
                 )
 
@@ -106,7 +102,9 @@ class TestReasoningSolveIntegration:
             fsm_dict = load_fsm(fsm_name)
             fsm_def = FSMDefinition(**fsm_dict)
             for state_id, state in fsm_def.states.items():
-                assert state.response_instructions is not None, (
+                if state.conversation is None:
+                    continue  # a call, or a state that only binds and routes
+                assert state.conversation.response_instructions is not None, (
                     f"FSM '{fsm_name}' state '{state_id}' has no response_instructions"
                 )
 
@@ -117,10 +115,8 @@ class TestReasoningSolveIntegration:
         for fsm_name in FSM_NAMES:
             fsm_dict = load_fsm(fsm_name)
             for state_id, state_dict in fsm_dict.get("states", {}).items():
-                assert "instructions" not in state_dict, (
-                    f"FSM '{fsm_name}' state '{state_id}' uses bare 'instructions' field "
-                    "(silently ignored by Pydantic State model — use extraction_instructions "
-                    "and response_instructions instead)"
+                assert "instructions" not in state_dict.get("conversation", {}), (
+                    f"FSM '{fsm_name}' state '{state_id}' uses the bare 'instructions' field"
                 )
 
     def test_max_total_iterations_constant_exists(self):

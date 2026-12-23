@@ -30,9 +30,11 @@ def build_fsm() -> dict:
             "applicant_info": {
                 "id": "applicant_info",
                 "description": "Collect applicant information",
-                "purpose": "Gather name and housing situation",
-                "extraction_instructions": "Extract 'applicant_name' (full name) and 'housing_type' (house, apartment, condo, etc.).",
-                "response_instructions": "Welcome the potential adopter to Paws & Hearts Animal Shelter, which has been operating for 15 years. The shelter currently houses 85 dogs and 120 cats, plus small animals like rabbits and guinea pigs. Adoption fees are $150 for dogs, $100 for cats, and $50 for small animals, including spay/neuter, microchipping, first vaccinations, and a vet health check. Adopters must be at least 21 and provide proof of pet-friendly housing. For dogs, a home visit may be scheduled within 7 days. There is a 2-week trial period. Foster-to-adopt is available for first-time owners. Open Tuesday-Sunday 10am-5pm. Ask for their name and what type of housing they have.",
+                "conversation": {
+                    "purpose": "Gather name and housing situation",
+                    "extraction_instructions": "Extract 'applicant_name' (full name) and 'housing_type' (house, apartment, condo, etc.).",
+                    "response_instructions": "Welcome the potential adopter to Paws & Hearts Animal Shelter, which has been operating for 15 years. The shelter currently houses 85 dogs and 120 cats, plus small animals like rabbits and guinea pigs. Adoption fees are $150 for dogs, $100 for cats, and $50 for small animals, including spay/neuter, microchipping, first vaccinations, and a vet health check. Adopters must be at least 21 and provide proof of pet-friendly housing. For dogs, a home visit may be scheduled within 7 days. There is a 2-week trial period. Foster-to-adopt is available for first-time owners. Open Tuesday-Sunday 10am-5pm. Ask for their name and what type of housing they have.",
+                },
                 "transitions": [
                     {
                         "target_state": "pet_preference",
@@ -50,9 +52,11 @@ def build_fsm() -> dict:
             "pet_preference": {
                 "id": "pet_preference",
                 "description": "Collect pet preferences",
-                "purpose": "Understand what type of pet they want",
-                "extraction_instructions": "Extract 'pet_type' (dog, cat, or small animal) and 'size_preference' (small, medium, or large).",
-                "response_instructions": "Ask what type of pet they're interested in and any size preferences. Mention current availability: 85 dogs, 120 cats, plus small animals.",
+                "conversation": {
+                    "purpose": "Understand what type of pet they want",
+                    "extraction_instructions": "Extract 'pet_type' (dog, cat, or small animal) and 'size_preference' (small, medium, or large).",
+                    "response_instructions": "Ask what type of pet they're interested in and any size preferences. Mention current availability: 85 dogs, 120 cats, plus small animals.",
+                },
                 "transitions": [
                     {
                         "target_state": "experience",
@@ -70,9 +74,11 @@ def build_fsm() -> dict:
             "experience": {
                 "id": "experience",
                 "description": "Assess pet experience",
-                "purpose": "Evaluate adopter's experience level",
-                "extraction_instructions": "Extract 'pet_experience' (first-time owner or experienced) and 'other_pets' (any current pets at home).",
-                "response_instructions": "Ask about their experience with pets and whether they currently have other animals at home. Mention foster-to-adopt for first-time owners.",
+                "conversation": {
+                    "purpose": "Evaluate adopter's experience level",
+                    "extraction_instructions": "Extract 'pet_experience' (first-time owner or experienced) and 'other_pets' (any current pets at home).",
+                    "response_instructions": "Ask about their experience with pets and whether they currently have other animals at home. Mention foster-to-adopt for first-time owners.",
+                },
                 "transitions": [
                     {
                         "target_state": "summary",
@@ -90,9 +96,11 @@ def build_fsm() -> dict:
             "summary": {
                 "id": "summary",
                 "description": "Summarize application",
-                "purpose": "Present application summary and next steps",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the application: applicant name, housing, pet type preference, size, experience level, and other pets. Explain next steps including the adoption fee and any home visit requirements.",
+                "conversation": {
+                    "purpose": "Present application summary and next steps",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the application: applicant name, housing, pet type preference, size, experience level, and other pets. Explain next steps including the adoption fee and any home visit requirements.",
+                },
                 "transitions": [],
             },
         },

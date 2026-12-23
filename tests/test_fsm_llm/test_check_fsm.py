@@ -14,6 +14,7 @@ from typing import Any
 
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.check import CheckFinding, CheckReport, check_fsm
+from tests.state_shapes import raw_state
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -28,14 +29,16 @@ def _state(
     state: dict[str, Any] = {
         "id": sid,
         "description": f"{sid} state",
-        "purpose": f"{sid} purpose",
+        "conversation": {
+            "purpose": f"{sid} purpose",
+        },
         "transitions": edges or [],
     }
     if keys:
-        state["required_context_keys"] = list(keys)
-        state["extraction_instructions"] = f"Extract {', '.join(keys)}"
+        state["conversation"]["required_context_keys"] = list(keys)
+        state["conversation"]["extraction_instructions"] = f"Extract {', '.join(keys)}"
     if reply is not None:
-        state["response_instructions"] = reply
+        state["conversation"]["response_instructions"] = reply
     return state
 
 
@@ -339,7 +342,7 @@ def _story(middle: dict[str, Any], *extra: dict[str, Any]) -> dict[str, Any]:
     """``a`` (first) -> ``mid`` -> ``end``; ``mid`` is the state under test."""
     return _fsm(
         _state("a", edges=[_edge("mid")]),
-        {"id": "mid", "description": "mid", "purpose": "mid", **middle},
+        raw_state({"id": "mid", "description": "mid", "purpose": "mid", **middle}),
         _state("end"),
         *extra,
     )

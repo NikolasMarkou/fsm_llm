@@ -23,7 +23,7 @@ from fsm_llm.core.definitions import (
     handler_only_names,
 )
 from fsm_llm.core.expressions import is_missing
-from fsm_llm.core.state_kinds import kind_of
+from fsm_llm.core.state_kinds import classified, extracted, kind_of
 from fsm_llm.llm import LLMInterface
 from fsm_llm.simulation import (
     Roles,
@@ -124,13 +124,11 @@ def _declared(state: State, outside: frozenset[str] = frozenset()) -> dict[str, 
     state count too, with the filler sample, except those ``outside`` (the inputs
     and the handler-only names: nobody can say them).
     """
-    names = {
-        c.field_name: c.intents[0].name for c in state.classification_extractions or []
-    }
+    names = {c.field_name: c.intents[0].name for c in classified(state)}
     for key in kind_of(state).minted_keys(state):
         if key not in outside:
             names.setdefault(key, FILLER)
-    for f in state.field_extractions or []:
+    for f in extracted(state):
         names[f.field_name] = _SAMPLES.get(f.field_type, FILLER)
     return names
 

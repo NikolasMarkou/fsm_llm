@@ -47,7 +47,9 @@ class TestReflexionIsAPatternAgent:
         fsm = fsm_for_run(agent, "a task", {"hint": "x"})
 
         assert fsm == build_reflexion_fsm(agent.tools, "a task", False, ("hint",))
-        keys = fsm["states"]["think"]["field_extractions"][0]["context_keys"]
+        keys = fsm["states"]["think"]["conversation"]["field_extractions"][0][
+            "context_keys"
+        ]
         assert keys == [
             "task",
             "observations",

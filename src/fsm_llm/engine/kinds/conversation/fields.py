@@ -92,13 +92,13 @@ class ConversationFieldsMixin(_ConversationSurface):
         """
         # The minting rule lives in ONE place, `KindSpec.minted_keys`
         # (core/state_kinds.py), which the flow analyses read too. Do NOT re-spell it here.
-        names = kind_of(state).minted_keys(state)
-        if not names:
+        names, form = kind_of(state).minted_keys(state), state.conversation
+        if form is None or not names:
             return []  # a kind that mints nothing gets no config, explicit or not
-        explicit = list(state.field_extractions or [])
+        explicit = list(form.field_extractions or [])
         explicit_names = {fc.field_name for fc in explicit}
         instructions = (
-            state.extraction_instructions
+            form.extraction_instructions
             or "Extract the value of this field from the user's input."
         )
         configs: list[FieldExtractionConfig] = [
@@ -108,7 +108,7 @@ class ConversationFieldsMixin(_ConversationSurface):
                 extraction_instructions=f"Extract the '{key}' field. {instructions}",
                 context_keys=None,  # all context
                 required=True,
-                confidence_threshold=state.extraction_confidence_threshold,
+                confidence_threshold=form.extraction_confidence_threshold,
             )
             for key in names
             if key not in explicit_names

@@ -75,7 +75,9 @@ class TestTheOldFieldName:
             State(
                 id="s",
                 description="d",
-                purpose="p",
+                conversation={
+                    "purpose": "p",
+                },
                 completion={"response_format_key": "_f"},
                 transitions=[{"target_state": "t", "description": "go"}],
             )
@@ -114,15 +116,19 @@ class TestIdentity:
             "a": {
                 "id": "a",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "hi",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "hi",
+                },
                 "transitions": [{"target_state": "b", "description": "go"}],
             },
             "b": {
                 "id": "b",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "bye",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "bye",
+                },
             },
         },
     }

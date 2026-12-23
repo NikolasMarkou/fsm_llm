@@ -174,7 +174,7 @@ class TestAClassifierTheApiCannotRunIsALogFact:
     @staticmethod
     def _classifying() -> dict[str, Any]:
         child = copy.deepcopy(_KIDS)
-        child["states"]["talk"]["classification_extractions"] = [
+        child["states"]["talk"]["conversation"]["classification_extractions"] = [
             {
                 "field_name": "i",
                 "intents": [

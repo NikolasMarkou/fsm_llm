@@ -56,7 +56,9 @@ def _classifier_of(registry: Any) -> dict[str, Any]:
 
 
 def _entry_of(registry: Any) -> dict[str, Any]:
-    (entry,) = _classifier_of(registry)["states"][STATE]["classification_extractions"]
+    (entry,) = _classifier_of(registry)["states"][STATE]["conversation"][
+        "classification_extractions"
+    ]
     return entry
 
 
@@ -84,7 +86,9 @@ class TestTheDerivation:
     def test_with_the_builtin_registry_it_equals_the_classifier_file(self) -> None:
         derived = classification_intents(strategy_choices(strategy_registry()))
         state = load_fsm("classifier")["states"][STATE]
-        assert derived == state["classification_extractions"][0]["intents"]
+        assert (
+            derived == state["conversation"]["classification_extractions"][0]["intents"]
+        )
         assert [i["name"] for i in derived] == list(STRATEGY_ORDER)
 
     def test_the_writer_and_the_engine_derive_through_the_one_function(self) -> None:

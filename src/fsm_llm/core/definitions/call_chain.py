@@ -82,13 +82,7 @@ def edge(
 
 def silent_state(state_id: str, **more: Any) -> dict[str, Any]:
     """A state that asks no model and says nothing, plus the fields of *more*."""
-    return {
-        "id": state_id,
-        "description": state_id,
-        "purpose": state_id,
-        "response_instructions": "",
-        **more,
-    }
+    return {"id": state_id, "description": state_id, **more}
 
 
 def call_chain(steps: Sequence[ChainStep]) -> dict[str, Any]:

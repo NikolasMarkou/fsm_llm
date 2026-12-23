@@ -2,26 +2,32 @@
   "name": "Product Recommendation System",
   "description": "A tree-structured conversation to recommend technology products based on user preferences",
   "initial_state": "welcome",
-  "version": "5.0",
+  "version": "6.0",
   "states": {
     "welcome": {
       "id": "welcome",
       "description": "Initial welcome state",
-      "purpose": "Welcome the user and introduce the product recommendation service",
+      "conversation": {
+        "purpose": "Welcome the user and introduce the product recommendation service",
+        "response_instructions": "Warmly welcome the user and explain that you'll help them find the perfect tech product. Mention that you'll need to ask a few questions about their preferences."
+      },
       "transitions": [
         {
           "target_state": "device_type_selection",
           "description": "Transition to device type selection after welcome",
           "priority": 0
         }
-      ],
-      "response_instructions": "Warmly welcome the user and explain that you'll help them find the perfect tech product. Mention that you'll need to ask a few questions about their preferences."
+      ]
     },
     "device_type_selection": {
       "id": "device_type_selection",
       "description": "Determine user's preferred device type",
-      "purpose": "Ask whether the user is interested in a smartphone or a laptop",
-      "required_context_keys": ["device_type"],
+      "conversation": {
+        "purpose": "Ask whether the user is interested in a smartphone or a laptop",
+        "required_context_keys": ["device_type"],
+        "extraction_instructions": "Extract the user's device preference. Set 'device_type' to exactly 'smartphone' or 'laptop' (lowercase). If the user says phone, mobile, or cellphone, set to 'smartphone'. If they say notebook or computer, set to 'laptop'. If unclear, do NOT set 'device_type'.",
+        "response_instructions": "Ask the user whether they're looking for a smartphone or a laptop. If their response is unclear, ask for clarification: 'Are you looking for a smartphone or a laptop?'"
+      },
       "transitions": [
         {
           "target_state": "smartphone_budget",
@@ -45,15 +51,17 @@
           ],
           "priority": 1
         }
-      ],
-      "extraction_instructions": "Extract the user's device preference. Set 'device_type' to exactly 'smartphone' or 'laptop' (lowercase). If the user says phone, mobile, or cellphone, set to 'smartphone'. If they say notebook or computer, set to 'laptop'. If unclear, do NOT set 'device_type'.",
-      "response_instructions": "Ask the user whether they're looking for a smartphone or a laptop. If their response is unclear, ask for clarification: 'Are you looking for a smartphone or a laptop?'"
+      ]
     },
     "smartphone_budget": {
       "id": "smartphone_budget",
       "description": "Determine user's budget for a smartphone",
-      "purpose": "Ask about the user's budget range for a smartphone",
-      "required_context_keys": ["budget"],
+      "conversation": {
+        "purpose": "Ask about the user's budget range for a smartphone",
+        "required_context_keys": ["budget"],
+        "extraction_instructions": "Categorize the user's budget. Set 'budget' to exactly 'limited' if under $500, or 'premium' if $500 or more (lowercase). If no clear budget is mentioned, do NOT set 'budget'.",
+        "response_instructions": "Ask the user about their budget for a smartphone. You might say: 'What's your budget? Under $500, or are you looking for something premium?'"
+      },
       "transitions": [
         {
           "target_state": "recommend_budget_smartphone",
@@ -77,15 +85,17 @@
           ],
           "priority": 1
         }
-      ],
-      "extraction_instructions": "Categorize the user's budget. Set 'budget' to exactly 'limited' if under $500, or 'premium' if $500 or more (lowercase). If no clear budget is mentioned, do NOT set 'budget'.",
-      "response_instructions": "Ask the user about their budget for a smartphone. You might say: 'What's your budget? Under $500, or are you looking for something premium?'"
+      ]
     },
     "laptop_budget": {
       "id": "laptop_budget",
       "description": "Determine user's budget for a laptop",
-      "purpose": "Ask about the user's budget range for a laptop",
-      "required_context_keys": ["budget"],
+      "conversation": {
+        "purpose": "Ask about the user's budget range for a laptop",
+        "required_context_keys": ["budget"],
+        "extraction_instructions": "Categorize the user's budget. Set 'budget' to exactly 'limited' if under $800, or 'premium' if $800 or more (lowercase). If no clear budget is mentioned, do NOT set 'budget'.",
+        "response_instructions": "Ask the user about their budget for a laptop. You might say: 'What's your budget? Under $800 for a budget option, or more for a premium machine?'"
+      },
       "transitions": [
         {
           "target_state": "recommend_budget_laptop",
@@ -109,68 +119,76 @@
           ],
           "priority": 1
         }
-      ],
-      "extraction_instructions": "Categorize the user's budget. Set 'budget' to exactly 'limited' if under $800, or 'premium' if $800 or more (lowercase). If no clear budget is mentioned, do NOT set 'budget'.",
-      "response_instructions": "Ask the user about their budget for a laptop. You might say: 'What's your budget? Under $800 for a budget option, or more for a premium machine?'"
+      ]
     },
     "recommend_budget_smartphone": {
       "id": "recommend_budget_smartphone",
       "description": "Recommend budget smartphones",
-      "purpose": "Provide recommendations for budget-friendly smartphones",
+      "conversation": {
+        "purpose": "Provide recommendations for budget-friendly smartphones",
+        "response_instructions": "Recommend 2-3 budget-friendly smartphones (e.g., Pixel A series, iPhone SE, Samsung A series). Mention key features and approximate prices. Ask if they'd like to know more about any specific model, but don't expect a response before transitioning to end."
+      },
       "transitions": [
         {
           "target_state": "end",
           "description": "End the conversation after providing recommendations",
           "priority": 0
         }
-      ],
-      "response_instructions": "Recommend 2-3 budget-friendly smartphones (e.g., Pixel A series, iPhone SE, Samsung A series). Mention key features and approximate prices. Ask if they'd like to know more about any specific model, but don't expect a response before transitioning to end."
+      ]
     },
     "recommend_premium_smartphone": {
       "id": "recommend_premium_smartphone",
       "description": "Recommend premium smartphones",
-      "purpose": "Provide recommendations for premium smartphones",
+      "conversation": {
+        "purpose": "Provide recommendations for premium smartphones",
+        "response_instructions": "Recommend 2-3 premium smartphones (e.g., iPhone Pro, Samsung S series, Google Pixel Pro). Mention key features and approximate prices. Ask if they'd like to know more about any specific model, but don't expect a response before transitioning to end."
+      },
       "transitions": [
         {
           "target_state": "end",
           "description": "End the conversation after providing recommendations",
           "priority": 0
         }
-      ],
-      "response_instructions": "Recommend 2-3 premium smartphones (e.g., iPhone Pro, Samsung S series, Google Pixel Pro). Mention key features and approximate prices. Ask if they'd like to know more about any specific model, but don't expect a response before transitioning to end."
+      ]
     },
     "recommend_budget_laptop": {
       "id": "recommend_budget_laptop",
       "description": "Recommend budget laptops",
-      "purpose": "Provide recommendations for budget-friendly laptops",
+      "conversation": {
+        "purpose": "Provide recommendations for budget-friendly laptops",
+        "response_instructions": "Recommend 2-3 budget-friendly laptops (e.g., Acer Aspire, Lenovo IdeaPad, HP Pavilion). Mention key features and approximate prices. Ask if they'd like to know more about any specific model, but don't expect a response before transitioning to end."
+      },
       "transitions": [
         {
           "target_state": "end",
           "description": "End the conversation after providing recommendations",
           "priority": 0
         }
-      ],
-      "response_instructions": "Recommend 2-3 budget-friendly laptops (e.g., Acer Aspire, Lenovo IdeaPad, HP Pavilion). Mention key features and approximate prices. Ask if they'd like to know more about any specific model, but don't expect a response before transitioning to end."
+      ]
     },
     "recommend_premium_laptop": {
       "id": "recommend_premium_laptop",
       "description": "Recommend premium laptops",
-      "purpose": "Provide recommendations for premium laptops",
+      "conversation": {
+        "purpose": "Provide recommendations for premium laptops",
+        "response_instructions": "Recommend 2-3 premium laptops (e.g., MacBook Pro, Dell XPS, ThinkPad X1). Mention key features and approximate prices. Ask if they'd like to know more about any specific model, but don't expect a response before transitioning to end."
+      },
       "transitions": [
         {
           "target_state": "end",
           "description": "End the conversation after providing recommendations",
           "priority": 0
         }
-      ],
-      "response_instructions": "Recommend 2-3 premium laptops (e.g., MacBook Pro, Dell XPS, ThinkPad X1). Mention key features and approximate prices. Ask if they'd like to know more about any specific model, but don't expect a response before transitioning to end."
+      ]
     },
     "end": {
       "id": "end",
       "description": "End of conversation",
-      "purpose": "Conclude the conversation gracefully",
-      "transitions": [],
-      "response_instructions": "Thank the user for using the product recommendation service. Offer to help if they have any more questions in the future."
+      "conversation": {
+        "purpose": "Conclude the conversation gracefully",
+        "response_instructions": "Thank the user for using the product recommendation service. Offer to help if they have any more questions in the future."
+      },
+      "transitions": []
     }
   }
 }

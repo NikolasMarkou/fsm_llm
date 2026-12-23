@@ -30,9 +30,11 @@ def build_fsm() -> dict:
             "applicant_info": {
                 "id": "applicant_info",
                 "description": "Collect applicant personal information",
-                "purpose": "Gather name and employment details",
-                "extraction_instructions": "Extract 'applicant_name' (full name) and 'employer' (current employer name).",
-                "response_instructions": "Welcome the prospective tenant to Oakwood Heights Apartments. The property features studio ($1,100/mo), one-bedroom ($1,450/mo), two-bedroom ($1,850/mo), and three-bedroom ($2,400/mo) floor plans. All units include stainless steel appliances, granite countertops, in-unit washer/dryer, and a private balcony. Amenities include a rooftop pool, 24-hour fitness center, co-working space, package lockers, and covered parking ($75/mo extra). Pets welcome with $300 deposit and $35/mo rent (limit 2, breed restrictions apply). Lease terms: 6, 12, or 18 months; 12-month leases get one month free. Move-in requires first month's rent plus security deposit. Credit minimum 620, income 3x rent. Applications processed within 48 hours. Ask for their full name and current employer.",
+                "conversation": {
+                    "purpose": "Gather name and employment details",
+                    "extraction_instructions": "Extract 'applicant_name' (full name) and 'employer' (current employer name).",
+                    "response_instructions": "Welcome the prospective tenant to Oakwood Heights Apartments. The property features studio ($1,100/mo), one-bedroom ($1,450/mo), two-bedroom ($1,850/mo), and three-bedroom ($2,400/mo) floor plans. All units include stainless steel appliances, granite countertops, in-unit washer/dryer, and a private balcony. Amenities include a rooftop pool, 24-hour fitness center, co-working space, package lockers, and covered parking ($75/mo extra). Pets welcome with $300 deposit and $35/mo rent (limit 2, breed restrictions apply). Lease terms: 6, 12, or 18 months; 12-month leases get one month free. Move-in requires first month's rent plus security deposit. Credit minimum 620, income 3x rent. Applications processed within 48 hours. Ask for their full name and current employer.",
+                },
                 "transitions": [
                     {
                         "target_state": "unit_preference",
@@ -50,9 +52,11 @@ def build_fsm() -> dict:
             "unit_preference": {
                 "id": "unit_preference",
                 "description": "Collect unit and lease preferences",
-                "purpose": "Determine desired floor plan and lease term",
-                "extraction_instructions": "Extract 'unit_type' (studio, one-bedroom, two-bedroom, or three-bedroom) and 'lease_term' (6, 12, or 18 months).",
-                "response_instructions": "Present available floor plans with pricing. Ask which unit type they prefer and desired lease length. Mention 12-month leases get one month free.",
+                "conversation": {
+                    "purpose": "Determine desired floor plan and lease term",
+                    "extraction_instructions": "Extract 'unit_type' (studio, one-bedroom, two-bedroom, or three-bedroom) and 'lease_term' (6, 12, or 18 months).",
+                    "response_instructions": "Present available floor plans with pricing. Ask which unit type they prefer and desired lease length. Mention 12-month leases get one month free.",
+                },
                 "transitions": [
                     {
                         "target_state": "move_in_details",
@@ -70,9 +74,11 @@ def build_fsm() -> dict:
             "move_in_details": {
                 "id": "move_in_details",
                 "description": "Collect move-in details",
-                "purpose": "Determine timeline and special needs",
-                "extraction_instructions": "Extract 'move_in_date' (desired date) and 'has_pets' (yes or no).",
-                "response_instructions": "Ask about their desired move-in date and whether they have any pets. Mention pet policy: $300 deposit, $35/mo rent, limit 2.",
+                "conversation": {
+                    "purpose": "Determine timeline and special needs",
+                    "extraction_instructions": "Extract 'move_in_date' (desired date) and 'has_pets' (yes or no).",
+                    "response_instructions": "Ask about their desired move-in date and whether they have any pets. Mention pet policy: $300 deposit, $35/mo rent, limit 2.",
+                },
                 "transitions": [
                     {
                         "target_state": "summary",
@@ -90,9 +96,11 @@ def build_fsm() -> dict:
             "summary": {
                 "id": "summary",
                 "description": "Summarize application",
-                "purpose": "Present application summary and costs",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize: applicant name, employer, unit type, lease term, move-in date, and pet status. Calculate estimated move-in cost (first month + security deposit + any pet deposit). Mention 48-hour processing time.",
+                "conversation": {
+                    "purpose": "Present application summary and costs",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize: applicant name, employer, unit type, lease term, move-in date, and pet status. Calculate estimated move-in cost (first month + security deposit + any pet deposit). Mention 48-hour processing time.",
+                },
                 "transitions": [],
             },
         },

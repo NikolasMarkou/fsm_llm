@@ -91,8 +91,7 @@ class TestTheOrchestratorFile:
             "max_steps": 30,
         }
         # the reply text and the extraction prose went with the push
-        assert state["response_instructions"] == ""
-        assert "extraction_instructions" not in state
+        assert "conversation" not in state  # silent, and it asks no model
 
     def test_one_edge_reads_the_record_and_the_retry_edge_is_kept(self) -> None:
         states = load_fsm("orchestrator")["states"]

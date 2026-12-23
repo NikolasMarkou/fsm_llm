@@ -568,7 +568,15 @@ class TestRunnerReportsAStartupFailureInOneLine:
             "name": "ok",
             "description": "d",
             "initial_state": "a",
-            "states": {"a": {"id": "a", "description": "a", "purpose": "p"}},
+            "states": {
+                "a": {
+                    "id": "a",
+                    "description": "a",
+                    "conversation": {
+                        "purpose": "p",
+                    },
+                }
+            },
         }
     )
 
@@ -584,16 +592,20 @@ def _role_fsm(role: dict[str, Any]) -> dict[str, Any]:
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "p",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "Say hi",
+                },
                 "role": "writer",
-                "response_instructions": "Say hi",
                 "transitions": [{"target_state": "b", "description": "go"}],
             },
             "b": {
                 "id": "b",
                 "description": "b",
-                "purpose": "p",
-                "response_instructions": "Say bye",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "Say bye",
+                },
             },
         },
     }
@@ -636,7 +648,7 @@ class TestRunnerAndRoles:
     ):
         data = _role_fsm({"persona": "A careful writer"})
         data["states"]["a"]["call"] = {"target": "react", "on_failure": "b"}
-        data["states"]["a"].pop("response_instructions")
+        del data["states"]["a"]["conversation"]
         data["states"]["a"]["transitions"] = [
             {
                 "target_state": "b",

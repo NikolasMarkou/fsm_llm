@@ -27,6 +27,7 @@ from fsm_llm.core.definitions import executable_instance as ei
 from fsm_llm.core.state_kinds import declared_tool_names
 from fsm_llm.core.verify.executable import load_executable
 from tests import executables_corpus as corpus
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm import kind_corpus as kc
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -86,7 +87,7 @@ class TestAllFailuresAtOnce:
     def _bad_document(self) -> dict[str, Any]:
         fsm = kc._tool_fsm()
         fsm["states"]["orphan"] = kc._state("orphan")  # no edge reaches it
-        fsm["states"]["done"]["response_instructions"] = (
+        fsm["states"]["done"]["conversation"]["response_instructions"] = (
             "Answer in a {{tone}} tone about {{task}}."
         )
         return _doc(
@@ -198,7 +199,10 @@ class TestVariables:
         definition, _ = ei.instantiate_envelope(
             envelope, variables={"tone": "{{topic}}", "topic": "X"}
         )
-        assert definition.states["a"].response_instructions == "Use {{topic}}."
+        assert (
+            definition.states["a"].conversation.response_instructions
+            == "Use {{topic}}."
+        )
 
     def test_a_placeholder_in_a_key_is_left_alone_and_warned(self):
         fsm = _fsm()
@@ -491,7 +495,7 @@ class TestModelOrigin:
 
 def _with_state(**fields: Any) -> dict[str, Any]:
     fsm = _fsm()
-    fsm["states"]["b"].update(fields)
+    fsm["states"]["b"] = raw_state({**fsm["states"]["b"], **fields})
     return fsm
 
 

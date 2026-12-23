@@ -28,10 +28,18 @@ _FSM = {
         "a": {
             "id": "a",
             "description": "start",
-            "purpose": "p",
+            "conversation": {
+                "purpose": "p",
+            },
             "transitions": [{"target_state": "b", "description": "go", "priority": 1}],
         },
-        "b": {"id": "b", "description": "end", "purpose": "p"},
+        "b": {
+            "id": "b",
+            "description": "end",
+            "conversation": {
+                "purpose": "p",
+            },
+        },
     },
 }
 

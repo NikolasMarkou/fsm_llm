@@ -30,6 +30,7 @@ from fsm_llm.meta.builders.executables import (
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm_design import DraftCheck, check_draft
 from fsm_llm_design.checks import plain
+from tests.state_shapes import raw_state
 
 
 @pytest.fixture(scope="module")
@@ -38,13 +39,15 @@ def registry():
 
 
 def _state(sid: str, **extra: Any) -> dict[str, Any]:
-    return {
-        "id": sid,
-        "description": f"state {sid}",
-        "purpose": "p",
-        "response_instructions": "say something",
-        **extra,
-    }
+    return raw_state(
+        {
+            "id": sid,
+            "description": f"state {sid}",
+            "purpose": "p",
+            "response_instructions": "say something",
+            **extra,
+        }
+    )
 
 
 def _edge(target: str, priority: int = 100, gate: str | None = None) -> dict[str, Any]:

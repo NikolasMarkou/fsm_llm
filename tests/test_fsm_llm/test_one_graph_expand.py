@@ -30,6 +30,7 @@ from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.validator import validate_fsm_from_file
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from fsm_llm.testing import ScriptedLLM
+from tests.state_shapes import raw_state
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -39,13 +40,15 @@ def _var(name: str) -> dict[str, Any]:
 
 
 def _state(state_id: str, **fields: Any) -> dict[str, Any]:
-    return {
-        "id": state_id,
-        "description": state_id,
-        "purpose": state_id,
-        "response_instructions": "",
-        **fields,
-    }
+    return raw_state(
+        {
+            "id": state_id,
+            "description": state_id,
+            "purpose": state_id,
+            "response_instructions": "",
+            **fields,
+        }
+    )
 
 
 def _template(
@@ -117,7 +120,7 @@ def _use_states(tools: Any = None) -> dict[str, Any]:
 
 def _react_like(tools: list[str] | None = None) -> dict[str, Any]:
     states = _use_states()
-    states["done"].pop("response_instructions")
+    states["done"]["conversation"].pop("response_instructions")
     return _template(states, {"tools": tools if tools is not None else ["a", "b"]})
 
 
@@ -320,8 +323,10 @@ class TestModelOriginRefusal:
                 "a": {
                     "id": "a",
                     "description": "a",
-                    "purpose": "p",
-                    "response_instructions": "hi",
+                    "conversation": {
+                        "purpose": "p",
+                        "response_instructions": "hi",
+                    },
                     "transitions": [
                         {"target_state": "b", "description": "go", "priority": 10}
                     ],
@@ -329,8 +334,10 @@ class TestModelOriginRefusal:
                 "b": {
                     "id": "b",
                     "description": "b",
-                    "purpose": "p",
-                    "response_instructions": "bye",
+                    "conversation": {
+                        "purpose": "p",
+                        "response_instructions": "bye",
+                    },
                 },
             },
         }

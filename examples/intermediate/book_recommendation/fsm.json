@@ -2,26 +2,32 @@
   "name": "Book Recommendation System",
   "description": "A conversational system that recommends books and checks user engagement",
   "initial_state": "welcome",
-  "version": "5.0",
+  "version": "6.0",
   "states": {
     "welcome": {
       "id": "welcome",
       "description": "Initial welcome state",
-      "purpose": "Welcome the user and introduce the book recommendation service",
+      "conversation": {
+        "purpose": "Welcome the user and introduce the book recommendation service",
+        "response_instructions": "Warmly welcome the user and explain that you'll help them discover new books to read. Mention that you'll first need to know what genres they enjoy."
+      },
       "transitions": [
         {
           "target_state": "genre_selection",
           "description": "Transition to genre selection after welcome",
           "priority": 0
         }
-      ],
-      "response_instructions": "Warmly welcome the user and explain that you'll help them discover new books to read. Mention that you'll first need to know what genres they enjoy."
+      ]
     },
     "genre_selection": {
       "id": "genre_selection",
       "description": "Determine user's preferred book genres",
-      "purpose": "Ask about the user's favorite book genres",
-      "required_context_keys": ["genres"],
+      "conversation": {
+        "purpose": "Ask about the user's favorite book genres",
+        "required_context_keys": ["genres"],
+        "extraction_instructions": "Extract the user's preferred book genres from their response. Store as 'genres' (string, comma-separated, e.g. 'sci-fi, mystery, fantasy'). Only set 'genres' when they have clearly stated at least one genre preference.",
+        "response_instructions": "Ask the user about their favorite book genres. Give examples like sci-fi, mystery, fantasy, romance, thriller, non-fiction to help them decide. Try to get at least 1-2 genres."
+      },
       "transitions": [
         {
           "target_state": "recommend_book",
@@ -34,30 +40,34 @@
           ],
           "priority": 0
         }
-      ],
-      "extraction_instructions": "Extract the user's preferred book genres from their response. Store as 'genres' (string, comma-separated, e.g. 'sci-fi, mystery, fantasy'). Only set 'genres' when they have clearly stated at least one genre preference.",
-      "response_instructions": "Ask the user about their favorite book genres. Give examples like sci-fi, mystery, fantasy, romance, thriller, non-fiction to help them decide. Try to get at least 1-2 genres."
+      ]
     },
     "recommend_book": {
       "id": "recommend_book",
       "description": "Recommend a book based on user preferences",
-      "purpose": "Provide a personalized book recommendation",
-      "required_context_keys": ["recommended_book"],
+      "conversation": {
+        "purpose": "Provide a personalized book recommendation",
+        "required_context_keys": ["recommended_book"],
+        "extraction_instructions": "Store the title of the book you are recommending as 'recommended_book' (string, just the title).",
+        "response_instructions": "Based on the genres in the context, recommend a specific book. Include the title, author, and a brief description (2-3 sentences). Choose books that are well-regarded in their genre. Use the user's name if available in the context."
+      },
       "transitions": [
         {
           "target_state": "check_engagement",
           "description": "Transition to engagement check after giving recommendation",
           "priority": 0
         }
-      ],
-      "extraction_instructions": "Store the title of the book you are recommending as 'recommended_book' (string, just the title).",
-      "response_instructions": "Based on the genres in the context, recommend a specific book. Include the title, author, and a brief description (2-3 sentences). Choose books that are well-regarded in their genre. Use the user's name if available in the context."
+      ]
     },
     "check_engagement": {
       "id": "check_engagement",
       "description": "Check if the user is still engaged",
-      "purpose": "Determine if the user wants more recommendations or is losing interest",
-      "required_context_keys": ["engagement_level"],
+      "conversation": {
+        "purpose": "Determine if the user wants more recommendations or is losing interest",
+        "required_context_keys": ["engagement_level"],
+        "extraction_instructions": "Determine the user's engagement level from their response. Set 'engagement_level' to 'high' if they express interest, ask questions, want another recommendation, or give positive feedback. Set 'engagement_level' to 'low' if they give short/dismissive responses, say 'no', 'done', 'not interested', or want to stop.",
+        "response_instructions": "Ask if the user would like another book recommendation."
+      },
       "transitions": [
         {
           "target_state": "recommend_book",
@@ -81,16 +91,16 @@
           ],
           "priority": 1
         }
-      ],
-      "extraction_instructions": "Determine the user's engagement level from their response. Set 'engagement_level' to 'high' if they express interest, ask questions, want another recommendation, or give positive feedback. Set 'engagement_level' to 'low' if they give short/dismissive responses, say 'no', 'done', 'not interested', or want to stop.",
-      "response_instructions": "Ask if the user would like another book recommendation."
+      ]
     },
     "end": {
       "id": "end",
       "description": "End of conversation",
-      "purpose": "Conclude the conversation gracefully",
-      "transitions": [],
-      "response_instructions": "Thank the user for using the book recommendation service. Briefly summarize the types of books recommended if multiple recommendations were made. Wish them happy reading."
+      "conversation": {
+        "purpose": "Conclude the conversation gracefully",
+        "response_instructions": "Thank the user for using the book recommendation service. Briefly summarize the types of books recommended if multiple recommendations were made. Wish them happy reading."
+      },
+      "transitions": []
     }
   }
 }

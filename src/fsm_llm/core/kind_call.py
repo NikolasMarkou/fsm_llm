@@ -452,14 +452,15 @@ def wait_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
 
 def _declared_names(state: Any) -> set[str]:
     """The key names a raw state declares for extraction (never raises)."""
-    if not isinstance(state, dict):
+    form = state.get("conversation") if isinstance(state, dict) else None
+    if not isinstance(form, dict):
         return set()
     names: set[str] = set()
-    required = state.get("required_context_keys")
+    required = form.get("required_context_keys")
     if isinstance(required, list):
         names.update(k for k in required if isinstance(k, str))
     for channel in ("field_extractions", "classification_extractions"):
-        entries = state.get(channel)
+        entries = form.get(channel)
         for entry in entries if isinstance(entries, list) else ():
             name = entry.get("field_name") if isinstance(entry, dict) else None
             if isinstance(name, str):

@@ -339,7 +339,9 @@ class TransitionsMixin(_PipelineSurface):
             context_keys,
             role=self.role_for(instance, state),
         )
-        return {"history": history, "purpose": state.purpose, "data": data}
+        form = state.conversation
+        purpose = form.purpose if form else state.description
+        return {"history": history, "purpose": purpose, "data": data}
 
     # ----------------------------------------------------------
     # Classification schema builder

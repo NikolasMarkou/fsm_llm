@@ -34,6 +34,7 @@ from fsm_llm.core.definitions.executable import (
     parse_executable,
 )
 from fsm_llm.core.results import RunResult
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -152,7 +153,9 @@ class TestOrchestratorIsAPatternAgent:
         )
 
         assert fsm == build_orchestrator_fsm(("hint",))
-        keys = fsm["states"]["orchestrate"]["field_extractions"][0]["context_keys"]
+        keys = fsm["states"]["orchestrate"]["conversation"]["field_extractions"][0][
+            "context_keys"
+        ]
         assert keys == ["task", "observations", "worker_results", "hint"]
 
     def test_the_react_loop_lists_every_caller_key_as_the_builders_did(self):
@@ -165,7 +168,9 @@ class TestOrchestratorIsAPatternAgent:
 
         fsm = fsm_for_run(reflexion, "t", {"reflection": "r", "hint": "x"})
 
-        keys = fsm["states"]["think"]["field_extractions"][0]["context_keys"]
+        keys = fsm["states"]["think"]["conversation"]["field_extractions"][0][
+            "context_keys"
+        ]
         assert keys[-2:] == ["reflection", "hint"]
 
     def test_only_synthesize_speaks_and_no_handler_is_bound(self):
@@ -173,9 +178,11 @@ class TestOrchestratorIsAPatternAgent:
         states = fsm_for_run(_agent(), "t", None)["states"]
 
         assert [
-            sid for sid, state in states.items() if state.get("response_instructions")
+            sid
+            for sid, state in states.items()
+            if raw_conversation(state).get("response_instructions")
         ] == ["synthesize"]
-        assert not states["collect"].get("extraction_instructions")
+        assert not raw_conversation(states["collect"]).get("extraction_instructions")
         assert states["delegate"]["call"]["target"] == DELEGATE_TOOL
         assert "handlers" not in pf.load_document("orchestrator")["body"]
 

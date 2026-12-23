@@ -30,8 +30,10 @@ def _fsm() -> dict:
             "chat": {
                 "id": "chat",
                 "description": "Chat",
-                "purpose": "Answer the user",
-                "response_instructions": "Reply briefly",
+                "conversation": {
+                    "purpose": "Answer the user",
+                    "response_instructions": "Reply briefly",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -48,8 +50,10 @@ def _fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "Terminal",
-                "purpose": "End",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "End",
+                    "response_instructions": "Say goodbye",
+                },
             },
         },
     }

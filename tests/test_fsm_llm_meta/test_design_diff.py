@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from fsm_llm_design import ArtifactDiff, Change, diff_artifacts
+from tests.state_shapes import raw_state
 
 
 def _fsm() -> dict:
@@ -18,15 +19,17 @@ def _fsm() -> dict:
         "description": "Orders a pizza",
         "persona": "friendly",
         "initial_state": "start",
-        "version": "5.0",
+        "version": "6.0",
         "states": {
             "start": {
                 "id": "start",
                 "description": "Greet the user",
-                "purpose": "Say hello",
-                "extraction_instructions": "none",
-                "response_instructions": "Greet them",
-                "required_context_keys": ["size"],
+                "conversation": {
+                    "purpose": "Say hello",
+                    "extraction_instructions": "none",
+                    "response_instructions": "Greet them",
+                    "required_context_keys": ["size"],
+                },
                 "transitions": [
                     {
                         "target_state": "ask",
@@ -45,18 +48,20 @@ def _fsm() -> dict:
             "ask": {
                 "id": "ask",
                 "description": "Ask for toppings",
-                "purpose": "Learn toppings",
-                "response_instructions": "Ask for toppings",
-                "classification_extractions": [
-                    {
-                        "field_name": "intent",
-                        "intents": [
-                            {"name": "buy", "description": "wants to buy"},
-                            {"name": "browse", "description": "just looking"},
-                        ],
-                        "fallback_intent": "browse",
-                    }
-                ],
+                "conversation": {
+                    "purpose": "Learn toppings",
+                    "response_instructions": "Ask for toppings",
+                    "classification_extractions": [
+                        {
+                            "field_name": "intent",
+                            "intents": [
+                                {"name": "buy", "description": "wants to buy"},
+                                {"name": "browse", "description": "just looking"},
+                            ],
+                            "fallback_intent": "browse",
+                        }
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -69,8 +74,10 @@ def _fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "Wrap up",
-                "purpose": "Say goodbye",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "Say goodbye",
+                    "response_instructions": "Say goodbye",
+                },
             },
         },
     }
@@ -78,7 +85,7 @@ def _fsm() -> dict:
 
 def _wf() -> dict:
     def state(sid: str, **extra: object) -> dict:
-        return {"id": sid, "description": sid, "purpose": sid, **extra}
+        return raw_state({"id": sid, "description": sid, "purpose": sid, **extra})
 
     call = {"target": "adapt", "inputs": {"task": {"var": "text"}}}
     return {
@@ -161,7 +168,7 @@ class TestOrderAndBounds:
         b["initial_state"] = "ask"
         b["states"]["new"] = {"id": "new"}
         del b["states"]["done"]
-        b["states"]["ask"]["purpose"] = "changed"
+        b["states"]["ask"]["conversation"]["purpose"] = "changed"
         b["states"]["start"]["transitions"][0]["priority"] = 2
         return a, b
 

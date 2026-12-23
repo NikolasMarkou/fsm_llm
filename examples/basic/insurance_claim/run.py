@@ -31,9 +31,11 @@ def build_fsm() -> dict:
             "policyholder": {
                 "id": "policyholder",
                 "description": "Verify policyholder identity",
-                "purpose": "Collect name and policy number",
-                "extraction_instructions": "Extract 'policyholder_name' (full name) and 'policy_number' (policy ID).",
-                "response_instructions": "Welcome the caller to Guardian Shield Insurance claims. Guardian Shield is one of the top 20 property and casualty insurers in the US, serving over 3 million policyholders across all 50 states. Standard homeowner deductibles range from $500 to $2,500 and auto policy deductibles from $250 to $1,000. Claims under $5,000 are processed within 5-7 business days. Larger claims require an adjuster visit within 48 hours. Emergency claims for burst pipes or fire damage receive same-day acknowledgment. The company has a 96% claim satisfaction rating. Ask for their full name and policy number to begin the claim.",
+                "conversation": {
+                    "purpose": "Collect name and policy number",
+                    "extraction_instructions": "Extract 'policyholder_name' (full name) and 'policy_number' (policy ID).",
+                    "response_instructions": "Welcome the caller to Guardian Shield Insurance claims. Guardian Shield is one of the top 20 property and casualty insurers in the US, serving over 3 million policyholders across all 50 states. Standard homeowner deductibles range from $500 to $2,500 and auto policy deductibles from $250 to $1,000. Claims under $5,000 are processed within 5-7 business days. Larger claims require an adjuster visit within 48 hours. Emergency claims for burst pipes or fire damage receive same-day acknowledgment. The company has a 96% claim satisfaction rating. Ask for their full name and policy number to begin the claim.",
+                },
                 "transitions": [
                     {
                         "target_state": "incident",
@@ -51,9 +53,11 @@ def build_fsm() -> dict:
             "incident": {
                 "id": "incident",
                 "description": "Collect incident details",
-                "purpose": "Document what happened",
-                "extraction_instructions": "Extract 'incident_type' (fire, water damage, theft, accident, etc.) and 'incident_date' (when it happened).",
-                "response_instructions": "Ask about the incident: what happened, when it occurred, and the type of damage or loss.",
+                "conversation": {
+                    "purpose": "Document what happened",
+                    "extraction_instructions": "Extract 'incident_type' (fire, water damage, theft, accident, etc.) and 'incident_date' (when it happened).",
+                    "response_instructions": "Ask about the incident: what happened, when it occurred, and the type of damage or loss.",
+                },
                 "transitions": [
                     {
                         "target_state": "damage",
@@ -71,9 +75,11 @@ def build_fsm() -> dict:
             "damage": {
                 "id": "damage",
                 "description": "Assess damage and estimate",
-                "purpose": "Document damage extent and estimated cost",
-                "extraction_instructions": "Extract 'damage_description' (what was damaged) and 'estimated_cost' (dollar amount).",
-                "response_instructions": "Ask for details about what was damaged and their estimate of the cost. Mention that claims under $5,000 process in 5-7 days, larger claims get an adjuster visit within 48 hours.",
+                "conversation": {
+                    "purpose": "Document damage extent and estimated cost",
+                    "extraction_instructions": "Extract 'damage_description' (what was damaged) and 'estimated_cost' (dollar amount).",
+                    "response_instructions": "Ask for details about what was damaged and their estimate of the cost. Mention that claims under $5,000 process in 5-7 days, larger claims get an adjuster visit within 48 hours.",
+                },
                 "transitions": [
                     {
                         "target_state": "summary",
@@ -91,9 +97,11 @@ def build_fsm() -> dict:
             "summary": {
                 "id": "summary",
                 "description": "Summarize and file the claim",
-                "purpose": "Present claim summary and next steps",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the claim: policyholder, policy number, incident type, date, damage description, and estimated cost. Provide the expected timeline and next steps.",
+                "conversation": {
+                    "purpose": "Present claim summary and next steps",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the claim: policyholder, policy number, incident type, date, damage description, and estimated cost. Provide the expected timeline and next steps.",
+                },
                 "transitions": [],
             },
         },

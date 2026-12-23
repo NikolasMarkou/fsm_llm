@@ -30,9 +30,11 @@ def build_fsm() -> dict:
             "customer_info": {
                 "id": "customer_info",
                 "description": "Identify the customer and their plan",
-                "purpose": "Gather customer name and product",
-                "extraction_instructions": "Extract 'customer_name' (full name) and 'product_plan' (drive, collaborate, or enterprise).",
-                "response_instructions": "Welcome the customer to CloudSync Technologies support. The product suite includes CloudSync Drive (file storage, $12/user/mo), CloudSync Collaborate (real-time editing, $20/user/mo), and CloudSync Enterprise ($35/user/mo, includes SSO, audit logs, and compliance features). Common issues: sync conflicts (35%), permission errors (25%), SSO problems (20%), and performance issues (15%). Platform supports Windows 10+, macOS 12+, iOS 15+, and Android 12+. Known issues this week: intermittent sync delays on Windows client v4.2.1 (hotfix Thursday), and SSO timeout with Okta SAML 2.0 configs. SLA response times: Critical (1hr), High (4hr), Medium (8hr), Low (24hr). Ask for their name and which product they use (Drive, Collaborate, or Enterprise).",
+                "conversation": {
+                    "purpose": "Gather customer name and product",
+                    "extraction_instructions": "Extract 'customer_name' (full name) and 'product_plan' (drive, collaborate, or enterprise).",
+                    "response_instructions": "Welcome the customer to CloudSync Technologies support. The product suite includes CloudSync Drive (file storage, $12/user/mo), CloudSync Collaborate (real-time editing, $20/user/mo), and CloudSync Enterprise ($35/user/mo, includes SSO, audit logs, and compliance features). Common issues: sync conflicts (35%), permission errors (25%), SSO problems (20%), and performance issues (15%). Platform supports Windows 10+, macOS 12+, iOS 15+, and Android 12+. Known issues this week: intermittent sync delays on Windows client v4.2.1 (hotfix Thursday), and SSO timeout with Okta SAML 2.0 configs. SLA response times: Critical (1hr), High (4hr), Medium (8hr), Low (24hr). Ask for their name and which product they use (Drive, Collaborate, or Enterprise).",
+                },
                 "transitions": [
                     {
                         "target_state": "issue_details",
@@ -50,9 +52,11 @@ def build_fsm() -> dict:
             "issue_details": {
                 "id": "issue_details",
                 "description": "Collect issue description",
-                "purpose": "Understand the technical problem",
-                "extraction_instructions": "Extract 'issue_category' (sync, permissions, sso, or performance) and 'operating_system' (the OS they're using).",
-                "response_instructions": "Ask them to describe their issue. Ask what operating system they're on. Mention common categories: sync conflicts, permission errors, SSO problems, performance.",
+                "conversation": {
+                    "purpose": "Understand the technical problem",
+                    "extraction_instructions": "Extract 'issue_category' (sync, permissions, sso, or performance) and 'operating_system' (the OS they're using).",
+                    "response_instructions": "Ask them to describe their issue. Ask what operating system they're on. Mention common categories: sync conflicts, permission errors, SSO problems, performance.",
+                },
                 "transitions": [
                     {
                         "target_state": "severity",
@@ -70,9 +74,11 @@ def build_fsm() -> dict:
             "severity": {
                 "id": "severity",
                 "description": "Assess severity and impact",
-                "purpose": "Determine ticket priority",
-                "extraction_instructions": "Extract 'severity_level' (critical, high, medium, or low) and 'users_affected' (number of people impacted).",
-                "response_instructions": "Ask about the business impact and how many users are affected. Explain SLA times: Critical (1hr), High (4hr), Medium (8hr), Low (24hr).",
+                "conversation": {
+                    "purpose": "Determine ticket priority",
+                    "extraction_instructions": "Extract 'severity_level' (critical, high, medium, or low) and 'users_affected' (number of people impacted).",
+                    "response_instructions": "Ask about the business impact and how many users are affected. Explain SLA times: Critical (1hr), High (4hr), Medium (8hr), Low (24hr).",
+                },
                 "transitions": [
                     {
                         "target_state": "ticket_summary",
@@ -90,9 +96,11 @@ def build_fsm() -> dict:
             "ticket_summary": {
                 "id": "ticket_summary",
                 "description": "Summarize and create ticket",
-                "purpose": "Present ticket details and expected response time",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the support ticket: customer name, product, issue category, OS, severity, and users affected. Provide the expected SLA response time based on severity. Mention any known related issues.",
+                "conversation": {
+                    "purpose": "Present ticket details and expected response time",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the support ticket: customer name, product, issue category, OS, severity, and users affected. Provide the expected SLA response time based on severity. Mention any known related issues.",
+                },
                 "transitions": [],
             },
         },

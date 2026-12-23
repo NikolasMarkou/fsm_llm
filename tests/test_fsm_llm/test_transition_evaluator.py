@@ -55,9 +55,11 @@ def _make_state(state_id, transitions=None):
     return State(
         id=state_id,
         description=f"State {state_id}",
-        purpose=f"Purpose of {state_id}",
-        extraction_instructions="Extract data",
-        response_instructions="Respond",
+        conversation={
+            "purpose": f"Purpose of {state_id}",
+            "extraction_instructions": "Extract data",
+            "response_instructions": "Respond",
+        },
         transitions=transitions or [],
     )
 
@@ -261,7 +263,9 @@ def _step10_state(priorities: list[int], passing: list[bool]) -> State:
     return State(
         id="s",
         description="d",
-        purpose="p",
+        conversation={
+            "purpose": "p",
+        },
         transitions=[
             Transition(
                 target_state=f"t{i}",

@@ -26,7 +26,9 @@ def greeting_fsm_dict():
             "greeting": {
                 "id": "greeting",
                 "description": "Initial greeting",
-                "purpose": "Greet the user",
+                "conversation": {
+                    "purpose": "Greet the user",
+                },
                 "transitions": [
                     {
                         "target_state": "collect_name",
@@ -38,8 +40,10 @@ def greeting_fsm_dict():
             "collect_name": {
                 "id": "collect_name",
                 "description": "Collect user name",
-                "purpose": "Ask for and collect user name",
-                "required_context_keys": ["user_name"],
+                "conversation": {
+                    "purpose": "Ask for and collect user name",
+                    "required_context_keys": ["user_name"],
+                },
                 "transitions": [
                     {
                         "target_state": "farewell",
@@ -57,7 +61,9 @@ def greeting_fsm_dict():
             "farewell": {
                 "id": "farewell",
                 "description": "Farewell state",
-                "purpose": "Say goodbye",
+                "conversation": {
+                    "purpose": "Say goodbye",
+                },
                 "transitions": [],
             },
         },
@@ -76,7 +82,9 @@ def sub_fsm_dict():
             "ask_address": {
                 "id": "ask_address",
                 "description": "Ask for address",
-                "purpose": "Collect address from user",
+                "conversation": {
+                    "purpose": "Collect address from user",
+                },
                 "transitions": [
                     {
                         "target_state": "address_done",
@@ -94,7 +102,9 @@ def sub_fsm_dict():
             "address_done": {
                 "id": "address_done",
                 "description": "Address collected",
-                "purpose": "Confirm address",
+                "conversation": {
+                    "purpose": "Confirm address",
+                },
                 "transitions": [],
             },
         },
@@ -392,7 +402,9 @@ class TestFSMDefinitionValidation:
                 "greeting": {
                     "id": "greeting",
                     "description": "State",
-                    "purpose": "Purpose",
+                    "conversation": {
+                        "purpose": "Purpose",
+                    },
                     "transitions": [],
                 }
             },
@@ -410,7 +422,9 @@ class TestFSMDefinitionValidation:
                 "start": {
                     "id": "start",
                     "description": "Start",
-                    "purpose": "Start",
+                    "conversation": {
+                        "purpose": "Start",
+                    },
                     "transitions": [
                         {
                             "target_state": "nonexistent",
@@ -434,7 +448,9 @@ class TestFSMDefinitionValidation:
                 "a": {
                     "id": "a",
                     "description": "State A",
-                    "purpose": "Loop",
+                    "conversation": {
+                        "purpose": "Loop",
+                    },
                     "transitions": [
                         {
                             "target_state": "a",

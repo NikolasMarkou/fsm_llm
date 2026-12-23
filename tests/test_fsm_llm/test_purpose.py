@@ -64,8 +64,8 @@ def _scripted_run(log: EventLog) -> str:
     and an AMBIGUOUS tie (the three ``classification`` call sites share one call type)."""
     fsm = _aiter1_ambiguous_fsm()
     hub = fsm["states"]["hub"]
-    hub["required_context_keys"] = ["topic"]
-    hub["classification_extractions"] = [
+    hub["conversation"]["required_context_keys"] = ["topic"]
+    hub["conversation"]["classification_extractions"] = [
         {
             "field_name": "mood",
             "intents": [

@@ -36,12 +36,16 @@ def _linear_fsm_data():
         "states": {
             "start": {
                 "description": "Start state",
-                "purpose": "Begin the conversation",
+                "conversation": {
+                    "purpose": "Begin the conversation",
+                },
                 "transitions": [{"target_state": "end", "description": "Finish"}],
             },
             "end": {
                 "description": "End state",
-                "purpose": "Terminate",
+                "conversation": {
+                    "purpose": "Terminate",
+                },
                 "transitions": [],
             },
         },
@@ -61,7 +65,9 @@ def _unsorted_terminal_fsm_data():
         "init": {
             "id": "init",
             "description": "Initialization",
-            "purpose": "Fan out",
+            "conversation": {
+                "purpose": "Fan out",
+            },
             "transitions": [
                 {"target_state": t, "description": f"Go to {t}"} for t in terminals
             ],
@@ -71,7 +77,9 @@ def _unsorted_terminal_fsm_data():
         states[t] = {
             "id": t,
             "description": f"Terminal {t}",
-            "purpose": "Finish",
+            "conversation": {
+                "purpose": "Finish",
+            },
             "transitions": [],
         }
     return {
@@ -91,22 +99,28 @@ def _multi_state_fsm_data():
         "states": {
             "init": {
                 "description": "Initialization",
-                "purpose": "Set up",
+                "conversation": {
+                    "purpose": "Set up",
+                },
                 "transitions": [
                     {"target_state": "collect", "description": "Collect data"}
                 ],
             },
             "collect": {
                 "description": "Data collection",
-                "purpose": "Gather info",
-                "required_context_keys": ["user_name"],
+                "conversation": {
+                    "purpose": "Gather info",
+                    "required_context_keys": ["user_name"],
+                },
                 "transitions": [
                     {"target_state": "process", "description": "Process data"}
                 ],
             },
             "process": {
                 "description": "Processing",
-                "purpose": "Crunch numbers",
+                "conversation": {
+                    "purpose": "Crunch numbers",
+                },
                 "transitions": [
                     {"target_state": "done", "description": "Complete"},
                     {"target_state": "collect", "description": "Need more data"},
@@ -114,7 +128,9 @@ def _multi_state_fsm_data():
             },
             "done": {
                 "description": "Finished",
-                "purpose": "Show results",
+                "conversation": {
+                    "purpose": "Show results",
+                },
                 "transitions": [],
             },
         },
@@ -157,7 +173,15 @@ def _reproducer_fsm_data():
         "name": "Test",
         "description": "",
         "initial_state": "s1",
-        "states": {"s1": {"id": "s1", "purpose": "p", "transitions": []}},
+        "states": {
+            "s1": {
+                "id": "s1",
+                "conversation": {
+                    "purpose": "p",
+                },
+                "transitions": [],
+            }
+        },
     }
 
 
@@ -286,8 +310,10 @@ def _long_id_fsm_data():
             long_id: {
                 "id": long_id,
                 "description": "d " * 60,
-                "purpose": "p " * 80,
-                "required_context_keys": ["k" * 90, "another_very_long_key" * 3],
+                "conversation": {
+                    "purpose": "p " * 80,
+                    "required_context_keys": ["k" * 90, "another_very_long_key" * 3],
+                },
                 "transitions": [{"target_state": "tail", "description": "go"}],
             },
             "tail": {"id": "tail", "description": "end", "transitions": []},
@@ -405,7 +431,9 @@ class TestTruncationIsVisibleAndUnambiguous:
                 "start": {
                     "id": "start",
                     "description": "d",
-                    "purpose": "p",
+                    "conversation": {
+                        "purpose": "p",
+                    },
                     "transitions": [
                         {"target_state": self._A, "description": "to alpha"},
                         {"target_state": self._B, "description": "to bravo"},
@@ -414,13 +442,17 @@ class TestTruncationIsVisibleAndUnambiguous:
                 self._A: {
                     "id": self._A,
                     "description": "d",
-                    "purpose": "p",
+                    "conversation": {
+                        "purpose": "p",
+                    },
                     "transitions": [],
                 },
                 self._B: {
                     "id": self._B,
                     "description": "d",
-                    "purpose": "p",
+                    "conversation": {
+                        "purpose": "p",
+                    },
                     "transitions": [],
                 },
             },
@@ -468,7 +500,9 @@ def _state_diagram_prefix_collision_fsm_data():
             "start": {
                 "id": "start",
                 "description": "d",
-                "purpose": "p",
+                "conversation": {
+                    "purpose": "p",
+                },
                 "transitions": [
                     {"target_state": _STATE_DIAGRAM_A, "description": "to alpha"},
                     {"target_state": _STATE_DIAGRAM_B, "description": "to bravo"},
@@ -477,13 +511,17 @@ def _state_diagram_prefix_collision_fsm_data():
             _STATE_DIAGRAM_A: {
                 "id": _STATE_DIAGRAM_A,
                 "description": "d",
-                "purpose": "p",
+                "conversation": {
+                    "purpose": "p",
+                },
                 "transitions": [],
             },
             _STATE_DIAGRAM_B: {
                 "id": _STATE_DIAGRAM_B,
                 "description": "d",
-                "purpose": "p",
+                "conversation": {
+                    "purpose": "p",
+                },
                 "transitions": [],
             },
         },
@@ -523,6 +561,7 @@ from fsm_llm.core.visualize import (
     to_dot,
     to_mermaid,
 )
+from tests.state_shapes import raw_state
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -552,7 +591,9 @@ def _tricky_fsm_data() -> dict:
         "states": {
             "intake": {
                 "description": "Collect the request",
-                "purpose": "Route it",
+                "conversation": {
+                    "purpose": "Route it",
+                },
                 "transitions": [
                     {
                         "target_state": "my state-1",
@@ -574,11 +615,24 @@ def _tricky_fsm_data() -> dict:
             },
             "my state-1": {
                 "description": "Needs quoting",
-                "purpose": "Review",
+                "conversation": {
+                    "purpose": "Review",
+                },
                 "transitions": [{"target_state": "end", "description": "done"}],
             },
-            "end": {"description": "Done", "purpose": "Stop", "transitions": []},
-            "state_1": {"description": "Rejected", "purpose": "Stop"},
+            "end": {
+                "description": "Done",
+                "conversation": {
+                    "purpose": "Stop",
+                },
+                "transitions": [],
+            },
+            "state_1": {
+                "description": "Rejected",
+                "conversation": {
+                    "purpose": "Stop",
+                },
+            },
         },
     }
 
@@ -744,13 +798,19 @@ class TestVisualizeFormatFlag:
 
 
 def _state(sid: str, targets: tuple[str, ...] = (), **extra) -> dict:
-    state = {"id": sid, "description": f"d {sid}", "purpose": f"p {sid}"}
+    state = {
+        "id": sid,
+        "description": f"d {sid}",
+        "conversation": {
+            "purpose": f"p {sid}",
+        },
+    }
     if targets:
         state["transitions"] = [
             {"target_state": t, "description": f"to {t}", "priority": 100}
             for t in targets
         ]
-    state.update(extra)
+    state = raw_state({**state, **extra})
     return state
 
 
@@ -798,7 +858,7 @@ class TestMalformedInputHasOneExitContract:
     @staticmethod
     def _bad_state_keys() -> dict:
         fsm = _fsm("a", a=("b",), b=())
-        fsm["states"]["a"]["required_context_keys"] = [1, 2]
+        fsm["states"]["a"]["conversation"]["required_context_keys"] = [1, 2]
         return fsm
 
 
@@ -821,10 +881,17 @@ class TestAsciiStylesRefuseNonTextFields:
             "states": {
                 "a": {
                     "description": "first",
-                    "purpose": "start",
+                    "conversation": {
+                        "purpose": "start",
+                    },
                     "transitions": [{"target_state": "b", "description": "go"}],
                 },
-                "b": {"description": "last", "purpose": "end"},
+                "b": {
+                    "description": "last",
+                    "conversation": {
+                        "purpose": "end",
+                    },
+                },
             },
         }
         data.update(overrides)
@@ -852,8 +919,10 @@ def _three_state_fsm() -> dict:
         data = {
             "id": state_id,
             "description": "d",
-            "purpose": "p",
-            "response_instructions": "hi",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "hi",
+            },
         }
         if targets:
             data["transitions"] = [

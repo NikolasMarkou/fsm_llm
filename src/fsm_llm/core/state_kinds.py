@@ -1,7 +1,8 @@
 """The state kinds: which kinds of state exist and the rules each kind owns.
 
-A state is one of five kinds: ``conversation`` (the default), ``llm``, ``call``,
-``parallel`` and ``wait``; ``synthesize`` is a derived form, no kind. The rules of
+A state holds at most one form: ``conversation``, ``llm``, ``call``, ``parallel`` or
+``wait``; ``synthesize`` is a derived form, no kind. A state with no form counts as a
+``conversation`` that extracts nothing and says nothing. The rules of
 a kind live once, in its ``KindSpec``: every consumer reads the spec and never
 tests ``state.llm`` or ``state.call`` itself. What a kind does in Pass 1 is the
 engine's.
@@ -78,10 +79,13 @@ __all__ = [
     "KindSpec",
     "RawLintServices",
     "declared_tool_names",
+    "classified",
     "definition_problem",
+    "extracted",
     "get_kind",
     "kind_of",
     "owned_result_keys",
+    "raw_conversation",
     "raw_kinds",
     "state_problem",
 ]
@@ -90,7 +94,7 @@ _E = TypeVar("_E", bound=Enum)
 
 
 class StateKindName(str, Enum):
-    """The names of the six built-in state kinds (the values of ``State.kind``).
+    """The names of the five built-in state kinds (the values of ``State.kind``).
 
     Named for the state kinds, not ``codes.CompletionKind`` (the ``kind`` of a
     model reply: calls, final, malformed). Use ``.value`` in messages.
@@ -113,27 +117,53 @@ class StateKindName(str, Enum):
         )
 
 
+def extracted(state: Any) -> list[Any]:
+    """The ``field_extractions`` entries of *state*, ``[]`` with no conversation."""
+    form = getattr(state, "conversation", None)
+    return getattr(form, "field_extractions", None) or []
+
+
+def classified(state: Any) -> list[Any]:
+    """The ``classification_extractions`` entries of *state*, ``[]`` with no conversation."""
+    form = getattr(state, "conversation", None)
+    return getattr(form, "classification_extractions", None) or []
+
+
+def raw_conversation(state: Any) -> dict[str, Any]:
+    """The ``conversation`` object of a RAW state, ``{}`` for none or an unreadable one."""
+    form = state.get("conversation") if isinstance(state, dict) else None
+    return form if isinstance(form, dict) else {}
+
+
 # The ONE minting rule, read through `KindSpec.minted_keys`; never re-spell it in the pipeline or the flow analysis.
 def _conversation_minted_keys(state: Any) -> tuple[str, ...]:
-    """The names a conversation state gets a plain extraction for, in order.
+    """The names a conversation state gets a plain extraction for, in order; none for a
+    state with no form, which calls no model.
 
     The auto-minted keys (``required_context_keys``, then each edge's
     ``requires_context_keys``, first occurrence order), then the explicit
     ``field_extractions`` names in list order.
     """
-    auto: list[str] = list(getattr(state, "required_context_keys", None) or [])
+    form = getattr(state, "conversation", None)
+    if form is None:
+        return ()
+    auto: list[str] = list(form.required_context_keys or [])
     for transition in getattr(state, "transitions", None) or []:
         for condition in getattr(transition, "conditions", None) or []:
             for key in getattr(condition, "requires_context_keys", None) or []:
                 if key not in auto:
                     auto.append(key)
     # A key owned by a classification entry is not auto-minted as a plain extraction. Do NOT gate this in the transition evaluator (wrong layer).
-    owned = {
-        c.field_name for c in getattr(state, "classification_extractions", None) or []
-    }
-    explicit = [f.field_name for f in getattr(state, "field_extractions", None) or []]
+    owned = {c.field_name for c in classified(state)}
+    explicit = [f.field_name for f in extracted(state)]
     # An explicit extraction of the same name overrides the auto-minted one.
     return (*(k for k in auto if k not in owned and k not in explicit), *explicit)
+
+
+def _conversation_say_text(state: Any, data: Any) -> str | None:
+    """The static ``say`` text of a conversation state, else ``None``."""
+    text: str | None = getattr(getattr(state, "conversation", None), "say", None)
+    return text
 
 
 def _produced_keys(
@@ -151,9 +181,7 @@ def _produced_keys(
     spec = kind_of(state)
     closed = handler_only if result_names is None else result_names
     keys = set(spec.minted_keys(state)) - handler_only
-    keys |= {
-        c.field_name for c in getattr(state, "classification_extractions", None) or []
-    } - closed
+    keys |= {c.field_name for c in classified(state)} - closed
     # a `set` key is written on arrival by the engine, so it is produced even when the author
     # lists it handler-only (no extraction channel is involved)
     keys |= set(getattr(state, "set", None) or {})
@@ -253,7 +281,7 @@ def _wait_check_definition(
         (
             other.id
             for other in getattr(definition, "states", {}).values()
-            if key in {c.field_name for c in other.classification_extractions or ()}
+            if key in {c.field_name for c in classified(other)}
         ),
         None,
     )
@@ -280,8 +308,8 @@ class KindSpec:
 
     # The value of `State.kind`.
     name: str
-    # The `State` field holding the kind's config model; None for the default kind.
-    config_field: str | None = None
+    # The `State` field holding the kind's config model.
+    config_field: str
     # The context key the kind writes its result to, or None. Such a key is
     # handler-only: no extraction may write it, and a push drops a caller's
     # value of it from the child's initial context.
@@ -294,9 +322,6 @@ class KindSpec:
     # True when a model-written state may be of the kind. False by default, so a
     # new kind is refused at model origin until its spec says otherwise.
     model_writable: bool = False
-    # The `State` fields the kind cannot also declare (they would be dead config);
-    # a field is declared when its value is truthy.
-    forbidden_declarations: tuple[str, ...] = ()
     # False when gate G6a does not judge the edges leaving the state.
     dryrun_judged: bool = True
     # The ordered names the pipeline mints a plain extraction for.
@@ -304,8 +329,7 @@ class KindSpec:
     # `(state, handler_only, result_names=None)`: the keys the state can write on
     # arrival or while the conversation sits in it; the one arrival rule of G3 and G4.
     produced_keys: Callable[..., frozenset[str]] = _produced_keys
-    # The kind's rule over one state, run after the forbidden declarations: a
-    # message without the state id, or None.
+    # The kind's rule over one state: a message without the state id, or None.
     check_state: Callable[[Any], str | None] = _no_state_problem
     # `(definition, state, evaluator, logic_keys)`: the cross-state rule, a message
     # or None. Run by the loader, never by `validator.py` (never stricter than it).
@@ -344,19 +368,12 @@ class KindSpec:
     say_text: Callable[[Any, Any], str | None] = _no_say_text
 
 
-# The extraction channels a kind that replaces Pass 1 cannot also declare: they
-# would never run (the loader refuses them, in this order).
-_EXTRACTION_DECLARATIONS = (
-    "field_extractions",
-    "classification_extractions",
-    "required_context_keys",
-    "extraction_instructions",
-)
-
 CONVERSATION = KindSpec(
     name=StateKindName.CONVERSATION.value,
+    config_field="conversation",
     model_writable=True,
     minted_keys=_conversation_minted_keys,
+    say_text=_conversation_say_text,
     role_fields=("persona", "instructions", "model", "context_scope"),
 )
 
@@ -365,7 +382,6 @@ LLM = KindSpec(
     config_field="llm",
     result_key=_result_key_of("llm"),
     model_writable=True,
-    forbidden_declarations=_EXTRACTION_DECLARATIONS,
     dryrun_judged=False,
     check_state=_llm_check_state,
     lint_raw=_llm_lint_raw,
@@ -391,7 +407,6 @@ CALL = KindSpec(
     default_result_key=DEFAULT_CALL_RESULT_KEY,
     writer_label="the call executor",
     model_writable=True,
-    forbidden_declarations=("llm", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=_on_failure_check("call"),
     check_definition=_call_check_definition,
@@ -421,7 +436,6 @@ PARALLEL = KindSpec(
     result_key=_result_key_of("parallel"),
     default_result_key=DEFAULT_PARALLEL_RESULT_KEY,
     writer_label="the parallel executor",
-    forbidden_declarations=("llm", "call", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=_on_failure_check("parallel"),
     check_definition=_parallel_check_definition,
@@ -439,12 +453,6 @@ WAIT = KindSpec(
     result_key=_result_key_of("wait"),
     default_result_key=DEFAULT_WAIT_RESULT_KEY,
     writer_label="the wait executor",
-    forbidden_declarations=(
-        "llm",
-        "call",
-        "parallel",
-        *_EXTRACTION_DECLARATIONS,
-    ),
     dryrun_judged=False,
     check_state=_on_failure_check("wait", "on_failure", "on_timeout"),
     check_definition=_wait_check_definition,
@@ -467,12 +475,12 @@ def get_kind(name: str) -> KindSpec:
 
 
 def kind_of(state: Any) -> KindSpec:
-    """The first spec in ``KINDS`` whose config *state* sets, else the default kind.
+    """The first spec in ``KINDS`` whose config *state* sets, else ``CONVERSATION``.
 
     Reads ``state`` by ``getattr`` only; never raises.
     """
     for spec in KINDS:
-        if spec.config_field and getattr(state, spec.config_field, None) is not None:
+        if getattr(state, spec.config_field, None) is not None:
             return spec
     return CONVERSATION
 
@@ -481,12 +489,10 @@ def raw_kinds(state: dict[str, Any]) -> tuple[KindSpec, ...]:
     """The specs a RAW state dict holds a config for, in ``KINDS`` order.
 
     A kind is held when the dict's ``config_field`` value is a dict (the loader
-    refuses any other value). The default kind is never returned.
+    refuses any other value).
     """
     return tuple(
-        spec
-        for spec in KINDS
-        if spec.config_field and isinstance(state.get(spec.config_field), dict)
+        spec for spec in KINDS if isinstance(state.get(spec.config_field), dict)
     )
 
 
@@ -498,24 +504,16 @@ def declared_tool_names(states: Iterable[Any]) -> frozenset[str]:
 
 
 def state_problem(state: Any) -> str | None:
-    """The first rule of a kind that *state* breaks, as a message, else ``None``.
-
-    Judges every kind whose config the state holds, in ``KINDS`` order: the
-    forbidden declarations first, then the kind's ``check_state``. The message has
-    no state id; the State validator prefixes it.
+    """The first rule *state* breaks, as a message, else ``None``: it holds one form at
+    most, and its kind's ``check_state`` passes. The message has no state id.
     """
-    for spec in KINDS:
-        if not spec.config_field or getattr(state, spec.config_field, None) is None:
-            continue
-        conflicts = [
-            name for name in spec.forbidden_declarations if getattr(state, name, None)
-        ]
-        if conflicts:
-            return f"a {spec.name} state cannot also declare {conflicts}"
-        problem = spec.check_state(state)
-        if problem is not None:
-            return problem
-    return None
+    held = [
+        spec for spec in KINDS if getattr(state, spec.config_field, None) is not None
+    ]
+    if len(held) > 1:
+        others = [spec.name for spec in held[:-1]]
+        return f"a {held[-1].name} state cannot also declare {others}"
+    return held[0].check_state(state) if held else None
 
 
 def definition_problem(
@@ -523,15 +521,9 @@ def definition_problem(
 ) -> str | None:
     """The first cross-state rule of a kind that *state* breaks, else ``None``.
 
-    Judges the same kinds as ``state_problem``; the loader prefixes the state id.
+    The loader prefixes the state id.
     *evaluator* is the real ``TransitionEvaluator`` and *logic_keys* is
     ``definitions.logic_referenced_keys``, passed in because this leaf cannot
     import them.
     """
-    for spec in KINDS:
-        if not spec.config_field or getattr(state, spec.config_field, None) is None:
-            continue
-        problem = spec.check_definition(definition, state, evaluator, logic_keys)
-        if problem is not None:
-            return problem
-    return None
+    return kind_of(state).check_definition(definition, state, evaluator, logic_keys)

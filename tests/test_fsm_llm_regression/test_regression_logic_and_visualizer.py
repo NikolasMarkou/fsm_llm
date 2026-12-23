@@ -51,8 +51,10 @@ class TestFailedStartCleanup:
                 "start": {
                     "id": "start",
                     "description": "Start",
-                    "purpose": "Begin",
-                    "response_instructions": "Greet",
+                    "conversation": {
+                        "purpose": "Begin",
+                        "response_instructions": "Greet",
+                    },
                     "transitions": [
                         {"target_state": "end", "description": "Go to end"}
                     ],
@@ -60,7 +62,9 @@ class TestFailedStartCleanup:
                 "end": {
                     "id": "end",
                     "description": "End",
-                    "purpose": "Finish",
+                    "conversation": {
+                        "purpose": "Finish",
+                    },
                     "transitions": [],
                 },
             },
@@ -103,7 +107,9 @@ class TestEarlyTerminationRemoved:
         state = State(
             id="test_state",
             description="Test",
-            purpose="Test all transitions evaluated",
+            conversation={
+                "purpose": "Test all transitions evaluated",
+            },
             transitions=[
                 Transition(
                     target_state="low_priority",

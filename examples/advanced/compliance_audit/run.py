@@ -37,9 +37,11 @@ def build_fsm() -> dict:
             "audit_scope": {
                 "id": "audit_scope",
                 "description": "Define audit scope and objectives",
-                "purpose": "Establish what will be audited",
-                "extraction_instructions": "Extract 'organization_name' (entity being audited) and 'audit_type' (SOX, BSA/AML, GLBA, PCI DSS, or other).",
-                "response_instructions": "Introduce the audit engagement. Your expertise covers SOX, BSA/AML, GLBA data privacy, PCI DSS, and state-specific requirements. Findings are classified as: Critical (remediate within 30 days, board notification), Major (60 days, management action plan), Minor (90 days, tracking log), and Observation (best practice, no timeline). The firm uses a risk-based 6-phase process: Planning, Fieldwork, Analysis, Reporting, Remediation Tracking, and Follow-up. Average audit duration is 4-8 weeks. The firm has 98% client retention and zero post-audit enforcement actions. Working papers retained 7 years. Common findings: inadequate access controls (45% of audits), incomplete transaction monitoring (38%), insufficient documentation (52%), outdated policies (35%). Ask which organization is being audited and what type of compliance audit this is.",
+                "conversation": {
+                    "purpose": "Establish what will be audited",
+                    "extraction_instructions": "Extract 'organization_name' (entity being audited) and 'audit_type' (SOX, BSA/AML, GLBA, PCI DSS, or other).",
+                    "response_instructions": "Introduce the audit engagement. Your expertise covers SOX, BSA/AML, GLBA data privacy, PCI DSS, and state-specific requirements. Findings are classified as: Critical (remediate within 30 days, board notification), Major (60 days, management action plan), Minor (90 days, tracking log), and Observation (best practice, no timeline). The firm uses a risk-based 6-phase process: Planning, Fieldwork, Analysis, Reporting, Remediation Tracking, and Follow-up. Average audit duration is 4-8 weeks. The firm has 98% client retention and zero post-audit enforcement actions. Working papers retained 7 years. Common findings: inadequate access controls (45% of audits), incomplete transaction monitoring (38%), insufficient documentation (52%), outdated policies (35%). Ask which organization is being audited and what type of compliance audit this is.",
+                },
                 "transitions": [
                     {
                         "target_state": "access_controls",
@@ -57,9 +59,11 @@ def build_fsm() -> dict:
             "access_controls": {
                 "id": "access_controls",
                 "description": "Review access controls",
-                "purpose": "Assess user access management and authentication",
-                "extraction_instructions": "Extract 'access_control_status' (compliant, partial, or non-compliant) and 'mfa_implemented' (yes or no).",
-                "response_instructions": "Review access control measures. Ask about user provisioning/deprovisioning processes and multi-factor authentication implementation.",
+                "conversation": {
+                    "purpose": "Assess user access management and authentication",
+                    "extraction_instructions": "Extract 'access_control_status' (compliant, partial, or non-compliant) and 'mfa_implemented' (yes or no).",
+                    "response_instructions": "Review access control measures. Ask about user provisioning/deprovisioning processes and multi-factor authentication implementation.",
+                },
                 "transitions": [
                     {
                         "target_state": "data_protection",
@@ -77,9 +81,11 @@ def build_fsm() -> dict:
             "data_protection": {
                 "id": "data_protection",
                 "description": "Review data protection controls",
-                "purpose": "Assess data encryption, retention, and privacy",
-                "extraction_instructions": "Extract 'encryption_at_rest' (yes or no) and 'data_retention_policy' (whether a formal policy exists).",
-                "response_instructions": "Assess data protection measures. Ask about encryption for data at rest and in transit. Ask about data retention and disposal policies.",
+                "conversation": {
+                    "purpose": "Assess data encryption, retention, and privacy",
+                    "extraction_instructions": "Extract 'encryption_at_rest' (yes or no) and 'data_retention_policy' (whether a formal policy exists).",
+                    "response_instructions": "Assess data protection measures. Ask about encryption for data at rest and in transit. Ask about data retention and disposal policies.",
+                },
                 "transitions": [
                     {
                         "target_state": "documentation",
@@ -97,9 +103,11 @@ def build_fsm() -> dict:
             "documentation": {
                 "id": "documentation",
                 "description": "Review policy documentation",
-                "purpose": "Verify completeness of compliance documentation",
-                "extraction_instructions": "Extract 'policies_current' (yes or no, whether policies are up to date) and 'last_review_date' (when policies were last reviewed).",
-                "response_instructions": "Review policy documentation. Ask if compliance policies are current and when they were last reviewed. Ask about the policy review cadence.",
+                "conversation": {
+                    "purpose": "Verify completeness of compliance documentation",
+                    "extraction_instructions": "Extract 'policies_current' (yes or no, whether policies are up to date) and 'last_review_date' (when policies were last reviewed).",
+                    "response_instructions": "Review policy documentation. Ask if compliance policies are current and when they were last reviewed. Ask about the policy review cadence.",
+                },
                 "transitions": [
                     {
                         "target_state": "audit_report",
@@ -117,9 +125,11 @@ def build_fsm() -> dict:
             "audit_report": {
                 "id": "audit_report",
                 "description": "Generate audit summary report",
-                "purpose": "Present findings and recommendations",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize audit findings: organization, audit type, access control status, MFA, encryption, data retention, policy currency, and last review. Classify overall compliance posture and list recommended remediation actions with priorities.",
+                "conversation": {
+                    "purpose": "Present findings and recommendations",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize audit findings: organization, audit type, access control status, MFA, encryption, data retention, policy currency, and last review. Classify overall compliance posture and list recommended remediation actions with priorities.",
+                },
                 "transitions": [],
             },
         },

@@ -38,9 +38,11 @@ GREETER = {
         "greeting": {
             "id": "greeting",
             "description": "Ask for the user's name",
-            "purpose": "Collect the name",
-            "extraction_instructions": "Extract the user's name as `name`",
-            "response_instructions": "Greet the user and ask for their name",
+            "conversation": {
+                "purpose": "Collect the name",
+                "extraction_instructions": "Extract the user's name as `name`",
+                "response_instructions": "Greet the user and ask for their name",
+            },
             "transitions": [
                 {"target_state": "farewell", "description": "The name is known",
                  "conditions": [{"description": "name is set",
@@ -51,8 +53,10 @@ GREETER = {
         "farewell": {
             "id": "farewell",
             "description": "End of the conversation",
-            "purpose": "Say goodbye",
-            "response_instructions": "Say goodbye, using the name",
+            "conversation": {
+                "purpose": "Say goodbye",
+                "response_instructions": "Say goodbye, using the name",
+            },
         },
     },
 }

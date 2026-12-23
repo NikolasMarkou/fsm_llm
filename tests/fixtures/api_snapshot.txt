@@ -120,6 +120,16 @@ fsm_llm.Conversation class(BaseModel)
   def search(self, query: str, limit: int = 5) -> list[dict[str, str]]
 fsm_llm.ConversationBusyError class(FSMError)
   def __init__(self, message: str, conversation_id: str | None = None, **kwargs)
+fsm_llm.ConversationStateConfig class(BaseModel)
+  field purpose: str required
+  field extraction_instructions: str | None = None
+  field response_instructions: str | None = None
+  field required_context_keys: list[str] | None = None
+  field extraction_retries: int = 1
+  field extraction_confidence_threshold: float = 0.0
+  field field_extractions: list[FieldExtractionConfig] | None = None
+  field classification_extractions: list[ClassificationExtractionConfig] | None = None
+  field say: str | None = None
 fsm_llm.DEFAULT_BUFFERS = ('core', 'scratch', 'environment', 'reasoning')
 fsm_llm.DEFAULT_HIDDEN_BUFFERS = {'metadata'}
 fsm_llm.DataExtractionPromptBuilder class(BasePromptBuilder)
@@ -146,7 +156,7 @@ fsm_llm.FSMDefinition class(BaseModel)
   field description: str required
   field states: dict[str, State] required
   field initial_state: str required
-  field version: str = '5.0'
+  field version: str = '6.0'
   field persona: str | None = None
   field handler_only_keys: list[str] = factory
   field roles: dict[str, Role] = factory
@@ -364,17 +374,10 @@ fsm_llm.RunBudgetExceededError class(FSMError)
 fsm_llm.State class(BaseModel)
   field id: str required
   field description: str required
-  field purpose: str required
-  field extraction_instructions: str | None = None
-  field response_instructions: str | None = None
   field transitions: list[Transition] = factory
-  field required_context_keys: list[str] | None = None
-  field extraction_retries: int = 1
-  field extraction_confidence_threshold: float = 0.0
   field transition_classification: dict[str, Any] | None = None
-  field field_extractions: list[FieldExtractionConfig] | None = None
-  field classification_extractions: list[ClassificationExtractionConfig] | None = None
   field context_scope: ContextScope | None = None
+  field conversation: ConversationStateConfig | None = None
   field llm: LLMStateConfig | None = None
   field call: CallStateConfig | None = None
   field parallel: ParallelStateConfig | None = None
@@ -382,7 +385,6 @@ fsm_llm.State class(BaseModel)
   field role: str | None = None
   field set: dict[str, Any] | None = None
   field clear: list[str] | None = None
-  field say: str | None = None
   field result: StateResult | None = None
   field origin: str | None = None
   property kind
@@ -834,7 +836,7 @@ fsm_llm.core.definitions.executable_pattern.apply_variants def(body: GraphBody, 
 fsm_llm.core.definitions.executable_pattern.resolve_options def(body: GraphBody, given: Mapping[str, Any] | None) -> dict[str, Any]
 # fsm_llm.core.definitions.schema
 fsm_llm.core.definitions.schema.EXECUTABLE_SCHEMA_ID = 'fsm-llm/executable'
-fsm_llm.core.definitions.schema.SCHEMA_VERSION_DEFAULT = '5.0'
+fsm_llm.core.definitions.schema.SCHEMA_VERSION_DEFAULT = '6.0'
 fsm_llm.core.definitions.schema.parse_version def(text: object) -> tuple[int, int] | None
 # fsm_llm.agents
 fsm_llm.agents.Agent class(AgentVerdict, AgentRunContext)

@@ -111,8 +111,8 @@ class ClassificationSchema(BaseModel):
 class ClassificationExtractionConfig(ClassificationSchema):
     """Configuration for classification-based extraction of a categorical value.
 
-    Declared on a :class:`State` via ``classification_extractions`` to classify
-    user input into predefined categories and store the result in context.
+    Declared in the conversation of a state via ``classification_extractions`` to
+    classify user input into predefined categories and store the result in context.
     Runs during Pass 1 alongside field extractions, before transition evaluation.
 
     The intent set (``intents``, ``fallback_intent``, ``confidence_threshold``

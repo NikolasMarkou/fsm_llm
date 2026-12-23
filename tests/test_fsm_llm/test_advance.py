@@ -34,6 +34,7 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import MockLLM2Interface
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm.support import _TWO_STATE
 
 _REPLY = "Here is the plan for your trip."
@@ -101,14 +102,16 @@ def _state(
     transitions: list[dict[str, Any]] | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
-    return {
-        "id": state_id,
-        "description": f"State {state_id}",
-        "purpose": f"Purpose of {state_id}",
-        "response_instructions": "Tell the user the plan." if speaks else "",
-        "transitions": transitions or [],
-        **extra,
-    }
+    return raw_state(
+        {
+            "id": state_id,
+            "description": f"State {state_id}",
+            "purpose": f"Purpose of {state_id}",
+            "response_instructions": "Tell the user the plan." if speaks else "",
+            "transitions": transitions or [],
+            **extra,
+        }
+    )
 
 
 def _when_set(target: str, key: str, priority: int = 100) -> dict[str, Any]:
@@ -404,7 +407,10 @@ class TestAdvanceEventParity:
 
     def test_blocked_never_moves(self):
         fsm = _trip_fsm()
-        fsm["states"]["collect"]["required_context_keys"] = ["city", "days"]
+        fsm["states"]["collect"]["conversation"]["required_context_keys"] = [
+            "city",
+            "days",
+        ]
         fsm["states"]["collect"]["transitions"] = [_when_set("plan", "days")]
         step, step_state = self._events(fsm, {"city": "Paris"}, step=True)
         turn, turn_state = self._events(fsm, {"city": "Paris"}, step=False)
@@ -473,7 +479,10 @@ class TestAdvanceExtraction:
 
     def test_handler_only_keys_are_never_extracted(self):
         fsm = _trip_fsm(handler_only_keys=["is_admin"])
-        fsm["states"]["collect"]["required_context_keys"] = ["city", "is_admin"]
+        fsm["states"]["collect"]["conversation"]["required_context_keys"] = [
+            "city",
+            "is_admin",
+        ]
         llm = _ScriptedLLM({"city": "Paris", "is_admin": True})
         api, conv_id = _start(fsm, llm)
         api.advance(conv_id)
@@ -494,7 +503,9 @@ class TestAdvanceBulkNeverOverwrites:
     def _fsm(self) -> dict[str, Any]:
         fsm = _trip_fsm()
         collect = fsm["states"]["collect"]
-        collect["extraction_instructions"] = "Extract the city and the budget."
+        collect["conversation"]["extraction_instructions"] = (
+            "Extract the city and the budget."
+        )
         collect["transitions"] = [_when_set("plan", "approved")]
         return fsm
 
@@ -745,7 +756,9 @@ class TestStepResponsePrompt:
     def test_greeting_prompt_keeps_the_conversational_wording(self):
         llm = _ScriptedLLM()
         fsm = _trip_fsm()
-        fsm["states"]["collect"]["response_instructions"] = "Ask for the city."
+        fsm["states"]["collect"]["conversation"]["response_instructions"] = (
+            "Ask for the city."
+        )
         api = API.from_definition(fsm, llm_interface=llm)
 
         api.start_conversation()

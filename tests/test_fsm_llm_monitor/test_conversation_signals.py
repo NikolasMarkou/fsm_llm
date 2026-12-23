@@ -15,10 +15,18 @@ _FSM = {
         "a": {
             "id": "a",
             "description": "a",
-            "purpose": "p",
+            "conversation": {
+                "purpose": "p",
+            },
             "transitions": [{"target_state": "b", "description": "go", "priority": 1}],
         },
-        "b": {"id": "b", "description": "b", "purpose": "p"},
+        "b": {
+            "id": "b",
+            "description": "b",
+            "conversation": {
+                "purpose": "p",
+            },
+        },
     },
 }
 

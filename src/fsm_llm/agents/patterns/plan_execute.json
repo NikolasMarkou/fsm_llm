@@ -35,24 +35,26 @@
         "plan": {
           "id": "plan",
           "description": "Decompose the task into a sequence of steps",
-          "purpose": "Create an actionable plan to solve the task",
-          "required_context_keys": [
-            "plan_steps"
-          ],
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "plan_steps",
-              "field_type": "list",
-              "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations' values in the 'Already extracted:' context. {{plan_steps_instructions}}",
-              "context_keys": [
-                "task",
-                "observations"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Create an actionable plan to solve the task",
+            "required_context_keys": [
+              "plan_steps"
+            ],
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "plan_steps",
+                "field_type": "list",
+                "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations' values in the 'Already extracted:' context. {{plan_steps_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "describe_step",
@@ -72,8 +74,6 @@
         "describe_step": {
           "id": "describe_step",
           "description": "Describe the first step of the plan",
-          "purpose": "Bound the plan and name the current step",
-          "response_instructions": "",
           "call": {
             "target": "plan_execute_describe",
             "inputs": {
@@ -153,45 +153,47 @@
         "execute_step": {
           "id": "execute_step",
           "description": "Execute the current plan step",
-          "purpose": "Produce a result for the current step using tools or LLM",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "tool_name",
-              "field_type": "str",
-              "extraction_instructions": "Extract the 'tool_name' field. {{step_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "current_step_description",
-                "step_results"
-              ]
-            },
-            {
-              "field_name": "tool_input",
-              "field_type": "dict",
-              "extraction_instructions": "Extract the 'tool_input' field. {{step_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "current_step_description",
-                "step_results"
-              ]
-            },
-            {
-              "field_name": "step_result",
-              "field_type": "str",
-              "extraction_instructions": "Extract the 'step_result' field (str) from the task and the 'task', 'observations', 'current_step_description', 'step_results' values in the 'Already extracted:' context. {{step_result_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "current_step_description",
-                "step_results"
-              ],
-              "required": false
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Produce a result for the current step using tools or LLM",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "tool_name",
+                "field_type": "str",
+                "extraction_instructions": "Extract the 'tool_name' field. {{step_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "current_step_description",
+                  "step_results"
+                ]
+              },
+              {
+                "field_name": "tool_input",
+                "field_type": "dict",
+                "extraction_instructions": "Extract the 'tool_input' field. {{step_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "current_step_description",
+                  "step_results"
+                ]
+              },
+              {
+                "field_name": "step_result",
+                "field_type": "str",
+                "extraction_instructions": "Extract the 'step_result' field (str) from the task and the 'task', 'observations', 'current_step_description', 'step_results' values in the 'Already extracted:' context. {{step_result_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "current_step_description",
+                  "step_results"
+                ],
+                "required": false
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "check_result",
@@ -206,8 +208,6 @@
         "check_result": {
           "id": "check_result",
           "description": "Run the step's tool and assess the result",
-          "purpose": "Determine if step succeeded and whether to continue, replan, or synthesize",
-          "response_instructions": "",
           "call": {
             "target": "plan_execute_check",
             "inputs": {
@@ -322,8 +322,6 @@
         "recorded": {
           "id": "recorded",
           "description": "Write down what the call returned and route",
-          "purpose": "Continue, replan or synthesize",
-          "response_instructions": "",
           "set": {
             "agent_trace": {
               "merge": [
@@ -450,8 +448,6 @@
         "check_failed": {
           "id": "check_failed",
           "description": "The step could not be run or checked",
-          "purpose": "End the plan without repeating the step",
-          "response_instructions": "",
           "set": {
             "all_steps_complete": true,
             "forced_stop_reason": "no_result"
@@ -467,23 +463,25 @@
         "replan": {
           "id": "replan",
           "description": "Revise the remaining plan after a step failure",
-          "purpose": "Incorporate lessons from the failure into a revised plan",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "plan_steps",
-              "field_type": "list",
-              "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations', 'step_results', 'previous_plan_steps' values in the 'Already extracted:' context. {{replan_steps_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "step_results",
-                "previous_plan_steps"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Incorporate lessons from the failure into a revised plan",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "plan_steps",
+                "field_type": "list",
+                "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations', 'step_results', 'previous_plan_steps' values in the 'Already extracted:' context. {{replan_steps_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "step_results",
+                  "previous_plan_steps"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "describe_step",
@@ -503,8 +501,10 @@
         "synthesize": {
           "id": "synthesize",
           "description": "Combine all step results into a final answer",
-          "purpose": "Produce a comprehensive answer from all step results",
-          "response_instructions": "Present a clear, complete answer that integrates results from all plan steps. Reference specific step results as evidence.",
+          "conversation": {
+            "purpose": "Produce a comprehensive answer from all step results",
+            "response_instructions": "Present a clear, complete answer that integrates results from all plan steps. Reference specific step results as evidence."
+          },
           "transitions": []
         }
       },
@@ -521,7 +521,7 @@
         "current_step_description",
         "previous_plan_steps"
       ],
-      "version": "5.0"
+      "version": "6.0"
     },
     "options_schema": {
       "type": "object",
@@ -540,15 +540,15 @@
       "without_tools": [
         {
           "op": "remove",
-          "path": "/states/execute_step/field_extractions/1"
+          "path": "/states/execute_step/conversation/field_extractions/1"
         },
         {
           "op": "remove",
-          "path": "/states/execute_step/field_extractions/0"
+          "path": "/states/execute_step/conversation/field_extractions/0"
         },
         {
           "op": "replace",
-          "path": "/states/execute_step/field_extractions/0/required",
+          "path": "/states/execute_step/conversation/field_extractions/0/required",
           "value": true
         }
       ]

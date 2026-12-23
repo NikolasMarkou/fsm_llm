@@ -65,15 +65,15 @@ def _member(
             "work": {
                 "id": "work",
                 "description": "work",
-                "purpose": "work on the task",
-                "response_instructions": f"You are the member {name}.",
+                "conversation": {
+                    "purpose": "work on the task",
+                    "response_instructions": f"You are the member {name}.",
+                },
                 "transitions": [{"target_state": "end", "description": "done"}],
             },
             "end": {
                 "id": "end",
                 "description": "end",
-                "purpose": "hand over or finish",
-                "response_instructions": "",
                 "set": {
                     "answer": f"{name} answered" if answer is None else answer,
                     "handoff": _handoff(to, message, context),

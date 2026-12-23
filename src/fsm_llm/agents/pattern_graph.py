@@ -286,7 +286,8 @@ def carry_cut_off(api: Any, conversation_id: str, step: int) -> None:
             api.update_context(conversation_id, {CARRIED_CUT_OFF: {}})
         return
     state = api.fsm_definition.states.get(api.get_current_state(conversation_id))
-    if state is None or not (state.response_instructions or state.say):
+    form = None if state is None else state.conversation
+    if form is None or not (form.response_instructions or form.say):
         return  # the previous step was silent: its (empty) record says nothing about the answer
     record = raw.get(CONTEXT_KEY_CUT_OFF)
     record = dict(record) if isinstance(record, dict) else {}

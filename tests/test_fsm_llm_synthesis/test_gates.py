@@ -38,7 +38,7 @@ def _dead_bool_edge(data: dict[str, Any]) -> None:
     """The one answer is a bool and its gate wants the text "yes": G3 and G4
     accept it (a value test is satisfiable to them), the evaluator never does."""
     ask = data["states"]["ask"]
-    ask["field_extractions"][0]["field_type"] = "bool"
+    ask["conversation"]["field_extractions"][0]["field_type"] = "bool"
     ask["transitions"][0]["conditions"][0]["logic"] = {"==": [{"var": "answer"}, "yes"]}
 
 
@@ -273,7 +273,7 @@ class TestOperatorNote:
         assert text == old
 
     def test_a_real_validation_rule_refusal_keeps_its_defanged_tail(self, valid_fsm):
-        field = valid_fsm["states"]["ask"]["field_extractions"][0]
+        field = valid_fsm["states"]["ask"]["conversation"]["field_extractions"][0]
         field["validation_rules"] = {"bogus": 1}
         (finding,) = _run(valid_fsm).findings
         assert "Allowed: [" in finding.message and "Unsupported" not in finding.message
@@ -401,8 +401,6 @@ def _old_abort_form(s):
     s["states"]["abort"] = {
         "id": "abort",
         "description": "d",
-        "purpose": "p",
-        "response_instructions": "",
     }
     s["states"]["ask"]["transitions"].append(
         {
@@ -470,7 +468,9 @@ def _missing_and_test(valid_fsm: dict[str, Any]) -> GateReport:
     cond = valid_fsm["states"]["ask"]["transitions"][0]["conditions"][0]
     cond["requires_context_keys"] = ["answer"]
     cond["logic"] = {"and": [{"missing": ["answer"]}, {">=": [{"var": "answer"}, 1]}]}
-    valid_fsm["states"]["ask"]["field_extractions"][0]["field_type"] = "int"
+    valid_fsm["states"]["ask"]["conversation"]["field_extractions"][0]["field_type"] = (
+        "int"
+    )
     return _run(valid_fsm)
 
 
@@ -572,7 +572,7 @@ def _branching(second: Any) -> dict[str, Any]:
 
     fsm = good_fsm()
     ask, done = fsm["states"]["ask"], fsm["states"].pop("done")
-    ask["field_extractions"][0]["field_name"] = "urgency"
+    ask["conversation"]["field_extractions"][0]["field_name"] = "urgency"
     high = {"==": [{"var": "urgency"}, "high"]}
     ask["transitions"] = [
         {

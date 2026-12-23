@@ -164,7 +164,9 @@ def test_a_flow_that_asks_a_model_with_none_configured_is_refused(
 ) -> None:
     monkeypatch.delenv("LLM_MODEL", raising=False)
     with pytest.raises(ModelNotConfiguredError):
-        Workflow("k").state("talk", {"response_instructions": "Say hi"}).api()
+        Workflow("k").state(
+            "talk", {"conversation": {"response_instructions": "Say hi"}}
+        ).api()
 
 
 def test_a_spent_budget_is_a_result_not_a_raise() -> None:

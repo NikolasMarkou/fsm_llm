@@ -27,9 +27,10 @@ from fsm_llm.engine.kinds.conversation.executor import (
     ConversationPass1,
 )
 from tests.conftest import compact_param_id
+from tests.state_shapes import raw_state
 
 # fsm_id of ``_golden()``, captured on the parent commit before the field existed.
-GOLDEN_FSM_ID = "fsm_Golden_043181d0"
+GOLDEN_FSM_ID = "fsm_Golden_a0a2d5d7"
 
 
 def _golden() -> dict[str, Any]:
@@ -41,11 +42,19 @@ def _golden() -> dict[str, Any]:
             "a": {
                 "id": "a",
                 "description": "x",
-                "purpose": "p",
-                "response_instructions": "hi",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "hi",
+                },
                 "transitions": [{"target_state": "b", "description": "go"}],
             },
-            "b": {"id": "b", "description": "y", "purpose": "q"},
+            "b": {
+                "id": "b",
+                "description": "y",
+                "conversation": {
+                    "purpose": "q",
+                },
+            },
         },
     }
 
@@ -67,7 +76,6 @@ def _synth_state(
     state: dict[str, Any] = {
         "id": "solve",
         "description": "Obtain and run a procedure",
-        "purpose": "Run the synthesized procedure",
         "synthesize": _synth() if config is None else config,
         "transitions": [
             {
@@ -101,7 +109,7 @@ def _synth_state(
             },
         ],
     }
-    state.update(state_overrides)
+    state = raw_state({**state, **state_overrides})
     return state
 
 
@@ -114,22 +122,28 @@ def _parent(config: dict[str, Any] | None = None, **state_overrides: Any):
             "start": {
                 "id": "start",
                 "description": "greet",
-                "purpose": "greet the user",
-                "response_instructions": "Say hello",
+                "conversation": {
+                    "purpose": "greet the user",
+                    "response_instructions": "Say hello",
+                },
                 "transitions": [{"target_state": "solve", "description": "go"}],
             },
             "solve": _synth_state(config, **state_overrides),
             "done": {
                 "id": "done",
                 "description": "finished",
-                "purpose": "wrap up",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "wrap up",
+                    "response_instructions": "Say goodbye",
+                },
             },
             "apology": {
                 "id": "apology",
                 "description": "failed",
-                "purpose": "apologise",
-                "response_instructions": "Apologise",
+                "conversation": {
+                    "purpose": "apologise",
+                    "response_instructions": "Apologise",
+                },
             },
         },
     }
@@ -191,7 +205,9 @@ class TestSynthesizeLoads:
         raw["states"]["solve__run"] = {
             "id": "solve__run",
             "description": "x",
-            "purpose": "p",
+            "conversation": {
+                "purpose": "p",
+            },
         }
         with pytest.raises(ValidationError, match=r"solve__run.*already uses"):
             FSMDefinition(**raw)
@@ -336,7 +352,6 @@ def _completion_state(state_id: str, **completion: Any) -> dict[str, Any]:
     return {
         "id": state_id,
         "description": "a completion turn",
-        "purpose": "p",
         "llm": {"response_format_key": "_fmt", **completion},
         "transitions": [{"target_state": "done", "description": "go"}],
     }

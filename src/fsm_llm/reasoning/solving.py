@@ -88,7 +88,8 @@ def solve_graph(registry: ExecutableRegistry) -> SolveGraph:
     classify = states[OrchestratorStates.CLASSIFY]["call"]
     execute = states[OrchestratorStates.EXECUTE_REASONING]["call"]
     classifier = load_fsm("classifier")
-    (entry,) = classifier["states"]["recommend_strategy"]["classification_extractions"]
+    form = classifier["states"]["recommend_strategy"]["conversation"]
+    (entry,) = form["classification_extractions"]
     # Intents and call targets come from the SAME list; never build or filter one separately, or type strategy names into the prompt text again.
     execute["choose"]["targets"] = [choice.target_id for choice in choices]
     execute["choose"]["fallback"] = analytical.target_id

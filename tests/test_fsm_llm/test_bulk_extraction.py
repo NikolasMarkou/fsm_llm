@@ -104,7 +104,7 @@ def _str_color_fsm() -> dict:
     """repro2/repro3: `favorite_color` is a declared `str` config, `nickname`
     is named only in `extraction_instructions`."""
     fsm = _correction_fsm()
-    fsm["states"]["profile"]["field_extractions"] = [
+    fsm["states"]["profile"]["conversation"]["field_extractions"] = [
         {
             "field_name": "favorite_color",
             "field_type": "str",
@@ -142,9 +142,11 @@ def _bulk_only_fsm() -> dict:
             "s": {
                 "id": "s",
                 "description": "d",
-                "purpose": "collect",
-                "extraction_instructions": "Extract the topic the user mentions.",
-                "response_instructions": "Reply.",
+                "conversation": {
+                    "purpose": "collect",
+                    "extraction_instructions": "Extract the topic the user mentions.",
+                    "response_instructions": "Reply.",
+                },
                 "transitions": [
                     {"target_state": "s", "description": "stay", "priority": 100},
                     {"target_state": "done", "description": "bye", "priority": 1},
@@ -153,8 +155,10 @@ def _bulk_only_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "Bye.",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "Bye.",
+                },
                 "transitions": [],
             },
         },
@@ -417,7 +421,7 @@ def _no_config_fsm() -> dict:
     from tests.test_fsm_llm.support import _correction_fsm
 
     fsm = _correction_fsm()
-    del fsm["states"]["profile"]["required_context_keys"]
+    del fsm["states"]["profile"]["conversation"]["required_context_keys"]
     return fsm
 
 
@@ -512,10 +516,12 @@ def _confirm_fsm() -> dict:
             "collect_name": {
                 "id": "collect_name",
                 "description": "collect name",
-                "purpose": "collect name",
-                "extraction_instructions": "Extract the user's name (user_name).",
-                "required_context_keys": ["user_name"],
-                "response_instructions": "Ask for the name.",
+                "conversation": {
+                    "purpose": "collect name",
+                    "extraction_instructions": "Extract the user's name (user_name).",
+                    "required_context_keys": ["user_name"],
+                    "response_instructions": "Ask for the name.",
+                },
                 "transitions": [
                     {
                         "target_state": "confirm",
@@ -530,13 +536,15 @@ def _confirm_fsm() -> dict:
             "confirm": {
                 "id": "confirm",
                 "description": "confirm the name",
-                "purpose": "confirm",
-                "extraction_instructions": (
-                    "Extract the user's name (user_name) and whether they want "
-                    "to change it (wants_change)."
-                ),
-                "required_context_keys": ["wants_change"],
-                "response_instructions": "Confirm the name.",
+                "conversation": {
+                    "purpose": "confirm",
+                    "extraction_instructions": (
+                        "Extract the user's name (user_name) and whether they want "
+                        "to change it (wants_change)."
+                    ),
+                    "required_context_keys": ["wants_change"],
+                    "response_instructions": "Confirm the name.",
+                },
                 "transitions": [
                     {
                         "target_state": "collect_name",
@@ -561,8 +569,10 @@ def _confirm_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "end",
-                "purpose": "end",
-                "response_instructions": "Done.",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "Done.",
+                },
                 "transitions": [],
             },
         },
@@ -645,16 +655,18 @@ def _scoped_fsm(read_keys: list[str] | None) -> dict:
     state = {
         "id": "triage",
         "description": "d",
-        "purpose": "p",
-        "extraction_instructions": "extract issue",
-        "field_extractions": [
-            {
-                "field_name": "issue",
-                "field_type": "str",
-                "extraction_instructions": "the issue",
-            }
-        ],
-        "response_instructions": "reply",
+        "conversation": {
+            "purpose": "p",
+            "extraction_instructions": "extract issue",
+            "field_extractions": [
+                {
+                    "field_name": "issue",
+                    "field_type": "str",
+                    "extraction_instructions": "the issue",
+                }
+            ],
+            "response_instructions": "reply",
+        },
         "transitions": [
             {
                 "target_state": "done",
@@ -682,8 +694,10 @@ def _scoped_fsm(read_keys: list[str] | None) -> dict:
             "done": {
                 "id": "done",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "r",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "r",
+                },
                 "transitions": [],
             },
         },

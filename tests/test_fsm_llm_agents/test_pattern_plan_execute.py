@@ -207,14 +207,14 @@ class TestTheFsmOfARun:
         fsm = fsm_for_run(agent, "a task", {"ignored": 1})
 
         assert fsm == build_plan_execute_fsm(agent.tools, "a task")
-        fields = fsm["states"]["execute_step"]["field_extractions"]
+        fields = fsm["states"]["execute_step"]["conversation"]["field_extractions"]
         assert [f["field_name"] for f in fields] == [
             "tool_name",
             "tool_input",
             "step_result",
         ]
         assert "- search: Tool search" in fields[0]["extraction_instructions"]
-        plan = fsm["states"]["plan"]["field_extractions"][0]
+        plan = fsm["states"]["plan"]["conversation"]["field_extractions"][0]
         assert plan["context_keys"] == ["task", "observations"]
 
     def test_the_variant_is_derived_never_an_option(self):

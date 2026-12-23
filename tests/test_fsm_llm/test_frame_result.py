@@ -8,16 +8,19 @@ from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.testing import MockLLM2Interface
+from tests.state_shapes import raw_state
 
 
 def _leaf(name: str, **extra: Any) -> dict[str, Any]:
-    return {
-        "id": name,
-        "description": name,
-        "purpose": name,
-        "response_instructions": "",
-        **extra,
-    }
+    return raw_state(
+        {
+            "id": name,
+            "description": name,
+            "purpose": name,
+            "response_instructions": "",
+            **extra,
+        }
+    )
 
 
 def _edge(to: str, priority: int, *statuses: str) -> dict[str, Any]:
@@ -64,7 +67,7 @@ _HOST = {
     "name": "host",
     "description": "One call",
     "initial_state": "ask",
-    "version": "5.0",
+    "version": "6.0",
     "states": {
         "ask": _leaf(
             "ask",

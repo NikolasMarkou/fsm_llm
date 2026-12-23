@@ -36,22 +36,26 @@ def _fsm() -> dict[str, Any]:
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "ask",
-                "response_instructions": "Reply.",
-                "field_extractions": [
-                    {
-                        "field_name": "mood",
-                        "field_type": "str",
-                        "extraction_instructions": "The user's mood.",
-                    }
-                ],
+                "conversation": {
+                    "purpose": "ask",
+                    "response_instructions": "Reply.",
+                    "field_extractions": [
+                        {
+                            "field_name": "mood",
+                            "field_type": "str",
+                            "extraction_instructions": "The user's mood.",
+                        }
+                    ],
+                },
                 "transitions": [{"target_state": "b", "description": "go"}],
             },
             "b": {
                 "id": "b",
                 "description": "b",
-                "purpose": "end",
-                "response_instructions": "Bye.",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "Bye.",
+                },
             },
         },
     }

@@ -25,6 +25,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 from fsm_llm.core.state_kinds import KINDS, get_kind, kind_of
 from tests.conftest import compact_param_id
+from tests.state_shapes import raw_state
 
 _STATUS = {"var": "call_result.status"}
 
@@ -80,12 +81,11 @@ def _call_state(
     state: dict[str, Any] = {
         "id": "work",
         "description": "Call a target",
-        "purpose": "Run the target",
         "call": _call() if config is None else config,
         "transitions": [_ok_edge(), _failure_edge()],
     }
     state.update(state_overrides)
-    return state
+    return raw_state(state)
 
 
 def _parent(
@@ -103,22 +103,28 @@ def _parent(
             "start": {
                 "id": "start",
                 "description": "greet",
-                "purpose": "greet the user",
-                "response_instructions": "Say hello",
+                "conversation": {
+                    "purpose": "greet the user",
+                    "response_instructions": "Say hello",
+                },
                 "transitions": [{"target_state": "work", "description": "go"}],
             },
             "work": _call_state(config, **state_overrides),
             "done": {
                 "id": "done",
                 "description": "finished",
-                "purpose": "wrap up",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "wrap up",
+                    "response_instructions": "Say goodbye",
+                },
             },
             "apology": {
                 "id": "apology",
                 "description": "failed",
-                "purpose": "apologise",
-                "response_instructions": "Apologise",
+                "conversation": {
+                    "purpose": "apologise",
+                    "response_instructions": "Apologise",
+                },
             },
             **(extra_states or {}),
         },
@@ -206,11 +212,9 @@ class TestCallLoads:
 
 
 class TestTheDefinitionVersion:
-    def test_the_default_is_5_0(self):
-        # 4.3 was the default of the `call` field, 4.4 that of the roles (plan 32019baf), 5.0
-        # that of the arrival fields (plan 31d45e86)
-        assert SCHEMA_VERSION_DEFAULT == "5.0"
-        assert FSMDefinition(**_parent()).version == "5.0"
+    def test_the_default_is_6_0(self):
+        assert SCHEMA_VERSION_DEFAULT == "6.0"
+        assert FSMDefinition(**_parent()).version == "6.0"
 
     def test_an_omitted_version_moves_no_fsm_id(self):
         """The hash is `model_dump(exclude_defaults=True)`: the default is not in it."""
@@ -222,14 +226,22 @@ class TestTheDefinitionVersion:
                 "a": {
                     "id": "a",
                     "description": "x",
-                    "purpose": "p",
-                    "response_instructions": "hi",
+                    "conversation": {
+                        "purpose": "p",
+                        "response_instructions": "hi",
+                    },
                     "transitions": [{"target_state": "b", "description": "go"}],
                 },
-                "b": {"id": "b", "description": "y", "purpose": "q"},
+                "b": {
+                    "id": "b",
+                    "description": "y",
+                    "conversation": {
+                        "purpose": "q",
+                    },
+                },
             },
         }
-        assert API.process_fsm_definition(plain)[1] == "fsm_Golden_043181d0"
+        assert API.process_fsm_definition(plain)[1] == "fsm_Golden_a0a2d5d7"
 
     def test_a_call_state_changes_only_its_own_fsm_id(self):
         _, with_field = API.process_fsm_definition(_parent())
@@ -409,25 +421,8 @@ class TestCallRefusals:
 class TestCallStateRules:
     def test_excluded_fields(self, subtests):
         for conflict in [
-            {"required_context_keys": ["k"]},
-            {"extraction_instructions": "extract something"},
-            {
-                "field_extractions": [
-                    {"field_name": "f", "extraction_instructions": "get f"}
-                ]
-            },
-            {
-                "classification_extractions": [
-                    {
-                        "field_name": "c",
-                        "intents": [
-                            {"name": "a", "description": "A"},
-                            {"name": "b", "description": "B"},
-                        ],
-                        "fallback_intent": "a",
-                    }
-                ]
-            },
+            {"conversation": {"purpose": "p", "response_instructions": "Working."}},
+            {"conversation": {"purpose": "p", "required_context_keys": ["k"]}},
             {"llm": {"response_format_key": "_fmt"}},
             {
                 "synthesize": {
@@ -598,7 +593,6 @@ class TestHostKeysMayNotBeResultOwned:
         completion = {
             "id": "answer_state",
             "description": "a completion turn",
-            "purpose": "p",
             "llm": {"response_format_key": "_fmt", "result_key": "answer_slot"},
             "transitions": [{"target_state": "done", "description": "go"}],
         }

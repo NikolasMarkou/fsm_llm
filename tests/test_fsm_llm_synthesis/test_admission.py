@@ -31,7 +31,6 @@ def _with_call(target: str, *, on_failure: str = "done") -> dict[str, Any]:
     fsm["states"]["use"] = {
         "id": "use",
         "description": "call the helper",
-        "purpose": "call the helper",
         "call": {"target": target, "on_failure": on_failure},
         "transitions": [
             {

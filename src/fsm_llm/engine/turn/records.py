@@ -43,11 +43,12 @@ def _record_transition_classification(
 
 
 def _is_silent(state: State) -> bool:
-    """True when ``state`` says nothing: ``response_instructions`` is ``""``.
+    """True when ``state`` says nothing: it has no conversation, or one whose
+    ``response_instructions`` is ``""``.
 
     ``None`` (the field left out) is not silent: that state gets a default reply prompt.
     """
-    return state.response_instructions is not None and not state.response_instructions
+    return state.conversation is None or state.conversation.response_instructions == ""
 
 
 _NOT_CAPTURED: Any = object()

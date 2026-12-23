@@ -67,11 +67,19 @@ def _speaking(name: str) -> dict[str, Any]:
             "talk": {
                 "id": "talk",
                 "description": "talk",
-                "purpose": "talk",
-                "response_instructions": "Answer the user.",
+                "conversation": {
+                    "purpose": "talk",
+                    "response_instructions": "Answer the user.",
+                },
                 "transitions": [edge],
             },
-            "end": {"id": "end", "description": "end", "purpose": "end"},
+            "end": {
+                "id": "end",
+                "description": "end",
+                "conversation": {
+                    "purpose": "end",
+                },
+            },
         },
     }
 

@@ -133,6 +133,7 @@ def _norm_edge(edge: Mapping[str, Any]) -> dict[str, Any]:
 
 def _norm_state(sid: str, st: Mapping[str, Any]) -> dict[str, Any]:
     derived = {"transitions", "field_extractions", "extraction_instructions", "id"}
+    st = {**{k: v for k, v in st.items() if k != "conversation"}, **st["conversation"]}
     out = {k: v for k, v in st.items() if k not in derived}
     for field in ("description", "purpose", "response_instructions"):
         out[field] = _s(st.get(field))

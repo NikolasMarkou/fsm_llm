@@ -35,9 +35,11 @@ def build_fsm() -> dict:
             "applicant_profile": {
                 "id": "applicant_profile",
                 "description": "Collect applicant identity and loan type",
-                "purpose": "Identify the applicant and desired loan product",
-                "extraction_instructions": "Extract 'applicant_name' (full name) and 'loan_type' (personal, auto, heloc, or mortgage).",
-                "response_instructions": "Welcome the member to Pacific Coast FCU loan services. The credit union offers personal loans ($1,000-$50,000, 7.9%-15.9% APR), auto loans (new: 4.9%-8.9%, used: 5.9%-10.9%), HELOCs ($25,000-$500,000, prime + 0.5%-2.0%), and mortgages (15/20/30 year terms). Approval criteria: minimum credit score 640 personal, 620 auto, 680 HELOC, 700 mortgage. DTI must be below 43%. Employment verification requires 2+ years at current employer or 5+ years in same field. Rate discounts: 0.25% for direct deposit, 0.25% for auto-pay, 0.50% for members with 3+ accounts. Processing: 1-3 days personal, 2-5 auto, 30-45 mortgage. All applications include a complimentary credit review. NCUA-insured up to $250,000. Ask for their name and which loan product interests them.",
+                "conversation": {
+                    "purpose": "Identify the applicant and desired loan product",
+                    "extraction_instructions": "Extract 'applicant_name' (full name) and 'loan_type' (personal, auto, heloc, or mortgage).",
+                    "response_instructions": "Welcome the member to Pacific Coast FCU loan services. The credit union offers personal loans ($1,000-$50,000, 7.9%-15.9% APR), auto loans (new: 4.9%-8.9%, used: 5.9%-10.9%), HELOCs ($25,000-$500,000, prime + 0.5%-2.0%), and mortgages (15/20/30 year terms). Approval criteria: minimum credit score 640 personal, 620 auto, 680 HELOC, 700 mortgage. DTI must be below 43%. Employment verification requires 2+ years at current employer or 5+ years in same field. Rate discounts: 0.25% for direct deposit, 0.25% for auto-pay, 0.50% for members with 3+ accounts. Processing: 1-3 days personal, 2-5 auto, 30-45 mortgage. All applications include a complimentary credit review. NCUA-insured up to $250,000. Ask for their name and which loan product interests them.",
+                },
                 "transitions": [
                     {
                         "target_state": "financial_info",
@@ -55,9 +57,11 @@ def build_fsm() -> dict:
             "financial_info": {
                 "id": "financial_info",
                 "description": "Collect financial details",
-                "purpose": "Assess income and credit standing",
-                "extraction_instructions": "Extract 'annual_income' (yearly income amount) and 'credit_score_range' (excellent, good, fair, or poor).",
-                "response_instructions": "Ask about their annual income and approximate credit score range. Mention minimum score requirements for their loan type.",
+                "conversation": {
+                    "purpose": "Assess income and credit standing",
+                    "extraction_instructions": "Extract 'annual_income' (yearly income amount) and 'credit_score_range' (excellent, good, fair, or poor).",
+                    "response_instructions": "Ask about their annual income and approximate credit score range. Mention minimum score requirements for their loan type.",
+                },
                 "transitions": [
                     {
                         "target_state": "loan_details",
@@ -75,9 +79,11 @@ def build_fsm() -> dict:
             "loan_details": {
                 "id": "loan_details",
                 "description": "Collect specific loan parameters",
-                "purpose": "Determine loan amount and term",
-                "extraction_instructions": "Extract 'loan_amount' (desired amount) and 'loan_term' (desired repayment period).",
-                "response_instructions": "Ask for the desired loan amount and preferred repayment term. Provide rate ranges for their loan type and mention available discounts.",
+                "conversation": {
+                    "purpose": "Determine loan amount and term",
+                    "extraction_instructions": "Extract 'loan_amount' (desired amount) and 'loan_term' (desired repayment period).",
+                    "response_instructions": "Ask for the desired loan amount and preferred repayment term. Provide rate ranges for their loan type and mention available discounts.",
+                },
                 "transitions": [
                     {
                         "target_state": "employment",
@@ -95,9 +101,11 @@ def build_fsm() -> dict:
             "employment": {
                 "id": "employment",
                 "description": "Verify employment",
-                "purpose": "Confirm employment stability",
-                "extraction_instructions": "Extract 'employer_name' (current employer) and 'years_employed' (years at current job).",
-                "response_instructions": "Ask about their current employer and how long they've been there. Mention the 2+ year requirement or 5+ years in same field alternative.",
+                "conversation": {
+                    "purpose": "Confirm employment stability",
+                    "extraction_instructions": "Extract 'employer_name' (current employer) and 'years_employed' (years at current job).",
+                    "response_instructions": "Ask about their current employer and how long they've been there. Mention the 2+ year requirement or 5+ years in same field alternative.",
+                },
                 "transitions": [
                     {
                         "target_state": "assessment_result",
@@ -115,9 +123,11 @@ def build_fsm() -> dict:
             "assessment_result": {
                 "id": "assessment_result",
                 "description": "Present preliminary assessment",
-                "purpose": "Summarize application and provide initial assessment",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the loan application: name, loan type, income, credit range, amount, term, employer, and tenure. Provide a preliminary assessment based on the information and estimated rate range. Mention processing timeline.",
+                "conversation": {
+                    "purpose": "Summarize application and provide initial assessment",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the loan application: name, loan type, income, credit range, amount, term, employer, and tenure. Provide a preliminary assessment based on the information and estimated rate range. Mention processing timeline.",
+                },
                 "transitions": [],
             },
         },

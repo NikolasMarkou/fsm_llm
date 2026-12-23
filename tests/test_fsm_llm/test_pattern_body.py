@@ -34,9 +34,11 @@ _ADD_STATE = {
     "value": {
         "id": "gate",
         "description": "gate {{tone}}",
-        "purpose": "hold",
-        "response_instructions": "wait {{tone}}",
-        "required_context_keys": _opt("keys"),
+        "conversation": {
+            "purpose": "hold",
+            "response_instructions": "wait {{tone}}",
+            "required_context_keys": _opt("keys"),
+        },
     },
 }
 
@@ -52,9 +54,11 @@ def _fsm() -> dict[str, Any]:
             "start": {
                 "id": "start",
                 "description": "start",
-                "purpose": "begin {{tone}}",
-                "response_instructions": "say hi",
-                "required_context_keys": _opt("keys"),
+                "conversation": {
+                    "purpose": "begin {{tone}}",
+                    "response_instructions": "say hi",
+                    "required_context_keys": _opt("keys"),
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -66,8 +70,10 @@ def _fsm() -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "done",
-                "purpose": "end",
-                "response_instructions": "bye",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "bye",
+                },
             },
         },
     }
@@ -91,8 +97,10 @@ def _body(**over: Any) -> dict[str, Any]:
                     "value": {
                         "id": "gate",
                         "description": "gate",
-                        "purpose": "hold",
-                        "response_instructions": "wait",
+                        "conversation": {
+                            "purpose": "hold",
+                            "response_instructions": "wait",
+                        },
                         "transitions": [
                             {
                                 "target_state": "done",
@@ -111,7 +119,7 @@ def _body(**over: Any) -> dict[str, Any]:
             "second": [
                 {
                     "op": "replace",
-                    "path": "/states/gate/response_instructions",
+                    "path": "/states/gate/conversation/response_instructions",
                     "value": "waited",
                 },
             ],
@@ -223,7 +231,7 @@ def _plain_fsm() -> dict[str, Any]:
     """The test FSM with no header and literal values."""
     fsm = _fsm()
     del fsm["template"]
-    fsm["states"]["start"]["required_context_keys"] = ["k"]
+    fsm["states"]["start"]["conversation"]["required_context_keys"] = ["k"]
     fsm["states"]["start"]["transitions"][0]["priority"] = 1
     return fsm
 
@@ -263,7 +271,7 @@ class TestOptionsReachTheFsmByExpressionOnly:
 
     def test_an_expression_reads_a_declared_option_only(self):
         fsm = _fsm()
-        fsm["states"]["start"]["purpose"] = _opt("missing")
+        fsm["states"]["start"]["conversation"]["purpose"] = _opt("missing")
         doc = _doc(body=_body(fsm=fsm))
 
         assert any("reads the option 'missing'" in line for line in _body_lines(doc))
@@ -272,7 +280,7 @@ class TestOptionsReachTheFsmByExpressionOnly:
 
     def test_an_expression_of_a_variant_value_is_checked_too(self):
         bad = copy.deepcopy(_ADD_STATE)
-        bad["value"]["purpose"] = _opt("ghost")
+        bad["value"]["conversation"]["purpose"] = _opt("ghost")
         doc = _doc(body=_body(variants={"v": [bad]}))
 
         assert any(
@@ -346,7 +354,7 @@ class TestTheOptionsSubset:
         snapshot = copy.deepcopy(given)
 
         built = ei.instantiate_body(envelope, given, variables=TONE)
-        built["states"]["start"]["required_context_keys"].append("z")
+        built["states"]["start"]["conversation"]["required_context_keys"].append("z")
 
         assert given == snapshot
 
@@ -475,10 +483,10 @@ class TestTheOrderOfOperations:
         )
 
         gate = built["states"]["gate"]
-        assert gate["required_context_keys"] == ["k1"]
+        assert gate["conversation"]["required_context_keys"] == ["k1"]
         assert (
             gate["description"] == "gate calm"
-            and gate["response_instructions"] == "wait calm"
+            and gate["conversation"]["response_instructions"] == "wait calm"
         )
 
     def test_a_variant_may_replace_an_expression(self):
@@ -506,7 +514,10 @@ class TestTheOrderOfOperations:
         )
 
         assert forward == backward
-        assert forward["states"]["gate"]["response_instructions"] == "waited"
+        assert (
+            forward["states"]["gate"]["conversation"]["response_instructions"]
+            == "waited"
+        )
         with pytest.raises(ei.InstantiationError, match="variant 'second' was refused"):
             ei.instantiate_body(envelope, variants=["second"], variables=TONE)
 
@@ -552,8 +563,7 @@ class TestTheInstanceIsAFreshOrderedDict:
         assert list(built["states"]["gate"]) == [
             "id",
             "description",
-            "purpose",
-            "response_instructions",
+            "conversation",
             "transitions",
             "origin",
         ]
@@ -588,20 +598,22 @@ class TestTheInstanceIsAFreshOrderedDict:
         )
 
         assert first == second and first is not second
-        first["states"]["start"]["required_context_keys"].append("x")
+        first["states"]["start"]["conversation"]["required_context_keys"].append("x")
         first["states"]["start"]["transitions"][0]["priority"] = -1
-        assert second["states"]["start"]["required_context_keys"] == ["a"]
+        assert second["states"]["start"]["conversation"]["required_context_keys"] == [
+            "a"
+        ]
         assert envelope.body.fsm == template
 
     def test_an_option_read_twice_gives_two_independent_values(self):
         fsm = _fsm()
-        fsm["states"]["done"]["required_context_keys"] = _opt("keys")
+        fsm["states"]["done"]["conversation"]["required_context_keys"] = _opt("keys")
         envelope = _envelope(body=_body(fsm=fsm, variants={}))
 
         built = ei.instantiate_body(envelope, {"keys": ["a"]}, variables=TONE)
-        built["states"]["start"]["required_context_keys"].append("b")
+        built["states"]["start"]["conversation"]["required_context_keys"].append("b")
 
-        assert built["states"]["done"]["required_context_keys"] == ["a"]
+        assert built["states"]["done"]["conversation"]["required_context_keys"] == ["a"]
 
     def test_the_instance_is_an_ordinary_loadable_definition(self):
         envelope = _envelope()
@@ -614,7 +626,7 @@ class TestTheInstanceIsAFreshOrderedDict:
         )
 
         assert isinstance(definition, FSMDefinition)
-        assert definition.states["gate"].response_instructions == "waited"
+        assert definition.states["gate"].conversation.response_instructions == "waited"
 
 
 class TestTheTwoIdentities:
@@ -647,7 +659,7 @@ class TestTheTwoIdentities:
     def test_an_option_that_changes_nothing_changes_no_identity(self):
         schema = {"properties": {"unused": {"type": "integer"}}}
         fsm = _fsm()
-        fsm["states"]["start"].pop("required_context_keys")
+        fsm["states"]["start"]["conversation"].pop("required_context_keys")
         fsm["states"]["start"]["transitions"][0]["priority"] = 1
         envelope = _envelope(
             body=_body(
@@ -680,7 +692,7 @@ class TestTheTwoIdentities:
             _envelope(body=_body(options={"keys": [], "priority": 101}))
         ).template_identity
         spec = _body()
-        spec["variants"]["first"][0]["value"]["purpose"] = "other"
+        spec["variants"]["first"][0]["value"]["conversation"]["purpose"] = "other"
         changed_variant = ei.identity_of(_envelope(body=spec)).template_identity
 
         assert len({base, changed_default, changed_variant}) == 3
@@ -799,7 +811,9 @@ class TestTheRecordReplays:
             "id": "plain",
             "body": {"fsm": ei.substitute_variables(_fsm(), {})},
         }
-        doc["body"]["fsm"]["states"]["start"].pop("required_context_keys")
+        doc["body"]["fsm"]["states"]["start"]["conversation"].pop(
+            "required_context_keys"
+        )
         doc["body"]["fsm"]["states"]["start"]["transitions"][0]["priority"] = 1
         envelope = parse_executable(doc)
 
@@ -874,7 +888,7 @@ _ENTRY = {"name": "search", "description": "Find things", "weight": 0.5}
 def _intents_body(default: Any = None, spec: Any = None) -> dict[str, Any]:
     """A template whose one expression reads the list of flat objects (D-016)."""
     fsm = _fsm()
-    fsm["states"]["start"]["required_context_keys"] = _opt("intents")
+    fsm["states"]["start"]["conversation"]["required_context_keys"] = _opt("intents")
     fsm["states"]["start"]["transitions"][0]["priority"] = 1
     return _body(
         fsm=fsm,
@@ -898,7 +912,7 @@ class TestAListOfFlatObjects:
         out = ei.instantiate_body(
             envelope, {"intents": [reordered, _ENTRY]}, variables=TONE
         )
-        keys = out["states"]["start"]["required_context_keys"]
+        keys = out["states"]["start"]["conversation"]["required_context_keys"]
 
         assert [list(k) for k in keys] == [
             ["weight", "description", "name"],
@@ -909,7 +923,9 @@ class TestAListOfFlatObjects:
     def test_the_default_may_be_a_list_of_objects_and_is_checked(self):
         out = ei.instantiate_body(_intents_envelope([_ENTRY]), variables=TONE)
 
-        assert out["states"]["start"]["required_context_keys"] == [_ENTRY]
+        assert out["states"]["start"]["conversation"]["required_context_keys"] == [
+            _ENTRY
+        ]
         for bad in ([{"name": "x"}], [{**_ENTRY, "extra": 1}], ["x"]):
             assert "option 'intents' is not valid" in _only_problem(
                 _doc(body=_intents_body(bad))
@@ -939,9 +955,9 @@ class TestAListOfFlatObjects:
 
         out = ei.instantiate_body(envelope, {"intents": [text]}, variables=TONE)
 
-        assert out["states"]["start"]["required_context_keys"][0]["description"] == (
-            "use {{tone}} here"
-        )
+        assert out["states"]["start"]["conversation"]["required_context_keys"][0][
+            "description"
+        ] == ("use {{tone}} here")
         assert (
             ei.identity_of(envelope).template_identity
             == ei.identity_of(_intents_envelope([_ENTRY])).template_identity
@@ -949,9 +965,9 @@ class TestAListOfFlatObjects:
 
     def test_a_record_with_a_list_of_objects_replays_to_the_same_instance(self):
         fsm = _fsm()
-        fsm["states"]["start"]["required_context_keys"] = []
+        fsm["states"]["start"]["conversation"]["required_context_keys"] = []
         fsm["states"]["start"]["transitions"][0]["priority"] = 1
-        fsm["states"]["start"]["classification_extractions"] = [
+        fsm["states"]["start"]["conversation"]["classification_extractions"] = [
             {
                 "field_name": "pick",
                 "intents": _opt("intents"),
@@ -1036,7 +1052,7 @@ class TestAListOfJsonValues:
         out = ei.instantiate_body(
             _json_envelope([_NESTED]), {"intents": [reordered, _NESTED]}, variables=TONE
         )
-        keys = out["states"]["start"]["required_context_keys"]
+        keys = out["states"]["start"]["conversation"]["required_context_keys"]
 
         assert [list(k) for k in keys] == [["function", "type"], ["type", "function"]]
         assert keys[1] == _NESTED and keys[1] is not _NESTED
@@ -1046,7 +1062,9 @@ class TestAListOfJsonValues:
     def test_the_default_may_be_nested_and_is_checked(self):
         out = ei.instantiate_body(_json_envelope([_NESTED]), variables=TONE)
 
-        assert out["states"]["start"]["required_context_keys"] == [_NESTED]
+        assert out["states"]["start"]["conversation"]["required_context_keys"] == [
+            _NESTED
+        ]
         assert "option 'intents' is not valid" in _only_problem(
             _doc(body=_json_body([{1: 2}]))
         )
@@ -1077,7 +1095,9 @@ class TestAListOfJsonValues:
         before = copy.deepcopy(given)
 
         out = ei.instantiate_body(_json_envelope([_NESTED]), given, variables=TONE)
-        out["states"]["start"]["required_context_keys"][0]["function"]["name"] = "x"
+        out["states"]["start"]["conversation"]["required_context_keys"][0]["function"][
+            "name"
+        ] = "x"
 
         assert given == before
         resolved = ep.resolve_options(_json_envelope([_NESTED]).body, given)["intents"]

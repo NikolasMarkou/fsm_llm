@@ -38,6 +38,7 @@ from fsm_llm.core.verify import (
 from fsm_llm.core.verify.cli import main_cli
 from fsm_llm.core.verify.structure import _string_literals
 from fsm_llm.engine.api.conversation import API
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm.support import _cli_capture, _fsm, _Prov, _typed_fsm
 from tests.test_fsm_llm.test_llm_state import _tool_fsm
 
@@ -62,7 +63,9 @@ def _valid_fsm_data():
             "start": {
                 "id": "start",
                 "description": "Start",
-                "purpose": "Begin",
+                "conversation": {
+                    "purpose": "Begin",
+                },
                 "transitions": [
                     {"target_state": "middle", "description": "Go to middle"}
                 ],
@@ -70,13 +73,17 @@ def _valid_fsm_data():
             "middle": {
                 "id": "middle",
                 "description": "Middle",
-                "purpose": "Process",
+                "conversation": {
+                    "purpose": "Process",
+                },
                 "transitions": [{"target_state": "end", "description": "Go to end"}],
             },
             "end": {
                 "id": "end",
                 "description": "End",
-                "purpose": "Finish",
+                "conversation": {
+                    "purpose": "Finish",
+                },
                 "transitions": [],
             },
         },
@@ -156,11 +163,22 @@ class TestOversizedTieSetsValidator:
 
     @staticmethod
     def _fsm(targets):
-        states = {t: {"id": t, "description": t, "purpose": "p"} for t in targets}
+        states = {
+            t: {
+                "id": t,
+                "description": t,
+                "conversation": {
+                    "purpose": "p",
+                },
+            }
+            for t in targets
+        }
         states["start"] = {
             "id": "start",
             "description": "Start",
-            "purpose": "Begin",
+            "conversation": {
+                "purpose": "Begin",
+            },
             "transitions": [
                 {"target_state": t, "description": f"go {t}"} for t in targets
             ],
@@ -186,7 +204,9 @@ class TestValidatorComplexFSM:
             "states": {
                 "start": {
                     "description": "Start",
-                    "purpose": "Begin",
+                    "conversation": {
+                        "purpose": "Begin",
+                    },
                     "transitions": [
                         {"target_state": "ghost", "description": "to ghost"}
                     ],
@@ -219,13 +239,17 @@ def _pydantic_clean_fsm_data():
             "start": {
                 "id": "start",
                 "description": "Start",
-                "purpose": "Begin",
+                "conversation": {
+                    "purpose": "Begin",
+                },
                 "transitions": [{"target_state": "end", "description": "Go to end"}],
             },
             "end": {
                 "id": "end",
                 "description": "End",
-                "purpose": "Finish",
+                "conversation": {
+                    "purpose": "Finish",
+                },
                 "transitions": [],
             },
         },
@@ -260,7 +284,7 @@ def _fsm_with_bad_fallback_intent():
     report is_valid=True with zero errors (the S4 false green).
     """
     data = _pydantic_clean_fsm_data()
-    data["states"]["start"]["classification_extractions"] = [
+    data["states"]["start"]["conversation"]["classification_extractions"] = [
         {
             "field_name": "user_intent",
             "intents": [
@@ -282,7 +306,7 @@ def _fsm_with_n_intents(n):
     attributable to the length bound alone.
     """
     data = _pydantic_clean_fsm_data()
-    data["states"]["start"]["classification_extractions"] = [
+    data["states"]["start"]["conversation"]["classification_extractions"] = [
         {
             "field_name": "user_intent",
             "intents": [
@@ -665,9 +689,29 @@ def _maximal_fsm_data():
                 "set": {"greeted": {"var": "name"}},
                 "clear": ["scratch"],
                 "description": "The start state.",
-                "purpose": "Begin the conversation.",
-                "extraction_instructions": "Extract the user name.",
-                "response_instructions": "Greet the user.",
+                "conversation": {
+                    "purpose": "Begin the conversation.",
+                    "extraction_instructions": "Extract the user name.",
+                    "response_instructions": "Greet the user.",
+                    "field_extractions": [
+                        {
+                            "field_name": "name",
+                            "field_type": "str",
+                            "extraction_instructions": "Extract the user's name.",
+                        }
+                    ],
+                    "classification_extractions": [
+                        {
+                            "field_name": "user_intent",
+                            "intents": [
+                                {"name": "buy", "description": "Wants to purchase."},
+                                {"name": "browse", "description": "Just looking."},
+                            ],
+                            "fallback_intent": "browse",
+                            "prompt_config": {"max_intents": 2, "temperature": 0.1},
+                        }
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -717,24 +761,6 @@ def _maximal_fsm_data():
                         "priority": 997,
                     },
                 ],
-                "field_extractions": [
-                    {
-                        "field_name": "name",
-                        "field_type": "str",
-                        "extraction_instructions": "Extract the user's name.",
-                    }
-                ],
-                "classification_extractions": [
-                    {
-                        "field_name": "user_intent",
-                        "intents": [
-                            {"name": "buy", "description": "Wants to purchase."},
-                            {"name": "browse", "description": "Just looking."},
-                        ],
-                        "fallback_intent": "browse",
-                        "prompt_config": {"max_intents": 2, "temperature": 0.1},
-                    }
-                ],
                 "transition_classification": {
                     "done": {"description": "The name is known."},
                     "confidence_threshold": 0.7,
@@ -746,8 +772,6 @@ def _maximal_fsm_data():
             "tool_turn": {
                 "id": "tool_turn",
                 "description": "One native tool-calling turn.",
-                "purpose": "Let the model call a tool.",
-                "response_instructions": "",
                 "llm": {
                     "tools": [
                         {
@@ -777,8 +801,6 @@ def _maximal_fsm_data():
                 "id": "call_turn",
                 "role": "runner",
                 "description": "One call of a chosen target.",
-                "purpose": "Run a target chosen from a closed list.",
-                "response_instructions": "",
                 "call": {
                     "choose": {
                         "key": "picked",
@@ -817,8 +839,6 @@ def _maximal_fsm_data():
             "fan_turn": {
                 "id": "fan_turn",
                 "description": "A parallel state.",
-                "purpose": "Apply several tools at once.",
-                "response_instructions": "",
                 "parallel": {
                     "branches": [
                         {"target": "tool.alpha", "inputs": ["name"]},
@@ -833,7 +853,9 @@ def _maximal_fsm_data():
                                         "only": {
                                             "id": "only",
                                             "description": "The one state.",
-                                            "purpose": "End at once.",
+                                            "conversation": {
+                                                "purpose": "End at once.",
+                                            },
                                         }
                                     },
                                 },
@@ -870,8 +892,6 @@ def _maximal_fsm_data():
             "spawn_turn": {
                 "id": "spawn_turn",
                 "description": "A call that starts a run.",
-                "purpose": "Start a run with a preloaded notice.",
-                "response_instructions": "",
                 "call": {
                     "target": "strategy.alpha",
                     "spawn": True,
@@ -904,8 +924,6 @@ def _maximal_fsm_data():
             "eval_turn": {
                 "id": "eval_turn",
                 "description": "A call of a graph that is a value.",
-                "purpose": "Run the graph held in the context.",
-                "response_instructions": "",
                 "call": {
                     "eval": {"graph": {"var": "procedure"}, "allow": ["tool.alpha"]},
                     "on_failure": "done",
@@ -933,8 +951,6 @@ def _maximal_fsm_data():
             "map_turn": {
                 "id": "map_turn",
                 "description": "A parallel state.",
-                "purpose": "Apply several tools at once.",
-                "response_instructions": "",
                 "parallel": {
                     "map": {
                         "over": "names",
@@ -967,8 +983,6 @@ def _maximal_fsm_data():
             "wait_turn": {
                 "id": "wait_turn",
                 "description": "A wait state.",
-                "purpose": "Wait for a notice from outside.",
-                "response_instructions": "",
                 "wait": {
                     "notice": "payment_done",
                     "correlation_key": "order_ref",
@@ -998,11 +1012,13 @@ def _maximal_fsm_data():
             "done": {
                 "id": "done",
                 "description": "The terminal state.",
-                "purpose": "Close the conversation.",
-                "extraction_instructions": "Nothing to extract.",
-                # schema 5.0 (plan 31d45e86 step 3): anchors StateResult. `say` is the reply of
-                # this state, so it has no `response_instructions` (two sources are refused).
-                "say": "Goodbye.",
+                "conversation": {
+                    "purpose": "Close the conversation.",
+                    "extraction_instructions": "Nothing to extract.",
+                    # schema 5.0 (plan 31d45e86 step 3): anchors StateResult. `say` is the reply of
+                    # this state, so it has no `response_instructions` (two sources are refused).
+                    "say": "Goodbye.",
+                },
                 "result": {"status": "ok"},
                 "transitions": [],
             },
@@ -1016,19 +1032,28 @@ def _maximal_fsm_data():
 _MODEL_ANCHORS = {
     "FSMDefinition": (),
     "State": ("states", "start"),
+    "ConversationStateConfig": ("states", "start", "conversation"),
     "ContextScope": ("states", "start", "context_scope"),
     "Transition": ("states", "start", "transitions", 0),
     "TransitionCondition": ("states", "start", "transitions", 0, "conditions", 0),
-    "FieldExtractionConfig": ("states", "start", "field_extractions", 0),
+    "FieldExtractionConfig": (
+        "states",
+        "start",
+        "conversation",
+        "field_extractions",
+        0,
+    ),
     "ClassificationExtractionConfig": (
         "states",
         "start",
+        "conversation",
         "classification_extractions",
         0,
     ),
     "IntentDefinition": (
         "states",
         "start",
+        "conversation",
         "classification_extractions",
         0,
         "intents",
@@ -1059,10 +1084,23 @@ _VALIDATOR_VIOLATIONS = {
         "a_state_that_does_not_exist",
     ),
     # B10: an internal-prefixed required key can never be extracted
-    # (`State._validate_extraction_configs`, ValueError -> value_error).
-    ("State", "_validate_extraction_configs"): (
-        ("states", "start", "required_context_keys"),
+    # (ValueError -> value_error).
+    ("ConversationStateConfig", "_validate_conversation"): (
+        ("states", "start", "conversation", "required_context_keys"),
         ["_internal_only"],
+    ),
+    # An edge may not require a reserved name.
+    ("State", "_validate_kind"): (
+        (
+            "states",
+            "start",
+            "transitions",
+            0,
+            "conditions",
+            0,
+            "requires_context_keys",
+        ),
+        ["visits"],
     ),
     # Plan 31d45e86 step 3: a `clear` or `set` key is a public name (the loader and the
     # validator agree: ValueError -> value_error).
@@ -1071,18 +1109,32 @@ _VALIDATOR_VIOLATIONS = {
         ["_internal_only"],
     ),
     ("FieldExtractionConfig", "validate_validation_rule_keys"): (
-        ("states", "start", "field_extractions", 0, "validation_rules"),
+        ("states", "start", "conversation", "field_extractions", 0, "validation_rules"),
         {"totally_bogus_rule_key": 1},
     ),
     ("ClassificationExtractionConfig", "validate_schema"): (
-        ("states", "start", "classification_extractions", 0, "fallback_intent"),
+        (
+            "states",
+            "start",
+            "conversation",
+            "classification_extractions",
+            0,
+            "fallback_intent",
+        ),
         "not_a_declared_intent",
     ),
     # Step 8: the key set and bounds of
     # `ClassificationPromptConfig` and the `transition_classification` shape
     # are checked at load (ValueError -> value_error).
     ("ClassificationExtractionConfig", "_validate_prompt_config"): (
-        ("states", "start", "classification_extractions", 0, "prompt_config"),
+        (
+            "states",
+            "start",
+            "conversation",
+            "classification_extractions",
+            0,
+            "prompt_config",
+        ),
         {"max_intents": 99},
     ),
     ("State", "_validate_transition_classification"): (
@@ -1090,7 +1142,16 @@ _VALIDATOR_VIOLATIONS = {
         {"done": "not a dict"},
     ),
     ("IntentDefinition", "validate_name_format"): (
-        ("states", "start", "classification_extractions", 0, "intents", 0, "name"),
+        (
+            "states",
+            "start",
+            "conversation",
+            "classification_extractions",
+            0,
+            "intents",
+            0,
+            "name",
+        ),
         "café",
     ),
     # H8: an unknown JsonLogic operator in a condition's `logic` is rejected by
@@ -1490,7 +1551,7 @@ def _fsm_with_required_keys(declared, gated):
     """
     data = _pydantic_clean_fsm_data()
     start = data["states"]["start"]
-    start["required_context_keys"] = list(declared)
+    start["conversation"]["required_context_keys"] = list(declared)
     start["transitions"][0]["conditions"] = [
         {
             "description": "gate",
@@ -1667,8 +1728,10 @@ def _dumped_fsm_with_required_keys() -> dict:
                 "start": {
                     "id": "start",
                     "description": "collect",
-                    "purpose": "collect name",
-                    "required_context_keys": ["name"],
+                    "conversation": {
+                        "purpose": "collect name",
+                        "required_context_keys": ["name"],
+                    },
                     "transitions": [
                         {
                             "target_state": "done",
@@ -1687,7 +1750,9 @@ def _dumped_fsm_with_required_keys() -> dict:
                 "done": {
                     "id": "done",
                     "description": "end",
-                    "purpose": "finish",
+                    "conversation": {
+                        "purpose": "finish",
+                    },
                     "transitions": [],
                 },
             },
@@ -1704,7 +1769,8 @@ class TestNullSafeValidatorAndVisualizer:
         # Guards the premise: the dump has None (not absent) somewhere.
         nulls = [
             start.get("required_context_keys") is None,
-            dumped["states"]["done"].get("required_context_keys") is None,
+            dumped["states"]["done"]["conversation"].get("required_context_keys")
+            is None,
             bare.get("conditions") is None,
         ]
         assert any(nulls)
@@ -1714,7 +1780,7 @@ class TestNullSafeValidatorAndVisualizer:
 
         data = _dumped_fsm_with_required_keys()
         for state in data["states"].values():
-            state["required_context_keys"] = None
+            state["conversation"]["required_context_keys"] = None
             for t in state["transitions"]:
                 t["conditions"] = None
         path = tmp_path / "nulls.json"
@@ -1737,7 +1803,7 @@ class TestNullSafeValidatorAndVisualizer:
 
 def _rules_fsm(rules: dict | None) -> dict:
     fsm = _typed_fsm()
-    cfg = fsm["states"]["s"]["field_extractions"][0]
+    cfg = fsm["states"]["s"]["conversation"]["field_extractions"][0]
     if rules is not None:
         cfg["validation_rules"] = rules
     return fsm
@@ -1801,10 +1867,12 @@ def _xstate_fsm(handler_only: list[str] | None = None) -> dict:
             "intake": {
                 "id": "intake",
                 "description": "collect name",
-                "purpose": "collect name",
-                "extraction_instructions": "Extract the user's name and any details.",
-                "required_context_keys": ["user_name"],
-                "response_instructions": "Reply.",
+                "conversation": {
+                    "purpose": "collect name",
+                    "extraction_instructions": "Extract the user's name and any details.",
+                    "required_context_keys": ["user_name"],
+                    "response_instructions": "Reply.",
+                },
                 "transitions": [
                     {
                         "target_state": "gate",
@@ -1822,8 +1890,10 @@ def _xstate_fsm(handler_only: list[str] | None = None) -> dict:
             "gate": {
                 "id": "gate",
                 "description": "check",
-                "purpose": "check",
-                "response_instructions": "Reply.",
+                "conversation": {
+                    "purpose": "check",
+                    "response_instructions": "Reply.",
+                },
                 "transitions": [
                     {
                         "target_state": "admin",
@@ -1838,8 +1908,10 @@ def _xstate_fsm(handler_only: list[str] | None = None) -> dict:
             "admin": {
                 "id": "admin",
                 "description": "admin area",
-                "purpose": "admin",
-                "response_instructions": "Admin.",
+                "conversation": {
+                    "purpose": "admin",
+                    "response_instructions": "Admin.",
+                },
                 "transitions": [],
             },
         },
@@ -1883,7 +1955,7 @@ def _two_turns(p: _KeySpy, bulk: dict) -> str:
 class TestHandlerOnlyKeys:
     def test_listed_key_is_not_planted_by_the_no_config_bulk_fallback(self):
         fsm = _xstate_fsm(["is_admin"])
-        del fsm["states"]["intake"]["required_context_keys"]
+        del fsm["states"]["intake"]["conversation"]["required_context_keys"]
         fsm["states"]["intake"]["transitions"] = [
             {
                 "target_state": "gate",
@@ -1960,13 +2032,13 @@ class TestHandlerOnlyKeysValidatorWarnings:
     def test_a_key_referenced_by_another_state_only_gets_none(self):
         """GUARD."""
         fsm = _fsm_with_handler_only(["ticket_id"])
-        fsm["states"]["done"]["required_context_keys"] = ["ticket_id"]
+        fsm["states"]["done"]["conversation"]["required_context_keys"] = ["ticket_id"]
         assert _handler_only_warnings(fsm) == []
 
     def test_a_key_in_field_extractions_only_gets_none(self):
         """GUARD."""
         fsm = _fsm_with_handler_only(["region"])
-        fsm["states"]["profile"]["field_extractions"] = [
+        fsm["states"]["profile"]["conversation"]["field_extractions"] = [
             {
                 "field_name": "region",
                 "field_type": "str",
@@ -2053,11 +2125,13 @@ def _b10_fsm_data(**start_overrides: Any) -> dict[str, Any]:
     start: dict[str, Any] = {
         "id": "start",
         "description": "Start",
-        "purpose": "Begin",
-        "response_instructions": "Say hi",
+        "conversation": {
+            "purpose": "Begin",
+            "response_instructions": "Say hi",
+        },
         "transitions": [{"target_state": "done", "description": "finish"}],
     }
-    start.update(start_overrides)
+    start = raw_state({**start, **start_overrides})
     return {
         "name": "B10",
         "description": "Load-time validation probe",
@@ -2067,8 +2141,10 @@ def _b10_fsm_data(**start_overrides: Any) -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "Done",
-                "purpose": "End",
-                "response_instructions": "Bye",
+                "conversation": {
+                    "purpose": "End",
+                    "response_instructions": "Bye",
+                },
             },
         },
     }
@@ -2174,8 +2250,10 @@ class TestStep10B5B6B9B10:
             State(
                 id="s",
                 description="d",
-                purpose="p",
-                field_extractions=fields + fields,
+                conversation={
+                    "purpose": "p",
+                    "field_extractions": fields + fields,
+                },
             )
         _assert_loader_and_validator_reject(
             _b10_fsm_data(field_extractions=fields + fields)
@@ -2191,7 +2269,9 @@ def _b7_state(state_id: str, *targets: str) -> dict[str, Any]:
     return {
         "id": state_id,
         "description": state_id,
-        "purpose": state_id,
+        "conversation": {
+            "purpose": state_id,
+        },
         "transitions": [
             {"target_state": target, "description": f"to {target}"}
             for target in targets
@@ -2282,8 +2362,10 @@ def _step8_fsm_data(
     start: dict[str, Any] = {
         "id": "start",
         "description": "Start",
-        "purpose": "Start",
-        "classification_extractions": [classification],
+        "conversation": {
+            "purpose": "Start",
+            "classification_extractions": [classification],
+        },
         "transitions": [{"target_state": "done", "description": "Go", "priority": 100}],
     }
     if transition_classification is not None:
@@ -2294,7 +2376,13 @@ def _step8_fsm_data(
         "initial_state": "start",
         "states": {
             "start": start,
-            "done": {"id": "done", "description": "End", "purpose": "End"},
+            "done": {
+                "id": "done",
+                "description": "End",
+                "conversation": {
+                    "purpose": "End",
+                },
+            },
         },
     }
 
@@ -2339,7 +2427,12 @@ _STEP8_BAD_TRANSITION_CLASSIFICATIONS = [
 class TestStep8LoadTimeValidation:
     def test_auto_mode_none_loads(self):
         state = State(
-            id="s", description="d", purpose="p", transition_classification=None
+            id="s",
+            description="d",
+            conversation={
+                "purpose": "p",
+            },
+            transition_classification=None,
         )
         assert state.transition_classification is None
 
@@ -2375,7 +2468,13 @@ class TestEachStructuralDefectIsReportedOnce:
     def test_the_verdict_and_the_error_set_of_a_second_defect_survive(self):
         data = _fsm()
         data["states"]["a"]["transitions"][0]["target_state"] = "zz"
-        data["states"]["c"] = {"id": "c", "description": "c", "purpose": "p"}
+        data["states"]["c"] = {
+            "id": "c",
+            "description": "c",
+            "conversation": {
+                "purpose": "p",
+            },
+        }
         result = FSMValidator(data).validate()
         assert result.is_valid is False
         assert any("'zz'" in e for e in result.errors)

@@ -39,8 +39,10 @@ def _fsm() -> dict:
             "intake": {
                 "id": "intake",
                 "description": "ask",
-                "purpose": "collect the name",
-                "response_instructions": "Ask for the name",
+                "conversation": {
+                    "purpose": "collect the name",
+                    "response_instructions": "Ask for the name",
+                },
                 "transitions": [
                     {
                         "target_state": "wrap_up",
@@ -58,8 +60,10 @@ def _fsm() -> dict:
             "wrap_up": {
                 "id": "wrap_up",
                 "description": "end",
-                "purpose": "wrap up",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "wrap up",
+                    "response_instructions": "Say goodbye",
+                },
             },
         },
     }

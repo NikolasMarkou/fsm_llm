@@ -17,7 +17,13 @@ from fsm_llm.core.expressions import (
 
 def _frame_definition(name: str) -> FSMDefinition:
     """A minimal one-state frame definition; these tests never read its states."""
-    only = State(id="s", description="d", purpose="p")
+    only = State(
+        id="s",
+        description="d",
+        conversation={
+            "purpose": "p",
+        },
+    )
     return FSMDefinition(
         name=name, description="d", initial_state="s", states={"s": only}
     )

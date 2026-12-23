@@ -292,7 +292,9 @@ class TestIntentOutOfScope:
     def test_a_secret_looking_field_name_is_not_written(self, log: EventLog):
         fsm = _fsm()
         state = fsm["states"]["ask"]
-        state["classification_extractions"][0]["field_name"] = "api_token"
+        state["conversation"]["classification_extractions"][0]["field_name"] = (
+            "api_token"
+        )
         api = API(fsm, llm_interface=_llm(), event_log=log)
         cid, _ = api.start_conversation()
         api.converse("x", cid)

@@ -37,22 +37,24 @@
         "propose": {
           "id": "propose",
           "description": "Generate or refine a proposition for the task",
-          "purpose": "Present a well-reasoned argument or answer",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "proposition",
-              "field_type": "str",
-              "extraction_instructions": "Extract the 'proposition' field (str) from the task and the 'task', 'observations', 'debate_rounds' values in the 'Already extracted:' context. {{proposition_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "debate_rounds"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Present a well-reasoned argument or answer",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "proposition",
+                "field_type": "str",
+                "extraction_instructions": "Extract the 'proposition' field (str) from the task and the 'task', 'observations', 'debate_rounds' values in the 'Already extracted:' context. {{proposition_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "debate_rounds"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "critique",
@@ -71,22 +73,24 @@
         "critique": {
           "id": "critique",
           "description": "Critically analyze the current proposition",
-          "purpose": "Identify weaknesses, gaps, and counterpoints",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "critique",
-              "field_type": "str",
-              "extraction_instructions": "Extract the 'critique' field (str) from the task and the 'task', 'observations', 'proposition' values in the 'Already extracted:' context. {{critique_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "proposition"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Identify weaknesses, gaps, and counterpoints",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "critique",
+                "field_type": "str",
+                "extraction_instructions": "Extract the 'critique' field (str) from the task and the 'task', 'observations', 'proposition' values in the 'Already extracted:' context. {{critique_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "proposition"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "counter",
@@ -103,23 +107,25 @@
         "counter": {
           "id": "counter",
           "description": "Address the critique with counter-arguments",
-          "purpose": "Strengthen the proposition by addressing criticisms",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "counter_argument",
-              "field_type": "str",
-              "extraction_instructions": "Extract the 'counter_argument' field (str) from the task and the 'task', 'observations', 'proposition', 'critique' values in the 'Already extracted:' context. {{counter_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "proposition",
-                "critique"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Strengthen the proposition by addressing criticisms",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "counter_argument",
+                "field_type": "str",
+                "extraction_instructions": "Extract the 'counter_argument' field (str) from the task and the 'task', 'observations', 'proposition', 'critique' values in the 'Already extracted:' context. {{counter_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "proposition",
+                  "critique"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "position",
@@ -131,9 +137,6 @@
         "position": {
           "id": "position",
           "description": "Find the position a blank proposition must not erase",
-          "purpose": "Keep the debate's position",
-          "extraction_instructions": "",
-          "response_instructions": "",
           "call": {
             "target": "debate_position",
             "inputs": {
@@ -196,39 +199,41 @@
         "judge": {
           "id": "judge",
           "description": "Evaluate the debate exchange and decide next action",
-          "purpose": "Determine whether consensus has been reached",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "judge_verdict",
-              "field_type": "str",
-              "extraction_instructions": "Extract the 'judge_verdict' field (str) from the task and the 'task', 'observations', 'proposition', 'critique', 'counter_argument' values in the 'Already extracted:' context. {{verdict_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "proposition",
-                "critique",
-                "counter_argument"
-              ],
-              "required": false
-            },
-            {
-              "field_name": "consensus_reached",
-              "field_type": "bool",
-              "extraction_instructions": "Extract the 'consensus_reached' field (bool) from the task and the 'task', 'observations', 'proposition', 'critique', 'counter_argument', 'current_round', 'debate_rounds' values in the 'Already extracted:' context. {{consensus_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "proposition",
-                "critique",
-                "counter_argument",
-                "current_round",
-                "debate_rounds"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Determine whether consensus has been reached",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "judge_verdict",
+                "field_type": "str",
+                "extraction_instructions": "Extract the 'judge_verdict' field (str) from the task and the 'task', 'observations', 'proposition', 'critique', 'counter_argument' values in the 'Already extracted:' context. {{verdict_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "proposition",
+                  "critique",
+                  "counter_argument"
+                ],
+                "required": false
+              },
+              {
+                "field_name": "consensus_reached",
+                "field_type": "bool",
+                "extraction_instructions": "Extract the 'consensus_reached' field (bool) from the task and the 'task', 'observations', 'proposition', 'critique', 'counter_argument', 'current_round', 'debate_rounds' values in the 'Already extracted:' context. {{consensus_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "proposition",
+                  "critique",
+                  "counter_argument",
+                  "current_round",
+                  "debate_rounds"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "conclude",
@@ -274,9 +279,6 @@
         "record": {
           "id": "record",
           "description": "Record the finished round",
-          "purpose": "Keep the round and start the next one",
-          "extraction_instructions": "",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "propose",
@@ -333,9 +335,11 @@
         "conclude": {
           "id": "conclude",
           "description": "Produce the final answer from the debate",
-          "purpose": "Synthesize the debate into a definitive answer",
-          "extraction_instructions": "",
-          "response_instructions": "Give the final, definitive answer to the task from the debate: state the answer first, then the key arguments from debate_rounds that shaped it.",
+          "conversation": {
+            "purpose": "Synthesize the debate into a definitive answer",
+            "extraction_instructions": "",
+            "response_instructions": "Give the final, definitive answer to the task from the debate: state the answer first, then the key arguments from debate_rounds that shaped it."
+          },
           "transitions": [],
           "set": {
             "debate_rounds": {
@@ -520,9 +524,6 @@
         "failed": {
           "id": "failed",
           "description": "The debate cannot keep its position",
-          "purpose": "End the run as failed",
-          "extraction_instructions": "",
-          "response_instructions": "",
           "set": {
             "forced_stop_reason": "no_result"
           },
@@ -541,7 +542,7 @@
         "debate_rounds",
         "current_round"
       ],
-      "version": "5.0"
+      "version": "6.0"
     },
     "options_schema": {
       "type": "object",

@@ -44,6 +44,7 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.agent_reads import spied
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_executor import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _parent
@@ -296,7 +297,9 @@ def _definition(inputs: Any) -> dict[str, Any]:
 def _model_report(call, state_fields=None):
     """The ``[model]`` errors of a one-call body, and whether an operator loads it."""
     body = kc._call_fsm({"target": "shout", **call})
-    body["states"]["work"].update(state_fields or {})
+    body["states"]["work"] = raw_state(
+        {**body["states"]["work"], **(state_fields or {})}
+    )
     document = {
         "schema": "fsm-llm/executable",
         "schema_version": "2.0",

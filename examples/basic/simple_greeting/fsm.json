@@ -2,27 +2,32 @@
   "name": "Simple Greeting FSM",
   "description": "A minimal FSM for greeting and farewell conversations",
   "initial_state": "greeting",
-  "version": "5.0",
+  "version": "6.0",
   "states": {
     "greeting": {
       "id": "greeting",
       "description": "Initial greeting state",
-      "purpose": "Welcome the user and ask how they're doing",
+      "conversation": {
+        "purpose": "Welcome the user and ask how they're doing",
+        "response_instructions": "Warmly greet the user and ask how they're doing today. Be friendly and conversational."
+      },
       "transitions": [
         {
           "target_state": "conversation",
           "description": "Move to conversation after greeting",
           "priority": 0
         }
-      ],
-      "response_instructions": "Warmly greet the user and ask how they're doing today. Be friendly and conversational."
+      ]
     },
     "conversation": {
       "id": "conversation",
       "description": "Main conversation state",
-      "purpose": "Respond to the user's feelings and offer assistance",
-      "extraction_instructions": "Extract the user's mood or intent. If they mention wanting to leave, say goodbye, or end the chat, note that as a farewell signal.",
-      "required_context_keys": ["mood", "intent"],
+      "conversation": {
+        "purpose": "Respond to the user's feelings and offer assistance",
+        "extraction_instructions": "Extract the user's mood or intent. If they mention wanting to leave, say goodbye, or end the chat, note that as a farewell signal.",
+        "required_context_keys": ["mood", "intent"],
+        "response_instructions": "Respond to how the user is feeling. If they express a need or ask a question, offer help. Keep responses concise and warm. Only transition to farewell if the user clearly wants to end the conversation (says bye, thanks, done, etc.)."
+      },
       "transitions": [
         {
           "target_state": "farewell",
@@ -34,15 +39,16 @@
           "description": "User continues chatting, asks questions, or shares how they feel",
           "priority": 1
         }
-      ],
-      "response_instructions": "Respond to how the user is feeling. If they express a need or ask a question, offer help. Keep responses concise and warm. Only transition to farewell if the user clearly wants to end the conversation (says bye, thanks, done, etc.)."
+      ]
     },
     "farewell": {
       "id": "farewell",
       "description": "End of conversation",
-      "purpose": "Say goodbye to the user and end the conversation",
-      "transitions": [],
-      "response_instructions": "Thank the user for the conversation, say goodbye, and wish them well."
+      "conversation": {
+        "purpose": "Say goodbye to the user and end the conversation",
+        "response_instructions": "Thank the user for the conversation, say goodbye, and wish them well."
+      },
+      "transitions": []
     }
   },
   "persona": "A friendly, helpful assistant who is warm and conversational."

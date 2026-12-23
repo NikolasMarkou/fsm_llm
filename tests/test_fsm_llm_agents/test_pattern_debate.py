@@ -28,6 +28,7 @@ from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.prompts import build_debate_field_instructions
 from fsm_llm.core.definitions import AgentError, FieldExtractionResponse
 from fsm_llm.core.definitions.executable_instance import InstantiationError
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.core.verify.check import check_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -58,7 +59,7 @@ def _prompts(fsm: dict[str, Any]) -> dict[str, str]:
     """The extraction prompt of each debate field, by field name."""
     found: dict[str, str] = {}
     for state in fsm["states"].values():
-        for field in state.get("field_extractions", []):
+        for field in raw_conversation(state).get("field_extractions", []):
             found[field["field_name"]] = field["extraction_instructions"]
     return found
 
@@ -136,7 +137,7 @@ class TestDebateIsAPatternAgent:
         fsm = fsm_for_run(_agent(), "t", None)
         field = next(
             f
-            for f in fsm["states"]["judge"]["field_extractions"]
+            for f in fsm["states"]["judge"]["conversation"]["field_extractions"]
             if f["field_name"] == "consensus_reached"
         )
 
@@ -147,7 +148,7 @@ class TestDebateIsAPatternAgent:
         ]
         assert "agent_trace" not in field["context_keys"]
         assert field["required"] is True
-        verdict = fsm["states"]["judge"]["field_extractions"][0]
+        verdict = fsm["states"]["judge"]["conversation"]["field_extractions"][0]
         assert verdict["field_name"] == "judge_verdict" and verdict["required"] is False
 
     def test_each_persona_reaches_only_the_prompts_that_name_it(self):

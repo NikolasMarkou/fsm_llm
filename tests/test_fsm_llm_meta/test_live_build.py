@@ -53,6 +53,8 @@ from typing import Any
 
 import pytest
 
+from tests.state_shapes import raw_state
+
 BIN = Path(sys.executable).parent
 DEFAULT_REPAIR_ROUNDS = (
     2  # the monitor builder session has no flag: it runs the default
@@ -269,8 +271,6 @@ def pack_documents() -> dict[str, dict[str, Any]]:
     (``text``), the targets a workflow of text steps can run (the step 13 live check used them)."""
 
     def doc(doc_id: str, description: str, instruction: str) -> dict[str, Any]:
-        state = {"description": description, "purpose": description}
-        silent = {**state, "response_instructions": ""}
         return {
             "schema": "fsm-llm/executable",
             "schema_version": "2.0",
@@ -285,30 +285,34 @@ def pack_documents() -> dict[str, dict[str, Any]]:
                     "initial_state": "work",
                     "persona": "A concise assistant",
                     "states": {
-                        "work": {
-                            **silent,
-                            "id": "work",
-                            "field_extractions": [
-                                {
-                                    "field_name": "said",
-                                    "field_type": "str",
-                                    "extraction_instructions": instruction,
-                                }
-                            ],
-                            "transitions": [
-                                {
-                                    "target_state": "done",
-                                    "description": "answered",
-                                    "conditions": [
-                                        {
-                                            "description": "answered",
-                                            "requires_context_keys": ["said"],
-                                        }
-                                    ],
-                                }
-                            ],
-                        },
-                        "done": {**silent, "id": "done"},
+                        "work": raw_state(
+                            {
+                                "id": "work",
+                                "description": description,
+                                "purpose": description,
+                                "response_instructions": "",
+                                "field_extractions": [
+                                    {
+                                        "field_name": "said",
+                                        "field_type": "str",
+                                        "extraction_instructions": instruction,
+                                    }
+                                ],
+                                "transitions": [
+                                    {
+                                        "target_state": "done",
+                                        "description": "answered",
+                                        "conditions": [
+                                            {
+                                                "description": "answered",
+                                                "requires_context_keys": ["said"],
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ),
+                        "done": {"id": "done", "description": description},
                     },
                 }
             },
@@ -1514,12 +1518,18 @@ def synth_host(task: Task) -> dict[str, Any]:
     def state(
         sid: str, text: str, edges: list[dict[str, Any]], **extra: Any
     ) -> dict[str, Any]:
-        out: dict[str, Any] = {"id": sid, "description": sid, "purpose": sid}
+        out: dict[str, Any] = {
+            "id": sid,
+            "description": sid,
+            "conversation": {
+                "purpose": sid,
+            },
+        }
         if text:
             out["response_instructions"] = text
         if edges:
             out["transitions"] = edges
-        return {**out, **extra}
+        return raw_state({**out, **extra})
 
     def edge(target: str, priority: int, logic: dict[str, Any]) -> dict[str, Any]:
         return {

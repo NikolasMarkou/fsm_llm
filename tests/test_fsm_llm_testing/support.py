@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from tests.state_shapes import raw_state
+
 
 def _state(
     state_id: str, *, say: str | None, to: str | None = None, **extra: Any
@@ -19,15 +21,17 @@ def _state(
     state: dict[str, Any] = {
         "id": state_id,
         "description": state_id,
-        "purpose": f"be {state_id}",
+        "conversation": {
+            "purpose": f"be {state_id}",
+        },
     }
     if say is not None:
-        state["response_instructions"] = say
+        state["conversation"]["response_instructions"] = say
     if to is not None:
         state["transitions"] = [
             {"target_state": to, "description": f"go to {to}", "priority": 100}
         ]
-    state.update(extra)
+    state = raw_state({**state, **extra})
     return state
 
 

@@ -21,6 +21,7 @@ from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify import flow as flow_analysis
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
+from tests.state_shapes import raw_state
 
 _REPO = Path(__file__).resolve().parents[2]
 
@@ -211,7 +212,7 @@ def _edge(target: str, *keys: str, logic: dict | None = None, priority: int = 10
 
 
 def _state(sid: str, **spec) -> dict:
-    return {"id": sid, "description": "d", "purpose": "p", **spec}
+    return raw_state({"id": sid, "description": "d", "purpose": "p", **spec})
 
 
 def _def(states: dict, handler_only=()) -> FSMDefinition:
@@ -608,22 +609,30 @@ class TestDifferentialAgainstPathEnumeration:
 
 _HAND_STATES = {
     "required_and_edge_keys": {
-        "required_context_keys": ["a"],
+        "conversation": {
+            "required_context_keys": ["a"],
+        },
         "transitions": [_edge("t", "b"), _edge("t", "a", "c")],
     },
     "classification_owned_key_is_not_minted": {
-        "required_context_keys": ["intent", "z"],
-        "classification_extractions": [_INTENTS],
+        "conversation": {
+            "required_context_keys": ["intent", "z"],
+            "classification_extractions": [_INTENTS],
+        },
         "transitions": [_edge("t", "intent")],
     },
     "explicit_field_wins_over_the_owned_filter": {
-        "classification_extractions": [_INTENTS],
-        "field_extractions": [_field("intent")],
+        "conversation": {
+            "classification_extractions": [_INTENTS],
+            "field_extractions": [_field("intent")],
+        },
         "transitions": [_edge("t", "intent")],
     },
     "explicit_field_overrides_a_required_key": {
-        "required_context_keys": ["a"],
-        "field_extractions": [_field("a"), _field("b")],
+        "conversation": {
+            "required_context_keys": ["a"],
+            "field_extractions": [_field("a"), _field("b")],
+        },
     },
     "no_edges_no_keys": {},
     "completion_state_mints_nothing": {

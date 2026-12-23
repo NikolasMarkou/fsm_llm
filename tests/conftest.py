@@ -557,7 +557,9 @@ def sample_fsm_definition(test_fixtures_root):
             "greeting": {
                 "id": "greeting",
                 "description": "Initial greeting state",
-                "purpose": "Greet the user",
+                "conversation": {
+                    "purpose": "Greet the user",
+                },
                 "transitions": [
                     {
                         "target_state": "greeting",
@@ -596,7 +598,9 @@ def sample_fsm_definition_v2():
             "greeting": {
                 "id": "greeting",
                 "description": "Initial greeting state",
-                "purpose": "Greet the user and collect their name",
+                "conversation": {
+                    "purpose": "Greet the user and collect their name",
+                },
                 "transitions": [
                     {
                         "target_state": "farewell",
@@ -614,7 +618,9 @@ def sample_fsm_definition_v2():
             "farewell": {
                 "id": "farewell",
                 "description": "Farewell state",
-                "purpose": "Say goodbye to the user",
+                "conversation": {
+                    "purpose": "Say goodbye to the user",
+                },
                 "transitions": [],
             },
         },

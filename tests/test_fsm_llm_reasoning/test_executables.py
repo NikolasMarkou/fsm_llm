@@ -29,6 +29,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.executable import Capability
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import (
     DEFAULT_EXECUTABLE_MAX_STEPS,
@@ -63,7 +64,7 @@ def _script(name: str, **over: Any) -> dict[str, Any]:
     """A value for every required key of the strategy FSM (a bool where the FSM wants one)."""
     keys: list[str] = []
     for state in get_reasoning_fsm(name)["states"].values():
-        for key in state.get("required_context_keys") or []:
+        for key in raw_conversation(state).get("required_context_keys") or []:
             if key not in keys:
                 keys.append(key)
     data: dict[str, Any] = {

@@ -36,10 +36,12 @@ def complete_simple_fsm():
     greeting_state = State(
         id="greeting",
         description="Greeting state",
-        purpose="Greet the user and ask for their name",
-        required_context_keys=["name"],
-        extraction_instructions="Extract the user's name from their input",
-        response_instructions="Greet the user warmly and ask for their name if not provided",
+        conversation={
+            "purpose": "Greet the user and ask for their name",
+            "required_context_keys": ["name"],
+            "extraction_instructions": "Extract the user's name from their input",
+            "response_instructions": "Greet the user warmly and ask for their name if not provided",
+        },
         transitions=[
             Transition(
                 target_state="farewell",
@@ -59,8 +61,10 @@ def complete_simple_fsm():
     farewell_state = State(
         id="farewell",
         description="Farewell state",
-        purpose="Say goodbye to the user",
-        response_instructions="Say a personalized goodbye using the user's name",
+        conversation={
+            "purpose": "Say goodbye to the user",
+            "response_instructions": "Say a personalized goodbye using the user's name",
+        },
         transitions=[],  # Terminal state
     )
 
@@ -87,10 +91,12 @@ def complete_simple_fsm_dict():
             "greeting": {
                 "id": "greeting",
                 "description": "Greeting state",
-                "purpose": "Greet the user and ask for their name",
-                "required_context_keys": ["name"],
-                "extraction_instructions": "Extract the user's name from their input",
-                "response_instructions": "Greet the user warmly and ask for their name if not provided",
+                "conversation": {
+                    "purpose": "Greet the user and ask for their name",
+                    "required_context_keys": ["name"],
+                    "extraction_instructions": "Extract the user's name from their input",
+                    "response_instructions": "Greet the user warmly and ask for their name if not provided",
+                },
                 "transitions": [
                     {
                         "target_state": "farewell",
@@ -110,8 +116,10 @@ def complete_simple_fsm_dict():
             "farewell": {
                 "id": "farewell",
                 "description": "Farewell state",
-                "purpose": "Say goodbye to the user",
-                "response_instructions": "Say a personalized goodbye using the user's name",
+                "conversation": {
+                    "purpose": "Say goodbye to the user",
+                    "response_instructions": "Say a personalized goodbye using the user's name",
+                },
                 "transitions": [],  # Terminal state
             },
         },
@@ -124,8 +132,10 @@ def complex_fsm():
     start_state = State(
         id="start",
         description="Starting state",
-        purpose="Initialize the conversation",
-        response_instructions="Welcome the user and explain the process",
+        conversation={
+            "purpose": "Initialize the conversation",
+            "response_instructions": "Welcome the user and explain the process",
+        },
         transitions=[
             Transition(
                 target_state="collect_info",
@@ -138,10 +148,12 @@ def complex_fsm():
     collect_info_state = State(
         id="collect_info",
         description="Information collection state",
-        purpose="Collect user information",
-        required_context_keys=["user_name", "email"],
-        extraction_instructions="Extract the user's name and email address from their input",
-        response_instructions="Ask for missing information politely",
+        conversation={
+            "purpose": "Collect user information",
+            "required_context_keys": ["user_name", "email"],
+            "extraction_instructions": "Extract the user's name and email address from their input",
+            "response_instructions": "Ask for missing information politely",
+        },
         transitions=[
             Transition(
                 target_state="process",
@@ -163,8 +175,10 @@ def complex_fsm():
     process_state = State(
         id="process",
         description="Processing state",
-        purpose="Process the user information",
-        response_instructions="Confirm processing and provide status updates",
+        conversation={
+            "purpose": "Process the user information",
+            "response_instructions": "Confirm processing and provide status updates",
+        },
         transitions=[
             Transition(
                 target_state="complete", description="Complete the process", priority=1
@@ -175,8 +189,10 @@ def complex_fsm():
     error_state = State(
         id="error_handling",
         description="Error handling state",
-        purpose="Handle any errors that occurred",
-        response_instructions="Apologize for the error and offer help",
+        conversation={
+            "purpose": "Handle any errors that occurred",
+            "response_instructions": "Apologize for the error and offer help",
+        },
         transitions=[
             Transition(
                 target_state="collect_info",
@@ -189,8 +205,10 @@ def complex_fsm():
     complete_state = State(
         id="complete",
         description="Completion state",
-        purpose="Process is complete",
-        response_instructions="Thank the user and summarize what was accomplished",
+        conversation={
+            "purpose": "Process is complete",
+            "response_instructions": "Thank the user and summarize what was accomplished",
+        },
         transitions=[],  # Terminal state
     )
 
@@ -256,8 +274,10 @@ def multi_step_form_fsm():
         "welcome": State(
             id="welcome",
             description="Welcome state",
-            purpose="Welcome user and start form",
-            response_instructions="Welcome the user warmly and explain the form process",
+            conversation={
+                "purpose": "Welcome user and start form",
+                "response_instructions": "Welcome the user warmly and explain the form process",
+            },
             transitions=[
                 Transition(
                     target_state="personal_info",
@@ -269,10 +289,12 @@ def multi_step_form_fsm():
         "personal_info": State(
             id="personal_info",
             description="Personal information collection",
-            purpose="Collect name and email",
-            required_context_keys=["name", "email"],
-            extraction_instructions="Extract the user's name and email address",
-            response_instructions="Ask for name and email separately. Validate email format.",
+            conversation={
+                "purpose": "Collect name and email",
+                "required_context_keys": ["name", "email"],
+                "extraction_instructions": "Extract the user's name and email address",
+                "response_instructions": "Ask for name and email separately. Validate email format.",
+            },
             transitions=[
                 Transition(
                     target_state="preferences",
@@ -295,10 +317,12 @@ def multi_step_form_fsm():
         "preferences": State(
             id="preferences",
             description="Preferences collection",
-            purpose="Collect user preferences",
-            required_context_keys=["communication_method", "interests"],
-            extraction_instructions="Extract communication preferences and interests",
-            response_instructions="Ask about communication preferences and interests",
+            conversation={
+                "purpose": "Collect user preferences",
+                "required_context_keys": ["communication_method", "interests"],
+                "extraction_instructions": "Extract communication preferences and interests",
+                "response_instructions": "Ask about communication preferences and interests",
+            },
             transitions=[
                 Transition(
                     target_state="confirmation",
@@ -321,8 +345,10 @@ def multi_step_form_fsm():
         "validation_error": State(
             id="validation_error",
             description="Validation error handling",
-            purpose="Handle and recover from validation errors",
-            response_instructions="Apologize for the error and guide user to correct the issue",
+            conversation={
+                "purpose": "Handle and recover from validation errors",
+                "response_instructions": "Apologize for the error and guide user to correct the issue",
+            },
             transitions=[
                 Transition(
                     target_state="personal_info",
@@ -335,8 +361,10 @@ def multi_step_form_fsm():
         "help": State(
             id="help",
             description="Help state",
-            purpose="Provide help to user",
-            response_instructions="Provide helpful guidance and support options",
+            conversation={
+                "purpose": "Provide help to user",
+                "response_instructions": "Provide helpful guidance and support options",
+            },
             transitions=[
                 Transition(
                     target_state="personal_info",
@@ -349,8 +377,10 @@ def multi_step_form_fsm():
         "confirmation": State(
             id="confirmation",
             description="Confirmation state",
-            purpose="Confirm all collected information",
-            response_instructions="Show collected information and ask for confirmation",
+            conversation={
+                "purpose": "Confirm all collected information",
+                "response_instructions": "Show collected information and ask for confirmation",
+            },
             transitions=[
                 Transition(
                     target_state="complete",
@@ -367,15 +397,19 @@ def multi_step_form_fsm():
         "complete": State(
             id="complete",
             description="Completion state",
-            purpose="Form completed successfully",
-            response_instructions="Thank the user and confirm successful completion",
+            conversation={
+                "purpose": "Form completed successfully",
+                "response_instructions": "Thank the user and confirm successful completion",
+            },
             transitions=[],  # Terminal
         ),
         "exit": State(
             id="exit",
             description="Exit state",
-            purpose="User exited form",
-            response_instructions="Acknowledge the exit and offer future assistance",
+            conversation={
+                "purpose": "User exited form",
+                "response_instructions": "Acknowledge the exit and offer future assistance",
+            },
             transitions=[],  # Terminal
         ),
     }
@@ -397,10 +431,12 @@ def decision_tree_fsm():
         "root": State(
             id="root",
             description="Root decision point",
-            purpose="Determine user's primary need",
-            required_context_keys=["primary_need"],
-            extraction_instructions="Identify the user's primary need or request type",
-            response_instructions="Ask the user to specify their primary need",
+            conversation={
+                "purpose": "Determine user's primary need",
+                "required_context_keys": ["primary_need"],
+                "extraction_instructions": "Identify the user's primary need or request type",
+                "response_instructions": "Ask the user to specify their primary need",
+            },
             transitions=[
                 Transition(
                     target_state="technical_support",
@@ -422,10 +458,12 @@ def decision_tree_fsm():
         "technical_support": State(
             id="technical_support",
             description="Technical support branch",
-            purpose="Handle technical issues",
-            required_context_keys=["issue_type"],
-            extraction_instructions="Identify the specific type of technical issue",
-            response_instructions="Ask for details about the technical issue",
+            conversation={
+                "purpose": "Handle technical issues",
+                "required_context_keys": ["issue_type"],
+                "extraction_instructions": "Identify the specific type of technical issue",
+                "response_instructions": "Ask for details about the technical issue",
+            },
             transitions=[
                 Transition(
                     target_state="advanced_tech",
@@ -445,10 +483,12 @@ def decision_tree_fsm():
         "billing_inquiry": State(
             id="billing_inquiry",
             description="Billing inquiry branch",
-            purpose="Handle billing questions",
-            required_context_keys=["billing_question_type"],
-            extraction_instructions="Identify the type of billing question",
-            response_instructions="Ask about the specific billing concern",
+            conversation={
+                "purpose": "Handle billing questions",
+                "required_context_keys": ["billing_question_type"],
+                "extraction_instructions": "Identify the type of billing question",
+                "response_instructions": "Ask about the specific billing concern",
+            },
             transitions=[
                 Transition(
                     target_state="payment_issue",
@@ -470,8 +510,10 @@ def decision_tree_fsm():
         "general_info": State(
             id="general_info",
             description="General information",
-            purpose="Provide general information",
-            response_instructions="Provide helpful general information",
+            conversation={
+                "purpose": "Provide general information",
+                "response_instructions": "Provide helpful general information",
+            },
             transitions=[
                 Transition(
                     target_state="complete",
@@ -483,50 +525,64 @@ def decision_tree_fsm():
         "advanced_tech": State(
             id="advanced_tech",
             description="Advanced tech",
-            purpose="Advanced tech support",
-            response_instructions="Provide advanced technical support",
+            conversation={
+                "purpose": "Advanced tech support",
+                "response_instructions": "Provide advanced technical support",
+            },
             transitions=[],
         ),
         "basic_tech": State(
             id="basic_tech",
             description="Basic tech",
-            purpose="Basic tech support",
-            response_instructions="Provide basic technical support",
+            conversation={
+                "purpose": "Basic tech support",
+                "response_instructions": "Provide basic technical support",
+            },
             transitions=[],
         ),
         "escalation": State(
             id="escalation",
             description="Escalation",
-            purpose="Escalate to specialist",
-            response_instructions="Escalate to a technical specialist",
+            conversation={
+                "purpose": "Escalate to specialist",
+                "response_instructions": "Escalate to a technical specialist",
+            },
             transitions=[],
         ),
         "payment_issue": State(
             id="payment_issue",
             description="Payment issue",
-            purpose="Handle payment issues",
-            response_instructions="Help resolve payment issues",
+            conversation={
+                "purpose": "Handle payment issues",
+                "response_instructions": "Help resolve payment issues",
+            },
             transitions=[],
         ),
         "account_inquiry": State(
             id="account_inquiry",
             description="Account inquiry",
-            purpose="Handle account questions",
-            response_instructions="Answer account-related questions",
+            conversation={
+                "purpose": "Handle account questions",
+                "response_instructions": "Answer account-related questions",
+            },
             transitions=[],
         ),
         "refund_request": State(
             id="refund_request",
             description="Refund request",
-            purpose="Process refund requests",
-            response_instructions="Process the refund request",
+            conversation={
+                "purpose": "Process refund requests",
+                "response_instructions": "Process the refund request",
+            },
             transitions=[],
         ),
         "complete": State(
             id="complete",
             description="Complete",
-            purpose="Process complete",
-            response_instructions="Confirm completion and offer further assistance",
+            conversation={
+                "purpose": "Process complete",
+                "response_instructions": "Confirm completion and offer further assistance",
+            },
             transitions=[],
         ),
     }
@@ -547,10 +603,12 @@ def sub_form_fsm():
         "collect_address": State(
             id="collect_address",
             description="Address collection",
-            purpose="Collect detailed address information",
-            required_context_keys=["street", "city", "zip_code"],
-            extraction_instructions="Extract street address, city, and zip code",
-            response_instructions="Ask for complete address information",
+            conversation={
+                "purpose": "Collect detailed address information",
+                "required_context_keys": ["street", "city", "zip_code"],
+                "extraction_instructions": "Extract street address, city, and zip code",
+                "response_instructions": "Ask for complete address information",
+            },
             transitions=[
                 Transition(
                     target_state="validate_address",
@@ -568,8 +626,10 @@ def sub_form_fsm():
         "validate_address": State(
             id="validate_address",
             description="Address validation",
-            purpose="Validate address format and existence",
-            response_instructions="Validate the address and provide feedback",
+            conversation={
+                "purpose": "Validate address format and existence",
+                "response_instructions": "Validate the address and provide feedback",
+            },
             transitions=[
                 Transition(
                     target_state="address_complete",
@@ -586,8 +646,10 @@ def sub_form_fsm():
         "address_complete": State(
             id="address_complete",
             description="Address collection complete",
-            purpose="Address successfully collected and validated",
-            response_instructions="Confirm address collection is complete",
+            conversation={
+                "purpose": "Address successfully collected and validated",
+                "response_instructions": "Confirm address collection is complete",
+            },
             transitions=[],  # Terminal
         ),
     }
@@ -841,10 +903,12 @@ _TWO_STEP_FSM: dict[str, Any] = {
         "a": {
             "id": "a",
             "description": "A",
-            "purpose": "p",
-            "extraction_instructions": "x",
-            "response_instructions": "say a",
-            "required_context_keys": ["name"],
+            "conversation": {
+                "purpose": "p",
+                "extraction_instructions": "x",
+                "response_instructions": "say a",
+                "required_context_keys": ["name"],
+            },
             "transitions": [
                 {
                     "target_state": "b",
@@ -863,8 +927,10 @@ _TWO_STEP_FSM: dict[str, Any] = {
         "b": {
             "id": "b",
             "description": "B",
-            "purpose": "p",
-            "response_instructions": "say b",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "say b",
+            },
             "transitions": [
                 {"target_state": "c", "description": "go", "priority": 100}
             ],
@@ -872,8 +938,10 @@ _TWO_STEP_FSM: dict[str, Any] = {
         "c": {
             "id": "c",
             "description": "C",
-            "purpose": "end",
-            "response_instructions": "bye",
+            "conversation": {
+                "purpose": "end",
+                "response_instructions": "bye",
+            },
         },
     },
 }
@@ -977,8 +1045,10 @@ _LOOP_FSM = {
         "chat": {
             "id": "chat",
             "description": "chatting",
-            "purpose": "talk",
-            "response_instructions": "Reply briefly",
+            "conversation": {
+                "purpose": "talk",
+                "response_instructions": "Reply briefly",
+            },
             "transitions": [
                 {
                     "target_state": "done",
@@ -991,8 +1061,10 @@ _LOOP_FSM = {
         "done": {
             "id": "done",
             "description": "end",
-            "purpose": "end",
-            "response_instructions": "bye",
+            "conversation": {
+                "purpose": "end",
+                "response_instructions": "bye",
+            },
         },
     },
 }

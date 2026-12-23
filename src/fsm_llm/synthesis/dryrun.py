@@ -29,7 +29,7 @@ from fsm_llm.core.definitions import (
     handler_only_names,
     reachable_from,
 )
-from fsm_llm.core.state_kinds import kind_of
+from fsm_llm.core.state_kinds import classified, extracted, kind_of
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.core.verify.flow import FlowFinding
 
@@ -209,9 +209,9 @@ def _typed_keys(state: State) -> dict[str, tuple[str, tuple[str, ...]]]:
     "intent", "bool", "number" or "any". A later entry of the same name wins."""
     found: dict[str, tuple[str, tuple[str, ...]]] = {
         c.field_name: ("intent", tuple(i.name for i in c.intents))
-        for c in state.classification_extractions or []
+        for c in classified(state)
     }
-    for f in state.field_extractions or []:
+    for f in extracted(state):
         found[f.field_name] = (_TYPED_KINDS.get(f.field_type, "any"), ())
     return found
 
@@ -220,10 +220,10 @@ def _mentioned_keys(state: State) -> tuple[str, ...]:
     """The keys the state declares or requires, duplicates kept (a read in a
     gate's logic is no mention, nor is a ``result_key``)."""
     return (
-        *(state.required_context_keys or []),
+        *((state.conversation and state.conversation.required_context_keys) or []),
         *(state.set or {}),
-        *(f.field_name for f in state.field_extractions or []),
-        *(c.field_name for c in state.classification_extractions or []),
+        *(f.field_name for f in extracted(state)),
+        *(c.field_name for c in classified(state)),
         *(
             key
             for t in state.transitions or []

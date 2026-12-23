@@ -19,13 +19,14 @@ from fsm_llm.testing import MockLLM2Interface
 from fsm_llm_monitor.instance_manager import fsm as fsm_mod
 from fsm_llm_monitor.server import app, configure, get_manager
 from tests.conftest import symlink_or_skip
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm_monitor.support import _manager, run_main_cli
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
 
 def _state(state_id: str, **extra):
-    return {"id": state_id, "description": "d", "purpose": "p", **extra}
+    return raw_state({"id": state_id, "description": "d", "purpose": "p", **extra})
 
 
 def _good() -> dict:
@@ -69,7 +70,7 @@ def _cycle() -> dict:
 def _silent() -> dict:
     """Loads and validates, but the first state says nothing: a warning, not a refusal."""
     data = _good()
-    del data["states"]["start"]["response_instructions"]
+    del data["states"]["start"]["conversation"]["response_instructions"]
     return data
 
 

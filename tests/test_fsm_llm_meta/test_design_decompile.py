@@ -230,7 +230,7 @@ class TestRoundTripOverCompiledSpecs:
         doc["states"]["ask"]["transitions"][0]["conditions"][0]["description"] = (
             "whatever"
         )
-        entry = doc["states"]["start"]["field_extractions"][0]
+        entry = doc["states"]["start"]["conversation"]["field_extractions"][0]
         entry["extraction_instructions"] = entry["extraction_instructions"].replace(
             " If the message answers a different question, the value is null.", ""
         )
@@ -282,7 +282,16 @@ class TestNothingRaises:
         {"states": {1: {}}},
         {"states": {"a": {"transitions": "x"}}, "initial_state": "a"},
         {"states": {"a": {"transitions": [None]}}, "initial_state": "a"},
-        {"states": {"a": {"field_extractions": "x"}}, "initial_state": "a"},
+        {
+            "states": {
+                "a": {
+                    "conversation": {
+                        "field_extractions": "x",
+                    },
+                }
+            },
+            "initial_state": "a",
+        },
         {"body": {"steps": {"a": []}}},
         {"body": {"steps": {"a": {"type": "ExecutableStep", "target": ["x"]}}}},
         {
@@ -369,7 +378,6 @@ class TestHostileText:
         doc["states"][evil] = {
             "id": evil,
             "description": "d",
-            "purpose": "p",
             "call": {},
         }
         reason = decompile("fsm", doc).editable_reason

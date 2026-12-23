@@ -27,6 +27,7 @@ import pytest
 
 from fsm_llm.agents import Agent, ToolRegistry
 from fsm_llm.core.expressions import evaluate_logic
+from fsm_llm.core.state_kinds import raw_conversation
 from tests.agent_reads import fsm_for_run
 from tests.executables_corpus import fsm_cases
 
@@ -213,7 +214,9 @@ def field_type_problems(
     """A whole generated artifact is ``any``, short prose is ``str``."""
 
     def kind(state: str, field: str) -> str | None:
-        for entry in definition["states"][state].get("field_extractions") or []:
+        for entry in (
+            definition["states"][state]["conversation"].get("field_extractions") or []
+        ):
             if entry["field_name"] == field:
                 return entry["field_type"]
         return None
@@ -236,7 +239,7 @@ def context_key_problems(definition: _Definition) -> _Problems:
     ``agent_trace`` (it is unbounded and feeds ``RunResult.trace``)."""
     problems = []
     for sid, state in definition["states"].items():
-        for entry in state.get("field_extractions") or []:
+        for entry in raw_conversation(state).get("field_extractions") or []:
             keys = entry.get("context_keys")
             where = f"{sid}.{entry['field_name']}"
             if not isinstance(keys, list) or not keys:
@@ -261,10 +264,14 @@ def no_bulk_problems(definitions_: dict[str, _Definition]) -> _Problems:
     classifier declines)."""
     problems = []
     for case, state in _SILENT_BULK:
-        if definitions_[case]["states"][state].get("extraction_instructions"):
+        if definitions_[case]["states"][state]["conversation"].get(
+            "extraction_instructions"
+        ):
             problems.append(f"{case}.{state} makes a bulk call")
     case = "react_classification"
-    if not definitions_[case]["states"]["think"].get("extraction_instructions"):
+    if not definitions_[case]["states"]["think"]["conversation"].get(
+        "extraction_instructions"
+    ):
         problems.append(f"{case}.think lost its bulk instructions")
     return problems
 
@@ -352,36 +359,42 @@ class TestEachRuleCanFail:
 
     def test_str_for_any_is_caught(self, defs):
         copy_ = _copy(defs, "evalopt")
-        copy_["states"]["generate"]["field_extractions"][0]["field_type"] = "str"
+        copy_["states"]["generate"]["conversation"]["field_extractions"][0][
+            "field_type"
+        ] = "str"
         assert field_type_problems(copy_, _ANY["evalopt"], ())
 
     def test_any_for_str_is_caught(self, defs):
         copy_ = _copy(defs, "maker_checker")
-        copy_["states"]["check"]["field_extractions"][0]["field_type"] = "any"
+        copy_["states"]["check"]["conversation"]["field_extractions"][0][
+            "field_type"
+        ] = "any"
         assert field_type_problems(copy_, (), _STR["maker_checker"])
 
     def test_a_none_in_context_keys_is_caught(self, defs):
         copy_ = _copy(defs, "react")
-        copy_["states"]["think"]["field_extractions"][0]["context_keys"] = None
+        copy_["states"]["think"]["conversation"]["field_extractions"][0][
+            "context_keys"
+        ] = None
         assert context_key_problems(copy_)
 
     def test_agent_trace_in_context_keys_is_caught(self, defs):
         copy_ = _copy(defs, "react")
-        copy_["states"]["think"]["field_extractions"][0]["context_keys"].append(
-            "agent_trace"
-        )
+        copy_["states"]["think"]["conversation"]["field_extractions"][0][
+            "context_keys"
+        ].append("agent_trace")
         assert context_key_problems(copy_)
 
     def test_a_state_level_bulk_call_is_caught(self, defs):
         mutated = {**defs, "react": _copy(defs, "react")}
-        mutated["react"]["states"]["think"]["extraction_instructions"] = (
-            "Extract it all"
-        )
+        mutated["react"]["states"]["think"]["conversation"][
+            "extraction_instructions"
+        ] = "Extract it all"
         assert no_bulk_problems(mutated)
 
     def test_a_classification_think_without_its_bulk_call_is_caught(self, defs):
         mutated = {**defs, "react_classification": _copy(defs, "react_classification")}
-        mutated["react_classification"]["states"]["think"][
+        mutated["react_classification"]["states"]["think"]["conversation"][
             "extraction_instructions"
         ] = ""
         assert no_bulk_problems(mutated)

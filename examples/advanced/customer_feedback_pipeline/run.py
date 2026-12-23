@@ -37,9 +37,11 @@ def build_fsm() -> dict:
             "product_rating": {
                 "id": "product_rating",
                 "description": "Collect initial product rating",
-                "purpose": "Get overall satisfaction score and product identification",
-                "extraction_instructions": "Extract 'product_name' (which NovaTech product) and 'overall_rating' (1-5 score).",
-                "response_instructions": "Thank the customer for taking time to provide feedback. NovaTech sold 4.2 million units last quarter across 12 product lines, including the Nova Pro X smartphone ($899), Nova Tab Ultra tablet ($649), and Nova Home Hub smart display ($249). Customer satisfaction is trending at 4.1/5.0 with a 4.5/5.0 year-end goal. Common feedback themes: battery life (34% of reviews), camera quality (28%), software updates (22%), build quality (16%). The product team reviews feedback weekly. NovaTech offers a 2-year warranty, 30-day satisfaction guarantee, and a loyalty program with points for accessories and early product access (returns down 15% since launch). Ask which NovaTech product they're reviewing and their overall satisfaction rating (1-5).",
+                "conversation": {
+                    "purpose": "Get overall satisfaction score and product identification",
+                    "extraction_instructions": "Extract 'product_name' (which NovaTech product) and 'overall_rating' (1-5 score).",
+                    "response_instructions": "Thank the customer for taking time to provide feedback. NovaTech sold 4.2 million units last quarter across 12 product lines, including the Nova Pro X smartphone ($899), Nova Tab Ultra tablet ($649), and Nova Home Hub smart display ($249). Customer satisfaction is trending at 4.1/5.0 with a 4.5/5.0 year-end goal. Common feedback themes: battery life (34% of reviews), camera quality (28%), software updates (22%), build quality (16%). The product team reviews feedback weekly. NovaTech offers a 2-year warranty, 30-day satisfaction guarantee, and a loyalty program with points for accessories and early product access (returns down 15% since launch). Ask which NovaTech product they're reviewing and their overall satisfaction rating (1-5).",
+                },
                 "transitions": [
                     {
                         "target_state": "detailed_feedback",
@@ -57,9 +59,11 @@ def build_fsm() -> dict:
             "detailed_feedback": {
                 "id": "detailed_feedback",
                 "description": "Collect detailed feedback on specific aspects",
-                "purpose": "Gather specific praise and criticism",
-                "extraction_instructions": "Extract 'best_feature' (what they like most) and 'biggest_issue' (main complaint or area for improvement).",
-                "response_instructions": "Ask what they like best about the product and what could be improved. Reference the common feedback areas: battery, camera, software, build quality.",
+                "conversation": {
+                    "purpose": "Gather specific praise and criticism",
+                    "extraction_instructions": "Extract 'best_feature' (what they like most) and 'biggest_issue' (main complaint or area for improvement).",
+                    "response_instructions": "Ask what they like best about the product and what could be improved. Reference the common feedback areas: battery, camera, software, build quality.",
+                },
                 "transitions": [
                     {
                         "target_state": "improvement_suggestions",
@@ -77,9 +81,11 @@ def build_fsm() -> dict:
             "improvement_suggestions": {
                 "id": "improvement_suggestions",
                 "description": "Collect specific improvement suggestions",
-                "purpose": "Get actionable product improvement ideas",
-                "extraction_instructions": "Extract 'suggestion' (specific improvement idea) and 'would_recommend' (yes or no).",
-                "response_instructions": "Ask for a specific suggestion for improvement. Also ask if they would recommend this product to others.",
+                "conversation": {
+                    "purpose": "Get actionable product improvement ideas",
+                    "extraction_instructions": "Extract 'suggestion' (specific improvement idea) and 'would_recommend' (yes or no).",
+                    "response_instructions": "Ask for a specific suggestion for improvement. Also ask if they would recommend this product to others.",
+                },
                 "transitions": [
                     {
                         "target_state": "loyalty_check",
@@ -97,9 +103,11 @@ def build_fsm() -> dict:
             "loyalty_check": {
                 "id": "loyalty_check",
                 "description": "Check loyalty program status",
-                "purpose": "Offer loyalty program benefits",
-                "extraction_instructions": "Extract 'loyalty_member' (yes or no) and 'purchase_frequency' (how often they buy NovaTech products).",
-                "response_instructions": "Ask if they're a NovaTech loyalty program member. Ask how often they purchase NovaTech products. Mention loyalty benefits: points, early access, accessories.",
+                "conversation": {
+                    "purpose": "Offer loyalty program benefits",
+                    "extraction_instructions": "Extract 'loyalty_member' (yes or no) and 'purchase_frequency' (how often they buy NovaTech products).",
+                    "response_instructions": "Ask if they're a NovaTech loyalty program member. Ask how often they purchase NovaTech products. Mention loyalty benefits: points, early access, accessories.",
+                },
                 "transitions": [
                     {
                         "target_state": "summary",
@@ -117,9 +125,11 @@ def build_fsm() -> dict:
             "summary": {
                 "id": "summary",
                 "description": "Summarize feedback session",
-                "purpose": "Present feedback summary and thank customer",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize all feedback: product, rating, best feature, biggest issue, suggestion, recommendation status, and loyalty info. Thank them for their valuable input.",
+                "conversation": {
+                    "purpose": "Present feedback summary and thank customer",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize all feedback: product, rating, best feature, biggest issue, suggestion, recommendation status, and loyalty info. Thank them for their valuable input.",
+                },
                 "transitions": [],
             },
         },

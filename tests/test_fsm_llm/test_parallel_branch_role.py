@@ -58,7 +58,6 @@ def _fsm(
             "p": {
                 "id": "p",
                 "description": "x",
-                "purpose": "p",
                 "parallel": {
                     "branches": branches,
                     "on_failure": "f",
@@ -99,10 +98,19 @@ def _fsm(
             "done": {
                 "id": "done",
                 "description": "d",
-                "purpose": "p",
-                "say": "done",
+                "conversation": {
+                    "purpose": "p",
+                    "say": "done",
+                },
             },
-            "f": {"id": "f", "description": "f", "purpose": "p", "say": "f"},
+            "f": {
+                "id": "f",
+                "description": "f",
+                "conversation": {
+                    "purpose": "p",
+                    "say": "f",
+                },
+            },
         },
     }
     if roles is not None:

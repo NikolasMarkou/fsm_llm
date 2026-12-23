@@ -27,6 +27,7 @@ from .completion import (
     LLMUsage,
     ModelToolCall,
 )
+from .conversation import ConversationStateConfig
 from .errors import (
     AgentError,
     BuildError,
@@ -159,6 +160,7 @@ __all__ = [
     "ContextScope",
     "Conversation",
     "ConversationBusyError",
+    "ConversationStateConfig",
     "DEFAULT_CALL_RESULT_KEY",
     "DEFAULT_PARALLEL_RESULT_KEY",
     "DEFAULT_SYNTHESIS_RESULT_KEY",

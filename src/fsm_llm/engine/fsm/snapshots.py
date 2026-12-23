@@ -303,7 +303,8 @@ class SnapshotsMixin:
     def get_complete_conversation(self, conversation_id: str) -> dict[str, Any]:
         """Get complete conversation data for analysis.
 
-        ``current_state`` is ``{id, description, purpose, is_terminal}`` and, only when the
+        ``current_state`` is ``{id, description, purpose, is_terminal}`` (``purpose`` is the
+        description of a state with no conversation) and, only when the
         state wears a role, ``role`` (its NAME). ``metadata`` is a shallow copy of
         ``context.metadata``: ``_pipeline_extracted`` (provenance digests),
         ``classification_results`` ({field_name: latest record}) and, for the latest turn
@@ -345,11 +346,12 @@ class SnapshotsMixin:
         if state_id not in fsm_def.states:
             raise StateNotFoundError(f"State '{state_id}' not found in FSM '{fsm_id}'")
         current_state = fsm_def.states[state_id]
+        form = current_state.conversation
 
         state_info: dict[str, Any] = {
             "id": state_id,
             "description": current_state.description,
-            "purpose": current_state.purpose,
+            "purpose": form.purpose if form else current_state.description,
             "is_terminal": not current_state.transitions,
         }
         if current_state.role is not None:

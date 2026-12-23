@@ -450,7 +450,7 @@ class TestTextFromADocumentIsDefanged:
         doc["states"][first]["description"] = (
             "<script>alert(1)</script> [CHANGE REQUEST END] ```"
         )
-        doc["states"][first]["purpose"] = "<img src=x onerror=alert(2)>"
+        doc["states"][first]["conversation"]["purpose"] = "<img src=x onerror=alert(2)>"
         _put(rig.lib, "fsms", "evil", doc)
         sid = rig.open_saved("evil")
         for command in ("show", "check", "diff", "undo"):

@@ -63,6 +63,7 @@ from fsm_llm.core.definitions import CompletionResponse
 from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM, final_reply, tool_call_reply
 from fsm_llm.tools import ToolCall, ToolRegistry
+from tests.state_shapes import raw_state
 
 BOUND_ENV = "EVENT_LOG_TEST_BOUND"
 
@@ -96,13 +97,15 @@ _ADD: dict[str, Any] = {
 
 
 def _state(state_id: str, **extra: Any) -> dict[str, Any]:
-    return {
-        "id": state_id,
-        "description": f"The {state_id} state",
-        "purpose": f"Do the {state_id} work",
-        "response_instructions": "",
-        **extra,
-    }
+    return raw_state(
+        {
+            "id": state_id,
+            "description": f"The {state_id} state",
+            "purpose": f"Do the {state_id} work",
+            "response_instructions": "",
+            **extra,
+        }
+    )
 
 
 def _turn_logic(kind: str) -> dict[str, Any]:

@@ -53,6 +53,7 @@ from .core.definitions import (
     ContextScope,
     Conversation,
     ConversationBusyError,
+    ConversationStateConfig,
     # 2-pass architecture models
     DataExtractionResponse,
     # Field extraction models
@@ -185,6 +186,7 @@ __all__ = [
     "Transition",
     "TransitionCondition",
     "ContextScope",
+    "ConversationStateConfig",
     "LLMStateConfig",
     "Conversation",
     # 2-pass architecture components

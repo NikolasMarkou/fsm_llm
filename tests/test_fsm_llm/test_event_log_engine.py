@@ -44,8 +44,10 @@ _STATE = {
     "chat": {
         "id": "chat",
         "description": "Chat",
-        "purpose": "Answer",
-        "response_instructions": "Reply briefly",
+        "conversation": {
+            "purpose": "Answer",
+            "response_instructions": "Reply briefly",
+        },
         "transitions": [
             {
                 "target_state": "done",
@@ -57,8 +59,10 @@ _STATE = {
     "done": {
         "id": "done",
         "description": "Terminal",
-        "purpose": "End",
-        "response_instructions": "Say goodbye",
+        "conversation": {
+            "purpose": "End",
+            "response_instructions": "Say goodbye",
+        },
     },
 }
 _FSM = {
@@ -72,8 +76,10 @@ _FSM_GO = copy.deepcopy(_FSM)
 _FSM_GO["states"]["chat"]["transitions"][0]["conditions"][0]["logic"] = {"==": [1, 1]}
 # A message turn extracts `name` (committed), then the arrival at `done` fails.
 _FSM_PARTIAL = copy.deepcopy(_FSM_GO)
-_FSM_PARTIAL["states"]["chat"]["extraction_instructions"] = "Extract the name"
-_FSM_PARTIAL["states"]["chat"]["required_context_keys"] = ["name"]
+_FSM_PARTIAL["states"]["chat"]["conversation"]["extraction_instructions"] = (
+    "Extract the name"
+)
+_FSM_PARTIAL["states"]["chat"]["conversation"]["required_context_keys"] = ["name"]
 
 START, END = EventType.TURN_START.value, EventType.TURN_END.value
 RECORD = EventType.CONTEXT_RECORD.value

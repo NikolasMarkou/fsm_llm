@@ -272,12 +272,20 @@ def _ghost() -> dict[str, Any]:
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "a",
+                "conversation": {
+                    "purpose": "a",
+                    "response_instructions": "x",
+                },
                 "role": "r",
-                "response_instructions": "x",
                 "transitions": [{"target_state": "b", "description": "go"}],
             },
-            "b": {"id": "b", "description": "b", "purpose": "b"},
+            "b": {
+                "id": "b",
+                "description": "b",
+                "conversation": {
+                    "purpose": "b",
+                },
+            },
         },
     }
 

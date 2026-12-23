@@ -312,8 +312,10 @@ G3_FSM = {
         "ask": {
             "id": "ask",
             "description": "Ask",
-            "purpose": "Ask the question",
-            "response_instructions": "Ask it",
+            "conversation": {
+                "purpose": "Ask the question",
+                "response_instructions": "Ask it",
+            },
             "transitions": [
                 {
                     "target_state": "ask",
@@ -337,8 +339,10 @@ G3_FSM = {
         "done": {
             "id": "done",
             "description": "Done",
-            "purpose": "Wrap up",
-            "response_instructions": "Say goodbye",
+            "conversation": {
+                "purpose": "Wrap up",
+                "response_instructions": "Say goodbye",
+            },
         },
     },
 }

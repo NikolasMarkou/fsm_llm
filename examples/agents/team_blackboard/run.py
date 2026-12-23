@@ -49,39 +49,41 @@ def on_status(key, target, statuses):
     }
 
 
-def state(state_id, purpose, transitions, **fields):
+def state(state_id, description, transitions, **fields):
     return {
         "id": state_id,
-        "description": purpose,
-        "purpose": purpose,
-        "response_instructions": "",
+        "description": description,
         "transitions": transitions,
         **fields,
     }
 
 
-def step(state_id, purpose, form, config, then):
+def step(state_id, description, form, config, then):
     """A `call` or `wait` state that goes to `then` when it is ok and to `failed` otherwise."""
     key = f"{state_id}_result"
     return state(
         state_id,
-        purpose,
+        description,
         [on_status(key, then, ["ok"]), on_status(key, "failed", ["failed", "aborted"])],
         **{form: {**config, "result_key": key, "on_failure": "failed"}},
     )
 
 
 def write(field, reads, instructions):
-    return [
-        {
-            "field_name": field,
-            "field_type": "str",
-            "required": True,
-            "context_keys": reads,
-            "extraction_instructions": instructions
-            + " This value does not exist yet: write it yourself now, never return null.",
-        }
-    ]
+    """A silent conversation in which the model writes `field` from the keys it `reads`."""
+    entry = {
+        "field_name": field,
+        "field_type": "str",
+        "required": True,
+        "context_keys": reads,
+        "extraction_instructions": instructions
+        + " This value does not exist yet: write it yourself now, never return null.",
+    }
+    return {
+        "purpose": f"Write the {field}",
+        "field_extractions": [entry],
+        "response_instructions": "",
+    }
 
 
 def go(target):
@@ -121,7 +123,7 @@ MEMBER = graph(
             "think",
             "Write a note",
             go("post"),
-            field_extractions=write(
+            conversation=write(
                 "note",
                 ["topic", "angle"],
                 "Write at most three short sentences about the 'topic', only from the "
@@ -214,7 +216,7 @@ LEAD = graph(
             "summary",
             "Summarise what the specialists wrote",
             go("done"),
-            field_extractions=write(
+            conversation=write(
                 "summary",
                 ["topic", "board"],
                 "Write a summary of at most four sentences for the 'topic', from the notes "

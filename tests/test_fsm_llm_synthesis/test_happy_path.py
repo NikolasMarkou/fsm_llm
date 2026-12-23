@@ -17,6 +17,7 @@ from fsm_llm.simulation import Simulator
 from fsm_llm.synthesis import SynthesisPolicy, run_gates, simulation
 from fsm_llm.synthesis.simulation import run_g6b
 from fsm_llm.testing import ScriptedLLM
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm_synthesis.conftest import ByTurn, ScriptedRunnerLLM
 
 
@@ -47,17 +48,19 @@ def _step(sid: str, fields: list[tuple[str, str]] = (), edges=(), **extra: Any):
     state: dict[str, Any] = {
         "id": sid,
         "description": sid,
-        "purpose": sid,
-        "response_instructions": "Ask" if edges else "",
+        "conversation": {
+            "purpose": sid,
+            "response_instructions": "Ask" if edges else "",
+        },
     }
     if fields:
-        state["field_extractions"] = [
+        state["conversation"]["field_extractions"] = [
             {"field_name": n, "field_type": t, "extraction_instructions": f"the {n}"}
             for n, t in fields
         ]
     if edges:
         state["transitions"] = list(edges)
-    return state | extra
+    return raw_state(state | extra)
 
 
 def _fsm(first: str, /, **states: dict[str, Any]) -> dict[str, Any]:

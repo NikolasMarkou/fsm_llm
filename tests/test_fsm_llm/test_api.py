@@ -60,10 +60,12 @@ def complete_simple_fsm():
     greeting_state = State(
         id="greeting",
         description="Greeting state",
-        purpose="Greet the user and ask for their name",
-        required_context_keys=["name"],
-        extraction_instructions="Extract the user's name from their input",
-        response_instructions="Greet the user warmly and ask for their name if not provided",
+        conversation={
+            "purpose": "Greet the user and ask for their name",
+            "required_context_keys": ["name"],
+            "extraction_instructions": "Extract the user's name from their input",
+            "response_instructions": "Greet the user warmly and ask for their name if not provided",
+        },
         transitions=[
             Transition(
                 target_state="farewell",
@@ -83,8 +85,10 @@ def complete_simple_fsm():
     farewell_state = State(
         id="farewell",
         description="Farewell state",
-        purpose="Say goodbye to the user",
-        response_instructions="Say a personalized goodbye using the user's name",
+        conversation={
+            "purpose": "Say goodbye to the user",
+            "response_instructions": "Say a personalized goodbye using the user's name",
+        },
         transitions=[],  # Terminal state
     )
 
@@ -111,10 +115,12 @@ def complete_simple_fsm_dict():
             "greeting": {
                 "id": "greeting",
                 "description": "Greeting state",
-                "purpose": "Greet the user and ask for their name",
-                "required_context_keys": ["name"],
-                "extraction_instructions": "Extract the user's name from their input",
-                "response_instructions": "Greet the user warmly and ask for their name if not provided",
+                "conversation": {
+                    "purpose": "Greet the user and ask for their name",
+                    "required_context_keys": ["name"],
+                    "extraction_instructions": "Extract the user's name from their input",
+                    "response_instructions": "Greet the user warmly and ask for their name if not provided",
+                },
                 "transitions": [
                     {
                         "target_state": "farewell",
@@ -135,10 +141,12 @@ def complete_simple_fsm_dict():
             "farewell": {
                 "id": "farewell",
                 "description": "Farewell state",
-                "purpose": "Say goodbye to the user",
-                "required_context_keys": None,
-                "extraction_instructions": None,
-                "response_instructions": "Say a personalized goodbye using the user's name",
+                "conversation": {
+                    "purpose": "Say goodbye to the user",
+                    "required_context_keys": None,
+                    "extraction_instructions": None,
+                    "response_instructions": "Say a personalized goodbye using the user's name",
+                },
                 "transitions": [],  # Terminal state
             },
         },
@@ -151,8 +159,10 @@ def complex_fsm():
     start_state = State(
         id="start",
         description="Starting state",
-        purpose="Initialize the conversation",
-        response_instructions="Welcome the user and explain the process",
+        conversation={
+            "purpose": "Initialize the conversation",
+            "response_instructions": "Welcome the user and explain the process",
+        },
         transitions=[
             Transition(
                 target_state="collect_info",
@@ -165,10 +175,12 @@ def complex_fsm():
     collect_info_state = State(
         id="collect_info",
         description="Information collection state",
-        purpose="Collect user information",
-        required_context_keys=["user_name", "email"],
-        extraction_instructions="Extract the user's name and email address",
-        response_instructions="Ask for missing information politely",
+        conversation={
+            "purpose": "Collect user information",
+            "required_context_keys": ["user_name", "email"],
+            "extraction_instructions": "Extract the user's name and email address",
+            "response_instructions": "Ask for missing information politely",
+        },
         transitions=[
             Transition(
                 target_state="process",
@@ -190,8 +202,10 @@ def complex_fsm():
     process_state = State(
         id="process",
         description="Processing state",
-        purpose="Process the user information",
-        response_instructions="Confirm processing and provide status updates",
+        conversation={
+            "purpose": "Process the user information",
+            "response_instructions": "Confirm processing and provide status updates",
+        },
         transitions=[
             Transition(
                 target_state="complete", description="Complete the process", priority=1
@@ -202,8 +216,10 @@ def complex_fsm():
     error_state = State(
         id="error_handling",
         description="Error handling state",
-        purpose="Handle any errors that occurred",
-        response_instructions="Apologize for the error and offer help",
+        conversation={
+            "purpose": "Handle any errors that occurred",
+            "response_instructions": "Apologize for the error and offer help",
+        },
         transitions=[
             Transition(
                 target_state="collect_info",
@@ -216,8 +232,10 @@ def complex_fsm():
     complete_state = State(
         id="complete",
         description="Completion state",
-        purpose="Process is complete",
-        response_instructions="Thank the user and summarize what was accomplished",
+        conversation={
+            "purpose": "Process is complete",
+            "response_instructions": "Thank the user and summarize what was accomplished",
+        },
         transitions=[],  # Terminal state
     )
 
@@ -313,8 +331,8 @@ class TestRobustFSMDefinitionProcessing:
             "states": {
                 "bad_state": {
                     "id": "bad_state",
-                    # Missing required purpose field
                     "description": "Bad state",
+                    "conversation": {},  # Missing required purpose field
                 }
             },
         }
@@ -1017,8 +1035,10 @@ def _sweep_fsm() -> dict[str, Any]:
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "a",
-                "response_instructions": "hi",
+                "conversation": {
+                    "purpose": "a",
+                    "response_instructions": "hi",
+                },
             }
         },
     }

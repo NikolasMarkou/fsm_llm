@@ -31,6 +31,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.api.calls import Settled, settle
 from fsm_llm.engine.kinds.targets import ResolvedTarget
+from fsm_llm.engine.turn.pass2 import Pass2Mixin
 from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import current_timing_factor, refuse_end_once
@@ -186,9 +187,6 @@ async def _flow(
         }
     resolver = _Resolver(children, maps)
     llm = ScriptedLLM(default_response="r") if llm is None else llm
-    state_overrides.setdefault(
-        "response_instructions", ""
-    )  # silent: None is not silent
     parent = _parent(config, **state_overrides)
     api = API.from_definition(
         parent if arrive else _initial_call(parent),
@@ -379,7 +377,7 @@ class TestTheTargetsOwnOutputMap:
         child = _child_definition(steps=2)
         child["handler_only_keys"] = ["solution", "other"]
         assert _handler_written(FSMDefinition(**child)) == {"solution", "other"}
-        child["states"]["c1"]["classification_extractions"] = [
+        child["states"]["c1"]["conversation"]["classification_extractions"] = [
             {
                 "field_name": "solution",
                 "intents": [
@@ -898,18 +896,23 @@ class TestTwoDrivers:
         assert flow.api._call_marks.settling == set()
 
     async def test_settle_never_acts_while_a_turn_of_the_top_frame_is_in_flight(self):
-        """The call state speaks and its Pass 2 is parked: the request is in the context but the
-        turn may still roll back. A settle from another task does nothing and does not block.
+        """The turn is parked in its Pass 2: the request is in the context but the turn may
+        still roll back. A settle from another task does nothing and does not block.
         Kills: a settle that pushes on a request a rolled-back turn would remove."""
-        llm = _Gate(default_response="r")
-        flow = await _flow(llm=llm, response_instructions="Working.")
-        llm.arm()
-        turn = asyncio.create_task(flow.api.aadvance(flow.cid))
-        await asyncio.wait_for(llm.entered.wait(), _BOUND)
-        assert await asyncio.wait_for(settle(flow.api, flow.cid), _BOUND) == []
-        assert flow.depth() == 1
-        llm.release.set()
-        await asyncio.wait_for(turn, _BOUND)
+        flow = await _flow()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def parked(*args: Any, **kwargs: Any) -> None:
+            entered.set()
+            await release.wait()
+
+        with patch.object(Pass2Mixin, "_execute_response_generation_pass", parked):
+            turn = asyncio.create_task(flow.api.aadvance(flow.cid))
+            await asyncio.wait_for(entered.wait(), _BOUND)
+            assert await asyncio.wait_for(settle(flow.api, flow.cid), _BOUND) == []
+            assert flow.depth() == 1
+            release.set()
+            await asyncio.wait_for(turn, _BOUND)
         assert flow.depth() == 2  # the turn's own end settled it
 
     async def test_a_plain_conversation_pays_no_manager_read(self):
@@ -944,45 +947,33 @@ class TestTwoDrivers:
 
 
 class TestStreamsAndReplies:
-    async def test_the_child_greeting_is_part_of_the_reply_of_the_step(self):
-        """``AdvanceResult.response`` is the reply of the step then the greeting, joined by a
-        newline (D-023): the parent speaks in its call state and the child greets."""
-        llm = ScriptedLLM(
-            responses={"work": "Working.", "c1": "Hello."}, default_response="r"
-        )
-        flow = await _flow(greeting="Hello.", llm=llm, response_instructions="Working.")
-        step = await flow.api.aadvance(flow.cid)
-        assert step.response == "Working.\nHello." and flow.depth() == 2
-        assert (step.state_before, step.state_after) == ("work", "work")
-
-    async def test_a_silent_parent_reply_is_the_greeting_alone(self):
+    async def test_the_reply_of_a_step_into_a_call_is_the_greeting_of_the_child(self):
         flow = await _flow(greeting="Hello.")
         step = await flow.api.aadvance(flow.cid)
         assert step.response == "r" and flow.depth() == 2
 
-    async def test_aconverse_returns_the_same_join(self):
-        llm = ScriptedLLM(
-            responses={"work": "Working.", "c1": "Hello."}, default_response="r"
-        )
-        flow = await _flow(greeting="Hello.", llm=llm, response_instructions="Working.")
+    async def test_aconverse_returns_the_greeting(self):
+        flow = await _flow(greeting="Hello.")
         reply = await flow.api.aconverse("go", flow.cid)
-        assert reply == "Working.\nHello." and flow.depth() == 2
+        assert reply == "r" and flow.depth() == 2
 
-    async def test_a_stream_yields_the_greeting_after_its_reply_at_its_normal_end(self):
-        llm = ScriptedLLM(
-            responses={"work": "Working.", "c1": "Hello."}, default_response="r"
-        )
-        flow = await _flow(greeting="Hello.", llm=llm, response_instructions="Working.")
+    async def test_a_stream_yields_the_greeting_at_its_normal_end(self):
+        flow = await _flow(greeting="Hello.")
         chunks = [c async for c in flow.api.aadvance_stream(flow.cid)]
-        assert "".join(chunks) == "Working.\nHello." and flow.depth() == 2
+        assert "".join(chunks) == "r" and flow.depth() == 2
 
     async def test_an_abandoned_stream_defers_the_push_to_the_next_entry(self):
         """Settle never runs in a stream's ``finally``: the request stays ``running`` and the
         next entry pushes. Kills: a settle in the ``finally`` of the stream."""
-        flow = await _flow(response_instructions="Working.", steps=2)
-        async with aclosing(flow.api.aadvance_stream(flow.cid)) as stream:
-            async for _ in stream:
-                break  # the reader walks away after the first chunk
+        flow = await _flow(steps=2)
+
+        async def speaking(*args: Any, **kwargs: Any) -> Any:
+            yield "Working."
+
+        with patch.object(Pass2Mixin, "_stream_response_generation_pass", speaking):
+            async with aclosing(flow.api.aadvance_stream(flow.cid)) as stream:
+                async for _ in stream:
+                    break  # the reader walks away after the first chunk
         assert flow.depth() == 1 and flow.record()["status"] == "running"
         assert _gate_is_free(flow.api, flow.cid)
         await flow.api.aadvance(flow.cid)
@@ -1212,11 +1203,13 @@ class TestArrival:
         assert (await flow.api.aadvance(flow.cid)).state_after == "apology"
 
     async def test_a_failed_pass_two_after_the_arrival_drops_the_record(self):
-        """The call state speaks and its Pass 2 fails: the whole turn is restored, the parent
-        is back in ``start`` with no record and no child."""
-        llm = ScriptedLLM(default_response="r")
-        flow = await _flow(arrive=True, llm=llm, response_instructions="Working.")
-        with patch.object(llm, "generate_response", side_effect=RuntimeError("down")):
+        """Pass 2 fails after the arrival: the whole turn is restored, the parent is back in ``start`` with no record and no child."""
+        flow = await _flow(arrive=True)
+        with patch.object(
+            Pass2Mixin,
+            "_execute_response_generation_pass",
+            side_effect=RuntimeError("down"),
+        ):
             with pytest.raises(FSMError):
                 await flow.api.aadvance(flow.cid)
         assert flow.parent_state() == "start" and flow.record() is None

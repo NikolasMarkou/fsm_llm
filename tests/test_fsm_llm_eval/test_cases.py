@@ -45,10 +45,12 @@ def _name_fsm() -> dict:
             "start": {
                 "id": "start",
                 "description": "Ask for the name",
-                "purpose": "Learn the user's name",
-                "extraction_instructions": "Extract the user's name as 'name'",
-                "response_instructions": "Ask for the user's name",
-                "required_context_keys": ["name"],
+                "conversation": {
+                    "purpose": "Learn the user's name",
+                    "extraction_instructions": "Extract the user's name as 'name'",
+                    "response_instructions": "Ask for the user's name",
+                    "required_context_keys": ["name"],
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -67,8 +69,10 @@ def _name_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "Goodbye",
-                "purpose": "Close the conversation",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "Close the conversation",
+                    "response_instructions": "Say goodbye",
+                },
             },
         },
     }

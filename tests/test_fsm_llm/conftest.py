@@ -21,7 +21,9 @@ def minimal_fsm_dict():
             "only_state": {
                 "id": "only_state",
                 "description": "The only state",
-                "purpose": "Single state FSM",
+                "conversation": {
+                    "purpose": "Single state FSM",
+                },
                 "transitions": [],
             }
         },

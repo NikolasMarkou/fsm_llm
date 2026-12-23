@@ -16,6 +16,7 @@ from typing import Any
 
 from fsm_llm.constants import DEFAULT_COMPLETION_RESULT_KEY
 from fsm_llm.core.definitions.limits import DEFAULT_CALL_RESULT_KEY
+from fsm_llm.core.state_kinds import raw_conversation
 
 
 class Kind(str, Enum):
@@ -150,6 +151,7 @@ def _form_results(state: Mapping[str, Any]) -> Iterator[KeyUse]:
 
 
 def _extractions(state: Mapping[str, Any]) -> Iterator[KeyUse]:
+    form = raw_conversation(state)
     for channel, name, context in (
         ("field_extractions", Position.FIELD, Position.FIELD_CONTEXT),
         (
@@ -158,7 +160,7 @@ def _extractions(state: Mapping[str, Any]) -> Iterator[KeyUse]:
             Position.CLASSIFICATION_CONTEXT,
         ),
     ):
-        for entry in items_of(state.get(channel)):
+        for entry in items_of(form.get(channel)):
             if isinstance(entry, dict):
                 yield from _named(name, [entry.get("field_name")])
                 yield from _named(context, entry.get("context_keys"))
@@ -202,7 +204,9 @@ def key_uses(state: Mapping[str, Any], reads: ExpressionReader) -> Iterator[KeyU
     edge. G5's findings follow this order.
     """
     yield from _extractions(state)
-    yield from _named(Position.REQUIRED, state.get("required_context_keys"))
+    yield from _named(
+        Position.REQUIRED, raw_conversation(state).get("required_context_keys")
+    )
     scope = _mapping(state.get("context_scope"))
     yield from _named(Position.SCOPE_READ, scope.get("read_keys"))
     yield from _named(Position.SCOPE_WRITE, scope.get("write_keys"))

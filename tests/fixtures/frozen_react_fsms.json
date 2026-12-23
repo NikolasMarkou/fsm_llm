@@ -8,47 +8,49 @@
    "think": {
     "id": "think",
     "description": "Reason about the task and select the next tool to use",
-    "purpose": "Analyze the task and previous observations to decide the next action",
-    "required_context_keys": [
-     "tool_name",
-     "tool_input",
-     "should_terminate"
-    ],
-    "extraction_instructions": "",
-    "field_extractions": [
-     {
-      "field_name": "tool_name",
-      "field_type": "str",
-      "extraction_instructions": "Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback"
-      ]
-     },
-     {
-      "field_name": "tool_input",
-      "field_type": "dict",
-      "extraction_instructions": "Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback"
-      ]
-     },
-     {
-      "field_name": "should_terminate",
-      "field_type": "bool",
-      "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback"
-      ],
-      "required": false
-     }
-    ],
-    "response_instructions": "",
+    "conversation": {
+     "purpose": "Analyze the task and previous observations to decide the next action",
+     "required_context_keys": [
+      "tool_name",
+      "tool_input",
+      "should_terminate"
+     ],
+     "extraction_instructions": "",
+     "field_extractions": [
+      {
+       "field_name": "tool_name",
+       "field_type": "str",
+       "extraction_instructions": "Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback"
+       ]
+      },
+      {
+       "field_name": "tool_input",
+       "field_type": "dict",
+       "extraction_instructions": "Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback"
+       ]
+      },
+      {
+       "field_name": "should_terminate",
+       "field_type": "bool",
+       "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback"
+       ],
+       "required": false
+      }
+     ],
+     "response_instructions": ""
+    },
     "transitions": [
      {
       "target_state": "conclude",
@@ -105,8 +107,6 @@
    "act": {
     "id": "act",
     "description": "Execute the selected tool and observe the result",
-    "purpose": "Run the tool and record the observation",
-    "response_instructions": "",
     "transitions": [
      {
       "target_state": "conclude",
@@ -163,9 +163,11 @@
    "conclude": {
     "id": "conclude",
     "description": "Formulate and present the final answer",
-    "purpose": "Synthesize all observations into a complete answer",
-    "required_context_keys": [],
-    "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.",
+    "conversation": {
+     "purpose": "Synthesize all observations into a complete answer",
+     "required_context_keys": [],
+     "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports."
+    },
     "transitions": []
    }
   },
@@ -186,47 +188,49 @@
    "think": {
     "id": "think",
     "description": "Reason about the task and select the next tool to use",
-    "purpose": "Analyze the task and previous observations to decide the next action",
-    "required_context_keys": [
-     "tool_name",
-     "tool_input",
-     "should_terminate"
-    ],
-    "extraction_instructions": "",
-    "field_extractions": [
-     {
-      "field_name": "tool_name",
-      "field_type": "str",
-      "extraction_instructions": "Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback"
-      ]
-     },
-     {
-      "field_name": "tool_input",
-      "field_type": "dict",
-      "extraction_instructions": "Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback"
-      ]
-     },
-     {
-      "field_name": "should_terminate",
-      "field_type": "bool",
-      "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback"
-      ],
-      "required": false
-     }
-    ],
-    "response_instructions": "",
+    "conversation": {
+     "purpose": "Analyze the task and previous observations to decide the next action",
+     "required_context_keys": [
+      "tool_name",
+      "tool_input",
+      "should_terminate"
+     ],
+     "extraction_instructions": "",
+     "field_extractions": [
+      {
+       "field_name": "tool_name",
+       "field_type": "str",
+       "extraction_instructions": "Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback"
+       ]
+      },
+      {
+       "field_name": "tool_input",
+       "field_type": "dict",
+       "extraction_instructions": "Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback"
+       ]
+      },
+      {
+       "field_name": "should_terminate",
+       "field_type": "bool",
+       "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback"
+       ],
+       "required": false
+      }
+     ],
+     "response_instructions": ""
+    },
     "transitions": [
      {
       "target_state": "conclude",
@@ -301,8 +305,6 @@
    "act": {
     "id": "act",
     "description": "Execute the selected tool and observe the result",
-    "purpose": "Run the tool and record the observation",
-    "response_instructions": "",
     "transitions": [
      {
       "target_state": "conclude",
@@ -359,16 +361,16 @@
    "conclude": {
     "id": "conclude",
     "description": "Formulate and present the final answer",
-    "purpose": "Synthesize all observations into a complete answer",
-    "required_context_keys": [],
-    "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports. If the context has a 'refused_actions' list, every action in it was refused by a human approver and was NOT performed: state in the answer that it was not performed because approval was refused, and never say or imply that a refused action was done or will be done.",
+    "conversation": {
+     "purpose": "Synthesize all observations into a complete answer",
+     "required_context_keys": [],
+     "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports. If the context has a 'refused_actions' list, every action in it was refused by a human approver and was NOT performed: state in the answer that it was not performed because approval was refused, and never say or imply that a refused action was done or will be done."
+    },
     "transitions": []
    },
    "await_approval": {
     "id": "await_approval",
     "description": "Waiting for human approval before executing action",
-    "purpose": "Hold the selected action until the approval decision is set",
-    "response_instructions": "",
     "transitions": [
      {
       "target_state": "conclude",
@@ -444,37 +446,60 @@
    "think": {
     "id": "think",
     "description": "Reason about the task and select the next tool to use",
-    "purpose": "Analyze the task and previous observations to decide the next action",
-    "required_context_keys": [
-     "tool_name",
-     "tool_input",
-     "should_terminate"
-    ],
-    "extraction_instructions": "Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
-    "field_extractions": [
-     {
-      "field_name": "tool_input",
-      "field_type": "dict",
-      "extraction_instructions": "Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback"
-      ]
-     },
-     {
-      "field_name": "should_terminate",
-      "field_type": "bool",
-      "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback"
-      ],
-      "required": false
-     }
-    ],
-    "response_instructions": "",
+    "conversation": {
+     "purpose": "Analyze the task and previous observations to decide the next action",
+     "required_context_keys": [
+      "tool_name",
+      "tool_input",
+      "should_terminate"
+     ],
+     "extraction_instructions": "Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
+     "field_extractions": [
+      {
+       "field_name": "tool_input",
+       "field_type": "dict",
+       "extraction_instructions": "Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback"
+       ]
+      },
+      {
+       "field_name": "should_terminate",
+       "field_type": "bool",
+       "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback"
+       ],
+       "required": false
+      }
+     ],
+     "response_instructions": "",
+     "classification_extractions": [
+      {
+       "field_name": "tool_name",
+       "intents": [
+        {
+         "name": "weather",
+         "description": "Get the weather for a city."
+        },
+        {
+         "name": "write_note",
+         "description": "Save a note."
+        },
+        {
+         "name": "none",
+         "description": "No tool is needed; answer directly or terminate"
+        }
+       ],
+       "fallback_intent": "none",
+       "confidence_threshold": 0.4
+      }
+     ]
+    },
     "transitions": [
      {
       "target_state": "conclude",
@@ -526,34 +551,11 @@
       "description": "Execute the selected tool",
       "priority": 300
      }
-    ],
-    "classification_extractions": [
-     {
-      "field_name": "tool_name",
-      "intents": [
-       {
-        "name": "weather",
-        "description": "Get the weather for a city."
-       },
-       {
-        "name": "write_note",
-        "description": "Save a note."
-       },
-       {
-        "name": "none",
-        "description": "No tool is needed; answer directly or terminate"
-       }
-      ],
-      "fallback_intent": "none",
-      "confidence_threshold": 0.4
-     }
     ]
    },
    "act": {
     "id": "act",
     "description": "Execute the selected tool and observe the result",
-    "purpose": "Run the tool and record the observation",
-    "response_instructions": "",
     "transitions": [
      {
       "target_state": "conclude",
@@ -610,9 +612,11 @@
    "conclude": {
     "id": "conclude",
     "description": "Formulate and present the final answer",
-    "purpose": "Synthesize all observations into a complete answer",
-    "required_context_keys": [],
-    "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.",
+    "conversation": {
+     "purpose": "Synthesize all observations into a complete answer",
+     "required_context_keys": [],
+     "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports."
+    },
     "transitions": []
    }
   },
@@ -633,50 +637,52 @@
    "think": {
     "id": "think",
     "description": "Reason about the task and select the next tool to use",
-    "purpose": "Analyze the task and previous observations to decide the next action",
-    "required_context_keys": [
-     "tool_name",
-     "tool_input",
-     "should_terminate"
-    ],
-    "extraction_instructions": "",
-    "field_extractions": [
-     {
-      "field_name": "tool_name",
-      "field_type": "str",
-      "extraction_instructions": "Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback",
-       "city"
-      ]
-     },
-     {
-      "field_name": "tool_input",
-      "field_type": "dict",
-      "extraction_instructions": "Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback",
-       "city"
-      ]
-     },
-     {
-      "field_name": "should_terminate",
-      "field_type": "bool",
-      "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback', 'city' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
-      "context_keys": [
-       "task",
-       "observations",
-       "agent_feedback",
-       "city"
-      ],
-      "required": false
-     }
-    ],
-    "response_instructions": "",
+    "conversation": {
+     "purpose": "Analyze the task and previous observations to decide the next action",
+     "required_context_keys": [
+      "tool_name",
+      "tool_input",
+      "should_terminate"
+     ],
+     "extraction_instructions": "",
+     "field_extractions": [
+      {
+       "field_name": "tool_name",
+       "field_type": "str",
+       "extraction_instructions": "Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback",
+        "city"
+       ]
+      },
+      {
+       "field_name": "tool_input",
+       "field_type": "dict",
+       "extraction_instructions": "Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.\n\nAvailable tools:\n- weather: Get the weather for a city.\n  Parameters: city [REQUIRED] (string): City\n- write_note: Save a note.\n  Parameters: text [REQUIRED] (string): Note\n\nExtract the following as JSON:\n- \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed\n- \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters)\n- \"reasoning\": your step-by-step reasoning for choosing this action\n- \"should_terminate\": true if you have enough information to answer the task, false otherwise\n\nExamples for each tool (you MUST provide tool_input parameters):\n{\"tool_name\": \"weather\", \"tool_input\": {\"city\": \"<city>\"}}\n{\"tool_name\": \"write_note\", \"tool_input\": {\"text\": \"<text>\"}}\n\nExample \u2014 terminating with enough information:\n{\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}\n\nRULES:\n1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first.\n2. Only set should_terminate=true AFTER you have tool results that fully answer the task.\n3. Always provide the required parameters for the selected tool.\n\nIMPORTANT: Review all previous observations carefully before deciding.\nIf previous tool calls have provided sufficient information, set should_terminate to true.\nDo NOT repeat the same tool call with the same parameters.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback",
+        "city"
+       ]
+      },
+      {
+       "field_name": "should_terminate",
+       "field_type": "bool",
+       "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback', 'city' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
+       "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback",
+        "city"
+       ],
+       "required": false
+      }
+     ],
+     "response_instructions": ""
+    },
     "transitions": [
      {
       "target_state": "conclude",
@@ -733,8 +739,6 @@
    "act": {
     "id": "act",
     "description": "Execute the selected tool and observe the result",
-    "purpose": "Run the tool and record the observation",
-    "response_instructions": "",
     "transitions": [
      {
       "target_state": "conclude",
@@ -791,12 +795,14 @@
    "conclude": {
     "id": "conclude",
     "description": "Formulate and present the final answer",
-    "purpose": "Synthesize all observations into a complete answer",
-    "required_context_keys": [
-     "answer",
-     "confidence"
-    ],
-    "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.",
+    "conversation": {
+     "purpose": "Synthesize all observations into a complete answer",
+     "required_context_keys": [
+      "answer",
+      "confidence"
+     ],
+     "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports."
+    },
     "transitions": []
    }
   },

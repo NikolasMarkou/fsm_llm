@@ -112,7 +112,7 @@ def _tool_fsm(
         config["result_key"] = result_key
     done = _state("done")
     if done_speaks:
-        done["response_instructions"] = "Tell the user the answer."
+        done["conversation"]["response_instructions"] = "Tell the user the answer."
     return {
         "name": "ToolTurns",
         "description": "A model turn with tools, a tool turn, a final answer",
@@ -240,7 +240,13 @@ class TestCompletionStateDefinition:
         fsm = FSMDefinition(**_tool_fsm())
         assert fsm.version == SCHEMA_VERSION_DEFAULT
         assert fsm.states["intake"].llm is None
-        plain = State(id="s", description="d", purpose="p")
+        plain = State(
+            id="s",
+            description="d",
+            conversation={
+                "purpose": "p",
+            },
+        )
         assert plain.llm is None
 
     def test_config_is_frozen(self):
@@ -311,12 +317,16 @@ class TestCompletionStateDefinition:
         ]:
             with subtests.test(field=field, value=value):
                 fsm = _tool_fsm()
-                fsm["states"]["call_model"][field] = value
+                fsm["states"]["call_model"]["conversation"] = {
+                    "purpose": "p",
+                    field: value,
+                }
                 with pytest.raises(ValidationError, match="cannot also declare"):
                     FSMDefinition(**fsm)
 
     def test_terminal_completion_state_is_refused(self):
         fsm = _tool_fsm()
+        del fsm["states"]["done"]["conversation"]
         fsm["states"]["done"]["llm"] = {"tools": [_ADD]}
         with pytest.raises(ValidationError, match="needs a transition"):
             FSMDefinition(**fsm)
@@ -633,7 +643,9 @@ class TestOwnedKeysAreNeverMinted:
             },
             {"target_state": "call_model", "description": "Ask", "priority": 20},
         ]
-        fsm["states"]["intake"]["extraction_instructions"] = "Extract anything."
+        fsm["states"]["intake"]["conversation"]["extraction_instructions"] = (
+            "Extract anything."
+        )
         llm = MockLLM2Interface(extraction_data={"answer_turn": {"status": "ok"}})
         api = API.from_definition(fsm, llm_interface=llm)
         conv_id, _ = api.start_conversation()
@@ -995,8 +1007,10 @@ class TestResponseTemperature:
     def _speaking_fsm() -> dict[str, Any]:
         state = {
             "description": "Talk",
-            "purpose": "Talk",
-            "response_instructions": "Say something",
+            "conversation": {
+                "purpose": "Talk",
+                "response_instructions": "Say something",
+            },
         }
         return {
             "name": "Talk",

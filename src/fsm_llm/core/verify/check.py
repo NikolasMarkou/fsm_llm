@@ -238,27 +238,38 @@ def _gated(edge: Transition) -> bool:
 
 def _router(state: State) -> bool:
     """A state with no extraction whose every edge tests a value: silent by design."""
-    reads = (
-        state.extraction_instructions,
-        state.required_context_keys,
-        state.field_extractions,
-        state.classification_extractions,
-    )
     tests = [
         any(c.logic is not None for c in e.conditions or []) for e in state.transitions
     ]
-    return bool(tests) and all(tests) and not any(reads)
+    return bool(tests) and all(tests) and not _reads_user(state)
+
+
+def _reads_user(state: State) -> bool:
+    """Whether the conversation of *state* extracts something from the user's message."""
+    form = state.conversation
+    return form is not None and bool(
+        form.extraction_instructions
+        or form.required_context_keys
+        or form.field_extractions
+        or form.classification_extractions
+    )
 
 
 def _rules(states: dict[str, State]) -> list[CheckFinding]:
     """``hollow-state``, ``negation-operands`` and ``silent-state``, over conversation
-    states only (the other kinds do not reply or extract the way these rules assume)."""
+    states only (the other kinds do not reply or extract the way these rules assume; a state
+    with no form is silent by design)."""
     found: list[CheckFinding] = []
     for sid, state in states.items():
         if kind_of(state).name != "conversation":
             continue
-        edges = state.transitions or []
-        if state.required_context_keys and edges and not any(map(_gated, edges)):
+        edges, form = state.transitions or [], state.conversation
+        if (
+            form
+            and form.required_context_keys
+            and edges
+            and not any(map(_gated, edges))
+        ):
             found.append(
                 CheckFinding(
                     "warning",
@@ -283,7 +294,11 @@ def _rules(states: dict[str, State]) -> list[CheckFinding]:
                 logic_has_extra_negation_operands(c.logic) for c in e.conditions or []
             )
         ]
-        if not (state.response_instructions or "").strip() and not _router(state):
+        if (
+            form is not None
+            and not (form.response_instructions or "").strip()
+            and not _router(state)
+        ):
             found.append(
                 CheckFinding(
                     "warning",
@@ -343,7 +358,7 @@ def _pass_through(
         if sid == definition.initial_state or sid not in given:
             continue
         waits = [_waits_for(e) for e in state.transitions or []]
-        if kind_of(state).name != "conversation" or not (waits and all(waits)):
+        if state.conversation is None or not (waits and all(waits)):
             continue
         keys = {k for w in waits for k in w}
         if not keys <= given[sid]:
@@ -389,7 +404,7 @@ def _narration(definition: FSMDefinition) -> list[CheckFinding]:
         edges = state.transitions or []
         if sid == definition.initial_state or not edges:
             continue
-        if kind_of(state).name != "conversation":
+        if state.conversation is None or _reads_user(state):
             continue
         open_edges = [e for e in edges if not _gated(e)]
         if not open_edges:
@@ -403,17 +418,10 @@ def _narration(definition: FSMDefinition) -> list[CheckFinding]:
             e.priority == floor and e.target_state != target for e in edges if _gated(e)
         ):
             continue
-        reply = state.response_instructions or ""
+        reply = state.conversation.response_instructions or ""
         if not reply.strip():
             continue  # a state that says nothing is `silent-state`, said once
         if "?" in reply or _ASK_WORD.search(reply):
-            continue
-        if (
-            state.extraction_instructions
-            or state.required_context_keys
-            or state.field_extractions
-            or state.classification_extractions
-        ):
             continue
         found.append(
             CheckFinding(

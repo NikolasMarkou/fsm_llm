@@ -466,8 +466,8 @@ def _top(api: _ApiSurface, conversation_id: str) -> tuple[State, Any, Any, Any] 
     if state is None:
         return None
     spec = kind_of(state)
-    settled = spec.name in ("wait", "call", "parallel") and spec.config_field
-    config = getattr(state, settled) if settled else None
+    settled = spec.name in ("wait", "call", "parallel")
+    config = getattr(state, spec.config_field) if settled else None
     if config is None:
         return None
     data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}

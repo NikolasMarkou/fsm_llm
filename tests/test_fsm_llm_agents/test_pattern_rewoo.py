@@ -31,6 +31,7 @@ from fsm_llm.agents.rewoo_plan import (
     substitute_evidence_refs,
 )
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -93,13 +94,15 @@ class TestTheFsmAndTheSeedOfARun:
         )
 
         assert fsm == build_rewoo_fsm(tools, "a task", ("hint",))
-        keys = fsm["states"]["plan_all"]["field_extractions"][0]["context_keys"]
+        keys = fsm["states"]["plan_all"]["conversation"]["field_extractions"][0][
+            "context_keys"
+        ]
         assert keys == ["task", "observations", "hint"]
 
     def test_the_plan_prompt_lists_the_tools_and_the_key_names(self):
         fsm = fsm_for_run(_agent(), "t", {"hint": "x"})
 
-        text = fsm["states"]["plan_all"]["field_extractions"][0][
+        text = fsm["states"]["plan_all"]["conversation"]["field_extractions"][0][
             "extraction_instructions"
         ]
         assert "- search: Tool search" in text
@@ -108,9 +111,11 @@ class TestTheFsmAndTheSeedOfARun:
     def test_only_solve_speaks(self):
         states = fsm_for_run(_agent(), "t", None)["states"]
 
-        assert [s for s, st in states.items() if st.get("response_instructions")] == [
-            "solve"
-        ]
+        assert [
+            s
+            for s, st in states.items()
+            if raw_conversation(st).get("response_instructions")
+        ] == ["solve"]
 
     def test_no_handler_is_registered_and_only_the_primitive_is_a_named_tool(self):
         agent = _agent()

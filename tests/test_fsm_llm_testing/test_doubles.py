@@ -73,9 +73,11 @@ def _two_state_fsm() -> dict:
             "start": {
                 "id": "start",
                 "description": "ask",
-                "purpose": "collect the name",
-                "required_context_keys": ["user_name"],
-                "response_instructions": "Ask for the name",
+                "conversation": {
+                    "purpose": "collect the name",
+                    "required_context_keys": ["user_name"],
+                    "response_instructions": "Ask for the name",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -93,8 +95,10 @@ def _two_state_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "end",
-                "purpose": "wrap up",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "wrap up",
+                    "response_instructions": "Say goodbye",
+                },
             },
         },
     }
@@ -868,8 +872,10 @@ def _roles_fsm() -> dict:
         data: dict = {
             "id": name,
             "description": name,
-            "purpose": f"do {name}",
-            "response_instructions": f"say {name}",
+            "conversation": {
+                "purpose": f"do {name}",
+                "response_instructions": f"say {name}",
+            },
         }
         if role:
             data["role"] = role

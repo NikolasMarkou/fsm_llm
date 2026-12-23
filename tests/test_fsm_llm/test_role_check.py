@@ -18,6 +18,7 @@ from fsm_llm.core.verify.check import (
     check_fsm,
 )
 from fsm_llm.core.verify.roles import unused_role_findings
+from tests.state_shapes import raw_state
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -26,10 +27,12 @@ def _state(sid: str, **extra: Any) -> dict[str, Any]:
     state: dict[str, Any] = {
         "id": sid,
         "description": f"{sid} state",
-        "purpose": f"{sid} purpose",
-        "response_instructions": "Say something",
+        "conversation": {
+            "purpose": f"{sid} purpose",
+            "response_instructions": "Say something",
+        },
     }
-    state.update(extra)
+    state = raw_state({**state, **extra})
     return state
 
 

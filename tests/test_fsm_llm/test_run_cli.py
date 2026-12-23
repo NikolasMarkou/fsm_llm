@@ -56,8 +56,6 @@ def _echo(ident: str = "echo") -> dict[str, Any]:
     done = {
         "id": "done",
         "description": "done",
-        "purpose": "done",
-        "response_instructions": "",
     }
     return _graph(
         ident, {"initial_state": "done", "states": {"done": done}}, outputs=("text",)
@@ -83,8 +81,10 @@ def _summarize(ident: str = "summarize_text") -> dict[str, Any]:
                     "work": {
                         "id": "work",
                         "description": "Summarize",
-                        "purpose": "Summarize the text",
-                        "response_instructions": "Summarize the text.",
+                        "conversation": {
+                            "purpose": "Summarize the text",
+                            "response_instructions": "Summarize the text.",
+                        },
                     }
                 },
             }
@@ -236,8 +236,10 @@ def _plain_fsm() -> dict[str, Any]:
             "s": {
                 "id": "s",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "Say hi",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "Say hi",
+                },
             }
         },
     }

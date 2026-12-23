@@ -205,7 +205,15 @@ class TestTheFsmBodyRunPathRendersToo:
                 "name": "g",
                 "description": "d",
                 "initial_state": "s",
-                "states": {"s": {"id": "s", "description": "d", "purpose": "p"}},
+                "states": {
+                    "s": {
+                        "id": "s",
+                        "description": "d",
+                        "conversation": {
+                            "purpose": "p",
+                        },
+                    }
+                },
             }
         },
     }
@@ -484,9 +492,9 @@ class TestRequiredToolsAndInstructionText:
     def test_a_template_placeholder_in_instruction_text_is_refused_by_v4(self):
         base = pf.load_document("react")
         base["id"] = "leaky"
-        runs.template_states(base["body"]["fsm"])["think"]["purpose"] += (
-            " about {{code}}"
-        )
+        runs.template_states(base["body"]["fsm"])["think"]["conversation"][
+            "purpose"
+        ] += " about {{code}}"
         document = _preset("review", "leaky")
         document["contract"] = {
             "inputs": ["task"],

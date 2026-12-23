@@ -381,6 +381,20 @@ def _diff_edges(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
     return added + removed + changed
 
 
+def _flat(states: Mapping[str, Any], form: str) -> dict[str, Any]:
+    """*states* with the fields of each *form* beside those of its state, so a change names
+    the field and not the form."""
+    return {
+        sid: {
+            **{k: v for k, v in state.items() if k != form},
+            **_dict(state.get(form)),
+        }
+        if isinstance(state, dict)
+        else state
+        for sid, state in states.items()
+    }
+
+
 def _diff_fsm(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
     out = _header(old, new, sorted((set(old) | set(new)) - _FSM_OWN, key=str))
     if not _same(old.get("initial_state"), new.get("initial_state")):
@@ -402,7 +416,12 @@ def _diff_fsm(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
         )
     out += _by_op("role", _dict(old.get("roles")), _dict(new.get("roles")))
     so, sn = _dict(old.get("states")), _dict(new.get("states"))
-    out += _by_op("state", so, sn, skip=("transitions",))
+    out += _by_op(
+        "state",
+        _flat(so, "conversation"),
+        _flat(sn, "conversation"),
+        skip=("transitions",),
+    )
     out += _diff_edges(so, sn)
     return out
 
@@ -414,13 +433,7 @@ def _graph(doc: Mapping[str, Any]) -> dict[str, Any]:
     """The FSM body of a workflow document without its copy of the header's name and text, the
     fields of each ``call`` beside those of its state (so a change names ``target``, ``inputs``)."""
     fsm = _dict(_dict(doc.get("body")).get("fsm"))
-    states = {
-        sid: {
-            **{k: v for k, v in _dict(state).items() if k != "call"},
-            **_dict(_dict(state).get("call")),
-        }
-        for sid, state in _dict(fsm.get("states")).items()
-    }
+    states = _flat(_dict(fsm.get("states")), "call")
     rest = {k: v for k, v in fsm.items() if k not in ("name", "description")}
     return {**rest, "states": states}
 

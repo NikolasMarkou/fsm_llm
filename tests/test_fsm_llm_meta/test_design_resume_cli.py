@@ -111,7 +111,7 @@ class TestASecondProcessResumes:
         assert code == 0 and "Version 2 is the draft now." in out
         document = _design(tmp_path)
         assert document["current"] == 2 and len(document["versions"]) == 2
-        assert document["versions"][1]["artifact"]["states"]["start"][
+        assert document["versions"][1]["artifact"]["states"]["start"]["conversation"][
             "response_instructions"
         ].startswith("Hello there")
 

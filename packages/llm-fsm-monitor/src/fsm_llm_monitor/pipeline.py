@@ -390,7 +390,7 @@ def compile_pipeline(
     fsm = {
         "name": name,
         "description": description,
-        "version": "5.0",
+        "version": "6.0",
         **call_chain(chain),
     }
     return fsm, presets

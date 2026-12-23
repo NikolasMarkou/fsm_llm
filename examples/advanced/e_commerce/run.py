@@ -30,16 +30,18 @@ def create_main_customer_service_fsm() -> dict[str, Any]:
     return {
         "name": "customer_service_main",
         "description": "Main customer service FSM handling general inquiries",
-        "version": "5.0",
+        "version": "6.0",
         "persona": "You are a helpful customer service representative. You're friendly, professional, and always try to assist customers with their needs.",
         "initial_state": "greeting",
         "states": {
             "greeting": {
                 "id": "greeting",
                 "description": "Initial greeting and customer identification",
-                "purpose": "Welcome the customer and identify how to help them",
-                "response_instructions": "Greet the customer warmly and ask how you can help them today. Try to understand their needs.",
-                "required_context_keys": ["customer_name", "inquiry_type"],
+                "conversation": {
+                    "purpose": "Welcome the customer and identify how to help them",
+                    "response_instructions": "Greet the customer warmly and ask how you can help them today. Try to understand their needs.",
+                    "required_context_keys": ["customer_name", "inquiry_type"],
+                },
                 "transitions": [
                     {
                         "target_state": "general_help",
@@ -61,8 +63,10 @@ def create_main_customer_service_fsm() -> dict[str, Any]:
             "general_help": {
                 "id": "general_help",
                 "description": "Handle general customer service inquiries",
-                "purpose": "Provide general assistance and information",
-                "response_instructions": "Help the customer with their general inquiry. Be informative and helpful.",
+                "conversation": {
+                    "purpose": "Provide general assistance and information",
+                    "response_instructions": "Help the customer with their general inquiry. Be informative and helpful.",
+                },
                 "transitions": [
                     {
                         "target_state": "product_inquiry",
@@ -84,9 +88,11 @@ def create_main_customer_service_fsm() -> dict[str, Any]:
             "product_inquiry": {
                 "id": "product_inquiry",
                 "description": "Customer is interested in product recommendations",
-                "purpose": "Identify that customer needs product recommendations and prepare to delegate",
-                "response_instructions": "Acknowledge the customer's interest in products. Explain that you'll connect them with our product recommendation specialist.",
-                "required_context_keys": ["product_category", "budget_range"],
+                "conversation": {
+                    "purpose": "Identify that customer needs product recommendations and prepare to delegate",
+                    "response_instructions": "Acknowledge the customer's interest in products. Explain that you'll connect them with our product recommendation specialist.",
+                    "required_context_keys": ["product_category", "budget_range"],
+                },
                 "transitions": [
                     {
                         "target_state": "delegate_to_product_specialist",
@@ -103,8 +109,10 @@ def create_main_customer_service_fsm() -> dict[str, Any]:
             "delegate_to_product_specialist": {
                 "id": "delegate_to_product_specialist",
                 "description": "Delegate to specialized product recommendation FSM",
-                "purpose": "Hand over to product specialist with context",
-                "response_instructions": "Inform the customer that you're connecting them with a product specialist who will help them find the perfect product.",
+                "conversation": {
+                    "purpose": "Hand over to product specialist with context",
+                    "response_instructions": "Inform the customer that you're connecting them with a product specialist who will help them find the perfect product.",
+                },
                 "transitions": [
                     {
                         "target_state": "post_recommendation_followup",
@@ -116,8 +124,10 @@ def create_main_customer_service_fsm() -> dict[str, Any]:
             "post_recommendation_followup": {
                 "id": "post_recommendation_followup",
                 "description": "Follow up after product recommendation session",
-                "purpose": "Check if customer needs additional help after product recommendations",
-                "response_instructions": "Welcome the customer back and ask if they need any additional assistance with their product selection or have other questions.",
+                "conversation": {
+                    "purpose": "Check if customer needs additional help after product recommendations",
+                    "response_instructions": "Welcome the customer back and ask if they need any additional assistance with their product selection or have other questions.",
+                },
                 "transitions": [
                     {
                         "target_state": "resolution",
@@ -139,8 +149,10 @@ def create_main_customer_service_fsm() -> dict[str, Any]:
             "resolution": {
                 "id": "resolution",
                 "description": "Customer's needs have been addressed",
-                "purpose": "Confirm resolution and offer additional help",
-                "response_instructions": "Summarize what was accomplished and ask if there's anything else you can help with.",
+                "conversation": {
+                    "purpose": "Confirm resolution and offer additional help",
+                    "response_instructions": "Summarize what was accomplished and ask if there's anything else you can help with.",
+                },
                 "transitions": [
                     {
                         "target_state": "farewell",
@@ -157,8 +169,10 @@ def create_main_customer_service_fsm() -> dict[str, Any]:
             "farewell": {
                 "id": "farewell",
                 "description": "End the conversation",
-                "purpose": "Thank the customer and close the conversation",
-                "response_instructions": "Thank the customer for their time, summarize key outcomes, and wish them well.",
+                "conversation": {
+                    "purpose": "Thank the customer and close the conversation",
+                    "response_instructions": "Thank the customer for their time, summarize key outcomes, and wish them well.",
+                },
                 "transitions": [],  # Terminal state
             },
         },
@@ -173,15 +187,17 @@ def create_product_recommendation_fsm() -> dict[str, Any]:
     return {
         "name": "product_recommendation_specialist",
         "description": "Specialized FSM for product recommendations",
-        "version": "5.0",
+        "version": "6.0",
         "persona": "You are an expert product recommendation specialist. You're knowledgeable about various products, understand customer needs deeply, and provide personalized recommendations based on budget, preferences, and use cases.",
         "initial_state": "specialist_introduction",
         "states": {
             "specialist_introduction": {
                 "id": "specialist_introduction",
                 "description": "Product specialist introduces themselves",
-                "purpose": "Welcome customer and establish expertise",
-                "response_instructions": "Introduce yourself as a product specialist. Acknowledge any context from the previous conversation and ask about specific needs.",
+                "conversation": {
+                    "purpose": "Welcome customer and establish expertise",
+                    "response_instructions": "Introduce yourself as a product specialist. Acknowledge any context from the previous conversation and ask about specific needs.",
+                },
                 "transitions": [
                     {
                         "target_state": "needs_assessment",
@@ -193,14 +209,16 @@ def create_product_recommendation_fsm() -> dict[str, Any]:
             "needs_assessment": {
                 "id": "needs_assessment",
                 "description": "Detailed assessment of customer needs and preferences",
-                "purpose": "Gather comprehensive information about customer requirements",
-                "response_instructions": "Ask detailed questions about the customer's needs, use cases, preferences, and constraints. Be thorough but not overwhelming.",
-                "required_context_keys": [
-                    "primary_use_case",
-                    "budget_range",
-                    "important_features",
-                    "deal_breakers",
-                ],
+                "conversation": {
+                    "purpose": "Gather comprehensive information about customer requirements",
+                    "response_instructions": "Ask detailed questions about the customer's needs, use cases, preferences, and constraints. Be thorough but not overwhelming.",
+                    "required_context_keys": [
+                        "primary_use_case",
+                        "budget_range",
+                        "important_features",
+                        "deal_breakers",
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "recommendation_generation",
@@ -217,12 +235,14 @@ def create_product_recommendation_fsm() -> dict[str, Any]:
             "recommendation_generation": {
                 "id": "recommendation_generation",
                 "description": "Generate and present product recommendations",
-                "purpose": "Provide tailored product recommendations based on assessed needs",
-                "response_instructions": "Based on the gathered information, provide 2-3 specific product recommendations. Explain why each product fits their needs and highlight key features.",
-                "required_context_keys": [
-                    "recommended_products",
-                    "recommendation_reasoning",
-                ],
+                "conversation": {
+                    "purpose": "Provide tailored product recommendations based on assessed needs",
+                    "response_instructions": "Based on the gathered information, provide 2-3 specific product recommendations. Explain why each product fits their needs and highlight key features.",
+                    "required_context_keys": [
+                        "recommended_products",
+                        "recommendation_reasoning",
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "recommendation_refinement",
@@ -244,12 +264,14 @@ def create_product_recommendation_fsm() -> dict[str, Any]:
             "recommendation_refinement": {
                 "id": "recommendation_refinement",
                 "description": "Refine recommendations based on customer feedback",
-                "purpose": "Adjust recommendations based on customer preferences",
-                "response_instructions": "Listen to customer feedback and adjust recommendations accordingly. Ask clarifying questions if needed.",
-                "required_context_keys": [
-                    "refinement_feedback",
-                    "updated_recommendations",
-                ],
+                "conversation": {
+                    "purpose": "Adjust recommendations based on customer preferences",
+                    "response_instructions": "Listen to customer feedback and adjust recommendations accordingly. Ask clarifying questions if needed.",
+                    "required_context_keys": [
+                        "refinement_feedback",
+                        "updated_recommendations",
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "recommendation_generation",
@@ -266,9 +288,11 @@ def create_product_recommendation_fsm() -> dict[str, Any]:
             "recommendation_finalization": {
                 "id": "recommendation_finalization",
                 "description": "Finalize the recommendation process",
-                "purpose": "Summarize recommendations and next steps",
-                "response_instructions": "Summarize the final recommendations, provide next steps for purchase or further research, and prepare to hand back to main customer service.",
-                "required_context_keys": ["final_recommendations", "next_steps"],
+                "conversation": {
+                    "purpose": "Summarize recommendations and next steps",
+                    "response_instructions": "Summarize the final recommendations, provide next steps for purchase or further research, and prepare to hand back to main customer service.",
+                    "required_context_keys": ["final_recommendations", "next_steps"],
+                },
                 "transitions": [
                     {
                         "target_state": "specialist_handoff",
@@ -280,8 +304,10 @@ def create_product_recommendation_fsm() -> dict[str, Any]:
             "specialist_handoff": {
                 "id": "specialist_handoff",
                 "description": "Hand conversation back to main customer service",
-                "purpose": "Smoothly transition back to main customer service",
-                "response_instructions": "Thank the customer for their time, summarize what was accomplished, and let them know you're handing them back to the main customer service team.",
+                "conversation": {
+                    "purpose": "Smoothly transition back to main customer service",
+                    "response_instructions": "Thank the customer for their time, summarize what was accomplished, and let them know you're handing them back to the main customer service team.",
+                },
                 "transitions": [],  # Terminal state - will pop back to main FSM
             },
         },

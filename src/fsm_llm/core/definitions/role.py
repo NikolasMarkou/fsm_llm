@@ -64,7 +64,7 @@ ROLE_APPROVAL_MODE_NONE = "none"
 ROLE_TOOL_NAME_PATTERN = r"^[a-zA-Z0-9_-]{1,64}$"
 _TOOL_NAME = re.compile(ROLE_TOOL_NAME_PATTERN)
 
-#: Longest ``Role.instructions``: the cap of ``State.response_instructions``.
+#: Longest ``Role.instructions``: the cap of the ``response_instructions`` of a conversation.
 ROLE_INSTRUCTIONS_MAX_LENGTH = 5000
 
 #: Longest role name (the key of ``FSMDefinition.roles`` and the value of ``State.role``): the

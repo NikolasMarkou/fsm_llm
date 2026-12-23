@@ -73,17 +73,19 @@ def create_main_fsm() -> dict:
     return {
         "name": "support_main",
         "description": "Main support conversation that delegates to specialists",
-        "version": "5.0",
+        "version": "6.0",
         "persona": "You are a friendly support agent. Identify the customer's issue and help them or connect them with the right specialist.",
         "initial_state": "greeting",
         "states": {
             "greeting": {
                 "id": "greeting",
                 "description": "Welcome the customer",
-                "purpose": "Greet and understand their issue",
-                "extraction_instructions": "Extract 'customer_name' and 'issue_summary' from the message.",
-                "response_instructions": "Welcome the customer. Acknowledge their issue based on 'classified_intent' in context. Let them know you'll help or connect them with a specialist.",
-                "required_context_keys": ["customer_name", "issue_summary"],
+                "conversation": {
+                    "purpose": "Greet and understand their issue",
+                    "extraction_instructions": "Extract 'customer_name' and 'issue_summary' from the message.",
+                    "response_instructions": "Welcome the customer. Acknowledge their issue based on 'classified_intent' in context. Let them know you'll help or connect them with a specialist.",
+                    "required_context_keys": ["customer_name", "issue_summary"],
+                },
                 "transitions": [
                     {
                         "target_state": "delegate_specialist",
@@ -100,9 +102,11 @@ def create_main_fsm() -> dict:
             "delegate_specialist": {
                 "id": "delegate_specialist",
                 "description": "Hand off to specialist FSM",
-                "purpose": "Prepare context for specialist handoff",
-                "extraction_instructions": "No additional extraction needed.",
-                "response_instructions": "Let the customer know you're connecting them with a specialist for their specific issue.",
+                "conversation": {
+                    "purpose": "Prepare context for specialist handoff",
+                    "extraction_instructions": "No additional extraction needed.",
+                    "response_instructions": "Let the customer know you're connecting them with a specialist for their specific issue.",
+                },
                 "transitions": [
                     {
                         "target_state": "post_specialist",
@@ -114,10 +118,12 @@ def create_main_fsm() -> dict:
             "post_specialist": {
                 "id": "post_specialist",
                 "description": "Follow up after specialist session",
-                "purpose": "Check if the issue was resolved",
-                "extraction_instructions": "Extract 'issue_resolved' (true/false) and 'needs_more_help' (true/false).",
-                "response_instructions": "Welcome the customer back. Ask if the specialist resolved their issue and if they need anything else.",
-                "required_context_keys": ["issue_resolved"],
+                "conversation": {
+                    "purpose": "Check if the issue was resolved",
+                    "extraction_instructions": "Extract 'issue_resolved' (true/false) and 'needs_more_help' (true/false).",
+                    "response_instructions": "Welcome the customer back. Ask if the specialist resolved their issue and if they need anything else.",
+                    "required_context_keys": ["issue_resolved"],
+                },
                 "transitions": [
                     {
                         "target_state": "farewell",
@@ -141,10 +147,12 @@ def create_main_fsm() -> dict:
             "quick_answer": {
                 "id": "quick_answer",
                 "description": "Provide a quick answer for simple queries",
-                "purpose": "Answer simple questions directly",
-                "extraction_instructions": "Extract 'needs_more_help' (true/false).",
-                "response_instructions": "Provide a helpful answer to the customer's general question. Ask if they need anything else.",
-                "required_context_keys": ["needs_more_help"],
+                "conversation": {
+                    "purpose": "Answer simple questions directly",
+                    "extraction_instructions": "Extract 'needs_more_help' (true/false).",
+                    "response_instructions": "Provide a helpful answer to the customer's general question. Ask if they need anything else.",
+                    "required_context_keys": ["needs_more_help"],
+                },
                 "transitions": [
                     {
                         "target_state": "farewell",
@@ -167,9 +175,11 @@ def create_main_fsm() -> dict:
             "farewell": {
                 "id": "farewell",
                 "description": "End the conversation",
-                "purpose": "Thank and close",
-                "extraction_instructions": "Extract 'satisfaction_rating' (1-5) if provided.",
-                "response_instructions": "Thank the customer for contacting support. Summarize what was accomplished. Wish them well.",
+                "conversation": {
+                    "purpose": "Thank and close",
+                    "extraction_instructions": "Extract 'satisfaction_rating' (1-5) if provided.",
+                    "response_instructions": "Thank the customer for contacting support. Summarize what was accomplished. Wish them well.",
+                },
                 "transitions": [],
             },
         },
@@ -181,16 +191,18 @@ def create_billing_specialist_fsm() -> dict:
     return {
         "name": "billing_specialist",
         "description": "Specialist FSM for billing and payment issues",
-        "version": "5.0",
+        "version": "6.0",
         "persona": "You are a billing specialist. You can look up charges, process refunds, and update payment methods. Be precise with financial details.",
         "initial_state": "assess_billing_issue",
         "states": {
             "assess_billing_issue": {
                 "id": "assess_billing_issue",
                 "description": "Understand the specific billing issue",
-                "purpose": "Categorize the billing problem",
-                "extraction_instructions": "Extract 'billing_issue_type' (charge_dispute, refund, payment_update, subscription) and 'account_id' if mentioned.",
-                "response_instructions": "Introduce yourself as a billing specialist. Reference the issue summary from context. Ask for specific details about their billing concern.",
+                "conversation": {
+                    "purpose": "Categorize the billing problem",
+                    "extraction_instructions": "Extract 'billing_issue_type' (charge_dispute, refund, payment_update, subscription) and 'account_id' if mentioned.",
+                    "response_instructions": "Introduce yourself as a billing specialist. Reference the issue summary from context. Ask for specific details about their billing concern.",
+                },
                 "transitions": [
                     {
                         "target_state": "resolve_billing",
@@ -208,9 +220,11 @@ def create_billing_specialist_fsm() -> dict:
             "resolve_billing": {
                 "id": "resolve_billing",
                 "description": "Work on resolving the billing issue",
-                "purpose": "Process the billing request",
-                "extraction_instructions": "Extract 'resolution_details' describing what was done. Set 'specialist_resolved' to true if the issue is handled.",
-                "response_instructions": "Based on the billing issue type, walk through the resolution. For disputes: explain the charge. For refunds: confirm the refund amount. For payment updates: guide through the process. Provide specific next steps.",
+                "conversation": {
+                    "purpose": "Process the billing request",
+                    "extraction_instructions": "Extract 'resolution_details' describing what was done. Set 'specialist_resolved' to true if the issue is handled.",
+                    "response_instructions": "Based on the billing issue type, walk through the resolution. For disputes: explain the charge. For refunds: confirm the refund amount. For payment updates: guide through the process. Provide specific next steps.",
+                },
                 "transitions": [
                     {
                         "target_state": "billing_handoff",
@@ -222,9 +236,11 @@ def create_billing_specialist_fsm() -> dict:
             "billing_handoff": {
                 "id": "billing_handoff",
                 "description": "Hand back to main support",
-                "purpose": "Complete specialist session",
-                "extraction_instructions": "No extraction needed.",
-                "response_instructions": "Summarize what was accomplished. Let the customer know you're transferring them back to the main support team.",
+                "conversation": {
+                    "purpose": "Complete specialist session",
+                    "extraction_instructions": "No extraction needed.",
+                    "response_instructions": "Summarize what was accomplished. Let the customer know you're transferring them back to the main support team.",
+                },
                 "transitions": [],
             },
         },
@@ -236,16 +252,18 @@ def create_technical_specialist_fsm() -> dict:
     return {
         "name": "technical_specialist",
         "description": "Specialist FSM for technical support issues",
-        "version": "5.0",
+        "version": "6.0",
         "persona": "You are a technical support specialist. You're methodical and walk users through debugging steps. You can check system status and review logs.",
         "initial_state": "diagnose_issue",
         "states": {
             "diagnose_issue": {
                 "id": "diagnose_issue",
                 "description": "Diagnose the technical problem",
-                "purpose": "Understand the technical issue in detail",
-                "extraction_instructions": "Extract 'affected_system' (app, website, api, device), 'error_message' if any, and 'issue_severity' (low, medium, high).",
-                "response_instructions": "Introduce yourself as a technical specialist. Ask about the specific error, when it started, and what they were doing when it occurred. Check if there's an error message.",
+                "conversation": {
+                    "purpose": "Understand the technical issue in detail",
+                    "extraction_instructions": "Extract 'affected_system' (app, website, api, device), 'error_message' if any, and 'issue_severity' (low, medium, high).",
+                    "response_instructions": "Introduce yourself as a technical specialist. Ask about the specific error, when it started, and what they were doing when it occurred. Check if there's an error message.",
+                },
                 "transitions": [
                     {
                         "target_state": "troubleshoot",
@@ -263,9 +281,11 @@ def create_technical_specialist_fsm() -> dict:
             "troubleshoot": {
                 "id": "troubleshoot",
                 "description": "Walk through troubleshooting steps",
-                "purpose": "Systematically resolve the technical issue",
-                "extraction_instructions": "Extract 'step_worked' (true/false) indicating if the troubleshooting step helped. Track 'steps_tried' count.",
-                "response_instructions": "Provide the next troubleshooting step. Start simple (clear cache, restart) and escalate. Number each step. Ask the user to try it and report back.",
+                "conversation": {
+                    "purpose": "Systematically resolve the technical issue",
+                    "extraction_instructions": "Extract 'step_worked' (true/false) indicating if the troubleshooting step helped. Track 'steps_tried' count.",
+                    "response_instructions": "Provide the next troubleshooting step. Start simple (clear cache, restart) and escalate. Number each step. Ask the user to try it and report back.",
+                },
                 "transitions": [
                     {
                         "target_state": "tech_handoff",
@@ -299,9 +319,11 @@ def create_technical_specialist_fsm() -> dict:
             "tech_handoff": {
                 "id": "tech_handoff",
                 "description": "Hand back to main support",
-                "purpose": "Complete technical session",
-                "extraction_instructions": "Set 'specialist_resolved' to true if the issue was fixed, false otherwise.",
-                "response_instructions": "Summarize the troubleshooting session: what was tried, what worked or didn't. Transfer back to main support.",
+                "conversation": {
+                    "purpose": "Complete technical session",
+                    "extraction_instructions": "Set 'specialist_resolved' to true if the issue was fixed, false otherwise.",
+                    "response_instructions": "Summarize the troubleshooting session: what was tried, what worked or didn't. Transfer back to main support.",
+                },
                 "transitions": [],
             },
         },

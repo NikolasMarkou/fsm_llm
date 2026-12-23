@@ -44,7 +44,7 @@
         "no_tool_streak",
         "tool_keys"
       ],
-      "version": "5.0",
+      "version": "6.0",
       "$each": {
         "over": [
           [
@@ -107,8 +107,6 @@
             "start": {
               "id": "start",
               "description": "Seed the run",
-              "purpose": "Write the keys the loop reads",
-              "response_instructions": "",
               "transitions": [
                 {
                   "target_state": "think",
@@ -126,47 +124,49 @@
             "think": {
               "id": "think",
               "description": "Reason about the task and select the next tool to use",
-              "purpose": "Analyze the task and previous observations to decide the next action",
-              "required_context_keys": [
-                "tool_name",
-                "tool_input",
-                "should_terminate"
-              ],
-              "extraction_instructions": "",
-              "field_extractions": [
-                {
-                  "field_name": "tool_name",
-                  "field_type": "str",
-                  "extraction_instructions": "Extract the 'tool_name' field. {{think_instructions}}",
-                  "context_keys": {
-                    "$": {
-                      "var": "options.context_keys"
-                    }
-                  }
-                },
-                {
-                  "field_name": "tool_input",
-                  "field_type": "dict",
-                  "extraction_instructions": "Extract the 'tool_input' field. {{think_instructions}}",
-                  "context_keys": {
-                    "$": {
-                      "var": "options.context_keys"
-                    }
-                  }
-                },
-                {
-                  "field_name": "should_terminate",
-                  "field_type": "bool",
-                  "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the {{context_names}} values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
-                  "context_keys": {
-                    "$": {
-                      "var": "options.context_keys"
+              "conversation": {
+                "purpose": "Analyze the task and previous observations to decide the next action",
+                "required_context_keys": [
+                  "tool_name",
+                  "tool_input",
+                  "should_terminate"
+                ],
+                "extraction_instructions": "",
+                "field_extractions": [
+                  {
+                    "field_name": "tool_name",
+                    "field_type": "str",
+                    "extraction_instructions": "Extract the 'tool_name' field. {{think_instructions}}",
+                    "context_keys": {
+                      "$": {
+                        "var": "options.context_keys"
+                      }
                     }
                   },
-                  "required": false
-                }
-              ],
-              "response_instructions": "",
+                  {
+                    "field_name": "tool_input",
+                    "field_type": "dict",
+                    "extraction_instructions": "Extract the 'tool_input' field. {{think_instructions}}",
+                    "context_keys": {
+                      "$": {
+                        "var": "options.context_keys"
+                      }
+                    }
+                  },
+                  {
+                    "field_name": "should_terminate",
+                    "field_type": "bool",
+                    "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the {{context_names}} values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
+                    "context_keys": {
+                      "$": {
+                        "var": "options.context_keys"
+                      }
+                    },
+                    "required": false
+                  }
+                ],
+                "response_instructions": ""
+              },
               "transitions": [
                 {
                   "target_state": "conclude",
@@ -264,8 +264,6 @@
             "select": {
               "id": "select",
               "description": "Select what to do with the extracted tool",
-              "purpose": "Route a tool call, a missing tool or a premature stop",
-              "response_instructions": "",
               "transitions": [
                 {
                   "target_state": "premature",
@@ -412,8 +410,6 @@
             "run_tool": {
               "id": "run_tool",
               "description": "Apply the selected tool",
-              "purpose": "Run the tool the model selected, in place",
-              "response_instructions": "",
               "set": {
                 "no_tool_streak": 0,
                 "tool_keys": {
@@ -582,8 +578,6 @@
             "premature": {
               "id": "premature",
               "description": "Block a stop before any tool ran",
-              "purpose": "Tell the model to use a tool first",
-              "response_instructions": "",
               "transitions": {
                 "$": {
                   "var": "loop_edges"
@@ -655,8 +649,6 @@
             "no_tool": {
               "id": "no_tool",
               "description": "Count a turn with no tool",
-              "purpose": "Stall detection",
-              "response_instructions": "",
               "transitions": [
                 {
                   "target_state": "stalled",
@@ -758,8 +750,6 @@
             "stalled": {
               "id": "stalled",
               "description": "Force the stop after three turns with no tool",
-              "purpose": "Record the stall",
-              "response_instructions": "",
               "transitions": {
                 "$": {
                   "var": "loop_edges"
@@ -774,8 +764,6 @@
             "warn": {
               "id": "warn",
               "description": "Push the model toward a tool",
-              "purpose": "Warn that no tool was called",
-              "response_instructions": "",
               "transitions": {
                 "$": {
                   "var": "loop_edges"
@@ -847,8 +835,6 @@
             "note": {
               "id": "note",
               "description": "Note that no tool was selected",
-              "purpose": "Tell the model nothing ran",
-              "response_instructions": "",
               "transitions": {
                 "$": {
                   "var": "loop_edges"
@@ -863,8 +849,6 @@
             "call_failed": {
               "id": "call_failed",
               "description": "Sort a failed call",
-              "purpose": "Tell a tool that ran and failed from a call that never ran",
-              "response_instructions": "",
               "transitions": [
                 {
                   "target_state": "tool_ran",
@@ -917,8 +901,6 @@
             "tool_ran": {
               "id": "tool_ran",
               "description": "Count a tool that ran",
-              "purpose": "visits.tool_ran is the step number of the recorded tool",
-              "response_instructions": "",
               "transitions": [
                 {
                   "target_state": "recorded",
@@ -930,8 +912,6 @@
             "recorded": {
               "id": "recorded",
               "description": "Record the observation of the tool",
-              "purpose": "Append the observation and count it",
-              "response_instructions": "",
               "transitions": {
                 "$": {
                   "var": "loop_edges"
@@ -1123,8 +1103,6 @@
             "denied": {
               "id": "denied",
               "description": "A human refused the call",
-              "purpose": "Tell the model and remember the refusal",
-              "response_instructions": "",
               "transitions": {
                 "$": {
                   "var": "loop_edges"
@@ -1207,8 +1185,6 @@
             "refused": {
               "id": "refused",
               "description": "The call did not run",
-              "purpose": "Tell the model nothing ran",
-              "response_instructions": "",
               "transitions": {
                 "$": {
                   "var": "loop_edges"
@@ -1232,13 +1208,15 @@
             "conclude": {
               "id": "conclude",
               "description": "Formulate and present the final answer",
-              "purpose": "Synthesize all observations into a complete answer",
-              "required_context_keys": {
-                "$": {
-                  "var": "options.schema_field_names"
-                }
+              "conversation": {
+                "purpose": "Synthesize all observations into a complete answer",
+                "required_context_keys": {
+                  "$": {
+                    "var": "options.schema_field_names"
+                  }
+                },
+                "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports."
               },
-              "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.",
               "transitions": [
                 {
                   "target_state": "done_stalled",
@@ -1333,8 +1311,6 @@
             "done_ok": {
               "id": "done_ok",
               "description": "The run answered",
-              "purpose": "End of an answered run",
-              "response_instructions": "",
               "result": {
                 "status": "ok"
               },
@@ -1343,8 +1319,6 @@
             "done_forced": {
               "id": "done_forced",
               "description": "The iteration budget forced the stop",
-              "purpose": "End of a forced run",
-              "response_instructions": "",
               "result": {
                 "status": "aborted",
                 "reason": "budget_spent"
@@ -1354,8 +1328,6 @@
             "done_stalled": {
               "id": "done_stalled",
               "description": "The run stalled",
-              "purpose": "End of a stalled run",
-              "response_instructions": "",
               "result": {
                 "status": "failed"
               },
@@ -1526,23 +1498,23 @@
         },
         {
           "op": "replace",
-          "path": "/$each/do/$value/conclude/response_instructions",
+          "path": "/$each/do/$value/conclude/conversation/response_instructions",
           "value": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports. If the context has a 'refused_actions' list, every action in it was refused by a human approver and was NOT performed: state in the answer that it was not performed because approval was refused, and never say or imply that a refused action was done or will be done."
         }
       ],
       "classification": [
         {
           "op": "remove",
-          "path": "/$each/do/$value/think/field_extractions/0"
+          "path": "/$each/do/$value/think/conversation/field_extractions/0"
         },
         {
           "op": "replace",
-          "path": "/$each/do/$value/think/extraction_instructions",
+          "path": "/$each/do/$value/think/conversation/extraction_instructions",
           "value": "{{think_instructions}}"
         },
         {
           "op": "add",
-          "path": "/$each/do/$value/think/classification_extractions",
+          "path": "/$each/do/$value/think/conversation/classification_extractions",
           "value": [
             {
               "field_name": "tool_name",
@@ -1619,7 +1591,7 @@
         },
         {
           "op": "replace",
-          "path": "/$each/do/$value/think/purpose",
+          "path": "/$each/do/$value/think/conversation/purpose",
           "value": "Analyze the task, episodic memory, and previous observations"
         },
         {
@@ -1662,45 +1634,47 @@
           "value": {
             "id": "evaluate",
             "description": "Assess whether gathered information is sufficient",
-            "purpose": "Evaluate answer quality and decide whether to reflect or conclude",
-            "required_context_keys": [
-              "evaluation_score",
-              "evaluation_passed"
-            ],
-            "extraction_instructions": "",
-            "field_extractions": [
-              {
-                "field_name": "evaluation_passed",
-                "field_type": "bool",
-                "extraction_instructions": "Extract the 'evaluation_passed' field (bool) from the task and the 'task', 'observations' values in the 'Already extracted:' context. Judge whether the observations so far answer the task correctly and completely: every part of the question addressed, the evidence reliable and consistent. true if they are sufficient, false otherwise.",
-                "context_keys": [
-                  "task",
-                  "observations"
-                ],
-                "required": true
-              },
-              {
-                "field_name": "evaluation_score",
-                "field_type": "float",
-                "extraction_instructions": "Extract the 'evaluation_score' field (float) from the task and the 'task', 'observations' values in the 'Already extracted:' context. Judge whether the observations so far answer the task correctly and completely: every part of the question addressed, the evidence reliable and consistent. A number from 0.0 to 1.0 rating the answer quality.",
-                "context_keys": [
-                  "task",
-                  "observations"
-                ],
-                "required": false
-              },
-              {
-                "field_name": "evaluation_feedback",
-                "field_type": "str",
-                "extraction_instructions": "Extract the 'evaluation_feedback' field (str) from the task and the 'task', 'observations' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Judge whether the observations so far answer the task correctly and completely: every part of the question addressed, the evidence reliable and consistent. One or two sentences on what is good or missing.",
-                "context_keys": [
-                  "task",
-                  "observations"
-                ],
-                "required": false
-              }
-            ],
-            "response_instructions": "",
+            "conversation": {
+              "purpose": "Evaluate answer quality and decide whether to reflect or conclude",
+              "required_context_keys": [
+                "evaluation_score",
+                "evaluation_passed"
+              ],
+              "extraction_instructions": "",
+              "field_extractions": [
+                {
+                  "field_name": "evaluation_passed",
+                  "field_type": "bool",
+                  "extraction_instructions": "Extract the 'evaluation_passed' field (bool) from the task and the 'task', 'observations' values in the 'Already extracted:' context. Judge whether the observations so far answer the task correctly and completely: every part of the question addressed, the evidence reliable and consistent. true if they are sufficient, false otherwise.",
+                  "context_keys": [
+                    "task",
+                    "observations"
+                  ],
+                  "required": true
+                },
+                {
+                  "field_name": "evaluation_score",
+                  "field_type": "float",
+                  "extraction_instructions": "Extract the 'evaluation_score' field (float) from the task and the 'task', 'observations' values in the 'Already extracted:' context. Judge whether the observations so far answer the task correctly and completely: every part of the question addressed, the evidence reliable and consistent. A number from 0.0 to 1.0 rating the answer quality.",
+                  "context_keys": [
+                    "task",
+                    "observations"
+                  ],
+                  "required": false
+                },
+                {
+                  "field_name": "evaluation_feedback",
+                  "field_type": "str",
+                  "extraction_instructions": "Extract the 'evaluation_feedback' field (str) from the task and the 'task', 'observations' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Judge whether the observations so far answer the task correctly and completely: every part of the question addressed, the evidence reliable and consistent. One or two sentences on what is good or missing.",
+                  "context_keys": [
+                    "task",
+                    "observations"
+                  ],
+                  "required": false
+                }
+              ],
+              "response_instructions": ""
+            },
             "transitions": [
               {
                 "target_state": "conclude",
@@ -1862,40 +1836,42 @@
           "value": {
             "id": "reflect",
             "description": "Self-critique and plan a revised approach",
-            "purpose": "Analyze what went wrong and generate lessons for next attempt",
-            "required_context_keys": [
-              "reflection"
-            ],
-            "extraction_instructions": "",
-            "field_extractions": [
-              {
-                "field_name": "reflection",
-                "field_type": "str",
-                "extraction_instructions": "Extract the 'reflection' field (str) from the task and the 'task', 'observations', 'evaluation_feedback', 'evaluation_score', 'episodic_memory' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The last evaluation found the answer insufficient (see evaluation_feedback). Critique what went wrong in this attempt and what to try differently. Do not repeat a reflection already in episodic_memory.",
-                "context_keys": [
-                  "task",
-                  "observations",
-                  "evaluation_feedback",
-                  "evaluation_score",
-                  "episodic_memory"
-                ],
-                "required": true
-              },
-              {
-                "field_name": "lessons",
-                "field_type": "str",
-                "extraction_instructions": "Extract the 'lessons' field (str) from the task and the 'task', 'observations', 'evaluation_feedback', 'evaluation_score', 'episodic_memory' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. One short lesson to remember for the next attempt, based on evaluation_feedback and not already listed in episodic_memory.",
-                "context_keys": [
-                  "task",
-                  "observations",
-                  "evaluation_feedback",
-                  "evaluation_score",
-                  "episodic_memory"
-                ],
-                "required": false
-              }
-            ],
-            "response_instructions": "",
+            "conversation": {
+              "purpose": "Analyze what went wrong and generate lessons for next attempt",
+              "required_context_keys": [
+                "reflection"
+              ],
+              "extraction_instructions": "",
+              "field_extractions": [
+                {
+                  "field_name": "reflection",
+                  "field_type": "str",
+                  "extraction_instructions": "Extract the 'reflection' field (str) from the task and the 'task', 'observations', 'evaluation_feedback', 'evaluation_score', 'episodic_memory' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The last evaluation found the answer insufficient (see evaluation_feedback). Critique what went wrong in this attempt and what to try differently. Do not repeat a reflection already in episodic_memory.",
+                  "context_keys": [
+                    "task",
+                    "observations",
+                    "evaluation_feedback",
+                    "evaluation_score",
+                    "episodic_memory"
+                  ],
+                  "required": true
+                },
+                {
+                  "field_name": "lessons",
+                  "field_type": "str",
+                  "extraction_instructions": "Extract the 'lessons' field (str) from the task and the 'task', 'observations', 'evaluation_feedback', 'evaluation_score', 'episodic_memory' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. One short lesson to remember for the next attempt, based on evaluation_feedback and not already listed in episodic_memory.",
+                  "context_keys": [
+                    "task",
+                    "observations",
+                    "evaluation_feedback",
+                    "evaluation_score",
+                    "episodic_memory"
+                  ],
+                  "required": false
+                }
+              ],
+              "response_instructions": ""
+            },
             "transitions": [
               {
                 "target_state": "remember",
@@ -1915,8 +1891,6 @@
           "value": {
             "id": "remember",
             "description": "Record the reflection as an episode",
-            "purpose": "Append the episode to the episodic memory, count it and apply the reflection cap",
-            "response_instructions": "",
             "transitions": [
               {
                 "target_state": "think",
@@ -2056,7 +2030,7 @@
         },
         {
           "op": "replace",
-          "path": "/$each/do/$value/conclude/required_context_keys",
+          "path": "/$each/do/$value/conclude/conversation/required_context_keys",
           "value": []
         },
         {
@@ -2243,8 +2217,6 @@
           "value": {
             "id": "recall",
             "description": "Recall what the memory holds on the task",
-            "purpose": "Put the memories relevant to the task before it",
-            "response_instructions": "",
             "call": {
               "target": "memory_recall",
               "inputs": {
@@ -2302,8 +2274,6 @@
           "value": {
             "id": "done_ok",
             "description": "The run answered",
-            "purpose": "End of an answered run",
-            "response_instructions": "",
             "result": {
               "status": "ok"
             },
@@ -2316,8 +2286,6 @@
           "value": {
             "id": "done_forced",
             "description": "The iteration budget forced the stop",
-            "purpose": "End of a forced run",
-            "response_instructions": "",
             "result": {
               "status": "aborted",
               "reason": "budget_spent"
@@ -2331,8 +2299,6 @@
           "value": {
             "id": "done_stalled",
             "description": "The run stalled",
-            "purpose": "End of a stalled run",
-            "response_instructions": "",
             "result": {
               "status": "failed"
             },
@@ -2345,8 +2311,6 @@
           "value": {
             "id": "remember",
             "description": "Store the interaction in memory",
-            "purpose": "Persist the task and the answer of the run",
-            "response_instructions": "",
             "call": {
               "target": "memory_remember",
               "inputs": {
@@ -2500,8 +2464,6 @@
           "value": {
             "id": "done_ok",
             "description": "The run answered",
-            "purpose": "End of an answered run",
-            "response_instructions": "",
             "result": {
               "status": "ok"
             },
@@ -2514,8 +2476,6 @@
           "value": {
             "id": "done_forced",
             "description": "The iteration budget forced the stop",
-            "purpose": "End of a forced run",
-            "response_instructions": "",
             "result": {
               "status": "aborted",
               "reason": "budget_spent"
@@ -2529,8 +2489,6 @@
           "value": {
             "id": "done_stalled",
             "description": "The run stalled",
-            "purpose": "End of a stalled run",
-            "response_instructions": "",
             "result": {
               "status": "failed"
             },
@@ -2543,8 +2501,6 @@
           "value": {
             "id": "verify",
             "description": "Check the answer with the verifier of the host",
-            "purpose": "Accept the answer, or ask for a corrected one while a retry is left",
-            "response_instructions": "",
             "call": {
               "target": "verify_answer",
               "inputs": {
@@ -2760,8 +2716,6 @@
           "value": {
             "id": "failed_verification",
             "description": "The answer was rejected by verification",
-            "purpose": "End of a run whose answer no retry made acceptable",
-            "response_instructions": "",
             "result": {
               "status": "failed"
             },

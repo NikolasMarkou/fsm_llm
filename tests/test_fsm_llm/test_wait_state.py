@@ -20,6 +20,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.executable import load_executable
+from tests.state_shapes import raw_state
 
 _STATUS = {"var": "wait_result.status"}
 
@@ -49,22 +50,33 @@ def _definition(config: dict[str, Any] | None = None, **state: Any) -> dict[str,
     hold: dict[str, Any] = {
         "id": "hold",
         "description": "Wait for the payment",
-        "purpose": "Wait until the payment is confirmed",
         "wait": _wait() if config is None else config,
         "transitions": [
             _edge("done", 1, {"==": [_STATUS, "ok"]}),
             _edge("sorry", 2, {"in": [_STATUS, ["failed", "aborted"]]}),
         ],
     }
-    hold.update(state)
+    hold = raw_state({**hold, **state})
     return {
         "name": "Hold",
         "description": "One wait state",
         "initial_state": "hold",
         "states": {
             "hold": hold,
-            "done": {"id": "done", "description": "d", "purpose": "p"},
-            "sorry": {"id": "sorry", "description": "s", "purpose": "p"},
+            "done": {
+                "id": "done",
+                "description": "d",
+                "conversation": {
+                    "purpose": "p",
+                },
+            },
+            "sorry": {
+                "id": "sorry",
+                "description": "s",
+                "conversation": {
+                    "purpose": "p",
+                },
+            },
         },
     }
 
@@ -83,7 +95,6 @@ def _with_a_call_state(data: dict[str, Any]) -> dict[str, Any]:
     data["states"]["ask"] = {
         "id": "ask",
         "description": "A call",
-        "purpose": "Call a target",
         "call": {"target": "t", "on_failure": "sorry"},
         "transitions": [
             {
@@ -244,7 +255,9 @@ class TestTheCorrelationIsHostOwned:
 
     def _data(self, channel: str, *, handler_only: bool = False) -> dict[str, Any]:
         data = _definition(_wait(correlation_key="order_id"))
-        data["states"]["done"].update(self._CHANNELS[channel])
+        data["states"]["done"] = raw_state(
+            {**data["states"]["done"], **self._CHANNELS[channel]}
+        )
         if handler_only:
             data["handler_only_keys"] = ["order_id"]
         return data

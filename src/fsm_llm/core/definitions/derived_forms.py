@@ -31,13 +31,6 @@ def _retry() -> _Expander:
 #: The derived forms in expansion order, each with the import of its expander: in a function,
 #: so that a form module loads only when a state holds its key.
 DERIVED_FORMS = {"synthesize": _synthesize, "retry": _retry}
-#: The extraction declarations a derived-form state may not also carry.
-_EXTRACTION = (
-    "extraction_instructions",
-    "required_context_keys",
-    "field_extractions",
-    "classification_extractions",
-)
 _Config = TypeVar("_Config", bound=BaseModel)
 
 
@@ -88,7 +81,6 @@ def form_config(
     if state.get("role") is not None:
         raise ValueError(f"State '{state_id}': a {form} state cannot wear a role")
     declared = [field for field in other_forms if state.get(field) is not None]
-    declared += [field for field in _EXTRACTION if state.get(field)]
     if declared:
         raise ValueError(
             f"State '{state_id}': a {form} state cannot also declare {declared[0]}"
@@ -116,10 +108,4 @@ def require_failure_edge(
 
 def silent(state_id: str, text: str, origin: str) -> dict[str, Any]:
     """A generated state of the form *origin* that asks no model and says nothing."""
-    return {
-        "id": state_id,
-        "description": text,
-        "purpose": text,
-        "origin": origin,
-        "response_instructions": "",
-    }
+    return {"id": state_id, "description": text, "origin": origin}

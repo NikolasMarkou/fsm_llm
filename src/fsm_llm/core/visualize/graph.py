@@ -12,7 +12,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from fsm_llm.core.definitions import FSMDefinition, Transition
-from fsm_llm.core.state_kinds import CONVERSATION, raw_kinds
+from fsm_llm.core.state_kinds import CONVERSATION, raw_conversation, raw_kinds
 
 from .shapes import (
     _DEFAULT_NAME,
@@ -29,8 +29,8 @@ from .shapes import (
 class FSMGraphNode(BaseModel):
     """One state of an FSM graph. ``is_terminal``: the state has no transitions.
 
-    ``kind`` is the state kind (``conversation``, ``llm``, ``synthesize`` or
-    ``call``), data only: no renderer draws it. ``role`` is the NAME of the role the
+    ``kind`` is the state kind (``conversation``, ``llm``, ``call``, ``parallel`` or
+    ``wait``), data only: no renderer draws it. ``role`` is the NAME of the role the
     state wears (``State.role``), or ``None``; the renderers mark it only when set.
     """
 
@@ -99,7 +99,7 @@ def build_fsm_graph(fsm: FSMDefinition | dict[str, Any]) -> FSMGraph:
             FSMGraphNode(
                 id=state_id,
                 description=state.get("description") or "",
-                purpose=state.get("purpose") or "",
+                purpose=raw_conversation(state).get("purpose") or "",
                 is_initial=state_id == initial_state,
                 is_terminal=_is_terminal(state),
                 kind=(raw_kinds(state) or (CONVERSATION,))[0].name,

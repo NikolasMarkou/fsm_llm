@@ -28,9 +28,11 @@ def build_warranty_fsm() -> dict:
             "warranty_check": {
                 "id": "warranty_check",
                 "description": "Check warranty status",
-                "purpose": "Determine if product is under warranty",
-                "extraction_instructions": "Extract product name and purchase date if mentioned",
-                "response_instructions": "Ask about product and purchase date for warranty check",
+                "conversation": {
+                    "purpose": "Determine if product is under warranty",
+                    "extraction_instructions": "Extract product name and purchase date if mentioned",
+                    "response_instructions": "Ask about product and purchase date for warranty check",
+                },
                 "transitions": [
                     {
                         "target_state": "warranty_result",
@@ -48,9 +50,11 @@ def build_warranty_fsm() -> dict:
             "warranty_result": {
                 "id": "warranty_result",
                 "description": "Provide warranty verdict",
-                "purpose": "Give the warranty status and coverage details",
-                "extraction_instructions": "None needed",
-                "response_instructions": "Inform the customer their product has a standard 2-year warranty with full coverage",
+                "conversation": {
+                    "purpose": "Give the warranty status and coverage details",
+                    "extraction_instructions": "None needed",
+                    "response_instructions": "Inform the customer their product has a standard 2-year warranty with full coverage",
+                },
                 "transitions": [],
             },
         },
@@ -68,9 +72,11 @@ def build_product_fsm() -> dict:
             "product_inquiry": {
                 "id": "product_inquiry",
                 "description": "Handle product questions",
-                "purpose": "Answer product questions or escalate to warranty",
-                "extraction_instructions": "Extract what the customer is asking about. Set inquiry_type to 'warranty' if they ask about warranty/guarantee/coverage",
-                "response_instructions": "Help with product questions. If warranty-related, let them know you'll connect them with the warranty team",
+                "conversation": {
+                    "purpose": "Answer product questions or escalate to warranty",
+                    "extraction_instructions": "Extract what the customer is asking about. Set inquiry_type to 'warranty' if they ask about warranty/guarantee/coverage",
+                    "response_instructions": "Help with product questions. If warranty-related, let them know you'll connect them with the warranty team",
+                },
                 "transitions": [
                     {
                         "target_state": "warranty_handoff",
@@ -101,17 +107,21 @@ def build_product_fsm() -> dict:
             "warranty_handoff": {
                 "id": "warranty_handoff",
                 "description": "Transfer to warranty specialist",
-                "purpose": "Hand off to warranty team",
-                "extraction_instructions": "None",
-                "response_instructions": "Let the customer know you're connecting them with the warranty specialist",
+                "conversation": {
+                    "purpose": "Hand off to warranty team",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Let the customer know you're connecting them with the warranty specialist",
+                },
                 "transitions": [],
             },
             "product_answer": {
                 "id": "product_answer",
                 "description": "Provide product information",
-                "purpose": "Answer the product question",
-                "extraction_instructions": "None",
-                "response_instructions": "Provide helpful product information",
+                "conversation": {
+                    "purpose": "Answer the product question",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Provide helpful product information",
+                },
                 "transitions": [],
             },
         },
@@ -129,9 +139,11 @@ def build_main_fsm() -> dict:
             "greeting": {
                 "id": "greeting",
                 "description": "Welcome the customer",
-                "purpose": "Greet and identify their need",
-                "extraction_instructions": "Extract the customer's issue type. Set topic to 'product' if asking about products, features, warranty, etc.",
-                "response_instructions": "Welcome the customer and ask how you can help",
+                "conversation": {
+                    "purpose": "Greet and identify their need",
+                    "extraction_instructions": "Extract the customer's issue type. Set topic to 'product' if asking about products, features, warranty, etc.",
+                    "response_instructions": "Welcome the customer and ask how you can help",
+                },
                 "transitions": [
                     {
                         "target_state": "product_route",
@@ -160,17 +172,21 @@ def build_main_fsm() -> dict:
             "product_route": {
                 "id": "product_route",
                 "description": "Route to product specialist",
-                "purpose": "Hand off to product team",
-                "extraction_instructions": "None",
-                "response_instructions": "Let the customer know you're connecting them with a product specialist",
+                "conversation": {
+                    "purpose": "Hand off to product team",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Let the customer know you're connecting them with a product specialist",
+                },
                 "transitions": [],
             },
             "general_help": {
                 "id": "general_help",
                 "description": "Handle general inquiries",
-                "purpose": "Answer general questions",
-                "extraction_instructions": "None",
-                "response_instructions": "Provide helpful general support",
+                "conversation": {
+                    "purpose": "Answer general questions",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Provide helpful general support",
+                },
                 "transitions": [],
             },
         },

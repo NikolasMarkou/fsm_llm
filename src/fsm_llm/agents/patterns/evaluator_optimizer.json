@@ -32,21 +32,23 @@
         "generate": {
           "id": "generate",
           "description": "Generate an initial output for the task",
-          "purpose": "Produce the best possible first attempt at the task",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "generated_output",
-              "field_type": "any",
-              "extraction_instructions": "Extract the 'generated_output' field (any) from the task and the 'task', 'observations' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your complete output for the task: the full deliverable itself, exactly as it should be delivered, with no commentary before or after it.",
-              "context_keys": [
-                "task",
-                "observations"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Produce the best possible first attempt at the task",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "generated_output",
+                "field_type": "any",
+                "extraction_instructions": "Extract the 'generated_output' field (any) from the task and the 'task', 'observations' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your complete output for the task: the full deliverable itself, exactly as it should be delivered, with no commentary before or after it.",
+                "context_keys": [
+                  "task",
+                  "observations"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "evaluate",
@@ -71,8 +73,6 @@
         "evaluate": {
           "id": "evaluate",
           "description": "Evaluate the generated output",
-          "purpose": "Run the external evaluation function on the current output",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "judge",
@@ -166,8 +166,6 @@
         "judge": {
           "id": "judge",
           "description": "Record the verdict of the evaluation",
-          "purpose": "Count the refinement and decide whether the output is refined again",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "output",
@@ -526,23 +524,25 @@
         "refine": {
           "id": "refine",
           "description": "Refine the output based on evaluation feedback",
-          "purpose": "Improve the output by addressing specific feedback points",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "generated_output",
-              "field_type": "any",
-              "extraction_instructions": "Extract the 'generated_output' field (any) from the task and the 'task', 'observations', 'previous_output', 'refinement_feedback' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your complete refined output for the task: rewrite previous_output so that it fixes every point of refinement_feedback. Give the full deliverable, not only the changes, with no commentary before or after it.",
-              "context_keys": [
-                "task",
-                "observations",
-                "previous_output",
-                "refinement_feedback"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Improve the output by addressing specific feedback points",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "generated_output",
+                "field_type": "any",
+                "extraction_instructions": "Extract the 'generated_output' field (any) from the task and the 'task', 'observations', 'previous_output', 'refinement_feedback' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your complete refined output for the task: rewrite previous_output so that it fixes every point of refinement_feedback. Give the full deliverable, not only the changes, with no commentary before or after it.",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "previous_output",
+                  "refinement_feedback"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "evaluate",
@@ -575,8 +575,10 @@
         "output": {
           "id": "output",
           "description": "Present the final evaluated output",
-          "purpose": "Extract and present the final answer",
-          "response_instructions": "Present the final, evaluated output as your answer.",
+          "conversation": {
+            "purpose": "Extract and present the final answer",
+            "response_instructions": "Present the final, evaluated output as your answer."
+          },
           "transitions": [],
           "set": {
             "iteration_count": {
@@ -660,7 +662,7 @@
         "refinement_count",
         "previous_output"
       ],
-      "version": "5.0"
+      "version": "6.0"
     },
     "options_schema": {
       "type": "object",

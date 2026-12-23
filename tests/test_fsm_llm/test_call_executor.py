@@ -29,6 +29,7 @@ from fsm_llm.engine.kinds import executor_for
 from fsm_llm.engine.kinds.call import CallExecutor, write_call_request
 from fsm_llm.engine.kinds.call_records import refuse
 from fsm_llm.engine.kinds.targets import TARGET_MODE_FRAME, ResolvedTarget
+from fsm_llm.engine.turn.pass2 import Pass2Mixin
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_state import _call, _choose, _parent
@@ -87,9 +88,6 @@ async def _at_the_call(
     conversation before and after settle."""
     resolver = _Resolver() if resolver is None else resolver
     llm = ScriptedLLM(default_response="r") if llm is None else llm
-    state_overrides.setdefault(
-        "response_instructions", ""
-    )  # silent: `None` is not silent
     parent = _parent(config, **state_overrides)
     api = API.from_definition(
         parent if arrive else _initial_call(parent), llm_interface=llm, targets=resolver
@@ -350,12 +348,14 @@ class TestRefusals:
 
 class TestRollback:
     async def test_a_pass_two_failure_after_the_record_rolls_it_back(self):
-        """The call state speaks, its Pass 2 fails, the whole turn is restored: no record, no
+        """Pass 2 fails after the record: the whole turn is restored: no record, no
         resolver trace in the context. Kills: a record committed outside the turn snapshot."""
-        api, cid, frame, _resolver, llm = await _at_the_call(
-            response_instructions="Working on it."
-        )
-        with patch.object(llm, "generate_response", side_effect=RuntimeError("down")):
+        api, cid, frame, _resolver, _llm = await _at_the_call()
+        with patch.object(
+            Pass2Mixin,
+            "_execute_response_generation_pass",
+            side_effect=RuntimeError("down"),
+        ):
             with pytest.raises(FSMError):
                 await api.aadvance(cid)
         assert "call_result" not in api.fsm_manager.copy_raw_context_data(frame)
@@ -416,7 +416,7 @@ class TestTheWiring:
         definition = _parent()
         assert result_key_names(FSMDefinition(**definition)) == {"call_result"}
         assert "call_result" in handler_only_names(FSMDefinition(**definition))
-        definition["states"]["start"].update(
+        definition["states"]["start"]["conversation"].update(
             required_context_keys=["call_result"],
             extraction_instructions="Extract the call result.",
         )

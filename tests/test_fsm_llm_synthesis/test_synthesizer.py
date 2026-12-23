@@ -327,8 +327,6 @@ def _tool_fsm(valid_fsm: dict[str, Any]) -> dict[str, Any]:
     fsm["states"]["call"] = {
         "id": "call",
         "description": "call the tool",
-        "purpose": "call the tool",
-        "response_instructions": "Say the result",
         "llm": {"tools": [{"type": "function", "function": tool}]},
         "transitions": [
             {
@@ -743,21 +741,31 @@ def _retry(text: str | None = None, *, key: str = KEY, loop: bool = False) -> di
     ask: dict[str, Any] = {
         "id": "ask",
         "description": "Ask for the number",
-        "purpose": "Get a number from 1 to 8",
-        "response_instructions": "Ask for the number, from 1 to 8.",
-        "field_extractions": [
-            {
-                "field_name": key,
-                "field_type": "int",
-                "extraction_instructions": "The whole number the user gives",
-            }
-        ],
+        "conversation": {
+            "purpose": "Get a number from 1 to 8",
+            "response_instructions": "Ask for the number, from 1 to 8.",
+            "field_extractions": [
+                {
+                    "field_name": key,
+                    "field_type": "int",
+                    "extraction_instructions": "The whole number the user gives",
+                }
+            ],
+        },
         "transitions": [edge, again] if loop else [edge],
     }
     if text is not None:
-        ask["extraction_instructions"] = text
-    done = {"id": "done", "description": "Finished", "purpose": "End"}
-    done["response_instructions"] = ""  # silent: no reply call at the end
+        ask["conversation"]["extraction_instructions"] = text
+    done = {
+        "id": "done",
+        "description": "Finished",
+        "conversation": {
+            "purpose": "End",
+        },
+    }
+    done["conversation"]["response_instructions"] = (
+        ""  # silent: no reply call at the end
+    )
     return {
         "name": "AskNumber",
         "description": "Collect one number in range",
@@ -771,14 +779,14 @@ def _normal(data: Any) -> Any:
 
 
 def _text_of(data: dict[str, Any], state: str = "ask") -> Any:
-    return data["states"][state].get("extraction_instructions")
+    return data["states"][state]["conversation"].get("extraction_instructions")
 
 
 def _with_seats(text: str) -> dict[str, Any]:
     """The retry shape with a second extracted key, ``seats``, read by the same gate."""
     data = _retry(text)
     ask = data["states"]["ask"]
-    ask["field_extractions"].append(
+    ask["conversation"]["field_extractions"].append(
         {"field_name": "seats", "field_type": "int", "extraction_instructions": "n"}
     )
     gate = ask["transitions"][0]["conditions"][0]
@@ -835,8 +843,8 @@ class TestNormaliseExtraction:
     def _classified(self) -> dict[str, Any]:
         data = _retry(FREE)
         ask = data["states"]["ask"]
-        del ask["field_extractions"]
-        ask["classification_extractions"] = [
+        del ask["conversation"]["field_extractions"]
+        ask["conversation"]["classification_extractions"] = [
             {
                 "field_name": KEY,
                 "intents": [
@@ -850,9 +858,9 @@ class TestNormaliseExtraction:
 
     def _terminal(self) -> dict[str, Any]:
         data = _retry(f"Extract {KEY}: the number")  # only `done` is a candidate
-        data["states"]["done"]["field_extractions"] = data["states"]["ask"][
-            "field_extractions"
-        ]
+        data["states"]["done"]["conversation"]["field_extractions"] = data["states"][
+            "ask"
+        ]["conversation"]["field_extractions"]
         return data
 
     def _at_the_cap(self) -> dict[str, Any]:

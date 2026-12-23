@@ -24,7 +24,12 @@ from fsm_llm.core.definitions import (
     orphaned_states_message,
     unknown_initial_state_message,
 )
-from fsm_llm.core.state_kinds import LLM, RawLintServices, raw_kinds
+from fsm_llm.core.state_kinds import (
+    LLM,
+    RawLintServices,
+    raw_conversation,
+    raw_kinds,
+)
 
 if TYPE_CHECKING:
     from .result import FSMValidationResult
@@ -177,7 +182,7 @@ class StructureMixin:
         """
         for state_id, state in self.states.items():
             # Read lists with `or []`, never `.get(k, [])`: `model_dump()` writes an explicit `None`, and a dumped FSM would be reported invalid.
-            required_keys = state.get("required_context_keys") or []
+            required_keys = raw_conversation(state).get("required_context_keys") or []
 
             if not required_keys:
                 continue
@@ -221,10 +226,11 @@ class StructureMixin:
         referenced: set[str] = set()
         classified: set[str] = set()
         for state in self.states.values():
-            referenced.update(state.get("required_context_keys") or [])
-            for fe in state.get("field_extractions") or []:
+            form = raw_conversation(state)
+            referenced.update(form.get("required_context_keys") or [])
+            for fe in form.get("field_extractions") or []:
                 referenced.add(fe.get("field_name"))
-            for ce in state.get("classification_extractions") or []:
+            for ce in form.get("classification_extractions") or []:
                 classified.add(ce.get("field_name"))
             referenced |= _condition_keys(state)
         referenced |= classified
@@ -267,17 +273,18 @@ class StructureMixin:
                 result_keys.update(dict.fromkeys(written, "a synthesize state"))
         handler_only = set(self.fsm_data.get("handler_only_keys") or [])
         for state_id, state in self.states.items():
+            form = raw_conversation(state)
             declared = [
                 ("field_extractions", fe.get("field_name"))
-                for fe in state.get("field_extractions") or []
+                for fe in form.get("field_extractions") or []
             ]
             declared += [
                 ("classification_extractions", ce.get("field_name"))
-                for ce in state.get("classification_extractions") or []
+                for ce in form.get("classification_extractions") or []
             ]
             declared += [
                 ("required_context_keys", key)
-                for key in state.get("required_context_keys") or []
+                for key in form.get("required_context_keys") or []
             ]
             for channel, key in declared:
                 owned = key in result_keys or (
@@ -320,10 +327,11 @@ class StructureMixin:
             _warn_unknown(state, State, f"state '{state_id}'")
             if not isinstance(state, dict):
                 continue
-            for f_idx, field in enumerate(_entries(state.get("field_extractions"))):
+            form = raw_conversation(state)
+            for f_idx, field in enumerate(_entries(form.get("field_extractions"))):
                 where = f"state '{state_id}' field_extractions #{f_idx}"
                 _warn_unknown(field, FieldExtractionConfig, where)
-            classified = _entries(state.get("classification_extractions"))
+            classified = _entries(form.get("classification_extractions"))
             for c_idx, entry in enumerate(classified):
                 where = f"state '{state_id}' classification_extractions #{c_idx}"
                 _warn_unknown(entry, ClassificationExtractionConfig, where)

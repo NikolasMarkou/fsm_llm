@@ -30,8 +30,10 @@ def _minimal_fsm_dict(name: str = "test") -> dict:
             "start": {
                 "id": "start",
                 "description": "Start state",
-                "purpose": "Begin conversation",
-                "response_instructions": "Say hello",
+                "conversation": {
+                    "purpose": "Begin conversation",
+                    "response_instructions": "Say hello",
+                },
                 "transitions": [
                     {
                         "target_state": "end",
@@ -48,8 +50,10 @@ def _minimal_fsm_dict(name: str = "test") -> dict:
             "end": {
                 "id": "end",
                 "description": "End state",
-                "purpose": "End conversation",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "End conversation",
+                    "response_instructions": "Say goodbye",
+                },
                 "transitions": [],
             },
         },

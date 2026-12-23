@@ -63,10 +63,12 @@ def _make_state(
     return State(
         id=state_id,
         description=description,
-        purpose=purpose,
-        required_context_keys=required_context_keys,
-        extraction_instructions=extraction_instructions,
-        response_instructions=response_instructions,
+        conversation={
+            "purpose": purpose,
+            "required_context_keys": required_context_keys,
+            "extraction_instructions": extraction_instructions,
+            "response_instructions": response_instructions,
+        },
         transitions=transitions or [],
     )
 
@@ -105,7 +107,9 @@ def _make_fsm_definition(persona=None):
             "greeting": State(
                 id="greeting",
                 description="Greeting",
-                purpose="Greet the user",
+                conversation={
+                    "purpose": "Greet the user",
+                },
                 transitions=[
                     Transition(
                         target_state="end",
@@ -117,7 +121,9 @@ def _make_fsm_definition(persona=None):
             "end": State(
                 id="end",
                 description="End",
-                purpose="End conversation",
+                conversation={
+                    "purpose": "End conversation",
+                },
                 transitions=[],
             ),
         },
@@ -848,20 +854,29 @@ def _a6_fsm() -> FSMDefinition:
         "chat": State(
             id="chat",
             description="Chat",
-            purpose="Talk",
-            response_instructions="Respond",
-            field_extractions=[
-                FieldExtractionConfig(
-                    field_name="city",
-                    field_type="str",
-                    extraction_instructions="The user's city",
-                )
-            ],
+            conversation={
+                "purpose": "Talk",
+                "response_instructions": "Respond",
+                "field_extractions": [
+                    FieldExtractionConfig(
+                        field_name="city",
+                        field_type="str",
+                        extraction_instructions="The user's city",
+                    )
+                ],
+            },
             transitions=[
                 Transition(target_state="done", description="Never", conditions=[never])
             ],
         ),
-        "done": State(id="done", description="Done", purpose="End", transitions=[]),
+        "done": State(
+            id="done",
+            description="Done",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
+        ),
     }
     return FSMDefinition(
         name="a6_fsm", description="A6 FSM", initial_state="chat", states=states

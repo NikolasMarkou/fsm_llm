@@ -56,7 +56,7 @@ class TestThinkStateToolSelectionTypes:
     def test_think_prompts_are_narrowed_without_agent_trace(self):
         # LOOP-08: every think field names its context; agent_trace never.
         fsm = build_react_fsm(_make_registry("search"), context_keys=("hint",))
-        for fc in fsm["states"]["think"]["field_extractions"]:
+        for fc in fsm["states"]["think"]["conversation"]["field_extractions"]:
             keys = fc["context_keys"]
             assert keys[:3] == ["task", "observations", "agent_feedback"]
             assert "hint" in keys

@@ -664,8 +664,6 @@ def _chain(length: int = 8) -> FSMDefinition:
         state: dict[str, Any] = {
             "id": f"s{i}",
             "description": f"s{i}",
-            "purpose": "p",
-            "response_instructions": "",
         }
         if i < length - 1:
             state["transitions"] = [

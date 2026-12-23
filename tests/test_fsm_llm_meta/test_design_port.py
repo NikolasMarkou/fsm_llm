@@ -61,8 +61,6 @@ def _workflow(**extra: Any) -> dict[str, Any]:
                     "s1": {
                         "id": "s1",
                         "description": "d",
-                        "purpose": "p",
-                        "response_instructions": "",
                     }
                 },
             }

@@ -60,7 +60,7 @@ flowchart TD
 
 An arrow is an allowed import direction, and so is a path of arrows; the kernel is importable from anywhere; a pair with no downward path is forbidden. The rules are `.importlinter`, run by `make lint-imports`. `import fsm_llm` loads only the core (`core`, `engine`, `context`, `llm`, `runtime`, `security` and the kernel modules `aio`, `constants`, `env`, `fileio`, `logging`, `memory`); `tests/test_fsm_llm_regression/test_import_laziness.py` pins that set. `fsm_llm/__init__.py` never imports a subpackage: import one by name (`from fsm_llm.agents import create_agent`).
 
-One turn (`src/fsm_llm/engine/turn/`): Pass 1 extracts data (LLM), the context is updated, transitions are evaluated by JsonLogic (an LLM classifier only on a tie at the lowest priority), the state moves, Pass 2 writes the reply (LLM) from the new state. A state with empty `response_instructions` makes no Pass 2 call. `API.advance` runs the same turn with no user message; `run_until_terminal` loops it. Agents, reasoning and workflows run on that loop: nothing outside the engine steps states or holds a stack.
+One turn (`src/fsm_llm/engine/turn/`): Pass 1 extracts data (LLM), the context is updated, transitions are evaluated by JsonLogic (an LLM classifier only on a tie at the lowest priority), the state moves, Pass 2 writes the reply (LLM) from the new state. A state with no conversation, or with empty `response_instructions` in it, makes no Pass 2 call. `API.advance` runs the same turn with no user message; `run_until_terminal` loops it. Agents, reasoning and workflows run on that loop: nothing outside the engine steps states or holds a stack.
 
 Async: the async body is the one body (`ax` is the twin of `x`), and the sync name is a thin `run_sync` wrapper over it (`src/fsm_llm/aio.py`). One turn per conversation at a time: a second turn is refused with `FSMError`, never queued (`engine/fsm/gate.py`). A cancelled or interrupted turn is rolled back whole.
 
@@ -108,7 +108,7 @@ Exit codes: 0 ok, 1 failure, 2 usage error (argparse; `fsm-llm-eval` exits 1 for
 
 ## Data shapes
 
-FSM definition (JSON, default `version` 5.0):
+FSM definition (JSON, default `version` 6.0):
 
 ```json
 {
@@ -120,16 +120,18 @@ FSM definition (JSON, default `version` 5.0):
     "start": {
       "id": "start",
       "description": "Brief state description",
-      "purpose": "What should be accomplished",
-      "extraction_instructions": "What data to extract",
-      "response_instructions": "How to respond",
-      "required_context_keys": ["key1"],
-      "classification_extractions": [
-        {"field_name": "user_intent",
-         "intents": [{"name": "buy", "description": "User wants to purchase"},
-                     {"name": "browse", "description": "User is just looking"}],
-         "fallback_intent": "browse", "confidence_threshold": 0.7}
-      ],
+      "conversation": {
+        "purpose": "What should be accomplished",
+        "extraction_instructions": "What data to extract",
+        "response_instructions": "How to respond",
+        "required_context_keys": ["key1"],
+        "classification_extractions": [
+          {"field_name": "user_intent",
+           "intents": [{"name": "buy", "description": "User wants to purchase"},
+                       {"name": "browse", "description": "User is just looking"}],
+           "fallback_intent": "browse", "confidence_threshold": 0.7}
+        ]
+      },
       "transitions": [
         {"target_state": "next", "description": "When this transition should fire", "priority": 100,
          "conditions": [{"description": "Human-readable condition",
@@ -137,8 +139,9 @@ FSM definition (JSON, default `version` 5.0):
                          "logic": {"==": [{"var": "key1"}, "expected_value"]}}]}
       ]
     },
-    "next": {"id": "next", "description": "Terminal state", "purpose": "Wrap up the conversation",
-             "response_instructions": "Say goodbye"}
+    "next": {"id": "next", "description": "Terminal state",
+             "conversation": {"purpose": "Wrap up the conversation",
+                              "response_instructions": "Say goodbye"}}
   }
 }
 ```
@@ -147,8 +150,9 @@ FSM definition (JSON, default `version` 5.0):
 - `intents` and `fallback_intent` sit directly on the `classification_extractions` entry, at least two intents, `fallback_intent` one of them.
 - A state without transitions is terminal. `state.id` must equal its key. Load needs a reachable terminal state and no orphaned states.
 - Among passing transitions the unique lowest `priority` wins; a tie at the lowest priority goes to the classifier with only the tied targets; none passing stays in the state.
-- A state takes at most one form field: `llm` (one model call, `core/definitions/llm_state.py`), `call` (apply one executable, a tool or a frame, `core/definitions/kinds.py`), `parallel` (`parallel.py`), `wait` (`wait.py`). A state with none is a conversation state. `synthesize` and `retry` are derived forms expanded at load (`synthesize_form.py`, `retry_form.py`); a top-level `template` key is expanded by `expand.py`.
-- Arrival fields: `clear`, then `set` (JsonLogic over the context), `say` (static reply, no model call), and `result` on a terminal state (`core/definitions/arrival.py`). `visits.<state_id>` reads the per-state counter.
+- A state takes at most one form field: `conversation` (one turn with a person: extract, route, reply, `core/definitions/conversation.py`), `llm` (one model call, `core/definitions/llm_state.py`), `call` (apply one executable, a tool or a frame, `core/definitions/kinds.py`), `parallel` (`parallel.py`), `wait` (`wait.py`). A state with none only binds (`clear`, `set`) and routes: it makes no model call but a tie-break and says nothing. `synthesize` and `retry` are derived forms expanded at load (`synthesize_form.py`, `retry_form.py`); a top-level `template` key is expanded by `expand.py`.
+- In a `conversation`, `response_instructions` left out gives the default reply prompt and `""` a silent state; `say` is a static reply with no model call. A setting written flat on the state (the shape before 6.0) is refused by name; `scripts/convert_to_conversation_form.py` rewrites a file.
+- Arrival fields: `clear`, then `set` (JsonLogic over the context), and `result` on a terminal state (`core/definitions/arrival.py`). `visits.<state_id>` reads the per-state counter.
 - Every form but `conversation` writes its record to its `result_key`; transitions route on `<result_key>.status`. A failure is a value, never an exception across states.
 - `roles` and `State.role` hold names and operator text only: a role is a claim, authority is the host's `RoleCatalog` (`engine/roles.py`).
 - An executable is an envelope 2.0 document around a graph body (`core/definitions/executable.py`), loaded by `load_executable` (checks V1 to V7).

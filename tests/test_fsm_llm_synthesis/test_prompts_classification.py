@@ -19,19 +19,21 @@ def _routing_fsm() -> dict:
     ask = {
         "id": "ask",
         "description": "ask",
-        "purpose": "ask",
-        "response_instructions": "Ask what the user wants.",
-        "classification_extractions": [
-            {
-                "field_name": "intent",
-                "intents": [
-                    {"name": "buy", "description": "wants to buy"},
-                    {"name": "browse", "description": "is looking"},
-                ],
-                "fallback_intent": "browse",
-                "confidence_threshold": 0.6,
-            }
-        ],
+        "conversation": {
+            "purpose": "ask",
+            "response_instructions": "Ask what the user wants.",
+            "classification_extractions": [
+                {
+                    "field_name": "intent",
+                    "intents": [
+                        {"name": "buy", "description": "wants to buy"},
+                        {"name": "browse", "description": "is looking"},
+                    ],
+                    "fallback_intent": "browse",
+                    "confidence_threshold": 0.6,
+                }
+            ],
+        },
         "transitions": [
             {
                 "target_state": "done",
@@ -50,8 +52,6 @@ def _routing_fsm() -> dict:
     done = {
         "id": "done",
         "description": "d",
-        "purpose": "d",
-        "response_instructions": "",
     }
     return {
         "name": "Route",

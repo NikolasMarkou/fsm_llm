@@ -22,6 +22,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.llm import LiteLLMInterface
+from tests.state_shapes import raw_state
 
 OLLAMA_MODEL = "ollama_chat/qwen3.5:4b"
 
@@ -55,19 +56,27 @@ def _shop_fsm() -> dict:
             "triage": {
                 "id": "triage",
                 "description": "Find out what the user wants",
-                "purpose": "Learn the intent",
-                "response_instructions": "Greet the user and ask what they need.",
-                "classification_extractions": [
-                    {
-                        "field_name": "intent",
-                        "intents": [
-                            {"name": "buy", "description": "User wants to purchase"},
-                            {"name": "browse", "description": "User is just looking"},
-                        ],
-                        "fallback_intent": "browse",
-                        "confidence_threshold": 0.7,
-                    }
-                ],
+                "conversation": {
+                    "purpose": "Learn the intent",
+                    "response_instructions": "Greet the user and ask what they need.",
+                    "classification_extractions": [
+                        {
+                            "field_name": "intent",
+                            "intents": [
+                                {
+                                    "name": "buy",
+                                    "description": "User wants to purchase",
+                                },
+                                {
+                                    "name": "browse",
+                                    "description": "User is just looking",
+                                },
+                            ],
+                            "fallback_intent": "browse",
+                            "confidence_threshold": 0.7,
+                        }
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "shop",
@@ -86,8 +95,10 @@ def _shop_fsm() -> dict:
             "shop": {
                 "id": "shop",
                 "description": "Shopping",
-                "purpose": "Close the sale",
-                "response_instructions": "Confirm the order.",
+                "conversation": {
+                    "purpose": "Close the sale",
+                    "response_instructions": "Confirm the order.",
+                },
             },
         },
     }
@@ -368,31 +379,35 @@ def _fsm(ask: dict[str, Any]) -> dict[str, Any]:
         "description": "Asks for a city",
         "initial_state": "ask",
         "states": {
-            "ask": {
-                "id": "ask",
-                "description": "Ask for the city",
-                "purpose": "Learn the city",
-                "response_instructions": "Ask which city the user means.",
-                **ask,
-                "transitions": [
-                    {
-                        "target_state": "done",
-                        "description": "The city is known",
-                        "conditions": [
-                            {
-                                "description": "city is set",
-                                "requires_context_keys": ["city"],
-                                "logic": {"!!": [{"var": "city"}]},
-                            }
-                        ],
-                    }
-                ],
-            },
+            "ask": raw_state(
+                {
+                    "id": "ask",
+                    "description": "Ask for the city",
+                    "purpose": "Learn the city",
+                    "response_instructions": "Ask which city the user means.",
+                    **ask,
+                    "transitions": [
+                        {
+                            "target_state": "done",
+                            "description": "The city is known",
+                            "conditions": [
+                                {
+                                    "description": "city is set",
+                                    "requires_context_keys": ["city"],
+                                    "logic": {"!!": [{"var": "city"}]},
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
             "done": {
                 "id": "done",
                 "description": "Done",
-                "purpose": "Wrap up",
-                "response_instructions": "Say goodbye.",
+                "conversation": {
+                    "purpose": "Wrap up",
+                    "response_instructions": "Say goodbye.",
+                },
             },
         },
     }

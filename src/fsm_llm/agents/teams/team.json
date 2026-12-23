@@ -22,8 +22,6 @@
         "spawn_one": {
           "id": "spawn_one",
           "description": "Start the member one",
-          "purpose": "Start the member one",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "spawn_two",
@@ -84,8 +82,6 @@
         "spawn_two": {
           "id": "spawn_two",
           "description": "Start the member two",
-          "purpose": "Start the member two",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "spawn_three",
@@ -146,8 +142,6 @@
         "spawn_three": {
           "id": "spawn_three",
           "description": "Start the member three",
-          "purpose": "Start the member three",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "join",
@@ -208,8 +202,6 @@
         "join": {
           "id": "join",
           "description": "Wait for a member to end",
-          "purpose": "Wait for a member to end",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "count",
@@ -265,8 +257,6 @@
         "count": {
           "id": "count",
           "description": "Write down how the member ended",
-          "purpose": "Write down how the member ended",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "report",
@@ -330,8 +320,6 @@
         "cancel_one": {
           "id": "cancel_one",
           "description": "Stop the member one if it still runs",
-          "purpose": "Stop the member one if it still runs",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "cancel_two",
@@ -368,8 +356,6 @@
         "cancel_two": {
           "id": "cancel_two",
           "description": "Stop the member two if it still runs",
-          "purpose": "Stop the member two if it still runs",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "cancel_three",
@@ -406,8 +392,6 @@
         "cancel_three": {
           "id": "cancel_three",
           "description": "Stop the member three if it still runs",
-          "purpose": "Stop the member three if it still runs",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "report",
@@ -444,34 +428,34 @@
         "report": {
           "id": "report",
           "description": "Say what the team did",
-          "purpose": "Say what the team did",
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Say what the team did",
+            "response_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "answer",
+                "field_type": "str",
+                "required": true,
+                "context_keys": [
+                  "goal",
+                  "todo",
+                  "ends"
+                ],
+                "extraction_instructions": "Write the report of the team for the goal in 'goal': which entries of 'todo' the members took (the 'taken' lists in 'ends') and which member runs did not end ok. This value does not exist yet: write it yourself now, in a few sentences, and never return null."
+              }
+            ]
+          },
           "transitions": [
             {
               "target_state": "done",
               "description": "The report is written",
               "priority": 100
             }
-          ],
-          "field_extractions": [
-            {
-              "field_name": "answer",
-              "field_type": "str",
-              "required": true,
-              "context_keys": [
-                "goal",
-                "todo",
-                "ends"
-              ],
-              "extraction_instructions": "Write the report of the team for the goal in 'goal': which entries of 'todo' the members took (the 'taken' lists in 'ends') and which member runs did not end ok. This value does not exist yet: write it yourself now, in a few sentences, and never return null."
-            }
           ]
         },
         "done": {
           "id": "done",
           "description": "The team is done",
-          "purpose": "The team is done",
-          "response_instructions": "",
           "transitions": [],
           "result": {
             "status": "ok"

@@ -15,6 +15,7 @@ import pytest
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
+from tests.state_shapes import raw_state
 
 _SIDES = (InputSide.FRAME, InputSide.IN_PROCESS, InputSide.REMOTE)
 _INTERNAL = ("_x", "system_x", "internal_x", "__x", "SYSTEM_x", "Internal_x")
@@ -34,13 +35,15 @@ def _definition(**top: Any) -> FSMDefinition:
 
     def state(state_id: str, target: str | None, **extra: Any) -> dict[str, Any]:
         edges = [{"target_state": target, "description": target}] if target else []
-        return {
-            "id": state_id,
-            "description": state_id,
-            "purpose": state_id,
-            "transitions": edges,
-            **extra,
-        }
+        return raw_state(
+            {
+                "id": state_id,
+                "description": state_id,
+                "purpose": state_id,
+                "transitions": edges,
+                **extra,
+            }
+        )
 
     return FSMDefinition.model_validate(
         {

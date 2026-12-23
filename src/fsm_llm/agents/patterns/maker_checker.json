@@ -39,21 +39,23 @@
         "make": {
           "id": "make",
           "description": "Maker generates a draft output",
-          "purpose": "Produce a high-quality draft following the maker instructions",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "draft_output",
-              "field_type": "any",
-              "extraction_instructions": "Extract the 'draft_output' field (any) from the task and the 'task', 'observations' values in the 'Already extracted:' context. {{make_instructions}}",
-              "context_keys": [
-                "task",
-                "observations"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Produce a high-quality draft following the maker instructions",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "draft_output",
+                "field_type": "any",
+                "extraction_instructions": "Extract the 'draft_output' field (any) from the task and the 'task', 'observations' values in the 'Already extracted:' context. {{make_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "check",
@@ -65,47 +67,49 @@
         "check": {
           "id": "check",
           "description": "Checker evaluates the draft",
-          "purpose": "Critically evaluate the draft against quality criteria",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "checker_feedback",
-              "field_type": "str",
-              "extraction_instructions": "Extract the 'checker_feedback' field (str) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. {{feedback_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "draft_output",
-                "previous_draft"
-              ],
-              "required": true
-            },
-            {
-              "field_name": "quality_score",
-              "field_type": "float",
-              "extraction_instructions": "Extract the 'quality_score' field (float) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. {{score_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "draft_output",
-                "previous_draft"
-              ],
-              "required": true
-            },
-            {
-              "field_name": "checker_passed",
-              "field_type": "bool",
-              "extraction_instructions": "Extract the 'checker_passed' field (bool) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. {{verdict_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "draft_output",
-                "previous_draft"
-              ],
-              "required": false
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Critically evaluate the draft against quality criteria",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "checker_feedback",
+                "field_type": "str",
+                "extraction_instructions": "Extract the 'checker_feedback' field (str) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. {{feedback_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "draft_output",
+                  "previous_draft"
+                ],
+                "required": true
+              },
+              {
+                "field_name": "quality_score",
+                "field_type": "float",
+                "extraction_instructions": "Extract the 'quality_score' field (float) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. {{score_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "draft_output",
+                  "previous_draft"
+                ],
+                "required": true
+              },
+              {
+                "field_name": "checker_passed",
+                "field_type": "bool",
+                "extraction_instructions": "Extract the 'checker_passed' field (bool) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. {{verdict_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "draft_output",
+                  "previous_draft"
+                ],
+                "required": false
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "output",
@@ -249,23 +253,25 @@
         "revise": {
           "id": "revise",
           "description": "Maker revises the draft based on checker feedback",
-          "purpose": "Address all checker feedback and produce an improved draft",
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "draft_output",
-              "field_type": "any",
-              "extraction_instructions": "Extract the 'draft_output' field (any) from the task and the 'task', 'observations', 'previous_draft', 'checker_feedback' values in the 'Already extracted:' context. {{revise_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "previous_draft",
-                "checker_feedback"
-              ],
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Address all checker feedback and produce an improved draft",
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "draft_output",
+                "field_type": "any",
+                "extraction_instructions": "Extract the 'draft_output' field (any) from the task and the 'task', 'observations', 'previous_draft', 'checker_feedback' values in the 'Already extracted:' context. {{revise_instructions}}",
+                "context_keys": [
+                  "task",
+                  "observations",
+                  "previous_draft",
+                  "checker_feedback"
+                ],
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "check",
@@ -454,8 +460,10 @@
         "output": {
           "id": "output",
           "description": "Present the final reviewed output",
-          "purpose": "Extract and present the final answer",
-          "response_instructions": "Present the final, reviewed output as your answer.",
+          "conversation": {
+            "purpose": "Extract and present the final answer",
+            "response_instructions": "Present the final, reviewed output as your answer."
+          },
           "transitions": [],
           "set": {
             "agent_trace": {
@@ -658,7 +666,7 @@
         "previous_draft",
         "unscored_draft"
       ],
-      "version": "5.0"
+      "version": "6.0"
     },
     "options_schema": {
       "type": "object",

@@ -37,11 +37,13 @@ _CONFIRM_FSM = {
         "ask_item": {
             "id": "ask_item",
             "description": "Ask the item",
-            "purpose": "Learn the item",
-            "response_instructions": "Ask which item.",
-            "field_extractions": [
-                {"field_name": "item", "extraction_instructions": "The item"}
-            ],
+            "conversation": {
+                "purpose": "Learn the item",
+                "response_instructions": "Ask which item.",
+                "field_extractions": [
+                    {"field_name": "item", "extraction_instructions": "The item"}
+                ],
+            },
             "transitions": [
                 {
                     "target_state": "confirm",
@@ -56,15 +58,17 @@ _CONFIRM_FSM = {
         "confirm": {
             "id": "confirm",
             "description": "Confirm the order",
-            "purpose": "Get a yes or no",
-            "response_instructions": "Read {item} back and ask for a yes or no.",
-            "field_extractions": [
-                {
-                    "field_name": "confirmed",
-                    "field_type": "bool",
-                    "extraction_instructions": "Whether the user confirmed the order",
-                }
-            ],
+            "conversation": {
+                "purpose": "Get a yes or no",
+                "response_instructions": "Read {item} back and ask for a yes or no.",
+                "field_extractions": [
+                    {
+                        "field_name": "confirmed",
+                        "field_type": "bool",
+                        "extraction_instructions": "Whether the user confirmed the order",
+                    }
+                ],
+            },
             "transitions": [
                 {
                     "target_state": "done",
@@ -95,8 +99,10 @@ _CONFIRM_FSM = {
         "done": {
             "id": "done",
             "description": "Placed",
-            "purpose": "Close",
-            "response_instructions": "Say goodbye.",
+            "conversation": {
+                "purpose": "Close",
+                "response_instructions": "Say goodbye.",
+            },
         },
     },
 }

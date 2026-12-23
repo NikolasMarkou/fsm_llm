@@ -65,8 +65,6 @@
         "pick": {
           "id": "pick",
           "description": "Choose the member that works next",
-          "purpose": "Route the task to one member of the closed list",
-          "response_instructions": "",
           "set": {
             "swarm_hops": {
               "var": [
@@ -254,8 +252,6 @@
                 }
               },
               "description": "One member works on the task",
-              "purpose": "Run the member and read who works next",
-              "response_instructions": "",
               "$each": {
                 "over": {
                   "if": [
@@ -427,8 +423,6 @@
         "done": {
           "id": "done",
           "description": "A member finished the task",
-          "purpose": "A member finished the task",
-          "response_instructions": "",
           "result": {
             "status": "ok"
           },
@@ -437,8 +431,6 @@
         "member_failed": {
           "id": "member_failed",
           "description": "A member did not end with a result",
-          "purpose": "A member did not end with a result",
-          "response_instructions": "",
           "result": {
             "status": "failed"
           },
@@ -447,8 +439,6 @@
         "over_limit": {
           "id": "over_limit",
           "description": "The members handed the task over too often",
-          "purpose": "The members handed the task over too often",
-          "response_instructions": "",
           "result": {
             "status": "failed",
             "reason": "budget_spent"
@@ -458,8 +448,6 @@
         "unknown_member": {
           "id": "unknown_member",
           "description": "A member handed the task to a name that is no member",
-          "purpose": "A member handed the task to a name that is no member",
-          "response_instructions": "",
           "result": {
             "status": "failed",
             "reason": "unknown_target"

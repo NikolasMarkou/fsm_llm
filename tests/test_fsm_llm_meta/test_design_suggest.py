@@ -32,6 +32,7 @@ from fsm_llm_design import (
     check_draft,
     suggestions_from,
 )
+from tests.state_shapes import raw_state
 
 
 # ---------------------------------------------------------------------------
@@ -74,13 +75,15 @@ def source_codes() -> set[str]:
 # documents that trigger each code through the real validators
 # ---------------------------------------------------------------------------
 def _state(sid: str, **extra: Any) -> dict[str, Any]:
-    return {
-        "id": sid,
-        "description": f"state {sid}",
-        "purpose": "p",
-        "response_instructions": "say something",
-        **extra,
-    }
+    return raw_state(
+        {
+            "id": sid,
+            "description": f"state {sid}",
+            "purpose": "p",
+            "response_instructions": "say something",
+            **extra,
+        }
+    )
 
 
 def _edge(

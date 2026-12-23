@@ -20,7 +20,7 @@ from fsm_llm.core.definitions import (
     RunBudgetExceededError,
 )
 from fsm_llm.core.definitions.role import catalog_need
-from fsm_llm.core.state_kinds import kind_of
+from fsm_llm.core.state_kinds import classified, kind_of
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds.targets import TargetResolver, non_frame_kind
 from fsm_llm.llm import LLMInterface, implements_complete
@@ -117,7 +117,7 @@ def _require_classifier_interface(
         return
     injected_model = getattr(llm_interface, "model", None)
     for state in fsm_def.states.values():
-        for entry in state.classification_extractions or []:
+        for entry in classified(state):
             if entry.model is None or entry.model == injected_model:
                 raise ValueError(
                     f"State '{state.id}' classifies '{entry.field_name}' "
@@ -212,7 +212,7 @@ def _require_role_targets(
         return  # `_require_target_resolver` refuses the call state first
     for state in fsm_def.states.values():
         spec = kind_of(state)
-        if state.role is None or not spec.requires_targets or spec.config_field is None:
+        if state.role is None or not spec.requires_targets:
             continue
         config = getattr(state, spec.config_field)
         # the raw hook reads JSON shapes (a list, not the tuple a loaded model holds)

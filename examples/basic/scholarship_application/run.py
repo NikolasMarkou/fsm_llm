@@ -30,9 +30,11 @@ def build_fsm() -> dict:
             "student_info": {
                 "id": "student_info",
                 "description": "Collect student personal information",
-                "purpose": "Gather name and academic program",
-                "extraction_instructions": "Extract 'student_name' (full name) and 'field_of_study' (academic major).",
-                "response_instructions": "Welcome the applicant to the Brightpath STEM Scholarship Program. The program awards 50 scholarships annually worth $15,000-$25,000 each, covering tuition, books, and a living stipend. Eligible fields: Computer Science, Engineering, Mathematics, Physics, Biology, and Chemistry. Applicants must be enrolled or accepted into a 4-year undergraduate program with minimum 3.2 GPA. Financial need is considered but not required. First-generation and underrepresented students receive priority. The scholarship is renewable for up to 4 years (maintain 3.0 GPA, 20 hours STEM community service per semester). Recipients get industry mentors, summer research fellowship, and guaranteed internship placement with Microsoft, Boeing, and Intel. Deadline: March 15, 2026. Ask for their full name and intended field of study.",
+                "conversation": {
+                    "purpose": "Gather name and academic program",
+                    "extraction_instructions": "Extract 'student_name' (full name) and 'field_of_study' (academic major).",
+                    "response_instructions": "Welcome the applicant to the Brightpath STEM Scholarship Program. The program awards 50 scholarships annually worth $15,000-$25,000 each, covering tuition, books, and a living stipend. Eligible fields: Computer Science, Engineering, Mathematics, Physics, Biology, and Chemistry. Applicants must be enrolled or accepted into a 4-year undergraduate program with minimum 3.2 GPA. Financial need is considered but not required. First-generation and underrepresented students receive priority. The scholarship is renewable for up to 4 years (maintain 3.0 GPA, 20 hours STEM community service per semester). Recipients get industry mentors, summer research fellowship, and guaranteed internship placement with Microsoft, Boeing, and Intel. Deadline: March 15, 2026. Ask for their full name and intended field of study.",
+                },
                 "transitions": [
                     {
                         "target_state": "academic_record",
@@ -50,9 +52,11 @@ def build_fsm() -> dict:
             "academic_record": {
                 "id": "academic_record",
                 "description": "Collect academic details",
-                "purpose": "Assess academic eligibility",
-                "extraction_instructions": "Extract 'gpa' (grade point average as a number) and 'year_in_school' (freshman, sophomore, junior, or senior).",
-                "response_instructions": "Ask about their current GPA and year in school. Mention the minimum GPA requirement of 3.2.",
+                "conversation": {
+                    "purpose": "Assess academic eligibility",
+                    "extraction_instructions": "Extract 'gpa' (grade point average as a number) and 'year_in_school' (freshman, sophomore, junior, or senior).",
+                    "response_instructions": "Ask about their current GPA and year in school. Mention the minimum GPA requirement of 3.2.",
+                },
                 "transitions": [
                     {
                         "target_state": "background",
@@ -70,9 +74,11 @@ def build_fsm() -> dict:
             "background": {
                 "id": "background",
                 "description": "Collect background and motivation",
-                "purpose": "Understand personal circumstances and goals",
-                "extraction_instructions": "Extract 'first_generation' (yes or no, whether first in family to attend college) and 'career_goal' (intended career path).",
-                "response_instructions": "Ask if they are a first-generation college student and about their career goals in STEM. Mention priority for first-generation students.",
+                "conversation": {
+                    "purpose": "Understand personal circumstances and goals",
+                    "extraction_instructions": "Extract 'first_generation' (yes or no, whether first in family to attend college) and 'career_goal' (intended career path).",
+                    "response_instructions": "Ask if they are a first-generation college student and about their career goals in STEM. Mention priority for first-generation students.",
+                },
                 "transitions": [
                     {
                         "target_state": "summary",
@@ -90,9 +96,11 @@ def build_fsm() -> dict:
             "summary": {
                 "id": "summary",
                 "description": "Summarize application",
-                "purpose": "Present application summary and timeline",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize: student name, field of study, GPA, year, first-generation status, and career goal. Mention scholarship value ($15,000-$25,000), renewability, and the March 15 deadline.",
+                "conversation": {
+                    "purpose": "Present application summary and timeline",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize: student name, field of study, GPA, year, first-generation status, and career goal. Mention scholarship value ($15,000-$25,000), renewability, and the March 15 deadline.",
+                },
                 "transitions": [],
             },
         },

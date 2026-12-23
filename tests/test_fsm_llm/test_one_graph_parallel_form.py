@@ -18,6 +18,7 @@ from fsm_llm.core.definitions.limits import (
     PARALLEL_MAX_BRANCHES,
     PARALLEL_MAX_CONCURRENCY,
 )
+from tests.state_shapes import raw_state
 
 _STATUS = {"var": "parallel_result.status"}
 
@@ -61,22 +62,33 @@ def _definition(config: dict[str, Any] | None = None, **state: Any) -> dict[str,
     work: dict[str, Any] = {
         "id": "work",
         "description": "Search all",
-        "purpose": "Run the searches",
         "parallel": _parallel() if config is None else config,
         "transitions": [
             _edge("done", 1, {"==": [_STATUS, "ok"]}),
             _edge("apology", 2, {"in": [_STATUS, ["failed", "aborted"]]}),
         ],
     }
-    work.update(state)
+    work = raw_state({**work, **state})
     return {
         "name": "Fan",
         "description": "One parallel state",
         "initial_state": "work",
         "states": {
             "work": work,
-            "done": {"id": "done", "description": "d", "purpose": "p"},
-            "apology": {"id": "apology", "description": "a", "purpose": "p"},
+            "done": {
+                "id": "done",
+                "description": "d",
+                "conversation": {
+                    "purpose": "p",
+                },
+            },
+            "apology": {
+                "id": "apology",
+                "description": "a",
+                "conversation": {
+                    "purpose": "p",
+                },
+            },
         },
     }
 

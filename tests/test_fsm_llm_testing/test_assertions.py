@@ -589,7 +589,7 @@ class TestFailuresAreExplicit:
             "    assert_path, assert_result, assert_state)\n"
             "definition = {'name': 'T', 'description': 'd', 'initial_state': 'a',\n"
             "  'persona': 'p', 'states': {'a': {'id': 'a', 'description': 'a',\n"
-            "  'purpose': 'p', 'response_instructions': 'say a'}}}\n"
+            "  'conversation': {'purpose': 'p', 'response_instructions': 'say a'}}}}\n"
             "api = API.from_definition(definition, llm_interface=ScriptedLLM(\n"
             "    extraction_data={}, default_response='ok'))\n"
             "run = ScriptedUser([]).run(api)\n"

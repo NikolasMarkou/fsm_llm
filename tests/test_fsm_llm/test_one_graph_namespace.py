@@ -258,7 +258,13 @@ class TestCollisionsFailClosed:
                         "description": "c",
                         "initial_state": "s",
                         "states": {
-                            "s": {"id": "s", "description": "s", "purpose": "s"}
+                            "s": {
+                                "id": "s",
+                                "description": "s",
+                                "conversation": {
+                                    "purpose": "s",
+                                },
+                            }
                         },
                     }
                 )

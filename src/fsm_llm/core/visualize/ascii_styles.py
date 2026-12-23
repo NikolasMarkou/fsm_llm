@@ -5,6 +5,8 @@ from __future__ import annotations
 import textwrap
 from typing import Any
 
+from fsm_llm.core.state_kinds import raw_conversation
+
 from .ascii_layout import (
     _COMPACT_PREFIXES,
     ARROW_STYLES,
@@ -50,7 +52,7 @@ def generate_compact_ascii_diagram(
             state_line += f" {role_tag}"
 
         # Add purpose if available, but shortened
-        purpose = states.get(state_id, {}).get("purpose", "")
+        purpose = raw_conversation(states.get(state_id)).get("purpose", "")
         if purpose:
             max_purpose_len = 80 - len(state_line) - 5  # Allow for some padding
             if max_purpose_len > 10:  # Only add if there's enough space

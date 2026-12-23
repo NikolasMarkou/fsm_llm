@@ -26,7 +26,9 @@ def _fsm(name: str = "Collect", tool: str | None = None) -> FSMDefinition:
     first: dict[str, Any] = {
         "id": "a",
         "description": "a",
-        "purpose": "p",
+        "conversation": {
+            "purpose": "p",
+        },
         "transitions": [{"target_state": "b", "description": "go"}],
     }
     if tool:
@@ -37,7 +39,13 @@ def _fsm(name: str = "Collect", tool: str | None = None) -> FSMDefinition:
         initial_state="a",
         states={
             "a": first,
-            "b": {"id": "b", "description": "b", "purpose": "p"},
+            "b": {
+                "id": "b",
+                "description": "b",
+                "conversation": {
+                    "purpose": "p",
+                },
+            },
         },
     )
 

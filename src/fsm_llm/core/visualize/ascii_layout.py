@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from fsm_llm.core.state_kinds import raw_conversation
+
 from .shapes import _is_terminal, _key_list, _transitions_of
 
 # ASCII drawing characters for different box styles
@@ -171,7 +173,7 @@ def build_graph_representation(
             "outbound": len(targets),
             "inbound": 0,
             "required_keys": _key_list(
-                state.get("required_context_keys"),
+                raw_conversation(state).get("required_context_keys"),
                 f"'required_context_keys' of state {state_id!r}",
             ),
             "is_terminal": _is_terminal(state),

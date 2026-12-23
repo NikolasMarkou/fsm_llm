@@ -34,9 +34,11 @@ def build_fsm() -> dict:
             "vendor_profile": {
                 "id": "vendor_profile",
                 "description": "Collect vendor identification",
-                "purpose": "Identify the vendor being evaluated",
-                "extraction_instructions": "Extract 'vendor_name' (company name) and 'vendor_category' (raw materials, components, logistics, or services).",
-                "response_instructions": "Begin the vendor evaluation. The company manages 240 active vendor relationships across raw materials, components, logistics, and professional services. Evaluation uses a standardized scorecard with 5 categories: Quality (30%), Price Competitiveness (25%), Delivery Reliability (20%), Financial Stability (15%), and Innovation Capability (10%). Each scored 1-5. Minimum qualifying score is 3.0 weighted average; preferred vendor requires 4.0+; strategic partners (4.5+) get multi-year contracts and early project access. Scorecards reviewed quarterly. New vendor onboarding takes 4-6 weeks (site visits, sample testing, financial review). Supplier diversity goal: 15% spend with minority/women-owned businesses (currently 11.3%). Ask for the vendor's company name and which category they supply.",
+                "conversation": {
+                    "purpose": "Identify the vendor being evaluated",
+                    "extraction_instructions": "Extract 'vendor_name' (company name) and 'vendor_category' (raw materials, components, logistics, or services).",
+                    "response_instructions": "Begin the vendor evaluation. The company manages 240 active vendor relationships across raw materials, components, logistics, and professional services. Evaluation uses a standardized scorecard with 5 categories: Quality (30%), Price Competitiveness (25%), Delivery Reliability (20%), Financial Stability (15%), and Innovation Capability (10%). Each scored 1-5. Minimum qualifying score is 3.0 weighted average; preferred vendor requires 4.0+; strategic partners (4.5+) get multi-year contracts and early project access. Scorecards reviewed quarterly. New vendor onboarding takes 4-6 weeks (site visits, sample testing, financial review). Supplier diversity goal: 15% spend with minority/women-owned businesses (currently 11.3%). Ask for the vendor's company name and which category they supply.",
+                },
                 "transitions": [
                     {
                         "target_state": "quality_assessment",
@@ -54,9 +56,11 @@ def build_fsm() -> dict:
             "quality_assessment": {
                 "id": "quality_assessment",
                 "description": "Assess quality and delivery",
-                "purpose": "Score quality and reliability metrics",
-                "extraction_instructions": "Extract 'quality_score' (1-5 rating) and 'delivery_score' (1-5 rating for on-time delivery).",
-                "response_instructions": "Ask about the vendor's quality track record and on-time delivery performance. Request scores from 1-5 for each. Quality is weighted 30%, delivery 20%.",
+                "conversation": {
+                    "purpose": "Score quality and reliability metrics",
+                    "extraction_instructions": "Extract 'quality_score' (1-5 rating) and 'delivery_score' (1-5 rating for on-time delivery).",
+                    "response_instructions": "Ask about the vendor's quality track record and on-time delivery performance. Request scores from 1-5 for each. Quality is weighted 30%, delivery 20%.",
+                },
                 "transitions": [
                     {
                         "target_state": "financial_review",
@@ -74,9 +78,11 @@ def build_fsm() -> dict:
             "financial_review": {
                 "id": "financial_review",
                 "description": "Review pricing and financial stability",
-                "purpose": "Evaluate cost competitiveness and financial health",
-                "extraction_instructions": "Extract 'price_score' (1-5 competitiveness rating) and 'financial_stability_score' (1-5 rating).",
-                "response_instructions": "Ask about price competitiveness compared to market rates and the vendor's financial stability. Price is weighted 25%, stability 15%.",
+                "conversation": {
+                    "purpose": "Evaluate cost competitiveness and financial health",
+                    "extraction_instructions": "Extract 'price_score' (1-5 competitiveness rating) and 'financial_stability_score' (1-5 rating).",
+                    "response_instructions": "Ask about price competitiveness compared to market rates and the vendor's financial stability. Price is weighted 25%, stability 15%.",
+                },
                 "transitions": [
                     {
                         "target_state": "innovation_check",
@@ -94,9 +100,11 @@ def build_fsm() -> dict:
             "innovation_check": {
                 "id": "innovation_check",
                 "description": "Evaluate innovation and diversity",
-                "purpose": "Assess innovation capability and diversity status",
-                "extraction_instructions": "Extract 'innovation_score' (1-5 rating) and 'diversity_certified' (yes or no).",
-                "response_instructions": "Ask about the vendor's innovation capabilities and R&D investment. Ask if they hold any diversity certifications (minority-owned, women-owned). Innovation is weighted 10%.",
+                "conversation": {
+                    "purpose": "Assess innovation capability and diversity status",
+                    "extraction_instructions": "Extract 'innovation_score' (1-5 rating) and 'diversity_certified' (yes or no).",
+                    "response_instructions": "Ask about the vendor's innovation capabilities and R&D investment. Ask if they hold any diversity certifications (minority-owned, women-owned). Innovation is weighted 10%.",
+                },
                 "transitions": [
                     {
                         "target_state": "evaluation_summary",
@@ -114,9 +122,11 @@ def build_fsm() -> dict:
             "evaluation_summary": {
                 "id": "evaluation_summary",
                 "description": "Present evaluation results",
-                "purpose": "Calculate weighted score and classify vendor",
-                "extraction_instructions": "None",
-                "response_instructions": "Calculate the weighted average score and present the vendor evaluation: name, category, all 5 scores, weighted average, diversity status. Classify as: Below threshold (<3.0), Qualified (3.0-3.9), Preferred (4.0-4.4), or Strategic Partner (4.5+).",
+                "conversation": {
+                    "purpose": "Calculate weighted score and classify vendor",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Calculate the weighted average score and present the vendor evaluation: name, category, all 5 scores, weighted average, diversity status. Classify as: Below threshold (<3.0), Qualified (3.0-3.9), Preferred (4.0-4.4), or Strategic Partner (4.5+).",
+                },
                 "transitions": [],
             },
         },

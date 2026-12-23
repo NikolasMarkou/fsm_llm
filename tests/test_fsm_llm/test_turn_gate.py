@@ -24,6 +24,7 @@ import threading
 import time
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -298,10 +299,11 @@ class TestAsyncGeneratorFinalizer:
 
 _FSM = json.loads(
     '{"name": "GateFsm", "description": "d", "initial_state": "chat", "states": {'
-    '"chat": {"id": "chat", "description": "c", "purpose": "p", "response_instructions": "r",'
+    '"chat": {"id": "chat", "description": "c", "conversation": {"purpose": "p", "response_instructions": "r"},'
     ' "transitions": [{"target_state": "done", "description": "never", "conditions":'
     ' [{"description": "n", "logic": {"==": [1, 2]}}]}]},'
-    ' "done": {"id": "done", "description": "t", "purpose": "e", "response_instructions": "bye"}}}'
+    ' "done": {"id": "done", "description": "t", "conversation": {"purpose": "e",'
+    ' "response_instructions": "bye"}}}}'
 )
 
 
@@ -522,18 +524,26 @@ class TestANoticeIsNoTurn:
     ):
         """Kills: a notify that waits for the turn, or raises for it."""
         from fsm_llm import API
-        from tests.test_fsm_llm.test_call_settle import _Gate
+        from fsm_llm.engine.turn.pass2 import Pass2Mixin
         from tests.test_fsm_llm.test_wait_engine import _definition, _inbox, _record
 
-        llm = _Gate(default_response="r")
-        api = API.from_definition(_definition(), llm_interface=llm)
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def parked(*args: Any, **kwargs: Any) -> None:
+            entered.set()
+            await release.wait()
+
+        api = API.from_definition(
+            _definition(), llm_interface=ScriptedLLM(default_response="r")
+        )
         cid, _ = await api.astart_conversation()
-        llm.arm()
-        turn = asyncio.create_task(api.aadvance(cid))  # start -> hold, parked in Pass 2
-        await asyncio.wait_for(llm.entered.wait(), BOUND_SECONDS)
-        await asyncio.wait_for(api.anotify(cid, "paid"), BOUND_SECONDS)
-        assert _record(api, cid)["status"] == "running" and len(_inbox(api, cid)) == 1
-        llm.release.set()
-        step = await asyncio.wait_for(turn, BOUND_SECONDS)
+        with patch.object(Pass2Mixin, "_execute_response_generation_pass", parked):
+            turn = asyncio.create_task(api.aadvance(cid))  # start -> hold, then parked
+            await asyncio.wait_for(entered.wait(), BOUND_SECONDS)
+            await asyncio.wait_for(api.anotify(cid, "paid"), BOUND_SECONDS)
+            assert _record(api, cid)["status"] == "running"
+            assert len(_inbox(api, cid)) == 1
+            release.set()
+            step = await asyncio.wait_for(turn, BOUND_SECONDS)
         assert (step.state_after, step.suspended) == ("hold", None)
         assert _record(api, cid)["status"] == "ok" and _inbox(api, cid) == []

@@ -46,7 +46,9 @@ def _router(name: str, loops: int) -> dict[str, Any]:
     return {
         "id": name,
         "description": "loop back or finish",
-        "purpose": "route",
+        "conversation": {
+            "purpose": "route",
+        },
         "transitions": [
             {
                 "target_state": "work",
@@ -73,7 +75,6 @@ def _definition(*, loops: int = _VISITS, tool: str = "tick") -> dict[str, Any]:
             "work": {
                 "id": "work",
                 "description": "Call the tool",
-                "purpose": "Run the tool",
                 "call": {
                     "target": tool,
                     "inputs": [],
@@ -87,7 +88,13 @@ def _definition(*, loops: int = _VISITS, tool: str = "tick") -> dict[str, Any]:
             },
             "check_ok": _router("check_ok", loops),
             "check_failed": _router("check_failed", loops),
-            "done": {"id": "done", "description": "finished", "purpose": "wrap up"},
+            "done": {
+                "id": "done",
+                "description": "finished",
+                "conversation": {
+                    "purpose": "wrap up",
+                },
+            },
         },
     }
 

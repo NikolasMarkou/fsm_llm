@@ -107,10 +107,10 @@ class TestTheRecord:
         assert api.run_until_terminal(cid, max_steps=1) == ()  # again: nothing spent
 
     def test_a_stream_just_ends_and_get_suspension_names_why(self):
-        api = _api(_definition(hold={"response_instructions": "Waiting."}))
+        api = _api(_definition())
         cid, _ = api.start_conversation()
         chunks = list(api.run_until_terminal_stream(cid, max_steps=10))
-        assert "".join(chunks) == "r"
+        assert "".join(chunks) == ""
         assert not api.has_conversation_ended(cid)
         assert api.get_suspension(cid) is _AWAITING
 

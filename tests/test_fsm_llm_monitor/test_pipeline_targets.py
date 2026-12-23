@@ -88,7 +88,7 @@ def _fsm(*steps: tuple[str, str]) -> dict[str, Any]:
         "name": _NAME,
         "description": "a pipeline",
         "persona": "a runner",
-        "version": "5.0",
+        "version": "6.0",
         **call_chain(chain),
     }
 

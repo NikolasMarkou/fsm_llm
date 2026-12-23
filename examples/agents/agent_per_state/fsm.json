@@ -2,13 +2,11 @@
   "name": "AgentPerState",
   "description": "Three phases in a fixed order, each one a full agent loop: research, analyse, write. A phase moves on only when its agent ended ok",
   "initial_state": "research",
-  "version": "5.0",
+  "version": "6.0",
   "states": {
     "research": {
       "id": "research",
       "description": "Collect the facts",
-      "purpose": "Run the researcher agent on the question",
-      "response_instructions": "",
       "call": {
         "target": "researcher",
         "inputs": {"task": {"cat": ["Collect the facts needed to answer this question. Look them up with your tool and report them; do not decide yet.\nQuestion: ", {"var": "task"}]}},
@@ -34,8 +32,6 @@
     "analyse": {
       "id": "analyse",
       "description": "Weigh the facts",
-      "purpose": "Run the analyst agent, which splits the problem and reasons about each part",
-      "response_instructions": "",
       "call": {
         "target": "analyst",
         "inputs": {"task": {"cat": ["Split this decision into two independent sub-questions, have each one analysed, then give one recommendation.\nQuestion: ", {"var": "task"}, "\nFacts: ", {"var": "findings"}]}},
@@ -61,8 +57,6 @@
     "write": {
       "id": "write",
       "description": "Write the memo",
-      "purpose": "Run the writer agent on the analysis",
-      "response_instructions": "",
       "call": {
         "target": "writer",
         "inputs": {"task": {"cat": ["Read the memo format with your tool, then write the memo.\nQuestion: ", {"var": "task"}, "\nAnalysis: ", {"var": "analysis"}]}},
@@ -87,15 +81,11 @@
     },
     "done": {
       "id": "done",
-      "description": "All three phases ended ok",
-      "purpose": "End with the memo in the context",
-      "response_instructions": ""
+      "description": "All three phases ended ok"
     },
     "failed": {
       "id": "failed",
       "description": "An agent did not end ok",
-      "purpose": "End without running the later phases",
-      "response_instructions": "",
       "result": {"status": "failed"}
     }
   }

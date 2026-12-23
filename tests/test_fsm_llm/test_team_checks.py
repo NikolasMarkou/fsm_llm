@@ -42,7 +42,6 @@ def _call(
     return {
         "id": sid,
         "description": sid,
-        "purpose": sid,
         "call": call,
         "transitions": [_edge(nxt, key), _edge("broken", key, ok=False)],
     }
@@ -66,7 +65,6 @@ def _wait(sid: str, nxt: str, **config: Any) -> dict[str, Any]:
     return {
         "id": sid,
         "description": sid,
-        "purpose": sid,
         "wait": {"on_failure": "broken", "result_key": key, **config},
         "transitions": [_edge(nxt, key), _edge("broken", key, ok=False)],
     }
@@ -74,7 +72,14 @@ def _wait(sid: str, nxt: str, **config: Any) -> dict[str, Any]:
 
 def _fsm(*states: dict[str, Any], **extra: Any) -> dict[str, Any]:
     ends = [
-        {"id": sid, "description": sid, "purpose": sid, "say": sid}
+        {
+            "id": sid,
+            "description": sid,
+            "conversation": {
+                "purpose": sid,
+                "say": sid,
+            },
+        }
         for sid in ("done", "broken")
         if sid == "broken"
         or any(

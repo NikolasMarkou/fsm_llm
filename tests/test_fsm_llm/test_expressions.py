@@ -297,7 +297,7 @@ class TestNumericStringOrdering:
 def _level_gate_fsm(op: str) -> dict:
     fsm = _gate_fsm()
     gate = fsm["states"]["gate"]
-    gate["required_context_keys"] = ["level"]
+    gate["conversation"]["required_context_keys"] = ["level"]
     cond = gate["transitions"][0]["conditions"][0]
     cond["requires_context_keys"] = ["level"]
     cond["logic"] = (

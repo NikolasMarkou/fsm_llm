@@ -41,7 +41,9 @@ def _make_fsm(name: str) -> FSMDefinition:
                 "greeting": {
                     "id": "greeting",
                     "description": "greeting state",
-                    "purpose": "greet the user",
+                    "conversation": {
+                        "purpose": "greet the user",
+                    },
                     "transitions": [
                         {
                             "target_state": "farewell",
@@ -59,7 +61,9 @@ def _make_fsm(name: str) -> FSMDefinition:
                 "farewell": {
                     "id": "farewell",
                     "description": "farewell state",
-                    "purpose": "say goodbye",
+                    "conversation": {
+                        "purpose": "say goodbye",
+                    },
                     "transitions": [],
                 },
             },
@@ -592,8 +596,10 @@ def _child_fsm() -> dict:
             "child_only": {
                 "id": "child_only",
                 "description": "child state",
-                "purpose": "child work",
-                "response_instructions": "Reply briefly.",
+                "conversation": {
+                    "purpose": "child work",
+                    "response_instructions": "Reply briefly.",
+                },
                 "transitions": [
                     {
                         "target_state": "child_done",
@@ -617,8 +623,10 @@ def _child_fsm() -> dict:
             "child_done": {
                 "id": "child_done",
                 "description": "end",
-                "purpose": "end",
-                "response_instructions": "Bye.",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "Bye.",
+                },
                 "transitions": [],
             },
         },

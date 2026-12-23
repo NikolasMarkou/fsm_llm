@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -29,6 +30,7 @@ from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_support import fold_root
+from tests.test_fsm_llm.support import before_pass_two
 from tests.test_fsm_llm.test_async_engine import (
     _CHAT,
     _CID,
@@ -272,16 +274,22 @@ class TestTheWaitForm:
         still queued. Kills: a notice taken in Pass 1 or on arrival (a rollback would lose it)."""
         from tests.test_fsm_llm.test_wait_engine import _definition, _inbox, _record
 
-        llm = _Parking(default_response="r")
-        api = API.from_definition(_definition(), llm_interface=llm)
+        api = API.from_definition(
+            _definition(), llm_interface=ScriptedLLM(default_response="r")
+        )
         cid, _ = await api.astart_conversation()
         await api.anotify(cid, "paid")
-        llm.park(1)
-        await _cancel(llm, api.aadvance(cid))
+        entered = asyncio.Event()
+
+        async def parked() -> None:
+            entered.set()
+            await asyncio.Event().wait()
+
+        with before_pass_two(parked):
+            await _cancel(SimpleNamespace(entered=entered), api.aadvance(cid))
         assert api.get_current_state(cid) == "start" and _record(api, cid) is None
         assert [e["notice"] for e in _inbox(api, cid)] == ["paid"]
         assert _gate_is_free(api, cid)
-        llm.park(-1)
         step = await api.aadvance(cid)
         assert (step.state_after, step.suspended) == ("hold", None)
         assert _record(api, cid)["status"] == "ok" and _inbox(api, cid) == []

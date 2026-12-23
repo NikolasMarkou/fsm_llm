@@ -328,7 +328,14 @@ class TestWinningTargetsIsTheRuntimeRanking:
         for _ in range(400):
             transitions = _random_transitions(rng)
             data = {key: rng.choice([0, 1]) for key in "ab"}
-            state = State(id="s", description="d", purpose="p", transitions=transitions)
+            state = State(
+                id="s",
+                description="d",
+                conversation={
+                    "purpose": "p",
+                },
+                transitions=transitions,
+            )
             decided = evaluator.evaluate_transitions(state, FSMContext(data=data))
             winners = evaluator.winning_targets(transitions, data)
             seen.add(decided.result_type.value)

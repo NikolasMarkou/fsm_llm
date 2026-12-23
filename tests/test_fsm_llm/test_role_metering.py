@@ -19,6 +19,7 @@ from fsm_llm import API, RoleCatalog
 from fsm_llm.core.definitions import LLMUsage
 from fsm_llm.llm.usage import _meter_of
 from fsm_llm.testing import ScriptedLLM
+from tests.state_shapes import raw_state
 
 
 def _request(seq: int, role: Any = None, *, call_type: str = "response_generation"):
@@ -78,7 +79,7 @@ class TestBuiltInterfaces:
 
 def _fsm() -> dict[str, Any]:
     def state(sid: str, **fields: Any) -> dict[str, Any]:
-        return {"id": sid, "description": sid, "purpose": sid, **fields}
+        return raw_state({"id": sid, "description": sid, "purpose": sid, **fields})
 
     return {
         "name": "Meter",

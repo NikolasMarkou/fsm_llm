@@ -20,6 +20,7 @@ from fsm_llm.core.definitions import (
     handler_only_names,
 )
 from fsm_llm.core.definitions.results import last_failure_reason
+from fsm_llm.core.state_kinds import classified
 from fsm_llm.engine.kinds.call_records import chosen_target, final_record
 from fsm_llm.engine.kinds.frames import ANSWER_OUTPUT
 from fsm_llm.engine.kinds.targets import ResolvedTarget
@@ -154,12 +155,12 @@ def _handler_written(definition: FSMDefinition) -> frozenset[str]:
     names: the listed keys only host code and the graph (never a model) can write. A listed key stays
     classifiable, so a classified one is a model's value like any other.
     """
-    classified = {
+    by_model = {
         extraction.field_name
         for state in definition.states.values()
-        for extraction in state.classification_extractions or ()
+        for extraction in classified(state)
     }
-    return frozenset(definition.handler_only_keys) - classified
+    return frozenset(definition.handler_only_keys) - by_model
 
 
 # A parent-owned key (handler-only or a result key) takes a mapped child value only when the child wrote it by a handler; a listed key alone is not enough.

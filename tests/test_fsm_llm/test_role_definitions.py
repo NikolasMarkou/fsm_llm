@@ -19,13 +19,20 @@ from fsm_llm.core.definitions.schema import (
     SCHEMA_VERSION_DEFAULT,
 )
 from fsm_llm.core.verify import FSMValidator
+from tests.state_shapes import raw_state
 
 _ROLE_FIELDS = set(Role.model_fields)
 
 
 def _state(state_id: str, **extra: Any) -> dict[str, Any]:
-    state: dict[str, Any] = {"id": state_id, "description": "d", "purpose": "p"}
-    state.update(extra)
+    state: dict[str, Any] = {
+        "id": state_id,
+        "description": "d",
+        "conversation": {
+            "purpose": "p",
+        },
+    }
+    state = raw_state({**state, **extra})
     return state
 
 
@@ -339,9 +346,8 @@ class TestValidatorParityForRoles:
         assert FSMValidator(on_call).validate().is_valid is False
 
 
-# The id of a definition that declares no version and no role, recorded from the PARENT
-# commit (version default 4.3, no role fields) with the body of `_plain`.
-_PLAIN_FSM_ID = "fsm_PlainBot_6c01b350"
+# The id of a definition that declares no version and no role, with the body of `_plain`.
+_PLAIN_FSM_ID = "fsm_PlainBot_2c98bb6f"
 
 
 def _plain() -> dict[str, Any]:
@@ -355,9 +361,11 @@ def _plain() -> dict[str, Any]:
             "start": {
                 "id": "start",
                 "description": "Greet and collect a name.",
-                "purpose": "Collect the name.",
-                "required_context_keys": ["name"],
-                "response_instructions": "Greet the user.",
+                "conversation": {
+                    "purpose": "Collect the name.",
+                    "required_context_keys": ["name"],
+                    "response_instructions": "Greet the user.",
+                },
                 "context_scope": {"read_keys": ["name"]},
                 "transitions": [
                     {
@@ -376,7 +384,13 @@ def _plain() -> dict[str, Any]:
                 ],
             },
             "work": _call_state("work"),
-            "end": {"id": "end", "description": "Done.", "purpose": "Say goodbye."},
+            "end": {
+                "id": "end",
+                "description": "Done.",
+                "conversation": {
+                    "purpose": "Say goodbye.",
+                },
+            },
         },
     }
 

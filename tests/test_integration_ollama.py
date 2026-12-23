@@ -141,8 +141,10 @@ class TestDataExtraction:
                 "ask_name": {
                     "id": "ask_name",
                     "description": "Ask for user name",
-                    "purpose": "Collect the user's name",
-                    "required_context_keys": ["name"],
+                    "conversation": {
+                        "purpose": "Collect the user's name",
+                        "required_context_keys": ["name"],
+                    },
                     "transitions": [
                         {
                             "target_state": "confirm",
@@ -161,7 +163,9 @@ class TestDataExtraction:
                 "confirm": {
                     "id": "confirm",
                     "description": "Confirm collected data",
-                    "purpose": "Confirm the user's name",
+                    "conversation": {
+                        "purpose": "Confirm the user's name",
+                    },
                     "transitions": [],
                     "instructions": "Confirm the name back to the user.",
                 },

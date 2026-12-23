@@ -299,8 +299,10 @@ def _orphaned(*edits: str) -> tuple[DesignSession, ScriptedMetaLLM]:
         doc["states"][o] = {
             "id": o,
             "description": o,
-            "purpose": o,
-            "response_instructions": f"hi {o}",
+            "conversation": {
+                "purpose": o,
+                "response_instructions": f"hi {o}",
+            },
         }
     reply = session.adopt_document(doc)
     assert reply.design["editable"] is True and reply.design["check"]["errors"]
@@ -314,9 +316,9 @@ class TestAnInvalidDraftTakesAnEditThatAddsNoError:
         assert reply.kind is ReplyKind.EDIT and reply.version == 3
         current = session.current
         assert current is not None and current.is_valid is False
-        assert current.artifact["states"]["ask"]["response_instructions"].startswith(
-            "Ask the size politely"
-        )
+        assert current.artifact["states"]["ask"]["conversation"][
+            "response_instructions"
+        ].startswith("Ask the size politely")
         assert "check errors it had before" in reply.text
 
     def test_an_edit_that_adds_an_orphan_is_still_refused(self):
@@ -392,10 +394,12 @@ class TestAFailedTypedTryKeepsWhatItHad:
                 "a": {
                     "id": "a",
                     "description": "a",
-                    "purpose": "get name",
-                    "extraction_instructions": "extract name",
-                    "response_instructions": "ask name",
-                    "required_context_keys": ["name"],
+                    "conversation": {
+                        "purpose": "get name",
+                        "extraction_instructions": "extract name",
+                        "response_instructions": "ask name",
+                        "required_context_keys": ["name"],
+                    },
                     "transitions": [
                         {
                             "target_state": "b",
@@ -414,10 +418,12 @@ class TestAFailedTypedTryKeepsWhatItHad:
                 "b": {
                     "id": "b",
                     "description": "b",
-                    "purpose": "get age",
-                    "extraction_instructions": "extract age",
-                    "response_instructions": "ask age",
-                    "required_context_keys": ["age"],
+                    "conversation": {
+                        "purpose": "get age",
+                        "extraction_instructions": "extract age",
+                        "response_instructions": "ask age",
+                        "required_context_keys": ["age"],
+                    },
                     "transitions": [
                         {
                             "target_state": "c",
@@ -436,8 +442,10 @@ class TestAFailedTypedTryKeepsWhatItHad:
                 "c": {
                     "id": "c",
                     "description": "c",
-                    "purpose": "end",
-                    "response_instructions": "bye",
+                    "conversation": {
+                        "purpose": "end",
+                        "response_instructions": "bye",
+                    },
                 },
             },
         }

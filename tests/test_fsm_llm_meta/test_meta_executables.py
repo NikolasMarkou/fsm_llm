@@ -76,8 +76,10 @@ def _text_fsm_doc(doc_id: str) -> dict[str, Any]:
                     "work": {
                         "id": "work",
                         "description": "d",
-                        "purpose": "p",
-                        "response_instructions": "Repeat the text in capitals.",
+                        "conversation": {
+                            "purpose": "p",
+                            "response_instructions": "Repeat the text in capitals.",
+                        },
                         "set": {"said": {"var": "text"}},
                     }
                 },

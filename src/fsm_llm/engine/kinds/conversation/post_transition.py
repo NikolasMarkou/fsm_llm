@@ -78,8 +78,9 @@ class ConversationPostTransitionMixin(_ConversationSurface):
         prov_now = instance.context.metadata.get(PROVENANCE_METADATA_KEY, {})
         revisit = (
             previous_state != instance.current_state
-            and bool(new_state.extraction_instructions)
-            and not new_state.classification_extractions
+            and new_state.conversation is not None
+            and bool(new_state.conversation.extraction_instructions)
+            and not new_state.conversation.classification_extractions
             and any(
                 c.field_name in prov_now
                 and instance.context.data.get(c.field_name) is not None

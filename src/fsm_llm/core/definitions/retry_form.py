@@ -33,7 +33,7 @@ from .limits import RETRY_ORIGIN as ORIGIN
 __all__ = ["RetryConfig", "expand"]
 
 #: The execution forms a retry state replaces with its wrapped call.
-_FORMS = ("llm", "call", "parallel", "wait", "synthesize")
+_FORMS = ("conversation", "llm", "call", "parallel", "wait", "synthesize")
 
 
 class RetryConfig(BaseModel):

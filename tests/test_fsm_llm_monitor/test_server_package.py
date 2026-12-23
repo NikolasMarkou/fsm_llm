@@ -57,7 +57,15 @@ _FSM = {
     "name": "T",
     "description": "d",
     "initial_state": "a",
-    "states": {"a": {"id": "a", "description": "d", "purpose": "p"}},
+    "states": {
+        "a": {
+            "id": "a",
+            "description": "d",
+            "conversation": {
+                "purpose": "p",
+            },
+        }
+    },
 }
 
 

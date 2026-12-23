@@ -61,8 +61,6 @@ def _echo(name: str) -> dict[str, Any]:
                     "only": {
                         "id": "only",
                         "description": "d",
-                        "purpose": "p",
-                        "response_instructions": "",
                         "set": {"out": {"cat": [f"{name}(", {"var": "text"}, ")"]}},
                     }
                 },

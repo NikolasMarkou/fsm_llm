@@ -33,6 +33,7 @@ from fsm_llm.core.definitions.expand import (
 from fsm_llm.core.verify.check import check_executable
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
+from tests.state_shapes import raw_state
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -42,13 +43,15 @@ def _var(name: str) -> dict[str, Any]:
 
 
 def _state(state_id: str, **fields: Any) -> dict[str, Any]:
-    return {
-        "id": state_id,
-        "description": state_id,
-        "purpose": state_id,
-        "response_instructions": "",
-        **fields,
-    }
+    return raw_state(
+        {
+            "id": state_id,
+            "description": state_id,
+            "purpose": state_id,
+            "response_instructions": "",
+            **fields,
+        }
+    )
 
 
 def _template_fsm(**top: Any) -> dict[str, Any]:
@@ -98,8 +101,10 @@ def _template_fsm(**top: Any) -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "done",
-                "purpose": "done",
-                "say": "done",
+                "conversation": {
+                    "purpose": "done",
+                    "say": "done",
+                },
             },
             "$each": {
                 "over": _var("options.tools"),
@@ -110,7 +115,6 @@ def _template_fsm(**top: Any) -> dict[str, Any]:
                         "unused",
                         **{
                             "id": {"$": {"cat": ["use_", _var("tool")]}},
-                            "response_instructions": "",
                             "set": {"used": {"$": _var("tool")}},
                             "transitions": [
                                 {"target_state": "done", "description": "back"}
@@ -424,7 +428,7 @@ class TestVerifierSequence:
 
     def test_a_free_text_option_read_under_instruction_text_is_refused(self):
         fsm = _template_fsm()
-        fsm["states"]["start"]["response_instructions"] = {
+        fsm["states"]["start"]["conversation"]["response_instructions"] = {
             "$": {"cat": ["Say ", _var("options.label")]}
         }
         doc = _doc(fsm)

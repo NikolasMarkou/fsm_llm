@@ -25,6 +25,7 @@ from fsm_llm.logging import logger
 from fsm_llm.synthesis import dryrun
 from fsm_llm.synthesis.dryrun import analyze_dryrun
 from tests.conftest import cpu_timer
+from tests.state_shapes import raw_state
 
 from .conftest import good_fsm
 
@@ -52,8 +53,14 @@ def _edge(target: str, logic: Any = None, *, requires=(), priority: int = 1):
 
 
 def _state(sid: str, edges=(), **extra: Any) -> tuple[str, dict[str, Any]]:
-    state = {"id": sid, "description": sid, "purpose": sid}
-    state.update(extra)
+    state = {
+        "id": sid,
+        "description": sid,
+        "conversation": {
+            "purpose": sid,
+        },
+    }
+    state = raw_state({**state, **extra})
     if edges:
         state["transitions"] = list(edges)
     return sid, state

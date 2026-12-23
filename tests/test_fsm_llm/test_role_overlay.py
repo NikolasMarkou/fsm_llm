@@ -26,6 +26,7 @@ import pytest
 from fsm_llm import API, RoleCatalog
 from fsm_llm.core.definitions import FSMError, FSMInstance
 from fsm_llm.llm.purpose import current_role, role_scope
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm import role_overlay_corpus as roc
 
 _Echo = roc._echo_class()
@@ -67,7 +68,7 @@ class _Seen(_Echo):  # type: ignore[misc, valid-type]
 
 
 def _state(sid: str, **fields: Any) -> dict[str, Any]:
-    return {"id": sid, "description": sid, "purpose": sid, **fields}
+    return raw_state({"id": sid, "description": sid, "purpose": sid, **fields})
 
 
 _NEVER = [{"description": "never", "logic": {"==": [1, 2]}}]

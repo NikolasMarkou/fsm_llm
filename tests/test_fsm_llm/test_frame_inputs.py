@@ -21,6 +21,7 @@ from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.registry import ExecutableRegistry
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.state_shapes import raw_state
 
 _SECRET = "hunter2-secret"
 
@@ -38,14 +39,16 @@ def _fsm(
 
 
 def _state(state_id: str, *transitions: dict[str, Any], **extra: Any) -> dict[str, Any]:
-    return {
-        "id": state_id,
-        "description": state_id,
-        "purpose": state_id,
-        "response_instructions": "",
-        "transitions": list(transitions),
-        **extra,
-    }
+    return raw_state(
+        {
+            "id": state_id,
+            "description": state_id,
+            "purpose": state_id,
+            "response_instructions": "",
+            "transitions": list(transitions),
+            **extra,
+        }
+    )
 
 
 def _edge(

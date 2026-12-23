@@ -50,22 +50,24 @@
                     "var": "rec.label"
                   }
                 },
-                "purpose": {
-                  "$": {
-                    "var": "rec.name"
-                  }
-                },
-                "extraction_instructions": "",
-                "field_extractions": [
-                  {
+                "conversation": {
+                  "purpose": {
                     "$": {
-                      "var": "rec.field"
+                      "var": "rec.name"
                     }
-                  }
-                ],
-                "response_instructions": {
-                  "$": {
-                    "var": "rec.response"
+                  },
+                  "extraction_instructions": "",
+                  "field_extractions": [
+                    {
+                      "$": {
+                        "var": "rec.field"
+                      }
+                    }
+                  ],
+                  "response_instructions": {
+                    "$": {
+                      "var": "rec.response"
+                    }
                   }
                 },
                 "transitions": [
@@ -457,8 +459,6 @@
                     "var": "rec.label"
                   }
                 },
-                "purpose": "Judge the step result with the host's validation function",
-                "response_instructions": "",
                 "call": {
                   "target": {
                     "$": {
@@ -563,8 +563,10 @@
               "$value": {
                 "id": "output",
                 "description": "Produce the final output from the chain",
-                "purpose": "Synthesize all step results into a final answer",
-                "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps.",
+                "conversation": {
+                  "purpose": "Synthesize all step results into a final answer",
+                  "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps."
+                },
                 "transitions": [],
                 "$each": [
                   {
@@ -773,8 +775,10 @@
               "$value": {
                 "id": "output",
                 "description": "Produce the final output from the chain",
-                "purpose": "Synthesize all step results into a final answer",
-                "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps.",
+                "conversation": {
+                  "purpose": "Synthesize all step results into a final answer",
+                  "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps."
+                },
                 "transitions": [],
                 "$each": [
                   {
@@ -1067,7 +1071,7 @@
         "chain_step_index",
         "gate_passed"
       ],
-      "version": "5.0"
+      "version": "6.0"
     },
     "options_schema": {
       "type": "object",

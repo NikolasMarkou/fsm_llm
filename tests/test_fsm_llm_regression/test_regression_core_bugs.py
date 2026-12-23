@@ -43,7 +43,9 @@ class TestVB1SelfTransitionSuppressed:
                 "retry": State(
                     id="retry",
                     description="Retry state",
-                    purpose="Retry",
+                    conversation={
+                        "purpose": "Retry",
+                    },
                     transitions=[
                         Transition(target_state="retry", description="Loop back"),
                         Transition(
@@ -52,7 +54,12 @@ class TestVB1SelfTransitionSuppressed:
                     ],
                 ),
                 "done": State(
-                    id="done", description="Done", purpose="Done", transitions=[]
+                    id="done",
+                    description="Done",
+                    conversation={
+                        "purpose": "Done",
+                    },
+                    transitions=[],
                 ),
             },
             initial_state="retry",
@@ -227,10 +234,19 @@ class TestVB4FSMErrorSubclassWrapping:
                 "s1": State(
                     id="s1",
                     description="S",
-                    purpose="P",
+                    conversation={
+                        "purpose": "P",
+                    },
                     transitions=[Transition(target_state="s2", description="go")],
                 ),
-                "s2": State(id="s2", description="S", purpose="P", transitions=[]),
+                "s2": State(
+                    id="s2",
+                    description="S",
+                    conversation={
+                        "purpose": "P",
+                    },
+                    transitions=[],
+                ),
             },
             initial_state="s1",
         )
@@ -273,10 +289,19 @@ class TestVB7NoTerminalStateCheck:
                 "start": State(
                     id="start",
                     description="S",
-                    purpose="P",
+                    conversation={
+                        "purpose": "P",
+                    },
                     transitions=[Transition(target_state="end", description="go")],
                 ),
-                "end": State(id="end", description="E", purpose="P", transitions=[]),
+                "end": State(
+                    id="end",
+                    description="E",
+                    conversation={
+                        "purpose": "P",
+                    },
+                    transitions=[],
+                ),
             },
             initial_state="start",
         )
@@ -476,11 +501,18 @@ class TestVB14dStateIdMismatch:
                     "start": State(
                         id="WRONG_ID",
                         description="S",
-                        purpose="P",
+                        conversation={
+                            "purpose": "P",
+                        },
                         transitions=[Transition(target_state="end", description="go")],
                     ),
                     "end": State(
-                        id="end", description="E", purpose="P", transitions=[]
+                        id="end",
+                        description="E",
+                        conversation={
+                            "purpose": "P",
+                        },
+                        transitions=[],
                     ),
                 },
                 initial_state="start",
@@ -507,7 +539,9 @@ class TestVB14eConfidenceSaturation:
         state = State(
             id="s",
             description="s",
-            purpose="s",
+            conversation={
+                "purpose": "s",
+            },
             transitions=[
                 Transition(
                     target_state="a",
@@ -558,13 +592,17 @@ class TestVB15ValidatorCascadingErrors:
                 "greeting": {
                     "id": "greeting",
                     "description": "Greet",
-                    "purpose": "Greet",
+                    "conversation": {
+                        "purpose": "Greet",
+                    },
                     "transitions": [{"target_state": "farewell", "description": "go"}],
                 },
                 "farewell": {
                     "id": "farewell",
                     "description": "Bye",
-                    "purpose": "Bye",
+                    "conversation": {
+                        "purpose": "Bye",
+                    },
                     "transitions": [],
                 },
             },
@@ -706,13 +744,17 @@ class TestFSMCacheLRU:
                     "start": {
                         "id": "start",
                         "description": "Start",
-                        "purpose": "Begin",
+                        "conversation": {
+                            "purpose": "Begin",
+                        },
                         "transitions": [{"target_state": "end", "description": "done"}],
                     },
                     "end": {
                         "id": "end",
                         "description": "End",
-                        "purpose": "Finish",
+                        "conversation": {
+                            "purpose": "Finish",
+                        },
                         "transitions": [],
                     },
                 },

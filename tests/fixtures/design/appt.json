@@ -2,12 +2,25 @@
   "name": "AppointmentBot",
   "description": "Books a doctor appointment based on user input",
   "initial_state": "ask_name",
-  "version": "5.0",
+  "version": "6.0",
   "states": {
     "ask_name": {
       "id": "ask_name",
       "description": "Ask for the patient's name",
-      "purpose": "Learn the patient's name",
+      "conversation": {
+        "purpose": "Learn the patient's name",
+        "response_instructions": "Ask for the patient's name",
+        "required_context_keys": [
+          "name"
+        ],
+        "field_extractions": [
+          {
+            "field_name": "name",
+            "field_type": "str",
+            "extraction_instructions": "Extract the 'name' field. Extract the name as name, only if the user states it in this message; otherwise leave it unset"
+          }
+        ]
+      },
       "transitions": [
         {
           "target_state": "ask_day",
@@ -22,23 +35,25 @@
             }
           ]
         }
-      ],
-      "response_instructions": "Ask for the patient's name",
-      "required_context_keys": [
-        "name"
-      ],
-      "field_extractions": [
-        {
-          "field_name": "name",
-          "field_type": "str",
-          "extraction_instructions": "Extract the 'name' field. Extract the name as name, only if the user states it in this message; otherwise leave it unset"
-        }
       ]
     },
     "ask_day": {
       "id": "ask_day",
       "description": "Ask for the preferred day of the week",
-      "purpose": "Learn the preferred day",
+      "conversation": {
+        "purpose": "Learn the preferred day",
+        "response_instructions": "Ask for the preferred day of the week",
+        "required_context_keys": [
+          "day_of_week"
+        ],
+        "field_extractions": [
+          {
+            "field_name": "day_of_week",
+            "field_type": "str",
+            "extraction_instructions": "Extract the 'day_of_week' field. Extract the day as day_of_week, only if the user states it in this message; otherwise leave it unset"
+          }
+        ]
+      },
       "transitions": [
         {
           "target_state": "ask_reason",
@@ -53,23 +68,25 @@
             }
           ]
         }
-      ],
-      "response_instructions": "Ask for the preferred day of the week",
-      "required_context_keys": [
-        "day_of_week"
-      ],
-      "field_extractions": [
-        {
-          "field_name": "day_of_week",
-          "field_type": "str",
-          "extraction_instructions": "Extract the 'day_of_week' field. Extract the day as day_of_week, only if the user states it in this message; otherwise leave it unset"
-        }
       ]
     },
     "ask_reason": {
       "id": "ask_reason",
       "description": "Ask for the reason for the visit",
-      "purpose": "Learn the reason for the visit",
+      "conversation": {
+        "purpose": "Learn the reason for the visit",
+        "response_instructions": "Ask for the reason for the visit",
+        "required_context_keys": [
+          "visit_reason"
+        ],
+        "field_extractions": [
+          {
+            "field_name": "visit_reason",
+            "field_type": "str",
+            "extraction_instructions": "Extract the 'visit_reason' field. Extract the reason as visit_reason, only if the user states it in this message; otherwise leave it unset"
+          }
+        ]
+      },
       "transitions": [
         {
           "target_state": "done",
@@ -84,25 +101,16 @@
             }
           ]
         }
-      ],
-      "response_instructions": "Ask for the reason for the visit",
-      "required_context_keys": [
-        "visit_reason"
-      ],
-      "field_extractions": [
-        {
-          "field_name": "visit_reason",
-          "field_type": "str",
-          "extraction_instructions": "Extract the 'visit_reason' field. Extract the reason as visit_reason, only if the user states it in this message; otherwise leave it unset"
-        }
       ]
     },
     "done": {
       "id": "done",
       "description": "Booking confirmed and goodbye said",
-      "purpose": "Close the conversation",
-      "transitions": [],
-      "response_instructions": "Confirm the booking with the collected details and say goodbye"
+      "conversation": {
+        "purpose": "Close the conversation",
+        "response_instructions": "Confirm the booking with the collected details and say goodbye"
+      },
+      "transitions": []
     }
   }
 }

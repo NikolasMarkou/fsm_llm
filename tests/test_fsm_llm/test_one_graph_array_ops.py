@@ -170,8 +170,10 @@ def _fsm(logic: dict[str, Any], *, extracted: bool = True) -> dict[str, Any]:
     start: dict[str, Any] = {
         "id": "start",
         "description": "Start",
-        "purpose": "Begin",
-        "response_instructions": "Say hi",
+        "conversation": {
+            "purpose": "Begin",
+            "response_instructions": "Say hi",
+        },
         "transitions": [
             {
                 "target_state": "done",
@@ -181,7 +183,7 @@ def _fsm(logic: dict[str, Any], *, extracted: bool = True) -> dict[str, Any]:
         ],
     }
     if extracted:
-        start["required_context_keys"] = ["items"]
+        start["conversation"]["required_context_keys"] = ["items"]
     return {
         "name": "ArrayOps",
         "description": "array operator probe",
@@ -191,8 +193,10 @@ def _fsm(logic: dict[str, Any], *, extracted: bool = True) -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "Done",
-                "purpose": "End",
-                "response_instructions": "Bye",
+                "conversation": {
+                    "purpose": "End",
+                    "response_instructions": "Bye",
+                },
             },
         },
     }

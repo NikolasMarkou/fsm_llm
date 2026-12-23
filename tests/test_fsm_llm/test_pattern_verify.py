@@ -146,9 +146,9 @@ class TestV2LoadsTheDefaultInstance:
     def test_the_default_instance_is_what_the_body_check_reads(self):
         doc = _doc()
         doc["body"]["options"]["limit"] = 3
-        doc["body"]["fsm"]["states"]["start"]["required_context_keys"] = _opt(
-            "limit"
-        )  # an integer where a list belongs
+        doc["body"]["fsm"]["states"]["start"]["conversation"][
+            "required_context_keys"
+        ] = _opt("limit")  # an integer where a list belongs
 
         _, result = load_executable(doc)
 
@@ -351,7 +351,9 @@ class TestTheHitlRule:
 class TestV4TextChannel:
     def test_an_undeclared_variable_in_a_template_is_an_error(self):
         doc = _doc()
-        doc["body"]["fsm"]["states"]["start"]["purpose"] = "Begin {{mood}}."
+        doc["body"]["fsm"]["states"]["start"]["conversation"]["purpose"] = (
+            "Begin {{mood}}."
+        )
 
         line = _refused(doc, "variables", "{{mood}} is not a declared variable")
 
@@ -363,7 +365,7 @@ class TestV4TextChannel:
             "x": [
                 {
                     "op": "replace",
-                    "path": "/states/start/purpose",
+                    "path": "/states/start/conversation/purpose",
                     "value": "Work on {{task}}.",
                 }
             ]
@@ -379,13 +381,22 @@ class TestV4TextChannel:
             "swap": [
                 {
                     "op": "replace",
-                    "path": "/states/start/response_instructions",
+                    "path": "/states/start/conversation/response_instructions",
                     "value": _opt("text"),
                 }
             ]
         }
 
         _refused(doc, "inputs", "variant 'swap'")
+
+    def test_a_whole_conversation_may_not_come_from_a_free_text_option(self):
+        doc = _doc()
+        doc["body"]["options_schema"]["properties"]["talk"] = {"type": "string"}
+        doc["body"]["options"]["talk"] = "hello"
+        doc["body"]["fsm"]["states"]["start"]["conversation"] = _opt("talk")
+
+        _, result = load_executable(doc)
+        assert any("'talk'" in e and "conversation" in e for e in result.errors)
 
     def test_other_options_and_listed_strings_may_sit_there_or_anywhere(self):
         doc = _doc()
@@ -395,9 +406,9 @@ class TestV4TextChannel:
         props["names"] = {"type": "array", "items": {"type": "string"}}
         doc["body"]["options"].update(mode="calm", target="done", names=["n"])
         states = doc["body"]["fsm"]["states"]
-        states["done"]["purpose"] = _opt("mode")  # a listed vocabulary
+        states["done"]["conversation"]["purpose"] = _opt("mode")  # a listed vocabulary
         states["start"]["transitions"][0]["target_state"] = _opt("target")
-        states["start"]["required_context_keys"] = _opt("names")
+        states["start"]["conversation"]["required_context_keys"] = _opt("names")
 
         _loads(doc)
 

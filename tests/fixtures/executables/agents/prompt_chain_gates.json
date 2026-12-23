@@ -7,22 +7,24 @@
     "step_0": {
       "id": "step_0",
       "description": "Step 1: step0",
-      "purpose": "step0",
-      "extraction_instructions": "",
-      "field_extractions": [
-        {
-          "field_name": "chain_step_result",
-          "field_type": "any",
-          "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 1 ('step0') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step: respond 0 The output must cover: extract 0",
-          "context_keys": [
-            "task",
-            "observations",
-            "chain_results"
-          ],
-          "required": true
-        }
-      ],
-      "response_instructions": "respond 0",
+      "conversation": {
+        "purpose": "step0",
+        "extraction_instructions": "",
+        "field_extractions": [
+          {
+            "field_name": "chain_step_result",
+            "field_type": "any",
+            "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 1 ('step0') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step: respond 0 The output must cover: extract 0",
+            "context_keys": [
+              "task",
+              "observations",
+              "chain_results"
+            ],
+            "required": true
+          }
+        ],
+        "response_instructions": "respond 0"
+      },
       "transitions": [
         {
           "target_state": "gate_0",
@@ -35,22 +37,24 @@
     "step_1": {
       "id": "step_1",
       "description": "Step 2: step1",
-      "purpose": "step1",
-      "extraction_instructions": "",
-      "field_extractions": [
-        {
-          "field_name": "chain_step_result",
-          "field_type": "any",
-          "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 2 ('step1') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step:  The output must cover: extract 1",
-          "context_keys": [
-            "task",
-            "observations",
-            "chain_results"
-          ],
-          "required": true
-        }
-      ],
-      "response_instructions": "",
+      "conversation": {
+        "purpose": "step1",
+        "extraction_instructions": "",
+        "field_extractions": [
+          {
+            "field_name": "chain_step_result",
+            "field_type": "any",
+            "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 2 ('step1') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step:  The output must cover: extract 1",
+            "context_keys": [
+              "task",
+              "observations",
+              "chain_results"
+            ],
+            "required": true
+          }
+        ],
+        "response_instructions": ""
+      },
       "transitions": [
         {
           "target_state": "output",
@@ -253,22 +257,24 @@
     "step_2": {
       "id": "step_2",
       "description": "Step 3: step2",
-      "purpose": "step2",
-      "extraction_instructions": "",
-      "field_extractions": [
-        {
-          "field_name": "chain_step_result",
-          "field_type": "any",
-          "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 3 ('step2') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step: respond 2 The output must cover: extract 2",
-          "context_keys": [
-            "task",
-            "observations",
-            "chain_results"
-          ],
-          "required": true
-        }
-      ],
-      "response_instructions": "respond 2",
+      "conversation": {
+        "purpose": "step2",
+        "extraction_instructions": "",
+        "field_extractions": [
+          {
+            "field_name": "chain_step_result",
+            "field_type": "any",
+            "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 3 ('step2') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step: respond 2 The output must cover: extract 2",
+            "context_keys": [
+              "task",
+              "observations",
+              "chain_results"
+            ],
+            "required": true
+          }
+        ],
+        "response_instructions": "respond 2"
+      },
       "transitions": [
         {
           "target_state": "gate_2",
@@ -345,22 +351,24 @@
     "step_3": {
       "id": "step_3",
       "description": "Step 4: step3",
-      "purpose": "step3",
-      "extraction_instructions": "",
-      "field_extractions": [
-        {
-          "field_name": "chain_step_result",
-          "field_type": "any",
-          "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 4 ('step3') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step:  The output must cover: extract 3",
-          "context_keys": [
-            "task",
-            "observations",
-            "chain_results"
-          ],
-          "required": true
-        }
-      ],
-      "response_instructions": "",
+      "conversation": {
+        "purpose": "step3",
+        "extraction_instructions": "",
+        "field_extractions": [
+          {
+            "field_name": "chain_step_result",
+            "field_type": "any",
+            "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 4 ('step3') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step:  The output must cover: extract 3",
+            "context_keys": [
+              "task",
+              "observations",
+              "chain_results"
+            ],
+            "required": true
+          }
+        ],
+        "response_instructions": ""
+      },
       "transitions": [
         {
           "target_state": "output",
@@ -563,8 +571,6 @@
     "gate_0": {
       "id": "gate_0",
       "description": "Gate of step 1",
-      "purpose": "Judge the step result with the host's validation function",
-      "response_instructions": "",
       "call": {
         "target": "chain_gate_0",
         "inputs": {
@@ -614,8 +620,6 @@
     "gate_2": {
       "id": "gate_2",
       "description": "Gate of step 3",
-      "purpose": "Judge the step result with the host's validation function",
-      "response_instructions": "",
       "call": {
         "target": "chain_gate_2",
         "inputs": {
@@ -665,8 +669,10 @@
     "output": {
       "id": "output",
       "description": "Produce the final output from the chain",
-      "purpose": "Synthesize all step results into a final answer",
-      "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps.",
+      "conversation": {
+        "purpose": "Synthesize all step results into a final answer",
+        "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps."
+      },
       "transitions": [],
       "context_scope": {
         "read_keys": [
@@ -822,5 +828,5 @@
     "chain_step_index",
     "gate_passed"
   ],
-  "version": "5.0"
+  "version": "6.0"
 }

@@ -98,17 +98,19 @@ def _put(d: dict[str, Any], where: str, name: str) -> None:
     """Place the key name `name` at one of the positions G5 reads."""
     ask = d["states"]["ask"]
     if where == "field":
-        ask["field_extractions"][0]["field_name"] = name
+        ask["conversation"]["field_extractions"][0]["field_name"] = name
     elif where == "field_context_keys":
-        ask["field_extractions"][0]["context_keys"] = [name]
+        ask["conversation"]["field_extractions"][0]["context_keys"] = [name]
     elif where == "classification":
-        ask["classification_extractions"] = [{"field_name": name, "intents": []}]
+        ask["conversation"]["classification_extractions"] = [
+            {"field_name": name, "intents": []}
+        ]
     elif where == "classification_context_keys":
-        ask["classification_extractions"] = [
+        ask["conversation"]["classification_extractions"] = [
             {"field_name": "mood", "intents": [], "context_keys": [name]}
         ]
     elif where == "required":
-        ask["required_context_keys"] = [name]
+        ask["conversation"]["required_context_keys"] = [name]
     elif where == "requires":
         ask["transitions"][0]["conditions"][0]["requires_context_keys"] = [name]
     elif where == "var":
@@ -157,7 +159,9 @@ class TestCheckPolicyOneHostileCasePerCode:
 def _fields(extra: int) -> dict[str, Any]:
     """The clean compile with ``extra`` more required keys on ``ask`` (answer is 1)."""
     d = _good()
-    d["states"]["ask"]["required_context_keys"] = [f"f{i}" for i in range(extra)]
+    d["states"]["ask"]["conversation"]["required_context_keys"] = [
+        f"f{i}" for i in range(extra)
+    ]
     return d
 
 
@@ -231,7 +235,7 @@ class TestCheckPolicyNeverRaises:
 
     def test_a_hostile_name_is_capped_in_the_message(self):
         d = _good()
-        d["states"]["ask"]["required_context_keys"] = ["_" + "k" * 5000]
+        d["states"]["ask"]["conversation"]["required_context_keys"] = ["_" + "k" * 5000]
         assert all(len(f.message) < 400 for f in check_policy(d, SynthesisPolicy()))
 
 
@@ -252,7 +256,9 @@ def _classification(**extra: Any) -> dict[str, Any]:
 
 def _with_classification(**extra: Any) -> dict[str, Any]:
     d = _good()
-    d["states"]["ask"]["classification_extractions"] = [_classification(**extra)]
+    d["states"]["ask"]["conversation"]["classification_extractions"] = [
+        _classification(**extra)
+    ]
     return d
 
 
@@ -281,9 +287,9 @@ class TestModelSettings:
 
     def test_an_intent_with_a_stray_key_is_unknown(self):
         d = _with_classification()
-        d["states"]["ask"]["classification_extractions"][0]["intents"][0]["model"] = (
-            "openai/gpt-4o"
-        )
+        d["states"]["ask"]["conversation"]["classification_extractions"][0]["intents"][
+            0
+        ]["model"] = "openai/gpt-4o"
         assert _codes(d) == ["unknown-key"]
 
     def test_run_gates_refuses_a_compile_that_names_a_model(self):
@@ -366,22 +372,25 @@ _ALLOWED_FIELDS: dict[str, dict[str, str]] = {
     "State": {
         "id": "a state id",
         "description": "text rules",
-        "purpose": "text rules",
-        "extraction_instructions": "text rules",
-        "response_instructions": "text rules",
+        "conversation": "judged below",
         "transitions": "edges judged: count, priority, target",
-        "required_context_keys": "names judged",
-        "extraction_retries": "inert number",
-        "extraction_confidence_threshold": "inert number",
         "transition_classification": "shape checked by the loader, text rules",
-        "field_extractions": "count and names judged, pattern refused",
-        "classification_extractions": "allow-list of keys",
         "context_scope": "names judged",
         "llm": "tools against policy.allowed_tools, names judged",
         "set": "keys and the keys its expressions read judged; handler-only keys refused",
         "clear": "keys judged; handler-only keys refused",
-        "say": "text rules (static text, no model call)",
         "result": "labels a terminal state, the loader judges it, names no key",
+    },
+    "ConversationStateConfig": {
+        "purpose": "text rules",
+        "extraction_instructions": "text rules",
+        "response_instructions": "text rules",
+        "required_context_keys": "names judged",
+        "extraction_retries": "inert number",
+        "extraction_confidence_threshold": "inert number",
+        "field_extractions": "count and names judged, pattern refused",
+        "classification_extractions": "allow-list of keys",
+        "say": "text rules (static text, no model call)",
     },
     "StateResult": {
         "status": "inert enum, a label and never an authorization",
@@ -442,6 +451,10 @@ def _set_top(field: str, value: Any) -> Callable[[dict[str, Any]], None]:
 
 def _set_ask(field: str, value: Any) -> Callable[[dict[str, Any]], None]:
     return lambda d: d["states"]["ask"].__setitem__(field, value)
+
+
+def _set_form(field: str, value: Any) -> Callable[[dict[str, Any]], None]:
+    return lambda d: d["states"]["ask"]["conversation"].__setitem__(field, value)
 
 
 # (model, field) -> (G5 code, a phrase of the V7 line or None when V7 judges it elsewhere,
@@ -519,12 +532,12 @@ _REFUSED_FIELDS: dict[
     ("ClassificationExtractionConfig", "model"): (
         "model-setting",
         "sets model",
-        _set_ask("classification_extractions", [_classification(model="m")]),
+        _set_form("classification_extractions", [_classification(model="m")]),
     ),
     ("ClassificationExtractionConfig", "prompt_config"): (
         "model-setting",
         "sets prompt_config",
-        _set_ask("classification_extractions", [_classification(prompt_config={})]),
+        _set_form("classification_extractions", [_classification(prompt_config={})]),
     ),
 }
 
@@ -705,9 +718,9 @@ class TestNoModelAuthoredRegex:
 
     def test_the_gates_refuse_the_redos_compile(self):
         d = _good()
-        d["states"]["ask"]["field_extractions"][0]["validation_rules"] = {
-            "pattern": "^(a+)+$"
-        }
+        d["states"]["ask"]["conversation"]["field_extractions"][0][
+            "validation_rules"
+        ] = {"pattern": "^(a+)+$"}
         report = run_gates(d, SynthesisPolicy(), inputs=(), return_keys=("answer",))
         assert not report.passed
         assert [(f.gate, f.code) for f in report.findings] == [("G5", "regex-pattern")]
@@ -741,7 +754,7 @@ class TestCompletionKeyNames:
     def _with(self, **fields: Any) -> dict[str, Any]:
         d = _good()
         ask = d["states"]["ask"]
-        del ask["field_extractions"]
+        del ask["conversation"]["field_extractions"]
         ask["llm"] = {"response_format_key": "_fmt", **fields}
         return d
 

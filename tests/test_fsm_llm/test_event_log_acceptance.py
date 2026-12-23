@@ -138,6 +138,7 @@ def _scenario(log: EventLog | None) -> SimpleNamespace:
                 "db_password": _CONTEXT_SECRETS[1],
             },
         )
+        api.advance(cid)  # into the llm state, which says nothing
         with pytest.raises(FSMError):
             api.advance(cid)
         replies.append(api.advance(cid).response)

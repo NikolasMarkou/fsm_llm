@@ -686,12 +686,20 @@ class TestDefaultModel:
                 "a": {
                     "id": "a",
                     "description": "start",
-                    "purpose": "p",
+                    "conversation": {
+                        "purpose": "p",
+                    },
                     "transitions": [
                         {"target_state": "b", "description": "go", "priority": 1}
                     ],
                 },
-                "b": {"id": "b", "description": "end", "purpose": "p"},
+                "b": {
+                    "id": "b",
+                    "description": "end",
+                    "conversation": {
+                        "purpose": "p",
+                    },
+                },
             },
         }
         with pytest.raises(ModelNotConfiguredError):
@@ -801,8 +809,10 @@ def _step9_fsm_dict() -> dict[str, Any]:
             "start": {
                 "id": "start",
                 "description": "s",
-                "purpose": "p",
-                "response_instructions": "r",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "r",
+                },
             }
         },
     }

@@ -135,8 +135,8 @@ class TestResume:
         assert reply["reply_kind"] == "edit"
         assert [v["number"] for v in reply["design"]["versions"]] == [1, 2]
         assert _design_file(rig)["versions"][1]["artifact"]["states"]["start"][
-            "response_instructions"
-        ].startswith("again")
+            "conversation"
+        ]["response_instructions"].startswith("again")
 
     def test_the_resumed_session_is_stored_and_answers_the_result_route(self, rig):
         _keep(rig)

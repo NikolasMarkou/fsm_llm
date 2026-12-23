@@ -126,7 +126,6 @@ def _call(
     state: dict[str, Any] = {
         "id": sid,
         "description": f"{sid} state",
-        "purpose": f"{sid} purpose",
         "call": {
             "target": "reasoning.analytical",
             "on_failure": "end",
@@ -154,16 +153,20 @@ def _fsm(
             "start": {
                 "id": "start",
                 "description": "start",
-                "purpose": "p",
-                "response_instructions": "Say hi",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "Say hi",
+                },
                 "transitions": [_go(first)],
             },
             **states,
             "end": {
                 "id": "end",
                 "description": "end",
-                "purpose": "p",
-                "response_instructions": "Bye",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "Bye",
+                },
             },
         },
     }

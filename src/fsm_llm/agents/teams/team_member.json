@@ -22,8 +22,6 @@
         "begin": {
           "id": "begin",
           "description": "Start with the whole todo list",
-          "purpose": "Start with the whole todo list",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "next",
@@ -41,8 +39,6 @@
         "next": {
           "id": "next",
           "description": "Look at the next entry of the list",
-          "purpose": "Look at the next entry of the list",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "claim",
@@ -96,8 +92,6 @@
         "claim": {
           "id": "claim",
           "description": "Take the entry, unless another member has it",
-          "purpose": "Take the entry, unless another member has it",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "drop",
@@ -139,8 +133,6 @@
         "drop": {
           "id": "drop",
           "description": "Take the entry off the list",
-          "purpose": "Take the entry off the list",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "work",
@@ -255,8 +247,22 @@
         "work": {
           "id": "work",
           "description": "Do the entry",
-          "purpose": "Do the entry",
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Do the entry",
+            "response_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "result",
+                "field_type": "str",
+                "required": true,
+                "context_keys": [
+                  "goal",
+                  "current"
+                ],
+                "extraction_instructions": "Do the entry in 'current' of the team's todo list, for the goal in 'goal'. This value does not exist yet: do not look for it in the messages or the context, write it yourself now, in at most three sentences, and never return null."
+              }
+            ]
+          },
           "transitions": [
             {
               "target_state": "save",
@@ -279,25 +285,11 @@
           ],
           "clear": [
             "result"
-          ],
-          "field_extractions": [
-            {
-              "field_name": "result",
-              "field_type": "str",
-              "required": true,
-              "context_keys": [
-                "goal",
-                "current"
-              ],
-              "extraction_instructions": "Do the entry in 'current' of the team's todo list, for the goal in 'goal'. This value does not exist yet: do not look for it in the messages or the context, write it yourself now, in at most three sentences, and never return null."
-            }
           ]
         },
         "save": {
           "id": "save",
           "description": "Put the result into the team memory",
-          "purpose": "Put the result into the team memory",
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "next",
@@ -339,8 +331,6 @@
         "done": {
           "id": "done",
           "description": "Every entry is taken",
-          "purpose": "Every entry is taken",
-          "response_instructions": "",
           "transitions": [],
           "result": {
             "status": "ok"

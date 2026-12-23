@@ -366,8 +366,10 @@ _PUSHED = {
         "s": {
             "id": "s",
             "description": "d",
-            "purpose": "p",
-            "response_instructions": "hi",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "hi",
+            },
             "transitions": [
                 {
                     "target_state": "t",
@@ -376,7 +378,13 @@ _PUSHED = {
                 }
             ],
         },
-        "t": {"id": "t", "description": "d", "purpose": "p"},
+        "t": {
+            "id": "t",
+            "description": "d",
+            "conversation": {
+                "purpose": "p",
+            },
+        },
     },
 }
 

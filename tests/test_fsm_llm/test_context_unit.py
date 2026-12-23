@@ -3026,20 +3026,22 @@ def _snapshot_fsm(context_keys: list[str]) -> FSMDefinition:
     triage = State(
         id="triage",
         description="Triage",
-        purpose="Route the shopper",
-        response_instructions="Respond",
-        classification_extractions=[
-            ClassificationExtractionConfig(
-                field_name="intent",
-                intents=[
-                    IntentDefinition(name="buy", description="wants to buy"),
-                    IntentDefinition(name="browse", description="just looking"),
-                ],
-                fallback_intent="browse",
-                confidence_threshold=0.5,
-                context_keys=context_keys,
-            )
-        ],
+        conversation={
+            "purpose": "Route the shopper",
+            "response_instructions": "Respond",
+            "classification_extractions": [
+                ClassificationExtractionConfig(
+                    field_name="intent",
+                    intents=[
+                        IntentDefinition(name="buy", description="wants to buy"),
+                        IntentDefinition(name="browse", description="just looking"),
+                    ],
+                    fallback_intent="browse",
+                    confidence_threshold=0.5,
+                    context_keys=context_keys,
+                )
+            ],
+        },
         transitions=[
             Transition(
                 target_state="done",
@@ -3052,7 +3054,14 @@ def _snapshot_fsm(context_keys: list[str]) -> FSMDefinition:
             )
         ],
     )
-    done = State(id="done", description="Done", purpose="End", transitions=[])
+    done = State(
+        id="done",
+        description="Done",
+        conversation={
+            "purpose": "End",
+        },
+        transitions=[],
+    )
     return FSMDefinition(
         name="snapshot_fsm",
         description="Snapshot FSM",

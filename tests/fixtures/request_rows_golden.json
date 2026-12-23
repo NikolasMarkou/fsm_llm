@@ -66,8 +66,6 @@
          "target": "reasoning.critical"
         },
         "description": "critique",
-        "purpose": "critique",
-        "response_instructions": "",
         "transitions": [
          {
           "conditions": [
@@ -117,16 +115,12 @@
        },
        "done": {
         "description": "done",
-        "purpose": "done",
-        "response_instructions": "",
         "result": {
          "status": "ok"
         }
        },
        "failed": {
         "description": "failed",
-        "purpose": "failed",
-        "response_instructions": "",
         "result": {
          "status": "failed"
         }
@@ -146,8 +140,6 @@
          "target": "reasoning.analytical"
         },
         "description": "think",
-        "purpose": "think",
-        "response_instructions": "",
         "transitions": [
          {
           "conditions": [
@@ -196,7 +188,7 @@
         ]
        }
       },
-      "version": "5.0"
+      "version": "6.0"
      }
     },
     "contract": {
@@ -2728,15 +2720,17 @@
     "states": {
      "ask": {
       "description": "ask for the answer",
-      "field_extractions": [
-       {
-        "extraction_instructions": "The user's answer",
-        "field_name": "answer",
-        "field_type": "str"
-       }
-      ],
-      "purpose": "get the answer",
-      "response_instructions": "Ask for the answer",
+      "conversation": {
+       "field_extractions": [
+        {
+         "extraction_instructions": "The user's answer",
+         "field_name": "answer",
+         "field_type": "str"
+        }
+       ],
+       "purpose": "get the answer",
+       "response_instructions": "Ask for the answer"
+      },
       "transitions": [
        {
         "conditions": [
@@ -2755,8 +2749,10 @@
      },
      "done": {
       "description": "finished",
-      "purpose": "wrap up",
-      "response_instructions": "Thank the user"
+      "conversation": {
+       "purpose": "wrap up",
+       "response_instructions": "Thank the user"
+      }
      }
     }
    },

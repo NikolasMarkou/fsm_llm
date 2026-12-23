@@ -21,11 +21,13 @@
     "greet": {
       "id": "greet",
       "description": "Greet the customer and find out what the problem is about",
-      "purpose": "Decide whether the problem is about billing or about a technical fault",
+      "conversation": {
+        "purpose": "Decide whether the problem is about billing or about a technical fault",
+        "extraction_instructions": "Extract issue_area: 'billing' when the message is about charges, invoices, refunds or a plan price; 'tech' when it is about an error, a crash, a slow app or a setup problem. Leave it unset when neither is clear.",
+        "response_instructions": "Welcome the customer. If you do not yet know what the problem is about, ask one short question about it.",
+        "required_context_keys": ["issue_area"]
+      },
       "role": "greeter",
-      "extraction_instructions": "Extract issue_area: 'billing' when the message is about charges, invoices, refunds or a plan price; 'tech' when it is about an error, a crash, a slow app or a setup problem. Leave it unset when neither is clear.",
-      "response_instructions": "Welcome the customer. If you do not yet know what the problem is about, ask one short question about it.",
-      "required_context_keys": ["issue_area"],
       "transitions": [
         {
           "target_state": "billing",
@@ -56,11 +58,13 @@
     "billing": {
       "id": "billing",
       "description": "The billing specialist works on the charge",
-      "purpose": "Understand the billing problem and say what happens next",
+      "conversation": {
+        "purpose": "Understand the billing problem and say what happens next",
+        "extraction_instructions": "Extract issue_resolved as true when the customer says they have nothing more to ask or thanks you for the answer; leave it unset otherwise.",
+        "response_instructions": "Answer the billing question with the facts the customer gave. If the customer is done, say what the billing team will do next.",
+        "required_context_keys": ["issue_resolved"]
+      },
       "role": "billing",
-      "extraction_instructions": "Extract issue_resolved as true when the customer says they have nothing more to ask or thanks you for the answer; leave it unset otherwise.",
-      "response_instructions": "Answer the billing question with the facts the customer gave. If the customer is done, say what the billing team will do next.",
-      "required_context_keys": ["issue_resolved"],
       "transitions": [
         {
           "target_state": "wrap_up",
@@ -78,11 +82,13 @@
     "tech": {
       "id": "tech",
       "description": "The tech specialist works on the fault",
-      "purpose": "Diagnose the technical problem and suggest one fix",
+      "conversation": {
+        "purpose": "Diagnose the technical problem and suggest one fix",
+        "extraction_instructions": "Extract issue_resolved as true when the customer says the fix worked, or that they have nothing more to ask; leave it unset otherwise.",
+        "response_instructions": "Help with the fault: ask for the next fact you need, or suggest one fix. If the customer is done, confirm what was done.",
+        "required_context_keys": ["issue_resolved"]
+      },
       "role": "tech",
-      "extraction_instructions": "Extract issue_resolved as true when the customer says the fix worked, or that they have nothing more to ask; leave it unset otherwise.",
-      "response_instructions": "Help with the fault: ask for the next fact you need, or suggest one fix. If the customer is done, confirm what was done.",
-      "required_context_keys": ["issue_resolved"],
       "transitions": [
         {
           "target_state": "wrap_up",
@@ -100,9 +106,11 @@
     "wrap_up": {
       "id": "wrap_up",
       "description": "Close the conversation",
-      "purpose": "Thank the customer and end",
-      "role": "greeter",
-      "response_instructions": "Thank the customer and say goodbye in two sentences."
+      "conversation": {
+        "purpose": "Thank the customer and end",
+        "response_instructions": "Thank the customer and say goodbye in two sentences."
+      },
+      "role": "greeter"
     }
   }
 }

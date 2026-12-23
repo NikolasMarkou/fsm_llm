@@ -67,9 +67,8 @@ _WAVE_DROPS: dict[str, Any] = {
     "when": [],
     "approval": False,
 }
-# The fields of a state that make the model answer or extract: a flow with none needs no model.
-_ASKS_A_MODEL = (
-    "llm",
+# The fields of a conversation that make the model extract: a flow with none needs no model.
+_EXTRACTS = (
     "extraction_instructions",
     "required_context_keys",
     "field_extractions",
@@ -105,10 +104,16 @@ def _asks_a_model(
     gave a registry) a ``call`` names a target that is no tool, a pattern that may ask the
     model by itself. A silent state does neither."""
     for state in definition["states"].values():
-        call = state.get("call")
+        call, form = state.get("call"), state.get("conversation")
         if (
-            (state.get("response_instructions") != "" and not state.get("say"))
-            or any(state.get(field) for field in _ASKS_A_MODEL)
+            state.get("llm")
+            or (
+                form
+                and (
+                    (form.get("response_instructions") != "" and not form.get("say"))
+                    or any(form.get(field) for field in _EXTRACTS)
+                )
+            )
             or (frames and call is not None and call.get("target") not in tools)
         ):
             return True
@@ -397,7 +402,7 @@ class Workflow:
             "name": self.name,
             "description": self.description,
             "initial_state": order[0],
-            "version": "5.0",
+            "version": "6.0",
             "states": states,
         }
         if handler_only:
@@ -478,7 +483,9 @@ class Workflow:
         """The state of *step*, and the states the builder writes for it: for a ``parallel``
         the one that merges its parts, for a step with ``retries`` the one that counts them."""
         if step["kind"] == "raw":
-            spec = {"id": id, "description": id, "purpose": id, **step["spec"]}
+            spec = {"id": id, "description": id, **step["spec"]}
+            if isinstance(form := spec.get("conversation"), dict):
+                spec["conversation"] = {"purpose": id, **form}
             spec.setdefault("transitions", [edge(following, WHEN_PRIORITY)])
             return {id: spec}
         state = silent_state(id)

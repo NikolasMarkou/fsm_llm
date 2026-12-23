@@ -28,35 +28,37 @@ def build_fsm() -> dict:
             "listen": {
                 "id": "listen",
                 "description": "Listen for user intents",
-                "purpose": "Classify user intent(s) and route appropriately",
-                "extraction_instructions": "Identify the user's primary intent. Set intent to 'question' for questions, 'complaint' for complaints, 'purchase' for buying intent, 'greeting' for greetings",
-                "response_instructions": "Acknowledge the user's request and address their primary need. If they mentioned multiple things, acknowledge all of them.",
-                "classification_extractions": [
-                    {
-                        "field_name": "primary_intent",
-                        "intents": [
-                            {
-                                "name": "question",
-                                "description": "User is asking a question or seeking information",
-                            },
-                            {
-                                "name": "complaint",
-                                "description": "User is complaining about something or reporting a problem",
-                            },
-                            {
-                                "name": "purchase",
-                                "description": "User wants to buy something or make a transaction",
-                            },
-                            {
-                                "name": "greeting",
-                                "description": "User is greeting or starting a conversation",
-                            },
-                        ],
-                        "fallback_intent": "question",
-                        "confidence_threshold": 0.5,
-                        "required": False,
-                    }
-                ],
+                "conversation": {
+                    "purpose": "Classify user intent(s) and route appropriately",
+                    "extraction_instructions": "Identify the user's primary intent. Set intent to 'question' for questions, 'complaint' for complaints, 'purchase' for buying intent, 'greeting' for greetings",
+                    "response_instructions": "Acknowledge the user's request and address their primary need. If they mentioned multiple things, acknowledge all of them.",
+                    "classification_extractions": [
+                        {
+                            "field_name": "primary_intent",
+                            "intents": [
+                                {
+                                    "name": "question",
+                                    "description": "User is asking a question or seeking information",
+                                },
+                                {
+                                    "name": "complaint",
+                                    "description": "User is complaining about something or reporting a problem",
+                                },
+                                {
+                                    "name": "purchase",
+                                    "description": "User wants to buy something or make a transaction",
+                                },
+                                {
+                                    "name": "greeting",
+                                    "description": "User is greeting or starting a conversation",
+                                },
+                            ],
+                            "fallback_intent": "question",
+                            "confidence_threshold": 0.5,
+                            "required": False,
+                        }
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "handle_complaint",
@@ -119,9 +121,11 @@ def build_fsm() -> dict:
             "handle_complaint": {
                 "id": "handle_complaint",
                 "description": "Handle customer complaint",
-                "purpose": "Address the complaint with empathy and solutions",
-                "extraction_instructions": "Extract the specific complaint topic",
-                "response_instructions": "Empathize with the customer and offer to resolve their issue. Ask for details if needed.",
+                "conversation": {
+                    "purpose": "Address the complaint with empathy and solutions",
+                    "extraction_instructions": "Extract the specific complaint topic",
+                    "response_instructions": "Empathize with the customer and offer to resolve their issue. Ask for details if needed.",
+                },
                 "transitions": [
                     {
                         "target_state": "listen",
@@ -139,9 +143,11 @@ def build_fsm() -> dict:
             "handle_purchase": {
                 "id": "handle_purchase",
                 "description": "Handle purchase intent",
-                "purpose": "Guide the user through a purchase",
-                "extraction_instructions": "Extract what the user wants to buy as 'desired_product'",
-                "response_instructions": "Help the user with their purchase. Ask about preferences and budget.",
+                "conversation": {
+                    "purpose": "Guide the user through a purchase",
+                    "extraction_instructions": "Extract what the user wants to buy as 'desired_product'",
+                    "response_instructions": "Help the user with their purchase. Ask about preferences and budget.",
+                },
                 "transitions": [
                     {
                         "target_state": "listen",
@@ -159,9 +165,11 @@ def build_fsm() -> dict:
             "handle_question": {
                 "id": "handle_question",
                 "description": "Answer user question",
-                "purpose": "Provide helpful answers",
-                "extraction_instructions": "Extract the question topic",
-                "response_instructions": "Answer the user's question clearly and helpfully",
+                "conversation": {
+                    "purpose": "Provide helpful answers",
+                    "extraction_instructions": "Extract the question topic",
+                    "response_instructions": "Answer the user's question clearly and helpfully",
+                },
                 "transitions": [
                     {
                         "target_state": "listen",
@@ -179,9 +187,11 @@ def build_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "Conversation complete",
-                "purpose": "End the conversation",
-                "extraction_instructions": "No extraction needed",
-                "response_instructions": "Thank the user and say goodbye",
+                "conversation": {
+                    "purpose": "End the conversation",
+                    "extraction_instructions": "No extraction needed",
+                    "response_instructions": "Thank the user and say goodbye",
+                },
                 "transitions": [],
             },
         },

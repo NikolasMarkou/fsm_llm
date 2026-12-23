@@ -17,6 +17,7 @@ from fsm_llm.core.verify.eval_gate import judge_eval_graph, read_graph_value
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.policy import HumanInTheLoop
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm.test_call_eval import (
     CALLS,
     api_for,
@@ -48,7 +49,7 @@ def _codes(graph: Any, allow: tuple[str, ...] = ("ping",)) -> tuple[str, ...]:
 
 def _with_state(**extra: Any) -> dict[str, Any]:
     graph = tool_graph()
-    graph["states"]["w"].update(extra)
+    graph["states"]["w"] = raw_state({**graph["states"]["w"], **extra})
     return graph
 
 

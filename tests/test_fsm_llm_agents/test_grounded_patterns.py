@@ -92,10 +92,12 @@ def _loop_fsm(field_extractions: list[dict]) -> dict:
             "produce": {
                 "id": "produce",
                 "description": "Produce the critique",
-                "purpose": "Write a critique of the claim",
-                "extraction_instructions": "",
-                "response_instructions": "",
-                "field_extractions": field_extractions,
+                "conversation": {
+                    "purpose": "Write a critique of the claim",
+                    "extraction_instructions": "",
+                    "response_instructions": "",
+                    "field_extractions": field_extractions,
+                },
                 "transitions": [
                     {"target_state": "check", "description": "Next", "priority": 900}
                 ],
@@ -103,8 +105,6 @@ def _loop_fsm(field_extractions: list[dict]) -> dict:
             "check": {
                 "id": "check",
                 "description": "Check the critique",
-                "purpose": "Decide whether to stop",
-                "response_instructions": "",
                 "transitions": [
                     {
                         "target_state": "done",
@@ -123,8 +123,10 @@ def _loop_fsm(field_extractions: list[dict]) -> dict:
             "done": {
                 "id": "done",
                 "description": "Terminal",
-                "purpose": "Report",
-                "response_instructions": "Report the critique",
+                "conversation": {
+                    "purpose": "Report",
+                    "response_instructions": "Report the critique",
+                },
             },
         },
     }
@@ -1336,7 +1338,7 @@ class TestNarrowedPlannerFields:
 def _field_instructions(fsm: dict, state: str) -> dict[str, str]:
     return {
         f["field_name"]: f["extraction_instructions"]
-        for f in fsm["states"][state].get("field_extractions", [])
+        for f in fsm["states"][state]["conversation"].get("field_extractions", [])
     }
 
 

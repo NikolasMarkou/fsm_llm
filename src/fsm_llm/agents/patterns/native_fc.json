@@ -36,7 +36,6 @@
         "call_model": {
           "id": "call_model",
           "description": "One model turn with the tools declared",
-          "purpose": "Let the model call tools or give its final answer",
           "llm": {
             "tools": {
               "$": {
@@ -47,7 +46,6 @@
             "messages_key": "_native_messages",
             "result_key": "model_reply"
           },
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "run_tools",
@@ -58,7 +56,6 @@
         "run_tools": {
           "id": "run_tools",
           "description": "Run the model's tool calls or end the loop",
-          "purpose": "Run each call through the tool registry and record the results",
           "call": {
             "target": "native_fc_turn",
             "inputs": {
@@ -126,7 +123,6 @@
             },
             "on_failure": "conclude"
           },
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "force_final",
@@ -264,7 +260,6 @@
         "force_final": {
           "id": "force_final",
           "description": "One model turn that must call the final tool",
-          "purpose": "Make the model record its findings with the forced tool",
           "llm": {
             "tools": {
               "$": {
@@ -280,7 +275,6 @@
             "messages_key": "_native_force_messages",
             "result_key": "forced_reply"
           },
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "run_forced",
@@ -291,7 +285,6 @@
         "run_forced": {
           "id": "run_forced",
           "description": "Run the forced turn's calls",
-          "purpose": "Run the forced call through the tool registry",
           "call": {
             "target": "native_fc_forced",
             "inputs": {
@@ -330,7 +323,6 @@
             },
             "on_failure": "conclude"
           },
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "repair",
@@ -391,14 +383,12 @@
         "repair": {
           "id": "repair",
           "description": "One structured model turn with no tools",
-          "purpose": "Get the final answer as JSON matching the output schema",
           "llm": {
             "response_format_key": "_output_response_format",
             "instructions": "{{system_message}}",
             "messages_key": "_native_repair_messages",
             "result_key": "repair_reply"
           },
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "check_repair",
@@ -409,7 +399,6 @@
         "check_repair": {
           "id": "check_repair",
           "description": "Keep the repair only if it parses",
-          "purpose": "Take the repaired answer when it matches the output schema",
           "call": {
             "target": "native_fc_repair",
             "inputs": {
@@ -457,7 +446,6 @@
             },
             "on_failure": "conclude"
           },
-          "response_instructions": "",
           "transitions": [
             {
               "target_state": "conclude",
@@ -485,7 +473,6 @@
         "conclude": {
           "id": "conclude",
           "description": "The run is over",
-          "purpose": "Hold the answer, the trace and the run's outcome",
           "set": {
             "agent_trace": {
               "var": "native_trace"
@@ -505,7 +492,6 @@
               ]
             }
           },
-          "response_instructions": "",
           "transitions": []
         }
       },

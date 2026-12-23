@@ -28,6 +28,8 @@ import re
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from tests.state_shapes import raw_state
+
 SYNTH, HAND = "synth-fsm", "hand-fsm"
 
 POLICY = {"max_turns": 10, "max_repair_rounds": 3, "sim_trials": 2, "max_sim_turns": 8, "max_simulation_seconds": 300, "max_simulation_calls": 400, "max_simulation_rounds": 2, "min_pass_rate": 0.5}  # fmt: skip
@@ -115,10 +117,10 @@ def _edge(target: str, keys: Any, logic: Any = None) -> dict[str, Any]:
 
 
 def _state(sid: str, say: str, fields: Any = (), edges: Any = (), extract: str = "") -> dict[str, Any]:
-    state: dict[str, Any] = {"id": sid, "description": sid, "purpose": f"{sid} step", "response_instructions": say}
+    state: dict[str, Any] = {"id": sid, "description": sid, "conversation": {"purpose": f"{sid} step", "response_instructions": say}}
     state |= {"extraction_instructions": extract} if extract else {}
     state |= {"field_extractions": [{"field_name": k, "field_type": t, "extraction_instructions": h} for k, t, h in fields]} if fields else {}
-    return state | ({"transitions": list(edges)} if edges else {})
+    return raw_state(state | ({"transitions": list(edges)} if edges else {}))
 
 
 def hand_fsm(task: Task) -> dict[str, Any]:
@@ -162,6 +164,7 @@ def host_definition(task: Task) -> dict[str, Any]:
 
     work = _state("work", "", edges=[edge("wrapup", 1, {"==": [status, "ok"]}), edge("sorry", 2, {"in": [status, ["failed", "aborted"]]})])
     work["synthesize"] = {"goal": task.goal, "inputs": [], "return_keys": list(task.gold), "on_failure": "sorry"}
+    del work["conversation"]
     states = {"welcome": _state("welcome", "Greet the user in one short sentence.", edges=[{"target_state": "work", "description": "go"}]), "work": work,
               "wrapup": _state("wrapup", "Tell the user it is done."), "sorry": _state("sorry", "Apologise briefly.")}
     return {"name": "Bench host", "description": "Welcomes, runs the procedure, wraps up.", "persona": "A calm, brief assistant", "initial_state": "welcome", "states": states}

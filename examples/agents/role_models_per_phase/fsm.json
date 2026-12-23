@@ -19,11 +19,13 @@
     "draft": {
       "id": "draft",
       "description": "Draft the note",
-      "purpose": "Get a topic and write a first draft of the note",
+      "conversation": {
+        "purpose": "Get a topic and write a first draft of the note",
+        "extraction_instructions": "Extract topic: what the note is about. Extract ready_for_review as true when the user asks to send the draft on to the reviewer; leave it unset otherwise.",
+        "response_instructions": "If the topic is known, write the draft now. If it is not known, ask what the note should be about.",
+        "required_context_keys": ["topic", "ready_for_review"]
+      },
       "role": "drafter",
-      "extraction_instructions": "Extract topic: what the note is about. Extract ready_for_review as true when the user asks to send the draft on to the reviewer; leave it unset otherwise.",
-      "response_instructions": "If the topic is known, write the draft now. If it is not known, ask what the note should be about.",
-      "required_context_keys": ["topic", "ready_for_review"],
       "transitions": [
         {
           "target_state": "review",
@@ -46,9 +48,11 @@
     "review": {
       "id": "review",
       "description": "Review the draft",
-      "purpose": "Review the draft and give the improved note",
-      "role": "reviewer",
-      "response_instructions": "Review the draft written earlier in this conversation as your role says, then give the improved note."
+      "conversation": {
+        "purpose": "Review the draft and give the improved note",
+        "response_instructions": "Review the draft written earlier in this conversation as your role says, then give the improved note."
+      },
+      "role": "reviewer"
     }
   }
 }

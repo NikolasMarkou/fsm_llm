@@ -53,8 +53,10 @@ def _library(tmp_path: Path) -> tuple[Callable[[], None], Path, Callable[[], obj
             "start": {
                 "id": "start",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "Say hello",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "Say hello",
+                },
             }
         },
     }

@@ -9,13 +9,11 @@
     "observation_count",
     "refused_actions"
   ],
-  "version": "5.0",
+  "version": "6.0",
   "states": {
     "start": {
       "id": "start",
       "description": "Seed the run",
-      "purpose": "Write the keys the samples and the vote read",
-      "response_instructions": "",
       "transitions": [
         {
           "target_state": "sample_all",
@@ -36,8 +34,6 @@
     "sample_all": {
       "id": "sample_all",
       "description": "Generate one sample per temperature",
-      "purpose": "Run the samples side by side and join them in one record",
-      "response_instructions": "",
       "parallel": {
         "map": {
           "over": "temperatures",
@@ -96,8 +92,6 @@
     "vote": {
       "id": "vote",
       "description": "Vote on the samples",
-      "purpose": "Aggregate the samples that came into one answer",
-      "response_instructions": "",
       "call": {
         "target": "self_consistency_vote",
         "inputs": {
@@ -148,8 +142,6 @@
     "done": {
       "id": "done",
       "description": "The run is over",
-      "purpose": "End the run",
-      "response_instructions": "",
       "result": {
         "status": "ok"
       },

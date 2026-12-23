@@ -35,6 +35,7 @@ from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import test_one_graph_executable_seam as seam
 from tests.test_fsm_llm import test_one_graph_hitl as h
+from tests.test_fsm_llm.support import before_pass_two
 from tests.test_fsm_llm.test_approval_suspension import _Answers
 from tests.test_fsm_llm.test_executable_adapters import _doc, _needs_user
 from tests.test_fsm_llm.test_executable_adapters import _long_fsm as _long
@@ -334,20 +335,6 @@ class TestACancelOutranksTheYesOfALeg:
     a bare ``API(context=)`` honoured)."""
 
 
-class _ShutdownAt(ScriptedLLM):
-    """Sets ``token`` while its ``n``-th reply is written (a host shutting down mid-leg)."""
-
-    def __init__(self, token: CancelToken, n: int) -> None:
-        super().__init__(default_response="r")
-        self.token, self.n, self.seen = token, n, 0
-
-    def generate_response(self, request: Any) -> Any:
-        self.seen += 1
-        if self.seen == self.n:
-            self.token.cancel()
-        return super().generate_response(request)
-
-
 def _logged(log: EventLog, handle: str, key: str) -> list[Any]:
     """Every value the blobs of *handle*'s events hold under the context key *key*, in order."""
     found: list[Any] = []
@@ -380,12 +367,13 @@ def _fan() -> dict[str, Any]:
 
     fsm = form._definition()
     fsm["initial_state"] = "start"
-    fsm["states"]["work"]["response_instructions"] = "Say you are searching."
     fsm["states"]["start"] = {
         "id": "start",
         "description": "Start",
-        "purpose": "Greet",
-        "response_instructions": "Say hello.",
+        "conversation": {
+            "purpose": "Greet",
+            "response_instructions": "Say hello.",
+        },
         "transitions": [{"target_state": "work", "description": "go"}],
     }
     return {
@@ -407,15 +395,14 @@ class TestACancelInALegFinalizesNothing:
     def test_a_cancel_while_the_run_enters_its_wait_leaves_the_wait_waiting(
         self, tmp_path
     ):
-        """The token is set while the reply of the step that enters ``hold`` is written. Kills:
+        """The token is set in the step that enters ``hold``. Kills:
         a wait ended ``aborted/cancelled`` (``publish`` then reaches nothing and ``resume`` ends
         in ``sorry``)."""
         token = CancelToken()
         with EventLog(tmp_path) as log:
-            runner = _runner(
-                _registry(_pay()), log, llm=_ShutdownAt(token, 2), cancel=token
-            )
-            first = runner.start("pay")
+            runner = _runner(_registry(_pay()), log, cancel=token)
+            with before_pass_two(token.cancel):
+                first = runner.start("pay")
             assert (first.status, first.reason) == (Status.ABORTED, Reason.CANCELLED)
             assert first.handle and run_marks(log.read(first.handle))[1] is None
             records = _logged(log, first.handle, "wait_result")
@@ -480,7 +467,7 @@ class TestACancelInALegFinalizesNothing:
     def test_a_cancel_before_a_parallel_state_starts_leaves_its_branches_to_the_next_leg(
         self, tmp_path
     ):
-        """The token is set while the reply of the step that enters ``work`` is written: no
+        """The token is set in the step that enters ``work``: no
         branch started, no marker, no final record. Kills: the state ended ``failed/cancelled``
         (the next leg took ``apology`` and no search ever ran)."""
         from tests.test_fsm_llm import test_one_graph_parallel as par
@@ -492,11 +479,11 @@ class TestACancelInALegFinalizesNothing:
             runner = _runner(
                 registry,
                 log,
-                llm=_ShutdownAt(token, 2),
                 tools=par._tools(),
                 cancel=token,
             )
-            first = runner.start("fan", {"queries": ["a", "b", "c"]})
+            with before_pass_two(token.cancel):
+                first = runner.start("fan", {"queries": ["a", "b", "c"]})
             assert (first.status, first.reason) == (Status.ABORTED, Reason.CANCELLED)
             assert first.handle and par.CALLS == []
             records = _logged(log, first.handle, "parallel_result")
@@ -522,12 +509,13 @@ class TestACancelInALegFinalizesNothing:
         executable = _registry(_pay()).get("pay")
         with EventLog(tmp_path) as log:
             context = RunContext(
-                llm_interface=_ShutdownAt(token, 2),
+                llm_interface=_llm(),
                 event_log=log,
                 cancel=token,
                 parent="host-request-1",
             )
-            result = executable.run({}, context=context)
+            with before_pass_two(token.cancel):
+                result = executable.run({}, context=context)
             assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
             (handle,) = log.conversation_ids()
             statuses = [r["status"] for r in _logged(log, handle, "wait_result")]
@@ -705,25 +693,19 @@ class TestADeterministicStopEndsTheRun:
     run (``failed/prompt_too_large`` and its ``run/end``) instead of leaving it open for ever."""
 
     @staticmethod
-    def _too_large_from(n: int) -> ScriptedLLM:
-        class _Big(ScriptedLLM):
-            seen = 0
-
-            def generate_response(self, request: Any) -> Any:
-                self.seen += 1
-                if self.seen >= n:
-                    raise PromptTooLargeError("the system prompt is over the cap")
-                return super().generate_response(request)
-
-        return _Big(default_response="r")
+    def _too_large() -> None:
+        raise PromptTooLargeError("the system prompt is over the cap")
 
     def test_a_start_that_meets_it_is_failed_closed_and_holds_no_slot(self, tmp_path):
         """Kills: ``aborted/prompt_too_large`` left open and indexed (it held the only slot)."""
         with EventLog(tmp_path) as log:
-            runner = _runner(
-                _registry(_pay()), log, llm=self._too_large_from(2), max_live=1
-            )
-            first = runner.start("pay")
+            runner = _runner(_registry(_pay()), log, max_live=1)
+
+            def start() -> Any:
+                with before_pass_two(self._too_large):
+                    return runner.start("pay")
+
+            first = start()
             assert (first.status, first.reason) == (
                 Status.FAILED,
                 Reason.PROMPT_TOO_LARGE,
@@ -731,9 +713,7 @@ class TestADeterministicStopEndsTheRun:
             end = run_marks(log.read(first.handle))[1]
             assert (end["status"], end["reason"]) == ("failed", "prompt_too_large")
             assert runner.list_waiting() == {}
-            assert (
-                runner.start("pay").reason is Reason.PROMPT_TOO_LARGE
-            )  # not push_failed
+            assert start().reason is Reason.PROMPT_TOO_LARGE  # not push_failed
             runner.close()
 
 

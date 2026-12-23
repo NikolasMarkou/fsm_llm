@@ -46,7 +46,7 @@ _RESULT_DEFAULTS = {
     **{
         spec.config_field: spec.default_result_key
         for spec in KINDS
-        if spec.config_field and spec.default_result_key
+        if spec.default_result_key
     },
 }
 
@@ -148,7 +148,7 @@ def expand(
     a role, a terminal state or edges that do not route the sample results
     (``kind_call.check_result_edges``).
     """
-    kinds = [spec.config_field for spec in KINDS if spec.config_field]
+    kinds = [spec.config_field for spec in KINDS]
     config = form_config(state_id, state, "synthesize", SynthesizeConfig, kinds)
     require_failure_edge(state_id, state, "synthesize", config.on_failure)
     problem = _edge_problem(data, state, config)

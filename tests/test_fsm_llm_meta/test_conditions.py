@@ -198,7 +198,9 @@ class TestAssemblyErrorsAreNotSwallowed:
         )
         assert outcome == "invalid"
         assert "State 'a' is defined twice" in errors
-        assert draft.document["states"]["a"]["required_context_keys"] == ["x"]
+        assert draft.document["states"]["a"]["conversation"][
+            "required_context_keys"
+        ] == ["x"]
 
     def test_an_empty_state_id_is_an_error(self):
         outcome, errors, _ = _assemble(

@@ -108,8 +108,8 @@ EVAL_GRAPH_MAX_DEPTH = 64
 DEFAULT_EVAL_MAX_STEPS = 100
 EVAL_VERDICT_CACHE_SIZE = 256
 
-#: The caps of the arrival fields of a state (schema 5.0): most keys one ``set`` or ``clear``
-#: holds, longest ``say`` text (the cap of ``response_instructions``) and longest ``origin``;
+#: The caps of the arrival fields of a state: most keys one ``set`` or ``clear`` holds and
+#: longest ``origin``; and the longest ``say`` text (the cap of ``response_instructions``);
 #: here, not in ``constants.py`` (pinned), like the synthesis and call ones.
 ARRIVAL_MAX_KEYS = 64
 STATE_TEXT_MAX_LENGTH = 5000

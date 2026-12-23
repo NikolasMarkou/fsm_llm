@@ -16,6 +16,7 @@ Purpose: The pytest tree of the repository: one suite folder per part of the `fs
 | `test_coverage_ratchet.py` | Offline checks of `scripts/coverage_ratchet.py` |
 | `test_integration_ollama.py` | Live end-to-end runs against a local Ollama |
 | `conftest.py`, `clocks.py`, `cputime.py` | The shared fixtures, fake clocks and the CPU timer |
+| `state_shapes.py` | `raw_state(settings)`: a raw state from one flat table of settings, for the `_state(...)` helper of a test module |
 | `run_context_rig.py`, `executables_corpus.py`, `pattern_*.py`, and the other modules at this level | Helpers and corpora shared by more than one suite; they hold no tests |
 | `fixtures/` | Goldens, generated fixtures and test data shared across suites (`fixtures/knowledge/` is OKF and Agent Skills test data) |
 

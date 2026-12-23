@@ -35,9 +35,11 @@ def build_fsm() -> dict:
             "product_identification": {
                 "id": "product_identification",
                 "description": "Identify the product being inspected",
-                "purpose": "Record part number and production batch",
-                "extraction_instructions": "Extract 'part_number' (the part identifier) and 'batch_id' (production batch/lot number).",
-                "response_instructions": "Begin the quality inspection process. The facility operates 3 shifts, produces 45,000 parts daily, and maintains IATF 16949 certification. Inspection follows a 4-gate process: Visual Inspection (surface defects, dimensional conformity, labeling), Dimensional Measurement (CMM verification within +/-0.005mm for critical, +/-0.05mm for non-critical), Material Testing (Rockwell C hardness, surface roughness Ra, spectrometry composition), and Functional Testing (assembly fit, 150% load test, 100,000 cycle life sampling). Defect classification: Critical (safety risk, containment + 8D), Major (form/fit/function failure, corrective action), Minor (cosmetic, shippable), Observation (improvement opportunity). Current first-pass yield: 97.3% (target 98.5%). Customer PPM: 12 (target <10). Ask for the part number and production batch ID.",
+                "conversation": {
+                    "purpose": "Record part number and production batch",
+                    "extraction_instructions": "Extract 'part_number' (the part identifier) and 'batch_id' (production batch/lot number).",
+                    "response_instructions": "Begin the quality inspection process. The facility operates 3 shifts, produces 45,000 parts daily, and maintains IATF 16949 certification. Inspection follows a 4-gate process: Visual Inspection (surface defects, dimensional conformity, labeling), Dimensional Measurement (CMM verification within +/-0.005mm for critical, +/-0.05mm for non-critical), Material Testing (Rockwell C hardness, surface roughness Ra, spectrometry composition), and Functional Testing (assembly fit, 150% load test, 100,000 cycle life sampling). Defect classification: Critical (safety risk, containment + 8D), Major (form/fit/function failure, corrective action), Minor (cosmetic, shippable), Observation (improvement opportunity). Current first-pass yield: 97.3% (target 98.5%). Customer PPM: 12 (target <10). Ask for the part number and production batch ID.",
+                },
                 "transitions": [
                     {
                         "target_state": "visual_inspection",
@@ -55,9 +57,11 @@ def build_fsm() -> dict:
             "visual_inspection": {
                 "id": "visual_inspection",
                 "description": "Perform visual and dimensional inspection",
-                "purpose": "Check surface quality and basic dimensions",
-                "extraction_instructions": "Extract 'visual_result' (pass or fail) and 'defects_found' (number of defects observed).",
-                "response_instructions": "Conduct visual inspection. Ask about surface condition, dimensional conformity, and labeling. Record the result as pass/fail and count of any defects found.",
+                "conversation": {
+                    "purpose": "Check surface quality and basic dimensions",
+                    "extraction_instructions": "Extract 'visual_result' (pass or fail) and 'defects_found' (number of defects observed).",
+                    "response_instructions": "Conduct visual inspection. Ask about surface condition, dimensional conformity, and labeling. Record the result as pass/fail and count of any defects found.",
+                },
                 "transitions": [
                     {
                         "target_state": "material_testing",
@@ -75,9 +79,11 @@ def build_fsm() -> dict:
             "material_testing": {
                 "id": "material_testing",
                 "description": "Perform material property tests",
-                "purpose": "Verify hardness and material composition",
-                "extraction_instructions": "Extract 'hardness_result' (pass or fail against spec) and 'material_verified' (yes or no).",
-                "response_instructions": "Ask about hardness test results (Rockwell C scale) and material composition verification (spectrometry). Record whether each test meets specification.",
+                "conversation": {
+                    "purpose": "Verify hardness and material composition",
+                    "extraction_instructions": "Extract 'hardness_result' (pass or fail against spec) and 'material_verified' (yes or no).",
+                    "response_instructions": "Ask about hardness test results (Rockwell C scale) and material composition verification (spectrometry). Record whether each test meets specification.",
+                },
                 "transitions": [
                     {
                         "target_state": "functional_test",
@@ -95,9 +101,11 @@ def build_fsm() -> dict:
             "functional_test": {
                 "id": "functional_test",
                 "description": "Perform functional and load testing",
-                "purpose": "Verify part meets performance requirements",
-                "extraction_instructions": "Extract 'load_test_result' (pass or fail) and 'overall_disposition' (accept, rework, or scrap).",
-                "response_instructions": "Ask about load testing results (150% rated capacity) and assembly fit check. Based on all inspection results, determine overall disposition: accept, rework, or scrap.",
+                "conversation": {
+                    "purpose": "Verify part meets performance requirements",
+                    "extraction_instructions": "Extract 'load_test_result' (pass or fail) and 'overall_disposition' (accept, rework, or scrap).",
+                    "response_instructions": "Ask about load testing results (150% rated capacity) and assembly fit check. Based on all inspection results, determine overall disposition: accept, rework, or scrap.",
+                },
                 "transitions": [
                     {
                         "target_state": "inspection_report",
@@ -115,9 +123,11 @@ def build_fsm() -> dict:
             "inspection_report": {
                 "id": "inspection_report",
                 "description": "Generate inspection report",
-                "purpose": "Summarize all inspection results",
-                "extraction_instructions": "None",
-                "response_instructions": "Generate the complete inspection report: part number, batch, visual result, defects found, hardness, material verification, load test, and overall disposition. Include any corrective action recommendations.",
+                "conversation": {
+                    "purpose": "Summarize all inspection results",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Generate the complete inspection report: part number, batch, visual result, defects found, hardness, material verification, load test, and overall disposition. Include any corrective action recommendations.",
+                },
                 "transitions": [],
             },
         },

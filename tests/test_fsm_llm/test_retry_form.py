@@ -88,7 +88,6 @@ def _retry_state(attempt: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "id": "attempt",
         "description": "Try the flaky call",
-        "purpose": "Retry until it works",
         "retry": attempt
         if attempt is not None
         else {"call": _call(), "max_attempts": 3},
@@ -134,14 +133,18 @@ def _fsm(attempt: dict[str, Any] | None = None) -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "Done",
-                "purpose": "finish",
-                "response_instructions": "done",
+                "conversation": {
+                    "purpose": "finish",
+                    "response_instructions": "done",
+                },
             },
             "gave_up": {
                 "id": "gave_up",
                 "description": "Gave up",
-                "purpose": "apologise",
-                "response_instructions": "sorry",
+                "conversation": {
+                    "purpose": "apologise",
+                    "response_instructions": "sorry",
+                },
             },
         },
     }
@@ -190,11 +193,19 @@ class TestRetryLoads:
                 "a": {
                     "id": "a",
                     "description": "x",
-                    "purpose": "p",
-                    "response_instructions": "hi",
+                    "conversation": {
+                        "purpose": "p",
+                        "response_instructions": "hi",
+                    },
                     "transitions": [{"target_state": "b", "description": "go"}],
                 },
-                "b": {"id": "b", "description": "y", "purpose": "q"},
+                "b": {
+                    "id": "b",
+                    "description": "y",
+                    "conversation": {
+                        "purpose": "q",
+                    },
+                },
             },
         }
         definition = FSMDefinition(**raw)
@@ -228,7 +239,9 @@ class TestRetryLoads:
                 "a": {
                     "id": "a",
                     "description": "x",
-                    "purpose": "p",
+                    "conversation": {
+                        "purpose": "p",
+                    },
                     "transitions": [
                         {"target_state": "b", "description": "go", "priority": 1},
                         {
@@ -238,14 +251,23 @@ class TestRetryLoads:
                         },
                     ],
                 },
-                "b": {"id": "b", "description": "y", "purpose": "q", "twice": True},
+                "b": {
+                    "id": "b",
+                    "description": "y",
+                    "conversation": {
+                        "purpose": "q",
+                    },
+                    "twice": True,
+                },
             },
         }
         assert list(FSMDefinition(**raw).states) == ["a", "b", "b__again"]
         raw["states"]["b__again"] = {
             "id": "b__again",
             "description": "z",
-            "purpose": "r",
+            "conversation": {
+                "purpose": "r",
+            },
         }
         with pytest.raises(ValidationError, match="the twice form needs the state id"):
             FSMDefinition(**raw)
@@ -260,10 +282,11 @@ class TestRetryRefusals:
 
     def test_extraction_is_refused(self):
         raw = _fsm()
-        raw["states"]["attempt"]["required_context_keys"] = ["k"]
-        with pytest.raises(
-            ValidationError, match="cannot also declare required_context_keys"
-        ):
+        raw["states"]["attempt"]["conversation"] = {
+            "purpose": "p",
+            "required_context_keys": ["k"],
+        }
+        with pytest.raises(ValidationError, match="cannot also declare conversation"):
             FSMDefinition(**raw)
 
     def test_a_role_is_refused(self):
@@ -298,7 +321,9 @@ class TestRetryRefusals:
         raw["states"]["attempt__gate"] = {
             "id": "attempt__gate",
             "description": "x",
-            "purpose": "p",
+            "conversation": {
+                "purpose": "p",
+            },
         }
         with pytest.raises(ValidationError, match=r"attempt__gate.*already uses"):
             FSMDefinition(**raw)

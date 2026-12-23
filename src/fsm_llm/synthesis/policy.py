@@ -21,6 +21,7 @@ from fsm_llm.core.definitions import (
     checked_key_names,
 )
 from fsm_llm.core.definitions.kinds import RESERVED_KEY_NAMES
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.core.verify.executable_model import (
     MODEL_SETTING_KEYS,
     arrival_key_problems,
@@ -262,12 +263,13 @@ def _extracted_names(state: dict[str, Any]) -> set[str]:
     """The distinct names a state's extractions cover, read from the raw dict: a
     superset of the keys the pipeline mints an extraction for."""
     names: set[str] = set()
-    for extraction in items_of(state.get("field_extractions")) + items_of(
-        state.get("classification_extractions")
+    form = raw_conversation(state)
+    for extraction in items_of(form.get("field_extractions")) + items_of(
+        form.get("classification_extractions")
     ):
         if isinstance(extraction, dict):
             names.update(strings_of([extraction.get("field_name")]))
-    names.update(strings_of(state.get("required_context_keys")))
+    names.update(strings_of(form.get("required_context_keys")))
     for edge in _edges(state):
         for cond in items_of(edge.get("conditions")):
             if isinstance(cond, dict):
@@ -287,7 +289,7 @@ def _setting_problems(state: dict[str, Any]) -> Iterator[tuple[str, str]]:
             if code == "llm-setting"
             else "a validation rule has a pattern (a compile may not write a regex)",
         )
-    for entry in items_of(state.get("classification_extractions")):
+    for entry in items_of(raw_conversation(state).get("classification_extractions")):
         if not isinstance(entry, dict):
             continue
         intents = [i for i in items_of(entry.get("intents")) if isinstance(i, dict)]
@@ -424,7 +426,11 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
             add(code, sid, f"state {_q(sid)} breaks {code}")
         for code in state_claim_refusals(state):
             add(code, sid, f"state {_q(sid)} {_STATE_MESSAGES[code]}")
-        for field_name, expected in (("set", dict), ("clear", list)):
+        for field_name, expected in (
+            ("set", dict),
+            ("clear", list),
+            ("conversation", dict),
+        ):
             if state.get(field_name) is not None and not isinstance(
                 state[field_name], expected
             ):

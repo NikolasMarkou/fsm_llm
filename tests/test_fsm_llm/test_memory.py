@@ -240,8 +240,10 @@ def _restore_with_memory(mock_llm_interface, working_memory):
             "start": {
                 "id": "start",
                 "description": "Only state",
-                "purpose": "Hold",
-                "response_instructions": "Say hi",
+                "conversation": {
+                    "purpose": "Hold",
+                    "response_instructions": "Say hi",
+                },
             }
         },
     }

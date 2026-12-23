@@ -148,9 +148,11 @@ def _minimal_fsm_dict():
             "start": {
                 "id": "start",
                 "description": "Start state",
-                "purpose": "Begin",
-                "extraction_instructions": "Extract greeting",
-                "response_instructions": "Greet",
+                "conversation": {
+                    "purpose": "Begin",
+                    "extraction_instructions": "Extract greeting",
+                    "response_instructions": "Greet",
+                },
                 "transitions": [
                     {
                         "target_state": "end",
@@ -163,9 +165,11 @@ def _minimal_fsm_dict():
             "end": {
                 "id": "end",
                 "description": "End state",
-                "purpose": "Finish",
-                "extraction_instructions": "None",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "Finish",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Say goodbye",
+                },
                 "transitions": [],
             },
         },
@@ -182,7 +186,9 @@ def _branching_fsm_dict():
             "ask": {
                 "id": "ask",
                 "description": "Ask the question",
-                "purpose": "Collect the answer",
+                "conversation": {
+                    "purpose": "Collect the answer",
+                },
                 "transitions": [
                     {"target_state": "ask", "description": "No answer yet"},
                     {
@@ -196,8 +202,20 @@ def _branching_fsm_dict():
                     {"target_state": "gave_up", "description": "", "priority": 200},
                 ],
             },
-            "done": {"id": "done", "description": "Answered", "purpose": "Thank"},
-            "gave_up": {"id": "gave_up", "description": "No answer", "purpose": "End"},
+            "done": {
+                "id": "done",
+                "description": "Answered",
+                "conversation": {
+                    "purpose": "Thank",
+                },
+            },
+            "gave_up": {
+                "id": "gave_up",
+                "description": "No answer",
+                "conversation": {
+                    "purpose": "End",
+                },
+            },
         },
     }
 

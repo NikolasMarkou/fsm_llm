@@ -329,7 +329,15 @@ def _leaf() -> FSMDefinition:
         name="Leaf",
         description="one terminal state",
         initial_state="s",
-        states={"s": State(id="s", description="s", purpose="s")},
+        states={
+            "s": State(
+                id="s",
+                description="s",
+                conversation={
+                    "purpose": "s",
+                },
+            )
+        },
     )
 
 
@@ -372,7 +380,14 @@ class TestWhatAResolverAnswers:
 class TestTheRoleOfACallState:
     def test_a_role_the_table_does_not_hold_is_an_error(self):
         """A state that names a role outside the roles table raises: no fallback."""
-        state = State(id="work", description="d", purpose="p", role="ghost")
+        state = State(
+            id="work",
+            description="d",
+            conversation={
+                "purpose": "p",
+            },
+            role="ghost",
+        )
         with pytest.raises(FSMError, match="'ghost'"):
             role_binding(state, {})
 

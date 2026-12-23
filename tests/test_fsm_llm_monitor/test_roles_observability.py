@@ -19,6 +19,7 @@ from fsm_llm_monitor.instance_manager import fsm as fsm_mod
 from fsm_llm_monitor.instance_manager.managed import (
     ManagedFSM,
 )
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_roles_wiring import _PIPELINE
 
@@ -123,17 +124,21 @@ def _two_state_fsm(name, *, role):
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "a",
-                "response_instructions": "hi",
+                "conversation": {
+                    "purpose": "a",
+                    "response_instructions": "hi",
+                },
                 "transitions": [{"target_state": "b", "description": "go"}],
             },
-            "b": {
-                "id": "b",
-                "description": "b",
-                "purpose": "b",
-                "response_instructions": "bye",
-                **({"role": "r"} if role else {}),
-            },
+            "b": raw_state(
+                {
+                    "id": "b",
+                    "description": "b",
+                    "purpose": "b",
+                    "response_instructions": "bye",
+                    **({"role": "r"} if role else {}),
+                }
+            ),
         },
     }
 

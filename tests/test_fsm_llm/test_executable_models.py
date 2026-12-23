@@ -282,7 +282,7 @@ class TestTheIdentityIsPlatformIndependent:
         done = subprocess.run(
             [
                 sys.executable,
-                "-I",
+                "-P",
                 "-c",
                 _SMALL_STACK_SCRIPT,
                 str(ex.MAX_DOCUMENT_DEPTH - 12),
@@ -470,7 +470,10 @@ class TestInstantiation:
             envelope, variables={"tone": "loud", "topic": "x"}
         )
 
-        assert a.states["a"].response_instructions == "Greet in a calm tone about x."
+        assert (
+            a.states["a"].conversation.response_instructions
+            == "Greet in a calm tone about x."
+        )
         assert record_a == {
             "options": {},
             "variables": {"tone": "calm", "topic": "x"},

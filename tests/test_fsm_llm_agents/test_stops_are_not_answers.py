@@ -141,10 +141,12 @@ def _stalled_run() -> RunResult:
                     "ask": {
                         "id": "ask",
                         "description": "ask",
-                        "purpose": "Get the name",
-                        "required_context_keys": ["name"],
-                        "extraction_instructions": "Extract the name.",
-                        "response_instructions": "Ask the name.",
+                        "conversation": {
+                            "purpose": "Get the name",
+                            "required_context_keys": ["name"],
+                            "extraction_instructions": "Extract the name.",
+                            "response_instructions": "Ask the name.",
+                        },
                         "transitions": [
                             {
                                 "target_state": "done",
@@ -156,8 +158,10 @@ def _stalled_run() -> RunResult:
                     "done": {
                         "id": "done",
                         "description": "done",
-                        "purpose": "Thank",
-                        "response_instructions": "Thanks.",
+                        "conversation": {
+                            "purpose": "Thank",
+                            "response_instructions": "Thanks.",
+                        },
                     },
                 },
             }

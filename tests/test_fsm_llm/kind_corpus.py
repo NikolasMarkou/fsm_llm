@@ -59,6 +59,8 @@ from unittest import mock
 
 from pydantic import ValidationError
 
+from tests.state_shapes import raw_state
+
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = (
     Path(__file__).resolve().parent / "fixtures" / "kind_equality_baseline.json"
@@ -123,10 +125,12 @@ def _state(sid: str, **fields: Any) -> dict[str, Any]:
     state: dict[str, Any] = {
         "id": sid,
         "description": f"The {sid} state",
-        "purpose": f"Do the {sid} work",
+        "conversation": {
+            "purpose": f"Do the {sid} work",
+        },
     }
     state.update(fields)
-    return state
+    return raw_state(state)
 
 
 def _go(target: str, **fields: Any) -> dict[str, Any]:
@@ -589,10 +593,10 @@ def _fixture_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
         ),
     ):
         bad = _tool_fsm()
-        bad["states"]["call_model"].update(field)
+        bad["states"]["call_model"]["conversation"] = {"purpose": "p", **field}
         cases[f"refused/completion-with-{label}"] = bad
         host = _synth_fsm()
-        host["states"]["solve"].update(field)
+        host["states"]["solve"]["conversation"] = {"purpose": "p", **field}
         cases[f"refused/synthesize-with-{label}"] = host
     no_edge = _tool_fsm()
     no_edge["states"]["call_model"]["transitions"] = []
@@ -642,7 +646,7 @@ def _fixture_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     reserved = _tool_fsm(result_key="_hidden")
     cases["refused/completion-private-result-key"] = reserved
     data_key = _tool_fsm()
-    data_key["states"]["intake"]["field_extractions"] = [
+    data_key["states"]["intake"]["conversation"]["field_extractions"] = [
         {
             "field_name": "completion_result",
             "field_type": "str",
@@ -663,7 +667,9 @@ def _fixture_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     ]
     cases["lint/completion-uncovered-kind"] = uncovered
     bulk = _tool_fsm()
-    bulk["states"]["intake"]["extraction_instructions"] = "Extract anything useful."
+    bulk["states"]["intake"]["conversation"]["extraction_instructions"] = (
+        "Extract anything useful."
+    )
     cases["lint/completion-then-bulk"] = bulk
     reads = _fsm(
         "Reads",

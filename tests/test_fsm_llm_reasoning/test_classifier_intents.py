@@ -17,6 +17,7 @@ import pytest
 
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.logging import logger
 from fsm_llm.reasoning import solve
@@ -72,7 +73,7 @@ class TestTheFile:
 
     def test_one_entry_carries_the_nine_strategies_in_order(self) -> None:
         state = load_fsm("classifier")["states"]["recommend_strategy"]
-        (entry,) = state["classification_extractions"]
+        (entry,) = state["conversation"]["classification_extractions"]
         assert entry["field_name"] == ContextKeys.RECOMMENDED_REASONING_TYPE
         assert [i["name"] for i in entry["intents"]] == list(STRATEGY_ORDER)
         assert {i["name"] for i in entry["intents"]} == {t.value for t in ReasoningType}
@@ -87,7 +88,10 @@ class TestTheFile:
 
     def test_the_list_of_strategies_is_not_typed_twice(self) -> None:
         state = load_fsm("classifier")["states"]["recommend_strategy"]
-        text = state["extraction_instructions"] + state["purpose"]
+        text = (
+            state["conversation"]["extraction_instructions"]
+            + state["conversation"]["purpose"]
+        )
         assert "available strategies" not in text
         assert not any(f"- {name}:" in text for name in STRATEGY_ORDER)
 
@@ -99,7 +103,9 @@ class TestTheFile:
 
     def test_a_fallback_outside_the_list_is_refused_at_load(self) -> None:
         raw = load_fsm("classifier")
-        entry = raw["states"]["recommend_strategy"]["classification_extractions"][0]
+        entry = raw["states"]["recommend_strategy"]["conversation"][
+            "classification_extractions"
+        ][0]
         entry["fallback_intent"] = "no_such_strategy"
         with pytest.raises(ValueError, match=r"(?i)fallback intent"):
             FSMDefinition(**raw)
@@ -107,14 +113,18 @@ class TestTheFile:
     def test_only_the_recommend_state_classifies(self) -> None:
         states = load_fsm("classifier")["states"]
         classifying = [
-            sid for sid, st in states.items() if st.get("classification_extractions")
+            sid
+            for sid, st in states.items()
+            if raw_conversation(st).get("classification_extractions")
         ]
         assert classifying == ["recommend_strategy"]
 
     def test_every_other_fsm_file_declares_no_classification(self) -> None:
         for name in ("orchestrator", *STRATEGY_ORDER):
             states = load_fsm(name)["states"].values()
-            assert not any(st.get("classification_extractions") for st in states), name
+            assert not any(
+                raw_conversation(st).get("classification_extractions") for st in states
+            ), name
 
 
 class TestOneClassificationRequest:

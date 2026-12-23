@@ -27,9 +27,11 @@ def build_fsm() -> dict:
             "collect": {
                 "id": "collect",
                 "description": "Collect user information",
-                "purpose": "Gather name and role from the user",
-                "extraction_instructions": "Extract user_name and user_role from the message",
-                "response_instructions": "Greet the user and ask for their name and role if not yet provided. If both are provided, confirm them.",
+                "conversation": {
+                    "purpose": "Gather name and role from the user",
+                    "extraction_instructions": "Extract user_name and user_role from the message",
+                    "response_instructions": "Greet the user and ask for their name and role if not yet provided. If both are provided, confirm them.",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -52,9 +54,11 @@ def build_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "Profile complete",
-                "purpose": "Confirm the collected profile",
-                "extraction_instructions": "None",
-                "response_instructions": "Confirm the user's profile with their name and role, then say goodbye",
+                "conversation": {
+                    "purpose": "Confirm the collected profile",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Confirm the user's profile with their name and role, then say goodbye",
+                },
                 "transitions": [],
             },
         },

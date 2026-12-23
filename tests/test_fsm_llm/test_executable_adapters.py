@@ -239,7 +239,9 @@ class TestEachKind:
         first passed the whole suite. Kills: the greeting before the last reply, the first
         reply instead of the last, the greeting fallback dropped."""
         silent_end = _fsm()
-        silent_end["states"]["b"]["response_instructions"] = ""  # "" says nothing
+        silent_end["states"]["b"]["conversation"]["response_instructions"] = (
+            ""  # "" says nothing
+        )
         silent = kc._fsm(
             "Quiet",
             "a",
@@ -634,7 +636,9 @@ class _Pins:
 class TestInstancePinsLog:
     def test_variables_fill_the_body_and_the_record_rebuilds_it(self) -> None:
         fsm = _fsm()
-        fsm["states"]["a"]["response_instructions"] = "Greet the {{tone}} way."
+        fsm["states"]["a"]["conversation"]["response_instructions"] = (
+            "Greet the {{tone}} way."
+        )
         exe = _executable(fsm=fsm, variables=["tone"])
         with pytest.raises(InstantiationError, match="tone"):
             exe.instantiate()  # a declared variable has no value

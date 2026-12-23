@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import inspect
 import io
+import itertools
 import json
 import os
 import stat
 import subprocess
 import sys
 import threading
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, redirect_stdout
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -31,8 +35,10 @@ from fsm_llm.core.definitions import (
     TransitionCondition,
 )
 from fsm_llm.engine.classification import Classifier
+from fsm_llm.engine.turn.pass2 import Pass2Mixin
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.logging import logger
+from tests.state_shapes import raw_state
 
 
 def _mock_llm() -> MagicMock:
@@ -83,8 +89,10 @@ def _ambiguous_then_blocked_fsm(
         "start": State(
             id="start",
             description="Start",
-            purpose="Pick a branch",
-            response_instructions="Respond",
+            conversation={
+                "purpose": "Pick a branch",
+                "response_instructions": "Respond",
+            },
             transitions=[
                 Transition(target_state="a", description="Go to a"),
                 Transition(target_state="b", description="Go to b"),
@@ -94,14 +102,30 @@ def _ambiguous_then_blocked_fsm(
         "a": State(
             id="a",
             description="Branch a",
-            purpose="Wait",
-            response_instructions="Respond",
+            conversation={
+                "purpose": "Wait",
+                "response_instructions": "Respond",
+            },
             transitions=[
                 Transition(target_state="end", description="Done", conditions=[never])
             ],
         ),
-        "b": State(id="b", description="Branch b", purpose="End", transitions=[]),
-        "end": State(id="end", description="End", purpose="End", transitions=[]),
+        "b": State(
+            id="b",
+            description="Branch b",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
+        ),
+        "end": State(
+            id="end",
+            description="End",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
+        ),
     }
     return FSMDefinition(
         name="audit_fsm",
@@ -130,8 +154,10 @@ def _a2_state(transitions: list[Transition]) -> State:
     return State(
         id="start",
         description="start",
-        purpose="route",
-        response_instructions="Respond",
+        conversation={
+            "purpose": "route",
+            "response_instructions": "Respond",
+        },
         transitions=transitions,
     )
 
@@ -185,20 +211,22 @@ def _a3_extraction_fsm(context_keys: list[str] | None = None) -> FSMDefinition:
         "triage": State(
             id="triage",
             description="Triage",
-            purpose="Route the shopper to checkout or browsing",
-            response_instructions="Respond",
-            classification_extractions=[
-                ClassificationExtractionConfig(
-                    field_name="intent",
-                    intents=[
-                        IntentDefinition(name="buy", description="wants to buy"),
-                        IntentDefinition(name="browse", description="just looking"),
-                    ],
-                    fallback_intent="browse",
-                    confidence_threshold=0.5,
-                    context_keys=context_keys,
-                )
-            ],
+            conversation={
+                "purpose": "Route the shopper to checkout or browsing",
+                "response_instructions": "Respond",
+                "classification_extractions": [
+                    ClassificationExtractionConfig(
+                        field_name="intent",
+                        intents=[
+                            IntentDefinition(name="buy", description="wants to buy"),
+                            IntentDefinition(name="browse", description="just looking"),
+                        ],
+                        fallback_intent="browse",
+                        confidence_threshold=0.5,
+                        context_keys=context_keys,
+                    )
+                ],
+            },
             transitions=[
                 Transition(
                     target_state="done",
@@ -212,7 +240,14 @@ def _a3_extraction_fsm(context_keys: list[str] | None = None) -> FSMDefinition:
                 )
             ],
         ),
-        "done": State(id="done", description="Done", purpose="End", transitions=[]),
+        "done": State(
+            id="done",
+            description="Done",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
+        ),
     }
     return FSMDefinition(
         name="a3_fsm", description="A3 FSM", initial_state="triage", states=states
@@ -250,8 +285,10 @@ def _a7_fsm(read_keys: list[str] | None = None) -> FSMDefinition:
         "chat": State(
             id="chat",
             description="Chat",
-            purpose="Talk",
-            response_instructions="Respond",
+            conversation={
+                "purpose": "Talk",
+                "response_instructions": "Respond",
+            },
             context_scope={"read_keys": read_keys} if read_keys else None,
             transitions=[
                 Transition(target_state="vip", description="Gold", conditions=[gold])
@@ -260,8 +297,10 @@ def _a7_fsm(read_keys: list[str] | None = None) -> FSMDefinition:
         "vip": State(
             id="vip",
             description="VIP",
-            purpose="Serve a VIP",
-            response_instructions="Respond",
+            conversation={
+                "purpose": "Serve a VIP",
+                "response_instructions": "Respond",
+            },
             transitions=[],
         ),
     }
@@ -393,20 +432,31 @@ def _c3_fsm() -> FSMDefinition:
         "start": State(
             id="start",
             description="Start",
-            purpose="Begin",
-            response_instructions="Respond",
+            conversation={
+                "purpose": "Begin",
+                "response_instructions": "Respond",
+            },
             transitions=[Transition(target_state="mid", description="Go on")],
         ),
         "mid": State(
             id="mid",
             description="Mid",
-            purpose="Wait",
-            response_instructions="Respond",
+            conversation={
+                "purpose": "Wait",
+                "response_instructions": "Respond",
+            },
             transitions=[
                 Transition(target_state="end", description="Done", conditions=[never])
             ],
         ),
-        "end": State(id="end", description="End", purpose="End", transitions=[]),
+        "end": State(
+            id="end",
+            description="End",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
+        ),
     }
     return FSMDefinition(
         name="c3_fsm", description="C3 FSM", initial_state="start", states=states
@@ -444,13 +494,22 @@ def _blocked_fsm() -> FSMDefinition:
         "start": State(
             id="start",
             description="Start",
-            purpose="Wait",
-            response_instructions="Respond",
+            conversation={
+                "purpose": "Wait",
+                "response_instructions": "Respond",
+            },
             transitions=[
                 Transition(target_state="end", description="Done", conditions=[never])
             ],
         ),
-        "end": State(id="end", description="End", purpose="End", transitions=[]),
+        "end": State(
+            id="end",
+            description="End",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
+        ),
     }
     return FSMDefinition(
         name="audit_2026_09_22",
@@ -491,16 +550,18 @@ def _color_fsm() -> dict:
             "profile": {
                 "id": "profile",
                 "description": "collect color",
-                "purpose": "Learn favorite color",
-                "field_extractions": [
-                    {
-                        "field_name": "favorite_color",
-                        "field_type": "str",
-                        "extraction_instructions": "Favorite color, one word.",
-                        "required": True,
-                    }
-                ],
-                "response_instructions": "Reply in one short sentence.",
+                "conversation": {
+                    "purpose": "Learn favorite color",
+                    "field_extractions": [
+                        {
+                            "field_name": "favorite_color",
+                            "field_type": "str",
+                            "extraction_instructions": "Favorite color, one word.",
+                            "required": True,
+                        }
+                    ],
+                    "response_instructions": "Reply in one short sentence.",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -517,8 +578,10 @@ def _color_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "end",
-                "purpose": "end",
-                "response_instructions": "Say goodbye.",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "Say goodbye.",
+                },
                 "transitions": [],
             },
         },
@@ -555,15 +618,19 @@ def _greeter_fsm(terminal: bool = False) -> dict:
             "chat": {
                 "id": "chat",
                 "description": "chat",
-                "purpose": "Chat briefly",
-                "response_instructions": "Answer in one short sentence.",
+                "conversation": {
+                    "purpose": "Chat briefly",
+                    "response_instructions": "Answer in one short sentence.",
+                },
                 "transitions": transitions,
             },
             "other": {
                 "id": "other",
                 "description": "other",
-                "purpose": "other",
-                "response_instructions": "Say bye.",
+                "conversation": {
+                    "purpose": "other",
+                    "response_instructions": "Say bye.",
+                },
                 "transitions": [],
             },
         },
@@ -584,12 +651,14 @@ def _correction_fsm() -> dict:
             "profile": {
                 "id": "profile",
                 "description": "collect color",
-                "purpose": "Learn favorite color",
-                "required_context_keys": ["favorite_color"],
-                "extraction_instructions": (
-                    "Extract favorite_color (one word) and nickname."
-                ),
-                "response_instructions": "Reply in one short sentence.",
+                "conversation": {
+                    "purpose": "Learn favorite color",
+                    "required_context_keys": ["favorite_color"],
+                    "extraction_instructions": (
+                        "Extract favorite_color (one word) and nickname."
+                    ),
+                    "response_instructions": "Reply in one short sentence.",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -613,8 +682,10 @@ def _correction_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "end",
-                "purpose": "end",
-                "response_instructions": "Say goodbye.",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "Say goodbye.",
+                },
                 "transitions": [],
             },
         },
@@ -627,20 +698,22 @@ def _classified_fsm(explicit_field_extraction: bool = False, topic: bool = False
     state: dict = {
         "id": "triage",
         "description": "classify intent",
-        "purpose": "route",
-        "response_instructions": "Reply briefly.",
-        "classification_extractions": [
-            {
-                "field_name": "intent",
-                "intents": [
-                    {"name": "buy", "description": "wants to purchase"},
-                    {"name": "browse", "description": "just looking"},
-                ],
-                "fallback_intent": "browse",
-                "confidence_threshold": 0.7,
-                "required": False,
-            }
-        ],
+        "conversation": {
+            "purpose": "route",
+            "response_instructions": "Reply briefly.",
+            "classification_extractions": [
+                {
+                    "field_name": "intent",
+                    "intents": [
+                        {"name": "buy", "description": "wants to purchase"},
+                        {"name": "browse", "description": "just looking"},
+                    ],
+                    "fallback_intent": "browse",
+                    "confidence_threshold": 0.7,
+                    "required": False,
+                }
+            ],
+        },
         "transitions": [
             {
                 "target_state": "shop",
@@ -656,9 +729,9 @@ def _classified_fsm(explicit_field_extraction: bool = False, topic: bool = False
         ],
     }
     if topic:
-        state["required_context_keys"] = ["topic"]
+        state["conversation"]["required_context_keys"] = ["topic"]
     if explicit_field_extraction:
-        state["field_extractions"] = [
+        state["conversation"]["field_extractions"] = [
             {
                 "field_name": "intent",
                 "field_type": "str",
@@ -677,8 +750,10 @@ def _classified_fsm(explicit_field_extraction: bool = False, topic: bool = False
             "shop": {
                 "id": "shop",
                 "description": "shop",
-                "purpose": "shop",
-                "response_instructions": "Help shop.",
+                "conversation": {
+                    "purpose": "shop",
+                    "response_instructions": "Help shop.",
+                },
                 "transitions": [],
             },
         },
@@ -711,8 +786,10 @@ def _aiter1_ambiguous_fsm(self_loop: bool = False) -> dict:
         "hub": {
             "id": "hub",
             "description": "hub",
-            "purpose": "route",
-            "response_instructions": "Reply briefly.",
+            "conversation": {
+                "purpose": "route",
+                "response_instructions": "Reply briefly.",
+            },
             "transitions": transitions,
         },
     }
@@ -720,8 +797,10 @@ def _aiter1_ambiguous_fsm(self_loop: bool = False) -> dict:
         states[name] = {
             "id": name,
             "description": name,
-            "purpose": name,
-            "response_instructions": f"Handle {name}.",
+            "conversation": {
+                "purpose": name,
+                "response_instructions": f"Handle {name}.",
+            },
             "transitions": [],
         }
     return {
@@ -870,23 +949,25 @@ def _typed_fsm() -> dict:
             "s": {
                 "id": "s",
                 "description": "d",
-                "purpose": "collect",
-                "extraction_instructions": "Extract years_old and is_subscribed.",
-                "field_extractions": [
-                    {
-                        "field_name": "years_old",
-                        "field_type": "int",
-                        "extraction_instructions": "age",
-                        "required": True,
-                    },
-                    {
-                        "field_name": "is_subscribed",
-                        "field_type": "bool",
-                        "extraction_instructions": "sub",
-                        "required": True,
-                    },
-                ],
-                "response_instructions": "Reply.",
+                "conversation": {
+                    "purpose": "collect",
+                    "extraction_instructions": "Extract years_old and is_subscribed.",
+                    "field_extractions": [
+                        {
+                            "field_name": "years_old",
+                            "field_type": "int",
+                            "extraction_instructions": "age",
+                            "required": True,
+                        },
+                        {
+                            "field_name": "is_subscribed",
+                            "field_type": "bool",
+                            "extraction_instructions": "sub",
+                            "required": True,
+                        },
+                    ],
+                    "response_instructions": "Reply.",
+                },
                 "transitions": [
                     {
                         "target_state": "adult",
@@ -905,8 +986,10 @@ def _typed_fsm() -> dict:
             "adult": {
                 "id": "adult",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "ok",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "ok",
+                },
                 "transitions": [],
             },
         },
@@ -926,9 +1009,11 @@ def _gate_fsm() -> dict:
             "gate": {
                 "id": "gate",
                 "description": "d",
-                "purpose": "verify",
-                "extraction_instructions": "Extract the user's stated details.",
-                "response_instructions": "Reply.",
+                "conversation": {
+                    "purpose": "verify",
+                    "extraction_instructions": "Extract the user's stated details.",
+                    "response_instructions": "Reply.",
+                },
                 "transitions": [
                     {
                         "target_state": "admin",
@@ -947,8 +1032,10 @@ def _gate_fsm() -> dict:
             "admin": {
                 "id": "admin",
                 "description": "d",
-                "purpose": "admin",
-                "response_instructions": "Admin area.",
+                "conversation": {
+                    "purpose": "admin",
+                    "response_instructions": "Admin area.",
+                },
                 "transitions": [],
             },
         },
@@ -971,8 +1058,10 @@ def _reentry_fsm() -> dict:
             "chat": {
                 "id": "chat",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "Reply.",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "Reply.",
+                },
                 "transitions": [
                     {"target_state": "chat", "description": "stay", "priority": 100},
                     {"target_state": "done", "description": "bye", "priority": 100},
@@ -981,8 +1070,10 @@ def _reentry_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "Bye.",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "Bye.",
+                },
                 "transitions": [],
             },
         },
@@ -1098,7 +1189,7 @@ class _PromptSpy:
 def _declared_secret_fsm() -> dict:
     """`password` is a DECLARED per-field extraction; `favorite_color` is benign."""
     fsm = _correction_fsm()
-    fsm["states"]["profile"]["field_extractions"] = [
+    fsm["states"]["profile"]["conversation"]["field_extractions"] = [
         {
             "field_name": "favorite_color",
             "field_type": "str",
@@ -1177,7 +1268,7 @@ def _classified_bulk_fsm() -> dict:
     """ra02: `intent` is classification-owned (threshold 0.7) and gates the only
     transition; the state also has `extraction_instructions` (bulk pass runs)."""
     fsm = _classified_fsm()
-    fsm["states"]["triage"]["extraction_instructions"] = (
+    fsm["states"]["triage"]["conversation"]["extraction_instructions"] = (
         "Extract the intent the user expresses and any topic."
     )
     return fsm
@@ -1247,10 +1338,15 @@ def _back_edge_fsm(name_extra_required: list[str] | None = None) -> dict:
             "name": {
                 "id": "name",
                 "description": "collect name",
-                "purpose": "collect name",
-                "extraction_instructions": "Extract the user's full name.",
-                "required_context_keys": ["full_name", *(name_extra_required or [])],
-                "response_instructions": "Ask for name.",
+                "conversation": {
+                    "purpose": "collect name",
+                    "extraction_instructions": "Extract the user's full name.",
+                    "required_context_keys": [
+                        "full_name",
+                        *(name_extra_required or []),
+                    ],
+                    "response_instructions": "Ask for name.",
+                },
                 "transitions": [
                     {
                         "target_state": "email",
@@ -1265,13 +1361,15 @@ def _back_edge_fsm(name_extra_required: list[str] | None = None) -> dict:
             "email": {
                 "id": "email",
                 "description": "collect email",
-                "purpose": "collect email",
-                "extraction_instructions": (
-                    "Extract the email and whether the user wants to change "
-                    "their name (wants_name_change)."
-                ),
-                "required_context_keys": ["email"],
-                "response_instructions": "Ask for email.",
+                "conversation": {
+                    "purpose": "collect email",
+                    "extraction_instructions": (
+                        "Extract the email and whether the user wants to change "
+                        "their name (wants_name_change)."
+                    ),
+                    "required_context_keys": ["email"],
+                    "response_instructions": "Ask for email.",
+                },
                 "transitions": [
                     {
                         "target_state": "name",
@@ -1295,8 +1393,10 @@ def _back_edge_fsm(name_extra_required: list[str] | None = None) -> dict:
             "done": {
                 "id": "done",
                 "description": "end",
-                "purpose": "end",
-                "response_instructions": "Done.",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "Done.",
+                },
                 "transitions": [],
             },
         },
@@ -1351,8 +1451,10 @@ _TWO_STATE = {
         "s": {
             "id": "s",
             "description": "d",
-            "purpose": "p",
-            "response_instructions": "hi",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "hi",
+            },
             "transitions": [
                 {"target_state": "e", "description": "go", "priority": 100}
             ],
@@ -1360,8 +1462,10 @@ _TWO_STATE = {
         "e": {
             "id": "e",
             "description": "d",
-            "purpose": "p",
-            "response_instructions": "bye",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "bye",
+            },
         },
     },
 }
@@ -1376,10 +1480,18 @@ def _fsm() -> dict[str, Any]:
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "p",
+                "conversation": {
+                    "purpose": "p",
+                },
                 "transitions": [{"target_state": "b", "description": "go"}],
             },
-            "b": {"id": "b", "description": "b", "purpose": "p"},
+            "b": {
+                "id": "b",
+                "description": "b",
+                "conversation": {
+                    "purpose": "p",
+                },
+            },
         },
     }
 
@@ -1483,13 +1595,15 @@ def _chain(error: BaseException) -> list[type[BaseException]]:
 
 
 def _state(state_id: str, **extra: Any) -> dict[str, Any]:
-    return {
-        "id": state_id,
-        "description": f"The {state_id} state",
-        "purpose": f"Do the {state_id} work",
-        "response_instructions": "",
-        **extra,
-    }
+    return raw_state(
+        {
+            "id": state_id,
+            "description": f"The {state_id} state",
+            "purpose": f"Do the {state_id} work",
+            "response_instructions": "",
+            **extra,
+        }
+    )
 
 
 def _child_env(**extra: str) -> dict[str, str]:
@@ -1511,10 +1625,12 @@ def _plain_state(**fields: Any) -> State:
     base: dict[str, Any] = {
         "id": "s",
         "description": "d",
-        "purpose": "p",
+        "conversation": {
+            "purpose": "p",
+        },
         "transitions": [{"target_state": "t", "description": "go"}],
     }
-    return State(**{**base, **fields})
+    return State(**raw_state({**base, **fields}))
 
 
 def configure_mock_extract_field(mock_llm, mock_data=None):
@@ -1620,3 +1736,21 @@ def executor_table_without(kind: str):
         if name != kind:
             table.register(name, executor)
     return table
+
+
+@contextlib.contextmanager
+def before_pass_two(hook: Callable[[], Any], at: int = 1) -> Iterator[None]:
+    """Run *hook* (awaited when it returns an awaitable) before the *at*-th Pass 2 inside the
+    block: the turn has moved and its records are written, and it can still roll back."""
+    real = Pass2Mixin._execute_response_generation_pass
+    seen = itertools.count(1)
+
+    async def hooked(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if next(seen) == at:
+            waited = hook()
+            if inspect.isawaitable(waited):
+                await waited
+        return await real(self, *args, **kwargs)
+
+    with patch.object(Pass2Mixin, "_execute_response_generation_pass", hooked):
+        yield

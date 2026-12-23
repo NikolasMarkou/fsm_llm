@@ -183,8 +183,7 @@ def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
     # The log carries internal keys only by this allow-list read from the running definition, never by prefix or a deny-list (a blob could forge a grant at restore).
     names: list[str] = []
     for state in definition.states.values():
-        field = kind_of(state).config_field
-        config = getattr(state, field, None) if field else None
+        config = getattr(state, kind_of(state).config_field, None)
         for attribute in _KIND_KEY_FIELDS:
             name = getattr(config, attribute, None)
             if isinstance(name, str) and name and name not in names:

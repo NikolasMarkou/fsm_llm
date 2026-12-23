@@ -35,6 +35,7 @@ from pydantic import BaseModel
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.core.definitions import AgentError, DataExtractionResponse
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
@@ -247,10 +248,12 @@ class TestStructuredOutput:
         plain_states = fsm_for_run(plain, "go", None)["states"]
         assert structured["conclude"]["transitions"] == []
         assert not {"done_ok", "done_forced", "done_stalled"} & set(structured)
-        assert structured["conclude"]["required_context_keys"] == ["value"]
+        assert structured["conclude"]["conversation"]["required_context_keys"] == [
+            "value"
+        ]
         assert plain_states["conclude"]["transitions"]
         assert {"done_ok", "done_forced", "done_stalled"} <= set(plain_states)
-        assert plain_states["conclude"]["required_context_keys"] == []
+        assert plain_states["conclude"]["conversation"]["required_context_keys"] == []
 
     def test_the_handler_reflexion_names_no_schema_field_and_neither_does_the_graph(
         self,
@@ -263,7 +266,7 @@ class TestStructuredOutput:
             config=_config(Out),
         )
         conclude = fsm_for_run(agent, "go", None)["states"]["conclude"]
-        assert not conclude.get("required_context_keys")
+        assert not raw_conversation(conclude).get("required_context_keys")
         assert conclude["transitions"] == []
 
     def test_a_forced_stop_with_a_schema_keeps_the_stop_reason_and_the_answer(self):
@@ -302,21 +305,27 @@ class TestTheClassificationVariant:
 
     def test_the_variant_replaces_the_typed_tool_name_by_a_classification(self):
         think = self._states(True)["think"]
-        assert [f["field_name"] for f in think["field_extractions"]] == [
+        assert [
+            f["field_name"] for f in think["conversation"]["field_extractions"]
+        ] == [
             "tool_input",
             "should_terminate",
         ]
-        (entry,) = think["classification_extractions"]
+        (entry,) = think["conversation"]["classification_extractions"]
         assert entry["field_name"] == "tool_name"
         assert [i["name"] for i in entry["intents"]] == ["search", "calc", "none"]
         assert entry["fallback_intent"] == "none"
-        assert think["extraction_instructions"]  # the bulk pass of the variant
+        assert think["conversation"][
+            "extraction_instructions"
+        ]  # the bulk pass of the variant
 
     def test_the_default_run_keeps_the_typed_field(self):
         think = self._states(False)["think"]
-        assert "classification_extractions" not in think
-        assert think["field_extractions"][0]["field_name"] == "tool_name"
-        assert think["extraction_instructions"] == ""
+        assert "classification_extractions" not in raw_conversation(think)
+        assert (
+            think["conversation"]["field_extractions"][0]["field_name"] == "tool_name"
+        )
+        assert think["conversation"]["extraction_instructions"] == ""
 
     def test_the_trace_thought_is_the_extracted_reasoning_only_in_the_variant(self):
         plain = self._states(False)["recorded"]["set"]["agent_trace"]["merge"][1]["obj"]
@@ -358,7 +367,7 @@ class TestTheClassificationVariant:
         )
         states = fsm_for_run(agent, "go", None)["states"]
         assert states["conclude"]["transitions"] == []
-        assert "classification_extractions" in states["think"]
+        assert "classification_extractions" in raw_conversation(states["think"])
 
 
 class TestWhatGraphModeRefuses:

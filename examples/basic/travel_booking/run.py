@@ -31,9 +31,11 @@ def build_fsm() -> dict:
             "destination": {
                 "id": "destination",
                 "description": "Collect travel destination preferences",
-                "purpose": "Understand where the client wants to go",
-                "extraction_instructions": "Extract 'destination' (city or country) and 'travel_dates' (when they want to travel).",
-                "response_instructions": "Welcome the traveler to Wanderlust Premium Travel Agency. Your agency partners with over 200 luxury hotels across 45 countries and has exclusive airline deals with Emirates, Singapore Airlines, and Lufthansa for premium cabin upgrades. Three package tiers are available: Explorer ($2,000-$5,000), Premium ($5,000-$12,000), and Ultra ($12,000-$30,000) per person. All packages include travel insurance, airport transfers, and 24/7 concierge support. Popular destinations this season: Kyoto for cherry blossoms, Amalfi Coast for Mediterranean escapes, Patagonia for adventure, and the Maldives for beach retreats. Group bookings of 4+ get 15% off. Ask where and when they'd like to travel.",
+                "conversation": {
+                    "purpose": "Understand where the client wants to go",
+                    "extraction_instructions": "Extract 'destination' (city or country) and 'travel_dates' (when they want to travel).",
+                    "response_instructions": "Welcome the traveler to Wanderlust Premium Travel Agency. Your agency partners with over 200 luxury hotels across 45 countries and has exclusive airline deals with Emirates, Singapore Airlines, and Lufthansa for premium cabin upgrades. Three package tiers are available: Explorer ($2,000-$5,000), Premium ($5,000-$12,000), and Ultra ($12,000-$30,000) per person. All packages include travel insurance, airport transfers, and 24/7 concierge support. Popular destinations this season: Kyoto for cherry blossoms, Amalfi Coast for Mediterranean escapes, Patagonia for adventure, and the Maldives for beach retreats. Group bookings of 4+ get 15% off. Ask where and when they'd like to travel.",
+                },
                 "transitions": [
                     {
                         "target_state": "preferences",
@@ -51,9 +53,11 @@ def build_fsm() -> dict:
             "preferences": {
                 "id": "preferences",
                 "description": "Collect travel preferences and budget",
-                "purpose": "Understand accommodation and budget needs",
-                "extraction_instructions": "Extract 'num_travelers' (number of people) and 'budget_tier' (explorer, premium, or ultra).",
-                "response_instructions": "Ask about the number of travelers and preferred budget tier. Describe the three package tiers available.",
+                "conversation": {
+                    "purpose": "Understand accommodation and budget needs",
+                    "extraction_instructions": "Extract 'num_travelers' (number of people) and 'budget_tier' (explorer, premium, or ultra).",
+                    "response_instructions": "Ask about the number of travelers and preferred budget tier. Describe the three package tiers available.",
+                },
                 "transitions": [
                     {
                         "target_state": "activities",
@@ -71,9 +75,11 @@ def build_fsm() -> dict:
             "activities": {
                 "id": "activities",
                 "description": "Collect activity and interest preferences",
-                "purpose": "Plan activities based on interests",
-                "extraction_instructions": "Extract 'interests' (what activities they enjoy) and 'special_requests' (any special needs).",
-                "response_instructions": "Ask about preferred activities and any special requirements like dietary needs or accessibility.",
+                "conversation": {
+                    "purpose": "Plan activities based on interests",
+                    "extraction_instructions": "Extract 'interests' (what activities they enjoy) and 'special_requests' (any special needs).",
+                    "response_instructions": "Ask about preferred activities and any special requirements like dietary needs or accessibility.",
+                },
                 "transitions": [
                     {
                         "target_state": "confirmation",
@@ -91,9 +97,11 @@ def build_fsm() -> dict:
             "confirmation": {
                 "id": "confirmation",
                 "description": "Confirm and summarize booking",
-                "purpose": "Present the complete travel plan",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the complete travel plan: destination, dates, number of travelers, budget tier, interests, and special requests. Provide an estimated price range.",
+                "conversation": {
+                    "purpose": "Present the complete travel plan",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the complete travel plan: destination, dates, number of travelers, budget tier, interests, and special requests. Provide an estimated price range.",
+                },
                 "transitions": [],
             },
         },

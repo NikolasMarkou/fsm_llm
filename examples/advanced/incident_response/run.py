@@ -37,9 +37,11 @@ def build_fsm() -> dict:
             "incident_report": {
                 "id": "incident_report",
                 "description": "Capture initial incident report",
-                "purpose": "Document what happened and initial impact",
-                "extraction_instructions": "Extract 'incident_title' (brief description) and 'affected_service' (which service/system is impacted).",
-                "response_instructions": "Acknowledge the incident report. Incident management follows ITIL v4 with 4 severity levels: SEV-1 (critical, 100+ clients, full outage, 15-min response, CTO notification), SEV-2 (major, 10+ clients, degraded, 30-min response, VP notification), SEV-3 (moderate, 1-10 clients, 2-hour response, manager notification), SEV-4 (low, minor with workaround, 8-hour response). The response team has 4 on-call rotations: NOC, Application Support, DBA, and Security, each with primary and secondary engineers. War room activates for SEV-1/2 with 15-min status updates. Post-incident reviews: 48 hours for SEV-1/2, 1 week for SEV-3. Tools: PagerDuty (alerting), Jira (tracking), Slack #incident-response. MTTR targets: SEV-1 (1 hour), SEV-2 (4 hours), SEV-3 (24 hours), SEV-4 (72 hours). Ask for a brief title and which service is affected.",
+                "conversation": {
+                    "purpose": "Document what happened and initial impact",
+                    "extraction_instructions": "Extract 'incident_title' (brief description) and 'affected_service' (which service/system is impacted).",
+                    "response_instructions": "Acknowledge the incident report. Incident management follows ITIL v4 with 4 severity levels: SEV-1 (critical, 100+ clients, full outage, 15-min response, CTO notification), SEV-2 (major, 10+ clients, degraded, 30-min response, VP notification), SEV-3 (moderate, 1-10 clients, 2-hour response, manager notification), SEV-4 (low, minor with workaround, 8-hour response). The response team has 4 on-call rotations: NOC, Application Support, DBA, and Security, each with primary and secondary engineers. War room activates for SEV-1/2 with 15-min status updates. Post-incident reviews: 48 hours for SEV-1/2, 1 week for SEV-3. Tools: PagerDuty (alerting), Jira (tracking), Slack #incident-response. MTTR targets: SEV-1 (1 hour), SEV-2 (4 hours), SEV-3 (24 hours), SEV-4 (72 hours). Ask for a brief title and which service is affected.",
+                },
                 "transitions": [
                     {
                         "target_state": "severity_assessment",
@@ -57,9 +59,11 @@ def build_fsm() -> dict:
             "severity_assessment": {
                 "id": "severity_assessment",
                 "description": "Assess severity and impact",
-                "purpose": "Classify incident severity level",
-                "extraction_instructions": "Extract 'severity_level' (SEV-1, SEV-2, SEV-3, or SEV-4) and 'clients_affected' (number of clients impacted).",
-                "response_instructions": "Assess the severity. Ask how many clients are affected. Apply severity criteria: SEV-1 (100+ clients, full outage), SEV-2 (10+, degraded), SEV-3 (1-10, partial), SEV-4 (minor, workaround exists).",
+                "conversation": {
+                    "purpose": "Classify incident severity level",
+                    "extraction_instructions": "Extract 'severity_level' (SEV-1, SEV-2, SEV-3, or SEV-4) and 'clients_affected' (number of clients impacted).",
+                    "response_instructions": "Assess the severity. Ask how many clients are affected. Apply severity criteria: SEV-1 (100+ clients, full outage), SEV-2 (10+, degraded), SEV-3 (1-10, partial), SEV-4 (minor, workaround exists).",
+                },
                 "transitions": [
                     {
                         "target_state": "response_team",
@@ -77,9 +81,11 @@ def build_fsm() -> dict:
             "response_team": {
                 "id": "response_team",
                 "description": "Assign response team",
-                "purpose": "Identify the right team and escalation path",
-                "extraction_instructions": "Extract 'primary_team' (NOC, application, database, or security) and 'root_cause_hypothesis' (initial theory on cause).",
-                "response_instructions": "Based on the affected service, recommend which team should respond (NOC, Application Support, DBA, or Security). Ask for an initial root cause hypothesis.",
+                "conversation": {
+                    "purpose": "Identify the right team and escalation path",
+                    "extraction_instructions": "Extract 'primary_team' (NOC, application, database, or security) and 'root_cause_hypothesis' (initial theory on cause).",
+                    "response_instructions": "Based on the affected service, recommend which team should respond (NOC, Application Support, DBA, or Security). Ask for an initial root cause hypothesis.",
+                },
                 "transitions": [
                     {
                         "target_state": "resolution_tracking",
@@ -97,9 +103,11 @@ def build_fsm() -> dict:
             "resolution_tracking": {
                 "id": "resolution_tracking",
                 "description": "Track resolution progress",
-                "purpose": "Document actions taken and current status",
-                "extraction_instructions": "Extract 'actions_taken' (what has been done so far) and 'current_status' (ongoing, mitigated, or resolved).",
-                "response_instructions": "Ask what actions have been taken so far and the current status. Reference MTTR targets for their severity level. Ask about next steps.",
+                "conversation": {
+                    "purpose": "Document actions taken and current status",
+                    "extraction_instructions": "Extract 'actions_taken' (what has been done so far) and 'current_status' (ongoing, mitigated, or resolved).",
+                    "response_instructions": "Ask what actions have been taken so far and the current status. Reference MTTR targets for their severity level. Ask about next steps.",
+                },
                 "transitions": [
                     {
                         "target_state": "incident_summary",
@@ -117,9 +125,11 @@ def build_fsm() -> dict:
             "incident_summary": {
                 "id": "incident_summary",
                 "description": "Generate incident summary",
-                "purpose": "Present complete incident record",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the incident: title, service, severity, clients affected, response team, root cause hypothesis, actions taken, and current status. Include post-incident review timeline and lessons learned recommendations.",
+                "conversation": {
+                    "purpose": "Present complete incident record",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the incident: title, service, severity, clients affected, response team, root cause hypothesis, actions taken, and current status. Include post-incident review timeline and lessons learned recommendations.",
+                },
                 "transitions": [],
             },
         },

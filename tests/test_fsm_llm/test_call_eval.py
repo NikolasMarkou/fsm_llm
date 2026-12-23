@@ -24,6 +24,7 @@ from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.state_shapes import raw_state
 
 CALLS: list[tuple[str, Any]] = []
 
@@ -104,13 +105,15 @@ def edge(target: str, priority: int, logic: Any, key: str = "call_result") -> di
 
 
 def state(state_id: str, **extra: Any) -> dict[str, Any]:
-    return {
-        "id": state_id,
-        "description": state_id,
-        "purpose": state_id,
-        "response_instructions": "",
-        **extra,
-    }
+    return raw_state(
+        {
+            "id": state_id,
+            "description": state_id,
+            "purpose": state_id,
+            "response_instructions": "",
+            **extra,
+        }
+    )
 
 
 def call_graph(call: dict[str, Any], name: str = "Procedure") -> dict[str, Any]:

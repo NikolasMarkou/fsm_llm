@@ -17,6 +17,7 @@ from typing import Any
 from fsm_llm import API
 from fsm_llm.context.layout import ResponseGenerationPromptBuilder
 from fsm_llm.core.definitions import FSMDefinition, FSMInstance
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm import role_overlay_corpus as roc
 
@@ -27,7 +28,7 @@ _INSTRUCTIONS = "Cite one figure per reply"
 
 
 def _state(sid: str, **fields: Any) -> dict[str, Any]:
-    return {"id": sid, "description": sid, "purpose": sid, **fields}
+    return raw_state({"id": sid, "description": sid, "purpose": sid, **fields})
 
 
 def _double() -> Any:

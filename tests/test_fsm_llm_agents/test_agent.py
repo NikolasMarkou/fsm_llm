@@ -78,7 +78,13 @@ class TestConstruction:
                         "initial_state": "a",
                         "persona": "p",
                         "states": {
-                            "a": {"id": "a", "description": "d", "purpose": "p"}
+                            "a": {
+                                "id": "a",
+                                "description": "d",
+                                "conversation": {
+                                    "purpose": "p",
+                                },
+                            }
                         },
                     },
                     "agent": {},

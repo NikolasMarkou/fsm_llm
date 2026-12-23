@@ -36,12 +36,10 @@ _ORDERED = frozenset({">", ">=", "<", "<="})
 _FSM_TOP = frozenset(
     {"name", "description", "initial_state", "version", "states", "persona"}
 )
-_STATE_KEYS = frozenset(
+_STATE_KEYS = frozenset({"id", "description", "conversation", "transitions"})
+_FORM_KEYS = frozenset(
     {
-        "id",
-        "description",
         "purpose",
-        "transitions",
         "response_instructions",
         "extraction_instructions",
         "required_context_keys",
@@ -150,9 +148,17 @@ def _read_state(
         why.append(
             f"state {quote(sid)} uses the field {quote(extra)}, which the builder cannot write"
         )
+    form = st.get("conversation")
+    if not isinstance(form, dict):
+        why.append(f"state {quote(sid)} has no conversation, which the builder writes")
+        form = {}
+    for extra in sorted(set(form) - _FORM_KEYS, key=str):
+        why.append(
+            f"state {quote(sid)} uses the field {quote(extra)}, which the builder cannot write"
+        )
     if st.get("id", sid) != sid:
         why.append(f"state {quote(sid)} has the id {quote(st.get('id'))}")
-    entries = st.get("field_extractions") or []
+    entries = form.get("field_extractions") or []
     if not isinstance(entries, list):
         why.append(f"state {quote(sid)} has field_extractions that are not a list")
         entries = []
@@ -165,7 +171,7 @@ def _read_state(
             why.append(
                 f"state {quote(sid)} has a field_extractions entry the builder does not write"
             )
-    if entries and st.get("extraction_instructions"):
+    if entries and form.get("extraction_instructions"):
         why.append(
             f"state {quote(sid)} has extraction text both at state level and per key"
         )
@@ -264,18 +270,19 @@ def read_fsm(
     out_edges: list[dict[str, Any]] = []
     for sid in order:
         st = states[sid]
-        entries = st.get("field_extractions") or []
-        text = st.get("extraction_instructions") or (
+        form = st["conversation"]
+        entries = form.get("field_extractions") or []
+        text = form.get("extraction_instructions") or (
             entry_text(entries[0]) if entries else ""
         )
         out_states.append(
             {
                 "state_id": sid,
                 "description": st.get("description", ""),
-                "purpose": st.get("purpose", ""),
+                "purpose": form.get("purpose", ""),
                 "extraction_instructions": text,
-                "response_instructions": st.get("response_instructions") or "",
-                "required_context_keys": list(st.get("required_context_keys") or []),
+                "response_instructions": form.get("response_instructions") or "",
+                "required_context_keys": list(form.get("required_context_keys") or []),
                 **(
                     {"role": st["role"]} if roles is not None and st.get("role") else {}
                 ),

@@ -30,9 +30,11 @@ def build_fsm() -> dict:
             "patient_info": {
                 "id": "patient_info",
                 "description": "Collect basic patient information",
-                "purpose": "Gather name and date of birth",
-                "extraction_instructions": "Extract 'patient_name' (full name) and 'date_of_birth' from the message.",
-                "response_instructions": "Welcome the new patient to Riverside Family Health Center. The clinic has departments in family medicine, internal medicine, orthopedics, and dermatology, serving approximately 2,500 patients monthly with 15 physicians on staff. The clinic requires patient name, date of birth, and insurance information before scheduling. Accepted insurance plans include BlueCross, Aetna, UnitedHealth, Cigna, and Medicare/Medicaid. Self-pay patients receive a 20% discount. Average wait times are 15 minutes for scheduled appointments. Same-day urgent appointments are available Monday-Friday 8am-6pm and Saturday 9am-1pm. Ask for their full name and date of birth.",
+                "conversation": {
+                    "purpose": "Gather name and date of birth",
+                    "extraction_instructions": "Extract 'patient_name' (full name) and 'date_of_birth' from the message.",
+                    "response_instructions": "Welcome the new patient to Riverside Family Health Center. The clinic has departments in family medicine, internal medicine, orthopedics, and dermatology, serving approximately 2,500 patients monthly with 15 physicians on staff. The clinic requires patient name, date of birth, and insurance information before scheduling. Accepted insurance plans include BlueCross, Aetna, UnitedHealth, Cigna, and Medicare/Medicaid. Self-pay patients receive a 20% discount. Average wait times are 15 minutes for scheduled appointments. Same-day urgent appointments are available Monday-Friday 8am-6pm and Saturday 9am-1pm. Ask for their full name and date of birth.",
+                },
                 "transitions": [
                     {
                         "target_state": "symptoms",
@@ -50,9 +52,11 @@ def build_fsm() -> dict:
             "symptoms": {
                 "id": "symptoms",
                 "description": "Collect primary symptoms",
-                "purpose": "Understand reason for visit",
-                "extraction_instructions": "Extract 'primary_symptom' (main complaint) and 'symptom_duration' (how long).",
-                "response_instructions": "Ask about their primary reason for visiting. What symptoms are they experiencing and for how long?",
+                "conversation": {
+                    "purpose": "Understand reason for visit",
+                    "extraction_instructions": "Extract 'primary_symptom' (main complaint) and 'symptom_duration' (how long).",
+                    "response_instructions": "Ask about their primary reason for visiting. What symptoms are they experiencing and for how long?",
+                },
                 "transitions": [
                     {
                         "target_state": "insurance",
@@ -70,9 +74,11 @@ def build_fsm() -> dict:
             "insurance": {
                 "id": "insurance",
                 "description": "Collect insurance information",
-                "purpose": "Verify insurance coverage",
-                "extraction_instructions": "Extract 'insurance_provider' (company name) and 'member_id' (insurance ID number).",
-                "response_instructions": "Ask for their insurance provider and member ID. Mention accepted plans: BlueCross, Aetna, UnitedHealth, Cigna, Medicare/Medicaid. Self-pay gets 20% discount.",
+                "conversation": {
+                    "purpose": "Verify insurance coverage",
+                    "extraction_instructions": "Extract 'insurance_provider' (company name) and 'member_id' (insurance ID number).",
+                    "response_instructions": "Ask for their insurance provider and member ID. Mention accepted plans: BlueCross, Aetna, UnitedHealth, Cigna, Medicare/Medicaid. Self-pay gets 20% discount.",
+                },
                 "transitions": [
                     {
                         "target_state": "confirmation",
@@ -90,9 +96,11 @@ def build_fsm() -> dict:
             "confirmation": {
                 "id": "confirmation",
                 "description": "Confirm intake information",
-                "purpose": "Summarize and confirm all collected data",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize all collected information: patient name, DOB, symptoms, duration, insurance. Confirm the appointment at Riverside Family Health Center.",
+                "conversation": {
+                    "purpose": "Summarize and confirm all collected data",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize all collected information: patient name, DOB, symptoms, duration, insurance. Confirm the appointment at Riverside Family Health Center.",
+                },
                 "transitions": [],
             },
         },

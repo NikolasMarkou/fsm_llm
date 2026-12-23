@@ -395,9 +395,11 @@ _CHAT_FSM: dict = {
         "ask": {
             "id": "ask",
             "description": "Ask for the name",
-            "purpose": "Learn the user's name",
-            "response_instructions": "Ask for the user's name",
-            "required_context_keys": ["name"],
+            "conversation": {
+                "purpose": "Learn the user's name",
+                "response_instructions": "Ask for the user's name",
+                "required_context_keys": ["name"],
+            },
             "transitions": [
                 {
                     "target_state": "greet",
@@ -415,8 +417,10 @@ _CHAT_FSM: dict = {
         "greet": {
             "id": "greet",
             "description": "Greet by name",
-            "purpose": "Greet the user",
-            "response_instructions": "Greet the user by name",
+            "conversation": {
+                "purpose": "Greet the user",
+                "response_instructions": "Greet the user by name",
+            },
         },
     },
 }

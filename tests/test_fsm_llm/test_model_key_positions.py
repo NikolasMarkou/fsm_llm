@@ -16,6 +16,7 @@ import pytest
 from fsm_llm.core.verify.eval_gate import judge_eval_graph, read_graph_value
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
+from tests.state_shapes import raw_state
 
 
 def _edge(*conditions: dict[str, Any]) -> dict[str, Any]:
@@ -33,8 +34,15 @@ def _graph(start: dict[str, Any], handler_only: tuple[str, ...] = ()) -> dict[st
         "initial_state": "a",
         "handler_only_keys": list(handler_only),
         "states": {
-            "a": {"id": "a", "description": "a", "purpose": "p", **first},
-            "b": {"id": "b", "description": "b", "purpose": "p", "say": "ok"},
+            "a": raw_state({"id": "a", "description": "a", "purpose": "p", **first}),
+            "b": {
+                "id": "b",
+                "description": "b",
+                "conversation": {
+                    "purpose": "p",
+                    "say": "ok",
+                },
+            },
         },
     }
 

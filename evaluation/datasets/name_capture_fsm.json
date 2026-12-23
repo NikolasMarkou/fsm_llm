@@ -7,10 +7,12 @@
     "ask_name": {
       "id": "ask_name",
       "description": "Ask for the user's name",
-      "purpose": "Learn the user's first name",
-      "extraction_instructions": "Extract the user's first name as 'user_name'. Leave it empty if the user has not said their name.",
-      "response_instructions": "Ask the user for their first name.",
-      "required_context_keys": ["user_name"],
+      "conversation": {
+        "purpose": "Learn the user's first name",
+        "extraction_instructions": "Extract the user's first name as 'user_name'. Leave it empty if the user has not said their name.",
+        "response_instructions": "Ask the user for their first name.",
+        "required_context_keys": ["user_name"]
+      },
       "transitions": [
         {
           "target_state": "welcome",
@@ -29,8 +31,10 @@
     "welcome": {
       "id": "welcome",
       "description": "Welcome the user by name",
-      "purpose": "Greet the user by name and end the conversation",
-      "response_instructions": "Welcome the user by their name and say goodbye."
+      "conversation": {
+        "purpose": "Greet the user by name and end the conversation",
+        "response_instructions": "Welcome the user by their name and say goodbye."
+      }
     }
   }
 }

@@ -34,7 +34,9 @@ def _minimal_fsm_dict():
             "start": {
                 "id": "start",
                 "description": "Start state",
-                "purpose": "Begin",
+                "conversation": {
+                    "purpose": "Begin",
+                },
                 "transitions": [
                     {
                         "target_state": "end",
@@ -45,7 +47,9 @@ def _minimal_fsm_dict():
             "end": {
                 "id": "end",
                 "description": "End state",
-                "purpose": "Finish",
+                "conversation": {
+                    "purpose": "Finish",
+                },
                 "transitions": [],
             },
         },

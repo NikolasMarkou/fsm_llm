@@ -152,15 +152,17 @@ def good_fsm() -> dict[str, Any]:
             "ask": {
                 "id": "ask",
                 "description": "ask for the answer",
-                "purpose": "get the answer",
-                "response_instructions": "Ask for the answer",
-                "field_extractions": [
-                    {
-                        "field_name": "answer",
-                        "field_type": "str",
-                        "extraction_instructions": "The user's answer",
-                    }
-                ],
+                "conversation": {
+                    "purpose": "get the answer",
+                    "response_instructions": "Ask for the answer",
+                    "field_extractions": [
+                        {
+                            "field_name": "answer",
+                            "field_type": "str",
+                            "extraction_instructions": "The user's answer",
+                        }
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -178,8 +180,10 @@ def good_fsm() -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "finished",
-                "purpose": "wrap up",
-                "response_instructions": "Thank the user",
+                "conversation": {
+                    "purpose": "wrap up",
+                    "response_instructions": "Thank the user",
+                },
             },
         },
     }
@@ -203,8 +207,10 @@ def stuck_fsm() -> dict[str, Any]:
     fsm["states"]["mid"] = {
         "id": "mid",
         "description": "confirm",
-        "purpose": "confirm",
-        "response_instructions": "Confirm the answer",
+        "conversation": {
+            "purpose": "confirm",
+            "response_instructions": "Confirm the answer",
+        },
         "transitions": [
             {
                 "target_state": "done",
@@ -274,8 +280,10 @@ def host_fsm(
         return {
             "id": state,
             "description": state,
-            "purpose": state,
-            "response_instructions": text,
+            "conversation": {
+                "purpose": state,
+                "response_instructions": text,
+            },
         }
 
     return {
@@ -287,15 +295,15 @@ def host_fsm(
             greet: {
                 "id": greet,
                 "description": "greet",
-                "purpose": "greet",
-                "response_instructions": greet_text,
+                "conversation": {
+                    "purpose": "greet",
+                    "response_instructions": greet_text,
+                },
                 "transitions": [{"target_state": work, "description": "go"}],
             },
             work: {
                 "id": work,
                 "description": work_description,
-                "purpose": work_description,
-                "response_instructions": "",
                 "synthesize": {
                     "goal": goal,
                     "inputs": inputs,

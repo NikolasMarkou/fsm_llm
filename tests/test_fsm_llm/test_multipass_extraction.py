@@ -68,12 +68,14 @@ def _make_state(
     return State(
         id=state_id,
         description=f"{state_id} description",
-        purpose=purpose,
+        conversation={
+            "purpose": purpose,
+            "required_context_keys": required_context_keys,
+            "extraction_retries": extraction_retries,
+            "extraction_confidence_threshold": extraction_confidence_threshold,
+            "extraction_instructions": extraction_instructions,
+        },
         transitions=transitions or [],
-        required_context_keys=required_context_keys,
-        extraction_retries=extraction_retries,
-        extraction_confidence_threshold=extraction_confidence_threshold,
-        extraction_instructions=extraction_instructions,
     )
 
 
@@ -332,21 +334,23 @@ class TestMultiPassExtraction:
                         "s": {
                             "id": "s",
                             "description": "s",
-                            "purpose": "p",
-                            "response_instructions": "Reply.",
-                            "extraction_retries": 2,
-                            "classification_extractions": [
-                                {
-                                    "field_name": "user_intent",
-                                    "required": True,
-                                    "intents": [
-                                        {"name": "buy", "description": "buy"},
-                                        {"name": "browse", "description": "browse"},
-                                    ],
-                                    "fallback_intent": "browse",
-                                    "confidence_threshold": 0.7,
-                                }
-                            ],
+                            "conversation": {
+                                "purpose": "p",
+                                "response_instructions": "Reply.",
+                                "extraction_retries": 2,
+                                "classification_extractions": [
+                                    {
+                                        "field_name": "user_intent",
+                                        "required": True,
+                                        "intents": [
+                                            {"name": "buy", "description": "buy"},
+                                            {"name": "browse", "description": "browse"},
+                                        ],
+                                        "fallback_intent": "browse",
+                                        "confidence_threshold": 0.7,
+                                    }
+                                ],
+                            },
                             "transitions": [
                                 {
                                     "target_state": "e",
@@ -364,8 +368,10 @@ class TestMultiPassExtraction:
                         "e": {
                             "id": "e",
                             "description": "e",
-                            "purpose": "e",
-                            "response_instructions": "Bye.",
+                            "conversation": {
+                                "purpose": "e",
+                                "response_instructions": "Bye.",
+                            },
                             "transitions": [],
                         },
                     },
@@ -389,15 +395,15 @@ class TestMultiPassExtraction:
 class TestStateExtractionFields:
     def test_default_values(self):
         state = _make_state("s")
-        assert state.extraction_retries == 1
-        assert state.extraction_confidence_threshold == 0.0
+        assert state.conversation.extraction_retries == 1
+        assert state.conversation.extraction_confidence_threshold == 0.0
 
     def test_custom_values(self):
         state = _make_state(
             "s", extraction_retries=2, extraction_confidence_threshold=0.8
         )
-        assert state.extraction_retries == 2
-        assert state.extraction_confidence_threshold == 0.8
+        assert state.conversation.extraction_retries == 2
+        assert state.conversation.extraction_confidence_threshold == 0.8
 
 
 # ══════════════════════════════════════════════════════════════
@@ -411,17 +417,19 @@ def _scoped_field_fsm(read_keys, field_keys):
     state = {
         "id": "a",
         "description": "A",
-        "purpose": "p",
-        "response_instructions": "say a",
-        "field_extractions": [
-            {
-                "field_name": "note",
-                "field_type": "str",
-                "extraction_instructions": "get the note",
-                "context_keys": field_keys,
-            }
-        ],
-        "required_context_keys": ["note"],
+        "conversation": {
+            "purpose": "p",
+            "response_instructions": "say a",
+            "field_extractions": [
+                {
+                    "field_name": "note",
+                    "field_type": "str",
+                    "extraction_instructions": "get the note",
+                    "context_keys": field_keys,
+                }
+            ],
+            "required_context_keys": ["note"],
+        },
         "transitions": [{"target_state": "b", "description": "go", "priority": 100}],
     }
     if read_keys is not None:
@@ -436,8 +444,10 @@ def _scoped_field_fsm(read_keys, field_keys):
             "b": {
                 "id": "b",
                 "description": "B",
-                "purpose": "end",
-                "response_instructions": "bye",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "bye",
+                },
             },
         },
     }

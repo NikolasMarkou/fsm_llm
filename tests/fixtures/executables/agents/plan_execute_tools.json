@@ -7,24 +7,26 @@
     "plan": {
       "id": "plan",
       "description": "Decompose the task into a sequence of steps",
-      "purpose": "Create an actionable plan to solve the task",
-      "required_context_keys": [
-        "plan_steps"
-      ],
-      "extraction_instructions": "",
-      "field_extractions": [
-        {
-          "field_name": "plan_steps",
-          "field_type": "list",
-          "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations' values in the 'Already extracted:' context. Break the task into a list of concrete, actionable step descriptions: a JSON list of strings, in order, at most 10 steps. Each step is self-contained and produces a clear result. Add no step that needs no tool (such as combining, comparing, synthesizing, drafting or reviewing results already gathered) unless the task asks for one: the final answer is written from the step results after the last step. Add no step that confirms, waits for or asks for anything.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
-          "context_keys": [
-            "task",
-            "observations"
-          ],
-          "required": true
-        }
-      ],
-      "response_instructions": "",
+      "conversation": {
+        "purpose": "Create an actionable plan to solve the task",
+        "required_context_keys": [
+          "plan_steps"
+        ],
+        "extraction_instructions": "",
+        "field_extractions": [
+          {
+            "field_name": "plan_steps",
+            "field_type": "list",
+            "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations' values in the 'Already extracted:' context. Break the task into a list of concrete, actionable step descriptions: a JSON list of strings, in order, at most 10 steps. Each step is self-contained and produces a clear result. Add no step that needs no tool (such as combining, comparing, synthesizing, drafting or reviewing results already gathered) unless the task asks for one: the final answer is written from the step results after the last step. Add no step that confirms, waits for or asks for anything.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
+            "context_keys": [
+              "task",
+              "observations"
+            ],
+            "required": true
+          }
+        ],
+        "response_instructions": ""
+      },
       "transitions": [
         {
           "target_state": "describe_step",
@@ -45,8 +47,6 @@
     "describe_step": {
       "id": "describe_step",
       "description": "Describe the first step of the plan",
-      "purpose": "Bound the plan and name the current step",
-      "response_instructions": "",
       "call": {
         "target": "plan_execute_describe",
         "inputs": {
@@ -126,45 +126,47 @@
     "execute_step": {
       "id": "execute_step",
       "description": "Execute the current plan step",
-      "purpose": "Produce a result for the current step using tools or LLM",
-      "extraction_instructions": "",
-      "field_extractions": [
-        {
-          "field_name": "tool_name",
-          "field_type": "str",
-          "extraction_instructions": "Extract the 'tool_name' field. Carry out the current plan step (current_step_description), using the results of earlier steps (step_results). With a tool, tool_name is the tool to call (or \"none\" if no tool is needed) and tool_input its parameters; step_result is what the step produces.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
-          "context_keys": [
-            "task",
-            "observations",
-            "current_step_description",
-            "step_results"
-          ]
-        },
-        {
-          "field_name": "tool_input",
-          "field_type": "dict",
-          "extraction_instructions": "Extract the 'tool_input' field. Carry out the current plan step (current_step_description), using the results of earlier steps (step_results). With a tool, tool_name is the tool to call (or \"none\" if no tool is needed) and tool_input its parameters; step_result is what the step produces.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
-          "context_keys": [
-            "task",
-            "observations",
-            "current_step_description",
-            "step_results"
-          ]
-        },
-        {
-          "field_name": "step_result",
-          "field_type": "str",
-          "extraction_instructions": "Extract the 'step_result' field (str) from the task and the 'task', 'observations', 'current_step_description', 'step_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Carry out the current plan step (current_step_description), using the results of earlier steps (step_results). With a tool, tool_name is the tool to call (or \"none\" if no tool is needed) and tool_input its parameters; step_result is what the step produces.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
-          "context_keys": [
-            "task",
-            "observations",
-            "current_step_description",
-            "step_results"
-          ],
-          "required": false
-        }
-      ],
-      "response_instructions": "",
+      "conversation": {
+        "purpose": "Produce a result for the current step using tools or LLM",
+        "extraction_instructions": "",
+        "field_extractions": [
+          {
+            "field_name": "tool_name",
+            "field_type": "str",
+            "extraction_instructions": "Extract the 'tool_name' field. Carry out the current plan step (current_step_description), using the results of earlier steps (step_results). With a tool, tool_name is the tool to call (or \"none\" if no tool is needed) and tool_input its parameters; step_result is what the step produces.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
+            "context_keys": [
+              "task",
+              "observations",
+              "current_step_description",
+              "step_results"
+            ]
+          },
+          {
+            "field_name": "tool_input",
+            "field_type": "dict",
+            "extraction_instructions": "Extract the 'tool_input' field. Carry out the current plan step (current_step_description), using the results of earlier steps (step_results). With a tool, tool_name is the tool to call (or \"none\" if no tool is needed) and tool_input its parameters; step_result is what the step produces.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
+            "context_keys": [
+              "task",
+              "observations",
+              "current_step_description",
+              "step_results"
+            ]
+          },
+          {
+            "field_name": "step_result",
+            "field_type": "str",
+            "extraction_instructions": "Extract the 'step_result' field (str) from the task and the 'task', 'observations', 'current_step_description', 'step_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Carry out the current plan step (current_step_description), using the results of earlier steps (step_results). With a tool, tool_name is the tool to call (or \"none\" if no tool is needed) and tool_input its parameters; step_result is what the step produces.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
+            "context_keys": [
+              "task",
+              "observations",
+              "current_step_description",
+              "step_results"
+            ],
+            "required": false
+          }
+        ],
+        "response_instructions": ""
+      },
       "transitions": [
         {
           "target_state": "check_result",
@@ -180,8 +182,6 @@
     "check_result": {
       "id": "check_result",
       "description": "Run the step's tool and assess the result",
-      "purpose": "Determine if step succeeded and whether to continue, replan, or synthesize",
-      "response_instructions": "",
       "call": {
         "target": "plan_execute_check",
         "inputs": {
@@ -359,8 +359,6 @@
     "recorded": {
       "id": "recorded",
       "description": "Write down what the call returned and route",
-      "purpose": "Continue, replan or synthesize",
-      "response_instructions": "",
       "set": {
         "agent_trace": {
           "merge": [
@@ -740,8 +738,6 @@
     "check_failed": {
       "id": "check_failed",
       "description": "The step could not be run or checked",
-      "purpose": "End the plan without repeating the step",
-      "response_instructions": "",
       "set": {
         "all_steps_complete": true,
         "forced_stop_reason": "no_result"
@@ -758,23 +754,25 @@
     "replan": {
       "id": "replan",
       "description": "Revise the remaining plan after a step failure",
-      "purpose": "Incorporate lessons from the failure into a revised plan",
-      "extraction_instructions": "",
-      "field_extractions": [
-        {
-          "field_name": "plan_steps",
-          "field_type": "list",
-          "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations', 'step_results', 'previous_plan_steps' values in the 'Already extracted:' context. A step of the previous plan (previous_plan_steps) failed; its tool result is in step_results. Write a revised list of the remaining step descriptions that avoids that failure: a JSON list of strings, in order, at most 10 steps. Each step is self-contained and produces a clear result. Add no step that needs no tool (such as combining, comparing, synthesizing, drafting or reviewing results already gathered) unless the task asks for one: the final answer is written from the step results after the last step. Add no step that confirms, waits for or asks for anything.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
-          "context_keys": [
-            "task",
-            "observations",
-            "step_results",
-            "previous_plan_steps"
-          ],
-          "required": true
-        }
-      ],
-      "response_instructions": "",
+      "conversation": {
+        "purpose": "Incorporate lessons from the failure into a revised plan",
+        "extraction_instructions": "",
+        "field_extractions": [
+          {
+            "field_name": "plan_steps",
+            "field_type": "list",
+            "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations', 'step_results', 'previous_plan_steps' values in the 'Already extracted:' context. A step of the previous plan (previous_plan_steps) failed; its tool result is in step_results. Write a revised list of the remaining step descriptions that avoids that failure: a JSON list of strings, in order, at most 10 steps. Each step is self-contained and produces a clear result. Add no step that needs no tool (such as combining, comparing, synthesizing, drafting or reviewing results already gathered) unless the task asks for one: the final answer is written from the step results after the last step. Add no step that confirms, waits for or asks for anything.\n\nAvailable tools:\n- search: Tool search\n- calc: Tool calc",
+            "context_keys": [
+              "task",
+              "observations",
+              "step_results",
+              "previous_plan_steps"
+            ],
+            "required": true
+          }
+        ],
+        "response_instructions": ""
+      },
       "transitions": [
         {
           "target_state": "describe_step",
@@ -795,8 +793,10 @@
     "synthesize": {
       "id": "synthesize",
       "description": "Combine all step results into a final answer",
-      "purpose": "Produce a comprehensive answer from all step results",
-      "response_instructions": "Present a clear, complete answer that integrates results from all plan steps. Reference specific step results as evidence.",
+      "conversation": {
+        "purpose": "Produce a comprehensive answer from all step results",
+        "response_instructions": "Present a clear, complete answer that integrates results from all plan steps. Reference specific step results as evidence."
+      },
       "transitions": [],
       "origin": "plan_execute_graph"
     }
@@ -814,5 +814,5 @@
     "current_step_description",
     "previous_plan_steps"
   ],
-  "version": "5.0"
+  "version": "6.0"
 }

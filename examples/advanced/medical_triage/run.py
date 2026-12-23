@@ -35,9 +35,11 @@ def build_fsm() -> dict:
             "initial_assessment": {
                 "id": "initial_assessment",
                 "description": "Collect patient identity and chief complaint",
-                "purpose": "Identify patient and primary concern",
-                "extraction_instructions": "Extract 'patient_name' (full name) and 'chief_complaint' (main reason for visit).",
-                "response_instructions": "Greet the patient at Metro General ED. The ED has 45 beds, handles approximately 180 patients daily, and is staffed with board-certified emergency physicians, nurse practitioners, and physician assistants. Triage uses a 5-level Emergency Severity Index (ESI): Level 1 (resuscitation, immediate life threat), Level 2 (emergent, high risk), Level 3 (urgent, multiple resources), Level 4 (less urgent, one resource), Level 5 (non-urgent). Average wait times: Level 1-2 (immediate), Level 3 (45 min), Level 4 (90 min), Level 5 (120 min). On-call specialists available for cardiology, neurology, orthopedics, general surgery, and pediatrics. Lab results within 30 min for stat orders; CT/MRI 1-hour turnaround during peak. The hospital uses Epic for EHR. Ask for their name and what brings them in today.",
+                "conversation": {
+                    "purpose": "Identify patient and primary concern",
+                    "extraction_instructions": "Extract 'patient_name' (full name) and 'chief_complaint' (main reason for visit).",
+                    "response_instructions": "Greet the patient at Metro General ED. The ED has 45 beds, handles approximately 180 patients daily, and is staffed with board-certified emergency physicians, nurse practitioners, and physician assistants. Triage uses a 5-level Emergency Severity Index (ESI): Level 1 (resuscitation, immediate life threat), Level 2 (emergent, high risk), Level 3 (urgent, multiple resources), Level 4 (less urgent, one resource), Level 5 (non-urgent). Average wait times: Level 1-2 (immediate), Level 3 (45 min), Level 4 (90 min), Level 5 (120 min). On-call specialists available for cardiology, neurology, orthopedics, general surgery, and pediatrics. Lab results within 30 min for stat orders; CT/MRI 1-hour turnaround during peak. The hospital uses Epic for EHR. Ask for their name and what brings them in today.",
+                },
                 "transitions": [
                     {
                         "target_state": "symptom_detail",
@@ -55,9 +57,11 @@ def build_fsm() -> dict:
             "symptom_detail": {
                 "id": "symptom_detail",
                 "description": "Collect detailed symptom information",
-                "purpose": "Assess symptom severity and onset",
-                "extraction_instructions": "Extract 'symptom_onset' (when symptoms started) and 'pain_level' (1-10 scale).",
-                "response_instructions": "Ask when symptoms started and rate pain on a 1-10 scale. Ask about any associated symptoms.",
+                "conversation": {
+                    "purpose": "Assess symptom severity and onset",
+                    "extraction_instructions": "Extract 'symptom_onset' (when symptoms started) and 'pain_level' (1-10 scale).",
+                    "response_instructions": "Ask when symptoms started and rate pain on a 1-10 scale. Ask about any associated symptoms.",
+                },
                 "transitions": [
                     {
                         "target_state": "medical_history",
@@ -75,9 +79,11 @@ def build_fsm() -> dict:
             "medical_history": {
                 "id": "medical_history",
                 "description": "Collect relevant medical history",
-                "purpose": "Identify risk factors and allergies",
-                "extraction_instructions": "Extract 'known_conditions' (pre-existing conditions) and 'current_medications' (medications currently taking).",
-                "response_instructions": "Ask about pre-existing medical conditions and current medications. Ask about drug allergies.",
+                "conversation": {
+                    "purpose": "Identify risk factors and allergies",
+                    "extraction_instructions": "Extract 'known_conditions' (pre-existing conditions) and 'current_medications' (medications currently taking).",
+                    "response_instructions": "Ask about pre-existing medical conditions and current medications. Ask about drug allergies.",
+                },
                 "transitions": [
                     {
                         "target_state": "vitals",
@@ -95,9 +101,11 @@ def build_fsm() -> dict:
             "vitals": {
                 "id": "vitals",
                 "description": "Record vital signs",
-                "purpose": "Capture and assess vital signs",
-                "extraction_instructions": "Extract 'blood_pressure' (BP reading) and 'temperature' (body temperature).",
-                "response_instructions": "Record vital signs. Ask the patient to report their blood pressure if they know it, and whether they've checked their temperature. Provide context about normal ranges.",
+                "conversation": {
+                    "purpose": "Capture and assess vital signs",
+                    "extraction_instructions": "Extract 'blood_pressure' (BP reading) and 'temperature' (body temperature).",
+                    "response_instructions": "Record vital signs. Ask the patient to report their blood pressure if they know it, and whether they've checked their temperature. Provide context about normal ranges.",
+                },
                 "transitions": [
                     {
                         "target_state": "triage_result",
@@ -115,9 +123,11 @@ def build_fsm() -> dict:
             "triage_result": {
                 "id": "triage_result",
                 "description": "Present triage assessment",
-                "purpose": "Classify urgency and provide next steps",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize: patient name, chief complaint, symptoms, onset, pain level, medical history, medications, and vitals. Assign an ESI level (1-5) based on the information. Provide estimated wait time and next steps.",
+                "conversation": {
+                    "purpose": "Classify urgency and provide next steps",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize: patient name, chief complaint, symptoms, onset, pain level, medical history, medications, and vitals. Assign an ESI level (1-5) based on the information. Provide estimated wait time and next steps.",
+                },
                 "transitions": [],
             },
         },

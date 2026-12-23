@@ -99,10 +99,12 @@ def _fsm_definition():
                 "collect": {
                     "id": "collect",
                     "description": "Collect the destination",
-                    "purpose": "Collect the user's travel destination",
-                    "extraction_instructions": "Extract the destination city.",
-                    "response_instructions": "Acknowledge the destination.",
-                    "required_context_keys": ["destination"],
+                    "conversation": {
+                        "purpose": "Collect the user's travel destination",
+                        "extraction_instructions": "Extract the destination city.",
+                        "response_instructions": "Acknowledge the destination.",
+                        "required_context_keys": ["destination"],
+                    },
                     "transitions": [
                         {
                             "target_state": "done",
@@ -120,7 +122,9 @@ def _fsm_definition():
                 "done": {
                     "id": "done",
                     "description": "Terminal state",
-                    "purpose": "Say goodbye",
+                    "conversation": {
+                        "purpose": "Say goodbye",
+                    },
                     "transitions": [],
                 },
             },
@@ -236,9 +240,11 @@ def _seam_state(state_id: str = "greeting", **kwargs) -> State:
     return State(
         id=state_id,
         description=kwargs.get("description", "Greeting state"),
-        purpose=kwargs.get("purpose", "Greet the user"),
-        extraction_instructions=kwargs.get("extraction_instructions"),
-        response_instructions=kwargs.get("response_instructions"),
+        conversation={
+            "purpose": kwargs.get("purpose", "Greet the user"),
+            "extraction_instructions": kwargs.get("extraction_instructions"),
+            "response_instructions": kwargs.get("response_instructions"),
+        },
         transitions=kwargs.get("transitions", []),
     )
 

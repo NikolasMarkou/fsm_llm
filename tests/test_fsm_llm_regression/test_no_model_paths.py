@@ -83,8 +83,10 @@ _FSM: dict[str, Any] = {
         "a": {
             "id": "a",
             "description": "start",
-            "purpose": "start",
-            "response_instructions": "Greet.",
+            "conversation": {
+                "purpose": "start",
+                "response_instructions": "Greet.",
+            },
             "transitions": [
                 {"target_state": "b", "description": "always", "priority": 100}
             ],
@@ -92,8 +94,10 @@ _FSM: dict[str, Any] = {
         "b": {
             "id": "b",
             "description": "end",
-            "purpose": "end",
-            "response_instructions": "Say goodbye.",
+            "conversation": {
+                "purpose": "end",
+                "response_instructions": "Say goodbye.",
+            },
         },
     },
 }

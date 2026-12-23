@@ -77,9 +77,10 @@ class ConversationBulkMixin(_ConversationSurface):
             subject = "the user's message"
             source_block = f"User message: {sanitize_text_for_prompt(user_message)}"
             present_in = "the user's message"
+        form = state.conversation
         prompt = (
             f"Extract information from {subject}.\n\n"
-            f"Instructions: {state.extraction_instructions}\n\n"
+            f"Instructions: {form.extraction_instructions if form else None}\n\n"
             f"{source_block}\n\n"
             f'Respond with JSON: {{"extracted_data": {{"key": "value", ...}}, '
             f'"confidence": 0.95, "reasoning": "..."}}\n\n'

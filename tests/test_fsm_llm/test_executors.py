@@ -24,6 +24,7 @@ import fsm_llm
 from fsm_llm.engine import kinds
 from fsm_llm.engine.kinds import registry as ex
 from fsm_llm.testing import ScriptedLLM
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm.support import _plain_state
 from tests.test_fsm_llm.test_llm_state import _tool_fsm
 
@@ -265,17 +266,20 @@ class TestCompletionExecutorNeedsACompletionConfig:
 
 def _completion_into_a_field_extracting_conversation_state() -> dict[str, Any]:
     fsm = _tool_fsm()
-    fsm["states"]["done"] = {
-        **fsm["states"]["done"],
-        "response_instructions": "Tell the user the answer.",
-        "field_extractions": [
-            {
-                "field_name": "city",
-                "field_type": "str",
-                "extraction_instructions": "The city the user lives in",
-            }
-        ],
-    }
+    fsm["states"]["done"] = raw_state(
+        {
+            **fsm["states"]["done"],
+            "purpose": "say it",
+            "response_instructions": "Tell the user the answer.",
+            "field_extractions": [
+                {
+                    "field_name": "city",
+                    "field_type": "str",
+                    "extraction_instructions": "The city the user lives in",
+                }
+            ],
+        }
+    )
     return fsm
 
 
@@ -293,7 +297,13 @@ def test_a_record_kind_refuses_a_state_with_no_config_in_its_own_words() -> None
     from fsm_llm.engine.kinds.parallel import ParallelExecutor
     from fsm_llm.engine.kinds.wait import WaitExecutor
 
-    bare = State(id="bare", description="d", purpose="p")
+    bare = State(
+        id="bare",
+        description="d",
+        conversation={
+            "purpose": "p",
+        },
+    )
     tail = " config; state 'bare' has none"
     for executor, extract, arrive in (
         (

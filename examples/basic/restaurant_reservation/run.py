@@ -31,9 +31,11 @@ def build_fsm() -> dict:
             "guest_info": {
                 "id": "guest_info",
                 "description": "Collect guest name and party size",
-                "purpose": "Identify the guest and party",
-                "extraction_instructions": "Extract 'guest_name' (name for reservation) and 'party_size' (number of guests).",
-                "response_instructions": "Welcome the caller to La Maison Dorée. The restaurant has 60 seats across three dining areas: the Main Hall (30 seats, lively atmosphere), the Garden Room (20 seats, enclosed patio with herb garden views), and the Chef's Counter (10 seats, front-row kitchen experience with tasting menu only at $185 per person). Regular menu prices range from $45-$85 per entree. Open Tuesday-Saturday 5:30pm-10:30pm. Weekend reservations should be made at least one week in advance. Dietary restrictions are accommodated including gluten-free, vegan, and common allergies. Corkage fee is $35/bottle. Valet parking available for $20. Ask for their name and party size.",
+                "conversation": {
+                    "purpose": "Identify the guest and party",
+                    "extraction_instructions": "Extract 'guest_name' (name for reservation) and 'party_size' (number of guests).",
+                    "response_instructions": "Welcome the caller to La Maison Dorée. The restaurant has 60 seats across three dining areas: the Main Hall (30 seats, lively atmosphere), the Garden Room (20 seats, enclosed patio with herb garden views), and the Chef's Counter (10 seats, front-row kitchen experience with tasting menu only at $185 per person). Regular menu prices range from $45-$85 per entree. Open Tuesday-Saturday 5:30pm-10:30pm. Weekend reservations should be made at least one week in advance. Dietary restrictions are accommodated including gluten-free, vegan, and common allergies. Corkage fee is $35/bottle. Valet parking available for $20. Ask for their name and party size.",
+                },
                 "transitions": [
                     {
                         "target_state": "date_time",
@@ -51,9 +53,11 @@ def build_fsm() -> dict:
             "date_time": {
                 "id": "date_time",
                 "description": "Collect date and time preference",
-                "purpose": "Schedule the reservation",
-                "extraction_instructions": "Extract 'reservation_date' (date) and 'preferred_time' (time).",
-                "response_instructions": "Ask for their preferred date and time. Mention hours are Tuesday-Saturday, 5:30pm-10:30pm. Weekend bookings need one week advance notice.",
+                "conversation": {
+                    "purpose": "Schedule the reservation",
+                    "extraction_instructions": "Extract 'reservation_date' (date) and 'preferred_time' (time).",
+                    "response_instructions": "Ask for their preferred date and time. Mention hours are Tuesday-Saturday, 5:30pm-10:30pm. Weekend bookings need one week advance notice.",
+                },
                 "transitions": [
                     {
                         "target_state": "seating",
@@ -71,9 +75,11 @@ def build_fsm() -> dict:
             "seating": {
                 "id": "seating",
                 "description": "Collect seating and dietary preferences",
-                "purpose": "Finalize dining preferences",
-                "extraction_instructions": "Extract 'seating_preference' (main hall, garden room, or chef's counter) and 'dietary_restrictions' (any allergies or restrictions).",
-                "response_instructions": "Describe the three dining areas: Main Hall (lively), Garden Room (patio), Chef's Counter ($185 tasting menu). Ask for seating preference and any dietary restrictions.",
+                "conversation": {
+                    "purpose": "Finalize dining preferences",
+                    "extraction_instructions": "Extract 'seating_preference' (main hall, garden room, or chef's counter) and 'dietary_restrictions' (any allergies or restrictions).",
+                    "response_instructions": "Describe the three dining areas: Main Hall (lively), Garden Room (patio), Chef's Counter ($185 tasting menu). Ask for seating preference and any dietary restrictions.",
+                },
                 "transitions": [
                     {
                         "target_state": "confirmation",
@@ -91,9 +97,11 @@ def build_fsm() -> dict:
             "confirmation": {
                 "id": "confirmation",
                 "description": "Confirm reservation details",
-                "purpose": "Summarize and confirm the reservation",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the reservation: guest name, party size, date, time, seating area, and dietary notes. Confirm the booking at La Maison Dorée.",
+                "conversation": {
+                    "purpose": "Summarize and confirm the reservation",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the reservation: guest name, party size, date, time, seating area, and dietary notes. Confirm the booking at La Maison Dorée.",
+                },
                 "transitions": [],
             },
         },

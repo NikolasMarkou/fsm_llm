@@ -15,7 +15,7 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak remember:forced_stop_reason",
    "error undeclared-read": "remember:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think",
    "warning validator-warning": "recall"
   },
@@ -23,7 +23,7 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded:reasoning remember:forced_stop_reason",
    "error undeclared-read": "remember:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think",
    "warning validator-warning": "recall"
   },
@@ -36,7 +36,7 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak remember:forced_stop_reason",
    "error undeclared-read": "remember:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think",
    "warning validator-warning": "recall"
   },
@@ -44,7 +44,7 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak remember:forced_stop_reason",
    "error undeclared-read": "remember:forced_stop_reason",
    "warning hollow-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think",
    "warning validator-warning": "recall"
   }
@@ -54,14 +54,14 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "classification": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded:reasoning",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "document": {
@@ -73,12 +73,12 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "structured": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
-   "warning silent-state": "call_failed denied no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think",
    "warning validator-warning": "conclude"
   }
@@ -88,14 +88,14 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "classification": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded:reasoning",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "document": {
@@ -107,19 +107,19 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "structured": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
-   "warning silent-state": "call_failed denied no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think",
    "warning validator-warning": "conclude"
   }
  },
  "debate": {
   "default": {
-   "warning silent-state": "counter critique failed judge propose record"
+   "warning silent-state": "counter critique judge propose"
   },
   "document": {
    "warning contract/undeclared-input": "conclude:debate_rounds position:debate_rounds record:debate_rounds"
@@ -156,7 +156,6 @@
  "native_fc": {
   "default": {
    "error undeclared-input": "check_repair:_cut_off run_forced:_cut_off run_tools:_cut_off run_tools:_native_messages run_tools:native_trace",
-   "warning silent-state": "conclude",
    "warning validator-warning": "check_repair run_forced"
   },
   "document": {
@@ -176,7 +175,7 @@
  "parallel_react": {
   "default": {
    "warning narration-state": "conclude",
-   "warning silent-state": "done_forced done_ok recorded select start think",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "document": {
@@ -187,7 +186,7 @@
  "plan_execute": {
   "default": {
    "error undeclared-input": "recorded:agent_feedback recorded:current_step_description recorded:forced_stop_reason recorded:should_terminate recorded:tool_input recorded:tool_name",
-   "warning silent-state": "check_failed execute_step plan recorded replan",
+   "warning silent-state": "execute_step plan replan",
    "warning validator-warning": "check_result"
   },
   "document": {
@@ -196,7 +195,7 @@
   },
   "without_tools": {
    "error undeclared-input": "recorded:agent_feedback recorded:current_step_description recorded:forced_stop_reason recorded:should_terminate recorded:tool_input recorded:tool_name",
-   "warning silent-state": "check_failed execute_step plan recorded replan",
+   "warning silent-state": "execute_step plan replan",
    "warning validator-warning": "check_result"
   }
  },
@@ -230,14 +229,14 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "classification": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded:reasoning",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "document": {
@@ -249,12 +248,12 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "structured": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
-   "warning silent-state": "call_failed denied no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think",
    "warning validator-warning": "conclude"
   }
@@ -266,7 +265,7 @@
    "warning hollow-state": "reflect",
    "warning narration-state": "conclude",
    "warning redundant-gate": "evaluate",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled evaluate no_tool note premature recorded reflect refused remember stalled start think tool_ran warn",
+   "warning silent-state": "evaluate reflect think",
    "warning ungated-key": "evaluate think"
   },
   "document": {
@@ -280,14 +279,14 @@
    "warning hollow-state": "reflect",
    "warning narration-state": "conclude",
    "warning redundant-gate": "evaluate",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled evaluate no_tool note premature recorded reflect refused remember stalled start think tool_ran warn",
+   "warning silent-state": "evaluate reflect think",
    "warning ungated-key": "evaluate think"
   },
   "structured": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak remember:forced_stop_reason think:forced_stop_reason",
    "warning hollow-state": "reflect",
    "warning redundant-gate": "evaluate",
-   "warning silent-state": "call_failed denied evaluate no_tool note premature recorded reflect refused remember stalled start think tool_ran warn",
+   "warning silent-state": "evaluate reflect think",
    "warning ungated-key": "evaluate think"
   }
  },
@@ -304,9 +303,7 @@
   }
  },
  "self_consistency": {
-  "default": {
-   "warning silent-state": "done start"
-  },
+  "default": {},
   "document": {}
  },
  "summarize": {
@@ -314,14 +311,14 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "classification": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded:reasoning",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "document": {
@@ -333,20 +330,19 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
    "error undeclared-read": "conclude:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "structured": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
-   "warning silent-state": "call_failed denied no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think",
    "warning validator-warning": "conclude"
   }
  },
  "swarm": {
   "default": {
-   "error undeclared-input": "member_assistant:swarm_answer pick:handoff pick:swarm_agent pick:swarm_answer",
-   "warning silent-state": "done member_failed over_limit pick unknown_member"
+   "error undeclared-input": "member_assistant:swarm_answer pick:handoff pick:swarm_agent pick:swarm_answer"
   },
   "document": {
    "warning contract/undeclared-input": "member_assistant:swarm_answer pick:handoff pick:swarm_agent pick:swarm_answer"
@@ -357,14 +353,14 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak verify:forced_stop_reason",
    "error undeclared-read": "verify:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled failed_verification no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "classification": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded:reasoning verify:forced_stop_reason",
    "error undeclared-read": "verify:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled failed_verification no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "document": {
@@ -376,14 +372,14 @@
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak verify:forced_stop_reason",
    "error undeclared-read": "verify:forced_stop_reason",
    "warning narration-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled failed_verification no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   },
   "structured": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak verify:forced_stop_reason",
    "error undeclared-read": "verify:forced_stop_reason",
    "warning hollow-state": "conclude",
-   "warning silent-state": "call_failed denied done_forced done_ok done_stalled failed_verification no_tool note premature recorded refused stalled start think tool_ran warn",
+   "warning silent-state": "think",
    "warning ungated-key": "think"
   }
  }

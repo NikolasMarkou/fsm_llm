@@ -106,15 +106,19 @@ def _single_state_definition(transition: Any) -> FSMDefinition:
             "start": {
                 "id": "start",
                 "description": "s",
-                "purpose": "p",
-                "response_instructions": "hi",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "hi",
+                },
                 "transitions": [transition.model_dump()],
             },
             "done": {
                 "id": "done",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "bye",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "bye",
+                },
             },
         },
     )
@@ -133,8 +137,10 @@ def _fsm(logic: dict[str, Any], *, extracted: bool = True) -> dict[str, Any]:
     start: dict[str, Any] = {
         "id": "start",
         "description": "Start",
-        "purpose": "Begin",
-        "response_instructions": "Say hi",
+        "conversation": {
+            "purpose": "Begin",
+            "response_instructions": "Say hi",
+        },
         "transitions": [
             {
                 "target_state": "done",
@@ -144,7 +150,7 @@ def _fsm(logic: dict[str, Any], *, extracted: bool = True) -> dict[str, Any]:
         ],
     }
     if extracted:
-        start["required_context_keys"] = ["items", "a", "b"]
+        start["conversation"]["required_context_keys"] = ["items", "a", "b"]
     return {
         "name": "ObjProbe",
         "description": "obj operator probe",
@@ -154,8 +160,10 @@ def _fsm(logic: dict[str, Any], *, extracted: bool = True) -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "Done",
-                "purpose": "End",
-                "response_instructions": "Bye",
+                "conversation": {
+                    "purpose": "End",
+                    "response_instructions": "Bye",
+                },
             },
         },
     }
@@ -192,8 +200,6 @@ def _set_definition(set_fields: dict[str, Any]) -> dict[str, Any]:
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "p",
-                "response_instructions": "",
                 "transitions": [
                     {"target_state": "b", "description": "go", "priority": 1}
                 ],
@@ -201,8 +207,6 @@ def _set_definition(set_fields: dict[str, Any]) -> dict[str, Any]:
             "b": {
                 "id": "b",
                 "description": "b",
-                "purpose": "p",
-                "response_instructions": "",
                 "set": set_fields,
             },
         },

@@ -235,11 +235,19 @@ _PLAIN_FSM = {
         "start": {
             "id": "start",
             "description": "Start",
-            "purpose": "Start",
-            "response_instructions": "Say hello",
+            "conversation": {
+                "purpose": "Start",
+                "response_instructions": "Say hello",
+            },
             "transitions": [{"target_state": "done", "description": "go"}],
         },
-        "done": {"id": "done", "description": "Done", "purpose": "Done"},
+        "done": {
+            "id": "done",
+            "description": "Done",
+            "conversation": {
+                "purpose": "Done",
+            },
+        },
     },
 }
 

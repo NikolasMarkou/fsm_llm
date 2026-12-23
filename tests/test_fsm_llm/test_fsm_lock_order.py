@@ -43,8 +43,10 @@ _FSM = {
         "chat": {
             "id": "chat",
             "description": "Chat",
-            "purpose": "Answer",
-            "response_instructions": "Reply briefly",
+            "conversation": {
+                "purpose": "Answer",
+                "response_instructions": "Reply briefly",
+            },
             "transitions": [
                 {
                     "target_state": "done",
@@ -56,8 +58,10 @@ _FSM = {
         "done": {
             "id": "done",
             "description": "Terminal",
-            "purpose": "End",
-            "response_instructions": "Say goodbye",
+            "conversation": {
+                "purpose": "End",
+                "response_instructions": "Say goodbye",
+            },
         },
     },
 }

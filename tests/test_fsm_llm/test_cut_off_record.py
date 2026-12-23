@@ -38,20 +38,22 @@ def _fsm() -> dict[str, Any]:
             "a": {
                 "id": "a",
                 "description": "a",
-                "purpose": "ask",
-                "response_instructions": "Reply about the mood.",
-                "field_extractions": [
-                    {
-                        "field_name": "mood",
-                        "field_type": "str",
-                        "extraction_instructions": "The user's mood.",
-                    },
-                    {
-                        "field_name": "topic",
-                        "field_type": "str",
-                        "extraction_instructions": "The topic.",
-                    },
-                ],
+                "conversation": {
+                    "purpose": "ask",
+                    "response_instructions": "Reply about the mood.",
+                    "field_extractions": [
+                        {
+                            "field_name": "mood",
+                            "field_type": "str",
+                            "extraction_instructions": "The user's mood.",
+                        },
+                        {
+                            "field_name": "topic",
+                            "field_type": "str",
+                            "extraction_instructions": "The topic.",
+                        },
+                    ],
+                },
                 "transitions": [
                     {"target_state": "b", "description": "go", "priority": 100}
                 ],
@@ -59,8 +61,10 @@ def _fsm() -> dict[str, Any]:
             "b": {
                 "id": "b",
                 "description": "b",
-                "purpose": "middle",
-                "response_instructions": "Reply in the middle.",
+                "conversation": {
+                    "purpose": "middle",
+                    "response_instructions": "Reply in the middle.",
+                },
                 "transitions": [
                     {"target_state": "c", "description": "go", "priority": 100}
                 ],
@@ -68,8 +72,10 @@ def _fsm() -> dict[str, Any]:
             "c": {
                 "id": "c",
                 "description": "c",
-                "purpose": "end",
-                "response_instructions": "Say goodbye.",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "Say goodbye.",
+                },
             },
         },
     }

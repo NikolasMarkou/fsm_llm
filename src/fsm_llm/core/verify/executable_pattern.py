@@ -49,6 +49,7 @@ __all__ = [
 #: under a role is refused by the same scan.
 TEXT_KEYS = (
     "description",
+    "conversation",
     "purpose",
     "persona",
     "instructions",

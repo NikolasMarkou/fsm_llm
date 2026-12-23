@@ -203,19 +203,19 @@ class TestHappyTurns:
         state: dict[str, Any] = {
             "id": "a",
             "description": "a",
-            "purpose": "a",
-            "response_instructions": "ask",
-            "field_extractions": [
-                {"field_name": n, "field_type": t, "extraction_instructions": "x"}
-                for n, t in fields
-            ],
+            "conversation": {
+                "purpose": "a",
+                "response_instructions": "ask",
+                "field_extractions": [
+                    {"field_name": n, "field_type": t, "extraction_instructions": "x"}
+                    for n, t in fields
+                ],
+            },
             "transitions": [{"target_state": "z", "description": "go"}],
         } | extra
         end = {
             "id": "z",
             "description": "z",
-            "purpose": "z",
-            "response_instructions": "",
         }
         return FSMDefinition(
             name="T",
@@ -245,18 +245,20 @@ class TestClassificationDrivenHappyPath:
                 "ask": {
                     "id": "ask",
                     "description": "ask",
-                    "purpose": "ask",
-                    "response_instructions": "Ask what they want",
-                    "classification_extractions": [
-                        {
-                            "field_name": "user_intent",
-                            "intents": [
-                                {"name": "buy", "description": "wants to buy"},
-                                {"name": "browse", "description": "just looking"},
-                            ],
-                            "fallback_intent": "browse",
-                        }
-                    ],
+                    "conversation": {
+                        "purpose": "ask",
+                        "response_instructions": "Ask what they want",
+                        "classification_extractions": [
+                            {
+                                "field_name": "user_intent",
+                                "intents": [
+                                    {"name": "buy", "description": "wants to buy"},
+                                    {"name": "browse", "description": "just looking"},
+                                ],
+                                "fallback_intent": "browse",
+                            }
+                        ],
+                    },
                     "transitions": [
                         {
                             "target_state": "done",
@@ -275,8 +277,6 @@ class TestClassificationDrivenHappyPath:
                 "done": {
                     "id": "done",
                     "description": "done",
-                    "purpose": "done",
-                    "response_instructions": "",
                 },
             },
         }

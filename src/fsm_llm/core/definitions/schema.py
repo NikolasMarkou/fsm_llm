@@ -19,7 +19,7 @@ EXECUTABLE_SCHEMA_ID = "fsm-llm/executable"
 
 # The version an omitted `FSMDefinition.version` takes. `fsm_id` hashes an explicit version,
 # so a document that writes another one gets another id; no reader branches on the value.
-SCHEMA_VERSION_DEFAULT = "5.0"
+SCHEMA_VERSION_DEFAULT = "6.0"
 
 _VERSION_RE = re.compile(r"([0-9]+)\.([0-9]+)", re.ASCII)
 

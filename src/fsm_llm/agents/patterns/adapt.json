@@ -65,30 +65,32 @@
         "observation_count",
         "refused_actions"
       ],
-      "version": "5.0",
+      "version": "6.0",
       "states": {
         "attempt": {
           "id": "attempt",
           "description": "Attempt to solve the task directly",
-          "purpose": "Give a direct attempt at solving the task",
-          "required_context_keys": [
-            "attempt_result"
-          ],
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "attempt_result",
-              "field_type": "str",
-              "extraction_instructions": "Extract the 'attempt_result' field (str) from the task and the {{context_names}} values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your direct attempt at the task: a complete answer written from your own knowledge.",
-              "context_keys": {
-                "$": {
-                  "var": "options.context_keys"
-                }
-              },
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Give a direct attempt at solving the task",
+            "required_context_keys": [
+              "attempt_result"
+            ],
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "attempt_result",
+                "field_type": "str",
+                "extraction_instructions": "Extract the 'attempt_result' field (str) from the task and the {{context_names}} values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your direct attempt at the task: a complete answer written from your own knowledge.",
+                "context_keys": {
+                  "$": {
+                    "var": "options.context_keys"
+                  }
+                },
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "assess",
@@ -107,32 +109,34 @@
         "assess": {
           "id": "assess",
           "description": "Assess whether the attempt succeeded",
-          "purpose": "Determine if the attempt is satisfactory or needs decomposition",
-          "required_context_keys": [
-            "attempt_succeeded"
-          ],
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "attempt_succeeded",
-              "field_type": "bool",
-              "extraction_instructions": "Extract the 'attempt_succeeded' field (bool) from the task and the {{context_names}}, 'attempt_result' values in the 'Already extracted:' context. Weigh the attempt_result value against the task. true when it answers the task usefully and completely enough to hand over, even if it could be polished; false only when it is missing, off-task, or leaves a clearly required part of the task unanswered.",
-              "context_keys": {
-                "$": {
-                  "merge": [
-                    {
-                      "var": "options.context_keys"
-                    },
-                    [
-                      "attempt_result"
+          "conversation": {
+            "purpose": "Determine if the attempt is satisfactory or needs decomposition",
+            "required_context_keys": [
+              "attempt_succeeded"
+            ],
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "attempt_succeeded",
+                "field_type": "bool",
+                "extraction_instructions": "Extract the 'attempt_succeeded' field (bool) from the task and the {{context_names}}, 'attempt_result' values in the 'Already extracted:' context. Weigh the attempt_result value against the task. true when it answers the task usefully and completely enough to hand over, even if it could be polished; false only when it is missing, off-task, or leaves a clearly required part of the task unanswered.",
+                "context_keys": {
+                  "$": {
+                    "merge": [
+                      {
+                        "var": "options.context_keys"
+                      },
+                      [
+                        "attempt_result"
+                      ]
                     ]
-                  ]
-                }
-              },
-              "required": true
-            }
-          ],
-          "response_instructions": "",
+                  }
+                },
+                "required": true
+              }
+            ],
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "combine",
@@ -214,51 +218,53 @@
         "decompose": {
           "id": "decompose",
           "description": "Decompose the task into simpler subtasks",
-          "purpose": "Break the task down for recursive solving",
-          "required_context_keys": [
-            "subtasks"
-          ],
-          "extraction_instructions": "",
-          "field_extractions": [
-            {
-              "field_name": "subtasks",
-              "field_type": "list",
-              "extraction_instructions": "Extract the 'subtasks' field (list) from the task and the {{context_names}}, 'attempt_result' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The attempt_result value was judged insufficient. Your decomposition of the task: a JSON list of short subtask description strings, each simpler than the task and solvable on its own, together covering what the attempt missed.",
-              "context_keys": {
-                "$": {
-                  "merge": [
-                    {
-                      "var": "options.context_keys"
-                    },
-                    [
-                      "attempt_result"
+          "conversation": {
+            "purpose": "Break the task down for recursive solving",
+            "required_context_keys": [
+              "subtasks"
+            ],
+            "extraction_instructions": "",
+            "field_extractions": [
+              {
+                "field_name": "subtasks",
+                "field_type": "list",
+                "extraction_instructions": "Extract the 'subtasks' field (list) from the task and the {{context_names}}, 'attempt_result' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The attempt_result value was judged insufficient. Your decomposition of the task: a JSON list of short subtask description strings, each simpler than the task and solvable on its own, together covering what the attempt missed.",
+                "context_keys": {
+                  "$": {
+                    "merge": [
+                      {
+                        "var": "options.context_keys"
+                      },
+                      [
+                        "attempt_result"
+                      ]
                     ]
-                  ]
-                }
+                  }
+                },
+                "required": true
               },
-              "required": true
-            },
-            {
-              "field_name": "operator",
-              "field_type": "str",
-              "extraction_instructions": "Extract the 'operator' field (str) from the task and the {{context_names}}, 'attempt_result', 'subtasks' values in the 'Already extracted:' context. How the subtasks of your decomposition combine. 'AND' when every subtask is needed to answer the task (their results are combined); 'OR' when any single subtask would answer the task on its own (the first one that succeeds is enough). Answer with exactly AND or OR.",
-              "context_keys": {
-                "$": {
-                  "merge": [
-                    {
-                      "var": "options.context_keys"
-                    },
-                    [
-                      "attempt_result",
-                      "subtasks"
+              {
+                "field_name": "operator",
+                "field_type": "str",
+                "extraction_instructions": "Extract the 'operator' field (str) from the task and the {{context_names}}, 'attempt_result', 'subtasks' values in the 'Already extracted:' context. How the subtasks of your decomposition combine. 'AND' when every subtask is needed to answer the task (their results are combined); 'OR' when any single subtask would answer the task on its own (the first one that succeeds is enough). Answer with exactly AND or OR.",
+                "context_keys": {
+                  "$": {
+                    "merge": [
+                      {
+                        "var": "options.context_keys"
+                      },
+                      [
+                        "attempt_result",
+                        "subtasks"
+                      ]
                     ]
-                  ]
-                }
-              },
-              "required": false
-            }
-          ],
-          "response_instructions": "",
+                  }
+                },
+                "required": false
+              }
+            ],
+            "response_instructions": ""
+          },
           "set": {
             "agent_trace": {
               "merge": [
@@ -308,8 +314,6 @@
         "run_subtasks": {
           "id": "run_subtasks",
           "description": "Solve the subtasks by recursive runs",
-          "purpose": "Run each subtask through this agent one level down",
-          "response_instructions": "",
           "call": {
             "target": "adapt_subtasks",
             "inputs": {
@@ -375,8 +379,10 @@
         "combine": {
           "id": "combine",
           "description": "Combine all results into the final answer",
-          "purpose": "Synthesize attempt results and subtask results",
-          "response_instructions": "Present your final answer clearly and completely, integrating all available results and evidence.",
+          "conversation": {
+            "purpose": "Synthesize attempt results and subtask results",
+            "response_instructions": "Present your final answer clearly and completely, integrating all available results and evidence."
+          },
           "transitions": [],
           "clear": [
             "subtasks"

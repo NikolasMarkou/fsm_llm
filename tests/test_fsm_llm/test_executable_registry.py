@@ -242,7 +242,10 @@ class TestPaths:
         assert len(report.collisions) == 1 and "2_second.json" in report.collisions[0]
         winner = registry.get("same")
         assert (
-            winner.envelope.body.fsm["states"]["a"]["response_instructions"] == "first"
+            winner.envelope.body.fsm["states"]["a"]["conversation"][
+                "response_instructions"
+            ]
+            == "first"
         )  # type: ignore[attr-defined]
 
     def test_a_reload_serves_the_new_template_and_keeps_the_old_one_retained(
@@ -631,7 +634,9 @@ class TestRebuild:
         registry = ExecutableRegistry()
         document = _doc()
         document["variables"] = ["tone"]
-        document["body"]["fsm"]["states"]["a"]["response_instructions"] = "Be {{tone}}."
+        document["body"]["fsm"]["states"]["a"]["conversation"][
+            "response_instructions"
+        ] = "Be {{tone}}."
         exe = registry.add_document(document)
         instance = exe.instantiate(variables={"tone": "kind"})
         rebuilt = registry.rebuild(

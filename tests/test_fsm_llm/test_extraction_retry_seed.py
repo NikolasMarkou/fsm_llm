@@ -33,17 +33,19 @@ def _fsm(fields: list[dict[str, Any]], retries: int = 1) -> dict[str, Any]:
     return {
         "name": "Dep",
         "description": "d",
-        "version": "5.0",
+        "version": "6.0",
         "initial_state": "s",
         "persona": "x",
         "states": {
             "s": {
                 "id": "s",
                 "description": "d",
-                "purpose": "collect",
-                "field_extractions": fields,
-                "extraction_retries": retries,
-                "response_instructions": "Reply.",
+                "conversation": {
+                    "purpose": "collect",
+                    "field_extractions": fields,
+                    "extraction_retries": retries,
+                    "response_instructions": "Reply.",
+                },
                 "transitions": [
                     {
                         "target_state": "e",
@@ -62,8 +64,10 @@ def _fsm(fields: list[dict[str, Any]], retries: int = 1) -> dict[str, Any]:
             "e": {
                 "id": "e",
                 "description": "end",
-                "purpose": "end",
-                "response_instructions": "bye",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "bye",
+                },
                 "transitions": [],
             },
         },

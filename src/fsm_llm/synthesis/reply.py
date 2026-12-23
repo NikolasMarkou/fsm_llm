@@ -11,7 +11,12 @@ import json
 import re
 from typing import Any
 
-from fsm_llm.core.definitions import CompletionResponse, State, logic_referenced_keys
+from fsm_llm.core.definitions import (
+    CompletionResponse,
+    ConversationStateConfig,
+    logic_referenced_keys,
+)
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.llm.json_extraction import extract_json_from_text
 
 from .gates import GateFinding, GateReport, run_gates
@@ -90,17 +95,19 @@ def _repair_brackets(text: str) -> str | None:
 # The bulk-extraction sentence naming a gated key is added here on the parsed reply before `run_gates`, within the policy's text cap; never change `logic`, add a field extraction or replace the model's text.
 _INSTRUCTION_CAP = next(
     m.max_length
-    for m in State.model_fields["extraction_instructions"].metadata
+    for m in ConversationStateConfig.model_fields["extraction_instructions"].metadata
     if hasattr(m, "max_length")
 )
 
 
 def _naming_text(state: Any, limit: int) -> str | None:
-    """The state-level extraction text ``state`` should have, ``None`` to leave it."""
-    if not isinstance(state, dict) or state.get("llm") or state.get("synthesize"):
+    """The ``extraction_instructions`` the conversation of ``state`` should have, ``None``
+    to leave it."""
+    form = raw_conversation(state)
+    if not form:
         return None
-    text = state.get("extraction_instructions") or ""
-    fields, edges = state.get("field_extractions"), state.get("transitions")
+    text = form.get("extraction_instructions") or ""
+    fields, edges = form.get("field_extractions"), state.get("transitions")
     if not (
         isinstance(text, str) and isinstance(fields, list) and isinstance(edges, list)
     ):
@@ -133,14 +140,14 @@ def _naming_text(state: Any, limit: int) -> str | None:
 
 
 def normalise_extraction(data: Any, max_chars: int) -> Any:
-    """Name, in the state-level ``extraction_instructions``, every key a state
+    """Name, in the ``extraction_instructions`` of a conversation, every key its state
     extracts and gates on.
 
     ``data`` is the parsed reply, any shape, never mutated; ``max_chars`` is the
     policy's text cap. A state with ``field_extractions`` and an edge whose
     ``logic`` reads such a key gets one ``KEY_NAMING`` sentence per key its text
-    does not already name, appended after the model's own text. An ``llm`` or
-    ``synthesize`` state, a result over the cap and any malformed part are left as
+    does not already name, appended after the model's own text. A state with no
+    conversation, a result over the cap and any malformed part are left as
     they are. Returns ``data`` itself when nothing changes (so its digest is the
     same), else a shallow copy. Idempotent, never raises.
     """
@@ -149,7 +156,10 @@ def normalise_extraction(data: Any, max_chars: int) -> Any:
         return data
     limit = min(max_chars, _INSTRUCTION_CAP)
     fixed = {
-        sid: {**state, "extraction_instructions": text}
+        sid: {
+            **state,
+            "conversation": {**state["conversation"], "extraction_instructions": text},
+        }
         for sid, state in states.items()
         if (text := _naming_text(state, limit)) is not None
     }

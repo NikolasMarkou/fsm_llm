@@ -73,13 +73,13 @@ class TestTheEmittedShape:
             "otherwise leave it unset"
         )
         _, _, copied = _build(_two_states(own))
-        for e in copied.states["ask"]["field_extractions"]:
+        for e in copied.states["ask"]["conversation"]["field_extractions"]:
             text = e["extraction_instructions"]
             assert text.endswith(f"leave it unset. {NULL}"), text
             assert text.count("only if the user states it") == 1
         for written in (NULL, NULL.replace("a different", "A Different")):
             _, _, said = _build(_two_states(f"Extract the day. {written}"))
-            for e in said.states["ask"]["field_extractions"]:
+            for e in said.states["ask"]["conversation"]["field_extractions"]:
                 assert (
                     e["extraction_instructions"].lower().count("different question")
                     == 1
@@ -157,7 +157,7 @@ def _confirm(gate_value: str = "true", *, op: str = "==", extra_key: str = "") -
 
 
 def _types(builder: _FsmDocument, state: str) -> dict[str, str]:
-    entries = builder.to_dict()["states"][state]["field_extractions"]
+    entries = builder.to_dict()["states"][state]["conversation"]["field_extractions"]
     return {e["field_name"]: e["field_type"] for e in entries}
 
 

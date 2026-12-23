@@ -20,6 +20,7 @@ from fsm_llm.core.definitions import (
     handler_only_names,
     result_key_names,
 )
+from fsm_llm.core.state_kinds import classified
 from fsm_llm.llm.ollama import is_ollama_model
 from fsm_llm.logging import logger
 
@@ -119,11 +120,7 @@ class ConversationExtractionMixin(_ConversationSurface):
         The ONE filter of Pass 1, its retry loop and the pass after a transition.
         """
         closed = result_key_names(self._services.fsm_resolver(instance.fsm_id))
-        return [
-            c
-            for c in state.classification_extractions or []
-            if c.field_name not in closed
-        ]
+        return [c for c in classified(state) if c.field_name not in closed]
 
     def _execute_data_extraction(
         self, instance: FSMInstance, user_message: str | None, conversation_id: str
@@ -191,7 +188,8 @@ class ConversationExtractionMixin(_ConversationSurface):
             fields=has_field_configs,
             classifications=has_classification_configs,
         )
-        if current_state.extraction_instructions:
+        form = current_state.conversation
+        if form and form.extraction_instructions:
             await self._aadditive_bulk_pass(
                 ps, instance, user_message, current_state, conversation_id
             )
@@ -224,7 +222,7 @@ class ConversationExtractionMixin(_ConversationSurface):
         """
         log = logger.bind(conversation_id=conversation_id)
         bulk_failed = False
-        if state.extraction_instructions:
+        if state.conversation and state.conversation.extraction_instructions:
             log.debug(
                 "No field configs but extraction_instructions present; "
                 "using bulk extraction fallback"
@@ -299,7 +297,7 @@ class ConversationExtractionMixin(_ConversationSurface):
         classifications that are still missing; stops at the first pass with none.
         """
         log = logger.bind(conversation_id=conversation_id)
-        max_retries = state.extraction_retries
+        max_retries = state.conversation.extraction_retries if state.conversation else 0
         for retry_num in range(1, max_retries + 1):
             existing_context = instance.context.data
 
@@ -395,11 +393,7 @@ class ConversationExtractionMixin(_ConversationSurface):
         agent_managed = _is_agent_managed(existing)
         prov = instance.context.metadata.get(PROVENANCE_METADATA_KEY, {})
         # A classification-owned key the classifier left unset below threshold stays unset, except in agent FSMs, where `tool_name` relies on this fill.
-        owned = (
-            set()
-            if agent_managed
-            else {c.field_name for c in (state.classification_extractions or [])}
-        )
+        owned = set() if agent_managed else {c.field_name for c in classified(state)}
         for key, value in bulk_data.items():
             if value is None or key in ps.extracted or key in owned:
                 continue

@@ -89,9 +89,9 @@ def derive(document: dict[str, Any]) -> dict[str, Any]:
     """A deep copy of the envelope *document* with ``recommend_strategy`` rewritten."""
     result = copy.deepcopy(document)
     state = result["body"]["fsm"]["states"][STATE_ID]
-    state["purpose"] = PURPOSE
-    state["extraction_instructions"] = EXTRACTION_INSTRUCTIONS
-    state["classification_extractions"] = [entry()]
+    state["conversation"]["purpose"] = PURPOSE
+    state["conversation"]["extraction_instructions"] = EXTRACTION_INSTRUCTIONS
+    state["conversation"]["classification_extractions"] = [entry()]
     return result
 
 

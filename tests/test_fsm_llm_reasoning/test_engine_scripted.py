@@ -257,19 +257,23 @@ _STUCK_FSM: dict[str, Any] = {
         "gather": {
             "id": "gather",
             "description": "Gather the premises",
-            "purpose": "Collect premises",
-            "extraction_instructions": "Extract the premises.",
-            "response_instructions": "Summarise the premises.",
-            "required_context_keys": ["premises"],
+            "conversation": {
+                "purpose": "Collect premises",
+                "extraction_instructions": "Extract the premises.",
+                "response_instructions": "Summarise the premises.",
+                "required_context_keys": ["premises"],
+            },
             "transitions": [{"target_state": "wait", "description": "Premises in"}],
         },
         "wait": {
             "id": "wait",
             "description": "Wait for a key the model never gives",
-            "purpose": "Wait for the gate",
-            "extraction_instructions": "Extract the gate key.",
-            "response_instructions": "Report progress on the gate WAIT-MARKER.",
-            "required_context_keys": ["never_set"],
+            "conversation": {
+                "purpose": "Wait for the gate",
+                "extraction_instructions": "Extract the gate key.",
+                "response_instructions": "Report progress on the gate WAIT-MARKER.",
+                "required_context_keys": ["never_set"],
+            },
             "transitions": [
                 {
                     "target_state": "done",
@@ -286,8 +290,10 @@ _STUCK_FSM: dict[str, Any] = {
         "done": {
             "id": "done",
             "description": "Terminal",
-            "purpose": "Finish",
-            "response_instructions": "Give the conclusion.",
+            "conversation": {
+                "purpose": "Finish",
+                "response_instructions": "Give the conclusion.",
+            },
         },
     },
 }

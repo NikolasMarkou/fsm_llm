@@ -203,29 +203,31 @@ def _transfer_fsm() -> dict[str, Any]:
             "start": {
                 "id": "start",
                 "description": "Find out what the user wants",
-                "purpose": "Classify the user's banking intent",
-                "response_instructions": "Ask how you can help with their account.",
-                "classification_extractions": [
-                    {
-                        "field_name": "user_intent",
-                        "intents": [
-                            {
-                                "name": "transfer_funds",
-                                "description": "User wants to move money between accounts",
-                            },
-                            {
-                                "name": "check_balance",
-                                "description": "User wants to know their balance",
-                            },
-                            {
-                                "name": "general_question",
-                                "description": "Anything else",
-                            },
-                        ],
-                        "fallback_intent": "general_question",
-                        "confidence_threshold": 0.6,
-                    }
-                ],
+                "conversation": {
+                    "purpose": "Classify the user's banking intent",
+                    "response_instructions": "Ask how you can help with their account.",
+                    "classification_extractions": [
+                        {
+                            "field_name": "user_intent",
+                            "intents": [
+                                {
+                                    "name": "transfer_funds",
+                                    "description": "User wants to move money between accounts",
+                                },
+                                {
+                                    "name": "check_balance",
+                                    "description": "User wants to know their balance",
+                                },
+                                {
+                                    "name": "general_question",
+                                    "description": "Anything else",
+                                },
+                            ],
+                            "fallback_intent": "general_question",
+                            "confidence_threshold": 0.6,
+                        }
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "transfer",
@@ -246,11 +248,13 @@ def _transfer_fsm() -> dict[str, Any]:
             "transfer": {
                 "id": "transfer",
                 "description": "Collect transfer details",
-                "purpose": "Ask for the amount and destination account",
-                "extraction_instructions": "Extract 'amount' and 'destination' if given.",
-                "response_instructions": "Ask for the amount and destination account.",
-                "required_context_keys": ["amount", "destination"],
-                # Not terminal: a restored conversation must still accept a turn.
+                "conversation": {
+                    "purpose": "Ask for the amount and destination account",
+                    "extraction_instructions": "Extract 'amount' and 'destination' if given.",
+                    "response_instructions": "Ask for the amount and destination account.",
+                    "required_context_keys": ["amount", "destination"],
+                    # Not terminal: a restored conversation must still accept a turn.
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -268,8 +272,10 @@ def _transfer_fsm() -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "Transfer confirmed",
-                "purpose": "Confirm the transfer and close",
-                "response_instructions": "Confirm the transfer details and say goodbye.",
+                "conversation": {
+                    "purpose": "Confirm the transfer and close",
+                    "response_instructions": "Confirm the transfer details and say goodbye.",
+                },
                 "transitions": [],
             },
         },

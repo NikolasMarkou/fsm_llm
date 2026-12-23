@@ -17,6 +17,7 @@ from typing import ClassVar
 import pytest
 
 from fsm_llm import API
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.testing import (
     PathRecorder,
     PromptGroundedLLM,
@@ -233,7 +234,7 @@ class TestRulesOnAStory:
         moving = {k: s for k, s in states.items() if s.get("transitions")}
         assert len(moving) == self._STATES_TO_END
         for name, state in moving.items():
-            text = state["response_instructions"]
+            text = state["conversation"]["response_instructions"]
             assert "story_intent is discuss" in text, name
             assert "continue_story" in text and "not set yet" in text, name
             assert "latest message" not in text, name
@@ -281,7 +282,7 @@ class TestRulesOnAStory:
         fields = {
             f["field_name"]: f["extraction_instructions"]
             for state in states.values()
-            for f in state.get("field_extractions", [])
+            for f in raw_conversation(state).get("field_extractions", [])
         }
         assert sorted(fields) == sorted(self._DATA)
         assert sorted(fields) == sorted(self._VIEWS)

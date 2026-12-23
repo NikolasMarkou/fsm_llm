@@ -16,6 +16,7 @@ from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, LLMResponseError
 from fsm_llm.testing import final_reply
 from fsm_llm.tools import ToolRegistry
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _T = "_talk"
@@ -49,8 +50,14 @@ def _loop(returns: dict[str, str] | None = None, **call: Any) -> dict[str, Any]:
     config.update(call)
 
     def state(name: str, **fields: Any) -> dict[str, Any]:
-        base = {"id": name, "description": name, "purpose": name}
-        return {**base, "response_instructions": "", **fields}
+        base = {
+            "id": name,
+            "description": name,
+            "conversation": {
+                "purpose": name,
+            },
+        }
+        return raw_state({**base, "response_instructions": "", **fields})
 
     return {
         "name": "Loop",

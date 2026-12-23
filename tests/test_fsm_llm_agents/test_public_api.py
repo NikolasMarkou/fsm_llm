@@ -106,13 +106,19 @@ class TestWithInstructions:
         "persona": "p",
         "states": {
             "think": {
-                "extraction_instructions": "",
-                "response_instructions": "",
-                "field_extractions": [
-                    {"field_name": "a", "extraction_instructions": "get a"}
-                ],
+                "conversation": {
+                    "extraction_instructions": "",
+                    "response_instructions": "",
+                    "field_extractions": [
+                        {"field_name": "a", "extraction_instructions": "get a"}
+                    ],
+                },
             },
-            "conclude": {"response_instructions": "answer"},
+            "conclude": {
+                "conversation": {
+                    "response_instructions": "answer",
+                },
+            },
         },
     }
 
@@ -124,17 +130,17 @@ class TestWithInstructions:
         out = _with_instructions(self._FSM, "RULE")
         think = out["states"]["think"]
 
-        assert think["extraction_instructions"] == ""
-        assert think["response_instructions"] == ""
-        assert think["field_extractions"][0]["extraction_instructions"] == (
-            "Agent instructions: RULE\n\nget a"
-        )
-        assert out["states"]["conclude"]["response_instructions"].startswith(
-            "Agent instructions: RULE"
-        )
+        assert think["conversation"]["extraction_instructions"] == ""
+        assert think["conversation"]["response_instructions"] == ""
+        assert think["conversation"]["field_extractions"][0][
+            "extraction_instructions"
+        ] == ("Agent instructions: RULE\n\nget a")
+        assert out["states"]["conclude"]["conversation"][
+            "response_instructions"
+        ].startswith("Agent instructions: RULE")
         assert out["persona"] == "p"
         assert (
-            self._FSM["states"]["think"]["field_extractions"][0][
+            self._FSM["states"]["think"]["conversation"]["field_extractions"][0][
                 "extraction_instructions"
             ]
             == "get a"

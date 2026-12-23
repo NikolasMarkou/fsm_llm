@@ -32,17 +32,21 @@ def _fsm() -> dict[str, Any]:
             "look": {
                 "id": "look",
                 "description": "Look the value up",
-                "purpose": "Extract the result",
-                "extraction_instructions": "Extract 'result'",
-                "required_context_keys": ["result"],
-                "response_instructions": "Say what was found",
+                "conversation": {
+                    "purpose": "Extract the result",
+                    "extraction_instructions": "Extract 'result'",
+                    "required_context_keys": ["result"],
+                    "response_instructions": "Say what was found",
+                },
                 "transitions": [{"target_state": "done", "description": "Looked"}],
             },
             "done": {
                 "id": "done",
                 "description": "End",
-                "purpose": "Report",
-                "response_instructions": "Report the result",
+                "conversation": {
+                    "purpose": "Report",
+                    "response_instructions": "Report the result",
+                },
             },
         },
     }

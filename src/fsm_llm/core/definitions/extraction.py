@@ -33,7 +33,7 @@ def _is_finite_number(value: object) -> bool:
 class FieldExtractionConfig(BaseModel):
     """Configuration for targeted extraction of a single field.
 
-    Declared on a :class:`State` via ``field_extractions`` to run focused
+    Declared in the conversation of a state via ``field_extractions`` to run focused
     extraction after the bulk ``extract_data`` pass completes.
     """
 
@@ -200,7 +200,7 @@ def typed_field_extraction(
     ``context_keys`` that is no collection of ``str``, is empty or holds an
     internal-prefixed key.
 
-    Pair it with an empty state-level ``extraction_instructions``: core then runs only these
+    Pair it with an empty ``extraction_instructions`` of the conversation: core then runs only these
     per-field calls, each on its own narrowed context, and makes no bulk call for the state.
     """
     if field_type not in get_args(TypedFieldType):

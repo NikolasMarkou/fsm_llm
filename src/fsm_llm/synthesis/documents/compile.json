@@ -10,13 +10,12 @@
   },
   "name": "SynthesisCompile",
   "description": "Obtain a gated FSM for a goal: reuse a stored procedure, or ask a strong model, check, repair, approve and store",
-  "version": "5.0",
+  "version": "6.0",
   "initial_state": "reuse",
   "states": {
     "reuse": {
       "id": "reuse",
       "description": "Look for a stored procedure",
-      "purpose": "Look for a stored procedure",
       "call": {
         "target": "compile_reuse",
         "inputs": {
@@ -154,13 +153,11 @@
             }
           ]
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "prompt": {
       "id": "prompt",
       "description": "Build the compile request",
-      "purpose": "Build the compile request",
       "call": {
         "target": "compile_prompt",
         "inputs": {
@@ -229,13 +226,11 @@
             }
           ]
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "write": {
       "id": "write",
       "description": "The strong model writes an FSM",
-      "purpose": "Compile the goal",
       "llm": {
         "plain": true,
         "max_tokens": {
@@ -254,13 +249,11 @@
           "priority": 10,
           "conditions": []
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "judge": {
       "id": "judge",
       "description": "Read the reply with the gates",
-      "purpose": "Read the reply with the gates",
       "call": {
         "target": "compile_judge",
         "inputs": {
@@ -453,13 +446,11 @@
             }
           ]
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "repair": {
       "id": "repair",
       "description": "Keep the codes of the failed round",
-      "purpose": "Ask again",
       "set": {
         "failed_rounds": {
           "merge": [
@@ -487,13 +478,11 @@
           "priority": 10,
           "conditions": []
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "simulate": {
       "id": "simulate",
       "description": "Play scripted users against the draft",
-      "purpose": "Play scripted users against the draft",
       "call": {
         "target": "compile_simulate",
         "inputs": {
@@ -628,13 +617,11 @@
             }
           ]
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "sim_repair": {
       "id": "sim_repair",
       "description": "Turn the simulation findings into a repair turn",
-      "purpose": "Turn the simulation findings into a repair turn",
       "call": {
         "target": "compile_repair",
         "inputs": {
@@ -761,13 +748,11 @@
             }
           ]
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "review": {
       "id": "review",
       "description": "Decide whether the draft needs approval",
-      "purpose": "Decide whether the draft needs approval",
       "call": {
         "target": "compile_review",
         "inputs": {
@@ -903,13 +888,11 @@
             }
           ]
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "approve": {
       "id": "approve",
       "description": "Ask the reviewer to approve the draft",
-      "purpose": "Ask the reviewer to approve the draft",
       "call": {
         "target": "approve_procedure",
         "inputs": {
@@ -969,13 +952,11 @@
             }
           ]
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "store": {
       "id": "store",
       "description": "Store the verified draft",
-      "purpose": "Store the verified draft",
       "call": {
         "target": "compile_store",
         "inputs": {
@@ -1082,22 +1063,18 @@
             }
           ]
         }
-      ],
-      "response_instructions": ""
+      ]
     },
     "done": {
       "id": "done",
       "description": "A procedure that passed the gates is ready",
-      "purpose": "A procedure that passed the gates is ready",
       "result": {
         "status": "ok"
-      },
-      "response_instructions": ""
+      }
     },
     "exhausted": {
       "id": "exhausted",
       "description": "No round passed the gates",
-      "purpose": "No round passed the gates",
       "result": {
         "status": "failed",
         "reason": "compile_failed"
@@ -1121,58 +1098,47 @@
             }
           ]
         }
-      },
-      "response_instructions": ""
+      }
     },
     "failed_compile": {
       "id": "failed_compile",
       "description": "A step of the compile failed",
-      "purpose": "A step of the compile failed",
       "result": {
         "status": "failed",
         "reason": "compile_failed"
-      },
-      "response_instructions": ""
+      }
     },
     "failed_library": {
       "id": "failed_library",
       "description": "The library failed",
-      "purpose": "The library failed",
       "result": {
         "status": "failed",
         "reason": "library_error"
-      },
-      "response_instructions": ""
+      }
     },
     "refused": {
       "id": "refused",
       "description": "The procedure may not run",
-      "purpose": "The procedure may not run",
       "result": {
         "status": "failed",
         "reason": "compile_failed"
-      },
-      "response_instructions": ""
+      }
     },
     "unapproved": {
       "id": "unapproved",
       "description": "The draft was not approved",
-      "purpose": "The draft was not approved",
       "result": {
         "status": "failed",
         "reason": "approval_required"
-      },
-      "response_instructions": ""
+      }
     },
     "unsimulated": {
       "id": "unsimulated",
       "description": "A simulation was required and none could run",
-      "purpose": "A simulation was required and none could run",
       "result": {
         "status": "failed",
         "reason": "not_simulated"
-      },
-      "response_instructions": ""
+      }
     }
   }
 }

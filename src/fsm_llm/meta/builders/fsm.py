@@ -17,6 +17,7 @@ from fsm_llm.core.definitions import (
     reachable_from,
 )
 from fsm_llm.core.definitions.role import is_role_name
+from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.definitions import BuildProgress
 from fsm_llm.meta.exceptions import BuilderError
@@ -180,7 +181,7 @@ class _FsmDocument:
         A bad key of ``required_context_keys`` or a ``role`` the table does not hold raises
         ``BuilderError`` and adds nothing. A state with keys carries
         ``extraction_instructions`` as one ``field_extractions`` entry per key and no
-        state-level text.
+        text of the conversation as a whole.
         """
         state_id = state_id.strip()
 
@@ -198,16 +199,15 @@ class _FsmDocument:
         self.states[state_id] = {
             "id": state_id,
             "description": description.strip(),
-            "purpose": purpose.strip(),
+            "conversation": {"purpose": purpose.strip()},
             "transitions": [],
         }
+        form = self.states[state_id]["conversation"]
         self._extraction_text[state_id] = (extraction_instructions or "").strip()
         if response_instructions:
-            self.states[state_id]["response_instructions"] = (
-                response_instructions.strip()
-            )
+            form["response_instructions"] = response_instructions.strip()
         if keys:
-            self.states[state_id]["required_context_keys"] = keys
+            form["required_context_keys"] = keys
         if role is not None:
             self.states[state_id]["role"] = role
         self._apply_extraction(state_id)
@@ -219,21 +219,22 @@ class _FsmDocument:
         """Write the extraction text of ``state_id`` where it belongs.
 
         A state with keys (its required keys, else the keys its gated edges read) carries its text as one
-        ``field_extractions`` entry per key and no state-level ``extraction_instructions``, which would
-        start the engine's additive bulk pass; with no key and no gate the text stays at state level.
+        ``field_extractions`` entry per key and no ``extraction_instructions`` of its conversation, which would
+        start the engine's additive bulk pass; with no key and no gate the text stays with the conversation.
         """
         if state_id not in self._extraction_text:
             return  # a state written into ``states`` by hand has no recorded text: untouched
         state, text = self.states[state_id], self._extraction_text[state_id]
-        keys = state.get("required_context_keys") or self._gate_keys(state)
-        state.pop("extraction_instructions", None)
-        state.pop("field_extractions", None)
+        form = state["conversation"]
+        keys = form.get("required_context_keys") or self._gate_keys(state)
+        form.pop("extraction_instructions", None)
+        form.pop("field_extractions", None)
         if keys:
-            state["field_extractions"] = _field_extractions(
+            form["field_extractions"] = _field_extractions(
                 keys, text, self._bool_gate_keys(state)
             )
         elif text:
-            state["extraction_instructions"] = text
+            form["extraction_instructions"] = text
 
     @staticmethod
     def _bool_gate_keys(state: dict[str, Any]) -> set[str]:
@@ -458,7 +459,7 @@ class _FsmDocument:
             for sid, s in self.states.items():
                 if not s.get("description"):
                     missing.append(f"Description for state '{sid}'")
-                if not s.get("purpose"):
+                if not raw_conversation(s).get("purpose"):
                     missing.append(f"Purpose for state '{sid}'")
 
         return missing
@@ -542,13 +543,14 @@ class _FsmDocument:
                 parts.append(
                     f"    extraction: {self._extraction_text[sid][: MetaDefaults.SUMMARY_TRUNCATE_WIDTH]}..."
                 )
-            if state.get("response_instructions"):
+            form = raw_conversation(state)
+            if form.get("response_instructions"):
                 parts.append(
-                    f"    response: {state['response_instructions'][: MetaDefaults.SUMMARY_TRUNCATE_WIDTH]}..."
+                    f"    response: {form['response_instructions'][: MetaDefaults.SUMMARY_TRUNCATE_WIDTH]}..."
                 )
-            if state.get("required_context_keys"):
+            if form.get("required_context_keys"):
                 parts.append(
-                    f"    collects: {', '.join(state['required_context_keys'])}"
+                    f"    collects: {', '.join(form['required_context_keys'])}"
                 )
             if state.get("role"):
                 parts.append(f"    role: {state['role']}")

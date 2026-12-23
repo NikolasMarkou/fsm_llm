@@ -51,8 +51,6 @@ def _child(**call: Any) -> dict[str, Any]:
     done = {
         "id": "done",
         "description": "Done",
-        "purpose": "End",
-        "response_instructions": "",
     }
     status = {"var": "call_result.status"}
     edge = {
@@ -68,8 +66,6 @@ def _child(**call: Any) -> dict[str, Any]:
     work = {
         "id": "work",
         "description": "Apply the tool",
-        "purpose": "Apply the tool",
-        "response_instructions": "",
         "call": {**call, "on_failure": "done"},
         "transitions": [edge],
     }

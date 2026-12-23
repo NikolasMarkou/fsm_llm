@@ -69,7 +69,7 @@ Documents:
 - `reflexion.json` is a preset over `react`: its graph is the `reflexion` variant of `react.json`, taken by a file whose `reflexion` option is on (`pattern_specs.is_reflexion_file`, never a caller's option). Do not copy the react states into a second file; `test_reflexion_instances.py` pins the digests of its instances.
 - A typed field always carries explicit `context_keys` from `loop_field_context_keys`: `None` puts the whole context, the unbounded `agent_trace` included, into every field prompt.
 - Do not name a typed field `field_name`, `confidence` or `reasoning`: they are keys of the extraction envelope, and an envelope-shaped reply then reads as no value (`llm/parsing.py`).
-- Flags are compared with `===`; a loop state keeps an unconditional lowest-priority fallback edge; a silent state keeps empty `response_instructions` so no reply call is made.
+- Flags are compared with `===`; a loop state keeps an unconditional lowest-priority fallback edge; a state that extracts and says nothing keeps empty `response_instructions` in its `conversation`, and one that only binds and routes has no form.
 
 Outcome and wire strings:
 - Success is computed in one place, `OutcomeMixin._run_outcome` (plus the `pattern_judges.RULES` overrides). A forced stop ships its answer with a status that is not `ok`; `truncated` is never a success.

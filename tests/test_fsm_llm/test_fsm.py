@@ -43,8 +43,10 @@ def valid_fsm_data():
             "welcome": {
                 "id": "welcome",
                 "description": "Welcome state",
-                "purpose": "Welcome the user",
-                "response_instructions": "Greet the user warmly",
+                "conversation": {
+                    "purpose": "Welcome the user",
+                    "response_instructions": "Greet the user warmly",
+                },
                 "transitions": [
                     {
                         "target_state": "collect_name",
@@ -56,9 +58,11 @@ def valid_fsm_data():
             "collect_name": {
                 "id": "collect_name",
                 "description": "Name collection state",
-                "purpose": "Collect user's name",
-                "extraction_instructions": "Extract the user's name from their input",
-                "required_context_keys": ["name"],
+                "conversation": {
+                    "purpose": "Collect user's name",
+                    "extraction_instructions": "Extract the user's name from their input",
+                    "required_context_keys": ["name"],
+                },
                 "transitions": [
                     {
                         "target_state": "farewell",
@@ -76,8 +80,10 @@ def valid_fsm_data():
             "farewell": {
                 "id": "farewell",
                 "description": "Farewell state",
-                "purpose": "Say goodbye to the user",
-                "response_instructions": "Say goodbye using the user's name",
+                "conversation": {
+                    "purpose": "Say goodbye to the user",
+                    "response_instructions": "Say goodbye using the user's name",
+                },
                 "transitions": [],  # Terminal state
             },
         },
@@ -96,7 +102,9 @@ def invalid_fsm_data_missing_initial():
             "welcome": {
                 "id": "welcome",
                 "description": "Welcome state",
-                "purpose": "Welcome the user",
+                "conversation": {
+                    "purpose": "Welcome the user",
+                },
                 "transitions": [],
             }
         },
@@ -115,13 +123,17 @@ def invalid_fsm_data_orphaned_state():
             "welcome": {
                 "id": "welcome",
                 "description": "Welcome state",
-                "purpose": "Welcome the user",
+                "conversation": {
+                    "purpose": "Welcome the user",
+                },
                 "transitions": [],  # No transitions to other states
             },
             "orphaned": {
                 "id": "orphaned",
                 "description": "Orphaned state",
-                "purpose": "This state is orphaned",
+                "conversation": {
+                    "purpose": "This state is orphaned",
+                },
                 "transitions": [],
             },
         },

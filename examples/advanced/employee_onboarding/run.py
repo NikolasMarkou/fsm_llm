@@ -36,9 +36,11 @@ def build_fsm() -> dict:
             "welcome": {
                 "id": "welcome",
                 "description": "Welcome new employee and collect basic info",
-                "purpose": "Identify the new hire and their role",
-                "extraction_instructions": "Extract 'employee_name' (full name) and 'department' (which department they're joining).",
-                "response_instructions": "Welcome the new employee to Meridian Global Consulting, founded in 2005 and ranked among the top 50 consulting firms for 8 consecutive years. New hires go through a structured 5-day onboarding: IT setup (laptop, email, VPN), benefits enrollment (medical, dental, vision, 401k with 5% match, FSA, life insurance), compliance training (code of conduct, data privacy, anti-harassment, information security), team integration (buddy assignment, department lunch, project briefing), and goal setting. The company uses Workday for HR, Salesforce for CRM, Slack for communication, and Confluence for documentation. New hires receive a $2,000 home office stipend if remote, or ergonomic desk setup if in-office. Performance reviews are semi-annual (March and September). The culture emphasizes collaboration, continuous learning ($3,500 annual professional development budget), and work-life balance. Ask for their name and which department they're joining.",
+                "conversation": {
+                    "purpose": "Identify the new hire and their role",
+                    "extraction_instructions": "Extract 'employee_name' (full name) and 'department' (which department they're joining).",
+                    "response_instructions": "Welcome the new employee to Meridian Global Consulting, founded in 2005 and ranked among the top 50 consulting firms for 8 consecutive years. New hires go through a structured 5-day onboarding: IT setup (laptop, email, VPN), benefits enrollment (medical, dental, vision, 401k with 5% match, FSA, life insurance), compliance training (code of conduct, data privacy, anti-harassment, information security), team integration (buddy assignment, department lunch, project briefing), and goal setting. The company uses Workday for HR, Salesforce for CRM, Slack for communication, and Confluence for documentation. New hires receive a $2,000 home office stipend if remote, or ergonomic desk setup if in-office. Performance reviews are semi-annual (March and September). The culture emphasizes collaboration, continuous learning ($3,500 annual professional development budget), and work-life balance. Ask for their name and which department they're joining.",
+                },
                 "transitions": [
                     {
                         "target_state": "it_setup",
@@ -56,9 +58,11 @@ def build_fsm() -> dict:
             "it_setup": {
                 "id": "it_setup",
                 "description": "IT equipment and access setup",
-                "purpose": "Determine IT needs and work location",
-                "extraction_instructions": "Extract 'work_location' (remote, office, or hybrid) and 'laptop_preference' (Mac or Windows).",
-                "response_instructions": "Ask about their work arrangement (remote/office/hybrid) and laptop preference (Mac or Windows). Mention the $2,000 home office stipend for remote workers.",
+                "conversation": {
+                    "purpose": "Determine IT needs and work location",
+                    "extraction_instructions": "Extract 'work_location' (remote, office, or hybrid) and 'laptop_preference' (Mac or Windows).",
+                    "response_instructions": "Ask about their work arrangement (remote/office/hybrid) and laptop preference (Mac or Windows). Mention the $2,000 home office stipend for remote workers.",
+                },
                 "transitions": [
                     {
                         "target_state": "benefits",
@@ -76,9 +80,11 @@ def build_fsm() -> dict:
             "benefits": {
                 "id": "benefits",
                 "description": "Benefits enrollment",
-                "purpose": "Guide through benefits selection",
-                "extraction_instructions": "Extract 'benefits_tier' (individual, spouse, or family) and 'retirement_contribution' (401k percentage).",
-                "response_instructions": "Walk through benefits options: medical/dental/vision tiers, 401k with 5% company match, FSA, and life insurance. Ask about their coverage needs.",
+                "conversation": {
+                    "purpose": "Guide through benefits selection",
+                    "extraction_instructions": "Extract 'benefits_tier' (individual, spouse, or family) and 'retirement_contribution' (401k percentage).",
+                    "response_instructions": "Walk through benefits options: medical/dental/vision tiers, 401k with 5% company match, FSA, and life insurance. Ask about their coverage needs.",
+                },
                 "transitions": [
                     {
                         "target_state": "compliance",
@@ -96,9 +102,11 @@ def build_fsm() -> dict:
             "compliance": {
                 "id": "compliance",
                 "description": "Compliance training acknowledgment",
-                "purpose": "Confirm understanding of company policies",
-                "extraction_instructions": "Extract 'compliance_acknowledged' (yes or no) and 'emergency_contact' (name of emergency contact person).",
-                "response_instructions": "Review required compliance training: code of conduct, data privacy, anti-harassment, and information security. Ask them to acknowledge understanding and provide an emergency contact name.",
+                "conversation": {
+                    "purpose": "Confirm understanding of company policies",
+                    "extraction_instructions": "Extract 'compliance_acknowledged' (yes or no) and 'emergency_contact' (name of emergency contact person).",
+                    "response_instructions": "Review required compliance training: code of conduct, data privacy, anti-harassment, and information security. Ask them to acknowledge understanding and provide an emergency contact name.",
+                },
                 "transitions": [
                     {
                         "target_state": "summary",
@@ -116,9 +124,11 @@ def build_fsm() -> dict:
             "summary": {
                 "id": "summary",
                 "description": "Onboarding summary",
-                "purpose": "Present complete onboarding status",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the onboarding: employee name, department, work location, laptop, benefits tier, 401k contribution, compliance status, and emergency contact. Welcome them to the Meridian team.",
+                "conversation": {
+                    "purpose": "Present complete onboarding status",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the onboarding: employee name, department, work location, laptop, benefits tier, 401k contribution, compliance status, and emergency contact. Welcome them to the Meridian team.",
+                },
                 "transitions": [],
             },
         },

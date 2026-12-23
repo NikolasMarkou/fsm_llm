@@ -327,13 +327,11 @@ def analyze_data_flow(
 
     for sid, keys in available.items():
         state = states[sid]
-        classified = bool(state.classification_extractions)
+        form = state.conversation
         if (
-            # a kind that replaces Pass 1 declares no bulk extraction (the loader
-            # refuses `extraction_instructions` beside it)
-            "extraction_instructions" not in kind_of(state).forbidden_declarations
-            and state.extraction_instructions
-            and not classified
+            form is not None
+            and form.extraction_instructions
+            and not form.classification_extractions
             and not set(kind_of(state).minted_keys(state)) - handler_only
         ):
             add(

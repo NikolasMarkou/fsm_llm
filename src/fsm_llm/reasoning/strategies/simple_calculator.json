@@ -33,16 +33,18 @@
         "extract_elements": {
           "id": "extract_elements",
           "description": "Write the problem as one arithmetic expression",
-          "purpose": "Extract 'calculation_expression'",
-          "field_extractions": [
-            {
-              "field_name": "calculation_expression",
-              "field_type": "str",
-              "extraction_instructions": "\n            Write the problem as ONE Python arithmetic expression:\n\n            - Use only numbers, + - * / // % ** and parentheses\n            - Use / for division, // only for whole-number division\n            - \"15% of 240\" is \"0.15 * 240\"; \"2^3\" is \"2 ** 3\"; \"(3 + 4) x 5\" is \"(3 + 4) * 5\"\n            - Write numbers without thousands separators (\"1000\", not \"1,000\")\n            - Do NOT compute the answer yourself: a program evaluates the expression\n            - Use problem_components if available, otherwise problem_statement\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Write the expression from the available problem information.\n            "
-            }
-          ],
-          "extraction_instructions": "\n            Write the problem as ONE Python arithmetic expression:\n\n            - Use only numbers, + - * / // % ** and parentheses\n            - Use / for division, // only for whole-number division\n            - \"15% of 240\" is \"0.15 * 240\"; \"2^3\" is \"2 ** 3\"; \"(3 + 4) x 5\" is \"(3 + 4) * 5\"\n            - Write numbers without thousands separators (\"1000\", not \"1,000\")\n            - Do NOT compute the answer yourself: a program evaluates the expression\n            - Use problem_components if available, otherwise problem_statement\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Write the expression from the available problem information.\n            ",
-          "response_instructions": "",
+          "conversation": {
+            "purpose": "Extract 'calculation_expression'",
+            "field_extractions": [
+              {
+                "field_name": "calculation_expression",
+                "field_type": "str",
+                "extraction_instructions": "\n            Write the problem as ONE Python arithmetic expression:\n\n            - Use only numbers, + - * / // % ** and parentheses\n            - Use / for division, // only for whole-number division\n            - \"15% of 240\" is \"0.15 * 240\"; \"2^3\" is \"2 ** 3\"; \"(3 + 4) x 5\" is \"(3 + 4) * 5\"\n            - Write numbers without thousands separators (\"1000\", not \"1,000\")\n            - Do NOT compute the answer yourself: a program evaluates the expression\n            - Use problem_components if available, otherwise problem_statement\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Write the expression from the available problem information.\n            "
+              }
+            ],
+            "extraction_instructions": "\n            Write the problem as ONE Python arithmetic expression:\n\n            - Use only numbers, + - * / // % ** and parentheses\n            - Use / for division, // only for whole-number division\n            - \"15% of 240\" is \"0.15 * 240\"; \"2^3\" is \"2 ** 3\"; \"(3 + 4) x 5\" is \"(3 + 4) * 5\"\n            - Write numbers without thousands separators (\"1000\", not \"1,000\")\n            - Do NOT compute the answer yourself: a program evaluates the expression\n            - Use problem_components if available, otherwise problem_statement\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Write the expression from the available problem information.\n            ",
+            "response_instructions": ""
+          },
           "transitions": [
             {
               "target_state": "perform_calculation",
@@ -53,8 +55,6 @@
         "perform_calculation": {
           "id": "perform_calculation",
           "description": "A program evaluates the expression (no model call)",
-          "purpose": "Evaluate 'calculation_expression'",
-          "response_instructions": "",
           "call": {
             "target": "reasoning_calculate",
             "inputs": {
@@ -99,8 +99,6 @@
         "record_calculation": {
           "id": "record_calculation",
           "description": "Write the outcome of the calculation (no model call)",
-          "purpose": "Hold 'calculation_result' or 'calculation_error'",
-          "response_instructions": "",
           "set": {
             "calculation_result": {
               "var": "call_result.value.calculation_result"

@@ -67,8 +67,10 @@ def _fsm(*, extract: bool = True) -> dict:
     start: dict = {
         "id": "start",
         "description": "ask",
-        "purpose": "collect the city",
-        "response_instructions": "Ask for the city",
+        "conversation": {
+            "purpose": "collect the city",
+            "response_instructions": "Ask for the city",
+        },
         "transitions": [
             {
                 "target_state": "done",
@@ -81,7 +83,7 @@ def _fsm(*, extract: bool = True) -> dict:
         ],
     }
     if extract:
-        start["required_context_keys"] = ["city"]
+        start["conversation"]["required_context_keys"] = ["city"]
     return {
         "name": "scripted_probe",
         "description": "start collects a city, done ends",
@@ -91,8 +93,10 @@ def _fsm(*, extract: bool = True) -> dict:
             "done": {
                 "id": "done",
                 "description": "end",
-                "purpose": "wrap up",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "wrap up",
+                    "response_instructions": "Say goodbye",
+                },
             },
         },
     }

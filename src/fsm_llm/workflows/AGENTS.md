@@ -26,7 +26,7 @@ Purpose: A builder that writes a workflow as an FSM definition plus the tools it
 - A generated state name (`<id>_merged`, `<id>_retry`, `wave_<ids>`, `end`, `failed`) that collides with another state is a build error, never a replacement.
 - A wave (steps made ready together by `after=`, written as one `parallel` state) refuses what that form would drop: `next`, `when`, `on_error`, `retries`, `requires_approval`, a step that is no call, and a `call` output other than `value` or `value.<field>`. Refuse, do not drop.
 - A method that raises adds no step and no tool: tools are staged and registered last.
-- The states the builder writes are silent (`response_instructions: ""`). Only a `state(...)` spec can make the model speak or extract.
+- The states the builder writes hold no `conversation`, so they are silent. Only a `state(...)` spec with one can make the model speak or extract.
 - The builder's edges of one state carry distinct priorities (retry, timeout, `when` cases, onward, error, lowest wins), so they never tie and need no classifier call. Keep it so.
 - The correlation key of a `wait` is handler-only, so no step gives it: give another key and `assign` it.
 - No default model, ever. `_NoModel` is installed only when the caller named no model or interface, none is configured, and no state of the flow asks a model. A flow that asks one gets the `ModelNotConfiguredError` of `API`.

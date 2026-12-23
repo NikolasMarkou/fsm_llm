@@ -32,9 +32,11 @@ def build_fsm() -> dict:
             "ask_name": {
                 "id": "ask_name",
                 "description": "Ask for name",
-                "purpose": "Collect the user's name",
-                "extraction_instructions": "Extract the user's name as 'user_name'",
-                "response_instructions": "Ask the user for their name",
+                "conversation": {
+                    "purpose": "Collect the user's name",
+                    "extraction_instructions": "Extract the user's name as 'user_name'",
+                    "response_instructions": "Ask the user for their name",
+                },
                 "transitions": [
                     {
                         "target_state": "ask_color",
@@ -52,9 +54,11 @@ def build_fsm() -> dict:
             "ask_color": {
                 "id": "ask_color",
                 "description": "Ask for favorite color",
-                "purpose": "Collect favorite color",
-                "extraction_instructions": "Extract the user's favorite color as 'favorite_color'",
-                "response_instructions": "Ask for their favorite color",
+                "conversation": {
+                    "purpose": "Collect favorite color",
+                    "extraction_instructions": "Extract the user's favorite color as 'favorite_color'",
+                    "response_instructions": "Ask for their favorite color",
+                },
                 "transitions": [
                     {
                         "target_state": "farewell",
@@ -72,9 +76,11 @@ def build_fsm() -> dict:
             "farewell": {
                 "id": "farewell",
                 "description": "Say goodbye",
-                "purpose": "Thank them and end",
-                "extraction_instructions": "None",
-                "response_instructions": "Thank them using their name and favorite color, then say goodbye",
+                "conversation": {
+                    "purpose": "Thank them and end",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Thank them using their name and favorite color, then say goodbye",
+                },
                 "transitions": [],
             },
         },

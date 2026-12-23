@@ -76,12 +76,14 @@ def _definition(
     start: dict[str, Any] = {
         "id": "start",
         "description": "ask",
-        "purpose": "ask",
-        "response_instructions": "Ask for the topic.",
+        "conversation": {
+            "purpose": "ask",
+            "response_instructions": "Ask for the topic.",
+        },
         "transitions": [{"target_state": "work", "description": "go"}],
     }
     if ask:
-        start["field_extractions"] = [
+        start["conversation"]["field_extractions"] = [
             {"field_name": "topic", "field_type": "str", "extraction_instructions": "t"}
         ]
     data: dict[str, Any] = {
@@ -93,21 +95,24 @@ def _definition(
             "work": {
                 "id": "work",
                 "description": "call",
-                "purpose": "call",
                 "call": _call() if call is None else call,
                 "transitions": _gate_edges(),
             },
             "done": {
                 "id": "done",
                 "description": "done",
-                "purpose": "done",
-                "response_instructions": "Done.",
+                "conversation": {
+                    "purpose": "done",
+                    "response_instructions": "Done.",
+                },
             },
             "sorry": {
                 "id": "sorry",
                 "description": "sorry",
-                "purpose": "sorry",
-                "response_instructions": "Sorry.",
+                "conversation": {
+                    "purpose": "sorry",
+                    "response_instructions": "Sorry.",
+                },
             },
         },
     }
@@ -169,15 +174,17 @@ class TestAnInputNoStateWritesIsUndeclared:
         data["states"]["left"] = {
             "id": "left",
             "description": "l",
-            "purpose": "l",
-            "response_instructions": "x",
-            "field_extractions": [
-                {
-                    "field_name": "topic",
-                    "field_type": "str",
-                    "extraction_instructions": "t",
-                }
-            ],
+            "conversation": {
+                "purpose": "l",
+                "response_instructions": "x",
+                "field_extractions": [
+                    {
+                        "field_name": "topic",
+                        "field_type": "str",
+                        "extraction_instructions": "t",
+                    }
+                ],
+            },
             "transitions": [{"target_state": "work", "description": "w"}],
         }
         findings = analyze_data_flow(_load(data))
@@ -235,7 +242,7 @@ class TestTheChoiceKeyIsARead:
 
     def test_a_key_an_earlier_state_extracts_is_declared(self):
         data = _definition(self._choose())
-        data["states"]["start"]["field_extractions"].append(
+        data["states"]["start"]["conversation"]["field_extractions"].append(
             {
                 "field_name": "picked",
                 "field_type": "str",
@@ -264,8 +271,10 @@ class TestReturnsAreWrites:
         after = {
             "id": "done",
             "description": "done",
-            "purpose": "done",
-            "response_instructions": "Done.",
+            "conversation": {
+                "purpose": "done",
+                "response_instructions": "Done.",
+            },
             "transitions": [
                 {
                     "target_state": "end",
@@ -281,7 +290,13 @@ class TestReturnsAreWrites:
             ],
         }
         data = _definition(after=after)
-        data["states"]["end"] = {"id": "end", "description": "e", "purpose": "e"}
+        data["states"]["end"] = {
+            "id": "end",
+            "description": "e",
+            "conversation": {
+                "purpose": "e",
+            },
+        }
         findings = analyze_data_flow(_load(data))
         assert [f for f in findings if f.code == "undeclared-read"] == []
 
@@ -300,7 +315,7 @@ class TestTheValidatorStaysNeverStricter:
     def test_a_custom_result_key_is_the_one_the_validator_reads(self):
         data = _definition(_call(result_key="outcome"))
         data["states"]["work"]["transitions"] = _gate_edges("outcome")
-        data["states"]["start"]["field_extractions"].append(
+        data["states"]["start"]["conversation"]["field_extractions"].append(
             {
                 "field_name": "outcome",
                 "field_type": "str",

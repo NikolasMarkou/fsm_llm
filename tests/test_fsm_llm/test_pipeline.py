@@ -55,7 +55,9 @@ def _make_state(state_id, transitions=None, purpose="Test purpose"):
     return State(
         id=state_id,
         description=f"{state_id} description",
-        purpose=purpose,
+        conversation={
+            "purpose": purpose,
+        },
         transitions=transitions or [],
     )
 
@@ -222,8 +224,10 @@ def _think_initial_fsm_dict(response_instructions) -> dict:
             "think": {
                 "id": "think",
                 "description": "Agent think state",
-                "purpose": "Decide which tool to call",
-                "response_instructions": response_instructions,
+                "conversation": {
+                    "purpose": "Decide which tool to call",
+                    "response_instructions": response_instructions,
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -237,8 +241,10 @@ def _think_initial_fsm_dict(response_instructions) -> dict:
             "done": {
                 "id": "done",
                 "description": "Terminal state",
-                "purpose": "Finish",
-                "response_instructions": "Say goodbye",
+                "conversation": {
+                    "purpose": "Finish",
+                    "response_instructions": "Say goodbye",
+                },
                 "transitions": [],
             },
         },
@@ -305,8 +311,10 @@ def _transition_fsm():
             "start": State(
                 id="start",
                 description="start description",
-                purpose="Collect the name",
-                required_context_keys=["user_name"],
+                conversation={
+                    "purpose": "Collect the name",
+                    "required_context_keys": ["user_name"],
+                },
                 transitions=[
                     Transition(
                         target_state="end",
@@ -506,11 +514,13 @@ class TestIntrospectionRecordsBelongToTheTurn:
             data = {
                 "id": sid,
                 "description": sid,
-                "purpose": sid,
+                "conversation": {
+                    "purpose": sid,
+                },
                 "transitions": transitions,
             }
             # an empty string is a silent state; an absent key is not
-            data["response_instructions"] = reply
+            data["conversation"]["response_instructions"] = reply
             return data
 
         def edge(target, priority=100, gated=False):
@@ -747,7 +757,9 @@ class TestContextScopeInFSMDefinition:
         state = State(
             id="test",
             description="Test state",
-            purpose="Testing",
+            conversation={
+                "purpose": "Testing",
+            },
         )
         assert state.context_scope is None
 
@@ -785,11 +797,13 @@ class TestAdditiveBulkExtraction:
         return State(
             id="start",
             description="claim intake",
-            purpose="collect claim info",
-            required_context_keys=["policyholder_name"],
-            extraction_instructions=(
-                "Extract the policyholder_name and the policy_number."
-            ),
+            conversation={
+                "purpose": "collect claim info",
+                "required_context_keys": ["policyholder_name"],
+                "extraction_instructions": (
+                    "Extract the policyholder_name and the policy_number."
+                ),
+            },
             transitions=[],
         )
 
@@ -902,9 +916,11 @@ def _research_fsm(read_keys=None, required=None):
     research = State(
         id="research",
         description="research step",
-        purpose="Work out the findings",
-        required_context_keys=required,
-        extraction_instructions="Extract the findings and the next_action.",
+        conversation={
+            "purpose": "Work out the findings",
+            "required_context_keys": required,
+            "extraction_instructions": "Extract the findings and the next_action.",
+        },
         context_scope=ContextScope(read_keys=read_keys) if read_keys else None,
         transitions=[],
     )
@@ -1055,8 +1071,10 @@ def _cap_fsm(*, extraction_instructions=None, max_message_length=None):
     start = {
         "id": "start",
         "description": "start",
-        "purpose": "talk",
-        "response_instructions": "Reply briefly.",
+        "conversation": {
+            "purpose": "talk",
+            "response_instructions": "Reply briefly.",
+        },
         "transitions": [
             {
                 "target_state": "done",
@@ -1073,7 +1091,7 @@ def _cap_fsm(*, extraction_instructions=None, max_message_length=None):
         ],
     }
     if extraction_instructions:
-        start["extraction_instructions"] = extraction_instructions
+        start["conversation"]["extraction_instructions"] = extraction_instructions
     return {
         "name": "CapBot",
         "description": "prompt cap",
@@ -1083,8 +1101,10 @@ def _cap_fsm(*, extraction_instructions=None, max_message_length=None):
             "done": {
                 "id": "done",
                 "description": "done",
-                "purpose": "wrap up",
-                "response_instructions": "Say goodbye.",
+                "conversation": {
+                    "purpose": "wrap up",
+                    "response_instructions": "Say goodbye.",
+                },
             },
         },
     }
@@ -1212,7 +1232,7 @@ class TestEmptyContainerIsSetForNonAgentFsms:
         from tests.test_fsm_llm.support import _correction_fsm, _fake_response
 
         fsm = _correction_fsm()
-        fsm["states"]["profile"]["field_extractions"] = [
+        fsm["states"]["profile"]["conversation"]["field_extractions"] = [
             {
                 "field_name": "favorite_color",
                 "field_type": "list",
@@ -1273,18 +1293,25 @@ def _step11_fsm(initial_instructions: str) -> FSMDefinition:
         "start": State(
             id="start",
             description="Start",
-            purpose="Start",
-            response_instructions=initial_instructions,
+            conversation={
+                "purpose": "Start",
+                "response_instructions": initial_instructions,
+            },
             transitions=[Transition(target_state="think", description="Always")],
         ),
         "think": State(
             id="think",
             description="Think",
-            purpose="Think",
-            response_instructions="",
             transitions=[Transition(target_state="end", description="Done")],
         ),
-        "end": State(id="end", description="End", purpose="End", transitions=[]),
+        "end": State(
+            id="end",
+            description="End",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
+        ),
     }
     return FSMDefinition(
         name="step11",
@@ -1320,8 +1347,10 @@ _ONE_STATE = {
         "a": {
             "id": "a",
             "description": "d",
-            "purpose": "p",
-            "response_instructions": "hi",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "hi",
+            },
         }
     },
 }
@@ -1390,16 +1419,18 @@ def _range_machine(field_type: str, rules: dict[str, Any]) -> dict[str, Any]:
             "ask": {
                 "id": "ask",
                 "description": "ask",
-                "purpose": "get n",
-                "field_extractions": [
-                    {
-                        "field_name": "n",
-                        "field_type": field_type,
-                        "extraction_instructions": "n",
-                        "validation_rules": rules,
-                    }
-                ],
-                "response_instructions": "ask",
+                "conversation": {
+                    "purpose": "get n",
+                    "field_extractions": [
+                        {
+                            "field_name": "n",
+                            "field_type": field_type,
+                            "extraction_instructions": "n",
+                            "validation_rules": rules,
+                        }
+                    ],
+                    "response_instructions": "ask",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -1414,8 +1445,10 @@ def _range_machine(field_type: str, rules: dict[str, Any]) -> dict[str, Any]:
             "done": {
                 "id": "done",
                 "description": "end",
-                "purpose": "end",
-                "response_instructions": "bye",
+                "conversation": {
+                    "purpose": "end",
+                    "response_instructions": "bye",
+                },
             },
         },
     }

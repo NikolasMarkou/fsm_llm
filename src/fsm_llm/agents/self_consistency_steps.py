@@ -41,9 +41,11 @@ SAMPLE_FSM: dict[str, Any] = {
         SelfConsistencyStates.GENERATE: {
             "id": SelfConsistencyStates.GENERATE,
             "description": "Generate an answer to the task",
-            "purpose": "Produce a direct, complete answer to the task",
-            "extraction_instructions": "",
-            "response_instructions": build_generate_response_instructions(),
+            "conversation": {
+                "purpose": "Produce a direct, complete answer to the task",
+                "extraction_instructions": "",
+                "response_instructions": build_generate_response_instructions(),
+            },
             "transitions": [],
         }
     },

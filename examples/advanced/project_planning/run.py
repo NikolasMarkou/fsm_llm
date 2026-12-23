@@ -34,9 +34,11 @@ def build_fsm() -> dict:
             "project_overview": {
                 "id": "project_overview",
                 "description": "Collect high-level project information",
-                "purpose": "Understand the project scope and objectives",
-                "extraction_instructions": "Extract 'project_name' (name or title) and 'practice_area' (which practice area: cloud, data, app mod, security, devops, or ai/ml).",
-                "response_instructions": "Welcome the stakeholder to Apex project intake. The firm employs 450 consultants across 6 practice areas: Cloud Migration, Data Analytics, Application Modernization, Cybersecurity, DevOps Transformation, and AI/ML Implementation. Project sizes range from $200K (3-month tactical) to $15M (18-month enterprise). The standardized framework has 5 phases: Discovery (2-4 weeks), Design (4-8 weeks), Build (8-20 weeks), Test & Deploy (4-8 weeks), and Optimize (ongoing). Resource allocation uses a pod model: 1 tech lead, 2-4 senior engineers, 1-2 junior engineers, 1 QA specialist per pod. Key metrics: on-time delivery (87%), client satisfaction (NPS 72), budget adherence (94% within 10%). Risk management follows RAID (Risks, Assumptions, Issues, Dependencies). PMO reviews all projects weekly. Ask about the project name and which practice area it falls under.",
+                "conversation": {
+                    "purpose": "Understand the project scope and objectives",
+                    "extraction_instructions": "Extract 'project_name' (name or title) and 'practice_area' (which practice area: cloud, data, app mod, security, devops, or ai/ml).",
+                    "response_instructions": "Welcome the stakeholder to Apex project intake. The firm employs 450 consultants across 6 practice areas: Cloud Migration, Data Analytics, Application Modernization, Cybersecurity, DevOps Transformation, and AI/ML Implementation. Project sizes range from $200K (3-month tactical) to $15M (18-month enterprise). The standardized framework has 5 phases: Discovery (2-4 weeks), Design (4-8 weeks), Build (8-20 weeks), Test & Deploy (4-8 weeks), and Optimize (ongoing). Resource allocation uses a pod model: 1 tech lead, 2-4 senior engineers, 1-2 junior engineers, 1 QA specialist per pod. Key metrics: on-time delivery (87%), client satisfaction (NPS 72), budget adherence (94% within 10%). Risk management follows RAID (Risks, Assumptions, Issues, Dependencies). PMO reviews all projects weekly. Ask about the project name and which practice area it falls under.",
+                },
                 "transitions": [
                     {
                         "target_state": "scope_definition",
@@ -54,9 +56,11 @@ def build_fsm() -> dict:
             "scope_definition": {
                 "id": "scope_definition",
                 "description": "Define project scope and deliverables",
-                "purpose": "Establish clear scope boundaries",
-                "extraction_instructions": "Extract 'primary_deliverable' (main output) and 'estimated_duration' (expected timeline).",
-                "response_instructions": "Ask about the primary deliverable and expected timeline. Reference the standard phases: Discovery, Design, Build, Test & Deploy, Optimize.",
+                "conversation": {
+                    "purpose": "Establish clear scope boundaries",
+                    "extraction_instructions": "Extract 'primary_deliverable' (main output) and 'estimated_duration' (expected timeline).",
+                    "response_instructions": "Ask about the primary deliverable and expected timeline. Reference the standard phases: Discovery, Design, Build, Test & Deploy, Optimize.",
+                },
                 "transitions": [
                     {
                         "target_state": "resource_needs",
@@ -74,9 +78,11 @@ def build_fsm() -> dict:
             "resource_needs": {
                 "id": "resource_needs",
                 "description": "Assess resource requirements",
-                "purpose": "Determine team size and skills needed",
-                "extraction_instructions": "Extract 'team_size' (number of people needed) and 'budget_range' (estimated budget).",
-                "response_instructions": "Ask about expected team size and budget range. Mention the pod model (tech lead + seniors + juniors + QA). Provide context on typical project sizes.",
+                "conversation": {
+                    "purpose": "Determine team size and skills needed",
+                    "extraction_instructions": "Extract 'team_size' (number of people needed) and 'budget_range' (estimated budget).",
+                    "response_instructions": "Ask about expected team size and budget range. Mention the pod model (tech lead + seniors + juniors + QA). Provide context on typical project sizes.",
+                },
                 "transitions": [
                     {
                         "target_state": "risk_assessment",
@@ -94,9 +100,11 @@ def build_fsm() -> dict:
             "risk_assessment": {
                 "id": "risk_assessment",
                 "description": "Identify key risks and dependencies",
-                "purpose": "Capture risks using RAID framework",
-                "extraction_instructions": "Extract 'top_risk' (biggest risk to the project) and 'key_dependency' (critical external dependency).",
-                "response_instructions": "Ask about the biggest risk and key external dependencies. Explain the RAID framework approach to risk management.",
+                "conversation": {
+                    "purpose": "Capture risks using RAID framework",
+                    "extraction_instructions": "Extract 'top_risk' (biggest risk to the project) and 'key_dependency' (critical external dependency).",
+                    "response_instructions": "Ask about the biggest risk and key external dependencies. Explain the RAID framework approach to risk management.",
+                },
                 "transitions": [
                     {
                         "target_state": "project_summary",
@@ -114,9 +122,11 @@ def build_fsm() -> dict:
             "project_summary": {
                 "id": "project_summary",
                 "description": "Present project assessment summary",
-                "purpose": "Summarize the project intake",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize: project name, practice area, deliverable, timeline, team size, budget, top risk, and key dependency. Provide a preliminary project classification (tactical/strategic/enterprise) and recommend next steps.",
+                "conversation": {
+                    "purpose": "Summarize the project intake",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize: project name, practice area, deliverable, timeline, team size, budget, top risk, and key dependency. Provide a preliminary project classification (tactical/strategic/enterprise) and recommend next steps.",
+                },
                 "transitions": [],
             },
         },

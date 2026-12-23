@@ -90,10 +90,12 @@ def _memo_fsm(retries: int) -> dict:
             "a": {
                 "id": "a",
                 "description": "d",
-                "purpose": "p",
-                "required_context_keys": ["k1", "k2", "k3"],
-                "extraction_retries": retries,
-                "response_instructions": "Reply.",
+                "conversation": {
+                    "purpose": "p",
+                    "required_context_keys": ["k1", "k2", "k3"],
+                    "extraction_retries": retries,
+                    "response_instructions": "Reply.",
+                },
                 "transitions": [
                     {
                         "target_state": "b",
@@ -112,8 +114,10 @@ def _memo_fsm(retries: int) -> dict:
             "b": {
                 "id": "b",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "r",
+                "conversation": {
+                    "purpose": "p",
+                    "response_instructions": "r",
+                },
                 "transitions": [],
             },
         },

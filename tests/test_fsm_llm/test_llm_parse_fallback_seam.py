@@ -290,8 +290,10 @@ class TestEndToEndUserVisibleString:
                 "start": {
                     "id": "start",
                     "description": "Start state",
-                    "purpose": "Begin conversation",
-                    "response_instructions": "Say something",
+                    "conversation": {
+                        "purpose": "Begin conversation",
+                        "response_instructions": "Say something",
+                    },
                     "transitions": [
                         {
                             "target_state": "end",
@@ -305,8 +307,10 @@ class TestEndToEndUserVisibleString:
                 "end": {
                     "id": "end",
                     "description": "End state",
-                    "purpose": "Finish",
-                    "response_instructions": "Say goodbye",
+                    "conversation": {
+                        "purpose": "Finish",
+                        "response_instructions": "Say goodbye",
+                    },
                     "transitions": [],
                 },
             },
@@ -345,8 +349,10 @@ class TestEndToEndUserVisibleString:
         """
         fsm = TestEndToEndUserVisibleString._fsm_dict()
         fsm["name"] = "extract_seam_e2e"
-        fsm["states"]["start"]["extraction_instructions"] = "Extract the destination"
-        fsm["states"]["start"]["field_extractions"] = [
+        fsm["states"]["start"]["conversation"]["extraction_instructions"] = (
+            "Extract the destination"
+        )
+        fsm["states"]["start"]["conversation"]["field_extractions"] = [
             {
                 "field_name": "destination",
                 "field_type": "str",
@@ -781,18 +787,20 @@ def _terminal_fsm() -> dict:
             "ask": {
                 "id": "ask",
                 "description": "ask topic",
-                "purpose": "Learn the favorite animal",
-                "required_context_keys": ["animal"],
-                "extraction_instructions": "Extract animal (string).",
-                "response_instructions": "Ask for their favorite animal.",
-                "field_extractions": [
-                    {
-                        "field_name": "animal",
-                        "field_type": "str",
-                        "extraction_instructions": "the animal",
-                        "required": True,
-                    }
-                ],
+                "conversation": {
+                    "purpose": "Learn the favorite animal",
+                    "required_context_keys": ["animal"],
+                    "extraction_instructions": "Extract animal (string).",
+                    "response_instructions": "Ask for their favorite animal.",
+                    "field_extractions": [
+                        {
+                            "field_name": "animal",
+                            "field_type": "str",
+                            "extraction_instructions": "the animal",
+                            "required": True,
+                        }
+                    ],
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -810,8 +818,10 @@ def _terminal_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "end",
-                "purpose": "Summarise",
-                "response_instructions": "State the animal and one fun fact.",
+                "conversation": {
+                    "purpose": "Summarise",
+                    "response_instructions": "State the animal and one fun fact.",
+                },
                 "transitions": [],
             },
         },

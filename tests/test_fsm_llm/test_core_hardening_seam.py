@@ -47,8 +47,10 @@ def _fsm_definition() -> FSMDefinition:
                 "start": {
                     "id": "start",
                     "description": "Start state",
-                    "purpose": "Greet",
-                    "response_instructions": "Reply politely",
+                    "conversation": {
+                        "purpose": "Greet",
+                        "response_instructions": "Reply politely",
+                    },
                     "transitions": [
                         {
                             "target_state": "done",
@@ -66,7 +68,9 @@ def _fsm_definition() -> FSMDefinition:
                 "done": {
                     "id": "done",
                     "description": "Terminal state",
-                    "purpose": "Say goodbye",
+                    "conversation": {
+                        "purpose": "Say goodbye",
+                    },
                     "transitions": [],
                 },
             },
@@ -449,8 +453,10 @@ def _self_loop_fsm() -> dict:
             "loop": {
                 "id": "loop",
                 "description": "Self-looping state",
-                "purpose": "Stay so the writer can converse indefinitely",
-                "response_instructions": "Reply politely",
+                "conversation": {
+                    "purpose": "Stay so the writer can converse indefinitely",
+                    "response_instructions": "Reply politely",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -473,7 +479,9 @@ def _self_loop_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "Unreachable terminal state (validator only)",
-                "purpose": "Never entered",
+                "conversation": {
+                    "purpose": "Never entered",
+                },
                 "transitions": [],
             },
         },
@@ -749,9 +757,11 @@ def _torn_snapshot_fsm() -> dict:
             "start": {
                 "id": "start",
                 "description": "Waiting for the advance signal",
-                "purpose": "Collect the advance flag",
-                "required_context_keys": ["advance"],
-                "response_instructions": "Acknowledge",
+                "conversation": {
+                    "purpose": "Collect the advance flag",
+                    "required_context_keys": ["advance"],
+                    "response_instructions": "Acknowledge",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -769,7 +779,9 @@ def _torn_snapshot_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "Terminal state",
-                "purpose": "Say goodbye",
+                "conversation": {
+                    "purpose": "Say goodbye",
+                },
                 "transitions": [],
             },
         },
@@ -893,9 +905,11 @@ def _prune_provenance_fsm() -> dict:
             "start": {
                 "id": "start",
                 "description": "Collects an email and the advance signal",
-                "purpose": "Collect email and advance flag",
-                "required_context_keys": ["advance", "email"],
-                "response_instructions": "Acknowledge",
+                "conversation": {
+                    "purpose": "Collect email and advance flag",
+                    "required_context_keys": ["advance", "email"],
+                    "response_instructions": "Acknowledge",
+                },
                 "transitions": [
                     {
                         "target_state": "done",
@@ -913,7 +927,9 @@ def _prune_provenance_fsm() -> dict:
             "done": {
                 "id": "done",
                 "description": "Terminal state",
-                "purpose": "Say goodbye",
+                "conversation": {
+                    "purpose": "Say goodbye",
+                },
                 "clear": ["email"],
                 "transitions": [],
             },
@@ -1007,12 +1023,16 @@ def _c9_fsm_data(name: str = "C9", end_transitions=None) -> dict:
         "states": {
             "start": {
                 "description": "Start",
-                "purpose": "Begin",
+                "conversation": {
+                    "purpose": "Begin",
+                },
                 "transitions": [{"target_state": "end", "description": "Finish"}],
             },
             "end": {
                 "description": "End",
-                "purpose": "Stop",
+                "conversation": {
+                    "purpose": "Stop",
+                },
                 "transitions": end_transitions,
             },
         },

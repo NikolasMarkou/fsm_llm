@@ -231,7 +231,9 @@ class TestTransitionEvaluatorLowConfidence:
         state = State(
             id="test_state",
             description="Test",
-            purpose="Testing low confidence",
+            conversation={
+                "purpose": "Testing low confidence",
+            },
             transitions=[
                 Transition(
                     target_state="next_state",
@@ -414,7 +416,15 @@ class TestConversationMemoryLeak:
                         name="test",
                         description="d",
                         initial_state="s",
-                        states={"s": State(id="s", description="d", purpose="p")},
+                        states={
+                            "s": State(
+                                id="s",
+                                description="d",
+                                conversation={
+                                    "purpose": "p",
+                                },
+                            )
+                        },
                     ),
                     conversation_id="conv1_inner",
                 )

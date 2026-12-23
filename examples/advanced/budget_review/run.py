@@ -35,9 +35,11 @@ def build_fsm() -> dict:
             "department_info": {
                 "id": "department_info",
                 "description": "Identify the department under review",
-                "purpose": "Set the context for the budget review",
-                "extraction_instructions": "Extract 'department_name' (which department) and 'business_unit' (which business unit it belongs to).",
-                "response_instructions": "Begin the Q1 budget review. Cascade Industries has 4 business units: Aerospace Components (35% of revenue), Medical Devices (28%), Industrial Equipment (22%), and Consumer Products (15%). Annual budget cycle runs October-December with quarterly reviews. Key metrics: revenue variance (target <5%), COGS (<62% of revenue), SG&A (<18% of revenue), EBITDA margin (>20%), capex adherence (within 10%), working capital DSO (<45 days). Approval thresholds: $500K+ requires VP, $2M+ requires CFO, $5M+ requires board. Inter-department transfers up to $100K approved at director level. Systems: SAP for ERP, Adaptive Insights for budgeting. Ask which department is being reviewed and which business unit it belongs to.",
+                "conversation": {
+                    "purpose": "Set the context for the budget review",
+                    "extraction_instructions": "Extract 'department_name' (which department) and 'business_unit' (which business unit it belongs to).",
+                    "response_instructions": "Begin the Q1 budget review. Cascade Industries has 4 business units: Aerospace Components (35% of revenue), Medical Devices (28%), Industrial Equipment (22%), and Consumer Products (15%). Annual budget cycle runs October-December with quarterly reviews. Key metrics: revenue variance (target <5%), COGS (<62% of revenue), SG&A (<18% of revenue), EBITDA margin (>20%), capex adherence (within 10%), working capital DSO (<45 days). Approval thresholds: $500K+ requires VP, $2M+ requires CFO, $5M+ requires board. Inter-department transfers up to $100K approved at director level. Systems: SAP for ERP, Adaptive Insights for budgeting. Ask which department is being reviewed and which business unit it belongs to.",
+                },
                 "transitions": [
                     {
                         "target_state": "revenue_review",
@@ -55,9 +57,11 @@ def build_fsm() -> dict:
             "revenue_review": {
                 "id": "revenue_review",
                 "description": "Review revenue performance",
-                "purpose": "Assess revenue vs plan",
-                "extraction_instructions": "Extract 'q1_revenue_actual' (actual Q1 revenue) and 'revenue_variance' (percentage over or under plan).",
-                "response_instructions": "Ask about Q1 revenue actual vs plan. What's the variance percentage? Target is within 5% of plan. Ask about the main drivers of any variance.",
+                "conversation": {
+                    "purpose": "Assess revenue vs plan",
+                    "extraction_instructions": "Extract 'q1_revenue_actual' (actual Q1 revenue) and 'revenue_variance' (percentage over or under plan).",
+                    "response_instructions": "Ask about Q1 revenue actual vs plan. What's the variance percentage? Target is within 5% of plan. Ask about the main drivers of any variance.",
+                },
                 "transitions": [
                     {
                         "target_state": "expense_review",
@@ -75,9 +79,11 @@ def build_fsm() -> dict:
             "expense_review": {
                 "id": "expense_review",
                 "description": "Review expense categories",
-                "purpose": "Assess spending vs budget",
-                "extraction_instructions": "Extract 'total_expenses' (Q1 total spend) and 'largest_variance_category' (expense category with biggest variance).",
-                "response_instructions": "Ask about total Q1 expenses vs budget. Which expense category had the largest variance? Track COGS (<62% of revenue) and SG&A (<18% of revenue) targets.",
+                "conversation": {
+                    "purpose": "Assess spending vs budget",
+                    "extraction_instructions": "Extract 'total_expenses' (Q1 total spend) and 'largest_variance_category' (expense category with biggest variance).",
+                    "response_instructions": "Ask about total Q1 expenses vs budget. Which expense category had the largest variance? Track COGS (<62% of revenue) and SG&A (<18% of revenue) targets.",
+                },
                 "transitions": [
                     {
                         "target_state": "forecast_adjustment",
@@ -95,9 +101,11 @@ def build_fsm() -> dict:
             "forecast_adjustment": {
                 "id": "forecast_adjustment",
                 "description": "Discuss forecast adjustments",
-                "purpose": "Determine any needed budget changes",
-                "extraction_instructions": "Extract 'forecast_change' (increase, decrease, or maintain current forecast) and 'action_items' (key follow-up actions).",
-                "response_instructions": "Based on Q1 results, should the full-year forecast be adjusted? Ask about recommended changes and key action items. Mention approval thresholds for budget changes.",
+                "conversation": {
+                    "purpose": "Determine any needed budget changes",
+                    "extraction_instructions": "Extract 'forecast_change' (increase, decrease, or maintain current forecast) and 'action_items' (key follow-up actions).",
+                    "response_instructions": "Based on Q1 results, should the full-year forecast be adjusted? Ask about recommended changes and key action items. Mention approval thresholds for budget changes.",
+                },
                 "transitions": [
                     {
                         "target_state": "review_summary",
@@ -115,9 +123,11 @@ def build_fsm() -> dict:
             "review_summary": {
                 "id": "review_summary",
                 "description": "Summarize budget review",
-                "purpose": "Present complete review findings",
-                "extraction_instructions": "None",
-                "response_instructions": "Summarize the Q1 budget review: department, business unit, revenue actual and variance, total expenses, largest variance category, forecast recommendation, and action items. Include overall assessment of financial health.",
+                "conversation": {
+                    "purpose": "Present complete review findings",
+                    "extraction_instructions": "None",
+                    "response_instructions": "Summarize the Q1 budget review: department, business unit, revenue actual and variance, total expenses, largest variance category, forecast recommendation, and action items. Include overall assessment of financial health.",
+                },
                 "transitions": [],
             },
         },

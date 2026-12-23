@@ -14,6 +14,7 @@ import pytest
 from fsm_llm.core.verify.eval_gate import judge_eval_graph, read_graph_value
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
+from tests.state_shapes import raw_state
 
 _HOST_KEY = "approval_granted"
 
@@ -76,11 +77,25 @@ def _classification(key: str) -> dict[str, Any]:
 
 def _graph(start: dict[str, Any], handler_only: list[str]) -> dict[str, Any]:
     states = {
-        "a": {"id": "a", "description": "a", "purpose": "p", **start},
-        "b": {"id": "b", "description": "b", "purpose": "p", "say": "ok"},
+        "a": raw_state({"id": "a", "description": "a", "purpose": "p", **start}),
+        "b": {
+            "id": "b",
+            "description": "b",
+            "conversation": {
+                "purpose": "p",
+                "say": "ok",
+            },
+        },
     }
     if "call" in start:
-        states["f"] = {"id": "f", "description": "f", "purpose": "p", "say": "no"}
+        states["f"] = {
+            "id": "f",
+            "description": "f",
+            "conversation": {
+                "purpose": "p",
+                "say": "no",
+            },
+        }
     return {
         "name": "G",
         "description": "d",

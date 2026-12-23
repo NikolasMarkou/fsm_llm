@@ -95,9 +95,11 @@ def _make_state(
     return State(
         id=state_id,
         description=f"State {state_id}",
-        purpose=f"Purpose of {state_id}",
-        extraction_instructions="Extract data",
-        response_instructions="Respond",
+        conversation={
+            "purpose": f"Purpose of {state_id}",
+            "extraction_instructions": "Extract data",
+            "response_instructions": "Respond",
+        },
         transitions=transitions or [],
         transition_classification=transition_classification,
     )
@@ -150,14 +152,21 @@ def _make_fsm_definition(states: dict[str, State]) -> FSMDefinition:
                 all_states[t.target_state] = State(
                     id=t.target_state,
                     description=f"Terminal {t.target_state}",
-                    purpose="End",
+                    conversation={
+                        "purpose": "End",
+                    },
                     transitions=[],
                 )
 
     # Ensure at least one terminal state
     if not any(not s.transitions for s in all_states.values()):
         all_states["terminal"] = State(
-            id="terminal", description="Terminal", purpose="End", transitions=[]
+            id="terminal",
+            description="Terminal",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
         )
 
     initial = next(iter(states))
@@ -618,17 +627,19 @@ class TestClassificationExtractionWithoutUserMessage:
         state = State(
             id="route",
             description="d",
-            purpose="Pick the next move",
-            classification_extractions=[
-                ClassificationExtractionConfig(
-                    field_name="next_move",
-                    intents=[
-                        IntentDefinition(name="act", description="Call a tool"),
-                        IntentDefinition(name="done", description="Answer now"),
-                    ],
-                    fallback_intent="done",
-                )
-            ],
+            conversation={
+                "purpose": "Pick the next move",
+                "classification_extractions": [
+                    ClassificationExtractionConfig(
+                        field_name="next_move",
+                        intents=[
+                            IntentDefinition(name="act", description="Call a tool"),
+                            IntentDefinition(name="done", description="Answer now"),
+                        ],
+                        fallback_intent="done",
+                    )
+                ],
+            },
             transitions=[],
         )
         start = _make_state("start", transitions=[_make_transition("route")])
@@ -715,23 +726,39 @@ def _injected_fsm(mood_model: str | None = None) -> dict[str, Any]:
             "start": {
                 "id": "start",
                 "description": "Start",
-                "purpose": "Greet",
-                "response_instructions": "Greet",
+                "conversation": {
+                    "purpose": "Greet",
+                    "response_instructions": "Greet",
+                },
                 "transitions": [{"target_state": "route", "description": "Begin"}],
             },
             "route": {
                 "id": "route",
                 "description": "Route",
-                "purpose": "Route the request",
-                "response_instructions": "Respond",
-                "classification_extractions": [mood],
+                "conversation": {
+                    "purpose": "Route the request",
+                    "response_instructions": "Respond",
+                    "classification_extractions": [mood],
+                },
                 "transitions": [
                     {"target_state": "billing", "description": "A billing issue"},
                     {"target_state": "support", "description": "A device fault"},
                 ],
             },
-            "billing": {"id": "billing", "description": "Billing", "purpose": "End"},
-            "support": {"id": "support", "description": "Support", "purpose": "End"},
+            "billing": {
+                "id": "billing",
+                "description": "Billing",
+                "conversation": {
+                    "purpose": "End",
+                },
+            },
+            "support": {
+                "id": "support",
+                "description": "Support",
+                "conversation": {
+                    "purpose": "End",
+                },
+            },
         },
     }
 
@@ -787,8 +814,10 @@ def _tie_targets_fsm(targets: list[str]) -> dict[str, Any]:
         "a": {
             "id": "a",
             "description": "d",
-            "purpose": "p",
-            "response_instructions": "r",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "r",
+            },
             "transitions": [
                 {"target_state": t, "description": f"go {t}"} for t in targets
             ],
@@ -798,8 +827,10 @@ def _tie_targets_fsm(targets: list[str]) -> dict[str, Any]:
         states[t] = {
             "id": t,
             "description": "d",
-            "purpose": "p",
-            "response_instructions": "bye",
+            "conversation": {
+                "purpose": "p",
+                "response_instructions": "bye",
+            },
         }
     return {
         "name": "ties",
@@ -920,7 +951,9 @@ _PROXY = {
 def _classified_fsm_with_model(model: str | None) -> dict:
     fsm = _classified_fsm()
     if model is not None:
-        fsm["states"]["triage"]["classification_extractions"][0]["model"] = model
+        fsm["states"]["triage"]["conversation"]["classification_extractions"][0][
+            "model"
+        ] = model
     return fsm
 
 
@@ -1072,8 +1105,6 @@ def _step12_fsm_dict() -> dict:
             "start": {
                 "id": "start",
                 "description": "d",
-                "purpose": "p",
-                "response_instructions": "",
             }
         },
     }

@@ -45,6 +45,7 @@ from fsm_llm.engine.kinds.conversation.executor import (
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.logging import logger
+from tests.state_shapes import raw_state
 from tests.test_fsm_llm.support import (
     _A4_TRANSITION_KEY,
     _a3_api,
@@ -93,11 +94,13 @@ def _make_state(
     return State(
         id=state_id,
         description=f"State {state_id}",
-        purpose=f"Purpose of {state_id}",
-        extraction_instructions="Extract data",
-        response_instructions="Respond",
+        conversation={
+            "purpose": f"Purpose of {state_id}",
+            "extraction_instructions": "Extract data",
+            "response_instructions": "Respond",
+            "classification_extractions": classification_extractions,
+        },
         transitions=[Transition(**t) for t in trans],
-        classification_extractions=classification_extractions,
     )
 
 
@@ -105,8 +108,10 @@ def _terminal_state(state_id: str = "end") -> State:
     return State(
         id=state_id,
         description=f"Terminal state {state_id}",
-        purpose="End",
-        response_instructions="Goodbye",
+        conversation={
+            "purpose": "End",
+            "response_instructions": "Goodbye",
+        },
         transitions=[],
     )
 
@@ -226,17 +231,19 @@ class TestIntentsCapMatchesRuntimeSibling:
                 "start": {
                     "id": "start",
                     "description": "Start",
-                    "purpose": "Begin",
-                    "classification_extractions": [
-                        {
-                            "field_name": "user_intent",
-                            "intents": [
-                                {"name": n, "description": f"The {n} intent"}
-                                for n in self._names(16)
-                            ],
-                            "fallback_intent": "intent_0",
-                        }
-                    ],
+                    "conversation": {
+                        "purpose": "Begin",
+                        "classification_extractions": [
+                            {
+                                "field_name": "user_intent",
+                                "intents": [
+                                    {"name": n, "description": f"The {n} intent"}
+                                    for n in self._names(16)
+                                ],
+                                "fallback_intent": "intent_0",
+                            }
+                        ],
+                    },
                     "transitions": [
                         {"target_state": "end", "description": "Go to end"}
                     ],
@@ -244,7 +251,9 @@ class TestIntentsCapMatchesRuntimeSibling:
                 "end": {
                     "id": "end",
                     "description": "End",
-                    "purpose": "Finish",
+                    "conversation": {
+                        "purpose": "Finish",
+                    },
                     "transitions": [],
                 },
             },
@@ -259,7 +268,7 @@ class TestIntentsCapMatchesRuntimeSibling:
 class TestStateIntegration:
     def test_classification_extractions_default_none(self):
         state = _make_state()
-        assert state.classification_extractions is None
+        assert state.conversation.classification_extractions is None
 
 
 # ----------------------------------------------------------
@@ -625,7 +634,13 @@ class TestIntentNameCharsetMatchesSiblingIdentifiers:
     @staticmethod
     def _state_accepts(name: str) -> bool:
         try:
-            State(id=name, description="d", purpose="p")
+            State(
+                id=name,
+                description="d",
+                conversation={
+                    "purpose": "p",
+                },
+            )
             return True
         except ValueError:
             return False
@@ -855,16 +870,20 @@ def _a5_fsm(
         "greet": State(
             id="greet",
             description="Greet",
-            purpose="Say hello",
-            response_instructions="Respond",
+            conversation={
+                "purpose": "Say hello",
+                "response_instructions": "Respond",
+            },
             transitions=[Transition(target_state="triage", description="Always")],
         ),
         "triage": State(
             id="triage",
             description="Triage",
-            purpose="Route the shopper",
-            response_instructions="Respond",
-            classification_extractions=[_a5_config(f) for f in fields],
+            conversation={
+                "purpose": "Route the shopper",
+                "response_instructions": "Respond",
+                "classification_extractions": [_a5_config(f) for f in fields],
+            },
             transitions=[
                 Transition(
                     target_state="done",
@@ -878,7 +897,14 @@ def _a5_fsm(
                 )
             ],
         ),
-        "done": State(id="done", description="Done", purpose="End", transitions=[]),
+        "done": State(
+            id="done",
+            description="Done",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
+        ),
     }
     return FSMDefinition(
         name="a5_fsm",
@@ -900,9 +926,11 @@ def _a5_self_loop_fsm() -> FSMDefinition:
         "triage": State(
             id="triage",
             description="Triage",
-            purpose="Route the shopper",
-            response_instructions="Respond",
-            classification_extractions=[_a5_config("intent")],
+            conversation={
+                "purpose": "Route the shopper",
+                "response_instructions": "Respond",
+                "classification_extractions": [_a5_config("intent")],
+            },
             transitions=[
                 Transition(target_state="triage", description="Again"),
                 Transition(
@@ -910,7 +938,14 @@ def _a5_self_loop_fsm() -> FSMDefinition:
                 ),
             ],
         ),
-        "done": State(id="done", description="Done", purpose="End", transitions=[]),
+        "done": State(
+            id="done",
+            description="Done",
+            conversation={
+                "purpose": "End",
+            },
+            transitions=[],
+        ),
     }
     return FSMDefinition(
         name="a5_loop", description="A5 loop", initial_state="triage", states=states
@@ -964,7 +999,7 @@ def _closed_fsm(
     ``start`` on the first message."""
 
     def state(sid: str, **spec: Any) -> dict[str, Any]:
-        return {"id": sid, "description": "d", "purpose": "p", **spec}
+        return raw_state({"id": sid, "description": "d", "purpose": "p", **spec})
 
     fields = [
         {**_a5_config(name).model_dump(), "required": required}
