@@ -405,7 +405,6 @@ class TestHeaderFields:
         assert [c.value for c in ex.Capability] == [
             "tools",
             "hitl",
-            "streaming",
             "strategy",
             "conversational",
         ]

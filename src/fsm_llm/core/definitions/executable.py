@@ -150,7 +150,6 @@ class Capability(str, Enum):
 
     TOOLS = "tools"
     HITL = "hitl"
-    STREAMING = "streaming"
     STRATEGY = "strategy"  # selectable by reasoning
     CONVERSATIONAL = "conversational"  # talks to a user
 
@@ -173,9 +172,6 @@ class Contract(_Model):
 
     inputs: _Names = Field(default_factory=list, description="Keys the caller supplies")
     outputs: _Names = Field(default_factory=list, description="Keys the run returns")
-    handler_only_keys: _Names = Field(
-        default_factory=list, description="Keys only a handler may write"
-    )
     input_templates: dict[_Name, Annotated[str, Field(max_length=2000)]] = Field(
         default_factory=dict,
         description=(

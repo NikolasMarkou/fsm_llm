@@ -323,55 +323,6 @@
    }
   ]
  },
- "auto_memory_stream": {
-  "outcome": {
-   "chunks": [
-    "Answer: ok"
-   ],
-   "memory": [
-    "Beta is unrelated to the report.",
-    "Q: Find the alpha thing, then report it\nA: Answer: ok",
-    "The alpha thing is kept on the second shelf."
-   ]
-  },
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "field:tool_name",
-    "sha256": "dac319ef328621432a64bba83841c778a6134d7f3e404df3127b384d1acd63d4"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_input",
-    "sha256": "fd2d79860c5b15094e951b2718ed22760dd3f9c4f9333425a233c7fd0a0dea9b"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:should_terminate",
-    "sha256": "9402782404e144bdfad066dcab1818d30fc94672168d1a5c45374c8231a57128"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_name",
-    "sha256": "b041125ed511d12ce13ce92e7bb50a3b77600bb10bf5c18e6311d79cadf8a12c"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_input",
-    "sha256": "d34d759c8eee4c19e83f61f1f4286c7da48e6e32e62d71791b5b32b0af53415e"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:should_terminate",
-    "sha256": "60a2912e7512afdbf0b1131b7b0d7c563fe492f7d45d376bd382e6793bd7b50c"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "a592c094bc0b08b8958100687544f8e835e73acd70e53642b4c2d67d4f891602"
-   }
-  ]
- },
  "debate": {
   "outcome": {
    "answer": "Answer: ok",
@@ -502,70 +453,6 @@
    }
   ]
  },
- "debate_stream": {
-  "outcome": {
-   "chunks": [
-    "Answer: ok"
-   ]
-  },
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "field:proposition",
-    "sha256": "5d0170f1837740f7bded75c154bf658f37c64ccaa19b7f5a3200a198b1cf01c8"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:critique",
-    "sha256": "ac1cff141885d4c61b28eb3ca8623d7e2461187598c3d7b310ca695d86bad383"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:counter_argument",
-    "sha256": "1f2cc43e884b9dd3212fd6087e9e1ef502762ff30b83e4e4cec2ef734d9da1e9"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:judge_verdict",
-    "sha256": "234b0cdec77f6cc045a787b1a917fa1b16f4411df6f0e80955c737cca296f9bb"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:consensus_reached",
-    "sha256": "845ff6dfe6d2ed85bcb25c755cbb5b592964ae26713c05dc6b1a3eb6138240d0"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:proposition",
-    "sha256": "2b081638f0d07e1cfba5015aab59e7c99b585bdd562ca5506513eee9a4a84b28"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:critique",
-    "sha256": "ac1cff141885d4c61b28eb3ca8623d7e2461187598c3d7b310ca695d86bad383"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:counter_argument",
-    "sha256": "1f2cc43e884b9dd3212fd6087e9e1ef502762ff30b83e4e4cec2ef734d9da1e9"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:judge_verdict",
-    "sha256": "234b0cdec77f6cc045a787b1a917fa1b16f4411df6f0e80955c737cca296f9bb"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:consensus_reached",
-    "sha256": "c6bda5a45c784c9a948bb7f0dd2878c08e3dbe294618f771545faf99c17c28b3"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "9839de38b3045fb6487594139706a65f5bc2566f0b2b2d392021e2de4c308817"
-   }
-  ]
- },
  "evaluator_optimizer": {
   "outcome": {
    "answer": "text",
@@ -583,25 +470,6 @@
     "call": "generate_response",
     "label": "reply",
     "sha256": "e9baf3c2d6b54bb00aafc0054e43629553579fe64f075a421455eb1649b46aa3"
-   }
-  ]
- },
- "evaluator_optimizer_stream": {
-  "outcome": {
-   "chunks": [
-    "Answer: ok"
-   ]
-  },
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "field:generated_output",
-    "sha256": "bbdf0f5a99c66973bd4163d86cae3b00a5a50f664f8779ab70ed6b632e39f8a5"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "cd5f710068390be47b7aca516284b830f07cb531e1ce6ffd1642dc2dffb23fee"
    }
   ]
  },
@@ -637,40 +505,6 @@
     "call": "generate_response",
     "label": "reply",
     "sha256": "9dc415625ed33f4f9717219225bce8fdbc640b8dad47ec7334bd0afe2fb55ec5"
-   }
-  ]
- },
- "maker_checker_stream": {
-  "outcome": {
-   "chunks": [
-    "Answer: ok"
-   ]
-  },
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "field:draft_output",
-    "sha256": "42b26b2162b97065a75b80175adb5d53ebb94095a13107488505d63b31fbfb52"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:checker_feedback",
-    "sha256": "cb8e0539204da9ff834bc76e5506c2bfb3e2cfd726fffd59b8a31e946502a6d1"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:quality_score",
-    "sha256": "dcec61301b1134ae84cc275811845d6383183232cd2f556a4bce293264f1526b"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:checker_passed",
-    "sha256": "86a89f317b376c762fbd1b3d7dac1cfa5d169dea8b5ffc62012c23955dfb4d21"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "54bc06de5dddd87a7defa9ec9d91915c3ff43a28ae0439e7eb45513fb9f68a85"
    }
   ]
  },
@@ -901,42 +735,6 @@
     "call": "generate_response",
     "label": "reply",
     "sha256": "8f96a3ec625a0085feae585313cd89bae7773990e02788d85b4cedbdf9f36f94"
-   }
-  ]
- },
- "prompt_chain_stream": {
-  "outcome": {
-   "chunks": [
-    "Answer: ok",
-    "Answer: ok",
-    "Answer: ok"
-   ]
-  },
-  "requests": [
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "7f8c72e3715cbad739c1d1e76538d420e830811dc036f0bc7ed72839de1cdc99"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:chain_step_result",
-    "sha256": "a69324cefabe85b2b05b3720540ea9fbc5062856561d65db62e3bdb4b7e1d941"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "292368216f8902df31ed002cd24687c92db39e879666e15cdfd6ab24309a5c3f"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:chain_step_result",
-    "sha256": "e20b61f9441d6c91bf0ab7ff1c745a59e0cf865283c9a10d13b4aa1f5e43f464"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "d366ceeabac026159d9ae0011448a9864cb4a2d06253aab755f926b6e1e69a04"
    }
   ]
  },
@@ -2454,85 +2252,6 @@
     "call": "generate_response",
     "label": "reply",
     "sha256": "1d952720e7ba25b4e41ba6d3335789347925344972075d40122241a18c341d59"
-   }
-  ]
- },
- "verified_react_stream": {
-  "outcome": {
-   "chunks": [
-    "Answer: ok"
-   ]
-  },
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "field:tool_name",
-    "sha256": "b0738abcb7b277f1699e7f96b5a67f98e71139b13ef9480b78031f253ea9c05e"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_input",
-    "sha256": "36409ff5eb74fe70d06ae9492b00e9ad5de420046b1bc952e10e6bf2bf8515b7"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:should_terminate",
-    "sha256": "f8f3f4039b95c495c9276d0bfd925a750b49ee5c718790247392b2988de1a3e4"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_name",
-    "sha256": "721a6716c6aa94aafa80193b44f22d116f4887e639a9965cdc946c8432069cf5"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_input",
-    "sha256": "6f1dc1ef1f6f6834bcd4dd006351d6d6da4d866e641ddae250f8303fe56a3c3a"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:should_terminate",
-    "sha256": "f5fc90e4b2f6aedfedcc32bdf735eb2f0c4ec036a6f23a4fbe209ab531ebe528"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "4356b406b18614a75649677d05b730a73994a68eaf3b6f0f43c143495f777c98"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_name",
-    "sha256": "bedd8ce5dbddc667dd6ed6206540e852ef4bf8132d8aee9246c2032844ae5027"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_input",
-    "sha256": "1988f0cdc87e1bba8a24d8e0a1fa594618cc1e1eae276e2b8173f7d5742e300f"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:should_terminate",
-    "sha256": "53a815815a36938e754ec4992d879af17fd2f4bcd74036e506a809ffdf5bf79e"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_name",
-    "sha256": "471d9ec5978ca8e458e318839757cb46b0a251a0ef61ec04fdc491c949d14e11"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_input",
-    "sha256": "3baeac1cc81ad0b78ff33f350fd16e47fffb794627629e5d4d207222b072fce5"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:should_terminate",
-    "sha256": "f90ffda9616123505018587cfa6bf58dce84e32ca3066c1f850912e08bb37c87"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "4cc705240542c6b63c389b4b485e4b01946b83becd7327802d9b7e483a10b5c0"
    }
   ]
  }

@@ -112,7 +112,6 @@
       "enum": [
         "tools",
         "hitl",
-        "streaming",
         "strategy",
         "conversational"
       ],
@@ -123,17 +122,6 @@
       "additionalProperties": false,
       "description": "The keys an executable reads and writes (checked at load against the flow analysis).",
       "properties": {
-        "handler_only_keys": {
-          "description": "Keys only a handler may write",
-          "items": {
-            "maxLength": 128,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 256,
-          "title": "Handler Only Keys",
-          "type": "array"
-        },
         "input_templates": {
           "additionalProperties": {
             "maxLength": 2000,
