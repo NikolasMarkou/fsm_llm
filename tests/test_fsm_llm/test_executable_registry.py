@@ -1,4 +1,4 @@
-"""The executable registry and weighted aliases (plan ace7a8c8 step 22.2, roadmap E2.1, E2.2, D-059).
+"""The executable registry.
 
 The registry serves executables by id, by version and by template identity, reloads atomically
 (validate every source with no lock held, swap one immutable snapshot under one leaf lock),
@@ -38,9 +38,6 @@ from fsm_llm.engine.executables import (
     ExecutableRegistry,
     FsmInstance,
     GraphExecutable,
-    is_template_identity,
-    make_alias,
-    pick_route,
 )
 from fsm_llm.engine.executables import reading as reading_module
 from fsm_llm.engine.executables import registry as registry_module
@@ -884,128 +881,3 @@ class TestMemoryEntriesComeFirst:
 
         assert report.collisions == ()
         assert registry.get("d").version == "2"
-
-
-# ---- aliases --------------------------------------------------------------------------------------------
-
-
-class TestAliases:
-    def _registry(self) -> tuple[ExecutableRegistry, Any, Any]:
-        registry = ExecutableRegistry()
-        one = registry.add_document(_doc("react", "1", response="one"))
-        two = registry.add_document(_doc("react", "2", response="two"))
-        return registry, one, two
-
-    def test_the_weights_are_validated(self) -> None:
-        for bad in (
-            {},
-            {"1": -1},
-            {"1": 0},
-            {"1": True},
-            {"1": float("nan")},
-            {"1": float("inf")},
-            {"1": "2"},
-            {"": 1},
-        ):
-            with pytest.raises(ValueError):
-                make_alias("a", bad)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="alias name"):
-            make_alias(" ", {"1": 1})
-        assert make_alias("a", {"b": 1, "a": 2}).routes == (("a", 2.0), ("b", 1.0))
-
-    def test_an_assignment_is_reproducible(self) -> None:
-        registry, _, _ = self._registry()
-        registry.set_alias("react", {"1": 70, "2": 30})
-        first = [
-            registry.resolve("react", experiment="e1", conversation_id=f"c{n}").route
-            for n in range(50)
-        ]
-        again = [
-            registry.resolve("react", experiment="e1", conversation_id=f"c{n}").route
-            for n in range(50)
-        ]
-        assert first == again
-        other = ExecutableRegistry()
-        other.add_document(_doc("react", "1"))
-        other.add_document(_doc("react", "2"))
-        other.set_alias("react", {"2": 30, "1": 70})  # key order is irrelevant
-        assert first == [
-            other.resolve("react", experiment="e1", conversation_id=f"c{n}").route
-            for n in range(50)
-        ]
-
-    def test_the_split_is_within_tolerance_over_a_fixed_id_range(self) -> None:
-        registry, _, _ = self._registry()
-        registry.set_alias("react", {"1": 70, "2": 30})
-        picks = [
-            registry.resolve(
-                "react", experiment="exp", conversation_id=f"conv-{n}"
-            ).route
-            for n in range(4000)
-        ]
-        share = picks.count("1") / len(picks)
-        assert 0.66 < share < 0.74
-        # a different experiment name re-draws the same conversations
-        other = [
-            registry.resolve(
-                "react", experiment="exp2", conversation_id=f"conv-{n}"
-            ).route
-            for n in range(4000)
-        ]
-        assert other != picks
-
-    def test_a_pinned_identity_is_served_and_never_rolls(self) -> None:
-        registry, one, two = self._registry()
-        registry.set_alias("react", {"1": 1, "2": 0.000001})
-        resolution = registry.resolve(
-            "react", pinned_template_identity=two.template_identity
-        )
-        assert resolution.executable is two and resolution.route == "pinned"
-        assert resolution.template_identity == two.template_identity
-        # no seed is needed either: a resumed conversation never rolls
-        assert (
-            registry.resolve(
-                "react", pinned_template_identity=one.template_identity
-            ).executable
-            is one
-        )
-        with pytest.raises(ExecutableEvictedError):
-            registry.resolve("react", pinned_template_identity="e" * 64)
-
-    def test_a_route_may_name_a_template_identity(self) -> None:
-        registry, one, _ = self._registry()
-        assert is_template_identity(one.template_identity)
-        assert not is_template_identity("1")
-        # `$` before a final newline must not pass: an identity ends where the key ends
-        assert is_template_identity(one.template_identity)
-        assert not is_template_identity(one.template_identity + "\n")
-        registry.set_alias("pick", {one.template_identity: 1}, target="react")
-        got = registry.resolve("pick")
-        assert got.executable is one and got.route == one.template_identity
-
-    def test_a_single_route_needs_no_seed_and_several_routes_do(self) -> None:
-        registry, _, two = self._registry()
-        registry.set_alias("only", {"2": 1}, target="react")
-        assert registry.resolve("only").executable is two
-        registry.set_alias("react", {"1": 1, "2": 1})
-        with pytest.raises(ValueError, match="experiment name and a conversation id"):
-            registry.resolve("react")
-        with pytest.raises(ValueError):
-            registry.resolve("react", experiment="e")
-
-    def test_a_zero_weight_route_is_never_picked(self) -> None:
-        spec = make_alias("a", {"1": 0, "2": 1, "3": 0})
-        assert {pick_route(spec, "e", f"c{n}") for n in range(200)} == {"2"}
-
-    def test_a_plain_id_resolves_to_its_greatest_version(self) -> None:
-        registry, _, two = self._registry()
-        got = registry.resolve("react")
-        assert got.executable is two and got.route == "2"
-        with pytest.raises(ExecutableNotFoundError):
-            registry.resolve("ghost")
-
-    def test_a_route_to_a_version_that_does_not_exist_is_a_named_miss(self) -> None:
-        registry, _, _ = self._registry()
-        registry.set_alias("react", {"9": 1})
-        with pytest.raises(ExecutableNotFoundError, match="version '9'"):
-            registry.resolve("react")

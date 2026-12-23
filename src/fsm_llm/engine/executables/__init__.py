@@ -6,7 +6,6 @@ module set.
 """
 
 from .adapters import FsmInstance, GraphExecutable
-from .aliases import AliasSpec, is_template_identity, make_alias, pick_route
 from .code_backed import CodeBackedExecutable, CodeBackedInstance
 from .namespaces import EXECUTABLE_KINDS, EXECUTABLE_SOURCES, adapter_for
 from .protocol import (
@@ -25,7 +24,6 @@ from .registry import (
     ExecutableRegistry,
     ReloadReport,
 )
-from .resolution import Resolution
 from .run_outcome import RunHeldError
 from .runner import Runner
 
@@ -35,7 +33,6 @@ __all__ = [
     "EXECUTABLE_SOURCES",
     "MAX_DOCUMENT_BYTES",
     "MAX_RETAINED_TEMPLATES",
-    "AliasSpec",
     "CodeBackedExecutable",
     "CodeBackedInstance",
     "Executable",
@@ -49,11 +46,7 @@ __all__ = [
     "GraphExecutable",
     "Instance",
     "ReloadReport",
-    "Resolution",
     "RunHeldError",
     "Runner",
     "adapter_for",
-    "is_template_identity",
-    "make_alias",
-    "pick_route",
 ]

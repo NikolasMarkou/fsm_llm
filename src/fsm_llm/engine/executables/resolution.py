@@ -1,13 +1,9 @@
-"""``ResolutionMixin``: the target resolution and the aliases of ``ExecutableRegistry``.
-
-The leaf ``_lock`` rule of the registry binds ``set_alias`` too.
-"""
+"""``ResolutionMixin``: the target resolution of ``ExecutableRegistry``."""
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any
 
 from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions import FSMDefinition
@@ -15,13 +11,12 @@ from fsm_llm.core.definitions.executable import InstantiationError
 from fsm_llm.engine.kinds.targets import ResolvedPrimitive, ResolvedTarget
 from fsm_llm.logging import logger
 
-from .aliases import AliasSpec, is_template_identity, make_alias, pick_route
 from .protocol import Executable, ExecutableNotFoundError
 
 if TYPE_CHECKING:  # lazy at run time: the module set a registry import loads is pinned
     from .primitives import ToolMount
 
-__all__ = ["Resolution", "ResolutionMixin"]
+__all__ = ["ResolutionMixin"]
 
 #: The code-backed kinds a ``call`` names and refuses (``non_frame_kind``).
 _REFUSED_CALL_KINDS = ("pattern",)
@@ -52,21 +47,12 @@ def _program_target(
     )
 
 
-class Resolution(NamedTuple):
-    """What ``resolve`` served: the executable, its template identity and the route taken."""
-
-    executable: Any
-    template_identity: str
-    route: str
-
-
 class ResolutionMixin:
-    """Target resolution and aliases of ``ExecutableRegistry``."""
+    """Target resolution of ``ExecutableRegistry``."""
 
     if TYPE_CHECKING:
         # Provided by ``ExecutableRegistry`` (declared for mypy only).
         _lock: threading.Lock
-        _aliases: dict[str, AliasSpec]
         _mount: ToolMount | None
         _snapshot: Any
 
@@ -84,8 +70,7 @@ class ResolutionMixin:
         The greatest version, instantiated with no variables; for a ``strategy`` its
         declared ``results`` are the target's own output map. ``None`` for a miss, a
         deprecated entry, a body that does not instantiate and a code-backed kind. Never
-        raises for a miss, never loads a module by the id and keeps no instance. Aliases
-        are not routed here.
+        raises for a miss, never loads a module by the id and keeps no instance.
         """
         try:
             executable = self.get(target_id)
@@ -151,44 +136,3 @@ class ResolutionMixin:
         latest = self._snapshot.latest
         tool = mount.overlay(target_id, None, latest.get(target_id), latest)
         return None if tool is None else tool.resolved()
-
-    # ---- aliases ------------------------------------------------------------------------
-
-    def set_alias(
-        self, name: str, routes: Mapping[str, float], *, target: str | None = None
-    ) -> None:
-        """Define or replace an alias (the rules are in ``aliases``)."""
-        spec = make_alias(name, routes, target)
-        with self._lock:
-            self._aliases = {**self._aliases, name: spec}
-
-    def resolve(
-        self,
-        name: str,
-        *,
-        experiment: str | None = None,
-        conversation_id: str | None = None,
-        pinned_template_identity: str | None = None,
-    ) -> Resolution:
-        """The executable an alias (or a plain id) serves for one conversation.
-
-        A pinned identity is returned as is and never rolls: a resumed conversation
-        keeps what it was served.
-        """
-        if pinned_template_identity is not None:
-            return Resolution(
-                self.get_by_template(pinned_template_identity),
-                pinned_template_identity,
-                "pinned",
-            )
-        spec = self._aliases.get(name)
-        if spec is None:
-            plain = self.get(name)
-            return Resolution(plain, plain.template_identity, plain.version)
-        key = pick_route(spec, experiment, conversation_id)
-        chosen = (
-            self.get_by_template(key)
-            if is_template_identity(key)
-            else self.get(spec.target, key)
-        )
-        return Resolution(chosen, chosen.template_identity, key)

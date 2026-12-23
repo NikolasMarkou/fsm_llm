@@ -25,7 +25,6 @@ from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.kinds.primitives import check_tools
 from fsm_llm.logging import logger
 
-from .aliases import AliasSpec
 from .namespaces import (
     EXECUTABLE_KINDS,
     EXECUTABLE_SOURCES,
@@ -115,7 +114,6 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         self._snapshot = _Snapshot({})
         self._retained: OrderedDict[str, Any] = OrderedDict()
         self._pins: dict[str, int] = {}
-        self._aliases: dict[str, AliasSpec] = {}
         self._called: set[str] = set()
         # The mounted tool source (one attribute swap, read lock-free like the snapshot; never
         # under `_lock`): the lazy overlay of `get` and `resolve_primitive`.

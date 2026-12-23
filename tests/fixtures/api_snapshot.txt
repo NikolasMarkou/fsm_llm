@@ -831,8 +831,6 @@ fsm_llm.engine.context.RunContext class
   def step_hook(self) -> Callable[[int], None]
   def stopped_by_ledger(self, error: BaseException | None) -> LedgerRefusal | None
 # fsm_llm.engine.executables
-fsm_llm.engine.executables.AliasSpec class
-  def __init__(self, name: str, target: str, routes: tuple[tuple[str, float], ...]) -> None
 fsm_llm.engine.executables.CodeBackedExecutable class(ABC)
   def __init__(self, *, id: str, kind: str, impl: str, contract: Contract, requires: Requires | None = None, capabilities: Sequence[Capability] = (), optional_inputs: Sequence[str] = (), optional_callables: Sequence[str] = (), version: str = '1') -> None
   def aresume(self, handle: str, *, context: RunContext | None = None, message: str | None = None) -> RunResult
@@ -876,10 +874,8 @@ fsm_llm.engine.executables.ExecutableRegistry class
   def rebuild(self, template_identity: str, record: Mapping[str, Any], expected_instance_identity: str) -> Instance
   def register(self, executable: Executable) -> Executable
   def reload(self) -> ReloadReport
-  def resolve(self, name: str, *, experiment: str | None = None, conversation_id: str | None = None, pinned_template_identity: str | None = None) -> Resolution
   def resolve_primitive(self, target_id: str, *, conversation_id: str | None = None) -> ResolvedPrimitive | None
   def resolve_target(self, target_id: str, *, conversation_id: str | None = None) -> ResolvedTarget | None
-  def set_alias(self, name: str, routes: Mapping[str, float], *, target: str | None = None) -> None
   def source_of(self, id: str) -> str | None
   def unpin(self, executable: Executable) -> None
 fsm_llm.engine.executables.FsmInstance class
@@ -909,7 +905,6 @@ fsm_llm.engine.executables.MAX_DOCUMENT_BYTES = 2097152
 fsm_llm.engine.executables.MAX_RETAINED_TEMPLATES = 256
 fsm_llm.engine.executables.ReloadReport class
   def __init__(self, ids: tuple[tuple[str, str], ...], failed: Mapping[str, tuple[str, ...]], collisions: tuple[str, ...]) -> None
-fsm_llm.engine.executables.Resolution class(tuple)
 fsm_llm.engine.executables.RunHeldError class(ExecutableError)
 fsm_llm.engine.executables.Runner class
   def __init__(self, registry: ExecutableRegistry, *, context: RunContext, max_live: int = 256, team: bool = False) -> None
@@ -935,9 +930,6 @@ fsm_llm.engine.executables.Runner class
   def start(self, executable_id: str, inputs: Mapping[str, Any] | None = None) -> RunResult
   def take_result(self, handle: str) -> RunResult | None
 fsm_llm.engine.executables.adapter_for def(kind: str, kinds: NameRegistry[Callable[..., Any]] | None = None) -> Callable[..., Any]
-fsm_llm.engine.executables.is_template_identity def(key: str) -> bool
-fsm_llm.engine.executables.make_alias def(name: str, routes: Mapping[str, float], target: str | None = None) -> AliasSpec
-fsm_llm.engine.executables.pick_route def(spec: AliasSpec, experiment: str | None, conversation_id: str | None) -> str
 # fsm_llm.engine.okf_bridge
 fsm_llm.engine.okf_bridge.bundle_from_memory_entries def(entries: Iterable[Any], *, generated_by: str | None = None, now: datetime | str | None = None) -> OKFBundle
 fsm_llm.engine.okf_bridge.create_okf_handler def(bundle: OKFBundle, *, context_key: str = 'okf_concepts', timing: HandlerTiming = HandlerTiming.PRE_PROCESSING, states: Iterable[str] = (), query_key: str | None = None, max_items: int = 20, include_deprecated: bool = False, name: str = 'OKFContext') -> BaseHandler
