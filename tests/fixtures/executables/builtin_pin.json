@@ -269,7 +269,6 @@
   {
    "capabilities": [],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -291,7 +290,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -317,7 +315,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {
      "task": "Review the following {{language}} code for bugs, style issues, and potential improvements. Provide specific, actionable feedback.\n\n```{{language}}\n{{code}}\n```"
     },
@@ -345,7 +342,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {
      "task": "Extract the following fields from the text: {{fields}}\n\nText:\n{{text}}\n\nReturn the extracted data as a structured response."
     },
@@ -370,7 +366,6 @@
   {
    "capabilities": [],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -389,7 +384,6 @@
   {
    "capabilities": [],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -410,7 +404,6 @@
   {
    "capabilities": [],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -434,7 +427,6 @@
     "conversational"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -451,14 +443,13 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "09349f17805bf8270db65378a0641f9525778b1f77bdd06cccc93c909b0bae9d"
+   "template_identity": "34b52264086e5dbdd9a4ea0b0cc2fc1eb07f30e4c6a63e5f1d2c41a380330cfe"
   },
   {
    "capabilities": [
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -479,7 +470,6 @@
   {
    "capabilities": [],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -500,7 +490,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -521,7 +510,6 @@
   {
    "capabilities": [],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -540,7 +528,6 @@
   {
    "capabilities": [],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -564,7 +551,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -588,7 +574,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -604,7 +589,7 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "7d01d5e12fc135ba6dc5a13ca52a4e93fe31d0a7af49f850cb2b9397f089af19"
+   "template_identity": "e6908e51755a27bde1a6ffdde57de5a38c073b287602de3005680f0062dbda6f"
   },
   {
    "capabilities": [
@@ -612,7 +597,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -635,7 +619,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -656,7 +639,6 @@
   {
    "capabilities": [],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -678,7 +660,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {
      "task": "Summarize the following text into {{num_points}} key points. Be concise and focus on the most important information.\n\n{{text}}"
     },
@@ -703,7 +684,6 @@
   {
    "capabilities": [],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
@@ -727,7 +707,6 @@
     "tools"
    ],
    "contract": {
-    "handler_only_keys": [],
     "input_templates": {},
     "inputs": [
      "task"
