@@ -24,7 +24,10 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from fsm_llm.eval.constants import EXAMPLE_INPUTS, EXAMPLE_SCRIPT_NAMES
+from tests.test_fsm_llm_eval.support import scorer
+
+EXAMPLE_INPUTS = scorer.EXAMPLE_INPUTS
+EXAMPLE_SCRIPT_NAMES = scorer.EXAMPLE_SCRIPT_NAMES
 
 _EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 _QUIT = {"quit", "exit", "q"}

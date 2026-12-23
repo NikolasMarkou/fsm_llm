@@ -2,10 +2,8 @@
 FSM-LLM Eval
 ============
 
-Evaluation tooling for FSM-LLM: the examples evaluator (run every example
-script, score it 0-4, write a scorecard; CLI ``fsm-llm-eval examples``) and
-dataset cases (scripted conversations against an FSM, or single runs of an
-executable, checked against declared expectations over repeated trials; CLI
+Dataset cases: scripted conversations against an FSM, or single runs of an
+executable, checked against declared expectations over repeated trials (CLI
 ``fsm-llm-eval run``, Python ``run_dataset``).
 
 Import it as ``from fsm_llm import eval as fsm_eval`` or import names directly
@@ -31,17 +29,6 @@ from .cases import (
     write_case_report,
 )
 from .config import EvalConfig, load_config, merge_config
-from .examples import (
-    ExampleReport,
-    ExampleResult,
-    ExampleTarget,
-    discover_examples,
-    get_timeout,
-    run_example,
-    run_examples,
-    write_example_log,
-    write_scorecard,
-)
 from .exceptions import EvalConfigError, EvalDatasetError, EvalError
 from .records import (
     append_row,
@@ -54,7 +41,6 @@ from .records import (
     utc_now,
     write_json,
 )
-from .scoring import classify_result
 
 __all__ = [
     "__version__",
@@ -64,16 +50,10 @@ __all__ = [
     "EvalConfigError",
     "EvalDatasetError",
     "EvalError",
-    "ExampleReport",
-    "ExampleResult",
-    "ExampleTarget",
     "Expectations",
     "TrialResult",
     "append_row",
     "check_expectations",
-    "classify_result",
-    "discover_examples",
-    "get_timeout",
     "git_commit",
     "git_short_hash",
     "load_cases",
@@ -87,12 +67,8 @@ __all__ = [
     "run_case_trial",
     "run_cases",
     "run_dataset",
-    "run_example",
-    "run_examples",
     "utc_now",
     "wilson_ci",
     "write_case_report",
-    "write_example_log",
     "write_json",
-    "write_scorecard",
 ]

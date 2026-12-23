@@ -49,7 +49,6 @@
  "src/fsm_llm/engine/turn/transitions.py": 2,
  "src/fsm_llm/eval/__init__.py": 1,
  "src/fsm_llm/eval/__version__.py": 1,
- "src/fsm_llm/eval/scoring.py": 6,
  "src/fsm_llm/memory.py": 2,
  "src/fsm_llm/monitor/__main__.py": 1,
  "src/fsm_llm/monitor/server/application.py": 1,

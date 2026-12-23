@@ -36,7 +36,7 @@ def main():
     if not (model or "").strip():
         sys.exit(
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
-            "or run `fsm-llm-eval examples`, which passes it."
+            "or run `python scripts/eval_examples.py`, which passes it."
         )
     api_key = os.getenv("OPENAI_API_KEY")
 

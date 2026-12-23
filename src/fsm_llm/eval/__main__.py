@@ -3,13 +3,11 @@ Command-line entry point for :mod:`fsm_llm.eval` (``fsm-llm-eval``).
 
 Usage::
 
-    fsm-llm-eval examples --category agents --workers 6
-    fsm-llm-eval examples --config eval.json --fail-under 80
     fsm-llm-eval run cases.jsonl --trials 5 --fail-under 90
 
-Settings precedence: built-in defaults < a dataset's embedded ``config`` (``run``
-only) < ``--config FILE`` < explicit flags. Exit codes: ``0`` success, also for a
-low score; ``1`` a usage error or any failure; ``2`` only below ``--fail-under
+Settings precedence: built-in defaults < a dataset's embedded ``config`` <
+``--config FILE`` < explicit flags. Exit codes: ``0`` success, also for a low
+score; ``1`` a usage error or any failure; ``2`` only below ``--fail-under
 PCT``; ``130`` interrupted (a partial report is written).
 """
 
@@ -18,7 +16,6 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Callable, Sequence
-from pathlib import Path
 from typing import Any
 
 from fsm_llm.cli_support import add_env_file, apply_env_file
@@ -33,14 +30,7 @@ from fsm_llm.simulation.stats import below_percent
 
 from .cases import TrialResult, create_run_dir, load_cases, run_cases
 from .config import EvalConfig, load_config, merge_config
-from .constants import EXIT_BELOW_THRESHOLD, SCORE_LABELS
-from .examples import (
-    ExampleResult,
-    create_output_dir,
-    discover_examples,
-    run_examples,
-    score_totals,
-)
+from .constants import EXIT_BELOW_THRESHOLD
 from .exceptions import EvalError
 
 __all__ = ["main_cli", "run"]
@@ -62,56 +52,15 @@ class _Parser(argparse.ArgumentParser):
         raise SystemExit(CLI_EXIT_FAILURE)
 
 
-def _add_common_options(parser: argparse.ArgumentParser) -> None:
-    """Options every evaluation command shares. Every default is ``None``,
-    so only flags the user actually passed override the config layers."""
-    parser.add_argument("--model", help="LLM model (default: $LLM_MODEL; no built-in)")
-    parser.add_argument("--workers", type=int, help="Parallel workers (default: 4)")
-    parser.add_argument(
-        "--output-dir", help="Run directory, used verbatim; must be new or empty"
-    )
-    parser.add_argument("--config", help="JSON file of settings (flags override it)")
-    parser.add_argument(
-        "--fail-under",
-        type=float,
-        metavar="PCT",
-        help="Exit 2 when the score is below PCT (0-100)",
-    )
-    add_env_file(parser)
-
-
 def build_parser() -> argparse.ArgumentParser:
-    """Build the CLI parser; each subparser sets ``func`` to its handler."""
-    parser = _Parser(
-        prog=_PROG, description="Evaluate FSM-LLM examples and conversations."
-    )
+    """Build the CLI parser; the subparser sets ``func`` to its handler.
+
+    Every option default is ``None``, so only flags the user actually passed
+    override the config layers.
+    """
+    parser = _Parser(prog=_PROG, description="Evaluate FSM-LLM conversations.")
     parser.add_argument("--version", action="store_true", help="Show version and exit")
     subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
-
-    examples = subparsers.add_parser(
-        "examples",
-        help="Run example scripts and score them 0-4",
-        description="Run every examples/<category>/<name>/run.py, score it, and "
-        "write scorecard.md, results.json and logs/ to a new run directory.",
-    )
-    _add_common_options(examples)
-    examples.add_argument(
-        "--timeout", type=int, help="Default seconds per example (default: 120)"
-    )
-    examples.add_argument("--category", help="Only this category (e.g. agents)")
-    examples.add_argument(
-        "--filter", dest="name_filter", help="Only names containing this substring"
-    )
-    examples.add_argument(
-        "--examples-dir", help="Examples tree to scan (default: examples)"
-    )
-    examples.add_argument(
-        "--python", help="Interpreter for the example scripts (default: this one)"
-    )
-    examples.add_argument(
-        "--list", action="store_true", help="List discovered examples and exit"
-    )
-    examples.set_defaults(func=_cmd_examples)
 
     cases = subparsers.add_parser(
         "run",
@@ -121,7 +70,19 @@ def build_parser() -> argparse.ArgumentParser:
         "directory.",
     )
     cases.add_argument("dataset", help="Dataset file (.json list/object or .jsonl)")
-    _add_common_options(cases)
+    cases.add_argument("--model", help="LLM model (default: $LLM_MODEL; no built-in)")
+    cases.add_argument("--workers", type=int, help="Parallel workers (default: 4)")
+    cases.add_argument(
+        "--output-dir", help="Run directory, used verbatim; must be new or empty"
+    )
+    cases.add_argument("--config", help="JSON file of settings (flags override it)")
+    cases.add_argument(
+        "--fail-under",
+        type=float,
+        metavar="PCT",
+        help="Exit 2 when the score is below PCT (0-100)",
+    )
+    add_env_file(cases)
     cases.add_argument("--trials", type=int, help="Trials per case (default: 3)")
     cases.add_argument(
         "--temperature", type=float, help="LLM temperature (default: the framework's)"
@@ -147,85 +108,6 @@ def _config_from(
         name: getattr(args, name) for name in fields if getattr(args, name) is not None
     }
     return merge_config(base_layer, file_layer, flag_layer)
-
-
-def _print_progress(completed: int, total: int, result: ExampleResult) -> None:
-    """One line per finished example."""
-    label = SCORE_LABELS[result.score]
-    fails = f" [{', '.join(result.failures)}]" if result.failures else ""
-    timeout = " TIMEOUT" if result.timed_out else ""
-    print(
-        f"  [{completed:2d}/{total}] {result.name:45s} "
-        f"{result.score} ({label:7s}) {result.duration:6.1f}s{timeout}{fails}",
-        flush=True,
-    )
-
-
-def _cmd_examples(args: argparse.Namespace) -> int:
-    """Handle ``examples``: list, or run, report and apply ``--fail-under``."""
-    config = _config_from(
-        args,
-        (
-            "model",
-            "workers",
-            "timeout",
-            "category",
-            "name_filter",
-            "output_dir",
-            "examples_dir",
-            "python",
-            "fail_under",
-        ),
-    )
-    examples_dir = Path(config.examples_dir).resolve()
-    if not examples_dir.is_dir():
-        print(f"Examples directory not found: {examples_dir}", file=sys.stderr)
-        return CLI_EXIT_FAILURE
-    targets = discover_examples(config)
-    if not targets:
-        print(f"No examples found matching filters in {examples_dir}", file=sys.stderr)
-        return CLI_EXIT_FAILURE
-    if args.list:
-        print(f"Discovered {len(targets)} examples:\n")
-        for t in targets:
-            mode = "interactive" if t.interactive else "automated"
-            stdin = "has stdin" if t.stdin_data else "no stdin"
-            print(f"  {t.name:45s} [{mode}, {stdin}]")
-        return CLI_EXIT_OK
-
-    model = resolve_model(config.model)
-    run_dir = create_output_dir(config, model)
-    print("FSM-LLM Evaluation Runner", _RULE, sep="\n")
-    print(f"  Model:    {model}")
-    print(f"  Workers:  {config.workers}")
-    print(f"  Timeout:  {config.timeout}s (default)")
-    print(f"  Examples: {len(targets)}")
-    print(f"  Output:   {run_dir}")
-    print(_RULE, flush=True)
-    print()
-
-    report = run_examples(targets, config, model, run_dir, progress=_print_progress)
-    score_sum, max_score = score_totals(report.results)
-    print(f"\n{_RULE}")
-    print(f"  Health Score: {score_sum}/{max_score} = {report.health:.1f}%")
-    print(
-        f"  Wall time:   {report.wall_time:.1f}s ({len(report.results)} examples, {config.workers} workers)"
-    )
-    print(f"  Scorecard:   {run_dir / 'scorecard.md'}")
-    print(f"  Logs:        {run_dir / 'logs'}/")
-    print(f"  JSON:        {run_dir / 'results.json'}")
-    print(_RULE)
-    if report.interrupted:
-        return _interrupted(f"{len(report.results)} of {len(targets)} examples")
-    if config.fail_under is not None and below_percent(
-        score_sum, max_score, config.fail_under
-    ):
-        print(
-            f"Health score {report.health:.1f}% is below --fail-under {config.fail_under:g}%",
-            file=sys.stderr,
-        )
-        return EXIT_BELOW_THRESHOLD
-    return CLI_EXIT_OK
 
 
 def _interrupted(done: str) -> int:

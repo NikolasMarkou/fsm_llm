@@ -64,5 +64,5 @@ gate-push: ## Run the lean push gate against origin/main (scripts/gate.sh push, 
 monitor: ## Start the monitor dashboard with the model settings of .env (fsm-llm-monitor --env-file .env)
 	fsm-llm-monitor --env-file .env
 
-eval-examples: ## Score every example with the model of .env (fsm-llm-eval examples --env-file .env)
-	fsm-llm-eval examples --env-file .env
+eval-examples: ## Score every example with the model of .env (scripts/eval_examples.py --env-file .env)
+	python scripts/eval_examples.py --env-file .env

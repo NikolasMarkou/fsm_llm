@@ -371,7 +371,7 @@ Every example is a folder with a `run.py` you can read and run. They live in the
 | `fsm-llm-meta` | Build a bot, workflow or agent by describing it |
 | `fsm-llm-run ID` | Run a saved or built-in workflow, agent or strategy |
 | `fsm-llm-monitor` | Open the web dashboard at http://127.0.0.1:8420 |
-| `fsm-llm-eval` | Score the examples or your own test conversations against a real model |
+| `fsm-llm-eval` | Score your own test conversations against a real model |
 | `fsm-llm-okf` | Browse, search and check knowledge bundles |
 | `fsm-llm-skills` | List and check Agent Skills folders |
 | `fsm-llm-run reasoning.solve --input problem="..."` | Solve a problem from the terminal |

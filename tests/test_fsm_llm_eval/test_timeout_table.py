@@ -21,18 +21,17 @@ from pathlib import Path
 import pytest
 
 from fsm_llm.agents.constants import Defaults
-from fsm_llm.eval.config import EvalConfig
-from fsm_llm.eval.constants import (
-    CATEGORY_TIMEOUTS,
-    EXAMPLE_INPUTS,
-    EXAMPLE_SCRIPT_NAMES,
-    EXAMPLE_TIMEOUTS,
-)
-from fsm_llm.eval.examples import get_timeout
+from tests.test_fsm_llm_eval.support import scorer
+
+CATEGORY_TIMEOUTS = scorer.CATEGORY_TIMEOUTS
+EXAMPLE_INPUTS = scorer.EXAMPLE_INPUTS
+EXAMPLE_SCRIPT_NAMES = scorer.EXAMPLE_SCRIPT_NAMES
+EXAMPLE_TIMEOUTS = scorer.EXAMPLE_TIMEOUTS
+get_timeout = scorer.get_timeout
 
 _EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 _MARGIN = 60
-_DEFAULT_TIMEOUT = EvalConfig().timeout
+_DEFAULT_TIMEOUT = scorer.ExamplesConfig().timeout
 
 
 @dataclass(frozen=True)

@@ -75,14 +75,14 @@ fsm_llm/
 │   ├── agents/                # Agent patterns, tools, HITL, MCP, A2A
 │   ├── meta/                  # The meta-builder and its design session
 │   ├── monitor/               # FastAPI dashboard, OTEL exporter
-│   ├── eval/                  # Examples scorer, conversation cases
+│   ├── eval/                  # Conversation cases
 │   ├── synthesis/             # Runtime FSM synthesis: compile, gates, library, runner
 │   └── testing/               # Public test doubles, scripted user, assertions
 ├── tests/                     # One folder per subpackage plus root-level files
-├── examples/                  # Runnable examples by category (scored by fsm-llm-eval)
+├── examples/                  # Runnable examples by category (scored by scripts/eval_examples.py)
 ├── docs/                      # idea.md, the vision
 ├── evaluation/                # Datasets and recorded eval runs
-├── scripts/                   # Supply-chain audit, benches
+├── scripts/                   # Supply-chain audit, the examples scorer, benches
 ├── images/                    # Logo and diagrams
 ├── .github/workflows/         # CI: the test matrix (Python 3.11 to 3.15), pin refresh, release
 └── CHANGELOG.md, EVALUATE.md, CONTRIBUTING.md, SECURITY.md
@@ -90,7 +90,7 @@ fsm_llm/
 
 ## Examples follow the API
 
-An example under `examples/` that calls a removed or renamed API is updated to the new one in the commit that breaks it (an example with no place in the new model may be deleted). Every shipped FSM JSON must keep loading and every example call must bind to a live signature (`tests/test_examples`); `fsm-llm-eval examples` scores them, so read a change against the last scorecard.
+An example under `examples/` that calls a removed or renamed API is updated to the new one in the commit that breaks it (an example with no place in the new model may be deleted). Every shipped FSM JSON must keep loading and every example call must bind to a live signature (`tests/test_examples`); `scripts/eval_examples.py` scores them, so read a change against the last scorecard.
 
 ## Plans, decisions and findings
 

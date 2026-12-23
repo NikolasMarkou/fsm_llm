@@ -84,7 +84,7 @@ class TestImportLoadsNoDotenv:
         assert _probe(stale_env_dir)["MODE_LITELLM"] == "'PRODUCTION'"
 
     def test_litellm_mode_is_not_left_in_the_environment(self, stale_env_dir: Path):
-        """A leaked variable would reach child processes (eval examples)."""
+        """A leaked variable would reach child processes (the examples scorer)."""
         assert _probe(stale_env_dir)["MODE_ENV"] == "None"
 
 

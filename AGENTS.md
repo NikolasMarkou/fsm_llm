@@ -86,7 +86,7 @@ Each package has one `AGENTS.md` with its rules. Read it, and the one-line rule 
 | `okf/`, `skills/` | Open Knowledge Format bundles and Agent Skills folders: loaders and one-file editors |
 | `agents/` | Agent patterns as JSON files (`patterns/`) plus their primitives, MCP, A2A, memory |
 | `reasoning/`, `workflows/`, `synthesis/` | Strategies as JSON files; the workflow builder; runtime FSM synthesis behind gates G1 to G7 |
-| `meta/`, `monitor/`, `eval/`, `testing/` | The meta-builder and design chat; the FastAPI dashboard; the examples scorer and conversation evals; public test doubles |
+| `meta/`, `monitor/`, `eval/`, `testing/` | The meta-builder and design chat; the FastAPI dashboard; conversation evals; public test doubles |
 | `__main__.py`, `runner.py`, `run_cli.py` | The entry modules of `fsm-llm` and `fsm-llm-run`; nothing imports them |
 | `tests/fixtures/api_snapshot.txt` | The public API snapshot: regenerate with `make api-snapshot` and review the diff, never edit by hand |
 
@@ -103,7 +103,7 @@ fsm-llm-validate --fsm <path.json>                        # validate a definitio
 fsm-llm-visualize --fsm <path.json> [--format ascii|mermaid|dot]
 fsm-llm-meta [--request TEXT --type fsm|workflow|agent | --chat | --edit NAME | --resume NAME]
 fsm-llm-monitor [--library DIR] [--event-log DIR] [--okf DIR] [--skills DIR]   # dashboard at http://127.0.0.1:8420
-fsm-llm-eval examples | run <dataset>                     # score the examples, or run conversation evals
+fsm-llm-eval run <dataset>                                # run conversation evals
 fsm-llm-okf <validate|list|show|search|export>            # Open Knowledge Format bundles
 fsm-llm-skills <validate|list|show> PATH...               # Agent Skills folders
 ```
@@ -216,4 +216,4 @@ pytest -m "not slow"
 - New subpackage: under `src/fsm_llm/`, add it to `_EXPECTED_SUBPACKAGES` in `tests/test_packaging.py`, give it a same-named extra, never import it from `fsm_llm/__init__.py`. A new layer package goes into `LAYER_PACKAGES` and `.importlinter` instead.
 - CI (`.github/workflows/python-package.yml`): a `lint` job, a `supply-chain` job, a `dependency-review` job and a `test` matrix (Linux on Python 3.11 to 3.15, Windows on 3.11 and 3.15); every leg runs pytest `-m "not slow and not real_llm and not integration"` with no deselect. Every `uses:` is a 40-hex commit SHA with its release tag in a trailing comment.
 - Release: one pushed tag `vX.Y.Z` runs `.github/workflows/release.yml`; the version is in `pyproject.toml` and `src/fsm_llm/__version__.py`. The steps are in `CONTRIBUTING.md`, "Releasing". Add an `Unreleased` entry to `CHANGELOG.md` for every public removal or rename.
-- Eval scores are comparable only within one scorer version and one model; the run log is `EVALUATE.md`.
+- The examples scorer is `scripts/eval_examples.py` (`make eval-examples`), not in the wheel. Its scores are comparable only within one scorer version and one model; the run log is `EVALUATE.md`.

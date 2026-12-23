@@ -1,4 +1,4 @@
-"""Tests for fsm_llm.eval.examples: discovery, subprocess runs, reports.
+"""Tests for scripts/eval_examples.py: discovery, subprocess runs, reports.
 
 A tiny examples tree is written to a tmp dir; every script runs under the
 current interpreter, so no LLM and no repository example is touched.
@@ -15,15 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from fsm_llm.eval import (
-    EvalConfig,
-    EvalError,
-    discover_examples,
-    merge_config,
-    run_examples,
-)
-from fsm_llm.eval import examples as examples_mod
-from fsm_llm.eval.examples import ExampleTarget, create_output_dir, run_example
+from fsm_llm.eval import EvalError
+from tests.test_fsm_llm_eval.support import scorer
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 # The key sets of the first committed `examples` run (2026-04-01, commit 4025a78,
@@ -78,7 +71,7 @@ def examples_dir(tmp_path: Path) -> Path:
     return root
 
 
-def _config(examples_dir: Path, **overrides) -> EvalConfig:
+def _config(examples_dir: Path, **overrides) -> scorer.ExamplesConfig:
     layer = {
         "examples_dir": str(examples_dir),
         "output_root": str(examples_dir.parent / "evaluation"),
@@ -88,12 +81,12 @@ def _config(examples_dir: Path, **overrides) -> EvalConfig:
         # agents default to 180 s in the built-in table, which beats --timeout
         "category_timeouts": {"agents": 1},
     }
-    return merge_config(layer, overrides)
+    return scorer.examples_config(layer, overrides)
 
 
 class TestDiscovery:
     def test_missing_dir_finds_nothing(self, tmp_path: Path):
-        assert discover_examples(_config(tmp_path / "nope")) == []
+        assert scorer.discover_examples(_config(tmp_path / "nope")) == []
 
 
 class TestUndecodableBytesBehaviour:
@@ -104,7 +97,7 @@ class TestUndecodableBytesBehaviour:
         script.write_text(
             "import sys\nsys.stdout.buffer.write(b'caf\\xe9\\n')\n", encoding="utf-8"
         )
-        target = ExampleTarget(
+        target = scorer.ExampleTarget(
             name="basic/bytes",
             category="basic",
             path=script,
@@ -112,7 +105,7 @@ class TestUndecodableBytesBehaviour:
             stdin_data=None,
             timeout=30,
         )
-        result = run_example(target, "m", sys.executable, tmp_path)
+        result = scorer.run_example(target, "m", sys.executable, tmp_path)
         assert result.exit_code == 0
         assert result.error is None
         assert result.stdout.startswith("caf")
@@ -121,10 +114,10 @@ class TestUndecodableBytesBehaviour:
 @pytest.fixture
 def finished_run(examples_dir: Path):
     config = _config(examples_dir)
-    targets = discover_examples(config)
-    run_dir = create_output_dir(config, "ollama_chat/test:1b")
+    targets = scorer.discover_examples(config)
+    run_dir = scorer.create_output_dir(config, "ollama_chat/test:1b")
     seen: list[tuple[int, int, str]] = []
-    report = run_examples(
+    report = scorer.run_examples(
         targets,
         config,
         "ollama_chat/test:1b",
@@ -149,10 +142,12 @@ class TestTimeoutPartialOutput:
     """Live finding D4: a timed-out example's log was empty because the child's
     block-buffered stdout pipe was lost when it was killed."""
 
-    def _target(self, tmp_path: Path, body: str, timeout: int = 1) -> ExampleTarget:
+    def _target(
+        self, tmp_path: Path, body: str, timeout: int = 1
+    ) -> scorer.ExampleTarget:
         script = tmp_path / "run.py"
         script.write_text(body, encoding="utf-8")
-        return ExampleTarget(
+        return scorer.ExampleTarget(
             name="agents/buffered",
             category="agents",
             path=script,
@@ -165,24 +160,26 @@ class TestTimeoutPartialOutput:
         target = self._target(
             tmp_path, "import time\nprint('unflushed line')\ntime.sleep(30)\n"
         )
-        result = run_example(target, "m", sys.executable, tmp_path)
+        result = scorer.run_example(target, "m", sys.executable, tmp_path)
         assert result.timed_out is True
         assert "unflushed line" in result.stdout
 
 
 class TestFailureRecording:
     def test_crashed_worker_is_recorded_not_dropped(self, examples_dir, monkeypatch):
-        real = examples_mod.run_example
+        real = scorer.run_example
 
         def flaky(target, *args):
             if target.name == "basic/ok":
                 raise OSError("fork failed")
             return real(target, *args)
 
-        monkeypatch.setattr(examples_mod, "run_example", flaky)
+        monkeypatch.setattr(scorer, "run_example", flaky)
         config = _config(examples_dir, category="basic")
-        run_dir = create_output_dir(config, "m")
-        report = run_examples(discover_examples(config), config, "m", run_dir)
+        run_dir = scorer.create_output_dir(config, "m")
+        report = scorer.run_examples(
+            scorer.discover_examples(config), config, "m", run_dir
+        )
         ok = next(r for r in report.results if r.name == "basic/ok")
         assert ok.exit_code == -1
         assert ok.score == 0
@@ -190,16 +187,16 @@ class TestFailureRecording:
         assert len(report.results) == 3
 
     def test_missing_interpreter_scores_zero(self, tmp_path: Path):
-        target = ExampleTarget("c/x", "c", tmp_path / "run.py", False, None, 5)
-        result = run_example(target, "m", str(tmp_path / "no-python"), tmp_path)
+        target = scorer.ExampleTarget("c/x", "c", tmp_path / "run.py", False, None, 5)
+        result = scorer.run_example(target, "m", str(tmp_path / "no-python"), tmp_path)
         assert result.exit_code == -1
         assert result.score == 0
 
     def test_empty_run_writes_report_without_timing(self, tmp_path: Path):
-        config = merge_config({"examples_dir": str(tmp_path)})
+        config = scorer.examples_config({"examples_dir": str(tmp_path)})
         run_dir = tmp_path / "out"
         run_dir.mkdir()
-        report = run_examples([], config, "m", run_dir)
+        report = scorer.run_examples([], config, "m", run_dir)
         assert report.health == 0.0
         text = (run_dir / "scorecard.md").read_text(encoding="utf-8")
         assert "## Timing" not in text
@@ -208,13 +205,18 @@ class TestFailureRecording:
 class TestOutputDir:
     def test_explicit_dir_created_when_missing(self, tmp_path: Path):
         out = tmp_path / "a" / "b"
-        assert create_output_dir(EvalConfig(output_dir=str(out)), "m") == out
+        assert (
+            scorer.create_output_dir(scorer.ExamplesConfig(output_dir=str(out)), "m")
+            == out
+        )
         assert out.is_dir()
 
     def test_explicit_nonempty_dir_is_refused(self, tmp_path: Path):
         (tmp_path / "old.txt").write_text("x", encoding="utf-8")
         with pytest.raises(EvalError, match="not empty"):
-            create_output_dir(EvalConfig(output_dir=str(tmp_path)), "m")
+            scorer.create_output_dir(
+                scorer.ExamplesConfig(output_dir=str(tmp_path)), "m"
+            )
 
 
 class TestInterrupt:
@@ -228,16 +230,16 @@ class TestInterrupt:
         def fake(target, *args):
             started.append(target.name)
             time.sleep(0.2)
-            return examples_mod._crashed(target, "fake")
+            return scorer._crashed(target, "fake")
 
         def ctrl_c(*_args):
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(examples_mod, "run_example", fake)
+        monkeypatch.setattr(scorer, "run_example", fake)
         config = _config(examples_dir, workers=1)
-        targets = discover_examples(config)
-        run_dir = create_output_dir(config, "m")
-        report = run_examples(targets, config, "m", run_dir, progress=ctrl_c)
+        targets = scorer.discover_examples(config)
+        run_dir = scorer.create_output_dir(config, "m")
+        report = scorer.run_examples(targets, config, "m", run_dir, progress=ctrl_c)
         time.sleep(0.5)  # let an in-flight example finish in the background
         assert report.interrupted is True
         assert len(report.results) == 1
@@ -247,29 +249,6 @@ class TestInterrupt:
         assert data["total_examples"] == 1
         scorecard = (run_dir / "scorecard.md").read_text(encoding="utf-8")
         assert "**Interrupted**: yes" in scorecard
-
-
-class TestSigtermAsInterrupt:
-    """`sigterm_as_interrupt`: the handler lives for the run only."""
-
-    def test_sigterm_raises_keyboard_interrupt_and_the_handler_is_restored(self):
-        from fsm_llm.eval._pool import sigterm_as_interrupt
-
-        before = signal.getsignal(signal.SIGTERM)
-        with sigterm_as_interrupt():
-            assert signal.getsignal(signal.SIGTERM) is not before
-            with pytest.raises(KeyboardInterrupt):
-                signal.raise_signal(signal.SIGTERM)
-        assert signal.getsignal(signal.SIGTERM) is before
-
-    def test_the_handler_is_restored_when_the_block_raises(self):
-        from fsm_llm.eval._pool import sigterm_as_interrupt
-
-        before = signal.getsignal(signal.SIGTERM)
-        with pytest.raises(RuntimeError):
-            with sigterm_as_interrupt():
-                raise RuntimeError("boom")
-        assert signal.getsignal(signal.SIGTERM) is before
 
 
 def _pid_alive(pid: int) -> bool:
@@ -334,7 +313,7 @@ class TestSigtermEndsRunningExamples:
         pids_file = tmp_path / "pids.txt"
         script = tmp_path / "run.py"
         _write(script, _pids_script(pids_file))
-        target = ExampleTarget(
+        target = scorer.ExampleTarget(
             name="basic/slow",
             category="basic",
             path=script,
@@ -344,7 +323,7 @@ class TestSigtermEndsRunningExamples:
         )
         pids: list[int] = []
         try:
-            result = run_example(target, "m", sys.executable, tmp_path)
+            result = scorer.run_example(target, "m", sys.executable, tmp_path)
             pids.extend(_read_pids(pids_file, wait=1 * timing_factor))
             assert result.timed_out is True
             assert _wait_dead(pids, 5.0 * timing_factor) == []
@@ -355,15 +334,48 @@ class TestSigtermEndsRunningExamples:
                 except OSError:
                     pass
 
+    def test_an_interrupt_ends_the_running_example_and_its_subprocess(
+        self, tmp_path: Path, timing_factor: float
+    ):
+        pids_file = tmp_path / "pids.txt"
+        root = tmp_path / "examples"
+        _write(root / "basic" / "slow" / "run.py", _pids_script(pids_file))
+        # exits once the slow example runs, so the interrupt finds it running
+        _write(
+            root / "basic" / "fast" / "run.py",
+            "import os, time\n"
+            f"while not os.path.exists({str(pids_file)!r}):\n"
+            "    time.sleep(0.05)\n",
+        )
+
+        def ctrl_c(*_args):
+            raise KeyboardInterrupt
+
+        config = _config(root, workers=2)
+        run_dir = scorer.create_output_dir(config, "m")
+        pids: list[int] = []
+        try:
+            report = scorer.run_examples(
+                scorer.discover_examples(config), config, "m", run_dir, progress=ctrl_c
+            )
+            pids.extend(_read_pids(pids_file, wait=1 * timing_factor))
+            assert report.interrupted is True
+            assert [r.name for r in report.results] == ["basic/fast"]
+            assert _wait_dead(pids, 5.0 * timing_factor) == []
+        finally:
+            for pid in pids:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+
     def test_a_child_refused_after_the_interrupt_never_runs(self, tmp_path: Path):
         """A worker that was mid-spawn at the interrupt is not left running."""
-        from fsm_llm.eval import _pool
-
-        scope = _pool._ChildScope()
+        scope = scorer._ChildScope()
         scope.terminate_all(grace=0)
         script = tmp_path / "run.py"
         _write(script, "print('ran')\n")
-        target = ExampleTarget(
+        target = scorer.ExampleTarget(
             name="basic/x",
             category="basic",
             path=script,
@@ -371,18 +383,18 @@ class TestSigtermEndsRunningExamples:
             stdin_data=None,
             timeout=30,
         )
-        _pool._active.scope = scope
+        scorer._active.scope = scope
         try:
-            with pytest.raises(_pool.PoolInterrupted):
-                _pool.run_tracked(
+            with pytest.raises(scorer.PoolInterrupted):
+                scorer.run_tracked(
                     [sys.executable, str(script)],
                     cwd=tmp_path,
                     env=os.environ,
                     input=None,
                     timeout=30,
                 )
-            result = run_example(target, "m", sys.executable, tmp_path)
+            result = scorer.run_example(target, "m", sys.executable, tmp_path)
         finally:
-            _pool._active.scope = None
+            scorer._active.scope = None
         assert result.exit_code == -1  # never raises: a crashed result
         assert "interrupted" in (result.error or "")

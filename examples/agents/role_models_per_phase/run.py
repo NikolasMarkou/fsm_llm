@@ -59,7 +59,7 @@ def main():
     if not (model or "").strip():
         sys.exit(
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
-            "or run `fsm-llm-eval examples`, which passes it."
+            "or run `python scripts/eval_examples.py`, which passes it."
         )
     # The strong model is optional and falls back to the one model the caller set.
     strong_model = (os.environ.get("LLM_MODEL_STRONG") or "").strip() or model

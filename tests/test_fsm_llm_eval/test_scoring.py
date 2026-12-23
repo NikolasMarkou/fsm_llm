@@ -1,13 +1,13 @@
-"""Golden parity tests for fsm_llm.eval.scoring.classify_result.
+"""Golden parity tests for classify_result of scripts/eval_examples.py.
 
 Every row of _GOLDEN was produced by calling the ORIGINAL
-classify_result in scripts/eval.py at commit 0facf56 (before the move
-into fsm_llm.eval.scoring) on the listed inputs. The moved function must
-return exactly the same (score, failures) for each row: new example scores
-stay comparable with the historical runs in EVALUATE.md. Do NOT regenerate
-this table from the new function; a mismatch means the rubric changed.
+classify_result in scripts/eval.py at commit 0facf56 on the listed inputs.
+The function of today must return exactly the same (score, failures) for each
+row: new example scores stay comparable with the historical runs in
+EVALUATE.md. Do NOT regenerate this table from the new function; a mismatch
+means the rubric changed.
 
-Rubric changes after the move (iteration 1 of plan 0068b055, step 12.19) are
+Rubric changes after that commit (iteration 1 of plan 0068b055, step 12.19) are
 NOT in this table: the golden rows hold for every input that carries no
 ``Error:`` line, no ``Success: False`` line and no extraction rate of exactly
 50% or lower-but-nonzero; ``TestReportedFailure`` below pins the changes.
@@ -20,7 +20,10 @@ checks, nonzero exit with long/short stdout, and every exit-0 severity branch.
 
 from __future__ import annotations
 
-from fsm_llm.eval import ExampleResult, classify_result
+from tests.test_fsm_llm_eval.support import scorer
+
+ExampleResult = scorer.ExampleResult
+classify_result = scorer.classify_result
 
 _LONG_300 = "y" * 300
 _LONG_400 = "x" * 400

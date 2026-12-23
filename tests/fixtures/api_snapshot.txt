@@ -1257,17 +1257,9 @@ fsm_llm.eval.ConversationCase class(BaseModel)
 fsm_llm.eval.EvalConfig class(BaseModel)
   field model: str | None = None
   field workers: int = 4
-  field timeout: int = 120
   field output_root: str = 'evaluation'
   field output_dir: str | None = None
   field fail_under: float | None = None
-  field examples_dir: str = 'examples'
-  field python: str | None = None
-  field category: str | None = None
-  field name_filter: str | None = None
-  field example_inputs: dict[str, str] = factory
-  field example_timeouts: dict[str, Annotated[int, Gt(gt=0)]] = factory
-  field category_timeouts: dict[str, Annotated[int, Gt(gt=0)]] = factory
   field trials: int = 3
   field temperature: float | None = None
   field max_tokens: int | None = None
@@ -1275,12 +1267,6 @@ fsm_llm.eval.EvalConfig class(BaseModel)
 fsm_llm.eval.EvalConfigError class(EvalError)
 fsm_llm.eval.EvalDatasetError class(EvalError)
 fsm_llm.eval.EvalError class(FSMError)
-fsm_llm.eval.ExampleReport class
-  def __init__(self, run_dir: Path, model: str, results: list[ExampleResult], health: float, wall_time: float, interrupted: bool = False) -> None
-fsm_llm.eval.ExampleResult class
-  def __init__(self, name: str, category: str, exit_code: int | None, duration: float, stdout: str, stderr: str, timed_out: bool, error: str | None = None, score: int = 0, failures: list[str] = <factory>) -> None
-fsm_llm.eval.ExampleTarget class
-  def __init__(self, name: str, category: str, path: Path, interactive: bool, stdin_data: str | None, timeout: int) -> None
 fsm_llm.eval.Expectations class(BaseModel)
   field final_state: str | None = None
   field visited_states: list[str] | None = None
@@ -1295,15 +1281,12 @@ fsm_llm.eval.TrialResult class
   def to_row(self) -> dict[str, Any]
 fsm_llm.eval.append_row def(path: Path, row: dict[str, Any]) -> None
 fsm_llm.eval.check_expectations def(expect: Expectations, trial: TrialResult) -> list[str]
-fsm_llm.eval.classify_result def(result: ExampleResult) -> tuple[int, list[str]]
-fsm_llm.eval.discover_examples def(config: EvalConfig) -> list[ExampleTarget]
-fsm_llm.eval.get_timeout def(name: str, category: str, default: int, example_timeouts: Mapping[str, int] = {'advanced/e_commerce': 300, 'reasoning/math_tutor': 300, 'agents/reflexion': 240, 'agents/debate': 360, 'agents/evaluator_optimizer': 360, 'agents/orchestrator': 360, 'agents/adapt': 240, 'agents/memory_agent': 360, 'agents/concurrent_react': 240, 'agents/agent_as_tool': 360, 'agents/structured_output': 240, 'agents/react_hitl_combined': 240, 'agents/skill_loader': 240, 'agents/orchestrator_specialist': 360, 'agents/hierarchical_orchestrator': 360, 'agents/pipeline_review': 360, 'agents/adapt_with_memory': 360, 'agents/react_structured_pipeline': 360, 'agents/multi_debate_panel': 360, 'agents/reflexion_code_gen': 240, 'agents/agent_memory_chain': 360, 'agents/debate_with_tools': 240, 'agents/eval_opt_structured': 360, 'agents/legal_document_review': 360, 'agents/investment_portfolio': 360, 'agents/security_audit': 360, 'agents/medical_literature': 360, 'agents/architecture_review': 360, 'agents/supply_chain_optimizer': 360, 'agents/regulatory_compliance': 360, 'basic/story_time': 400, 'intermediate/adaptive_quiz': 300, 'meta/meta_review_loop': 240, 'meta/meta_from_spec': 240, 'meta/build_fsm': 240, 'meta/build_agent': 240, 'meta/build_workflow': 240, 'workflows/workflow_agent_loop': 360, 'workflows/loan_processing': 300, 'workflows/release_management': 360, 'workflows/customer_onboarding': 360}, category_timeouts: Mapping[str, int] = {'agents': 180, 'reasoning': 300, 'workflows': 180, 'advanced': 180, 'meta': 120}) -> int
 fsm_llm.eval.git_commit def(cwd: PathLike | None = None) -> str
 fsm_llm.eval.git_short_hash def(cwd: PathLike | None = None) -> str
 fsm_llm.eval.load_cases def(path: str | Path) -> tuple[list[ConversationCase], dict[str, Any]]
-fsm_llm.eval.load_config def(path: str | Path) -> dict[str, Any]
+fsm_llm.eval.load_config def(path: str | Path, *, config_type: type[EvalConfig] = EvalConfig) -> dict[str, Any]
 fsm_llm.eval.make_run_dir def(root: PathLike, model: str, cwd: PathLike | None = None, now: datetime | None = None) -> Path
-fsm_llm.eval.merge_config def(*layers: Mapping[str, Any] | None) -> EvalConfig
+fsm_llm.eval.merge_config def(*layers: Mapping[str, Any] | None, config_type: type[EvalConfig] = EvalConfig) -> EvalConfig
 fsm_llm.eval.model_slug def(model: str) -> str
 fsm_llm.eval.open_run_dir def(output_dir: PathLike | None, output_root: PathLike, model: str, cwd: PathLike | None = None) -> Path
 fsm_llm.eval.pass_rate def(k: int, n: int) -> dict[str, Any]
@@ -1311,14 +1294,10 @@ fsm_llm.eval.read_rows def(path: Path) -> list[dict[str, Any]]
 fsm_llm.eval.run_case_trial def(case: ConversationCase, config: EvalConfig, trial: int, llm_interface_factory: LLMInterfaceFactory | None = None, *, checks: Sequence[TrialCheck] = (), stop: Callable[[], bool] | None = None) -> TrialResult
 fsm_llm.eval.run_cases def(cases: Sequence[ConversationCase], config: EvalConfig, run_dir: Path, *, llm_interface_factory: LLMInterfaceFactory | None = None, progress: TrialProgressCallback | None = None, dataset: str | Path | None = None, checks: Sequence[TrialCheck] = ()) -> CaseReport
 fsm_llm.eval.run_dataset def(path: str | Path, *, config: EvalConfig | Mapping[str, Any] | str | Path | None = None, llm_interface_factory: LLMInterfaceFactory | None = None, checks: Sequence[TrialCheck] = (), progress: TrialProgressCallback | None = None, **overrides: Any) -> CaseReport
-fsm_llm.eval.run_example def(target: ExampleTarget, model: str, python: str, cwd: Path) -> ExampleResult
-fsm_llm.eval.run_examples def(targets: list[ExampleTarget], config: EvalConfig, model: str, run_dir: Path, progress: ProgressCallback | None = None) -> ExampleReport
 fsm_llm.eval.utc_now def() -> str
 fsm_llm.eval.wilson_ci def(k: int, n: int, z: float = 1.96) -> tuple[float, float]
 fsm_llm.eval.write_case_report def(report: CaseReport, config: EvalConfig, dataset: str | Path | None = None) -> Path
-fsm_llm.eval.write_example_log def(result: ExampleResult, output_dir: Path) -> Path
 fsm_llm.eval.write_json def(path: Path, obj: Any) -> None
-fsm_llm.eval.write_scorecard def(report: ExampleReport, config: EvalConfig, git_hash: str, now: datetime | None = None) -> Path
 # fsm_llm.meta
 fsm_llm.meta.ArtifactType class(str, Enum)
   ArtifactType.FSM = 'fsm'

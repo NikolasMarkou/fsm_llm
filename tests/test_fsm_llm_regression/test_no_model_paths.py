@@ -72,6 +72,7 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import registry_from
 from fsm_llm.workflows import Workflow
 from tests.host_tools_support import with_evaluator
+from tests.test_fsm_llm_eval.support import scorer
 
 _FSM: dict[str, Any] = {
     "name": "NoModel",
@@ -632,7 +633,8 @@ def _one_line_exit_1(code: int, err: str) -> None:
 
 class TestEveryCliWithoutAModel:
     """Exit 1 with the one message: the child processes run the real entry
-    modules with a scrubbed environment, the eval rows call ``main_cli``."""
+    modules with a scrubbed environment, the eval row calls ``main_cli`` and
+    the scorer row its ``main``."""
 
     def test_the_child_runs_the_checkout_under_test(self, tmp_path: Path) -> None:
         proc = _child(["-c", "import fsm_llm;print(fsm_llm.__file__)"], tmp_path)
@@ -660,17 +662,11 @@ class TestEveryCliWithoutAModel:
             code, capsys.readouterr().err.replace("fsm-llm-eval: error: ", "")
         )
 
-    def test_eval_examples(self, capsys: pytest.CaptureFixture) -> None:
-        argv = [
-            "examples",
-            "--examples-dir",
-            str(_REPO / "examples"),
-            "--category",
-            "basic",
-        ]
-        code = eval_cli.main_cli(argv)
+    def test_the_examples_scorer(self, capsys: pytest.CaptureFixture) -> None:
+        argv = ["--examples-dir", str(_REPO / "examples"), "--category", "basic"]
+        code = scorer.main(argv)
         _one_line_exit_1(
-            code, capsys.readouterr().err.replace("fsm-llm-eval: error: ", "")
+            code, capsys.readouterr().err.replace("eval_examples.py: error: ", "")
         )
 
     def test_eval_names_no_default_model_in_its_help(

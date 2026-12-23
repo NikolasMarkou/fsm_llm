@@ -206,7 +206,7 @@ build_step_args() {
       src/fsm_llm/workflows/*) ARGS+=(tests/test_fsm_llm_workflows) ;;
       src/fsm_llm/synthesis/*) ARGS+=(tests/test_fsm_llm_synthesis) ;;
       src/fsm_llm/monitor/*) ARGS+=(tests/test_fsm_llm_monitor) ;;
-      src/fsm_llm/eval/*) ARGS+=(tests/test_fsm_llm_eval) ;;
+      src/fsm_llm/eval/* | scripts/eval_examples.py) ARGS+=(tests/test_fsm_llm_eval) ;;
       src/fsm_llm/testing/*) ARGS+=(tests/test_fsm_llm_testing) ;;
       tests/fixtures/*) ;;
       tests/*.py)

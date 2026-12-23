@@ -24,10 +24,9 @@ class TestValidation:
         for layer in [
             {"wrokers": 2},
             {"workers": 0},
-            {"timeout": 0},
+            {"examples_dir": "examples"},
             {"fail_under": 101},
             {"fail_under": -1},
-            {"example_timeouts": {"a/x": 0}},
             {"workers": "many"},
         ]:
             with subtests.test(layer=layer):

@@ -24,14 +24,13 @@ from fsm_llm.agents.memory_persistence import load_working_memory
 from fsm_llm.agents.python_tools import PythonToolLoader
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.engine.session import EventLogSessionStore, FileSessionStore
-from fsm_llm.eval.config import EvalConfig
-from fsm_llm.eval.examples import discover_examples
 from fsm_llm.fileio import atomic_write
 from fsm_llm.meta.exceptions import OutputError
 from fsm_llm.meta.output import save_artifact
 from fsm_llm.monitor.instance_manager.examples import read_json_file
 from fsm_llm.runtime import EventLog, LogCorruptError
 from tests.conftest import symlink_or_skip
+from tests.test_fsm_llm_eval.support import scorer
 
 _BOUND_SECONDS = 5.0
 
@@ -132,8 +131,8 @@ class TestAFifoIsRefused:
 
     def test_eval_example_discovery(self, tmp_path):
         fifo = _fifo(tmp_path / "basic" / "bot" / "run.py")
-        config = EvalConfig(examples_dir=str(tmp_path))
-        found = _bounded(fifo, lambda: discover_examples(config))
+        config = scorer.ExamplesConfig(examples_dir=str(tmp_path))
+        found = _bounded(fifo, lambda: scorer.discover_examples(config))
         assert [(t.name, t.interactive) for t in found] == [("basic/bot", False)]
 
     def test_python_tool_directory(self, tmp_path):

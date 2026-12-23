@@ -497,7 +497,7 @@ if __name__ == "__main__":
     if not (model or "").strip():
         sys.exit(
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
-            "or run `fsm-llm-eval examples`, which passes it."
+            "or run `python scripts/eval_examples.py`, which passes it."
         )
     if not os.getenv("OPENAI_API_KEY") and "ollama" not in model.lower():
         print("Warning: OPENAI_API_KEY not set.")

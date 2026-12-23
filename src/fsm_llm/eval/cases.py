@@ -32,7 +32,6 @@ from fsm_llm.llm import LLMInterface, resolve_model
 from fsm_llm.simulation.driver import play
 from fsm_llm.simulation.stats import pass_rate
 
-from ._pool import run_interruptible
 from .config import EvalConfig, load_config, merge_config
 from .constants import (
     CASES_EVALUATOR_NAME,
@@ -42,6 +41,7 @@ from .constants import (
 )
 from .exceptions import EvalConfigError, EvalDatasetError
 from .executables import is_document_path, resolve_executable, run_executable
+from .pool import run_interruptible
 from .records import append_row, git_short_hash, open_run_dir, utc_now, write_json
 
 #: Builds a fresh LLM interface for one trial (offline tests, custom providers).

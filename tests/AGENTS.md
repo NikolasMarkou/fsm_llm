@@ -9,7 +9,7 @@ Purpose: The pytest tree of the repository: one suite folder per part of the `fs
 | --- | --- |
 | `test_fsm_llm/` | The core and the layer packages: `core`, `llm`, `runtime`, `context`, `handlers`, `engine`, `okf`, `skills`, `simulation`, `security`, the kernel modules and the `fsm-llm`, `fsm-llm-run`, `fsm-llm-okf` and `fsm-llm-skills` commands |
 | `test_fsm_llm_agents/` | `fsm_llm.agents`, and the `tools` and `policy` layers (registry, timeouts, HITL) |
-| `test_fsm_llm_meta/`, `test_fsm_llm_monitor/`, `test_fsm_llm_reasoning/`, `test_fsm_llm_workflows/`, `test_fsm_llm_eval/`, `test_fsm_llm_synthesis/`, `test_fsm_llm_testing/` | The subpackage of the same name |
+| `test_fsm_llm_meta/`, `test_fsm_llm_monitor/`, `test_fsm_llm_reasoning/`, `test_fsm_llm_workflows/`, `test_fsm_llm_eval/`, `test_fsm_llm_synthesis/`, `test_fsm_llm_testing/` | The subpackage of the same name; `test_fsm_llm_eval/` also tests the examples scorer `scripts/eval_examples.py`, loaded by its `support.py` |
 | `test_fsm_llm_regression/` | Repository-wide safety nets: the API snapshot, import contracts and laziness, the module size cap, patch targets, the em dash ratchet, the release version, CI and supply-chain pins, and regressions by behaviour |
 | `test_examples/` | `examples/` against the live API: every FSM loads and validates, calls bind to real signatures, imports resolve |
 | `test_packaging.py` | Package wiring: the packages on disk, extras, pins against `constraints.txt`, wheel and sdist contents |
@@ -64,7 +64,7 @@ Parity goldens record what the code answered before a refactor. They are written
 - `fixtures/conversation_list_golden.json`: `python -m tests.test_fsm_llm_monitor.conversation_list_corpus --write PATH` from an archive of its base commit; the tree never rewrites it.
 - `fixtures/agent_preview_golden.json`: `python tests/test_fsm_llm_agents/agent_preview_cells.py --write PATH`, run with `PYTHONPATH` on an archive of the parent.
 - `fixtures/run_context_parity_golden.json`, `test_fsm_llm_agents/fixtures/native_fc_golden_requests.json`, and the records `fixtures/executables/graph_mode_expected.json` and `handler_expected_wave2.json` (read by `handler_frozen.py` and `wave2_frozen.py`) have no command in this tree: they are not regenerated and never edited by hand.
-- The golden table of the eval rubric (`test_fsm_llm_eval/test_scoring.py`) is edited only for a deliberate rubric change.
+- The golden table of the examples scorer's rubric (`test_fsm_llm_eval/test_scoring.py`) is edited only for a deliberate rubric change.
 
 The secret-filter corpora (`test_fsm_llm/fixtures/context_key_corpus.py`, `holdout_key_corpus.py`, `census_key_corpus.py`) are hand-written labelled data, each with a role stated in its docstring and asserted by `test_context_unit.py`. They must not import the filter they measure. Do not delete, relabel or regenerate a row to improve a rate, do not merge the corpora, and add names from real vocabulary, never from the filter's own word lists. Credential values are synthetic.
 
