@@ -759,7 +759,7 @@ class TestTheWriteOfASave:
             path.write_bytes(b"first")  # another writer, after the name was found free
             return False
 
-        monkeypatch.setattr(editing, "_lookalike_taken", racer)
+        monkeypatch.setattr(editing, "lookalike_taken", racer)
         with pytest.raises(SkillError) as caught:
             save_skill_file(root, "notes", "doc.md", _TEXT, expected_digest=None)
         assert caught.value.details["code"] == "exists"

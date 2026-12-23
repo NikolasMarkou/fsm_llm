@@ -41,14 +41,18 @@ from fsm_llm.core.executable_library import list_executables
 from fsm_llm.core.fsm_library import LibraryError, fsm_path
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables import ExecutableRegistry, Runner
-from fsm_llm.engine.executables.directory import with_directories
-from fsm_llm.llm import LLMInterface, resolve_model
-from fsm_llm.llm.providers.litellm import LiteLLMInterface
 
 # Importing this registers what a registry lists: the agent patterns and the reasoning strategies
 # (sources). Without it the registry is empty.
-from fsm_llm.meta.builders.executables import bases_lookup, default_registry
+from fsm_llm.engine.executables import (
+    ExecutableRegistry,
+    Runner,
+    bases_lookup,
+    default_registry,
+)
+from fsm_llm.engine.executables.directory import with_directories
+from fsm_llm.llm import LLMInterface, resolve_model
+from fsm_llm.llm.providers.litellm import LiteLLMInterface
 from fsm_llm.runtime import EventLog
 from fsm_llm.text import strip_unsafe_text
 

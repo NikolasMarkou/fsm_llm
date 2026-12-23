@@ -20,12 +20,9 @@ import pytest
 
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.core.verify.check import CheckFinding, CheckReport
+from fsm_llm.engine.executables import default_registry
 from fsm_llm.meta import cli as meta_cli
-from fsm_llm.meta.builders.executables import (
-    compile_agent,
-    compile_workflow,
-    default_registry,
-)
+from fsm_llm.meta.builders.executables import compile_agent, compile_workflow
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.meta.design import (
     DraftCheck,

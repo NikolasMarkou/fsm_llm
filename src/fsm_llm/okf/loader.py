@@ -20,7 +20,7 @@ from fsm_llm.core.definitions import OKFError
 from fsm_llm.fileio import read_bytes as _read_bytes
 from fsm_llm.logging import logger
 from fsm_llm.security import resolve_within
-from fsm_llm.text import _id_key
+from fsm_llm.text import id_key
 
 from .bundle import OKFBundle, _Concepts
 from .links import _id_problem, _is_reserved
@@ -82,7 +82,7 @@ def load_bundle(
     deadline = time.monotonic() + limits.max_seconds
     issues: list[OKFIssue] = []
     concepts: _Concepts = []
-    first_id: dict[str, str] = {}  # _id_key -> first id loaded with it
+    first_id: dict[str, str] = {}  # id_key -> first id loaded with it
     total, version, index, stop = 0, None, "", False
 
     def issue(code: str, rel: str, note: str = "") -> None:
@@ -146,7 +146,7 @@ def load_bundle(
     def add_concept(cid: str, text: str) -> None:
         concept, found = parse_concept_text(cid, text)
         concepts.append(concept)
-        if (first := first_id.setdefault(_id_key(cid), cid)) != cid:
+        if (first := first_id.setdefault(id_key(cid), cid)) != cid:
             issue("id-collision", f"{cid}.md", f"same as {first[:80]!r}")
         issues.extend(found)
 

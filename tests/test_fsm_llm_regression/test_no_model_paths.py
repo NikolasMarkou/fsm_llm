@@ -53,17 +53,16 @@ from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import ClassificationSchema, IntentDefinition
 from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.executables import (
+    ExecutableRegistry,
+    bases_lookup,
+    default_registry,
+)
 from fsm_llm.eval import ConversationCase, EvalConfig, run_cases, run_dataset
 from fsm_llm.eval import __main__ as eval_cli
 from fsm_llm.llm import interface_model, resolve_model
 from fsm_llm.meta import MetaBuilderAgent
-from fsm_llm.meta.builders.executables import (
-    agent_bases,
-    assemble_agent,
-    bases_lookup,
-    default_registry,
-)
+from fsm_llm.meta.builders.executables import agent_bases, assemble_agent
 from fsm_llm.monitor import InstanceManager
 from fsm_llm.monitor.definitions import StubToolConfig
 from fsm_llm.reasoning import solve

@@ -11,9 +11,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from fsm_llm.core.executable_library import executables_path
-from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.executables import ExecutableRegistry, default_registry
 from fsm_llm.engine.executables.directory import load_directory_registry
-from fsm_llm.meta.builders.executables import default_registry
 
 
 def build_executable_registry(

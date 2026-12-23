@@ -40,7 +40,8 @@ from fsm_llm.core.verify.key_positions import (
     key_uses,
     strings_of,
 )
-from fsm_llm.okf import capped_line, has_lone_surrogate, strip_unsafe_text
+from fsm_llm.frontmatter import SURROGATE_RE
+from fsm_llm.text import capped_line, strip_unsafe_text
 from fsm_llm.tools import require_int_limit
 
 from .constants import RESULT_CONTEXT_KEY
@@ -324,7 +325,7 @@ def _text_problems(value: object, limit: int) -> set[str]:
             if len(node) > limit:
                 found.add("text-too-long")
             if (
-                has_lone_surrogate(node)
+                SURROGATE_RE.search(node)
                 or strip_unsafe_text(node, multiline=True) != node
             ):
                 found.add("control-text")

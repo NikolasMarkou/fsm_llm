@@ -29,7 +29,7 @@ from fsm_llm.core.definitions import FSMDefinition, definition_canonical
 from fsm_llm.core.state_kinds import declared_tool_names
 from fsm_llm.llm import EmbedTextsFn, cosine_similarity
 from fsm_llm.logging import logger
-from fsm_llm.okf import capped_line, iso_utc
+from fsm_llm.text import capped_line, iso_utc
 from fsm_llm.tools import require_int_limit
 
 from .constants import (

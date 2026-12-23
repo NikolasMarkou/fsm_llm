@@ -22,13 +22,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from fsm_llm.core.verify.roles import RoleFacts
-from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.executables import (
+    ExecutableRegistry,
+    bases_lookup,
+    default_registry,
+)
 from fsm_llm.meta.builder.assembly import assemble_reply
 from fsm_llm.meta.builders.executables import (
     AGENT_CLOSING,
     agent_bases,
-    bases_lookup,
-    default_registry,
     workflow_targets,
 )
 from fsm_llm.meta.constants import MetaBuildOutcome, MetaDefaults

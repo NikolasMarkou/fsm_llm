@@ -13,16 +13,14 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.core.verify.roles import RoleFacts
-from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.llm import LLMInterface
-from fsm_llm.meta.builder import assembly
-from fsm_llm.meta.builders.executables import (
-    Draft,
-    agent_bases,
+from fsm_llm.engine.executables import (
+    ExecutableRegistry,
     bases_lookup,
     default_registry,
-    workflow_targets,
 )
+from fsm_llm.llm import LLMInterface
+from fsm_llm.meta.builder import assembly
+from fsm_llm.meta.builders.executables import Draft, agent_bases, workflow_targets
 from fsm_llm.meta.builders.fsm import _FsmDocument
 from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig

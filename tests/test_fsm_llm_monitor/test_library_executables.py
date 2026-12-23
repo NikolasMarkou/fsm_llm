@@ -25,12 +25,9 @@ from fastapi.testclient import TestClient
 from fsm_llm.core.codes import Status
 from fsm_llm.core.executable_library import executables_path
 from fsm_llm.core.results import RunResult
+from fsm_llm.engine.executables import default_registry
 from fsm_llm.engine.executables.directory import load_directory_registry
-from fsm_llm.meta.builders.executables import (
-    compile_agent,
-    compile_workflow,
-    default_registry,
-)
+from fsm_llm.meta.builders.executables import compile_agent, compile_workflow
 from fsm_llm.monitor.instance_manager import agent as agent_mod
 from fsm_llm.monitor.server import app, configure, get_manager
 from tests.conftest import symlink_or_skip

@@ -45,11 +45,11 @@ from fsm_llm.core.executable_library import (
 )
 from fsm_llm.core.fsm_library import LibraryError, fsm_path, save_fsm
 from fsm_llm.core.verify.roles import RoleFacts
+from fsm_llm.engine.executables import default_registry
 from fsm_llm.llm import PLACEHOLDER_MODEL, resolve_model
 from fsm_llm.meta.constants import META_NOTES, MetaDefaults
 
 from .builder import MetaBuilderAgent
-from .builders.executables import default_registry
 from .definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
 from .design import DesignSession, ReplyKind, run_chat, save_policy
 from .exceptions import MetaBuilderError

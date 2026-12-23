@@ -23,6 +23,8 @@ from .registry import (
     MAX_RETAINED_TEMPLATES,
     ExecutableRegistry,
     ReloadReport,
+    bases_lookup,
+    default_registry,
 )
 from .run_outcome import RunHeldError
 from .runner import Runner
@@ -49,4 +51,6 @@ __all__ = [
     "RunHeldError",
     "Runner",
     "adapter_for",
+    "bases_lookup",
+    "default_registry",
 ]

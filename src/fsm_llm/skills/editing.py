@@ -35,19 +35,19 @@ from fsm_llm.skills.constants import (
     SKILL_MAX_FILE_BYTES,
     SKILL_NAME_MAX_CHARS,
 )
-from fsm_llm.text import _lookalike_taken, strip_unsafe_text
+from fsm_llm.text import lookalike_taken, strip_unsafe_text
 
 from .catalog import (
     _NAME_RE,
-    _SKILL_MD,
     _SKIPPED_NAMES,
+    SKILL_MD,
     SkillIssue,
     SkillLimits,
-    _candidates,
     _confined,
     _path_parts,
     _read_file,
     parse_skill_text,
+    skill_candidates,
 )
 
 __all__ = [
@@ -113,7 +113,7 @@ def _parts(path: object) -> tuple[str, ...]:
         raise _refuse("bad_name", "the path is not one the skill loader lists")
     if len(parts) - 1 > SKILL_MAX_DEPTH:
         raise _refuse("bad_name", "the path is nested too deeply")
-    if parts[0].casefold() == "skill.md" and (len(parts) > 1 or parts[0] != _SKILL_MD):
+    if parts[0].casefold() == "skill.md" and (len(parts) > 1 or parts[0] != SKILL_MD):
         raise _refuse("reserved")  # a folder of that name would hide SKILL.md for good
     return parts
 
@@ -157,7 +157,7 @@ def skill_path(root: str | os.PathLike[str], folder: str) -> Path:
     if not _is_skill_name(folder):
         raise _refuse("bad_name")
     base = fileio._root_dir(root, _refuse)
-    if os.path.lexists(base / _SKILL_MD):
+    if os.path.lexists(base / SKILL_MD):
         raise _refuse("unsafe_path", "the root folder is itself one skill")
     return fileio._unlinked_child(base, folder, resolve_within, _refuse)
 
@@ -165,15 +165,15 @@ def skill_path(root: str | os.PathLike[str], folder: str) -> Path:
 def _claimed_earlier(base: Path, folder: str) -> bool:
     """True when a skill folder the loader reads before *folder* declares the name
     *folder*: the loader's duplicate rule would then skip this one. The loader's own
-    ``_candidates``, ``_read_file`` and parse; a folder it cannot load claims nothing."""
+    ``skill_candidates``, ``_read_file`` and parse; a folder it cannot load claims nothing."""
     mine = base / folder
-    for name, skill_dir in _candidates(base, SkillLimits(), []):
+    for name, skill_dir in skill_candidates(base, SkillLimits(), []):
         if name >= folder:
             break
         if skill_dir == mine:  # a link to this folder loads it under the link's name
             continue
         try:
-            data = _read_file(skill_dir, (_SKILL_MD,), _MAX_BYTES)
+            data = _read_file(skill_dir, (SKILL_MD,), _MAX_BYTES)
         except SkillError:
             continue
         skill, _ = parse_skill_text(data.decode("utf-8", "replace"), name)
@@ -204,7 +204,7 @@ def create_skill(root: str | os.PathLike[str], folder: str) -> Path:
             raise _refuse("io") from exc
         try:
             fileio.atomic_write(
-                path / _SKILL_MD,
+                path / SKILL_MD,
                 data,
                 mode=fileio._CREATE_MODE,
                 exclusive=True,
@@ -224,7 +224,7 @@ def _readable_dir(
     root holding ``SKILL.md`` is one skill (named by the root), a symlinked folder
     directly under the root is followed once (shown, never written)."""
     base = fileio._root_dir(root, _refuse)
-    if os.path.lexists(base / _SKILL_MD):
+    if os.path.lexists(base / SKILL_MD):
         if folder != base.name:
             raise _refuse("not_found")
         return base, _ROOT_SKILL
@@ -253,14 +253,14 @@ def _readable_dir(
 def _holds_skill_md(directory: Path) -> bool:
     """Whether *directory* holds a regular ``SKILL.md`` (a folder the loader reads)."""
     try:
-        return stat.S_ISREG(os.lstat(directory / _SKILL_MD).st_mode)
+        return stat.S_ISREG(os.lstat(directory / SKILL_MD).st_mode)
     except OSError:
         return False
 
 
 def _refuse_no_skill(directory: Path, parts: tuple[str, ...]) -> None:
     """``not_found`` for a resource of a folder that is no skill."""
-    if parts != (_SKILL_MD,) and not _holds_skill_md(directory):
+    if parts != (SKILL_MD,) and not _holds_skill_md(directory):
         raise _refuse("not_found", _NO_SKILL)
 
 
@@ -288,7 +288,7 @@ def read_skill_file(
         _MAX_BYTES,
         _refuse,
         view_only=reason,
-        nul_is_text=parts == (_SKILL_MD,),
+        nul_is_text=parts == (SKILL_MD,),
     )
 
 
@@ -336,7 +336,7 @@ def check_skill_file(
         add("error", "path-reserved" if reserved else "path-unsafe", str(refused))
 
     def content() -> None:
-        if parts == (_SKILL_MD,):
+        if parts == (SKILL_MD,):
             name = folder if isinstance(folder, str) else "skill"
             for issue in parse_skill_text(text, name)[1]:
                 if issue.code in ("name-missing", "name-dir-mismatch"):
@@ -362,7 +362,7 @@ def _claim_issue(folder: str) -> SkillIssue:
         severity="error",
         code="name-claimed",
         message="a skill folder the loader reads earlier declares this name",
-        path=f"{folder}/{_SKILL_MD}",
+        path=f"{folder}/{SKILL_MD}",
     )
 
 
@@ -436,7 +436,7 @@ def save_skill_file(
             parts,
             other_spelling="exists" if expected_digest is None else "not_found",
         )
-        if parts == (_SKILL_MD,) and _claimed_earlier(directory.parent, folder):
+        if parts == (SKILL_MD,) and _claimed_earlier(directory.parent, folder):
             issue = _claim_issue(folder)
             raise _refuse("invalid", issue.message, issues=[issue.model_dump()])
         return fileio._save_stored(
@@ -446,10 +446,10 @@ def save_skill_file(
             expected_digest,
             _refuse,
             cap=_MAX_BYTES,
-            lookalike=lambda: _lookalike_taken(directory, parts),
+            lookalike=lambda: lookalike_taken(directory, parts),
             lookalike_message="a file or folder with a lookalike of that name exists",
             temp_suffix=_TEMP_SUFFIX,
-            nul_is_text=parts == (_SKILL_MD,),
+            nul_is_text=parts == (SKILL_MD,),
         )
 
 
@@ -464,7 +464,7 @@ def delete_skill_file(
     file is ``not_found``. Folders left empty are kept."""
     directory = _editable_dir(root, folder)
     parts = _parts(path)
-    if parts == (_SKILL_MD,):
+    if parts == (SKILL_MD,):
         raise _refuse("reserved", "SKILL.md cannot be deleted")
     with _LOCK:
         _refuse_no_skill(directory, parts)

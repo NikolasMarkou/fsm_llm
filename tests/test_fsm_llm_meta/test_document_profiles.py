@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from fsm_llm.engine.executables import bases_lookup
 from fsm_llm.meta.builders.executables import (
     Draft,
     agent_bases,
     assemble_agent,
     assemble_workflow,
-    bases_lookup,
     workflow_targets,
 )
 from tests.test_fsm_llm_meta.conftest import meta_registry

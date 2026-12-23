@@ -93,6 +93,29 @@ NEEDS_OBJECTS = {
 }
 
 
+def _run_isolated(code: str) -> None:
+    """Run *code* in a fresh interpreter with no network and require it to print ``ok``."""
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=REPO,
+        env={
+            "PATH": os.environ.get("PATH", ""),
+            "OLLAMA_API_BASE": "http://127.0.0.1:9",
+            "LITELLM_LOCAL_MODEL_COST_MAP": "True",
+            **(
+                {"SYSTEMROOT": os.environ["SYSTEMROOT"]}
+                if "SYSTEMROOT" in os.environ
+                else {}
+            ),
+        },
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "ok"
+
+
 def test_the_module_under_test_is_this_checkout() -> None:
     assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
     assert Path(module.__file__).resolve().is_relative_to(REPO / "src")
@@ -392,25 +415,21 @@ class TestTheSource:
             "assert 'fsm_llm.agents.executables' in sys.modules\n"
             "print('ok')\n"
         )
-        done = subprocess.run(
-            [sys.executable, "-I", "-c", code],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            cwd=REPO,
-            env={
-                "PATH": os.environ.get("PATH", ""),
-                "OLLAMA_API_BASE": "http://127.0.0.1:9",
-                "LITELLM_LOCAL_MODEL_COST_MAP": "True",
-                **(
-                    {"SYSTEMROOT": os.environ["SYSTEMROOT"]}
-                    if "SYSTEMROOT" in os.environ
-                    else {}
-                ),
-            },
+        _run_isolated(code)
+
+    def test_a_fresh_registry_lists_the_patterns_without_another_package(self) -> None:
+        """The `agents` entry point serves the patterns: no other package has to import agents."""
+        code = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(REPO / 'src')!r})\n"
+            "sys.modules['fsm_llm.meta'] = None\n"
+            "from fsm_llm.engine.executables import default_registry\n"
+            "assert 'fsm_llm.agents' not in sys.modules\n"
+            "ids = {e.id for e in default_registry().list()}\n"
+            "assert {'react', 'plan_execute', 'reasoning.solve'} <= ids, sorted(ids)\n"
+            "print('ok')\n"
         )
-        assert done.returncode == 0, done.stderr
-        assert done.stdout.strip() == "ok"
+        _run_isolated(code)
 
 
 # ---- runs: the six that need nothing ----------------------------------------------------------

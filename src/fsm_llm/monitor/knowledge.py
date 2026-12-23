@@ -51,7 +51,7 @@ from fsm_llm.skills import (
     skipped_note,
 )
 from fsm_llm.skills import incomplete_note as skills_incomplete_note
-from fsm_llm.skills.catalog import _SKILL_MD, _candidates
+from fsm_llm.skills.catalog import SKILL_MD, skill_candidates
 from fsm_llm.skills.constants import (
     SKILL_MAX_FRONTMATTER_BYTES,
     SKILL_MAX_YAML_DEPTH,
@@ -283,10 +283,10 @@ def okf_concept(root: Path, name: str, concept_id: str) -> dict[str, Any]:
 
 def _skill_folders(root: Path) -> tuple[list[tuple[str, Path]], int]:
     """``([(folder, directory)], hidden)``: the folders the skill loader reads (its own
-    ``_candidates`` rule, so a folder whose ``SKILL.md`` does not load is still listed to
+    ``skill_candidates`` rule, so a folder whose ``SKILL.md`` does not load is still listed to
     be opened and fixed); a name with control or format characters is counted in
     ``hidden`` (no reader takes it)."""
-    found = _candidates(root, SkillLimits(), [])
+    found = skill_candidates(root, SkillLimits(), [])
     shown = [
         (folder, path) for folder, path in found if strip_unsafe_text(folder) == folder
     ]
@@ -301,7 +301,7 @@ def _belongs(issue: Any, folder: str) -> bool:
 def _editable(root: Path, folder: str) -> tuple[bool, str | None]:
     """Whether the ``SKILL.md`` of *folder* opens editable, as the reader says."""
     try:
-        stored = read_skill_file(root, folder, _SKILL_MD)
+        stored = read_skill_file(root, folder, SKILL_MD)
     except SkillError as refused:
         return False, str(refused)
     return stored["editable"], stored["reason"]
@@ -368,15 +368,15 @@ def skill_detail(root: Path, folder: str) -> dict[str, Any]:
     ``description`` are read from that SAME text, stripped. ``issues`` are
     ``check_skill_file`` of the text (a save would be refused on an error) and the
     loader's other issues of the folder."""
-    stored = read_skill_file(root, folder, _SKILL_MD)
+    stored = read_skill_file(root, folder, SKILL_MD)
     text = stored["text"]
     raw, body, _ = split_frontmatter(text)
     parsed, _ = parse_skill_text(text, folder)
     catalog = load_skills(root)
-    directory = root if os.path.lexists(root / _SKILL_MD) else (root / folder).resolve()
+    directory = root if os.path.lexists(root / SKILL_MD) else (root / folder).resolve()
     loaded = next((s for s in catalog if s.directory == directory), None)
     files = list(catalog.files_under(loaded.name, "")) if loaded else []
-    issues = check_skill_file(folder, _SKILL_MD, text, root=root)
+    issues = check_skill_file(folder, SKILL_MD, text, root=root)
     codes = {issue.code for issue in issues}
     issues += [
         issue
@@ -580,8 +580,8 @@ def _skill_dir(root: Path, folder: str, path: str) -> None:
     must be a skill (its ``SKILL.md`` read by the package rules)."""
     if not skill_path(root, folder).is_dir():
         raise SkillError("no such skill or file", details={"code": "not_found"})
-    if path != _SKILL_MD:
-        read_skill_file(root, folder, _SKILL_MD)
+    if path != SKILL_MD:
+        read_skill_file(root, folder, SKILL_MD)
 
 
 def validate_skill_file(
@@ -613,7 +613,7 @@ def save_skill_document(
     ``SKILL.md`` the ``skill_detail`` shape plus ``path``, for a resource the
     ``skill_file`` shape; both plus ``saved_digest`` as in ``save_okf_concept``."""
     saved = save_skill_file(root, folder, path, text, expected_digest=expected_digest)
-    if path == _SKILL_MD:
+    if path == SKILL_MD:
         reply = {**skill_detail(root, folder), "path": path}
     else:
         reply = skill_file(root, folder, path)

@@ -58,6 +58,8 @@ __all__ = [
     "MAX_RETAINED_TEMPLATES",
     "ExecutableRegistry",
     "ReloadReport",
+    "bases_lookup",
+    "default_registry",
 ]
 
 #: The bound of the template LRU (superseded and in-flight templates beside the current ones).
@@ -407,3 +409,17 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
             )
         rebuilt: Instance = rebuild(record, expected_instance_identity)
         return rebuilt
+
+
+def default_registry() -> ExecutableRegistry:
+    """A registry of the built-in patterns, presets and strategies (the sources of the packages)."""
+    registry = ExecutableRegistry()
+    registry.load_sources()
+    return registry
+
+
+def bases_lookup(registry: ExecutableRegistry) -> Callable[[str], Any]:
+    """``bases=`` of ``load_executable``: a pattern id to its envelope, ``None`` for any other id."""
+    return {
+        e.id: getattr(e, "envelope", None) for e in registry.list(kind="pattern")
+    }.get

@@ -28,9 +28,8 @@ from fsm_llm.core.state_kinds import declared_tool_names
 from fsm_llm.core.visualize import build_fsm_graph, to_mermaid
 from fsm_llm.llm import EmbedTextsFn
 from fsm_llm.logging import logger
-from fsm_llm.okf import capped_line, strip_unsafe_text
 from fsm_llm.simulation import SimulationError, Simulator
-from fsm_llm.text import safe_text
+from fsm_llm.text import capped_line, safe_text, strip_unsafe_text
 from fsm_llm.tools import READ_ONLY_ANNOTATIONS, ToolAnnotations, ToolDefinition
 
 from .constants import (

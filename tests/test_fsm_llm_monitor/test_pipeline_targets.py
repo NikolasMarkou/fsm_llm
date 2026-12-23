@@ -24,11 +24,9 @@ from fastapi.testclient import TestClient
 from fsm_llm.agents import Agent
 from fsm_llm.core.definitions.call_chain import ChainStep, call_chain
 from fsm_llm.core.executable_library import executables_path, save_executable
+from fsm_llm.engine.executables import default_registry
 from fsm_llm.engine.executables.directory import load_directory_registry
-from fsm_llm.meta.builders.executables import (
-    answer_key,
-    default_registry,
-)
+from fsm_llm.meta.builders.executables import answer_key
 from fsm_llm.monitor import pipeline
 from fsm_llm.monitor.pipeline import (
     TOOL_AGENTS,

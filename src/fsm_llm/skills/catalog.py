@@ -70,6 +70,7 @@ from fsm_llm.text import (
 )
 
 __all__ = [
+    "SKILL_MD",
     "AgentSkill",
     "SkillCatalog",
     "SkillError",
@@ -78,6 +79,7 @@ __all__ = [
     "incomplete_note",
     "load_skills",
     "parse_skill_text",
+    "skill_candidates",
     "skipped_note",
 ]
 
@@ -283,7 +285,7 @@ def parse_skill_text(
 
 
 # --- Loading ---
-_SKILL_MD = "SKILL.md"
+SKILL_MD = "SKILL.md"
 _SKIPPED_NAMES = ("node_modules", "__pycache__")
 INCOMPLETE_CODES = tuple(
     "max-skills load-deadline dir-truncated resources-truncated".split()
@@ -423,7 +425,7 @@ def _list_resources(
                         subdirs.append((Path(entry.path), here, depth + 1))
                     else:
                         too_deep = True
-                elif entry.is_file(follow_symlinks=False) and here != (_SKILL_MD,):
+                elif entry.is_file(follow_symlinks=False) and here != (SKILL_MD,):
                     if len(found) >= limits.max_resources_per_skill:
                         cut = True
                         break
@@ -461,12 +463,12 @@ def _open_roots(path_or_paths: Any) -> list[Path]:
     return roots
 
 
-def _candidates(
+def skill_candidates(
     root: Path, limits: SkillLimits, issues: list[SkillIssue]
 ) -> list[tuple[str, Path]]:
     """``(folder name, resolved dir)``: the root if it holds a ``SKILL.md``, else
     its sorted, non-dot child directories that do (a symlinked one is followed)."""
-    if os.path.lexists(root / _SKILL_MD):
+    if os.path.lexists(root / SKILL_MD):
         return [(root.name, root)]
     cap = limits.max_skills * SKILL_SCAN_FACTOR
     try:
@@ -483,7 +485,7 @@ def _candidates(
             if entry.name.startswith(".") or not entry.is_dir():
                 continue
             skill_dir = Path(entry.path).resolve()
-            if os.path.lexists(skill_dir / _SKILL_MD):
+            if os.path.lexists(skill_dir / SKILL_MD):
                 out.append((entry.name, skill_dir))
         except (OSError, RuntimeError, ValueError):
             continue
@@ -510,7 +512,7 @@ def load_skills(
     issues: list[SkillIssue] = []
     skills: dict[str, AgentSkill] = {}
     seen_dirs: set[Path] = set()
-    candidates = [c for root in roots for c in _candidates(root, limits, issues)]
+    candidates = [c for root in roots for c in skill_candidates(root, limits, issues)]
     for folder, skill_dir in candidates:
         if skill_dir in seen_dirs:
             continue
@@ -521,9 +523,9 @@ def load_skills(
         if len(skills) >= limits.max_skills:
             _note(issues, "max-skills", folder)
             break
-        where = f"{folder}/{_SKILL_MD}"
+        where = f"{folder}/{SKILL_MD}"
         try:
-            data = _read_file(skill_dir, (_SKILL_MD,), limits.max_file_bytes)
+            data = _read_file(skill_dir, (SKILL_MD,), limits.max_file_bytes)
         except SkillError as refused:
             code = {"file-too-large": "skill-md-too-large"}.get(
                 refused.details["code"], "skill-md-unreadable"
@@ -641,7 +643,7 @@ class SkillCatalog:
     ) -> tuple[str, int | None, int]:
         """``(page, next offset or None, length)`` of the stripped body of *name*,
         re-read from SKILL.md; pages add up to the whole body."""
-        text = self._text(name, (_SKILL_MD,), strict=False)
+        text = self._text(name, (SKILL_MD,), strict=False)
         body = strip_unsafe_text(split_frontmatter(text)[1], multiline=True)
         return text_page(body, offset, max(size, 1))
 

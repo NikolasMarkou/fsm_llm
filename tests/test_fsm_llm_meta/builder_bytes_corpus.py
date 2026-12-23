@@ -202,12 +202,8 @@ def _safe(call: Any) -> str:
 
 
 def _targets() -> dict[str, tuple[Any, ...]]:
-    from fsm_llm.meta.builders.executables import (
-        Target,
-        agent_bases,
-        default_registry,
-        workflow_targets,
-    )
+    from fsm_llm.engine.executables import default_registry
+    from fsm_llm.meta.builders.executables import Target, agent_bases, workflow_targets
 
     registry = default_registry()
     return {

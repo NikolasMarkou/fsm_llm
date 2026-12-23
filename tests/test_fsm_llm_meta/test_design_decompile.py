@@ -24,14 +24,10 @@ from typing import Any, ClassVar
 
 import pytest
 
+from fsm_llm.engine.executables import bases_lookup, default_registry
 from fsm_llm.meta.builder.assembly import assemble_reply
 from fsm_llm.meta.builder.specs import _SPEC_MODELS
-from fsm_llm.meta.builders.executables import (
-    agent_bases,
-    bases_lookup,
-    default_registry,
-    workflow_targets,
-)
+from fsm_llm.meta.builders.executables import agent_bases, workflow_targets
 from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.definitions import ArtifactType
 from fsm_llm.meta.design import Decompiled, check_draft, decompile

@@ -143,6 +143,7 @@ fsm-llm-skills = "fsm_llm.skills.cli:main_cli"
 # the `reasoning_react` pattern runs `reasoning.solve` by name and `fsm_llm.agents` imports no
 # `fsm_llm.reasoning`. After a change here run `pip install -e . --no-deps` again.
 [project.entry-points."fsm_llm.executable_sources"]
+agents = "fsm_llm.agents:_builtin_executables"
 reasoning = "fsm_llm.reasoning:_builtin_executables"
 meta = "fsm_llm.meta:_builtin_executables"
 

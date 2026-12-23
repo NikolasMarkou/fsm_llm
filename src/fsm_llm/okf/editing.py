@@ -35,7 +35,7 @@ from fsm_llm.okf.constants import (
     OKF_MAX_FILES,
 )
 from fsm_llm.security import resolve_within
-from fsm_llm.text import _lookalike_taken, strip_unsafe_text
+from fsm_llm.text import lookalike_taken, strip_unsafe_text
 
 from .links import _id_problem, _is_reserved
 from .models import OKFIssue
@@ -296,7 +296,7 @@ def save_concept_file(
             expected_digest,
             _refuse,
             cap=OKF_MAX_FILE_BYTES,
-            lookalike=lambda: _lookalike_taken(base, f"{concept_id}.md".split("/")),
+            lookalike=lambda: lookalike_taken(base, f"{concept_id}.md".split("/")),
             temp_suffix=_TEMP_SUFFIX,
             nul_is_text=True,
         )

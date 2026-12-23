@@ -19,8 +19,7 @@ from typing import Any, Protocol
 from fsm_llm.core.executable_library import save_executable
 from fsm_llm.core.fsm_library import save_fsm
 from fsm_llm.core.verify.roles import RoleFacts
-from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.meta.builders.executables import default_registry
+from fsm_llm.engine.executables import ExecutableRegistry, default_registry
 
 from .checks import KINDS, save_policy
 

@@ -19,7 +19,8 @@ from fsm_llm.agents.plan_execute_steps import make_result_checker
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.codes import Status
 from fsm_llm.engine.context import RunContext
-from fsm_llm.meta.builders.executables import compile_agent, default_registry
+from fsm_llm.engine.executables import default_registry
+from fsm_llm.meta.builders.executables import compile_agent
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 

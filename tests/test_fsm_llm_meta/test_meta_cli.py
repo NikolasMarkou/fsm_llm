@@ -15,13 +15,10 @@ import pytest
 
 from fsm_llm.core.executable_library import load_executable_doc
 from fsm_llm.core.fsm_library import LibraryError
+from fsm_llm.engine.executables import bases_lookup
 from fsm_llm.meta import cli as meta_cli
 from fsm_llm.meta.builder import MetaBuilderAgent
-from fsm_llm.meta.builders.executables import (
-    agent_bases,
-    assemble_agent,
-    bases_lookup,
-)
+from fsm_llm.meta.builders.executables import agent_bases, assemble_agent
 from fsm_llm.meta.constants import META_NOTES
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.meta.exceptions import MetaBuilderError

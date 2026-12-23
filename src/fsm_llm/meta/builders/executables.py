@@ -57,13 +57,6 @@ class Target(NamedTuple):
     description: str
 
 
-def default_registry() -> ExecutableRegistry:
-    """A registry of the built-in patterns, presets and strategies (the sources of the packages)."""
-    registry = ExecutableRegistry()
-    registry.load_sources()
-    return registry
-
-
 def _qualifies(executable: Any, takes: str) -> bool:
     return (
         executable.id not in _DENIED
@@ -148,13 +141,6 @@ def agent_bases(
                 )
             )
     return _only(found, only, "a pattern an agent may extend")
-
-
-def bases_lookup(registry: ExecutableRegistry) -> Callable[[str], Any]:
-    """``bases=`` of ``load_executable``: a pattern id to its envelope, ``None`` for any other id."""
-    return {
-        e.id: getattr(e, "envelope", None) for e in registry.list(kind="pattern")
-    }.get
 
 
 def _slug(name: str) -> str:

@@ -22,13 +22,12 @@ from fsm_llm.core.verify.check import (
     with_fix,
 )
 from fsm_llm.core.verify.roles import RoleFacts
-from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.meta.builders.executables import (
-    agent_bases,
+from fsm_llm.engine.executables import (
+    ExecutableRegistry,
     bases_lookup,
     default_registry,
-    workflow_targets,
 )
+from fsm_llm.meta.builders.executables import agent_bases, workflow_targets
 from fsm_llm.text import capped_lines, safe_text
 
 __all__ = [

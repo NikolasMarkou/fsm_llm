@@ -29,7 +29,7 @@ from fsm_llm.okf.constants import (
     OKF_MAX_YAML_DEPTH,
 )
 from fsm_llm.security import resolve_within
-from fsm_llm.text import _id_key, iso_utc, strip_unsafe_text
+from fsm_llm.text import id_key, iso_utc, strip_unsafe_text
 
 from .bundle import OKFBundle
 from .links import _id_problem
@@ -239,10 +239,10 @@ def write_bundle(
     for concept in bundle:
         cid = concept.id
         reason = _id_problem(cid)
-        if reason is None and _id_key(cid) in seen:
+        if reason is None and id_key(cid) in seen:
             reason = "collides with another id on a case-insensitive disk"
         if reason is None:
-            seen.add(_id_key(cid))
+            seen.add(id_key(cid))
             reason = _target_problem(root, f"{cid}.md")
         if reason is None and not overwrite and os.path.lexists(root / f"{cid}.md"):
             reason = "already exists (pass overwrite=True to replace it)"
@@ -259,9 +259,9 @@ def write_bundle(
             problems.append(f"'index.md' {reason}")
         else:
             plan.append(("index", index, _render_index(bundle).encode()))
-    files = {_id_key(t.relative_to(root).as_posix()) for _, t, _ in plan}
+    files = {id_key(t.relative_to(root).as_posix()) for _, t, _ in plan}
     for cid, target, _ in plan:  # ids "q" and "q.md/z": a file and a directory
-        parts = _id_key(target.relative_to(root).as_posix()).split("/")
+        parts = id_key(target.relative_to(root).as_posix()).split("/")
         if any("/".join(parts[:i]) in files for i in range(1, len(parts))):
             problems.append(f"{cid[:80]!r} needs a directory where a file goes")
     if problems:

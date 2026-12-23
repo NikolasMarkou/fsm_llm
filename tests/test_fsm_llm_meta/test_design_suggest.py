@@ -23,11 +23,8 @@ from fsm_llm.core.verify.check import (
     check_fsm,
 )
 from fsm_llm.core.verify.executable import _TAGS
-from fsm_llm.meta.builders.executables import (
-    compile_agent,
-    compile_workflow,
-    default_registry,
-)
+from fsm_llm.engine.executables import default_registry
+from fsm_llm.meta.builders.executables import compile_agent, compile_workflow
 from fsm_llm.meta.design import (
     DraftCheck,
     Suggestion,

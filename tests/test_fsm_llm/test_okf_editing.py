@@ -652,7 +652,7 @@ class TestTheWriteOfASave:
             path.write_bytes(b"first")  # another writer, after the name was found free
             return False
 
-        monkeypatch.setattr(okf_editing, "_lookalike_taken", racer)
+        monkeypatch.setattr(okf_editing, "lookalike_taken", racer)
         with pytest.raises(OKFError) as caught:
             save_concept_file(bundle, "doc", _DOC, expected_digest=None)
 

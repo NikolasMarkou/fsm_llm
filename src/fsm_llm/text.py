@@ -24,7 +24,9 @@ __all__ = [
     "capped_issues",
     "capped_line",
     "capped_note",
+    "id_key",
     "iso_utc",
+    "lookalike_taken",
     "safe_text",
     "strip_unsafe_text",
     "text_page",
@@ -38,13 +40,13 @@ _JOINERS = "\u200c\u200d\u00ad"
 _VISIBLE_CATEGORIES = "LMNPS"
 
 
-def _id_key(name: str) -> str:
+def id_key(name: str) -> str:
     """Lookalike key of a name: NFC + casefold, joiners and soft hyphen removed."""
     plain = "".join(ch for ch in name if ch not in _JOINERS)
     return unicodedata.normalize("NFC", plain).casefold()
 
 
-def _lookalike_taken(base: Path, parts: Iterable[str]) -> bool:
+def lookalike_taken(base: Path, parts: Iterable[str]) -> bool:
     """True when the first of *parts* that does not exist under *base* has a lookalike
     entry in its folder (the create rule of the OKF and Skills editors). ``OSError``
     when a folder that exists cannot be listed."""
@@ -55,8 +57,8 @@ def _lookalike_taken(base: Path, parts: Iterable[str]) -> bool:
         except FileNotFoundError:
             return False
         if part not in names:
-            key = _id_key(part)
-            return any(_id_key(name) == key for name in names)
+            key = id_key(part)
+            return any(id_key(name) == key for name in names)
         here = here / part
     return False
 

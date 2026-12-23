@@ -1061,14 +1061,10 @@ def run_exec(
     from fsm_llm.core.executable_library import save_executable
     from fsm_llm.core.fsm_library import LibraryError
     from fsm_llm.engine.context import RunContext
+    from fsm_llm.engine.executables import bases_lookup, default_registry
     from fsm_llm.engine.executables.directory import load_directory_registry
     from fsm_llm.llm.providers.litellm import LiteLLMInterface
-    from fsm_llm.meta.builders.executables import (
-        agent_bases,
-        bases_lookup,
-        default_registry,
-        workflow_targets,
-    )
+    from fsm_llm.meta.builders.executables import agent_bases, workflow_targets
     from fsm_llm.meta.exceptions import MetaBuilderError
 
     rec = _record("exec", task, model, repair, run)

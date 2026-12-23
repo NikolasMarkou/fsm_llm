@@ -22,13 +22,9 @@ from fsm_llm.core.fsm_library import safe_name
 from fsm_llm.core.kind_call import call_raw_declared_targets
 from fsm_llm.core.results import RunResult
 from fsm_llm.core.verify.check import CheckReport, check_executable
-from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.executables import ExecutableRegistry, bases_lookup
 from fsm_llm.engine.executables.protocol import ExecutableNotFoundError
-from fsm_llm.meta.builders.executables import (
-    answer_key,
-    bases_lookup,
-    workflow_targets,
-)
+from fsm_llm.meta.builders.executables import answer_key, workflow_targets
 from fsm_llm.text import safe_text
 
 from .constants import PIPELINE_MAX_DESCRIPTION_CHARS, PIPELINE_MAX_TASK_CHARS

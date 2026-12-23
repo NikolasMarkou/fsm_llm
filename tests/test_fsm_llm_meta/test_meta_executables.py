@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from fsm_llm.core.definitions.call_chain import DONE, FAILED
+from fsm_llm.engine.executables import bases_lookup, default_registry
 from fsm_llm.engine.executables.directory import load_directory_registry
 from fsm_llm.meta import cli as meta_cli
 from fsm_llm.meta.builder import MetaBuilderAgent
@@ -25,10 +26,8 @@ from fsm_llm.meta.builders.executables import (
     agent_bases,
     answer_key,
     assemble_workflow,
-    bases_lookup,
     compile_agent,
     compile_workflow,
-    default_registry,
     workflow_targets,
 )
 from fsm_llm.meta.constants import META_NOTES

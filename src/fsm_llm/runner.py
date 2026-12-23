@@ -57,8 +57,8 @@ def _targets(executables: str | None, library: str | None) -> ExecutableRegistry
     """
     if executables is None and library is None:
         return None
+    from .engine.executables import default_registry
     from .engine.executables.directory import with_directories
-    from .meta.builders.executables import default_registry
 
     return with_directories(
         default_registry(),

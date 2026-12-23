@@ -21,8 +21,7 @@ from fsm_llm.constants import ALLOWED_JSONLOGIC_OPERATIONS, SAFE_TEXT_CHARS
 from fsm_llm.core.definitions import FSMDefinition, logic_has_extra_negation_operands
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.flow import analyze_data_flow, analyze_liveness
-from fsm_llm.okf import capped_line
-from fsm_llm.text import capped_lines, safe_text
+from fsm_llm.text import capped_line, capped_lines, safe_text
 
 from .constants import GATE_SIMULATION
 from .dryrun import analyze_dryrun
