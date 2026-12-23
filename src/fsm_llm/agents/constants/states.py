@@ -31,7 +31,6 @@ class SelfConsistencyStates:
 class NativeFCStates:
     """States in the native function-calling FSM (the ``native_fc`` file)."""
 
-    CALL_MODEL = "call_model"
     RUN_TOOLS = "run_tools"
     FORCE_FINAL = "force_final"
     RUN_FORCED = "run_forced"

@@ -70,10 +70,7 @@ class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
     # Never report a denial through `agent_feedback` (cleared on think exit) or as an observation (it counts as evidence); word each entry as a final fact, not a pending item.
     REFUSED_ACTIONS = "refused_actions"
 
-    # Internal run keys: the executor seeds them with its own limits and a
-    # handler reads them back (internal prefix, so they never reach a prompt or
-    # `final_context`). One spelling here, not a literal per pattern.
-    ITERATION_BUDGET = "_max_iterations"
+    # Internal run key (internal prefix, so it never reaches a prompt or `final_context`).
     REPLAN_COUNT = "_replan_count"
 
     # HITL

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from enum import Enum
-from typing import Any, TypedDict
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -12,20 +12,6 @@ from fsm_llm.core.codes import SUSPENSION_REASONS, Reason, Status
 
 from .arrival import StateResult
 from .transition import TransitionOption
-
-
-class _FormRecordHead(TypedDict):
-    status: str
-    state: str
-
-
-class FormRecord(_FormRecordHead, total=False):
-    """The shape of the result a form writes under its ``result_key``: ``status`` and ``state``
-    are always present, ``reason`` and ``value`` only when they are not null (an absent key
-    means null). A form adds its own keys beside these. ``form_record`` builds it."""
-
-    reason: str
-    value: Any
 
 
 def form_record(

@@ -25,12 +25,8 @@ class ReasoningType(str, Enum):
 class OrchestratorStates:
     """The states of ``strategies/orchestrator.json`` the code and the tests name."""
 
-    PROBLEM_ANALYSIS = "problem_analysis"
-    STRATEGY_SELECTION = "strategy_selection"
     CLASSIFY = "classify"
     EXECUTE_REASONING = "execute_reasoning"
-    SYNTHESIZE_SOLUTION = "synthesize_solution"
-    VALIDATE_REFINE = "validate_refine"
     FINAL_ANSWER = "final_answer"
     SOLVE_FAILED = "solve_failed"
 
@@ -92,18 +88,13 @@ class ContextKeys:
     INTEGRATED_ANALYSIS = "integrated_analysis"
 
     # Deductive reasoning
-    LOGICAL_STEPS = "logical_steps"
     CONCLUSION = "conclusion"
 
     # Inductive reasoning
     OBSERVATIONS = "observations"
 
     # Creative reasoning
-    CREATIVE_IDEAS = "creative_ideas"
     BEST_CREATIVE_SOLUTION = "best_creative_solution"
-
-    # Critical reasoning
-    CRITICAL_ASSESSMENT = "critical_assessment"
 
     # Hybrid reasoning
     PROBLEM_ASPECTS = "problem_aspects"
@@ -115,20 +106,9 @@ class ContextKeys:
     CREATIVE_INSIGHTS = "creative_insights"
     NOVEL_APPROACHES = "novel_approaches"
     EVALUATION_RESULTS = "evaluation_results"
-    INTEGRATED_SOLUTION = "integrated_solution"
-    FINAL_HYBRID_SOLUTION = "final_hybrid_solution"
 
     # Deductive sub-FSM result keys
     DEDUCTIVE_CONCLUSION = "deductive_conclusion"
-
-    # Inductive sub-FSM result keys
-    INDUCTIVE_HYPOTHESIS = "inductive_hypothesis"
-
-    # Abductive sub-FSM result keys
-    BEST_EXPLANATION = "best_explanation"
-
-    # Analogical sub-FSM result keys
-    ANALOGICAL_SOLUTION = "analogical_solution"
 
     # Calculation error details
     CALCULATION_ERROR_DETAILS = "calculation_error_details"

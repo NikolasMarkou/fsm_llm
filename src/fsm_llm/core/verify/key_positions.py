@@ -90,16 +90,6 @@ _KINDS = {
     Position.CONDITION_READ: Kind.READ,
 }
 
-#: The positions whose names come out of a JsonLogic expression, through ``reads``.
-EXPRESSION_POSITIONS = frozenset(
-    {
-        Position.SET_READ,
-        Position.INPUT_READ,
-        Position.EVAL_READ,
-        Position.CONDITION_READ,
-    }
-)
-
 
 @dataclass(frozen=True)
 class KeyUse:
@@ -204,8 +194,7 @@ def key_uses(state: Mapping[str, Any], reads: ExpressionReader) -> Iterator[KeyU
     """Every context-key name a RAW *state* declares, reads, writes or hands on.
 
     ``reads(position, expression)`` gives the names of one JsonLogic expression (the
-    positions of ``EXPRESSION_POSITIONS``), so how an expression is read is the
-    caller's choice. Never raises unless *reads* does.
+    ``*_READ`` positions), so how an expression is read is the caller's choice. Never raises unless *reads* does.
 
     Order: extractions, ``required_context_keys``, ``context_scope``, the result
     keys of the llm forms, ``clear``, ``set`` (each key, then what its expression

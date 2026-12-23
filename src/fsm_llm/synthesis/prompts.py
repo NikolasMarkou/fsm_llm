@@ -101,7 +101,6 @@ _EXAMPLE_JSON = """{
     }
   }
 }"""
-EXAMPLE_FSM: dict[str, Any] = json.loads(_EXAMPLE_JSON)
 
 
 def operator_line() -> str:
