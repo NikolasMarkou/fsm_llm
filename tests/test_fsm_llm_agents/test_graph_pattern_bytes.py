@@ -1,6 +1,7 @@
 """The shipped graph templates of ``react`` and ``reflexion`` against their own golden and against the RECORDED handler path (plans 31d45e86, 984b4c50 and b6b24aef).
 
-``agents/patterns/react.json`` and ``reflexion.json`` are patterns written as graph TEMPLATES: kind
+``agents/patterns/react.json`` is a pattern written as a graph TEMPLATE and ``reflexion.json`` a preset that
+takes its ``reflexion`` variant: kind
 ``pattern``, ``body.fsm`` carries a ``template`` header, no handler, no hook, no callable, only the forms of
 the one graph (``set``, ``visits``, ``call`` of a primitive, ``obj``, ``result``) and ``$each`` over the
 ``tools`` option, which generates one ``call`` state per tool of the run. ``react_approval`` and
@@ -171,8 +172,9 @@ class TestTheGraphDocuments:
     def test_the_reflexion_graph_keeps_its_memory_in_a_capped_array_of_obj_entries(
         self,
     ):
-        fsm = _template("reflexion")["body"]["fsm"]
-        states = runs.template_states(fsm)
+        # the reflexion graph is the `reflexion` variant of the react document: its ops add the three states
+        ops = _template("react")["body"]["variants"]["reflexion"]
+        states = {op["path"].rsplit("/", 1)[-1]: op["value"] for op in ops}
         remember = states["remember"]["set"]
         entry = remember["episodic_memory"]["merge"][1]["obj"]
         assert entry[0::2] == [
@@ -182,7 +184,7 @@ class TestTheGraphDocuments:
             "reflection",
             "lessons",
         ]
-        assert "timestamp" not in json.dumps(fsm)
+        assert "timestamp" not in json.dumps(ops)
         # the cap is the option, the count is the visit counter of the reflect state
         assert "options.max_reflections" in json.dumps(remember)
         assert remember["reflection_count"] == {"var": "visits.reflect"}

@@ -27,7 +27,13 @@ from fsm_llm.agents.pattern_chain import (
     chain_instance,
     chain_options,
 )
-from fsm_llm.agents.pattern_specs import SPECS, PatternSpec, spec_of
+from fsm_llm.agents.pattern_specs import (
+    REFLEXION_VARIANT,
+    SPECS,
+    PatternSpec,
+    is_reflexion_file,
+    spec_of,
+)
 from fsm_llm.agents.pattern_tools import tool_options, tool_targets
 from fsm_llm.agents.prompts import (
     build_execute_step_instructions,
@@ -84,6 +90,8 @@ DERIVED_OPTIONS = frozenset(
         "tool_targets",
         "tools",
         "reflect_every_n",
+        # the mark of a file that runs the reflexion variant: its own default, never a caller's value
+        REFLEXION_VARIANT,
         *CHAIN_DERIVED_OPTIONS,
     }
 )
@@ -210,9 +218,9 @@ def pattern_keywords(
     properties = envelope.body.options_schema.properties
     extras = {k: v for k, v in keywords.items() if k not in properties}
     allowed = (*spec.keywords, *file_callables(envelope), *memory_keywords(envelope))
-    # a removed keyword that a plain `**` could swallow is refused by name, never dropped
+    # a removed keyword that a plain `**` could swallow is refused by name, never dropped; so is an option of the base the pattern does not take, also when a preset turns it on
     for name, refusal in spec.refused.items():
-        if name in extras:
+        if name in keywords or name in given or envelope.body.options.get(name):
             raise AgentError(refusal)
     if unknown := sorted(set(extras) - set(allowed)):
         raise TypeError(
@@ -293,11 +301,12 @@ def pattern_iterations(
 
 
 def step_variants(envelope: ExecutableEnvelope) -> tuple[str, ...]:
-    """The variants a file always takes for its steps: memory and verify."""
+    """The variants a file always takes: the reflexion graph and the memory and verify steps."""
     memory, verify = is_memory_file(envelope), is_verify_file(envelope)
     # each of the two ends `conclude` its own way: the third one chains conclude, verify, remember
     both = memory and verify and MEMORY_VERIFY_VARIANT in envelope.body.variants
     return (
+        *((REFLEXION_VARIANT,) if is_reflexion_file(envelope) else ()),
         *((MEMORY_VARIANT,) if memory else ()),
         *((VERIFY_VARIANT,) if verify else ()),
         *((MEMORY_VERIFY_VARIANT,) if both else ()),
@@ -343,9 +352,14 @@ def pattern_fsm(
         variants.append(TOOLLESS_VARIANT)
     if STRUCTURED_VARIANT in body.variants and output_schema is not None:
         variants.append(STRUCTURED_VARIANT)
-    if REFLECT_VARIANT in body.variants and reflect_every_n:
-        variants.append(REFLECT_VARIANT)
     variants += step_variants(envelope)
+    # the reflexion graph has a reflect state of its own: never add the note of the `reflect` variant to it
+    if (
+        REFLECT_VARIANT in body.variants
+        and reflect_every_n
+        and REFLEXION_VARIANT not in variants
+    ):
+        variants.append(REFLECT_VARIANT)
     texts: dict[str, str] = {}
     for name, build in _TOOL_TEXTS.items():
         if name in envelope.variables:
@@ -375,7 +389,7 @@ def pattern_fsm(
             texts[_KEYS_TEXT] = ", ".join(repr(key) for key in keys)
     if "schema_field_names" in declared:
         values["schema_field_names"] = _schema_field_names(output_schema)
-    if reflect_every_n and REFLECT_VARIANT in body.variants:
+    if REFLECT_VARIANT in variants:
         values["reflect_every_n"] = reflect_every_n
     if "tools" in declared:
         # a graph pattern reads its tool calls from this option: the option is the

@@ -47,7 +47,7 @@ PATTERN_ORDER: tuple[str, ...] = (
 
 
 # The shape rules of the shipped pattern files are held by tests/test_fsm_llm_agents/test_pattern_shapes.py: never edit a file so a rule stops holding, and no option selects the `approval` variant.
-# react.json and reflexion.json write their shared loop edges once through a one-item `$each`: never move the edges into the pattern options or read `body.fsm["states"]` of these files.
+# react.json writes its loop edges once through a one-item `$each`, and reflexion.json is a preset that takes its `reflexion` variant: never move the edges into the pattern options, read `body.fsm["states"]` of the file or copy the react states into a second file.
 @cache
 def _document(name: str) -> dict[str, Any]:
     """The parsed document of *name*, shared: never hand it out, copy it."""

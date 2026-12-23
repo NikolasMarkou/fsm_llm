@@ -62,11 +62,11 @@ class TestTheGraphFiles:
             pf.load_document("react_base")
         assert {"react", "reflexion"} <= set(pf.PATTERN_ORDER)
 
-    def test_the_five_presets_extend_the_graph_react(
+    def test_the_six_presets_extend_the_graph_react(
         self,
     ):
-        """Plan 791517ca step 3: ``code-review``, ``data-extraction``, ``summarize``, ``verified_react`` and
-        ``auto_memory`` extend the graph ``react``."""
+        """``code-review``, ``data-extraction``, ``summarize``, ``verified_react``, ``auto_memory`` and
+        ``reflexion`` extend the graph ``react``."""
         extended = {
             name: pf.load_document(name)["body"].get("extends")
             for name in pf.PATTERN_ORDER
@@ -77,6 +77,7 @@ class TestTheGraphFiles:
             "summarize",
             "verified_react",
             "auto_memory",
+            "reflexion",
         }
         assert set(extended.values()) <= {None, "react", "plan_execute"}
 
@@ -118,6 +119,7 @@ class TestWhatTheReactFileSays:
         assert list(document["body"]["variants"]) == [
             "approval",
             "classification",
+            "reflexion",
             "structured",
             "reflect",
             "memory",
@@ -125,6 +127,9 @@ class TestWhatTheReactFileSays:
             "memory_verify",
         ]
         assert "classification" in document["body"]["options_schema"]["properties"]
+        # the reflexion variant is taken by the file that turns the option on (`pattern_specs.is_reflexion_file`)
+        assert "reflexion" not in document["body"]["options_schema"]["properties"]
+        assert pf.load_document("reflexion")["body"]["options"]["reflexion"] is True
         # the reflect variant is derived from the setting of the period, never selected by an option of its name
         assert "reflect" not in document["body"]["options_schema"]["properties"]
         # and the memory variant by the file that takes a store (`auto_memory_steps.is_memory_file`)

@@ -270,8 +270,8 @@
    "warning ungated-key": "evaluate think"
   },
   "document": {
-   "warning body": "evaluate reflect think",
-   "warning contract/undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded:agent_trace remember:forced_stop_reason think:forced_stop_reason",
+   "warning body": "think",
+   "warning contract/undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded:agent_trace",
    "warning contract/undeclared-read": "conclude:forced_stop_reason"
   },
   "plain": {

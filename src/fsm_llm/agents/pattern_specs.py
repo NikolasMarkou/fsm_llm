@@ -14,7 +14,10 @@ from fsm_llm.agents.constants import NATIVE_FC_HANDLER_ONLY_KEYS, ContextKeys
 from fsm_llm.agents.fsm_definitions import debate, maker_checker
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
 
-__all__ = ["SPECS", "PatternSpec", "spec_of"]
+__all__ = ["REFLEXION_VARIANT", "SPECS", "PatternSpec", "is_reflexion_file", "spec_of"]
+
+#: The variant of ``react`` that is the reflexion graph, and the option a file turns on to take it.
+REFLEXION_VARIANT = "reflexion"
 
 
 @dataclass(frozen=True)
@@ -41,7 +44,7 @@ class PatternSpec:
     texts: Callable[[Mapping[str, Any], Mapping[str, Any]], dict[str, str]] = (
         lambda extras, options: {}
     )
-    #: a removed keyword -> the refusal of it (a plain ``**`` could swallow it)
+    #: a removed keyword (a plain ``**`` could swallow it) or an option of its base it does not take -> the refusal
     refused: Mapping[str, str] = field(default_factory=dict)
     #: the option the step ceiling is figured on, when the turns are not config iterations
     iterations: str | None = None
@@ -85,7 +88,9 @@ SPECS: Mapping[str, PatternSpec] = {
         refused={
             "evaluation_fn": "reflexion takes no evaluation_fn: the evaluation is the model's own evaluate "
             "state of the graph (a graph holds no callable). Put the judgement into the task text or a "
-            "tool the agent can call"
+            "tool the agent can call",
+            "classification": "reflexion takes no classification option: its think state selects the "
+            "tool through a typed field",
         },
     ),
     "rewoo": PatternSpec(
@@ -192,13 +197,27 @@ SPECS: Mapping[str, PatternSpec] = {
 _PLAIN = PatternSpec()
 
 
+def is_reflexion_file(envelope: ExecutableEnvelope) -> bool:
+    """True when *envelope* runs the reflexion graph: ``reflexion`` or a preset over it.
+
+    Its ``reflexion`` option is on by default and its template has the variant.
+    """
+    body = envelope.body
+    return (
+        REFLEXION_VARIANT in body.variants
+        and body.options.get(REFLEXION_VARIANT) is True
+    )
+
+
 def spec_of(envelope: ExecutableEnvelope) -> PatternSpec:
     """The ``PatternSpec`` of the pattern *envelope* runs. Pure, never raises.
 
     Found by the name of the file's template (``<name>_graph``, which a preset has from
-    its base), and by the document's id for a file with no such template; any other file
-    gets the empty spec.
+    its base), by the variant for a file that runs reflexion, and by the document's id
+    for a file with no such template; any other file gets the empty spec.
     """
+    if is_reflexion_file(envelope):
+        return SPECS[REFLEXION_VARIANT]
     fsm = envelope.body.fsm
     header = fsm.get("template") if isinstance(fsm, Mapping) else None
     name = header.get("id") if isinstance(header, Mapping) else None

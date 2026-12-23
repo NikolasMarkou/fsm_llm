@@ -307,7 +307,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "5de5462b0ed58be5e914f5a0d4826e100d18b38a9ebe9a7d9c67338fe3ec1a4f"
+   "template_identity": "688d621953611d7247df85fc9b86756c5020cfa2ba563fe849e95e95900b1cfc"
   },
   {
    "capabilities": [
@@ -334,7 +334,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "f1c12508ea8231d91838b1bb77da7e989c4b85016c4353a9c138a9caf9fc29fd"
+   "template_identity": "5f744cbeef29a47d19b29b2976d07a2254778f798154621662a76d9818751271"
   },
   {
    "capabilities": [
@@ -361,7 +361,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "be4f1a297cfd1695506167ccb441d0749cf08398f449966ea0ef6e210365dc68"
+   "template_identity": "1a8e6c9eb9791245954800d085a3864281a8f8d6d018f42c15335d249a4aa622"
   },
   {
    "capabilities": [],
@@ -566,7 +566,7 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "ec06266083b86dbb0201ddfe4c4facf534a68d6e5d1d8439b0c8258bd9a33da9"
+   "template_identity": "349ec084786844e73e336a8311214dfcde49e3b2796fc90370ad5923890232fa"
   },
   {
    "capabilities": [
@@ -609,10 +609,12 @@
     "callables": [
      "tools"
     ],
-    "executables": [],
+    "executables": [
+     "react"
+    ],
     "tools": "some"
    },
-   "template_identity": "c9f4ae09ac1e011fb57e1d4f10e491f91e9d5cb71dc56d8ab934d3e988670c9c"
+   "template_identity": "ff2c73986a0a2b516207bc6b358c0fd16915d1a7156e9ff179ec7feb2905c19c"
   },
   {
    "capabilities": [
@@ -679,7 +681,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "06ba24ab87efa54d62df3799d0d749a1cae6fd7dc3842224351984df87dcfc49"
+   "template_identity": "94777430790a69842a8ea24b3525f0bc756500ca235fa70e1051185913b166c1"
   },
   {
    "capabilities": [],
@@ -724,7 +726,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "92275bda4d9ad4489bcc9eb4136b2baf396d3e88f50b54fddeec612f9caf7748"
+   "template_identity": "25bd031d563b9be8ec99294e3c3b6495b5f8353eb71d648a0dc07277a16b17ce"
   }
  ]
 }
