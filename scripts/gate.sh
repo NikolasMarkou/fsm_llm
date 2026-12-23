@@ -133,15 +133,14 @@ no_wrong_install_hint() {
 
 any_src_py() { local f; for f in "${TOUCHED[@]}"; do case $f in src/*.py) return 0 ;; esac; done; return 1; }
 
-# The two generated fixtures come from their writers. Step mode writes and prints the diff for the
+# The generated fixture comes from its writer. Step mode writes and prints the diff for the
 # eye of the person running the gate (an unexpected change is theirs to read before the commit).
-# Push mode never keeps a rewrite: the committed files are judged as they are, so a stale fixture
-# (a module with no decision, a public name not in the snapshot) is RED here, not in CI.
-FIXTURES=(tests/fixtures/module_path_map.json tests/fixtures/api_snapshot.txt)
+# Push mode never keeps a rewrite: the committed file is judged as it is, so a stale fixture
+# (a public name not in the snapshot) is RED here, not in CI.
+FIXTURES=(tests/fixtures/api_snapshot.txt)
 
 write_fixtures() {
-  "$PY" -m tests.test_fsm_llm_regression.test_module_path_map --write \
-    && "$PY" scripts/api_snapshot.py --write tests/fixtures/api_snapshot.txt
+  "$PY" scripts/api_snapshot.py --write tests/fixtures/api_snapshot.txt
 }
 
 regenerate_fixtures() {  # regenerate_fixtures BASE

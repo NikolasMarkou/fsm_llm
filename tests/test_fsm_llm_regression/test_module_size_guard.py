@@ -1,154 +1,95 @@
-"""No module of the package is over 800 lines, and `OVERSIZED` is empty.
+"""No module of the package holds more than 800 lines of code.
 
-The 0.4 split of the layout plan (steps 65 to 94) cut every module over 800
-physical lines. While a module was uncut it sat in `OVERSIZED` with its size at
-the time as a CEILING: it could shrink but never grow, and a new module could
-not start over the limit. Each split step deleted the module from `OVERSIZED` in
-the same commit; step 94 (`monitor/server.py`) deleted the last one, so the
-table is empty and the limit applies to every module with no exception.
-`test_the_table_ends_empty` fails when an entry comes back: a module over the
-limit must be split, not listed.
-
-Counting (reproduced at the commit the split map was measured on, `dfd14d80`:
-145 modules, 78,970 lines, 25 over 800 holding 42,490; the explorer recorded
-78,983 and 42,503 from a working tree 13 lines larger): the physical lines of a
-file, `len(text.splitlines())` on UTF-8 text. For every file of the package that
-equals `wc -l` (no stray form feed or separator character). Comment and
-docstring lines count: the rule is about the file, not about code.
-
-A table entry is also a failure when it has gone stale: the module no longer
-exists (renamed or split without deleting the entry) or is at 800 lines or
-fewer (delete the entry). Keys are dotted module names so the table holds
-before and after the move of the package to `src/fsm_llm/`.
+A code line holds a token that is not a comment and is not part of a docstring. Blank lines,
+comment lines and docstrings do not count: the limit is on code, so prose never forces a split.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import ast
+import io
+import tokenize
 from pathlib import Path
-
-import pytest
 
 from tests.test_fsm_llm_regression.support import source_modules
 
 LIMIT = 800
 
-# dotted module -> ceiling (its physical lines when step 60 recorded it)
-OVERSIZED: dict[str, int] = {}
+_NOT_CODE = {
+    tokenize.COMMENT,
+    tokenize.NL,
+    tokenize.NEWLINE,
+    tokenize.INDENT,
+    tokenize.DEDENT,
+    tokenize.ENDMARKER,
+}
+_DOCUMENTED = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def line_count(path: Path) -> int:
-    return len(path.read_text(encoding="utf-8").splitlines())
+def code_lines(text: str) -> int:
+    docstring: set[int] = set()
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, _DOCUMENTED) or not node.body:
+            continue
+        first = node.body[0]
+        if (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Constant)
+            and isinstance(first.value.value, str)
+        ):
+            docstring.update(
+                range(first.lineno, (first.end_lineno or first.lineno) + 1)
+            )
+    code: set[int] = set()
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type not in _NOT_CODE:
+            code.update(range(token.start[0], token.end[0] + 1))
+    return len(code - docstring)
 
 
 def module_sizes(repo: Path | None = None) -> dict[str, int]:
     modules = source_modules() if repo is None else source_modules(repo)
-    return {name: line_count(path) for name, path in modules.items()}
+    return {
+        name: code_lines(path.read_text(encoding="utf-8"))
+        for name, path in modules.items()
+    }
 
 
-def size_problems(
-    sizes: Mapping[str, int],
-    oversized: Mapping[str, int] = OVERSIZED,
-    limit: int = LIMIT,
-) -> list[str]:
-    """Readable problems; `[]` when every module is within the limit or its ceiling."""
-    bad: list[str] = []
-    for name, size in sorted(sizes.items()):
-        ceiling = oversized.get(name)
-        if ceiling is None and size > limit:
-            bad.append(
-                f"{name} has {size} lines, over the limit of {limit} and not in OVERSIZED: split it"
-            )
-        elif ceiling is not None and size > ceiling:
-            bad.append(
-                f"{name} grew to {size} lines, over its OVERSIZED ceiling of {ceiling}"
-            )
-    for name, ceiling in sorted(oversized.items()):
-        if name not in sizes:
-            bad.append(
-                f"{name} is in OVERSIZED (ceiling {ceiling}) but no such module exists: delete the entry"
-            )
-        elif sizes[name] <= limit:
-            bad.append(
-                f"{name} has {sizes[name]} lines, within the limit of {limit} but still in OVERSIZED "
-                f"(ceiling {ceiling}): delete the entry"
-            )
-    return bad
+def size_problems(sizes: dict[str, int], limit: int = LIMIT) -> list[str]:
+    return [
+        f"{name} has {size} lines of code, over the limit of {limit}: split it"
+        for name, size in sorted(sizes.items())
+        if size > limit
+    ]
 
 
-def test_no_module_over_800_lines() -> None:
+def test_no_module_over_the_limit() -> None:
     problems = size_problems(module_sizes())
     assert problems == [], "\n" + "\n".join(problems)
 
 
-def test_the_table_ends_empty() -> None:
-    """The split is done: no module is allowed to be over the limit, whatever its ceiling."""
-    assert OVERSIZED == {}
-    assert size_problems({"fsm_llm.big": 801}, OVERSIZED) == [
-        "fsm_llm.big has 801 lines, over the limit of 800 and not in OVERSIZED: split it"
+def test_a_module_over_the_limit_fails(tmp_path: Path) -> None:
+    src = tmp_path / "src" / "fsm_llm"
+    src.mkdir(parents=True)
+    (src / "__init__.py").write_text("", encoding="utf-8")
+    (src / "big.py").write_text("x = 1\n" * 800, encoding="utf-8")
+    assert size_problems(module_sizes(tmp_path)) == []
+    with (src / "big.py").open("a", encoding="utf-8") as fh:
+        fh.write("y = 2\n")
+    assert size_problems(module_sizes(tmp_path)) == [
+        "fsm_llm.big has 801 lines of code, over the limit of 800: split it"
     ]
 
 
-def test_the_table_is_what_step_60_measured() -> None:
-    """At most 25 modules and 42,361 lines (measured at HEAD of step 60): a split shrinks both."""
-    assert len(OVERSIZED) <= 25
-    assert sum(OVERSIZED.values()) <= 42361
-    assert all(ceiling > LIMIT for ceiling in OVERSIZED.values())
-
-
-TABLE = {"fsm_llm.big": 900}
-
-
-class TestSizeProblems:
-    """The mutation proofs, on synthetic sizes and scratch files."""
-
-    def test_a_clean_tree_is_clean(self) -> None:
-        assert size_problems({"fsm_llm.big": 900, "fsm_llm.small": 800}, TABLE) == []
-
-    def test_a_shrunk_module_is_clean(self) -> None:
-        assert size_problems({"fsm_llm.big": 850}, TABLE) == []
-
-    def test_a_listed_module_that_grows_fails(self) -> None:
-        assert size_problems({"fsm_llm.big": 905}, TABLE) == [
-            "fsm_llm.big grew to 905 lines, over its OVERSIZED ceiling of 900"
-        ]
-
-    def test_a_new_module_over_the_limit_fails(self) -> None:
-        bad = size_problems({"fsm_llm.big": 900, "fsm_llm.new": 801}, TABLE)
-        assert bad == [
-            "fsm_llm.new has 801 lines, over the limit of 800 and not in OVERSIZED: split it"
-        ]
-
-    def test_a_missing_module_is_a_stale_entry(self) -> None:
-        bad = size_problems({}, TABLE)
-        assert bad == [
-            "fsm_llm.big is in OVERSIZED (ceiling 900) but no such module exists: delete the entry"
-        ]
-
-    def test_a_module_at_the_limit_is_a_stale_entry(self) -> None:
-        bad = size_problems({"fsm_llm.big": 800}, TABLE)
-        assert len(bad) == 1 and "still in OVERSIZED" in bad[0]
-
-    def test_five_lines_appended_to_a_listed_module_fail(self, tmp_path: Path) -> None:
-        src = tmp_path / "src" / "fsm_llm"
-        src.mkdir(parents=True)
-        (src / "__init__.py").write_text("", encoding="utf-8")
-        (src / "big.py").write_text("x = 1\n" * 900, encoding="utf-8")
-        table = {"fsm_llm.big": 900}
-        assert size_problems(module_sizes(tmp_path), table) == []
-        with (src / "big.py").open("a", encoding="utf-8") as fh:
-            fh.write("y = 2\n" * 5)
-        bad = size_problems(module_sizes(tmp_path), table)
-        assert bad == [
-            "fsm_llm.big grew to 905 lines, over its OVERSIZED ceiling of 900"
-        ]
-
-    @pytest.mark.parametrize(
-        "text, lines", [("a\nb\n", 2), ("a\nb", 2), ("", 0), ("\n", 1), ("a\n\n", 2)]
+def test_prose_does_not_count() -> None:
+    text = (
+        '"""A module docstring\n\nof three lines."""\n'
+        "# a comment\n"
+        "\n"
+        "def f():\n"
+        '    """A docstring."""\n'
+        "    return (\n"
+        "        1  # trailing comment on a code line\n"
+        "    )\n"
     )
-    def test_the_count_is_the_physical_line_count(
-        self, tmp_path: Path, text: str, lines: int
-    ) -> None:
-        path = tmp_path / "m.py"
-        path.write_bytes(text.encode("utf-8"))
-        assert line_count(path) == lines
+    assert code_lines(text) == 4

@@ -11,7 +11,7 @@ Key Changes:
 - Enhanced request/response models for each pass
 
 The package is the one import surface of the layer (`from fsm_llm.core.definitions import
-State`); each name is defined in the module named in `module_path_map.json` and re-exported
+State`); each name is re-exported
 here, so a patch or a private-name import aims at the defining module.
 """
 
