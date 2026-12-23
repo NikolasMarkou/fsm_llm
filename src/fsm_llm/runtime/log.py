@@ -1,10 +1,12 @@
-"""The event log: one append-only JSONL file per conversation tree, plus the shared blobs.
+"""The event log: one append-only run of lines per conversation tree, plus the shared blobs.
 
-``EventLog`` keeps one ``JsonlWriter`` per conversation id and adds the envelope, the
-checkpoint rule, the privacy level, the redaction hook, reads and blobs. The leaf lock
-``_guard`` IS held while a writer is built (the file lock, the open and the torn-tail scan)
-and while an idle one is closed, so the first append of a large log makes the first append
-of another conversation on the same ``EventLog`` wait for that scan.
+``EventLog`` keeps one writer per conversation id and adds the envelope, the checkpoint
+rule, the privacy level, the redaction hook, reads and blobs. With a root the lines are
+JSONL files and the blobs are files (``stores/jsonl.py``, ``blobs.py``); with none both live
+in memory (``stores/memory.py``). The leaf lock ``_guard`` IS held while a writer is built
+(the file lock, the open and the torn-tail scan) and while an idle one is closed, so the
+first append of a large log makes the first append of another conversation on the same
+``EventLog`` wait for that scan.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from fsm_llm.runtime.constants import (
     MAX_PAYLOAD_DEPTH,
 )
 from fsm_llm.runtime.events import (
+    EventLogError,
     EventPayloadError,
     EventType,
     LogCorruptError,
@@ -54,11 +57,11 @@ from fsm_llm.runtime.privacy import (
 from fsm_llm.runtime.retention import PruneReport, prune_root
 from fsm_llm.runtime.stores.jsonl import (
     LOG_SUFFIX,
+    JsonlStore,
     JsonlWriter,
     check_conversation_id,
-    is_conversation_id,
-    read_events,
 )
+from fsm_llm.runtime.stores.memory import MemoryStore, MemoryWriter
 from fsm_llm.runtime.tool_events import ToolEventsMixin
 
 _T = TypeVar("_T")
@@ -97,10 +100,12 @@ def _timestamp() -> str:
 
 
 class EventLog(ToolEventsMixin):
-    """The durable event log of one directory: ``<root>/logs/`` and ``<root>/blobs/``.
+    """The event log of one directory (``<root>/logs/`` and ``<root>/blobs/``), or of memory.
 
-    No I/O until first use. Usable as a context manager; ``close()`` is idempotent. A
-    *conversation_id* here is always the ROOT id of its tree.
+    With no *root* the lines and blobs live in memory and are lost with the process:
+    nothing is opened, locked or fsynced, ``drop(conversation_id)`` forgets one tree and
+    ``prune`` is refused. No I/O until first use. Usable as a context manager; ``close()``
+    is idempotent. A *conversation_id* here is always the ROOT id of its tree.
 
     privacy: ``"values"`` (the default) stores prompts, replies and states as blobs.
         ``"shape"`` writes only the per-type fields of ``privacy.SHAPE_FIELDS``, no blob and
@@ -125,7 +130,7 @@ class EventLog(ToolEventsMixin):
 
     def __init__(
         self,
-        root: str | os.PathLike[str],
+        root: str | os.PathLike[str] | None = None,
         *,
         privacy: PrivacyLevel | str = PrivacyLevel.VALUES,
         redact: RedactionHook | None = None,
@@ -145,13 +150,17 @@ class EventLog(ToolEventsMixin):
                 f"redact is a callable or None, got {type(redact).__name__}"
             )
         self._redact = redact
-        self.root = Path(root)
-        self._logs = self.root / LOG_DIR
-        self._blobs = BlobStore(self.root)
+        self.root = None if root is None else Path(root)
+        self._lines: JsonlStore | MemoryStore
+        self._blobs: BlobStore | MemoryStore
+        if self.root is None:
+            self._lines = self._blobs = MemoryStore()
+        else:
+            self._lines = JsonlStore(self.root / LOG_DIR)
+            self._blobs = BlobStore(self.root)
         self._guard = threading.Lock()  # leaf lock: the table of writers only
-        self._writers: OrderedDict[str, JsonlWriter] = (
-            OrderedDict()
-        )  # least recent first
+        # least recent first
+        self._writers: OrderedDict[str, JsonlWriter | MemoryWriter] = OrderedDict()
         self._pins: dict[str, int] = {}  # appends in flight per id: never evicted
         # appended to or opened, not released: the owner rule; the value is the resume point
         # (last seq, device, inode) recorded when its writer was evicted, None while it is open
@@ -175,7 +184,7 @@ class EventLog(ToolEventsMixin):
     @contextmanager
     def _lease(
         self, conversation_id: str, *, held: bool = False
-    ) -> Iterator[JsonlWriter]:
+    ) -> Iterator[JsonlWriter | MemoryWriter]:
         """Yield the writer of *conversation_id*, pinned (never evicted) until the block ends;
         with *held*, an id this log no longer holds raises ``LogReleasedError``."""
         check_conversation_id(conversation_id)
@@ -219,14 +228,12 @@ class EventLog(ToolEventsMixin):
         *,
         create: bool,
         expect: tuple[int, int, int] | None = None,
-    ) -> JsonlWriter:
+    ) -> JsonlWriter | MemoryWriter:
         """Build the writer of an id, table it and mark the id live (call under ``_guard``).
 
         *expect* is the resume point of a re-open, which reads only the tail of the log.
         """
-        writer = JsonlWriter(
-            self._logs / f"{conversation_id}{LOG_SUFFIX}", create=create, expect=expect
-        )
+        writer = self._lines.writer(conversation_id, create=create, expect=expect)
         self._writers[conversation_id] = writer
         self._live[conversation_id] = None
         return writer
@@ -257,8 +264,11 @@ class EventLog(ToolEventsMixin):
     ) -> _T:
         """Run one boundary write on the lane thread of the tree *conversation_id* (the ROOT id).
 
-        Inline in sync mode, FIFO per tree; a cancelled await leaves the job running.
+        Inline in sync mode and for a log in memory (no write there can block the loop),
+        FIFO per tree; a cancelled await leaves the job running.
         """
+        if self.root is None:
+            return fn(*args)
         return await self._lanes.lane_call(conversation_id, fn, *args)
 
     def lane_after(
@@ -420,7 +430,7 @@ class EventLog(ToolEventsMixin):
         """
         check_conversation_id(conversation_id)
         try:
-            for event in read_events(self._logs / f"{conversation_id}{LOG_SUFFIX}"):
+            for event in self._lines.read(conversation_id):
                 if event["seq"] > since_seq:
                     yield event
         except FileNotFoundError:
@@ -463,13 +473,8 @@ class EventLog(ToolEventsMixin):
                 return
 
     def conversation_ids(self) -> list[str]:
-        """Return the ids that have a log file, sorted; foreign file names are ignored."""
-        try:
-            names = os.listdir(self._logs)
-        except FileNotFoundError:
-            return []
-        stems = (n[: -len(LOG_SUFFIX)] for n in names if n.endswith(LOG_SUFFIX))
-        return sorted(s for s in stems if is_conversation_id(s))
+        """Return the ids that have a log, sorted; foreign file names are ignored."""
+        return self._lines.ids()
 
     def _refuse_values(self, what: str) -> None:
         if not self.stores_values:
@@ -557,8 +562,13 @@ class EventLog(ToolEventsMixin):
         older than *blob_grace_seconds* go. *dry_run* deletes nothing but still takes and
         gives back the writer lock of each candidate. Meant for a root with NO active writer
         on the same blobs: a blob put again between the last check and the delete is lost.
-        ``ValueError`` for a negative limit.
+        ``ValueError`` for a negative limit, ``EventLogError`` for a log in memory.
         """
+        if self.root is None:
+            raise EventLogError(
+                "prune ages the files of a directory log: build the log with a "
+                "directory (EventLog(root)), or drop(conversation_id) on this one"
+            )
         with self._guard:
             live = frozenset(self._live)  # an idle live conversation has a free lock
         return prune_root(
@@ -579,6 +589,17 @@ class EventLog(ToolEventsMixin):
         """
         release = partial(self._release_now, conversation_id)
         settle([self._lanes.after(conversation_id, release)])
+
+    def drop(self, conversation_id: str) -> None:
+        """Release one id of a log in memory and forget its lines and the blobs only they
+        named. ``EventLogError`` for a directory log: its files go through ``prune``."""
+        if not isinstance(self._lines, MemoryStore):
+            raise EventLogError(
+                "drop forgets a conversation of a log in memory (EventLog()); the "
+                "files of a directory log go through prune(max_age_seconds=...)"
+            )
+        self.release(conversation_id)
+        self._lines.drop(conversation_id)
 
     def _release_now(self, conversation_id: str) -> None:
         with self._guard:

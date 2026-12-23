@@ -2,7 +2,7 @@
 
 ``FSMManager`` calls ``open_turn``, ``abegin_turn`` and ``aend_turn`` around every turn it runs,
 so the log's boundary is not in the pipeline; the ``API`` calls ``record_state`` for the records
-it writes out of any turn. With no scope bound (the log is off) ``open_turn`` is one
+it writes out of any turn. With no scope bound (a manager no ``API`` drives) ``open_turn`` is one
 ``ContextVar`` read and nothing is built or written.
 
 Privacy: at level ``shape`` (``log.stores_values`` is False) no producer here STORES a blob. A

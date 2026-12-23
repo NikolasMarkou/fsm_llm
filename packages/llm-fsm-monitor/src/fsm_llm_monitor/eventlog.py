@@ -57,12 +57,19 @@ def _is_regular(path: Path) -> bool:
         return False
 
 
+def _log_file(log: EventLog, name: str) -> Path:
+    """The file of the log *name*; ``FileNotFoundError`` for a log in memory (no files)."""
+    if log.root is None:
+        raise FileNotFoundError(name)
+    return log.root / LOG_DIR / f"{name}{LOG_SUFFIX}"
+
+
 def list_logs(log: EventLog) -> list[str]:
     """The ids of the first ``MAX_EVENTLOG_CONVERSATIONS`` regular logs, sorted
     (the scan stops there: the rest of the directory is not ``lstat``ed)."""
     found: list[str] = []
     for conversation_id in log.conversation_ids():
-        if _is_regular(Path(log.root) / LOG_DIR / f"{conversation_id}{LOG_SUFFIX}"):
+        if _is_regular(_log_file(log, conversation_id)):
             found.append(conversation_id)
             if len(found) == MAX_EVENTLOG_CONVERSATIONS:
                 break
@@ -144,7 +151,7 @@ def timeline(
         check_conversation_id(conversation_id)
     except EventPayloadError:
         raise FileNotFoundError(conversation_id) from None
-    path = Path(log.root) / LOG_DIR / f"{conversation_id}{LOG_SUFFIX}"
+    path = _log_file(log, conversation_id)
     try:
         seen = os.lstat(path)
     except OSError:
@@ -210,7 +217,7 @@ def runs(log: EventLog) -> dict[str, Any]:
 
 def _run_of(log: EventLog, conversation_id: str) -> dict[str, Any] | None:
     """``_read_run``, cached; None for a log that is gone."""
-    path = Path(log.root) / LOG_DIR / f"{conversation_id}{LOG_SUFFIX}"
+    path = _log_file(log, conversation_id)
     try:
         seen = os.lstat(path)
     except OSError:
@@ -334,7 +341,7 @@ def _add_team(log: EventLog, row: dict[str, Any]) -> None:
     is a text, and the key names of the buffers that are not hidden, through
     ``redact_context``. A stream that is a link or cannot be read adds nothing.
     """
-    stream = Path(log.root) / LOG_DIR / f"team-{row['handle']}{LOG_SUFFIX}"
+    stream = _log_file(log, f"team-{row['handle']}")
     if not _is_regular(stream):
         return
     try:

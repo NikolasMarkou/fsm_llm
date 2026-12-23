@@ -74,7 +74,7 @@ Each package has one `AGENTS.md` with its rules. Read it, and the one-line rule 
 | --- | --- |
 | `core/` | The language: definitions (pydantic models), JsonLogic expressions, the template expander, the checkers (`verify/`), diagrams (`visualize/`), the plain-file libraries |
 | `llm/` | `LLMInterface`, `LiteLLMInterface`, the embedder. litellm is imported in exactly one module, `llm/providers/litellm.py` |
-| `runtime/` | The opt-in event log (`API(event_log=)`): JSONL store, blobs, folds, privacy, usage |
+| `runtime/` | The event log, in memory unless `API(event_log=)` names a directory: line and blob stores, folds, privacy, usage |
 | `context/`, `handlers/` | Prompt builders and context filters; the handler system |
 | `tools/`, `policy/` | `ToolRegistry`, `@tool`; the approval vocabulary and `HumanInTheLoop` |
 | `engine/` | `API`, `FSMManager`, the turn pipeline, the state kinds (`kinds/`), settle of `call`, `parallel` and `wait` (`api/`), executables, the registry and the `Runner` (`executables/`) |
@@ -167,7 +167,7 @@ FSM definition (JSON, default `version` 5.0):
 - Approval: a tool with `requires_approval` runs only when the approver the host gave (`API(approver=)`) granted that exact call. No document, role, context key or caller input makes a grant. Everything fails closed (`engine/api/primitive_approval.py`).
 - A caller's `initial_context` never sets run-output keys; a child frame is handed only its declared inputs (`engine/kinds/call_inputs.py`).
 - Library logging is off until `setup_logging()` or `enable_debug_logging()`. Never add a per-subpackage `logger.disable`.
-- The event log is off by default and then changes nothing. On, a line is written and fsynced before the model call it announces; order is `seq`, never `ts`.
+- Every `API` has an event log: its own in memory by default (a conversation's lines are forgotten when it ends), files when the host names a directory. The log never changes what is sent to a model. In a directory log a line is written and fsynced before the model call it announces; order is `seq`, never `ts`.
 - `FSMValidator.validate()` is never stricter than the loader; `check_fsm` is the stricter check.
 - No module holds more than 800 lines of code (`test_module_size_guard.py`).
 - A rule beside code is one plain comment line saying what not to do there and why. No plan id, no decision number. Read the comments before editing nearby.

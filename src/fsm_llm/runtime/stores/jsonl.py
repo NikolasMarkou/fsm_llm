@@ -526,3 +526,36 @@ class JsonlWriter:
 
     def __exit__(self, *exc_info: object) -> None:
         self.close()
+
+
+class JsonlStore:
+    """The line store of a directory log: one ``<id>.jsonl`` per tree under *directory*."""
+
+    def __init__(self, directory: Path) -> None:
+        self._dir = directory
+
+    def _path(self, conversation_id: str) -> Path:
+        return self._dir / f"{conversation_id}{LOG_SUFFIX}"
+
+    def writer(
+        self,
+        conversation_id: str,
+        *,
+        create: bool,
+        expect: tuple[int, int, int] | None = None,
+    ) -> JsonlWriter:
+        """The writer of one id (``JsonlWriter`` has the contract)."""
+        return JsonlWriter(self._path(conversation_id), create=create, expect=expect)
+
+    def read(self, conversation_id: str) -> Iterator[dict[str, Any]]:
+        """The committed events of one id (``read_events`` has the contract)."""
+        return read_events(self._path(conversation_id))
+
+    def ids(self) -> list[str]:
+        """The ids that have a log file, sorted; foreign file names are ignored."""
+        try:
+            names = os.listdir(self._dir)
+        except FileNotFoundError:
+            return []
+        stems = (n[: -len(LOG_SUFFIX)] for n in names if n.endswith(LOG_SUFFIX))
+        return sorted(s for s in stems if is_conversation_id(s))

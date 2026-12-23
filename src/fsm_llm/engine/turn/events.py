@@ -1,6 +1,7 @@
 """The pipeline's side of the event log: the executor, extraction and transition events.
 
-With no turn scope bound (the log is off) each function returns at once and builds nothing.
+With no turn scope bound (a manager no ``API`` drives) each function returns at once and
+builds nothing.
 They import ``core`` and ``runtime`` only: the pipeline cannot import ``engine/fsm/``, where
 the state blob lives.
 
@@ -38,7 +39,7 @@ from fsm_llm.runtime import (
 
 
 def record_executor_start(state: State) -> None:
-    """Append ``executor/start`` for the state about to extract (no-op with the log off).
+    """Append ``executor/start`` for the state about to extract (no-op with no scope bound).
 
     Written around the one dispatch seam of Pass 1 only: the re-extraction after a transition
     is not an executor event of its own.
@@ -135,7 +136,7 @@ def record_transition(
     *,
     executed: bool,
 ) -> None:
-    """Append ``transition`` for one evaluation of *state* (no-op with the log off).
+    """Append ``transition`` for one evaluation of *state* (no-op with no scope bound).
 
     ``to_state`` is ``None`` when the turn stays. ``priority`` and ``candidates`` are written
     only when the log can state them exactly: the tied priority and targets of an AMBIGUOUS

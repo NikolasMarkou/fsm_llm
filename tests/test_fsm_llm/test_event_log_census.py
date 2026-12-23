@@ -432,9 +432,9 @@ class TestWhatRunsWhere:
         other.close()
         assert seen == {caller}, (caller, seen)
 
-    async def test_with_the_log_off_no_lane_is_touched(self) -> None:
+    async def test_with_the_log_in_memory_no_lane_is_touched(self) -> None:
         async def refuse(*args: Any, **kwargs: Any) -> Any:
-            raise AssertionError("a lane hop with the log off")
+            raise AssertionError("a lane hop with the log in memory")
 
         with mock.patch.object(Lanes, "lane_call", refuse):
             api = API.from_definition(_chat(silent=False), llm_interface=_llm())

@@ -153,9 +153,13 @@ class TestDetach:
     def test_detach_needs_a_log_that_stores_values_and_changes_nothing_when_refused(
         self, tmp_path: Path
     ) -> None:
-        """With no log nothing could continue the conversation: detach is refused and the
-        conversation stays live (end it instead). A ``shape`` log holds no state either."""
-        for log in (None, EventLog(tmp_path / "shape", privacy="shape")):
+        """A ``shape`` log holds no state, so nothing could continue the conversation: detach
+        is refused and the conversation stays live (end it instead), in a directory and in
+        memory."""
+        for log in (
+            EventLog(privacy="shape"),
+            EventLog(tmp_path / "shape", privacy="shape"),
+        ):
             api = API.from_definition(
                 child.chat_fsm(),
                 llm_interface=ScriptedLLM(default_response="r"),

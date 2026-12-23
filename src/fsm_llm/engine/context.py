@@ -175,7 +175,8 @@ class RunContext:
 
     - ``llm_interface`` or ``llm_factory`` (a zero-argument callable returning an
       ``LLMInterface``), never both. With neither the run resolves a model as ``API`` does.
-    - ``event_log``: what ``API(event_log=)`` takes (an ``EventLog`` or a path).
+    - ``event_log``: what ``API(event_log=)`` takes (an ``EventLog`` or a path). With
+      ``None`` each ``API`` of the run keeps its own log in memory.
     - ``max_steps``, ``max_seconds``: the limits of ONE run (``None``: no limit), an ``int``
       of at least 1 and a number above 0. A child's steps are not subtracted from them.
     - ``cancel``: the ``CancelToken`` of the run.

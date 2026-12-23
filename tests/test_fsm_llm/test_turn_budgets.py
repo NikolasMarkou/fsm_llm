@@ -157,7 +157,14 @@ class TestOff:
             wraps=api.fsm_manager.start_conversation,
         ) as start:
             api.start_conversation()
-        assert set(start.call_args.kwargs) == {"initial_context", "suppress_start"}
+        assert (
+            set(start.call_args.kwargs)
+            == {
+                "initial_context",
+                "suppress_start",
+                "conversation_id",  # minted by the API, whose log writes the greeting under it
+            }
+        )
 
 
 class TestCounting:
@@ -445,12 +452,13 @@ class TestEventLog:
         (event,) = [e for e in log.read(cid) if e["type"] == "decision"]
         assert event["frame"] == 1
 
-    def test_the_log_off_writes_nothing(self) -> None:
+    def test_the_log_in_memory_records_the_decision_too(self) -> None:
         api, cid = _api(max_steps=1)
         api.converse("a", cid)
-        with patch.object(EventLog, "append") as append, pytest.raises(Spent):
+        with pytest.raises(Spent):
             api.converse("b", cid)
-        assert not append.called
+        (event,) = [e for e in api.event_log.read(cid) if e["type"] == "decision"]
+        assert event["frame"] == 0
 
     def test_a_log_that_cannot_write_the_decision_still_raises_the_budget(
         self, log: EventLog

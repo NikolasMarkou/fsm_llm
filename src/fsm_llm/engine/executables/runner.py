@@ -52,8 +52,9 @@ class Runner:
     a new ``Runner``. The only background work is a SPAWNED run, which ``close`` stops
     and joins.
 
-    *context* runs every leg: it names no ``parent`` and holds an event log that stores
-    values (``ValueError``; a path becomes ONE owned ``EventLog``). *max_live* caps the
+    *context* runs every leg: it names no ``parent`` and holds a directory event log that
+    stores values (``ValueError``, and ``FSMError`` for none or one in memory: the runs
+    outlive the process; a path becomes ONE owned ``EventLog``). *max_live* caps the
     indexed runs plus the starts in flight. ``team=True`` gives each tree the ``team_*``
     tools and one shared memory. One caller holds a run at a time (``RunHeldError``:
     retry).
@@ -72,7 +73,12 @@ class Runner:
         if isinstance(max_live, bool) or not isinstance(max_live, int) or max_live < 1:
             raise ValueError(f"max_live must be an int of at least 1, got {max_live!r}")
         log = context.event_log
-        if log is None or (isinstance(log, EventLog) and not log.stores_values):
+        if log is None or (isinstance(log, EventLog) and log.root is None):
+            raise FSMError(
+                "a Runner keeps its runs past the process, which a log in memory cannot: "
+                "give its context a directory (RunContext(event_log=<directory>))"
+            )
+        if isinstance(log, EventLog) and not log.stores_values:
             raise ValueError("a Runner needs an event log that stores values")
         if context.parent is not None:  # a child run keeps no continuation
             raise ValueError(

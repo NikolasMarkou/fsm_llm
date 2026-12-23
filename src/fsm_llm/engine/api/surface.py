@@ -56,7 +56,7 @@ class _ApiSurface:
         _inbox: dict[str, deque[dict[str, Any]]]
         _inbox_lock: threading.Lock
         _session_store: SessionStore | None
-        _event_log: EventLog | None
+        _event_log: EventLog
         _owns_event_log: bool
         _turn_budget: tuple[int | None, float | None]
 
@@ -64,7 +64,9 @@ class _ApiSurface:
 
         def _release_unreferenced_temp_definitions(self) -> None: ...
 
-        def _abandon_half_restored(self, conv_id: str) -> None: ...
+        def _abandon_half_restored(
+            self, conv_id: str, *, ended: bool = True
+        ) -> None: ...
 
         def _rollback_push(
             self,

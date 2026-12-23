@@ -70,12 +70,9 @@ def record_mark(api: API, handle: str, kind: str) -> None:
     """Append the ``decision`` *kind* to the log of the held run *handle*, at its top
     frame (the stack fold then reads no pop into it). Best effort: one WARNING, never
     raises."""
-    log = api.event_log
-    if log is None:
-        return
     try:
         frame = api.get_stack_depth(handle) - 1
-        log.append(handle, EventType.DECISION, frame=frame, kind=kind)
+        api.event_log.append(handle, EventType.DECISION, frame=frame, kind=kind)
     except Exception as error:
         logger.warning(
             f"run {handle}: its {kind} mark is not recorded ({type(error).__name__})"
@@ -303,7 +300,7 @@ def record_end(
         status, reason = Status.FAILED, None
     refs: dict[str, Any] = {}
     log = api.event_log
-    if with_outputs and outcome is not None and outcome.outputs and log is not None:
+    if with_outputs and outcome is not None and outcome.outputs:
         if log.stores_values:
             try:
                 body = filter_context({"outputs": to_jsonable(outcome.outputs)})
@@ -422,9 +419,9 @@ def close_lost(log: EventLog, handle: str, target: str, logged: Identity) -> Non
         raise ExecutableError(f"run {handle!r} has ended")
 
 
-def has_ended(log: EventLog | None, handle: str) -> bool:
+def has_ended(log: EventLog, handle: str) -> bool:
     """True when *log* holds a ``run/end`` of *handle*."""
-    return log is not None and run_marks(log.read(handle))[1] is not None
+    return run_marks(log.read(handle))[1] is not None
 
 
 #: The members of a run context a leg's API never reads (``_cancel_view``).
@@ -442,8 +439,7 @@ _UNSEEN = (
 
 def _keeps(is_held: bool, api: API | None) -> bool:
     """True when a held run leaves its stop or suspension open: its log stores values."""
-    log = api.event_log if api is not None else None
-    return is_held and log is not None and log.stores_values
+    return is_held and api is not None and api.event_log.stores_values
 
 
 # A leg's API gets only the cancel token of its context (and the ledger as `run_ledger`, to count child runs), never the whole context; a take-back gets no view.

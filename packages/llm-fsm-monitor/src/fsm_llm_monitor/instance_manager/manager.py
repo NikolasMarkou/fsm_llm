@@ -174,9 +174,11 @@ class InstanceManager(
     @property
     def event_log(self) -> EventLog | None:
         """The log the Event log page reads: the one given to ``attach_event_log``,
-        else the attached API's own (``API.event_log``); None when neither."""
+        else the attached API's own (``API.event_log``); None when neither, or when
+        that log is in memory (the page reads the files of a directory)."""
         with self._lock:
-            return self._event_log or getattr(self._attached_api, "event_log", None)
+            log = self._event_log or getattr(self._attached_api, "event_log", None)
+        return None if log is None or log.root is None else log
 
     def attach_event_log(self, log: EventLog) -> None:
         """Show an ``EventLog`` read-only (only the public readers are called;

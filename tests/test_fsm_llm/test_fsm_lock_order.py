@@ -606,8 +606,9 @@ class TestANoticeKeepsTheOrder:
         assert _record(api, cid)["status"] == "ok"  # type: ignore[arg-type]
         assert order_problems(events) == []
         assert _leaf_problems(events, "inbox") == []
-        # the append, the look for a match and the removal: three short holds of the leaf
-        assert [w for n, w, _ in events if n == "inbox"] == ["acquire", "release"] * 3
+        # the append, the held check and the seq of the durable send, the look for a match and
+        # the removal: five short holds of the leaf
+        assert [w for n, w, _ in events if n == "inbox"] == ["acquire", "release"] * 5
         # pinned: the probe of `notify` (peek, copy), the settle round (peek, copy), the idle-top
         # check, THE ONE WRITE (the update path, never a waiting acquire) and the round after it
         read = ["lock+", "lock-"]

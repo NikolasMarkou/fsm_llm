@@ -1,6 +1,6 @@
 """The engine side of the event log, part 1 (plan 21e6f00d step 7): the opt-in
 ``API(event_log=...)``, the turn boundary (``turn/start`` and ``turn/end`` written by the manager,
-four outcomes), the log-off guarantee and the lock order with the log on.
+four outcomes), the default log in memory and the lock order.
 
 Every model is a ``ScriptedLLM`` (an engine-path double: it never reaches ``LiteLLMInterface._send``).
 Bytes, counts and sequences, never timing. Unverified until the Windows run: nothing here opens a
@@ -324,36 +324,30 @@ class TestStateBlob:
 
 
 class TestStrangler:
-    def test_with_the_log_off_nothing_is_bound_or_written(
+    def test_by_default_the_scope_of_the_apis_own_log_is_bound_and_no_file_is_written(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         monkeypatch.chdir(tmp_path)
-        seen: list[object] = []
+        seen: list[Any] = []
 
         class Spy(ScriptedLLM):
             def generate_response(self, request: Any) -> Any:
                 seen.append(current_scope())
                 return super().generate_response(request)
 
-        def refuse(*args: Any, **kwargs: Any) -> Any:
-            raise AssertionError("event log work with the log off")
-
         llm = Spy(responses={"chat": "ok", "done": "bye"}, stream_chunks=["o", "k"])
-        with (
-            patch("fsm_llm.engine.api.events.activate", refuse),
-            patch("fsm_llm.engine.api.events.asteps", refuse),
-            patch("fsm_llm.engine.events.state_blob", refuse),
-        ):
-            api = API(_FSM, llm_interface=llm)
-            cid, _ = api.start_conversation()
-            api.converse("a", cid)
-            api.advance(cid)
-            "".join(api.converse_stream("b", cid))
-            api.close()
-        assert seen and all(scope is None for scope in seen)
+        api = API(_FSM, llm_interface=llm)
+        cid, _ = api.start_conversation()
+        api.converse("a", cid)
+        api.advance(cid)
+        "".join(api.converse_stream("b", cid))
+        assert seen and all(scope.log is api.event_log for scope in seen)
+        assert all((scope.root_id, scope.frame) == (cid, 0) for scope in seen)
+        assert api.event_log.root is None
+        api.close()
         assert list(tmp_path.iterdir()) == []
 
-    def test_replies_and_data_are_identical_with_the_log_on_and_off(
+    def test_replies_and_data_are_identical_in_memory_and_in_a_directory(
         self, log: EventLog
     ):
         def run(api: API) -> tuple[Any, ...]:

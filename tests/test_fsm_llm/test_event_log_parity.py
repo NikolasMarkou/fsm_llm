@@ -4,15 +4,15 @@ The later flip of the log default is one line only if a logged run is, to a call
 would have been without the log. This file proves that for the five product paths no earlier
 parity row covers together (a registry tool in a handler, a ``react agent`` run with a tool, the
 greeting, an approval that is granted and then denied, a ``call`` run), through the SYNC entry
-points (no event loop) and the ASYNC ones (lane threads write the boundaries), with the log off,
+points (no event loop) and the ASYNC ones (lane threads write the boundaries), with the default log in memory,
 at privacy ``values`` and at ``shape``. The cells live in ``event_log_parity_cells.py`` and run on a
 REAL ``LiteLLMInterface`` whose provider is scripted, so the bytes compared are the bytes a host
 would send. Per cell the rows pin:
 
-1. log OFF equals the golden ``fixtures/event_log_parity_golden.json``, written by the cells module
+1. the default log equals the golden ``fixtures/event_log_parity_golden.json``, written by the cells module
    on a ``git archive`` of the plan base 7b1206e3 (before any producer existed): what the product
    did before the log writes anything, byte for byte;
-2. log ON (``values`` and ``shape``) equals log OFF: replies, ``get_data``, history, the saved
+2. a directory log (``values`` and ``shape``) equals the default: replies, ``get_data``, history, the saved
    snapshot, the usage meter and the provider request kwargs, and the logged run holds the event
    types its path must write;
 3. the rebuild: the stored prompt blob of EVERY ``llm/request`` equals the bytes the provider
@@ -261,7 +261,7 @@ def _stable_event(event: dict[str, Any]) -> dict[str, Any]:
 class TestEveryAppendMayReopen:
     """G1 (plan 77e5fef9): the bound changes nothing a caller or a reader can see. With the
     table unbounded and with bound 0 (every append closes and re-opens its writer) a cell gives
-    the replies, data, history, snapshot, usage and provider bytes of the log-off golden and
+    the replies, data, history, snapshot, usage and provider bytes of the golden and
     writes the log the default bound writes, event for event."""
 
     def test_the_comparison_can_fail(

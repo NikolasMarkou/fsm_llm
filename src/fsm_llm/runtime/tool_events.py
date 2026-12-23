@@ -19,12 +19,15 @@ from fsm_llm.runtime.events import (
 )
 from fsm_llm.runtime.privacy import RedactionKind
 
+if TYPE_CHECKING:
+    from fsm_llm.runtime.stores.memory import MemoryStore
+
 
 class ToolEventsMixin:
     """``tool_begin``, ``tool_end``, ``approval_request`` and ``tool_call`` of ``EventLog``."""
 
     if TYPE_CHECKING:  # provided by ``EventLog``, declared for mypy only
-        _blobs: BlobStore
+        _blobs: BlobStore | MemoryStore
 
         @property
         def stores_values(self) -> bool: ...

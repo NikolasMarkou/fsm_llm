@@ -166,11 +166,12 @@ class TestTheGreetingIsLogged:
         assert kinds == ["context/record"]
         assert next(iter(log.read(restored_id)))["source"] == "restore"
 
-    def test_the_manager_lock_sequence_of_a_start_is_the_same_with_the_log_on(
+    def test_the_manager_lock_sequence_of_a_start_is_the_same_in_memory_and_in_a_directory(
         self, log: EventLog
     ):
-        """Census D7: the scope and the minted id add no lock. The log-on start differs from the
-        log-off one only by the state read of its own start record, after the manager returned."""
+        """Census D7: the scope and the minted id add no lock, and where the log lives adds
+        none. A start ends with the state read of its own start record, after the manager
+        returned."""
 
         def sequence(event_log: EventLog | None) -> list[tuple[str, str]]:
             events: list[tuple[str, str, int]] = []
@@ -183,9 +184,9 @@ class TestTheGreetingIsLogged:
             api.start_conversation()
             return [(name, what) for name, what, _ in events]
 
-        off, on = sequence(None), sequence(log)
-        assert off and on[: len(off)] == off
-        assert on[len(off) :] == [
+        memory, directory = sequence(None), sequence(log)
+        assert memory == directory
+        assert memory[-4:] == [
             ("cache", "acquire"),
             ("cache", "release"),
             ("lock", "acquire"),
@@ -328,18 +329,17 @@ class TestAFailedGreetingReleasesTheWriter:
         assert EventLogSessionStore(log).load(cid) is None  # no state to restore
 
 
-class TestTheLogOffPath:
-    def test_the_id_is_minted_only_for_a_logged_plain_start(self, log: EventLog):
+class TestTheStartId:
+    def test_the_id_is_minted_only_for_a_plain_start(self, log: EventLog):
         from fsm_llm.engine.api.events import start_event_id
 
-        logged, plain = _chat(log), _chat(None)
-        assert start_event_id(plain, False, None) is None
-        assert start_event_id(logged, True, None) is None  # restore_session
-        assert start_event_id(logged, False, "given-1") is None  # resume and fork
-        minted = start_event_id(logged, False, None)
-        assert isinstance(minted, str) and len(minted) == 36
+        for api in (_chat(log), _chat(None)):
+            assert start_event_id(api, True, None) is None  # restore_session
+            assert start_event_id(api, False, "given-1") is None  # resume and fork
+            minted = start_event_id(api, False, None)
+            assert isinstance(minted, str) and len(minted) == 36
 
-    def test_the_manager_gets_an_id_only_when_the_log_is_on(self, log: EventLog):
+    def test_the_manager_gets_the_minted_id_wherever_the_log_lives(self, log: EventLog):
         def kwargs_of(event_log: EventLog | None) -> dict[str, Any]:
             api = _chat(event_log)
             with patch.object(
@@ -350,7 +350,7 @@ class TestTheLogOffPath:
                     api.start_conversation()
             return manager_start.call_args.kwargs
 
-        assert "conversation_id" not in kwargs_of(None)
+        assert len(kwargs_of(None)["conversation_id"]) == 36
         assert len(kwargs_of(log)["conversation_id"]) == 36
 
     def test_a_suppressed_start_logs_nothing_and_mints_nothing(self, log: EventLog):

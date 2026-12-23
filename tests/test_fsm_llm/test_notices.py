@@ -5,7 +5,8 @@ entry holds its place as pending, ``notice/send`` (a checkpoint, frame 0) is wri
 does the entry carry that line's ``seq``. ``settle_wait`` writes ``notice/deliver`` naming that
 ``seq`` AFTER the final record of the wait that took the notice. ``API.resume`` gives back every
 send no deliver names: delivery is AT LEAST ONCE, and the sweep at the end kills a resumable run at
-every event offset of a send, a deliver and the run pair. With the log off nothing is written.
+every event offset of a send, a deliver and the run pair. With no log given the API's own log in
+memory holds the send.
 A name new in this step is read inside the rows that need it, so on a tree without the pair each
 row fails on its own.
 
@@ -569,23 +570,25 @@ class TestPrivacy:
             api.close()
 
 
-class TestTheLogOff:
-    def test_a_log_off_notify_queues_a_takeable_entry_at_once(self) -> None:
-        """Kills: a notice that stays pending for a send the log-off API never writes."""
+class TestTheLogInMemory:
+    def test_a_notify_with_no_log_given_is_durable_in_memory_and_takeable_at_once(
+        self,
+    ) -> None:
+        """Kills: a notice that stays pending, or one queued with no ``notice/send``."""
         api = _api(None)
         cid, _ = api.start_conversation()
         api.notify(cid, "paid", {"receipt": "R-7"})
-        assert _queued(api, cid) == [("paid", None)]
+        (send,) = [e for e in api.event_log.read(cid) if e["type"] == "notice/send"]
+        assert _queued(api, cid) == [("paid", send["seq"])]
         api.advance(cid)
         assert api.get_data(cid)["receipt"] == "R-7"
         api.close()
 
-    def test_a_log_off_api_under_another_logs_scope_writes_nothing_there(
+    def test_an_api_with_its_own_log_under_another_logs_scope_writes_nothing_there(
         self, tmp_path: Path
     ) -> None:
-        """A tool or an executable may run a log-off API inside another tree's turn scope.
-        Kills: a notice written through the scope instead of the API's own log. Green on the
-        parent by design (it writes no notice at all): a guard of the mutant."""
+        """A tool or an executable may run another API inside another tree's turn scope.
+        Kills: a notice written through the scope instead of the API's own log."""
         with EventLog(tmp_path) as outer:
             owner = _api(outer)
             outer_id, _ = owner.start_conversation()

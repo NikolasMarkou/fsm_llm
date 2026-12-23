@@ -848,7 +848,9 @@ class TestTheAskIsEvidence:
                 assert not any(has_internal_prefix(k) for k in event)
                 assert "grant" not in json.dumps(event).lower().replace("granted", "")
 
-    async def test_the_log_off_and_on_give_the_same_verdicts(self, log: EventLog):
+    async def test_the_default_log_and_a_directory_log_give_the_same_verdicts(
+        self, log: EventLog
+    ):
         off = await _api(approver=_Approver(True).hitl)
         await off[0].aadvance(off[1])
         on = await _api(approver=_Approver(True).hitl, event_log=log)

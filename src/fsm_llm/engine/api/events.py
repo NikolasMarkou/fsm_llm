@@ -1,11 +1,10 @@
-"""The ``event_log`` opt-in of ``API``: setup, the turn scope, the stream scope, the start
-record, the stack and restore records, the release of a finished conversation and the close.
+"""The event log of ``API``: setup, the turn scope, the stream scope, the start record, the
+stack and restore records, the release of a finished conversation and the close.
 
 Module-level functions taking the API, never a mixin called through ``self``: a
-``self._helper()`` call resolves to a ``Mock`` under ``Mock(spec=API)``. The log is read with
-``getattr(api, "_event_log", None)`` for the same reason (such a double counts as "log off").
-With no log every function returns at once and binds nothing, except that a log-off API
-running under ANOTHER log's scope runs detached, so its calls never enter the outer log.
+``self._helper()`` call resolves to a ``Mock`` under ``Mock(spec=API)``. Every ``API`` has a
+log (its own in memory unless the host gave one), so a turn always binds its own scope and
+its calls never enter the log of an outer conversation.
 
 A STRICT write raises (the memory changed and the caller must know). The others are best
 effort, a WARNING: what they record already happened and cannot be undone. At level
@@ -46,33 +45,24 @@ from fsm_llm.runtime import (
 )
 from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.runtime.events import LogReleasedError
-from fsm_llm.runtime.scope import current_scope, detach
 
 from .budget import logged_limits
 from .frame_stacks import frame_stacks
 from .surface import _ApiSurface
 
-#: One shared, reusable no-op context for the log-off path.
-_NO_SCOPE: AbstractContextManager[Any] = nullcontext()
-
-
-# A log-less API under another log's scope runs detached, so its calls never enter the outer log; with no scope bound it keeps the shared no-op.
-def _log_off() -> AbstractContextManager[Any]:
-    """The context a log-off API runs a turn in: the shared no-op, or ``detach`` under a scope."""
-    return _NO_SCOPE if current_scope() is None else detach()
-
 
 def open_event_log(
     event_log: EventLog | str | os.PathLike[str] | None,
-) -> tuple[EventLog | None, bool]:
+) -> tuple[EventLog, bool]:
     """Return ``(log, owned)`` for the ``event_log`` argument of ``API``.
 
-    ``None`` keeps the log off; an ``EventLog`` is shared and left open by ``close``; a ``str``
-    or path makes an ``EventLog`` the API owns and closes; anything else is ``TypeError``.
+    ``None`` makes a log in memory and a ``str`` or path a directory log, both owned and
+    closed by the API; an ``EventLog`` is shared and left open by ``close``; anything else
+    is ``TypeError``.
     """
-    if event_log is None or isinstance(event_log, EventLog):
+    if isinstance(event_log, EventLog):
         return event_log, False
-    if isinstance(event_log, (str, os.PathLike)):
+    if event_log is None or isinstance(event_log, (str, os.PathLike)):
         return EventLog(event_log), True
     raise TypeError(
         f"event_log must be an EventLog, a str or a path, got {type(event_log).__name__}"
@@ -80,12 +70,9 @@ def open_event_log(
 
 
 def _scope_of(api: _ApiSurface, conversation_id: str) -> TurnScope | None:
-    """The turn scope of the top frame of *conversation_id*, or ``None`` (log off, no stack)."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return None
+    """The turn scope of the top frame of *conversation_id*, or ``None`` for no stack."""
     depth = frame_stacks(api).depth(conversation_id)
-    return TurnScope(log, conversation_id, depth - 1) if depth else None
+    return TurnScope(api._event_log, conversation_id, depth - 1) if depth else None
 
 
 def event_scope(api: _ApiSurface, conversation_id: str) -> AbstractContextManager[Any]:
@@ -93,17 +80,15 @@ def event_scope(api: _ApiSurface, conversation_id: str) -> AbstractContextManage
     depth minus one) around one manager call. A no-op for an id with no stack: the caller's
     own lookup raises the public error."""
     scope = _scope_of(api, conversation_id)
-    if scope is not None:
-        return activate(scope)
-    return _log_off() if getattr(api, "_event_log", None) is None else _NO_SCOPE
+    return nullcontext() if scope is None else activate(scope)
 
 
 def event_stream(
     api: _ApiSurface, conversation_id: str, stream: AsyncGenerator[str, None]
 ) -> AsyncGenerator[str, None]:
-    """Return *stream*, or ``aio.asteps`` over it when the log is on: the scope is bound only
-    while the stream runs a step, so a consumer on another thread or task never resets a
-    token it did not set."""
+    """Return ``aio.asteps`` over *stream* (*stream* itself for an id with no stack): the
+    scope is bound only while the stream runs a step, so a consumer on another thread or
+    task never resets a token it did not set."""
     scope = _scope_of(api, conversation_id)
     if scope is None:
         return stream
@@ -115,21 +100,18 @@ def child_event_scope(
 ) -> AbstractContextManager[Any]:
     """The scope of the frame a push is about to add (frame = the current depth), so the
     pushed FSM's greeting is logged under its own frame."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return _log_off()
     depth = frame_stacks(api).depth(conversation_id)
-    return activate(TurnScope(log, conversation_id, depth)) if depth else _NO_SCOPE
+    if not depth:
+        return nullcontext()
+    return activate(TurnScope(api._event_log, conversation_id, depth))
 
 
 def start_event_id(
     api: _ApiSurface, suppress_start: bool, given_id: str | None
 ) -> str | None:
-    """A minted conversation id when a start must log its greeting, else ``None`` (log off,
-    a restore, or an id already given)."""
-    if getattr(api, "_event_log", None) is None or suppress_start or given_id:
-        return None
-    return str(uuid.uuid4())
+    """A minted conversation id when a start must log its greeting, else ``None`` (a restore,
+    or an id already given)."""
+    return None if suppress_start or given_id else str(uuid.uuid4())
 
 
 @contextmanager
@@ -137,19 +119,14 @@ def start_event_scope(api: _ApiSurface, conversation_id: str | None) -> Iterator
     """Bind frame 0 of *conversation_id* around a start (a no-op for ``None``). Any failure of
     the start, a cancel included, releases the writer of the id and is re-raised, so no
     descriptor or lock stays with a conversation that never existed."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        with _log_off():
-            yield
-        return
     if conversation_id is None:
         yield
         return
     try:
-        with activate(TurnScope(log, conversation_id, 0)):
+        with activate(TurnScope(api._event_log, conversation_id, 0)):
             yield
     except BaseException:
-        log.release(conversation_id)
+        release_event_writer(api, conversation_id)
         raise
 
 
@@ -158,9 +135,7 @@ def _record_stack_event(
 ) -> None:
     """Append one stack event under the parent frame (``depth - 2`` after a push, ``depth - 1``
     after a pop); a failure is a WARNING, because the stack already changed."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     parent = depth - 2 if kind is EventType.STACK_PUSH else depth - 1
     with warn_on_failure(kind):
         log.append(conversation_id, kind, frame=max(parent, 0), depth=depth, **fields)
@@ -205,9 +180,7 @@ def record_push(
     missing. In async mode the write is one lane job (inline when no job ever started the
     lane of the tree, and in sync mode).
     """
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     fields: dict[str, Any] = {
         "child_conversation_id": child_id,
         "fsm_id": fsm_id,
@@ -268,9 +241,7 @@ def record_pop(
 
     ``read_parent_state=False`` leaves out the ``state_ref`` of the parent: for a pop that merged
     nothing and whose parent may be held by a turn, since reading a state waits for the turn."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     fields: dict[str, Any] = {
         "child_conversation_id": child_id,
         "fsm_id": fsm_id,
@@ -298,9 +269,7 @@ async def arecord_started(api: _ApiSurface, conversation_id: str) -> None:
     """Append the ``start`` record of a new conversation (the first write of a silent one).
     A log that cannot be written ends the conversation and raises, so the caller never holds
     an id whose every turn would refuse."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     try:
         await arecord_state(api.fsm_manager, log, conversation_id, source="start")
     except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
@@ -322,9 +291,7 @@ def record_restored(
     """Append the ``restore`` record of a restored conversation: its state after every seed and
     ``restored_from`` (the old id, and the last event the fold read when the session came from a
     log). The first event of the new log (strict)."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     lineage: dict[str, Any] = {"conversation_id": restored_from}
     if isinstance(last_seq, int) and not isinstance(last_seq, bool):
         lineage["seq"] = last_seq
@@ -338,9 +305,7 @@ def record_forked(
 ) -> None:
     """Append the ``fork`` record of a new fork root: its state after every seed, the first
     event of the fork's log (strict)."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     record_state(
         api.fsm_manager,
         log,
@@ -366,9 +331,7 @@ def record_restored_frame(
     """Append the ``restored`` ``stack/push`` of a frame ``fork`` rebuilt, with the fields of a
     live push, so the fork's own log folds to its stack with no help from the source. Strict,
     unlike ``record_push``: a fork log that lost a frame would restore a shorter stack."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     refs: dict[str, Any] = {}
     if log.stores_values:
         refs = {
@@ -406,9 +369,7 @@ def record_resumed(
     """Append the ``resume`` record (the state of the top frame) and, in one batch, a
     ``tool/result`` with ``status: "unknown"`` for each tool call the log could not resolve,
     so the next fold reports none (strict)."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     # Write both at the top frame (a lower-frame record makes the fold drop the frames above); no closing turn/end for a killed turn; resume record before the unknown results.
     record_state(
         api.fsm_manager,
@@ -446,9 +407,7 @@ async def arecord_run_start(
     """Append ``run/start`` of a resumable run at frame 0, as one lane job. ``handle`` is
     *conversation_id*; *record* is the instantiation record. Strict: the run fails before its
     first step."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     body = copy.deepcopy(dict(record)) if log.stores_values else None
 
     def write() -> None:
@@ -467,11 +426,9 @@ async def arecord_run_start(
     await log.lane_call(conversation_id, write)
 
 
-def record_run_end(log: EventLog | None, handle: str, **fields: Any) -> None:
-    """Append ``run/end`` at frame 0 after a run ended (best effort; a no-op for ``None``).
+def record_run_end(log: EventLog, handle: str, **fields: Any) -> None:
+    """Append ``run/end`` at frame 0 after a run ended (best effort).
     Takes the LOG, not the API, so the close of a run no API holds writes through it too."""
-    if log is None:
-        return
     with warn_on_failure(EventType.RUN_END):
         log.append(handle, EventType.RUN_END, frame=0, handle=handle, **fields)
 
@@ -498,12 +455,10 @@ async def arecord_notice_send(
     """Append ``notice/send`` of an inbox *entry* at frame 0 and return its ``seq`` (strict).
 
     One lane job (inline in sync mode). The ``source`` logged is the entry's own, never the
-    message-source scope. ``None`` with the log off, or when the conversation left the API
-    before the job ran (nothing written).
+    message-source scope. ``None`` when the conversation left the API before the job ran
+    (nothing written).
     """
-    log: EventLog | None = getattr(api, "_event_log", None)
-    if log is None:
-        return None
+    log = api._event_log
     body = (  # built here, on the caller's thread, before the job takes it
         filter_context(
             {"payload": entry["payload"], "correlation": entry["correlation"]}
@@ -542,22 +497,25 @@ def record_notice_deliver(
 ) -> None:
     """Append ``notice/deliver`` at *frame*, after the final record of the wait that took the
     notice (best effort: a failed write is a WARNING)."""
-    log = getattr(api, "_event_log", None)
-    if log is None:
-        return
+    log = api._event_log
     with warn_on_failure(EventType.NOTICE_DELIVER):
         log.append(conversation_id, EventType.NOTICE_DELIVER, frame=frame, **fields)
 
 
-def release_event_writer(api: _ApiSurface, conversation_id: str) -> None:
-    """Close the writer of a finished root conversation (a no-op with the log off)."""
-    log = getattr(api, "_event_log", None)
-    if log is not None:
+# The API's own log in memory forgets a conversation that ended, so a long-lived API does not grow; a host that reads one later passes its own EventLog() and drops it itself.
+def release_event_writer(
+    api: _ApiSurface, conversation_id: str, *, ended: bool = True
+) -> None:
+    """Close the writer of a root conversation that left the API. With *ended* the API's own
+    log in memory forgets its lines too; a detached conversation keeps them for ``resume``."""
+    log = api._event_log
+    if ended and api._owns_event_log and log.root is None:
+        log.drop(conversation_id)
+    else:
         log.release(conversation_id)
 
 
 def close_event_log(api: _ApiSurface) -> None:
     """Close the log when the API owns it (a log passed in stays open)."""
-    log = getattr(api, "_event_log", None)
-    if log is not None and getattr(api, "_owns_event_log", False):
-        log.close()
+    if api._owns_event_log:
+        api._event_log.close()

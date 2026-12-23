@@ -138,13 +138,26 @@ def _prepare(api: _ApiSurface, log: EventLog, frame: FrameProjection) -> _Prepar
     )
 
 
+def _no_log(log: EventLog, conversation_id: str) -> str:
+    """The message for an id *log* holds nothing of; a log in memory names the argument
+    that keeps a conversation past its end and past the process."""
+    message = f"no event log for conversation '{conversation_id}'"
+    if log.root is None:
+        message += (
+            ": this log is in memory and holds no ended conversation and none of "
+            "another process; build the API with event_log=<directory>"
+        )
+    return message
+
+
 class ForkMixin(_ApiSurface):
     """``fork``, ``resume`` and the read-only ``event_log`` of one ``API``."""
 
     @property
-    def event_log(self) -> EventLog | None:
-        """The event log this ``API`` writes (``None`` when it was built without one).
-        Read-only: a consumer reads a conversation's log through it, never a second one."""
+    def event_log(self) -> EventLog:
+        """The event log this ``API`` writes: the host's, or its own (in memory unless a
+        directory was given). Read-only: a consumer reads a conversation's log through it,
+        never a second one."""
         return self._event_log
 
     def event_scope(self, conversation_id: str) -> AbstractContextManager[Any]:
@@ -164,7 +177,7 @@ class ForkMixin(_ApiSurface):
         ``0`` is the state before the first turn.
 
         Raises:
-            FSMError: no event log, no log for the id, or no state at that point.
+            FSMError: no log for the id, or no state at that point.
             ValueError: *at_turn* is not an int of 0 or more, is past the last finished turn
                 or names a turn that has not finished.
             LogCorruptError: a damaged log, or a frame whose definition the log cannot give
@@ -173,11 +186,9 @@ class ForkMixin(_ApiSurface):
         A failure after the first conversation started ends everything built.
         """
         log = self._event_log
-        if log is None:
-            raise FSMError("fork needs an event log: build the API with event_log=")
         # Each read is its own generator over its own descriptor, closed when it is dropped.
         if next(log.read(conversation_id), None) is None:
-            raise FSMError(f"no event log for conversation '{conversation_id}'")
+            raise FSMError(_no_log(log, conversation_id))
         cut = turn_cut(log.read(conversation_id), at_turn)
         projection = fold_stack(log.query(conversation_id, until_seq=cut), log.get_json)
         if projection is None:
@@ -205,7 +216,7 @@ class ForkMixin(_ApiSurface):
         return new_id, state
 
     def resume(self, conversation_id: str) -> tuple[str, SessionState]:
-        """Continue *conversation_id* on its own log after a crash or a close.
+        """Continue *conversation_id* on its own log after a crash, a close or a detach.
 
         Returns ``(conversation_id, state)``: the same id on the same log, and the folded
         root. The whole stack is rebuilt and every frame keeps its id. A turn that was open
@@ -215,24 +226,21 @@ class ForkMixin(_ApiSurface):
         persisted: a rebuilt frame keeps the limits its push logged with a FRESH count.
 
         Raises:
-            FSMError: no event log, no log for the id (no file is created), no state in it,
-                or the id is live here.
+            FSMError: no log for the id (no file is created; a log in memory holds only
+                what this process wrote and did not end), no state in it, or the id is live
+                here.
             LogLockedError: another writer holds the log.
             LogCorruptError: a damaged log or a frame the log cannot give back.
 
         A failure after the lock releases the writer and ends what was built.
         """
         log = self._event_log
-        if log is None:
-            raise FSMError("resume needs an event log: build the API with event_log=")
         if frame_stacks(self).holds(conversation_id):
             raise FSMError(f"conversation '{conversation_id}' is live in this API")
         try:
             log.open_existing(conversation_id)  # the lock comes BEFORE any read
         except FileNotFoundError:
-            raise FSMError(
-                f"no event log for conversation '{conversation_id}'"
-            ) from None
+            raise FSMError(_no_log(log, conversation_id)) from None
         resumed = False
         try:
             projection = fold_stack(log.read(conversation_id), log.get_json)

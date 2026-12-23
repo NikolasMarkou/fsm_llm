@@ -227,22 +227,21 @@ class LifecycleMixin(_ApiSurface):
         if end_error is not None:
             raise end_error
 
-    # Detach lets go without ending: no END handlers, no stack/pop or turn/end, the writer released, refused with no log or a shape log, frames dropped in one lock hold.
+    # Detach lets go without ending: no END handlers, no stack/pop or turn/end, the writer released and the lines kept, refused with a shape log, frames dropped in one lock hold.
     def detach(self, conversation_id: str) -> None:
         """Let go of a conversation without ending it: its event log keeps the continuation.
 
-        For a run that stopped to wait: ``API.resume`` of an ``API`` on the same log (this process
-        or another) continues it. The whole stack of *conversation_id* (a root id) leaves this
+        For a run that stopped to wait: ``API.resume`` of an ``API`` on the same log continues it
+        (in another process too when the log is a directory). The whole stack of *conversation_id* (a root id) leaves this
         ``API`` and the log writer is released. No END handler runs, nothing is written and no
         ended snapshot is cached: the conversation did not end, it is only not here any more (a
         reader raises not found, and ``has_conversation_ended`` is False).
 
-        Raises ``FSMError``, at once and with nothing changed, for: no event log or a log at
-        level ``shape`` (nothing could continue the conversation); an id with no stack in this
+        Raises ``FSMError``, at once and with nothing changed, for: a log at level ``shape``
+        (nothing could continue the conversation); an id with no stack in this
         ``API``; a settle in progress; a turn, a handler or a reader holding one of its frames.
         """
-        log = self._event_log
-        if log is None or not log.stores_values:
+        if not self._event_log.stores_values:
             raise FSMError(
                 "detach needs an event log that stores values: nothing else could continue "
                 f"conversation {conversation_id} (end it instead)"
@@ -265,7 +264,7 @@ class LifecycleMixin(_ApiSurface):
             self.fsm_manager.detach_conversations(frame_ids[::-1])  # all or nothing
             with self._stack_lock:
                 marks.forget(frame_ids)
-            self._abandon_half_restored(conversation_id)
+            self._abandon_half_restored(conversation_id, ended=False)
         finally:
             with self._stack_lock:
                 marks.settling.discard(conversation_id)

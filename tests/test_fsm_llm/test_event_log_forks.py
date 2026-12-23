@@ -168,9 +168,11 @@ class TestAStackedFork:
 
 
 class TestRefusals:
-    def test_a_log_off_api_refuses(self) -> None:
+    def test_an_api_with_its_own_log_in_memory_refuses_an_id_it_never_held(
+        self,
+    ) -> None:
         api = API(copy.deepcopy(_ROOT), llm_interface=ScriptedLLM([]))
-        with pytest.raises(FSMError, match="needs an event log"):
+        with pytest.raises(FSMError, match="event_log=<directory>"):
             api.fork("any-id", at_turn=0)
 
     def test_an_unknown_id_creates_no_file_and_no_conversation(

@@ -6,7 +6,7 @@ Every row drives PRODUCT code (a real ``API`` turn over a scripted model), never
 ``values``, never a value at ``shape``), when it is written (after the model call that produced
 the data, after the extractor's clean-up), what it never names (an internal-prefixed or
 secret-looking key, user text), that a failed write is a WARNING and changes nothing the turn
-returns, that the fold never moves on these types, and that the log off or on gives the same
+returns, that the fold never moves on these types, and that a log in memory or in a directory gives the same
 replies, data and history.
 """
 

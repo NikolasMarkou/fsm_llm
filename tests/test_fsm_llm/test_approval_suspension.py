@@ -433,7 +433,9 @@ class TestARestartAsksAgain:
         assert outcomes == ["pending", "pending", "pending", "approved"]
         assert [e["type"] for e in events].count("tool/call") == 1
 
-    def test_log_off_the_run_is_aborted_and_ended_and_the_tool_never_ran(self):
+    def test_with_no_log_in_the_context_the_run_is_aborted_and_ended_and_the_tool_never_ran(
+        self,
+    ):
         approver = _Answers()
         result = _exe(approver.approver.hitl).run({"topic": "why"}, context=_ctx())
         assert (result.status, result.reason, result.handle) == (

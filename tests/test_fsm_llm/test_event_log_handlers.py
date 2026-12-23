@@ -6,7 +6,7 @@ one ``handler`` event per handler EXECUTION with its name, timing, outcome and t
 wrote (never a value, an internal-prefixed key or a secret-looking one), the outcome ``timeout``
 written ONCE by the calling thread (a straggler that returns late writes nothing), that a failed
 write is a WARNING and changes nothing the turn returns, that the fold never moves on these types,
-and that the log off or on gives the same replies, data and history. ``executable/resolve`` names
+and that a log in memory or in a directory gives the same replies, data and history. ``executable/resolve`` names
 the target, the mode and the identities a call state resolved to.
 """
 
@@ -169,7 +169,7 @@ class TestAnError:
         assert event["outcome"] == "error" and event["error_type"] == "ValueError"
         assert "PRIVATE" not in json.dumps(event)
 
-    def test_the_turn_goes_on_exactly_as_with_the_log_off(self, log: EventLog):
+    def test_the_turn_goes_on_exactly_as_with_the_default_log(self, log: EventLog):
         off = _api(None, self._boom())
         cid_off, _ = off.start_conversation()
         want = (off.converse("hello", cid_off), off.get_data(cid_off))

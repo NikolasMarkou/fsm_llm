@@ -199,7 +199,7 @@ class SessionsMixin(_ApiSurface):
             # raising FSMError for a corrupted/foreign session.
             self.fsm_manager.set_conversation_state(current_fsm_id, state.current_state)
 
-            # Event log on: the restored state is the first record of the new log (lineage
+            # The restored state is the first record of the new log (lineage
             # names the old id and the last event the fold read). A write failure raises
             # here, so the teardown below ends the conversation.
             record(conv_id)
@@ -241,7 +241,7 @@ class SessionsMixin(_ApiSurface):
 
         return conv_id
 
-    def _abandon_half_restored(self, conv_id: str) -> None:
+    def _abandon_half_restored(self, conv_id: str, *, ended: bool = True) -> None:
         """Drop a half-built conversation after an interrupt or a cancel, running no handler.
 
         Every frame of the stack of *conv_id* loses its manager instance, gate and turn budget
@@ -249,7 +249,8 @@ class SessionsMixin(_ApiSurface):
         cleanup that runs no handler); the stack entry, the idle stamp, the inbox, the unused
         temporary definitions and the event log writer go too. Never raises for a missing
         entry. It does not forget the call marks: only ``settle`` makes them, so a caller that
-        ran ``settle`` first must forget them itself (``API.detach`` does).
+        ran ``settle`` first must forget them itself (``API.detach`` does, with *ended* False:
+        its log keeps the lines).
         """
         frame_ids = [f.conversation_id for f in frame_stacks(self).snapshot(conv_id)]
         for frame_id in dict.fromkeys([*reversed(frame_ids), conv_id]):
@@ -259,7 +260,7 @@ class SessionsMixin(_ApiSurface):
             self._last_accessed.pop(conv_id, None)
         drop_inbox(self, conv_id)  # after the stack: a racing notify finds it gone
         self._release_unreferenced_temp_definitions()
-        release_event_writer(self, conv_id)
+        release_event_writer(self, conv_id, ended=ended)
 
     def _restorable_internal(self, state: SessionState) -> dict[str, Any] | None:
         """The internal context entries a restore may seed: only the keys the RUNNING

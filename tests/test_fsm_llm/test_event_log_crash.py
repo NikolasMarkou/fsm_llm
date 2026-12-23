@@ -20,7 +20,7 @@ no test reads or asserts on ``ts``):
    the producers (a registry tool, an approval, the extraction family, a handler, the greeting),
    through the sync and the async entry points (in async mode a death lands in a lane thread), and
    over a spent turn budget. The golden is the LIVE view at each boundary and equals what the parent
-   archive showed with the log off (``fixtures/event_log_parity_golden.json``).
+   archive showed with the default log in memory (``fixtures/event_log_parity_golden.json``).
 4. The fsync policy: exactly ``llm/request``, a side-effecting ``tool/call`` and ``turn/end``
    are followed by one ``fsync``, counted through the ``_fsync`` indirection.
 
@@ -355,7 +355,7 @@ class TestTheProductPaths:
     approval, the extraction family, a handler and the greeting, through the sync and the async
     entry points (in async mode every boundary write is a job of a lane thread, so a death lands
     in a lane thread and reaches the awaiting turn as the same ``_Dead``). The golden view is the
-    LIVE view at each boundary and equals the view the PARENT archive showed with the log off
+    LIVE view at each boundary and equals the view the PARENT archive showed with the default log
     (``fixtures/event_log_parity_golden.json``, written on the plan base), never a fold."""
 
     def _sweep_the_products(

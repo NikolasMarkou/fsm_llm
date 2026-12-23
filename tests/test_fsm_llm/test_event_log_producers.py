@@ -31,12 +31,14 @@ import fsm_llm.engine
 from fsm_llm import API
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
+    FSMDefinition,
     FSMError,
     ResponseGenerationRequest,
     TransitionEvaluationResult,
 )
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.turn.events import _priority
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.policy import HumanInTheLoop
@@ -1352,18 +1354,25 @@ class TestEverySiteIsWrapped:
         assert self._inside_llm_call(call, parents) is True
 
 
-class TestTheLogOffPath:
-    def test_the_producers_do_nothing_without_a_scope(self):
+class TestWithNoScope:
+    def test_the_producers_do_nothing_for_a_manager_no_api_drives(self):
+        definition = FSMDefinition(**copy.deepcopy(_FSM))
+        manager = FSMManager(fsm_loader=lambda _id: definition, llm_interface=_script())
         with patch("fsm_llm.engine.turn.events.emit", side_effect=AssertionError):
-            api, cid, _ = _run(None)
-            assert api.get_stack_depth(cid) == 1
+            cid, _ = manager.start_conversation("f")
+            assert manager.process_message(cid, "Ann") == "left reply"
 
-    def test_a_log_less_api_leaves_the_event_log_attribute_none(self, tmp_path: Path):
+    def test_an_api_given_no_log_writes_its_own_in_memory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.chdir(tmp_path)
         api = API(copy.deepcopy(_FSM), llm_interface=_script())
-        assert api._event_log is None
+        assert api._event_log.root is None and api._owns_event_log
         cid, _ = api.start_conversation()
         api.update_context(cid, {"note": "x"})
         assert api.get_data(cid)["note"] == "x"
+        sources = [e.get("source") for e in api._event_log.read(cid)]
+        assert "update_context" in sources
         assert not list(tmp_path.iterdir())
 
     def test_log_write_error_is_the_refusal_type_of_the_engine_fallback(

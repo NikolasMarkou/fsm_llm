@@ -1,23 +1,23 @@
 # runtime
 
 Path: `src/fsm_llm/runtime`
-Purpose: The opt-in durable event log: one append-only JSONL file per conversation tree plus content-addressed blobs, the turn scope producers write through, and the folds behind `API.resume`, `API.fork` and a log-backed restore.
+Purpose: The event log every `API` writes: one append-only run of lines per conversation tree plus content-addressed blobs, in a directory (JSONL files, durable) or in memory (the default), the turn scope producers write through, and the folds behind `API.resume`, `API.fork` and a log-backed restore.
 
 ## Scope
 
-- Here: the event format and its safe encoder, `EventLog`, the blob store, the turn scope with its request and tool observers, the lane threads, privacy and redaction, retention, the usage fold, and in `stores/` the file writer, the reader and the two folds.
+- Here: the event format and its safe encoder, `EventLog`, the blob store, the turn scope with its request and tool observers, the lane threads, privacy and redaction, retention, the usage fold, and in `stores/` the file writer and reader, their in-memory twin and the two folds.
 - Not here: deciding what a turn is and when an event is written (`engine/`), the observer seams (`llm/observer.py`, `core/tool_observer.py`), the purpose and role scopes (`llm/purpose.py`), applying a projection to a live conversation (`engine/api/forks.py`, `engine/session.py`), the dashboard reader (`monitor/eventlog.py`).
 - Layer: imports `core`, `llm` and the kernel only, never `engine` or anything above it (`.importlinter`). A projection is a plain dict or a pydantic model of this package, never an engine type.
-- Some helpers run with no log: `llm_call` and `allm_call` pass through without a scope, and `to_jsonable`, `filter_context` and `filtering.visible_outputs` have callers outside the log (`engine/`, `workflows/builder.py`). A change to them changes log-off behavior.
+- Some helpers run with no scope bound (a manager no `API` drives): `llm_call` and `allm_call` pass through, and `to_jsonable`, `filter_context` and `filtering.visible_outputs` have callers outside the log (`engine/`, `workflows/builder.py`). A change to them changes what those callers do.
 
 ## Layout
 
 | Path | Holds |
 | --- | --- |
-| `__init__.py` | The import surface (static `__all__`). A private or unlisted name (`scope.detach`, `filtering.visible_outputs`, `usage.*`, `LogReleasedError`) is imported from its module |
-| `log.py` | `EventLog`: the envelope, the checkpoint rule, the writer table with `max_open_writers` eviction, reads and queries, blobs, `lane_call`, `lane_after`, `open_existing`, `release`, `close`, `prune`; `warn_on_failure` |
+| `__init__.py` | The import surface (static `__all__`). A private or unlisted name (`filtering.visible_outputs`, `usage.*`, `LogReleasedError`) is imported from its module |
+| `log.py` | `EventLog`: the choice of store (a root or memory), the envelope, the checkpoint rule, the writer table with `max_open_writers` eviction, reads and queries, blobs, `lane_call`, `lane_after`, `open_existing`, `release`, `drop`, `close`, `prune`; `warn_on_failure` |
 | `tool_events.py` | `ToolEventsMixin` of `EventLog`: `tool_begin`, `tool_end`, `approval_request`, `tool_call` |
-| `scope.py` | `TurnScope` in a `ContextVar`, `bind`, `activate`, `detach`, `emit`, `scoped_iter`, `log_request`, `alog_request`, the request observer and the tool observer of a scope |
+| `scope.py` | `TurnScope` in a `ContextVar`, `bind`, `activate`, `emit`, `scoped_iter`, `log_request`, `alog_request`, the request observer and the tool observer of a scope |
 | `calls.py` | `llm_call`, `allm_call`, `LlmCall`: the recorder of one engine model call and of a stream's joined reply |
 | `events.py` | `EventType`, `TurnOutcome`, `DECLARED_TYPES`, `PRODUCED_TYPES`, the error classes, `encode_event`, `decode_event`, `canonical_json`, `to_jsonable`, `check_depth` |
 | `constants.py` | The caps (`MAX_EVENT_BYTES`, `MAX_BLOB_BYTES`, `MAX_PAYLOAD_DEPTH`, `MAX_INLINE_BYTES`), directory names, the conversation id rule, `LANE_COUNT`, `LANE_WAIT_SECONDS`, `DEFAULT_MAX_OPEN_WRITERS` |
@@ -28,17 +28,22 @@ Purpose: The opt-in durable event log: one append-only JSONL file per conversati
 | `privacy.py` | `PrivacyLevel`, `RedactionKind`, `SHAPE_FIELDS`, `run_redaction`, `refuse_shape` |
 | `retention.py` | `prune_root` behind `EventLog.prune`, `PruneReport`: mark and sweep, logs first |
 | `usage.py` | `usage_from_events`, `usage_by_purpose`, `usage_by_role`: usage folded from `llm/response` and `provider/error` events |
-| `stores/jsonl.py` | `JsonlWriter` (advisory lock, `seq`, one `os.write` per append, torn-tail cut), `read_events`, `check_conversation_id`, `exclusive_lock`, `fsync_directory` |
+| `stores/jsonl.py` | `JsonlStore` (the line store of a directory), `JsonlWriter` (advisory lock, `seq`, one `os.write` per append, torn-tail cut), `read_events`, `check_conversation_id`, `exclusive_lock`, `fsync_directory` |
+| `stores/memory.py` | `MemoryStore` (the line store and the blob store of a log with no directory, with the count of the lines that name each blob), `MemoryWriter` |
 | `stores/session.py` | `SessionProjection`, `migrate_session`, `projection_from_legacy_file`, `fold_session` (root frame only), and the state rule and builder both folds share (`apply_state`, `build_projection`, `public_context`) |
 | `stores/stack.py` | `fold_stack` (every frame, depth-indexed), `turn_cut` (the `seq` a fork cuts at), `FrameProjection`, `StackProjection`, `NON_MOVING_TYPES` |
 
-Files: `<root>/logs/<root conversation id>.jsonl` with a `.lock` beside it, and `<root>/blobs/<2 hex>/<62 hex>`. A line is compact ASCII JSON with sorted keys and one `\n`; the envelope is `v`, `seq`, `ts`, `conversation_id`, `frame`, `type`, plus `lvl` on an event written at level `shape`.
+Files of a directory log: `<root>/logs/<root conversation id>.jsonl` with a `.lock` beside it, and `<root>/blobs/<2 hex>/<62 hex>`. A line is compact ASCII JSON with sorted keys and one `\n`; the envelope is `v`, `seq`, `ts`, `conversation_id`, `frame`, `type`, plus `lvl` on an event written at level `shape`.
 
 ## Rules
 
-Off by default:
-- Nothing is logged unless a host passes an `EventLog` (`API(event_log=)`) and a scope is bound. With no scope `emit` returns `None` and does no I/O. Do not add a write, a file or a lock to the log-off path.
-- A turn of an `API` that has no log, run under another log's scope, runs inside `scope.detach()`: never write its calls into the outer conversation's log.
+In memory by default:
+- `EventLog()` with no root keeps its lines and blobs in one `MemoryStore`, behind the interface `JsonlStore` and `BlobStore` give `log.py`. Never add a file, a lock, an fsync, a directory or a lane thread to it. `log.py` reads the root only in `__init__`, `lane_call`, `drop` and `prune`: a new difference between the two belongs in the stores.
+- A log in memory holds the same canonical JSON lines and the same blob references as a directory log, so every fold, query and privacy rule reads both alike. The byte caps of a file (`MAX_EVENT_BYTES`, `MAX_BLOB_BYTES`) do not apply to it: a conversation with no directory is refused nothing for its size. The conversation id rule is unchanged (`FSMManager.start_conversation` applies it to every given id). The rules below that name a file, a lock, an fsync or a lane thread hold for a directory log only.
+- The log an `API` builds for itself in memory forgets the lines of a conversation when it ends (`engine/api/events.release_event_writer`); a host that wants to read a finished conversation passes its own `EventLog()` and calls `drop(conversation_id)` itself. A detached conversation keeps its lines.
+- `MemoryStore` deletes a blob when the last line naming it is dropped and no `put` of it still waits for its line. A blob whose line was never written stays until the store goes.
+- What needs a directory refuses a log in memory by name: `prune` (`EventLogError`), a `Runner` (`FSMError`), and `fork` or `resume` of an id the log no longer holds (`FSMError` naming `event_log=<directory>`). `drop` refuses a directory log.
+- With no scope bound (a manager no `API` drives) `emit` returns `None` and writes nothing.
 
 Order and durability:
 - The order of events is `seq` (one-based, contiguous per tree, assigned by the writer). `ts` is informational: never sort, cut or age by it.
@@ -102,6 +107,7 @@ Every error subclasses `EventLogError(FSMError)`.
 | `LogCorruptError` | A bad, misnumbered or over-cap line, a payload nested too deep, a missing or altered blob, a log that is no regular file, a log that vanished or changed while its writer was evicted, a frame the stack fold cannot give back |
 | `LogPrivacyError` | A fold meets an event marked `lvl` (`turn_cut` reads no state and does not refuse) |
 | `EventPayloadError` | A bad conversation id or envelope field, an unencodable or oversized payload, a failing redaction hook, a blob at level `shape` |
+| `EventLogError` itself | `prune` on a log in memory, `drop` on a directory log |
 | `SessionVersionError` (also a `ValueError`) | A session payload with a `v` above the one this package reads |
 
 Plain errors: `ValueError` for an unknown event type, a bad `max_open_writers`, a bad prune limit or a bad `at_turn`; `TypeError` for a `redact` that is not callable; `FileNotFoundError` from `open_existing`, `read_events` and `projection_from_legacy_file` for a missing file. A fold returns `None` when no event of frame 0 carries a state.
@@ -114,7 +120,7 @@ Plain errors: `ValueError` for an unknown event type, a bad `max_open_writers`, 
 ```
 
 - The suites are `tests/test_fsm_llm/test_event_log_*.py`, `test_usage_projection.py` and `test_notices.py`; `event_log_support.py`, `event_log_child.py` and `event_log_parity_cells.py` are their helpers.
-- `tests/test_fsm_llm/fixtures/event_log_parity_golden.json` pins what a log-off run does, byte for byte (`test_event_log_parity.py`: log off equals the golden, log on equals log off, and the sync and async logs hold the same event types and prompt bytes). A mismatch is a producer that moved a byte, never a fixture to refresh.
+- `tests/test_fsm_llm/fixtures/event_log_parity_golden.json` pins what a run with the default log in memory does, byte for byte (`test_event_log_parity.py`: the default equals the golden, a directory log equals the default, and the sync and async logs hold the same event types and prompt bytes). `test_event_log_memory.py` holds the rules of the log in memory. A mismatch is a producer that moved a byte, never a fixture to refresh.
 - `test_event_log_census.py` counts `fsync`, blob replace, `mkdir`, temp-file and `os.open` calls on the loop thread of a logged async turn, never by clock. `test_event_log_producers.py` holds `PRODUCED_TYPES` to what product paths write.
 - `test_event_log_crash.py`, `test_event_log_stack_crash.py` and `test_notices.py` sweep a kill at every event offset; `test_event_log_restore_trust.py` covers a forged log.
 - Tests patch the module globals `_write`, `_fsync` and `_truncate` of `stores/jsonl.py`, `_unlink` and `_stat` of `retention.py`, and `_replace` and `_utime` of `blobs.py`; keep the calls going through them.

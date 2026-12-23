@@ -305,20 +305,14 @@ def _drop(
 ) -> None:
     """Let go of the *runs* a decided join no longer waits for: named in the parent's log (a
     restart then neither resumes them nor owes their ends), then cancelled at the Runner."""
-    log = api._event_log
-    if log is not None:
-        try:
-            log.append(
-                root_id,
-                EventType.DECISION,
-                frame=frame,
-                kind=SPAWN_DROPPED,
-                handles=runs,
-            )
-        except Exception as error:
-            logger.warning(
-                f"run {root_id}: its dropped branches are not recorded ({type(error).__name__})"
-            )
+    try:
+        api._event_log.append(
+            root_id, EventType.DECISION, frame=frame, kind=SPAWN_DROPPED, handles=runs
+        )
+    except Exception as error:
+        logger.warning(
+            f"run {root_id}: its dropped branches are not recorded ({type(error).__name__})"
+        )
     drop = getattr(runner, "drop_runs", None)
     if callable(drop):
         drop(runs)

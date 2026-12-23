@@ -66,7 +66,7 @@ Mark a tool as needing approval and the agent stops to ask you. The check is enf
 ### Built for when things go wrong
 
 - A model call fails halfway through a message? The turn is undone, not left half finished.
-- The process crashes? Turn on the event log and resume the conversation where it stopped.
+- The process crashes? Give the event log a directory and resume the conversation where it stopped.
 - A conversation went sideways on turn 7? Fork it from turn 6 and try again.
 - Worried about a runaway bot? Give it a budget in steps or seconds.
 

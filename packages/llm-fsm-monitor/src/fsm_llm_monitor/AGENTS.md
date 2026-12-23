@@ -52,7 +52,7 @@ What a request may never supply or run:
 What the dashboard shows and writes:
 
 - Everything shown from a context, a trace or a run result goes through `collector.redact_context` (it uses `has_internal_prefix` and `is_forbidden_context_entry`): never re-inline a key filter, never call `str(value)` before it. `/ws` serializes with `redacting_json_default`, never `default=str`. `show_internal_keys=True` still hides secret-looking entries, and `snapshot_from_api` hides internal keys unless told otherwise.
-- The event log is read only: `eventlog.py` never appends, forks, resumes, prunes or locks, and a reply carries shape fields only (no blob, ref, prompt, reply or user text).
+- The event log is read only: `eventlog.py` never appends, forks, resumes, prunes or locks, and a reply carries shape fields only (no blob, ref, prompt, reply or user text). It reads the files of a directory log: `InstanceManager.event_log` is `None` for a log in memory, which every `API` has by default, so the pages answer as with no log.
 - Knowledge files are written only by the writers of `fsm_llm_okf` and `fsm_llm_skills`, which confine the names; never join a request value onto a root here. A save carries `expected_digest` (null is an exclusive create) and a delete carries `digest`; a stale digest is a 409 and there is no overwrite path. The editor text is the stored file byte for byte.
 - An error body is `{"detail": ...}`. A message that may name a path is logged and answered with a fixed text; never widen `_raise_http` to return exception `details`.
 - Usage is read through `usage()` only; never call `reset_usage()`.

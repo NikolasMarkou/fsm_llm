@@ -125,13 +125,13 @@ class TestTheWrapperWritesThePair:
             "name", "call_id", "status", "truncated", "elapsed_ms",
         }  # fmt: skip
 
-    def test_the_log_off_writes_nothing_and_returns_the_same_result(
+    def test_the_log_in_memory_writes_no_file_and_returns_the_same_result(
         self, log: EventLog, tmp_path: Path
     ):
         registry = _registry(add=_add)
         _, (on,), _ = _run(registry, [_call("add", a=2, b=3)], log=log)
         _, (off,), api = _run(registry, [_call("add", a=2, b=3)], log=None)
-        assert api.event_log is None
+        assert api.event_log.root is None
         ignore = {"execution_time_ms"}
         assert on.model_dump(exclude=ignore) == off.model_dump(exclude=ignore)
         assert not (tmp_path / "off").exists()

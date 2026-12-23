@@ -6,9 +6,9 @@ a waiting state takes it in ``settle``, after the turn committed. A notice is da
 payload reaches the context only through the declared ``returns`` and the record.
 
 The inbox is one ``deque`` of ``{notice, payload, correlation, source, seq}`` per root, in
-``api._inbox`` under ``api._inbox_lock``, a LEAF lock, bounded by ``MAX_NOTICE_INBOX``. With
-the event log on an entry is PENDING (never taken) until its ``notice/send`` is written;
-``seq`` is then that line's, and ``None`` with the log off.
+``api._inbox`` under ``api._inbox_lock``, a LEAF lock, bounded by ``MAX_NOTICE_INBOX``. An
+entry is PENDING (never taken) until its ``notice/send`` is written; ``seq`` is then that
+line's.
 """
 
 from __future__ import annotations
@@ -314,18 +314,17 @@ def _consume(
     state: State,
     taken: list[dict[str, Any]],
 ) -> None:
-    """After the record is written: one ``notice/deliver`` per logged send, then each leaves the
+    """After the record is written: one ``notice/deliver`` per send, then each leaves the
     inbox (a death in between gives the rest back on resume: at least once)."""
     for entry in taken:
-        if entry.get("seq") is not None:  # logged: the deliver follows the record
-            record_notice_deliver(
-                api,
-                root_id,
-                len(frames) - 1,
-                notice=entry["notice"],
-                send_seq=entry["seq"],
-                state=state.id,
-            )
+        record_notice_deliver(
+            api,
+            root_id,
+            len(frames) - 1,
+            notice=entry["notice"],
+            send_seq=entry["seq"],
+            state=state.id,
+        )
         _forget(api, root_id, entry)
 
 
@@ -411,8 +410,7 @@ class _Arrivals:
                 self.fresh.append(
                     {"notice": entry["notice"], "payload": taken_payload(entry)}
                 )
-                if entry.get("seq") is not None:
-                    self.fresh_sends.append(entry["seq"])
+                self.fresh_sends.append(entry["seq"])
                 taken.append(entry)
         return taken
 
@@ -445,7 +443,7 @@ def _write_several(
     if not within_return_cap(entries):  # what is kept whole is held to the cap
         return bool(write(Status.FAILED, Reason.RETURN_KEYS_MISSING, None, cleared))
     sends = [*arrived.sends, *arrived.fresh_sends]
-    extra: dict[str, Any] = {"sends": sends} if sends else {}
+    extra: dict[str, Any] = {"sends": sends}
     if deadline is not None:
         extra["deadline"] = deadline
     # prompts render the record, so its value is cut; a list the cut changes is kept whole
@@ -567,7 +565,7 @@ class NoticesMixin(_ApiSurface):
                 correlation or source, or a conversation this API does not hold.
             FSMError: a full inbox (``MAX_NOTICE_INBOX``), or a ``RUN`` notice for a
                 conversation that waits for an approval.
-            EventLogError: with the log on, a ``notice/send`` that cannot be written.
+            EventLogError: a ``notice/send`` that cannot be written.
 
         Nothing is queued when it raises.
         """
@@ -604,9 +602,8 @@ class NoticesMixin(_ApiSurface):
                 f"Conversation {conversation_id} waits for an approval: a notice "
                 f"from a run ({notice!r}) is refused"
             )
-        logged = self._event_log is not None
-        # with the log on the entry is PENDING (its place held, never taken) until it is durable
-        entry["seq"] = _PENDING if logged else None
+        # the entry is PENDING (its place held, never taken) until it is durable
+        entry["seq"] = _PENDING
         with self._inbox_lock:
             # a dict read under the leaf lock only: an end or a detach removes the stack and THEN
             # drops the inbox under this lock, so no notice is left in the inbox of a gone one
@@ -622,8 +619,7 @@ class NoticesMixin(_ApiSurface):
                 f"The notice inbox of conversation {conversation_id} is full "
                 f"({MAX_NOTICE_INBOX} notices): notice {notice!r} is refused"
             )
-        if logged:
-            await _durable(self, conversation_id, entry)
+        await _durable(self, conversation_id, entry)
         if suspension_of(self, conversation_id) is not Reason.AWAITING_NOTICE:
             # nothing waits for a notice now (a pending approval is its approver's alone):
             # a later arrival or the end of a turn takes it

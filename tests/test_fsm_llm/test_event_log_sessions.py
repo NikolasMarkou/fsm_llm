@@ -100,7 +100,7 @@ def _script() -> ScriptedLLM:
 
 def _reopen(log: EventLog) -> EventLog:
     """Simulate the process dying between turns: release every writer, open the directory anew."""
-    root = log._logs.parent
+    root = log.root
     log.close()
     return EventLog(root)
 
@@ -278,7 +278,7 @@ class TestTheFold:
         log.append("c1", _START, state_ref=log.put_json(["x"]))
         with pytest.raises(LogCorruptError, match="not a JSON object"):
             _Script(log).fold()
-        other = EventLog(log._logs.parent.parent / "other")
+        other = EventLog(log.root.parent / "other")
         try:
             other.append("c1", _START, state_ref="sha256:" + "a" * 64)
             with pytest.raises(LogCorruptError):
@@ -301,7 +301,7 @@ class TestTheFold:
         script = _Script(log)
         script.state(_START, current_state="a")
         script.state(_END, outcome="committed", current_state="b")
-        path = log._logs / "c1.jsonl"
+        path = log.root / "logs" / "c1.jsonl"
         good = path.read_bytes()
         log.release("c1")
         with open(path, "ab") as handle:
@@ -375,7 +375,7 @@ class TestARealConversation:
         api.converse("more", cid)
         before = _view(api, cid)
         api.converse("third", cid)
-        path = log._logs / f"{cid}.jsonl"
+        path = log.root / "logs" / f"{cid}.jsonl"
         lines = path.read_bytes().split(b"\n")
         starts = [i for i, ln in enumerate(lines) if b'"type":"turn/start"' in ln]
         reopened = _reopen(log)
@@ -413,15 +413,16 @@ class TestARealConversation:
         new_id, _ = revived.restore_session(cid)  # type: ignore[misc]
         assert _view(revived, new_id) == before
 
-    def test_a_restore_with_the_log_off_writes_no_log(
+    def test_a_restore_on_an_api_with_its_own_log_writes_nothing_to_the_source(
         self, log: EventLog, tmp_path: Path
     ) -> None:
         api, cid = _chat(log)
         api.converse("I am Ann", cid)
         reopened = _reopen(log)
-        revived = _resume(reopened)  # log OFF on the resuming API
+        revived = _resume(reopened)  # the resuming API writes its own log in memory
         new_id, _ = revived.restore_session(cid)  # type: ignore[misc]
         assert reopened.conversation_ids() == [cid]
+        assert next(revived.event_log.read(new_id))["source"] == "restore"
         assert revived.get_current_state(new_id) == "talk"
         reopened.close()
 
@@ -469,7 +470,7 @@ class TestARealConversation:
     ) -> None:
         api, cid = _chat(log)
         api.converse("I am Ann", cid)
-        path = log._logs / f"{cid}.jsonl"
+        path = log.root / "logs" / f"{cid}.jsonl"
         data = path.read_bytes().split(b"\n")
         reopened = _reopen(log)
         data[1] = b"{broken"

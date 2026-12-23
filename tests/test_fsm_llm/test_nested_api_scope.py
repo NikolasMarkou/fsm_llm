@@ -1,4 +1,4 @@
-"""A log-less ``API`` run inside a logged turn keeps its own (empty) log (plan e2f26d0e, step 9.3).
+"""An ``API`` run inside the logged turn of another writes its own log, never the outer one (plan e2f26d0e, step 9.3).
 
 ``update_context`` and the model seam read the turn scope from a ContextVar, and a tool that
 runs on a worker thread copies the Context of the turn that started it. Offline.
@@ -27,7 +27,7 @@ def _clear_calls():
 
 
 class TestANestedApiKeepsItsOwnLog:
-    """plan e2f26d0e D-034: a tool that runs a turn of its OWN log-less ``API`` runs under the
+    """plan e2f26d0e D-034: a tool that runs a turn of its OWN ``API`` runs under the
     turn scope of the outer log (a ContextVar its worker copied), so the inner model calls were
     written into the outer conversation's log and ``resume`` then failed on them."""
 
@@ -37,7 +37,7 @@ class TestANestedApiKeepsItsOwnLog:
         from fsm_llm.runtime import EventLog
 
         def nested(topic: str) -> str:
-            """Run a whole conversation of another API with no event log."""
+            """Run a whole conversation of another API on its own log."""
             inner = API.from_definition(
                 _PUSHED, llm_interface=ScriptedLLM(default_response="r")
             )

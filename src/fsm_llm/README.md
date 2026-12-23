@@ -10,7 +10,7 @@ Every user message is one turn. Pass 1 asks the model to extract data from the m
 | --- | --- |
 | `core/` | The FSM definition models, the loader and validator, JsonLogic, diagrams, the libraries of saved files |
 | `llm/` | `LLMInterface` and its litellm implementation; the only place that calls a provider |
-| `runtime/` | The durable event log, off by default: resume after a crash, fork from an earlier turn |
+| `runtime/` | The event log, in memory unless a directory is given: resume after a crash, fork from an earlier turn |
 | `context/`, `handlers/` | Context filters and prompt builders; your own functions run at fixed points of a turn |
 | `tools/`, `policy/` | `@tool` and `ToolRegistry`; `HumanInTheLoop`, which asks a person before a tool call runs |
 | `engine/` | `API`, the class you normally use, the turn pipeline, sessions and the runner of executables |

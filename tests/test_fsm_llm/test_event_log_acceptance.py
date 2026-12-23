@@ -255,7 +255,7 @@ class TestStranglerParityOfARealInterface:
         for field in ("data", "state", "history", "usage", "snapshot"):
             assert getattr(on, field) == getattr(off, field), field
         assert on.usage["calls"] == len(on.provider.received) > 10
-        # the provider got the same requests, in the same order, with the log on and off
+        # the provider got the same requests, in the same order, with a directory log and with the default one
         assert on.provider.received == off.provider.received
         # D5: the greeting is the first provider call, and its bytes are the same log on or off
         assert on.provider.received[0] == off.provider.received[0]

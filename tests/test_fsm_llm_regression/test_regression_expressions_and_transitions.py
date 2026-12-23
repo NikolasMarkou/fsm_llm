@@ -15,11 +15,14 @@ class TestConverseValueErrorCatchAll:
     def test_internal_valueerror_preserved(self):
         """A ValueError from process_message should propagate with original message."""
         from fsm_llm.engine.api.conversation import API
+        from fsm_llm.engine.api.events import open_event_log
 
         api = API.__new__(API)
         api._stack_lock = __import__("threading").Lock()
         api.conversation_stacks = {"conv-1": [MagicMock(fsm_conversation_id="conv-1")]}
         api._last_accessed = {}
+        # __new__ bypasses __init__: every API has an event log, in memory by default
+        api._event_log, api._owns_event_log = open_event_log(None)
 
         mock_manager = MagicMock()
         mock_manager.process_message.side_effect = ValueError(

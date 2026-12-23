@@ -11,18 +11,18 @@ ASYNC ones (``asyncio.run``), with a log or without.
 
 Interface contract:
     - ``CELLS``: ``{name: cell}``; ``cell(log, use_async, work) -> Run``. ``log`` is an ``EventLog``
-      or ``None`` (log off: the cell passes no ``event_log=`` argument at all, so the same cell
+      or ``None`` (the default log in memory: the cell passes no ``event_log=`` argument at all, so the same cell
       runs on a tree that predates the log keyword); ``work`` is an empty directory for the
       session store.
     - ``Run``: ``outcome`` (what a caller can observe, scrubbed of clocks and ids, JSON-able:
       replies, data, history, state, usage, the saved snapshot, one record per provider request
       with the sha256 of its bytes), ``received`` (the raw provider kwargs, for the rebuild test)
       and ``cid`` (the root conversation id, ``None`` for an agent run).
-    - ``golden_document()`` runs every cell log-off in both modes and returns the document that
+    - ``golden_document()`` runs every cell with the default log in both modes and returns the document that
       ``--write`` stores in ``fixtures/event_log_parity_golden.json``. WRITE IT ONLY ON A
       ``git archive`` COPY OF THE PARENT (the plan base 7b1206e3 for step 9, where no event
       producer exists): the file then says what the product did before the producers, and a tree
-      with the log off must say the same, byte for byte. A failure of that comparison is a
+      with the default log must say the same, byte for byte. A failure of that comparison is a
       producer that moved a byte or a value, never a fixture to refresh.
     - Failure mode: a cell never catches; an unscripted provider call raises ``KeyError``.
 
@@ -181,7 +181,7 @@ def patched(provider: Provider) -> ExitStack:
 
 
 def _logged(log: Any) -> dict[str, Any]:
-    """The ``event_log=`` keyword, absent with the log off."""
+    """The ``event_log=`` keyword, absent for the default log in memory."""
     return {} if log is None else {"event_log": log}
 
 
@@ -432,7 +432,7 @@ def role_fsm() -> dict[str, Any]:
 def role_cell(log: Any, use_async: bool, work: Path) -> Run:
     """A conversation whose ``talk`` state wears a role served by a catalog connection (plan
     32019baf step 19). NOT in ``CELLS``: the golden of ``CELLS`` is written from the parent of the
-    event producers, which has no roles; this cell is only ever compared log on to log off."""
+    event producers, which has no roles; this cell is only ever compared directory log to default log."""
     from fsm_llm import RoleCatalog
 
     llm, provider = new_interface(), Provider({"city": lambda n: "Rome"})
@@ -658,12 +658,12 @@ def product_play(
 
 
 def golden_views() -> dict[str, list[Any]]:
-    """The views the PARENT archive showed at each boundary of the scenario (log off)."""
+    """The views the PARENT archive showed at each boundary of the scenario (the default log)."""
     return json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))[SWEEP_VIEWS]
 
 
 def sweep_views(use_async: bool) -> list[Any]:
-    """The live view at each boundary of the scenario with the log OFF (what ``--write`` stores)."""
+    """The live view at each boundary of the scenario with the default log (what ``--write`` stores)."""
     views: list[Any] = []
     product_play(
         None,
@@ -685,7 +685,7 @@ MODES = {"sync": False, "async": True}
 
 
 def golden_document() -> dict[str, Any]:
-    """Every cell, log off, in both modes (what ``--write`` stores)."""
+    """Every cell, default log, in both modes (what ``--write`` stores)."""
     document: dict[str, Any] = {}
     for name, cell in CELLS.items():
         for mode, use_async in MODES.items():

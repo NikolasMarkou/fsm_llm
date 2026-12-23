@@ -511,6 +511,11 @@ class TestConversationMemoryLeak:
         # this file, so the row was red from step 9 until the gate of the fix round (step 13).
         api._inbox = {}
         api._inbox_lock = __import__("threading").Lock()
+        # ... and releases the conversation in its event log, which every API has (in memory
+        # by default): mirror __init__ a last time.
+        from fsm_llm.engine.api.events import open_event_log
+
+        api._event_log, api._owns_event_log = open_event_log(None)
 
         # Bypass the decorator by calling the underlying logic
         api.end_conversation.__wrapped__(api, "conv1")

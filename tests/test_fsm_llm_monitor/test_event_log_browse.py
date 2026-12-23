@@ -93,6 +93,19 @@ def test_the_list_shows_regular_logs_only_and_none_without_a_log(tmp_path):
     assert client.get("/api/eventlog/abc").status_code == 404
 
 
+def test_a_log_in_memory_has_no_files_to_browse(tmp_path):
+    client, mgr = _client(tmp_path)
+    memory = EventLog()
+    memory.append("abc", "turn/end", outcome="committed")
+    mgr.attach_event_log(memory)
+    assert mgr.event_log is None
+    assert client.get("/api/eventlog").json() == {
+        "available": False,
+        "conversations": [],
+    }
+    assert client.get("/api/runs").status_code == 404
+
+
 # ---- plan 51fde95b step 15, D-056: bounded work per page, a damaged line, no whole-dir scan
 
 

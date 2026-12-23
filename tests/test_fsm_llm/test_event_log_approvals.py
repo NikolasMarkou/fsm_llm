@@ -3,7 +3,7 @@
 Every row asks through PRODUCT code: a real ``react agent`` run whose engine asks after the turn
 that arrived at the flagged call, ``HumanInTheLoop.request_approval`` called inside ``API.event_scope`` or
 inside a turn (a handler), never through ``EventLog.append``. The rows pin: the order (the request
-is on disk BEFORE the callback runs), the reasons, the log off versus on equality of every verdict
+is on disk BEFORE the callback runs), the reasons, the memory versus directory equality of every verdict
 and grant, the best effort rule (a failed write changes no verdict, the callback runs once), that
 no event can hold a grant or an internal key, and that the approver still sees the RAW arguments.
 """
@@ -293,7 +293,7 @@ class TestALogFailureChangesNoVerdict:
         assert hitl.request_approval(call, {}) is True  # no `event_scope`
         assert _approval_events(log, cid) == []
 
-    def test_the_scope_is_a_no_op_with_the_log_off_and_for_an_unknown_id(
+    def test_the_scope_writes_only_its_own_log_and_is_a_no_op_for_an_unknown_id(
         self, log: EventLog
     ):
         off_api, off_cid = _scope_api(None)

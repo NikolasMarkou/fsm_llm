@@ -105,25 +105,6 @@ def activate(scope: TurnScope) -> Iterator[TurnScope]:
         SCOPE.reset(scope_token)
 
 
-@contextmanager
-def detach() -> Iterator[None]:
-    """Clear the scope and both observers for the ``with`` body, then restore them.
-
-    For an ``API`` with NO event log that runs a turn while another log's scope is bound in
-    the same Context (a tool or an executable run on a worker thread that copied it): its
-    calls belong to no log, never to the outer conversation's.
-    """
-    scope_token = SCOPE.set(None)
-    observer_token = install_observer(None)
-    tool_token = install_tool_observer(None)
-    try:
-        yield
-    finally:
-        reset_tool_observer(tool_token)
-        reset_observer(observer_token)
-        SCOPE.reset(scope_token)
-
-
 def bind(
     log: EventLog, root_id: str, frame: int = 0
 ) -> AbstractContextManager[TurnScope]:

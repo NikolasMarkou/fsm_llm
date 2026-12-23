@@ -689,9 +689,14 @@ class TestEveryProducerGoesThroughPutJson:
             yield path, ast.parse(path.read_text(encoding="utf-8"))
 
     def test_no_module_outside_the_log_reaches_the_blob_store_but_put_json(self):
-        inner = {"log.py", "blobs.py", "tool_events.py"}
+        inner = {
+            ("runtime", "log.py"),
+            ("runtime", "blobs.py"),
+            ("runtime", "tool_events.py"),
+            ("stores", "memory.py"),  # the blob store of a log in memory
+        }
         for path, tree in self._modules():
-            if path.name in inner and path.parent.name == "runtime":
+            if (path.parent.name, path.name) in inner:
                 continue
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
