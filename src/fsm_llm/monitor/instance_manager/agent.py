@@ -1,16 +1,15 @@
 """Agent instances of ``InstanceManager``: launch, background run, status.
 
 ``AgentsMixin`` launches an agent by executable id through ``create_agent``, one daemon
-thread per agent, and reads its ``RunResult`` (``detail`` holds the trace, ``outputs`` the
-public context). The rows of ``agent_types`` come from the executable registry by the
-launchable rule below.
+thread per agent (``LifecycleMixin._start_thread``), and reads its ``RunResult`` (``detail``
+holds the trace, ``outputs`` the public context). The rows of ``agent_types`` come from the
+executable registry by the launchable rule below.
 """
 
 from __future__ import annotations
 
 import copy
 import os
-import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any
@@ -25,6 +24,7 @@ from fsm_llm.core.definitions.executable_instance import render_inputs
 from fsm_llm.core.executable_library import executables_path
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.core.results import RunResult
+from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
@@ -41,7 +41,6 @@ from ..constants import (
     EVENT_AGENT_ITERATION,
     EVENT_AGENT_STARTED,
     EVENT_AGENT_TOOL_CALL,
-    EVENT_INSTANCE_DESTROYED,
     TERMINAL_STATUSES,
 )
 from ..definitions import (
@@ -52,7 +51,7 @@ from ..exceptions import (
     MonitorCapacityError,
 )
 from .handlers import _build_context_capture_handlers, _build_monitor_handlers
-from .managed import ManagedAgent, ManagedFSM, _new_instance_id
+from .managed import ManagedAgent, _new_instance_id, hosted_run
 from .registry import build_executable_registry
 from .roles import first_catalog_need, missing_catalog_text
 from .surface import _InstanceSurface
@@ -315,7 +314,7 @@ class AgentsMixin(_InstanceSurface):
             raise KeyError(agent_type)
         return _preview(registry.get(agent_type))
 
-    # Match the id exactly against the launchable rows and give `create_agent` only settings, handlers, registry and tools: no hitl, context, interface, class table or alias.
+    # Match the id exactly against the launchable rows and give `create_agent` only settings, handlers, registry, tools and the cancel token: no hitl, seed context, interface, class table or alias.
     def launch_agent(
         self,
         agent_type: str = "react",
@@ -361,11 +360,6 @@ class AgentsMixin(_InstanceSurface):
         instance_id = _new_instance_id()
         registry = _stub_registry(tools) if row["takes_tools"] and tools else None
         collector = self._new_collector()
-        settings: dict[str, Any] = {
-            "model": resolve_model(model),
-            "max_iterations": max_iterations,
-            "timeout_seconds": timeout_seconds,
-        }
         managed = ManagedAgent(
             instance_id=instance_id,
             agent_type=agent_type,
@@ -380,6 +374,19 @@ class AgentsMixin(_InstanceSurface):
             + _build_monitor_handlers(self._global_collector)
             + _build_context_capture_handlers(collector, managed)
         )
+        # Never re-read the registry in the thread (an `attach_executables` in between must not change it), and put nothing but the cancel token in the context.
+        kwargs: dict[str, Any] = {
+            "model": resolve_model(model),
+            "max_iterations": max_iterations,
+            "timeout_seconds": timeout_seconds,
+            "handlers": handlers,
+            "registry": executables,
+            "context": RunContext(cancel=managed.cancel),
+        }
+        if registry is not None:
+            kwargs["tools"] = registry
+        if roles is not None:
+            kwargs["roles"] = roles
 
         self._register_instance(managed, collector, "Agent", agent_type=agent_type)
         self._emit_event(
@@ -388,43 +395,15 @@ class AgentsMixin(_InstanceSurface):
             data={"instance_id": instance_id, "task": task},
         )
 
-        thread = threading.Thread(
-            target=self._run_agent,
-            args=(managed, settings, registry, handlers, executables, run_task, roles),
-            name=f"agent-{instance_id}",
-            daemon=True,
-        )
-        # Start the thread before publishing it as `managed.thread` (a published thread that is not alive reads as dead); a failed start removes the instance.
-        try:
-            thread.start()
-        except BaseException:
-            with self._lock:
-                self._instances.pop(instance_id, None)
-                self._collectors.pop(instance_id, None)
-            self._emit_event(
-                EVENT_INSTANCE_DESTROYED,
-                message=f"Instance destroyed: {managed.label}",
-                data={"instance_type": "agent", "instance_id": instance_id},
-            )
-            raise
-        with self._lock:
-            managed.thread = thread
+        self._start_thread("agent", managed, self._run_agent, kwargs, run_task)
         return managed
 
     def _check_agent_capacity(self) -> None:
         with self._lock:
             running = sum(
-                1
+                (run := hosted_run(inst)) is not None
+                and run.status in ACTIVE_AGENT_STATUSES
                 for inst in self._instances.values()
-                if (
-                    isinstance(inst, ManagedAgent)
-                    and inst.status in ACTIVE_AGENT_STATUSES
-                )
-                or (
-                    isinstance(inst, ManagedFSM)
-                    and inst.run is not None
-                    and inst.run.status == "running"
-                )
             )
         if running >= self._config.max_running_agents:
             raise MonitorCapacityError(
@@ -433,48 +412,29 @@ class AgentsMixin(_InstanceSurface):
             )
 
     def _run_agent(
-        self,
-        managed: ManagedAgent,
-        settings: dict[str, Any],
-        tools: ToolRegistry | None,
-        handlers: list[Any],
-        executables: ExecutableRegistry,
-        run_task: str,
-        roles: RoleCatalog | None = None,
+        self, managed: ManagedAgent, kwargs: dict[str, Any], run_task: str
     ) -> None:
-        """Body of the agent's background thread. ``executables`` is the registry the launch
-        read its rows from (never re-read: an ``attach_executables`` in between must not change
-        it) and ``run_task`` the task text after ``contract.input_templates``."""
+        """Body of the agent's background thread: ``kwargs`` are the keywords of
+        ``create_agent`` and ``run_task`` the task text after ``contract.input_templates``."""
         try:
-            if managed.cancel_event.is_set():
+            if managed.cancel.cancelled:
                 with self._lock:
                     managed.status = "cancelled"
                 return
 
-            kwargs: dict[str, Any] = {
-                **settings,
-                "handlers": handlers,
-                "registry": executables,
-            }
-            if tools is not None:
-                kwargs["tools"] = tools
-            if roles is not None:
-                kwargs["roles"] = roles
-            agent = create_agent(managed.agent_type, **kwargs)
-            result = agent.run(run_task)
+            result = create_agent(managed.agent_type, **kwargs).run(run_task)
 
             with self._lock:
-                # agent.run() cannot be interrupted: keep its result even
-                # when a cancel arrived while it ran.
+                # A cancel stops the run between steps (a model call in flight is not interrupted): keep what the run returned.
                 managed.result = result
-                if managed.cancel_event.is_set():
+                if managed.cancel.cancelled:
                     managed.status = "cancelled"
                     return
                 managed.status = "completed" if result.success else "failed"
             self._emit_agent_run_events(managed, result)
         except Exception as e:
             with self._lock:
-                cancelled = managed.cancel_event.is_set()
+                cancelled = managed.cancel.cancelled
                 if cancelled:
                     managed.status = "cancelled"
                 else:
@@ -528,7 +488,7 @@ class AgentsMixin(_InstanceSurface):
             )
             if finished or inst.status == "cancelling":
                 return False
-            inst.cancel_event.set()
+            inst.cancel.cancel()
             inst.status = "cancelling"
         self._emit_event(
             EVENT_AGENT_CANCELLED,
@@ -549,7 +509,7 @@ class AgentsMixin(_InstanceSurface):
                 and not inst.thread.is_alive()
                 and inst.status in ACTIVE_AGENT_STATUSES
             ):
-                if inst.cancel_event.is_set():
+                if inst.cancel.cancelled:
                     inst.status = "cancelled"
                 else:
                     inst.status = "completed" if inst.result is not None else "failed"

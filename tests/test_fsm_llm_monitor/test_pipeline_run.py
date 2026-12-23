@@ -86,6 +86,29 @@ def _statuses(manager, inst) -> list[str]:
 
 
 class TestRun:
+    def test_a_run_that_reaches_the_end_is_completed_with_the_last_answer(
+        self, manager, model
+    ):
+        inst = _start(manager)
+        _finish(inst)
+        done = manager.pipeline_status(inst.instance_id)
+        assert done["status"] == "completed" and done["error"] is None
+        assert _statuses(manager, inst) == ["ok", "ok", "ok"]
+        assert done["answer"] and done["answer"] == done["steps"][-1]["answer"]
+        assert inst.status == "completed"
+
+    def test_a_step_that_does_not_succeed_ends_the_run_failed_naming_the_state(
+        self, manager, model
+    ):
+        model.terminate_at = None  # the first agent never finishes: its step is aborted
+        inst = _start(manager)
+        _finish(inst)
+        done = manager.pipeline_status(inst.instance_id)
+        assert done["status"] == "failed" and done["budget"] is None
+        assert done["error"] == "the run ended in the state 'failed'"
+        assert done["steps"][0]["status"] == "aborted" and done["answer"] is None
+        assert inst.status == "failed"
+
     def test_a_spent_step_budget_is_stopped_with_the_budget_named(
         self, manager, model, monkeypatch
     ):
@@ -180,7 +203,7 @@ class TestRun:
         run = inst.run
         threading.Timer(0.3, model.go).start()  # the call in flight ends meanwhile
         manager.end_instance(inst.instance_id)
-        assert run.cancel.is_set()
+        assert run.cancel.cancelled
         run.thread.join(_WAIT)
         assert not run.thread.is_alive()
         assert run.status == "cancelled"

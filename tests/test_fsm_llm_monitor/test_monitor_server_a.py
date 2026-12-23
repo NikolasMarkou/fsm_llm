@@ -19,6 +19,7 @@ import pytest
 from fsm_llm.meta.builders.executables import compile_agent
 from fsm_llm.monitor.definitions import StubToolConfig
 from fsm_llm.monitor.instance_manager import agent as agent_mod
+from fsm_llm.monitor.instance_manager import lifecycle as lifecycle_mod
 from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
 
 pytestmark = pytest.mark.usefixtures("reset_app")
@@ -65,7 +66,7 @@ class _FailingStartThread(_SlowStartThread):
 class TestAgentLaunchRace:
     def test_a_failed_start_leaves_no_instance_and_raises(self, monkeypatch):
         monkeypatch.setattr(
-            agent_mod, "threading", SimpleNamespace(Thread=_FailingStartThread)
+            lifecycle_mod, "threading", SimpleNamespace(Thread=_FailingStartThread)
         )
         mgr = _manager()
         with pytest.raises(RuntimeError, match="can't start"):
@@ -91,7 +92,7 @@ class TestTeardownErrors:
         monkeypatch.setattr(mgr, "_teardown", flaky)
         mgr.close()
         assert set(calls) == {first.instance_id, second.instance_id}
-        assert second.cancel_event.is_set()
+        assert second.cancel.cancelled
 
 
 class TestAttachLibraryAloneServesItsExecutables:

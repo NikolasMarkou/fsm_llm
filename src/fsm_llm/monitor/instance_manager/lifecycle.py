@@ -1,10 +1,13 @@
-"""Registration, ending and teardown of instances of ``InstanceManager``.
+"""Registration, ending and teardown of instances of ``InstanceManager``, and the one
+thread start and stop of a background run (an agent, a Steps run).
 
 Eviction, ``api.close()`` and a thread join always run outside ``_lock``.
 """
 
 from __future__ import annotations
 
+import contextlib
+import threading
 from typing import Any
 
 from fsm_llm.llm.usage import add_usage
@@ -28,6 +31,7 @@ from .managed import (
     ManagedInstance,
     api_usage,
     catalog_usage,
+    hosted_run,
 )
 from .surface import _InstanceSurface
 
@@ -78,9 +82,7 @@ class LifecycleMixin(_InstanceSurface):
                 ):
                     continue  # another launch took the room: make it again, outside the lock
                 self._check_instance_room()
-                if isinstance(managed, ManagedAgent) or (
-                    isinstance(managed, ManagedFSM) and managed.run is not None
-                ):  # a Steps run is a background thread, counted like an agent
+                if hosted_run(managed) is not None:  # an agent or a Steps run
                     self._check_agent_capacity()
                 self._instances[instance_id] = managed
                 self._collectors[instance_id] = collector
@@ -97,6 +99,28 @@ class LifecycleMixin(_InstanceSurface):
         logger.info(
             f"Launched {managed.instance_type} instance {instance_id}: {managed.label}"
         )
+
+    # Start the thread BEFORE publishing it as `thread` (a published thread that is not alive reads as dead); a start that raises ends the instance, so no ghost run stays.
+    def _start_thread(
+        self, name: str, managed: ManagedInstance, target: Any, *args: Any
+    ) -> None:
+        """Run ``target(managed, *args)`` on the daemon thread of the run *managed* hosts."""
+        run = hosted_run(managed)
+        assert run is not None
+        thread = threading.Thread(
+            target=target,
+            args=(managed, *args),
+            name=f"{name}-{managed.instance_id}",
+            daemon=True,
+        )
+        try:
+            thread.start()
+        except BaseException:
+            with contextlib.suppress(KeyError):  # ended meanwhile by another caller
+                self.end_instance(managed.instance_id)
+            raise
+        with self._lock:
+            run.thread = thread
 
     def end_instance(self, instance_id: str) -> None:
         """End a managed instance (the ``end_*`` verb) and clean up resources."""
@@ -122,7 +146,7 @@ class LifecycleMixin(_InstanceSurface):
                         if found is None or key != found[0]:
                             self._ended_usage = add_usage(self._ended_usage, usage)
                 if isinstance(inst, ManagedAgent):
-                    inst.cancel_event.set()
+                    inst.cancel.cancel()
                     if inst.status in ACTIVE_AGENT_STATUSES:
                         inst.status = "cancelled"
                 elif inst.status == "running":
@@ -142,31 +166,24 @@ class LifecycleMixin(_InstanceSurface):
         )
 
     def _teardown(self, inst: ManagedInstance, *, join_agent: bool) -> None:
-        """Release what an instance holds: end an FSM's conversations or signal
-        an agent. ``end_instance`` and ``close`` share it; only ``end_instance``
-        waits for the agent."""
-        if isinstance(inst, ManagedFSM):
-            run = inst.run
-            if run is not None:
-                # A Steps run stops at its next step: the flag is set BEFORE the conversations
-                # are ended, and a short join lets a run that is between steps finish its own end
-                # (a model call in flight is not interrupted, as for an agent).
-                run.cancel.set()
-                if join_agent and run.thread is not None and run.thread.is_alive():
-                    run.thread.join(timeout=1.5)
-            # End every conversation while the global handlers are still
-            # active, then detach them (see ``_close_fsm_api``).
-            self._close_fsm_api(inst, inst.instance_id)
-        else:
-            inst.cancel_event.set()
-            # `agent.run()` has no cancel hook, so the thread may keep running: bound our own wait with a short join and warn when it is still alive.
-            if join_agent and inst.thread is not None and inst.thread.is_alive():
-                inst.thread.join(timeout=1.5)
-                if inst.thread.is_alive():
+        """Release what an instance holds: signal its background run, then end an
+        FSM's conversations. ``end_instance`` and ``close`` share it; only
+        ``end_instance`` waits for the thread."""
+        run = hosted_run(inst)
+        if run is not None:
+            # The token is set BEFORE the conversations are ended and the run reads it between steps only: a call in flight is not interrupted, so bound the wait with a short join.
+            run.cancel.cancel()
+            if join_agent and run.thread is not None and run.thread.is_alive():
+                run.thread.join(timeout=1.5)
+                if run is inst and run.thread.is_alive():
                     logger.warning(
                         f"Agent {inst.instance_id} did not stop within timeout "
                         "after cancellation; background thread still running"
                     )
+        if isinstance(inst, ManagedFSM):
+            # End every conversation while the global handlers are still
+            # active, then detach them (see ``_close_fsm_api``).
+            self._close_fsm_api(inst, inst.instance_id)
 
     def _make_room(self) -> None:
         """Keep at most ``max_instances`` instances: evict the oldest

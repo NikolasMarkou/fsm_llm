@@ -218,7 +218,7 @@ class TestDestroyInstance:
 
         mgr.end_instance("ag1")
         assert agent.status == "cancelled"
-        assert agent.cancel_event.is_set()
+        assert agent.cancel.cancelled
         # Instance should be removed
         assert mgr.get_instance("ag1") is None
 
@@ -322,7 +322,7 @@ class TestAgentConcurrencyHardening:
         mgr = self._make_manager()
         inst = ManagedAgent(instance_id="a1")
         inst.status = "cancelling"
-        inst.cancel_event.set()
+        inst.cancel.cancel()
         inst.thread = MagicMock()
         inst.thread.is_alive.return_value = False
         self._inject_agent(mgr, inst)
@@ -779,7 +779,7 @@ class TestCloseTearsDownEveryInstanceType:
         managed = mgr.launch_agent(task="t", tools_config=[_STUB])
         try:
             mgr.close()
-            assert managed.cancel_event.is_set()
+            assert managed.cancel.cancelled
         finally:
             _BlockingAgent.release.set()
             managed.thread.join(5)
@@ -840,6 +840,7 @@ _OLD_MEMBERS = frozenset(
         "_run_pipeline",
         "_setup_loguru_sink",
         "_snapshot_from_api",
+        "_start_thread",
         "_successor",
         "_teardown",
         "_usage_found",
@@ -996,7 +997,7 @@ class TestInstanceManagerEdgesOfTheSplit:
         mgr._collectors["a_run"] = EventCollector()
         mgr.end_instance("a_run")
         assert agent.status == "cancelled"
-        assert agent.cancel_event.is_set()
+        assert agent.cancel.cancelled
         assert mgr.get_instance("a_run") is None
 
     def test_a_cancelled_but_running_agent_is_cancelling_and_holds_its_slot(self):
@@ -1009,7 +1010,7 @@ class TestInstanceManagerEdgesOfTheSplit:
         try:
             assert mgr.cancel_agent("a1") is True
             assert agent.status == "cancelling"
-            assert agent.cancel_event.is_set()
+            assert agent.cancel.cancelled
             assert mgr.get_agent_status("a1")["status"] == "cancelling"
             with pytest.raises(MonitorCapacityError, match="1 agents are already"):
                 mgr.launch_agent(task="t", tools_config=[_STUB])

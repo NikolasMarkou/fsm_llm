@@ -2,7 +2,8 @@
 
 ``agent_type`` of the wire is an id (``react``), matched EXACTLY against the launchable rows; the class
 table and the tool-based table are gone. ``create_agent`` gets only ``config``, ``handlers``,
-``registry`` and, when due, ``tools``: no approver, no flagged stub tool, no grant (HITL census D1).
+``registry``, a ``context`` that holds the cancel token alone and, when due, ``tools``: no approver,
+no flagged stub tool, no grant (HITL census D1).
 Doubles only: no model, no network.
 """
 
@@ -27,12 +28,12 @@ from fsm_llm.monitor.definitions import LaunchAgentRequest, StubToolConfig
 from fsm_llm.monitor.instance_manager import InstanceManager
 from fsm_llm.monitor.instance_manager import agent as agent_mod
 from fsm_llm.monitor.server import app, configure
-from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
+from tests.test_fsm_llm_monitor.support import _WAIT, QuickAgent, _manager, _Model
 from tests.test_fsm_llm_monitor.test_agent_types import LAUNCHABLE
 
 _STUB = StubToolConfig(name="lookup", description="A stub.", stub_response="R")
 _SETTINGS = {"model", "max_iterations", "timeout_seconds"}
-_ALLOWED = {*_SETTINGS, "handlers", "registry", "tools"}
+_ALLOWED = {*_SETTINGS, "handlers", "registry", "tools", "context"}
 _GOLDEN = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "agent_preview_golden.json").read_text(
         encoding="utf-8"
@@ -144,6 +145,41 @@ class TestTheKwargsOfCreateAgent:
         handlers = spy.calls[0][1]["handlers"]
         assert len(handlers) >= 3
         assert all(hasattr(h, "name") for h in handlers)
+
+    def test_the_context_holds_the_cancel_token_of_the_instance_and_nothing_else(
+        self, monkeypatch
+    ):
+        spy = _spy(monkeypatch)
+        managed = _launch(_manager(), "react")
+        kwargs = spy.calls[0][1]
+        assert set(kwargs) <= _ALLOWED
+        context = kwargs["context"]
+        assert context.cancel is managed.cancel
+        assert context.llm_interface is None and context.llm_factory is None
+        assert context.event_log is None and context.tools is None
+        assert context.callables is None and context.budget is None
+
+    def test_a_cancel_stops_the_run_between_steps(self, monkeypatch):
+        """Cancel is no longer a flag read after the run: the run itself ends ``cancelled``."""
+        model = _Model()
+        real = agent_mod.create_agent
+        monkeypatch.setattr(
+            agent_mod,
+            "create_agent",
+            lambda pattern, **kw: real(pattern, llm_interface=model, **kw),
+        )
+        mgr = _manager()
+        model.hold()
+        managed = mgr.launch_agent(agent_type="react", task="t", tools_config=[_STUB])
+        assert model.entered.wait(_WAIT)  # held inside the first model call
+        assert mgr.cancel_agent(managed.instance_id) is True
+        model.go()
+        managed.thread.join(_WAIT)
+        assert not managed.thread.is_alive()
+        status = mgr.get_agent_status(managed.instance_id)
+        assert status["status"] == "cancelled" and status["success"] is False
+        assert status["reason"] == "cancelled"  # the engine's stop, not a finished run
+        assert model.counts.get("should_terminate", 0) <= 1  # no second think turn
 
     def test_the_source_builds_no_approver_and_names_no_grant(self):
         """No identifier, keyword or dict key of the agent module names an approver or a grant."""

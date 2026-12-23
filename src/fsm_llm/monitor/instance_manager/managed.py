@@ -1,8 +1,9 @@
 """What the manager keeps for each instance it launched.
 
-``ManagedFSM`` and ``ManagedAgent`` over one private base, ``PipelineRun`` and the
-read-only usage reads ``api_usage`` and ``catalog_usage``. ``_info`` is the one place an
-``InstanceInfo`` is built. Imports no other module of the package.
+``ManagedFSM`` and ``ManagedAgent`` over one private base, ``PipelineRun``, ``hosted_run``
+(the one read of what an instance runs on a daemon thread) and the read-only usage reads
+``api_usage`` and ``catalog_usage``. ``_info`` is the one place an ``InstanceInfo`` is built.
+Imports no other module of the package.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fsm_llm import API, LLMUsage, RoleCatalog
+from fsm_llm.engine.context import CancelToken
 
 from ..constants import (
     DEFAULT_AGENT_MAX_ITERATIONS,
@@ -61,7 +63,7 @@ class PipelineRun:
     status: str = "running"
     error: str | None = None
     budget: str | None = None
-    cancel: threading.Event = field(default_factory=threading.Event)
+    cancel: CancelToken = field(default_factory=CancelToken)
     thread: threading.Thread | None = None
 
 
@@ -116,7 +118,7 @@ class ManagedAgent(_ManagedBase):
         self.agent_type = agent_type
         self.task = task
         self.thread: threading.Thread | None = None
-        self.cancel_event = threading.Event()
+        self.cancel = CancelToken()  # given to the run, which reads it between steps
         self.max_iterations = max_iterations
         self.result: Any = None  # RunResult
         self.error: str | None = None
@@ -129,6 +131,12 @@ class ManagedAgent(_ManagedBase):
 
 
 ManagedInstance = ManagedFSM | ManagedAgent
+
+
+def hosted_run(inst: ManagedInstance) -> ManagedAgent | PipelineRun | None:
+    """What *inst* runs on a daemon thread, the holder of its ``thread``, ``cancel`` token and
+    ``status``: the agent itself, the Steps run of an FSM, else ``None``."""
+    return inst if isinstance(inst, ManagedAgent) else inst.run
 
 
 def _new_instance_id() -> str:

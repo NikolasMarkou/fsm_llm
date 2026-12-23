@@ -116,6 +116,10 @@ class _InstanceSurface:
         # LifecycleMixin (lifecycle.py)
         def end_instance(self, instance_id: str) -> None: ...
 
+        def _start_thread(
+            self, name: str, managed: ManagedInstance, target: Any, *args: Any
+        ) -> None: ...
+
         def _register_instance(
             self,
             managed: ManagedInstance,

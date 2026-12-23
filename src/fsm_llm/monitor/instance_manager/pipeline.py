@@ -12,10 +12,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from fsm_llm import API, LiteLLMInterface
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import RunBudgetExceededError
 from fsm_llm.core.executable_library import load_executable_doc, save_executable
 from fsm_llm.core.fsm_library import LibraryError, load_fsm, save_fsm
 from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 from fsm_llm.meta.builders.executables import answer_key
@@ -46,20 +48,9 @@ _REQUEST_INPUTS = ("request",)
 _FINAL_STEP = frozenset(
     {"ok", "failed", "aborted"}
 )  # the statuses of a call record that end it
-# the instance status of each run status: a spent budget is a failed instance (it can be evicted)
-_INSTANCE_STATUS = {
-    "completed": "completed",
-    "failed": "failed",
-    "stopped": "failed",
-    "cancelled": "cancelled",
-}
 # One lock for the check and the write of a save: two saves of one name must not both pass the
 # "may I replace it" test and then write over each other's presets.
 _SAVE_LOCK = threading.Lock()
-
-
-class _Cancelled(Exception):
-    """Raised by the step hook once the cancel flag of the run is set; never leaves this module."""
 
 
 def _shown(key: str, value: Any) -> str | None:
@@ -230,21 +221,8 @@ class PipelineMixin(_InstanceSurface):
             None,
             run,
         )
-        thread = threading.Thread(
-            target=self._run_pipeline,
-            args=(managed, request, seconds * len(cards) + PIPELINE_SLACK_SECONDS),
-            name=f"pipeline-{managed.instance_id}",
-            daemon=True,
-        )
-        # The thread starts BEFORE it is published as `run.thread` (do NOT assign it first); a
-        # start that raises ends the instance registered above, so no ghost run stays.
-        try:
-            thread.start()
-        except BaseException:
-            self.end_instance(managed.instance_id)
-            raise
-        with self._lock:
-            run.thread = thread
+        limit = seconds * len(cards) + PIPELINE_SLACK_SECONDS
+        self._start_thread("pipeline", managed, self._run_pipeline, request, limit)
         return managed
 
     def _run_pipeline(
@@ -253,9 +231,10 @@ class PipelineMixin(_InstanceSurface):
         """Body of the run thread: start, drive to the end, record how it ended, end the conversation.
 
         The hook runs between steps on this thread (so it never meets a turn gate): it stops the
-        run when the flag is set, else copies the progress. The run ends ``completed`` or
-        ``failed`` by the state it reached, ``cancelled`` by the flag, ``stopped`` (the budget
-        named) by a spent ``RunBudgetExceededError``, ``failed`` for any other error.
+        run when the token is set, else copies the progress. The run ends ``completed`` or
+        ``failed`` by the ``result`` of the state it ended in, ``cancelled`` by the token,
+        ``stopped`` (the budget named) by a spent ``RunBudgetExceededError``, ``failed`` for
+        any other error.
         """
         run, api = managed.run, managed.api
         assert run is not None
@@ -263,26 +242,27 @@ class PipelineMixin(_InstanceSurface):
         status, error = "failed", None
 
         def hook(step: int) -> None:
-            if run.cancel.is_set():
-                raise _Cancelled
+            run.cancel.raise_if_cancelled()
             self._copy_progress(managed, conversation_id)
 
         try:
             conversation_id, _ = api.start_conversation({"request": request})
             with self._lock:
                 managed.conversation_ids.append(conversation_id)
-            api.run_until_terminal(
+            steps = api.run_until_terminal(
                 conversation_id,
                 max_steps=PIPELINE_MAX_STEPS,
                 max_seconds=max_seconds,
                 dwell_steps=None,
                 before_step=hook,
             )
-            state = api.get_current_state(conversation_id)
-            status = "completed" if state == "done" else "failed"
-            if status == "failed":
+            ended = steps[-1].result if steps else None
+            if ended is not None and ended.status is Status.OK:
+                status = "completed"
+            else:
+                state = api.get_current_state(conversation_id)
                 error = f"the run ended in the state {state!r}"
-        except _Cancelled:
+        except RunCancelledError:
             status = "cancelled"
         except RunBudgetExceededError as e:
             status, error = "stopped", f"the {e.budget} budget ({e.limit:g}) was spent"
@@ -309,7 +289,8 @@ class PipelineMixin(_InstanceSurface):
             ) as e:  # the run's own end is recorded; an end that failed can retry
                 logger.debug(f"pipeline {managed.instance_id}: end failed: {e}")
         with self._lock:
-            managed.status = _INSTANCE_STATUS[status]
+            # a spent budget is a failed instance (it can be evicted)
+            managed.status = "failed" if status == "stopped" else status
 
     def _copy_progress(self, managed: ManagedFSM, conversation_id: str | None) -> None:
         """Copy the finished steps of the root conversation into the run's status.
@@ -361,14 +342,14 @@ class PipelineMixin(_InstanceSurface):
             }
 
     def cancel_pipeline(self, instance_id: str) -> bool:
-        """Set the cancel flag of a running pipeline (False when the run is over or already
+        """Set the cancel token of a running pipeline (False when the run is over or already
         asked). The run stops BEFORE its next step as ``cancelled``; a model or tool call in
         flight is not interrupted."""
         with self._lock:
             run = self._run_of(instance_id)
-            if run.status != "running" or run.cancel.is_set():
+            if run.status != "running" or run.cancel.cancelled:
                 return False
-            run.cancel.set()
+            run.cancel.cancel()
         return True
 
     def _run_of(self, instance_id: str) -> PipelineRun:
