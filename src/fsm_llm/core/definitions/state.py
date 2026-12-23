@@ -153,14 +153,11 @@ class State(BaseModel):
         ),
     )
 
-    # Plan baa37f40 D-015 (roadmap E3.1): one optional, additive field, registered
-    # at definition version 4.3 (the default moved with it; no `fsm_id` moves for a
-    # definition that omits `version`). Core only LOADS it; the engine's call
-    # executor and settle step run the target. Do NOT make `call` a conversation
-    # or llm option (a call state declares no extraction and no model
-    # call), do NOT resolve `choose.targets_from` here (core has no registry; the
-    # closed `targets` is required), and do NOT make `FSMValidator.validate()`
-    # stricter than this loader.
+    # One optional, additive field. Core only LOADS it; the engine's call executor and
+    # settle step run the target. Do NOT make `call` a conversation or llm option (a call
+    # state declares no extraction and no model call), do NOT resolve `choose.targets_from`
+    # here (core has no registry; the closed `targets` is required), and do NOT make
+    # `FSMValidator.validate()` stricter than this loader.
     call: CallStateConfig | None = Field(
         default=None,
         description=(
@@ -170,11 +167,11 @@ class State(BaseModel):
         ),
     )
 
-    # Plan e2f26d0e D-006 (the `parallel` form, version 1, definition version 5.0): one optional
-    # field, so no `fsm_id` moves for a definition that omits it. Core only LOADS it; the engine's
-    # parallel executor decides and `settle` applies the branches. Do NOT make it a conversation
-    # or llm option, do NOT give a branch a frame (every branch is one tool), and do NOT let a
-    # model write it (G5 through `KindSpec.raw_declared_targets`, V7 outright).
+    # One optional field, so no `fsm_id` moves for a definition that omits it. Core only
+    # LOADS it; the engine's parallel executor decides and `settle` applies the branches. Do
+    # NOT make it a conversation or llm option, do NOT give a branch a frame (a branch is
+    # one tool or a run of its own), and do NOT let a model write it (G5 through
+    # `KindSpec.raw_declared_targets`, V7 outright).
     parallel: ParallelStateConfig | None = Field(
         default=None,
         description=(
@@ -184,10 +181,9 @@ class State(BaseModel):
         ),
     )
 
-    # Plan 9ee64bbc D-009 (the `wait` form, definition version 5.0): one optional field, so no
-    # `fsm_id` moves for a definition that omits it. Core only LOADS it (`wait.WaitStateConfig`).
-    # Do NOT make it a conversation or llm option, do NOT give it a timeout or a deadline here
-    # (no clock in core), and do NOT let a model write it (G5 through
+    # One optional field, so no `fsm_id` moves for a definition that omits it. Core only
+    # LOADS it (`wait.WaitStateConfig`) and reads no clock: the engine checks a deadline. Do
+    # NOT make it a conversation or llm option, and do NOT let a model write it (G5 through
     # `KindSpec.raw_declared_targets`, V7 outright).
     wait: WaitStateConfig | None = Field(
         default=None,
@@ -198,11 +194,10 @@ class State(BaseModel):
         ),
     )
 
-    # Plan 32019baf D-001 (roles per phase, definition version 4.4): ONE optional
-    # `str | None` naming an entry of `FSMDefinition.roles`; what the role means is read
-    # through `KindSpec.role_fields`, never through `state.<field>`. Do NOT add a new state
-    # kind for it, do NOT make it a model-valued field (it would join the config-field set
-    # `kind_of` reads), and do NOT resolve the name here (the loader rule is
+    # ONE optional `str | None` naming an entry of `FSMDefinition.roles`; what the role means
+    # is read through `KindSpec.role_fields`, never through `state.<field>`. Do NOT add a new
+    # state kind for it, do NOT make it a model-valued field (it would join the config-field
+    # set `kind_of` reads), and do NOT resolve the name here (the loader rule is
     # `role.role_problem`, run by `FSMDefinition`, which sees the table).
     role: str | None = Field(
         default=None,
@@ -216,16 +211,13 @@ class State(BaseModel):
         pattern=ASCII_IDENTIFIER_PATTERN,
     )
 
-    # Plan 31d45e86 D-012 (One Graph v3, definition version 5.0): five optional fields, each
-    # None, so a definition that omits them keeps its `fsm_id` (`definition_canonical` hashes
-    # `exclude_defaults`). They are NOT a state kind: do NOT add a config model for them to the
-    # kind registry, do NOT make any of them a `kind_of` input (the config-field set `kind_of`
-    # reads stays `llm`, `synthesize`, `call`), and do NOT resolve `set` names or
-    # expressions here (the rules are `arrival.arrival_state_problem` and `arrival_problem`, so
-    # the loader and `FSMValidator` agree and neither is stricter). Core only loads and judges
-    # them; the engine gives them meaning in a later step, and `origin` only a macro expander
-    # writes (a model-origin gate refuses it). Do NOT annotate a later field with the builtin
-    # `set[...]` inside this class body: the name `set` is a field here.
+    # Five optional fields, each None, so a definition that omits them keeps its `fsm_id`.
+    # They are NOT a state kind: do NOT add a config model for them to the kind registry, do
+    # NOT make any of them a `kind_of` input, and do NOT resolve `set` names or expressions
+    # here (the rules are `arrival.arrival_state_problem` and `arrival_problem`, so the
+    # loader and `FSMValidator` agree and neither is stricter). `origin` is written by a
+    # macro expander only (a model-origin gate refuses it). Do NOT annotate a later field
+    # with the builtin `set[...]` inside this class body: the name `set` is a field here.
     set: dict[str, Any] | None = Field(
         default=None,
         description=(
@@ -340,7 +332,7 @@ class State(BaseModel):
 
     @model_validator(mode="after")
     def _validate_extraction_configs(self) -> State:
-        """Reject state configs that can never work (B10).
+        """Reject state configs that can never work.
 
         A plain ValueError, never a warning, so the loader and ``fsm-llm-validate`` agree: such a state can never be satisfied.
         Duplicates are checked per list, never across the two: an extraction named like a classification field is its below-threshold fallback (``_conversation_minted_keys``).
@@ -356,10 +348,10 @@ class State(BaseModel):
                     f"State '{self.id}': field_name(s) {duplicates} are declared "
                     f"more than once in {channel}"
                 )
-        # The same rule for the names of both extraction channels (B5 of plan
-        # 52ce5464): an internal-prefixed key is stripped from an extraction after
-        # a wasted call, and a blank one would be committed as a context key.
-        # A padded name is not refused (only emptiness after `strip()` is).
+        # The same rule for the names of both extraction channels: an internal-prefixed
+        # key is stripped from an extraction after a wasted call, and a blank one would
+        # be committed as a context key. A padded name is not refused (only emptiness
+        # after `strip()` is).
         for channel, names in (
             ("required_context_keys", self.required_context_keys or []),
             ("field_extractions", [c.field_name for c in self.field_extractions or []]),
@@ -401,9 +393,8 @@ class State(BaseModel):
                 f"State '{self.id}': {reserved} are reserved names (the visit counter) "
                 "and can never be extracted or required"
             )
-        # The llm and synthesize rules (forbidden declarations, needs a
-        # transition, on_failure must be a target) live with their kind: see
-        # `state_kinds.state_problem`.
+        # The rules of each kind (forbidden declarations, needs a transition,
+        # on_failure must be a target) live with the kind: `state_kinds.state_problem`.
         problem = state_problem(self)
         if problem is not None:
             raise ValueError(f"State '{self.id}': {problem}")

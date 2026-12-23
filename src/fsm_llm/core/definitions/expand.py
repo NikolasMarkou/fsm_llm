@@ -1,58 +1,18 @@
 """The template expander: a pure function from a template document to a core definition dict.
 
-A TEMPLATE is an FSM document with a top-level ``template`` header and two pieces of syntax.
-``expand_document`` evaluates it at load, BEFORE ``FSMDefinition`` validation, so every later
-stage (check, run) sees a plain definition. A document with no ``template`` key is returned as
-the same object, untouched, so its ``fsm_id`` and request bytes do not depend on this module.
+A TEMPLATE is an FSM document with a top-level ``template`` header (``id`` and the ``options``
+defaults), expanded at load BEFORE validation; a document with no ``template`` key is returned
+untouched. Syntax (any other ``$``-prefixed key is a ``reserved_key`` error):
 
-Syntax (every other ``$``-prefixed key inside a template is a ``reserved_key`` error; a value that
-must be spelled with a ``$`` key is built by an expression, ``{"$": {"obj": ["$ref", "x"]}}``):
+- ``{"$": <JsonLogic>}`` (the only key): replaced by the value of the expression over
+  ``{"options": {...}}`` plus the names bound by the enclosing ``$each`` nodes. Gate operators
+  only; ``options.NAME`` must name a declared option.
+- ``{"$each": {"over": <expr>, "as": "item", "index": "i", "do": <node>}}``: ``do`` once per
+  element of the list ``over`` yields. As a LIST element it is spliced into the list; as an
+  OBJECT key it holds specs whose ``do`` is ``{"$key": <expr>, "$value": <node>}``.
 
-- ``{"template": {"id": "<id>", "options": {...defaults...}}}``: the header, dropped from the
-  output. ``options`` are the declared options and their defaults; a caller may override a
-  declared one and no other (``unknown_option``).
-- ``{"$": <JsonLogic>}`` (the only key): replaced by the value of the expression, evaluated over
-  ``{"options": {...}}`` plus the names bound by the enclosing ``$each`` nodes. The operators are
-  the ones of a gate (``check_logic_operators``): pure, bounded, no clock, no effect, no model, no
-  context. ``options.NAME`` must name an option (``unbound_option``); the check reads the first
-  segment only.
-- ``{"$each": {"over": <expr>, "as": "item", "index": "i", "do": <node>}}`` (``index`` optional):
-  ``over`` yields a list; ``do`` is expanded once per element with the element and its position
-  bound to the names ``as`` and ``index``. In a LIST, an element whose only key is ``$each`` is
-  spliced: its results become elements of the enclosing list. In an OBJECT, the key ``$each``
-  holds one spec or a list of specs whose ``do`` is ``{"$key": <expr>, "$value": <node>}``; the
-  pairs become entries of the enclosing object, beside its static keys (``duplicate_key`` on a
-  collision).
-
-Every state of the output gets ``origin`` = the template id (the expander is the only writer; a
-template state that sets ``origin`` is ``origin_set``). The ``fsm_id`` of the result is the
-digest of the EXPANDED definition as always; ``template_identity`` is the digest of the template
-document plus the effective options.
-
-Interface contract:
-
-- ``is_template(doc)``: a plain key check (``"template" in doc``), the one detector.
-- ``expand_document(doc, options=None) -> dict``: ``doc`` itself when it is no template, else the
-  expanded dict. Raises ``ExpansionError`` (an ``FSMError`` and a ``ValueError``, ``code`` one of
-  ``EXPANSION_CODES``, never a raw ``RecursionError``).
-- ``expand_template(doc, options=None, *, template_id) -> dict``: the pure body: ``options`` is
-  the effective mapping (no merging, no header reading), ``doc`` may carry the header, which is
-  dropped. Never mutates its arguments; the result shares no object with them.
-- ``template_identity(doc, options=None) -> str``: 64 hex, sha256 of the canonical JSON of the
-  document and the effective options (the recipe of ``definition_digest``).
-- ``template_syntax_found(doc) -> bool``: True for a top-level ``template`` key or any dict key
-  of the expander's own syntax at any depth (``$``, ``$each``, ``$key``, ``$value``); the model
-  refusals (G5 and V7, code ``template-set``) read it.
-- ``expand_with_options(doc, options) -> dict``: the entry of a ``pattern`` body: the header is
-  ``{"id": ...}`` alone and the effective options are exactly the *options* the pattern resolved
-  (one option mechanism, so a header ``options`` is ``bad_header``). An option value is data:
-  only an expression reads it, and the result of an expression is never walked again, so a
-  ``$`` key or a ``{{`` inside it stays as written.
-- ``option_reads(expression) -> list[str]``: the option names (first segment after ``options.``)
-  an expression reads, in order, each once; ``ValueError`` for a malformed tree.
-
-The walk is iterative (a trampoline of generators over an explicit stack), so a deep document
-raises ``too_deep`` and never ``RecursionError``.
+Every output state gets ``origin`` = the template id (only the expander writes it). The walk is
+iterative, so a deep document raises ``too_deep`` and never ``RecursionError``.
 """
 
 from __future__ import annotations
@@ -438,7 +398,12 @@ def expand_template(
     *,
     template_id: str,
 ) -> dict[str, Any]:
-    """Expand *doc* over *options* and stamp ``origin`` on every state (see the module doc)."""
+    """Expand *doc* over *options* and stamp ``origin`` on every state.
+
+    The pure body: *options* is the effective mapping (no merging, no header reading) and
+    the header of *doc*, if any, is dropped. Never mutates its arguments; the result
+    shares no object with them. Raises ``ExpansionError``.
+    """
     stamp = _check_id(template_id)
     if not isinstance(doc, Mapping):
         raise ExpansionError("a template is a JSON object", code="not_object")
@@ -470,11 +435,12 @@ def expand_template(
 def expand_with_options(
     doc: Mapping[str, Any], options: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Expand the template *doc* of a pattern body over its resolved *options* (see the module doc).
+    """Expand the template *doc* of a pattern body over its resolved *options*.
 
-    The header is exactly ``{"id": ...}`` (``bad_header`` otherwise: the options of a pattern are
-    its options schema, there is no second declaration); *options* are the effective options
-    as they are (validated by the pattern, never merged with a header).
+    The header is exactly ``{"id": ...}`` (``bad_header`` otherwise: the options of a pattern
+    are its options schema, there is no second declaration). An option value is data: only an
+    expression reads it and the result of an expression is never walked again, so a ``$``
+    key or a ``{{`` inside it stays as written.
     """
     if not is_template(doc):
         raise ExpansionError("not a template: no template header", code="bad_header")
@@ -513,7 +479,12 @@ def _effective(
 
 
 def expand_document(doc: Any, options: Mapping[str, Any] | None = None) -> Any:
-    """*doc* itself when it is no template, else its expansion (header read, options merged)."""
+    """*doc* itself when it is no template, else its expansion.
+
+    *options* override the declared defaults of the header; a name it does not declare is
+    ``unknown_option``. Raises ``ExpansionError`` (``code`` one of ``EXPANSION_CODES``),
+    never a raw ``RecursionError``.
+    """
     if not is_template(doc):
         return doc
     template_id, effective = _effective(doc, options)

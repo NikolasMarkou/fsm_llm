@@ -32,8 +32,8 @@ __all__ = [
     "parse_version",
 ]
 
-# The `schema` header value of an executable envelope (roadmap 6.5.1). Here, in the eager leaf,
-# so `fsm-llm-validate` can route on the header without importing the lazy envelope module
+# The `schema` header value of an executable envelope. Here, in the eager leaf, so
+# `fsm-llm-validate` can route on the header without importing the lazy envelope module
 # (`core/definitions/executable.py`); the envelope's own versions live in that module.
 EXECUTABLE_SCHEMA_ID = "fsm-llm/executable"
 
@@ -85,19 +85,18 @@ _TABLE: dict[str, dict[str, str]] = {
     },
     "IntentDefinition": {"4.1": "name description"},
     "ContextScope": {"4.1": "read_keys write_keys"},
-    # `State.llm` is the 4.1 field `completion` renamed at 5.0 (plan 31d45e86 D-021): the
-    # container is the 5.0 field, its own fields keep the 4.1 tier of their history.
+    # `State.llm` is the 4.1 field `completion` renamed at 5.0: the container is the 5.0
+    # field, its own fields keep the 4.1 tier.
     "LLMStateConfig": {
         "4.1": (
             "tools tool_choice response_format_key instructions messages_key result_key"
         ),
         "5.0": "plain max_tokens purpose functions say extract",
     },
-    # `CallStateConfig.inputs` (introduced 4.3 as a list of key names) also accepts a mapping
+    # `CallStateConfig.inputs` (a list of key names at 4.3) also accepts a mapping
     # `{parameter: JsonLogic expression}` and a string (the key of the argument object) since
-    # 5.0. The table is keyed by field NAME, so that widening of the SHAPE has no row of its own
-    # (plan 31d45e86 step 7): the list form is unchanged and still loads at any version, and the
-    # other two load at any declared version too (as `set` expressions do), so no
+    # 5.0. The table is keyed by field NAME, so that widening of the SHAPE has no row of its
+    # own: every form loads at any declared version (as `set` expressions do), so no
     # `newer_fields` finding names them.
     "CallStateConfig": {
         "4.3": (
@@ -105,13 +104,13 @@ _TABLE: dict[str, dict[str, str]] = {
         ),
         "5.0": "preserve_history spawn inbox member handle_key eval",
     },
-    # `call.eval` holds these (plan b437dce8 step 21); 5.0 whole, like the form
+    # `call.eval` holds these; 5.0 whole, like the form
     "CallEval": {"5.0": "graph allow"},
-    # `call.inbox` holds these (spawn only; plan b437dce8 step 11); 5.0 whole, like the form
+    # `call.inbox` holds these (spawn only); 5.0 whole, like the form
     "SpawnInboxEntry": {"5.0": "notice payload"},
     "CallChoose": {"4.3": "key targets targets_from fallback"},
     "CallTargetsFrom": {"4.3": "capability"},
-    # `parallel` is a 5.0 field (unreleased, so no `fsm_id` moves) and its models are 5.0 whole.
+    # `parallel` is a 5.0 field and its models are 5.0 whole.
     "ParallelMap": {"5.0": "target choose inputs over role"},
     # a branch of a parallel state: a call application, or an inline graph, with a role
     "ParallelBranch": {"5.0": "target choose inputs graph role"},
@@ -121,7 +120,7 @@ _TABLE: dict[str, dict[str, str]] = {
             "branches map max_concurrency join aggregate returns on_failure result_key"
         ),
     },
-    # `wait` is a 5.0 field (unreleased, so no `fsm_id` moves) and its model is 5.0 whole.
+    # `wait` is a 5.0 field and its model is 5.0 whole.
     "WaitStateConfig": {
         "5.0": (
             "notice notices mode correlation_key returns on_failure timeout_seconds "
@@ -145,13 +144,10 @@ _VERSION_RE = re.compile(r"([0-9]+)\.([0-9]+)", re.ASCII)
 
 
 def parse_version(text: object) -> tuple[int, int] | None:
-    """Parse an exact ``N.M`` version, or return None.
+    """``(major, minor)`` of an exact ``N.M`` version, else None. Never raises.
 
-    Contract:
-        text: any value; only a `str` of ASCII digits, one dot, ASCII digits
-            parses ("4.1" -> (4, 1)).
-    Returns: `(major, minor)`, or None for anything else ("4", "4.1.1",
-        "v4.1", "", " 4.1", a non-string). Never raises.
+    Only a `str` of ASCII digits, one dot, ASCII digits parses: "4", "4.1.1", "v4.1",
+    " 4.1" and a non-string give None.
     """
     if not isinstance(text, str):
         return None
@@ -179,19 +175,13 @@ class SchemaFinding:
 
 
 def newer_fields(definition: BaseModel) -> tuple[SchemaFinding, ...]:
-    """List the fields `definition` uses that its declared version predates.
+    """The fields `definition` uses that its declared version predates.
 
-    Contract:
-        definition: a loaded `FSMDefinition` (any pydantic model with a string
-            `version` works). Not mutated.
-    Returns: findings in walk order (field declaration order, states in
-        definition order), one per (model, field, state id). Empty when the
-        declared version is unparseable or below 4.0 (the shape of an older
-        file is unknown) or at least every field used.
-    A field counts as used when the author supplied it with a value that is
-    neither None nor equal to the field default. Fields of a model held by a
-    newer field are not listed again: the container already says it. Never
-    raises on a loaded definition and never logs.
+    One finding per (model, field, state id), in walk order. Empty when the declared
+    version is unparseable or below `SCHEMA_VERSION_OLDEST` (the shape of an older file is
+    unknown). A field counts as used when the author supplied it with a value that is
+    neither None nor equal to the field default. Fields of a model held by a newer field
+    are not listed again: the container already says it. Never raises and never logs.
     """
     declared_text = getattr(definition, "version", None)
     declared = parse_version(declared_text)
@@ -246,13 +236,9 @@ def _walk(
 
 
 def _models_in(value: Any) -> list[BaseModel]:
-    """The pydantic models held directly by a value, a list or a dict.
-
-    Walked with an explicit stack, in the order a recursive walk visits them: a deeply nested
-    data list (a JsonLogic ``in`` list is free-form data) must not raise ``RecursionError``.
-    A container met twice is walked once, which also ends a cycle.
-    """
-    # Never recursive: a condition's data list is not depth-checked, so a deep one raised a raw `RecursionError` from here.
+    """The pydantic models held directly by a value, a list or a dict, in the order a
+    recursive walk visits them. A container met twice is walked once, which ends a cycle."""
+    # Never recursive: a condition's data list is not depth-checked, so a deep one would raise a raw `RecursionError` here.
     found: list[BaseModel] = []
     seen: set[int] = set()
     stack = [value]

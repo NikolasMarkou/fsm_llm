@@ -58,17 +58,12 @@ def _charge() -> None:
 
 
 def _op_has_context(values: list, data: dict[str, Any], _depth: int) -> bool:
-    """Handle the 'has_context' operator — check key existence in context.
+    """The ``has_context`` operator: pure key existence, whatever the value.
 
-    Supports two forms:
-    - Single argument: {"has_context": "key"} — checks if key exists in data
-    - Two arguments: {"has_context": [context_obj, "key"]} — checks key in a specific dict
-
-    Returns True if the key exists in the dict, regardless of value (including
-    None, False, empty string, empty list).
+    ``{"has_context": "key"}`` looks in the data, ``{"has_context": [obj, "key"]}`` in
+    the given dict.
     """
     if len(values) == 1:
-        # Single-argument shorthand: check key in the top-level data dict
         key = evaluate_logic(values[0], data, _depth + 1)
         if not isinstance(key, str):
             logger.warning(f"has_context expected string key, got {type(key)}")
@@ -94,7 +89,7 @@ def _op_has_context(values: list, data: dict[str, Any], _depth: int) -> bool:
 
 
 def _op_context_length(values: list, data: dict[str, Any], _depth: int) -> int:
-    """Handle the 'context_length' operator — get length of context value."""
+    """The ``context_length`` operator: the length of the value at a path, else 0."""
     if len(values) != 2:
         logger.error(f"context_length requires exactly 2 arguments, got {len(values)}")
         return 0
@@ -131,10 +126,9 @@ def _lambda_call(
 ) -> tuple[Any, Any]:
     """Check the argument count and evaluate the array argument.
 
-    Contract: returns ``(array_value, raw_lambda_body)``; ``array_value`` is the
-    evaluated argument 0 (``None`` in place of the private UNDEFINED), not yet
-    checked to be an array. Raises ``TransitionEvaluationError`` on a count
-    outside ``counts``.
+    Returns ``(array_value, raw_lambda_body)``; the array value (``None`` in place of
+    UNDEFINED) is not yet checked to be an array. Raises ``TransitionEvaluationError``
+    on a count outside ``counts``.
     """
     if len(values) not in counts:
         raise TransitionEvaluationError(
@@ -232,7 +226,7 @@ def _op_none(values: list, data: dict[str, Any], _depth: int) -> bool:
 #: `constants.JSONLOGIC_RAW_ARGUMENT_OPERATIONS`, which the load-time walk in
 #: core/definitions/transition.py reads. The lambda operators evaluate argument 0
 #: and a body per element; their set is `constants.JSONLOGIC_LAMBDA_OPERATIONS`.
-#: Keep them in step (pinned by the step-10 audit tests and test_one_graph_array_ops).
+#: Keep them in step.
 _data_operators: dict[str, Any] = {
     "var": _op_var,
     "missing": _op_missing,
@@ -251,18 +245,13 @@ _data_operators: dict[str, Any] = {
 def _evaluate_short_circuit(
     operator: str, values: list, data: dict[str, Any], _depth: int
 ) -> Any:
-    """Lazily evaluate the short-circuiting operators ``and``/``or``/``if``.
+    """Lazily evaluate ``and``, ``or`` or ``if`` over the RAW operand list.
 
     Never evaluate eagerly or wrap the sub-evaluations in a swallow-all try/except: guard idioms rely on the untaken branch being skipped.
 
-    Contract:
-        operator: one of ``"and"``/``"or"``/``"if"`` (caller guarantees membership).
-        values: the RAW, un-evaluated operand list from the logic expression.
-        data / _depth: threaded unchanged into each operand's ``evaluate_logic``.
-    Returns the decisive operand value — first falsy (``and``) / first truthy
-    (``or``), else the last operand; ``and: [] -> True``, ``or: [] -> False`` —
-    or, for ``if``, the matched branch (else the trailing default, else ``None``).
-    Failure mode: propagates any error raised while evaluating a TAKEN operand.
+    Returns the decisive operand: the first falsy (``and``) or first truthy (``or``),
+    else the last (``and: []`` is True, ``or: []`` is False); for ``if`` the matched
+    branch, else the trailing default, else ``None``.
     """
     if operator == "and":
         if not values:
@@ -308,27 +297,12 @@ def evaluate_logic(
     evaluates all arguments first. The None and UNDEFINED rules are in the package docstring; an
     UNDEFINED result of the outermost call (``_depth == 0``) is returned as ``None``.
 
-    Args:
-        logic: The JsonLogic expression to evaluate.
-        data: The data object to evaluate against (default: empty dict)
-
-    Returns:
-        Any: The result of evaluating the expression
-
     Raises:
         TransitionEvaluationError: a disallowed operator, an object with more than one key, a
             division or modulo by zero, a malformed argument of ``missing_some``, ``obj`` or an
             array operator, or an expression or result past its bound (``MAX_JSONLOGIC_DEPTH``,
             ``MAX_JSONLOGIC_ITERATIONS``, the result size caps). Any other failure of an
             operator is logged, never raised: arithmetic gives UNDEFINED, the rest ``False``.
-
-    Example:
-        >>> data = {"user": {"name": "Alice", "age": 30}}
-        >>> evaluate_logic({"var": "user.name"}, data)
-        'Alice'
-        >>> logic = {"and": [{">=": [{"var": "age"}, 18]}, {"==": [{"var": "has_id"}, True]}]}
-        >>> evaluate_logic(logic, {"age": 20, "has_id": True})
-        True
     """
     if _depth != 0:
         return _evaluate_logic(logic, data, _depth)
@@ -344,14 +318,13 @@ def evaluate_logic(
 def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any:
     """Body of ``evaluate_logic``; may return ``_UNDEFINED``. Recursion goes
     through ``evaluate_logic`` with ``_depth + 1`` (no conversion there)."""
-    # Guard against deeply nested logic (DoS protection)
+    # The depth bound: a deeply nested expression is refused, never recursed into.
     if _depth > MAX_JSONLOGIC_DEPTH:
         raise TransitionEvaluationError(
             f"JsonLogic recursion depth exceeded ({MAX_JSONLOGIC_DEPTH}). "
             f"Expression is too deeply nested."
         )
 
-    # Handle primitive values (base case for recursion)
     if logic is None or not isinstance(logic, dict):
         return logic
 
@@ -360,7 +333,6 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
     if data is None:
         data = {}
 
-    # Extract operator and arguments from the logic expression
     if not logic:
         logger.warning("Empty logic expression provided")
         return None
@@ -374,14 +346,12 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
     operator = next(iter(logic.keys()))
     values = logic[operator]
 
-    # Enforce allowed operations
     if operator not in ALLOWED_JSONLOGIC_OPERATIONS:
         raise TransitionEvaluationError(
             f"Disallowed JsonLogic operation: '{operator}'. "
             f"Allowed: {sorted(ALLOWED_JSONLOGIC_OPERATIONS)}"
         )
 
-    # Convert single values to list for consistent handling
     if not isinstance(values, list | tuple):
         values = [values]
 
@@ -400,7 +370,6 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
     if operator in _SHORT_CIRCUIT_OPERATORS:
         return _evaluate_short_circuit(operator, values, data, _depth)
 
-    # For other operators, recursively evaluate values first
     evaluated_values = [evaluate_logic(val, data, _depth + 1) for val in values]
 
     # An unset operand makes an ordering operator False; never extend that to `==`/`!=`, never treat None as 0 or as an omitted operand.
@@ -417,11 +386,10 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
         if operator in _UNDEFINED_PROPAGATING_OPERATORS:
             return _UNDEFINED
 
-    # Every allowed operator is in exactly one of the three dispatch tables
-    # (pinned by test_expressions.py::TestOperatorSweep), and the first two returned above.
+    # Every allowed operator is in exactly one of the three dispatch tables,
+    # and the first two returned above.
     operation = operations[operator]
 
-    # Apply the operation with error handling
     try:
         return operation(*evaluated_values)
     except TransitionEvaluationError:

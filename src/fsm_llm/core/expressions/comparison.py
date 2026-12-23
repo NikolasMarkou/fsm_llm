@@ -8,66 +8,28 @@ from typing import Any
 
 
 def soft_equals(a: Any, b: Any) -> bool:
-    """Implement the ``==`` operator with loose, JavaScript-flavoured coercion.
+    """The ``==`` operator: loose equality. The first rule that matches wins.
 
-    It deliberately differs from JavaScript on ``None``, on a bool against a string and on
-    the case of two strings. The rules below are checked in order; the FIRST match wins:
-
-    1. Either value is a ``bool``:
-
-       - the other is ``None``: identity, so ``soft_equals(True, None)`` is False.
-       - the other is a ``str``: both are rendered with ``str()`` and compared LOWERCASED.
-         This accepts the lowercase JSON booleans models emit: ``soft_equals(True, "true")``
-         is True, ``soft_equals(True, "1")`` is False.
-       - otherwise both are coerced with ``bool()``, so ``soft_equals(True, 1)`` is True.
-
-    2. Both are ``str``: case-INSENSITIVE comparison (model casing varies; use ``===`` when
-       case matters).
-
+    1. Either value is a ``bool``: against ``None`` it is identity; against a ``str`` both
+       are rendered with ``str()`` and compared lowercased (``True == "true"`` is True,
+       ``True == "1"`` is False); otherwise both go through ``bool()`` (``True == 1``).
+    2. Both are ``str``: case-insensitive (model casing varies; ``===`` is exact).
     3. Exactly one is a ``str``: False when the other is ``None`` (an unset variable never
-       equals the string ``"None"``), else a case-SENSITIVE ``str(a) == str(b)``.
+       equals the string ``"None"``), else ``str(a) == str(b)`` or numeric equality.
+    4. Otherwise Python equality or numeric equality (``1.0 == "1"``).
 
-    4. Otherwise: Python equality.
-
-    Rules 3 and 4 also accept numerically equal operands (``_numeric_equal``: ``1.0 == "1"``),
-    so ``==`` agrees with ``<=``/``>=`` on a number against a numeric string; those two accept
-    some pairs ``==`` refuses (see ``_numeric_equal``). A ``bool`` and two strings are never
-    numerically coerced: ``"01" == "1"`` is False, because zip codes and account numbers are
-    strings whose leading zeros matter.
-
-    Args:
-        a: First value to compare
-        b: Second value to compare
-
-    Returns:
-        bool: True if values are equal after coercion, False otherwise
-
-    Example:
-        >>> soft_equals("123", 123)
-        True
-        >>> soft_equals(True, 1)
-        True
-        >>> soft_equals(True, "true")
-        True
-        >>> soft_equals(True, "1")   # JavaScript says True; this does not
-        False
-        >>> soft_equals("hello", "hello")
-        True
+    A ``bool`` and two strings are never numerically coerced: ``"01" == "1"`` is False,
+    because zip codes and account numbers are strings whose leading zeros matter.
     """
-    # Boolean comparison — guard None, handle bool+string ("true"==True)
     if isinstance(a, bool) or isinstance(b, bool):
         if a is None or b is None:
             return a is b
-        # bool + string: compare via lowercase string (JSON booleans are lowercase)
+        # A bool against a string: compared as lowercase text (JSON booleans are lowercase).
         if isinstance(a, str) or isinstance(b, str):
             return str(a).lower() == str(b).lower()
         return bool(a) == bool(b)
 
-    # NOTE: == is intentionally case-insensitive for string comparisons to tolerate
-    # LLM output casing variation. Use === for case-sensitive string equality.
-    # Example: {"==": [{"var": "intent"}, "Purchase"]} matches "purchase" and "PURCHASE".
-    # String comparison — case-insensitive when BOTH are strings
-    # (LLMs often return "Yes"/"yes", "Buy"/"buy" inconsistently)
+    # Two strings compare case-insensitively on purpose (model casing varies).
     # Numerically equal operands are equal (`1.0 == "1"`), but never above the bool branch, never for two strings (`"01" != "1"`), never for None.
     if isinstance(a, str) and isinstance(b, str):
         return a.lower() == b.lower()
@@ -77,35 +39,11 @@ def soft_equals(a: Any, b: Any) -> bool:
             return False
         return str(a) == str(b) or _numeric_equal(a, b)
 
-    # Standard equality
     return bool(a == b) or _numeric_equal(a, b)
 
 
 def hard_equals(a: Any, b: Any) -> bool:
-    """
-    Implement the '===' operator for strict equality.
-
-    This comparison requires both type and value equality, similar to
-    JavaScript's strict equality operator.
-
-    Args:
-        a: First value to compare
-        b: Second value to compare
-
-    Returns:
-        bool: True if values are equal and same type, False otherwise
-
-    Example:
-        >>> hard_equals("123", 123)
-        False
-        >>> hard_equals(123, 123)
-        True
-        >>> hard_equals(True, 1)
-        False
-
-    Note:
-        Both the type and value must match exactly for this to return True.
-    """
+    """The ``===`` operator: True only for the same type and an equal value."""
     if type(a) is not type(b):
         return False
 
@@ -113,40 +51,14 @@ def hard_equals(a: Any, b: Any) -> bool:
 
 
 def less(a: Any, b: Any, *args: Any) -> bool:
+    """The ``<`` operator, chained: ``less(a, b, c)`` is ``a < b < c``.
+
+    A pair is compared as numbers when every string side is a plain number after
+    ``strip()`` (``_PLAIN_NUMBER_RE``: not "inf", "1_000" or non-ASCII digits), so
+    ``less("10", "2")`` is False; otherwise natively (``less("abc", "def")`` is True).
+    Never raises: operands that cannot be ordered give False.
     """
-    Implement the '<' operator with type coercion and chaining support.
-
-    This function supports chained comparisons like a < b < c by accepting
-    multiple arguments and verifying the entire chain.
-
-    Args:
-        a: First value to compare
-        b: Second value to compare
-        *args: Additional values for chained comparison (a < b < c < ...)
-
-    Returns:
-        bool: True if values satisfy the less-than relationship, False otherwise
-
-    Example:
-        >>> less(1, 2)
-        True
-        >>> less(1, 2, 3)  # Equivalent to 1 < 2 < 3
-        True
-        >>> less("10", "2")  # Numeric coercion: float("10") < float("2")
-        False
-
-    Note:
-        - Numeric conversion is attempted first: less("10", "2") compares
-          as float(10) < float(2) = False. A string side must be a plain number
-          (``_PLAIN_NUMBER_RE`` after ``strip()``: not "inf", "1_000" or
-          non-ASCII digits); otherwise native comparison is used:
-          less("abc", "def") = True.
-        - Chained comparisons evaluate left-to-right
-        - Never raises: operands that cannot be ordered at all (a ``TypeError``
-          from the native comparison) give False, and an ``int`` past float
-          range is compared as the exact ``int`` (``as_float``)
-    """
-    # A loop with an early exit, never a recursion (1000+ operands raised RecursionError); the coerced right side carries to the next pair.
+    # A loop with an early exit, never a recursion (a long chain would raise RecursionError); the coerced right side carries to the next pair.
     previous, current = a, b
     for position in range(len(args) + 1):
         previous, current = _coerce_for_order(previous, current)
@@ -164,13 +76,11 @@ def less(a: Any, b: Any, *args: Any) -> bool:
 def _coerce_for_order(a: Any, b: Any) -> tuple[Any, Any]:
     """The numeric coercion of one ordered pair, shared by every chain operator.
 
-    Interface contract: ``a``/``b`` any values; returns the pair as floats (or
-    the exact ``int`` past float range, ``as_float``) when each string side is
-    a plain number after ``strip()``, else the pair unchanged. Never raises.
+    Returns the pair as floats (or the exact ``int`` past float range, ``as_float``) when
+    each string side is a plain number after ``strip()``, else unchanged. Never raises.
     """
-    # Numeric conversion is attempted unless a string side is not a plain
-    # number: bare `float()` accepts "inf", "1_000" and non-ASCII digits that
-    # `==` refuses (D-048). Padding is trimmed, so " 25" still orders.
+    # Never bare `float()` on a string side: it accepts "inf", "1_000" and non-ASCII
+    # digits that `==` refuses. Padding is trimmed, so " 25" still orders.
     if all(
         not isinstance(side, str) or _PLAIN_NUMBER_RE.fullmatch(side.strip())
         for side in (a, b)
@@ -187,9 +97,7 @@ def _holds_pairwise(
 ) -> bool:
     """True when ``pair`` holds for every adjacent pair of ``a, b, *args``.
 
-    Interface contract: ``pair(x, y) -> bool`` is total (never raises). The
-    walk stops at the first pair that fails and copies nothing, so a chain of
-    any length costs one pass and no recursion depth.
+    ``pair`` must never raise. The walk stops at the first pair that fails.
     """
     # A loop with an early exit, as in `less`; never a recursive call per pair.
     if not pair(a, b):
@@ -203,18 +111,10 @@ def _holds_pairwise(
 
 
 def _numeric_equal(a: Any, b: Any) -> bool:
-    """True when both sides are ``float()``-able and equal (``1`` and ``"1.0"``).
+    """True when both sides are numbers and equal (``1`` and ``"1.0"``). Never raises.
 
-    Interface contract: ``a``/``b`` any values; never raises (an uncoercible side, ``None``
-    included, is not numerically equal). A ``str`` side must be a plain decimal or scientific
-    literal (``_PLAIN_NUMBER_RE``): ``"1_000"``, ``" 1 "`` and ``"inf"`` are not numbers.
-
-    Shared by ``soft_equals`` (rules 3-4 only: never two strings, never a ``bool``) and
-    ``<=``/``>=`` (any pair). The three agree on a number against a numeric string but NOT
-    everywhere: ``<=``/``>=`` also accept two numeric strings spelled differently
-    (``"01" <= "1"``, ``"1" >= "1.0"``) and a ``bool`` against a numeric string
-    (``True <= "1"``), all of which ``==`` rejects. ``<`` and ``>`` never use this helper, but
-    gate their own string operands the same way (padding trimmed).
+    ``soft_equals`` calls it only for its rules 3 and 4; ``<=`` and ``>=`` call it for any
+    pair, so they accept ``"01" <= "1"`` and ``True <= "1"``, which ``==`` rejects.
     """
     # A string operand must be a plain decimal or scientific literal; never bare `float()` (it accepts "1_000", " 1 ", "inf" and "nan").
     for side in (a, b):
@@ -227,16 +127,10 @@ def _numeric_equal(a: Any, b: Any) -> bool:
 
 
 def as_float(value: Any) -> Any:
-    """``float(value)``, or the exact ``int`` when it is past float range.
+    """``float(value)``, or the same ``int`` when it is past float range.
 
-    Interface contract: ``value`` any object; returns a ``float``, or the same
-    ``int`` when ``float()`` raises ``OverflowError`` (a 400-digit int an LLM
-    extraction can carry). Python orders and compares an ``int`` against a
-    ``float`` exactly, so the callers (``less`` and ``_numeric_equal``) stay
-    correct. Any other ``float()`` failure (``TypeError``, ``ValueError``) is
-    the caller's: both already catch it, and so does the ``min_value`` and
-    ``max_value`` range rule of ``engine/kinds/conversation/fields.py`` (a value
-    that is no number is skipped there).
+    Python compares an ``int`` with a ``float`` exactly, so the callers stay correct. A
+    ``TypeError`` or ``ValueError`` of ``float()`` is the caller's to catch.
     """
     try:
         return float(value)
@@ -247,8 +141,7 @@ def as_float(value: Any) -> Any:
 # JSON-style number text only: optional sign, digits with an optional
 # fraction (or a leading-dot fraction), optional exponent. No `_`, no
 # surrounding whitespace, no inf/nan, no hex. Used with `fullmatch`.
-# `re.ASCII`: `\d` must not match Unicode digits (Arabic-Indic "1000" == 1000
-# was True).
+# `re.ASCII`: `\d` must not match Unicode digits.
 _PLAIN_NUMBER_RE = re.compile(
     r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", re.ASCII
 )
@@ -257,11 +150,10 @@ _PLAIN_NUMBER_RE = re.compile(
 def _number(value: Any) -> float:
     """The one operand coercion of the arithmetic operators.
 
-    Interface contract: ``value`` any object; returns a ``float``. A ``str`` must be a plain
-    number after ``strip()`` (``_PLAIN_NUMBER_RE``, the rule ``<`` and ``>`` apply to a string
-    side: not "inf", "nan", "1_000" or non-ASCII digits), else ``ValueError`` whose text
-    names no value. Every other type goes through ``float()``, so ``None`` and containers raise
-    ``TypeError``. The caller is ``evaluate_logic``, which reads either error as UNDEFINED.
+    A ``str`` must be a plain number after ``strip()`` (``_PLAIN_NUMBER_RE``), else
+    ``ValueError`` whose text names no value. Every other type goes through ``float()``,
+    so ``None`` and containers raise ``TypeError``. ``evaluate_logic`` reads either
+    error as UNDEFINED.
     """
     # One numeric-string rule for every operand: never bare `float()`, never the offending value in the error text, never `core/coerce.py`.
     if isinstance(value, str):
@@ -273,31 +165,9 @@ def _number(value: Any) -> float:
 
 
 def less_or_equal(a: Any, b: Any, *args: Any) -> bool:
-    """
-    Implement the '<=' operator with type coercion and chaining support.
+    """The ``<=`` operator, chained: a pair holds by ``<``, ``==`` or numeric equality.
 
-    This function supports chained comparisons like a <= b <= c by accepting
-    multiple arguments and verifying the entire chain.
-
-    Args:
-        a: First value to compare
-        b: Second value to compare
-        *args: Additional values for chained comparison (a <= b <= c <= ...)
-
-    Returns:
-        bool: True if values satisfy the less-than-or-equal relationship, False otherwise
-
-    Example:
-        >>> less_or_equal(1, 2)
-        True
-        >>> less_or_equal(2, 2)
-        True
-        >>> less_or_equal(1, 2, 2, 3)  # Equivalent to 1 <= 2 <= 2 <= 3
-        True
-
-    Note:
-        Uses less(), soft_equals() and numeric equality (``1 <= "1.0"`` is True).
-        Supports the same type coercion as the less() function.
+    So ``1 <= "1.0"`` is True. The coercion is that of ``less``.
     """
     return _holds_pairwise(_less_or_equal_pair, a, b, args)
 
@@ -320,10 +190,10 @@ def _greater_or_equal_pair(a: Any, b: Any) -> bool:
 
 
 def greater(a: Any, b: Any, *args: Any) -> bool:
-    """Implement '>' with chaining support (a > b > c)."""
+    """The ``>`` operator, chained: ``greater(a, b, c)`` is ``a > b > c``."""
     return _holds_pairwise(_greater_pair, a, b, args)
 
 
 def greater_or_equal(a: Any, b: Any, *args: Any) -> bool:
-    """Implement '>=' with chaining support (a >= b >= c)."""
+    """The ``>=`` operator, chained: a pair holds by ``>``, ``==`` or numeric equality."""
     return _holds_pairwise(_greater_or_equal_pair, a, b, args)

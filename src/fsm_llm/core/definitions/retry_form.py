@@ -1,29 +1,17 @@
-"""The ``retry`` derived form (gospel 2.6): wrap a ``call`` with a visit bound and a backoff.
+"""The ``retry`` derived form: wrap a ``call`` with a visit bound and a backoff.
 
-A state ``S`` with ``{"retry": {"call": C, "max_attempts": N, "backoff_seconds": B},
-"transitions": T}`` becomes, before anything is validated, a call state plus one or two helpers:
+A state ``S`` with ``{"retry": {"call": C, "max_attempts": N, "backoff_seconds": B}}`` becomes,
+before anything is validated, a call state plus one or two helpers:
 
-- ``S`` applies the wrapped call ``C``. Its ``on_failure`` becomes ``S__backoff`` (with a backoff)
-  or ``S__gate`` (with none), and every author transition that went to ``C``'s declared
-  ``on_failure`` is rerouted the same way, so a failed call reaches the retry decision and never
-  the author's failure state directly. The author's other transitions stay.
-- ``S__backoff`` (only with ``backoff_seconds``) is a pure-deadline ``wait`` of that many seconds
-  whose ``on_timeout`` and ``on_failure`` both go to ``S__gate``. A backoff SUSPENDS the run
-  (``awaiting_notice``) until something touches it; core starts no timer.
-- ``S__gate`` is a silent state: its retry edge goes back to ``S`` while ``visits.S`` is below
-  ``max_attempts``, and its unconditional give-up edge goes to ``C``'s declared ``on_failure``
-  otherwise. So the call runs at most ``max_attempts`` times and the last failure is the author's.
+- ``S`` applies ``C``. Its ``on_failure``, and every author transition to ``C``'s declared
+  ``on_failure``, is rerouted to ``S__backoff`` (with a backoff) or ``S__gate``, so a failed
+  call reaches the retry decision first.
+- ``S__backoff`` is a pure-deadline ``wait`` whose ``on_timeout`` and ``on_failure`` both go to
+  ``S__gate``. It SUSPENDS the run until something touches it; core starts no timer.
+- ``S__gate`` is silent: back to ``S`` while ``visits.S`` is below ``max_attempts``, else to
+  ``C``'s declared ``on_failure``. So the call runs at most ``max_attempts`` times.
 
 Core names no executable: the wrapped call may target any name the host resolves.
-
-Interface contract (callers: ``FSMDefinition`` and ``core.loaders.expand_if_template``):
-
-- ``holds_retry(data) -> bool``: whether *data* is a definition dict with such a state.
-- ``expand_retry_states(data) -> dict``: *data* itself when it holds none (same object), else a
-  new dict with the expanded states; *data* is never mutated. Raises ``ValueError`` naming the
-  state for a field that is not a ``RetryConfig``, a role, a terminal state, a spawn, a declared
-  ``on_failure`` that is no transition target, or an emitted id the definition already uses.
-  Idempotent: an expanded dict holds no ``retry`` field.
 """
 
 from __future__ import annotations
@@ -210,7 +198,12 @@ def _emitted(
 
 
 def expand_retry_states(data: dict[str, Any]) -> dict[str, Any]:
-    """*data* with every ``retry`` state expanded (see the module docstring)."""
+    """*data* with every ``retry`` state expanded; *data* itself when it holds none.
+
+    Never mutates *data*. Raises ``ValueError`` naming the state for a field that is not a
+    ``RetryConfig``, a role, a terminal state, a spawn, a declared ``on_failure`` that is no
+    transition target, or an emitted id the definition already uses.
+    """
     if not holds_retry(data):
         return data
     states: dict[str, Any] = {}

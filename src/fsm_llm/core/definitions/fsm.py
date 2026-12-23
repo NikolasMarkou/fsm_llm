@@ -47,11 +47,7 @@ def _kind_result_keys(definition: FSMDefinition) -> frozenset[str]:
 def result_key_names(definition: FSMDefinition) -> frozenset[str]:
     """The keys that hold the outcome of a form: the ``result_key`` of every state whose kind
     has one, and what a ``synthesize`` form writes on arrival (the author's ``result_key``).
-    No extraction channel may write one, classification included.
-
-    Takes a loaded definition, returns a new frozenset (empty for a definition with no such
-    state), never raises.
-    """
+    No extraction channel may write one, classification included."""
     written_by_a_form = {
         key
         for state in definition.states.values()
@@ -65,9 +61,8 @@ def handler_only_names(definition: FSMDefinition) -> frozenset[str]:
     """Keys no field or bulk extraction may write: the FSM author's ``handler_only_keys``
     plus ``result_key_names``.
 
-    The one answer of the engine and the flow analyses. Classification is a separate channel: it
-    may write a LISTED key and never a result key (do not close a listed key to it). Takes a
-    loaded definition, returns a new frozenset, never raises.
+    Classification is a separate channel: it may write a LISTED key and never a result key
+    (do not close a listed key to it).
     """
     return frozenset(definition.handler_only_keys) | result_key_names(definition)
 
@@ -77,12 +72,8 @@ def reachable_from(
 ) -> set[str]:
     """Every node reachable from ``starts`` along ``adjacency``, starts included.
 
-    The one graph walk of the FSM tooling (forward reachability for the
-    definition, the validator and the artifact builders; pass a reversed
-    adjacency for "can reach"). Contract: ``adjacency`` maps a node to the
-    nodes it points at; a node missing from it, or a target that is not a key,
-    is reached but has no successors (no ``KeyError``); an empty or ``None``
-    target is the caller's to drop. Returns a new set. Breadth-first, O(V + E).
+    The one graph walk of the FSM tooling; pass a reversed adjacency for "can reach". A
+    node missing from ``adjacency`` is reached but has no successors (no ``KeyError``).
     """
     reached = set(starts)
     queue = deque(reached)
@@ -114,9 +105,9 @@ def orphaned_states_message(orphans: Iterable[str]) -> str:
 # report each defect once (it skips a message a `Schema:` error already says).
 
 
-# Definition objects whose schema-version findings were already logged
-# (D-003), keyed by identity. The value is weak: the entry vanishes when the
-# object is collected, so a recycled id can never suppress a new definition.
+# Definition objects whose schema-version findings were already logged, keyed by
+# identity. The value is weak: the entry vanishes when the object is collected, so a
+# recycled id can never suppress a new definition.
 _REPORTED_DEFINITIONS: weakref.WeakValueDictionary[int, FSMDefinition] = (
     weakref.WeakValueDictionary()
 )
@@ -125,8 +116,7 @@ _REPORTED_DEFINITIONS: weakref.WeakValueDictionary[int, FSMDefinition] = (
 def _first_report(definition: FSMDefinition) -> bool:
     """True the first time `definition` is seen, False on every later call.
 
-    Private to `FSMDefinition.validate_fsm_structure`; never raises. The flag
-    lives outside the model so equality, `model_dump` and `fsm_id` are untouched.
+    The flag lives outside the model so equality, `model_dump` and `fsm_id` are untouched.
     """
     key = id(definition)
     if _REPORTED_DEFINITIONS.get(key) is definition:
@@ -184,13 +174,11 @@ class FSMDefinition(BaseModel):
         ),
     )
 
-    # Plan 32019baf D-001 (roles per phase, definition version 4.4): names and operator
-    # text only (`Role`); the objects behind the names are the host's, never here. Empty by
-    # default, so a definition with no role keeps its `fsm_id`. The loader rule is
-    # `role.role_problem`, called from `validate_fsm_structure`: do NOT add a
-    # validator-only role check (`FSMValidator` inherits the loader's error as a schema
-    # error and may never be stricter), and do NOT let a role carry a callable, a grant or
-    # a provider model id.
+    # Names and operator text only (`Role`); the objects behind the names are the host's.
+    # Empty by default, so a definition with no role keeps its `fsm_id`. The loader rule is
+    # `role.role_problem`: do NOT add a validator-only role check (`FSMValidator` may never
+    # be stricter than the loader), and do NOT let a role carry a callable, a grant or a
+    # provider model id.
     roles: dict[str, Role] = Field(
         default_factory=dict,
         description=(
@@ -199,11 +187,11 @@ class FSMDefinition(BaseModel):
         ),
     )
 
-    # Plan 31d45e86 D-021: the one reader-side upgrade step (`legacy.read_older_definition`):
-    # a dict that declares a 4.x `version` and holds the old state field `completion` loads as
-    # `llm`, once, before validation, so no second code path reaches the engine. Do NOT widen
-    # it to another field or to an omitted version: a 5.0 file with `completion` is refused by
-    # `State`, and `fsm-llm-validate --upgrade` is the one place a file is rewritten.
+    # The one reader-side upgrade step (`legacy.read_older_definition`): a dict that declares
+    # a 4.x `version` and holds the old state field `completion` loads as `llm`, once, before
+    # validation. Do NOT widen it to another field or to an omitted version: a 5.0 file with
+    # `completion` is refused by `State`, and `fsm-llm-validate --upgrade` is the one place a
+    # file is rewritten.
     @model_validator(mode="before")
     @classmethod
     def _read_older_shape(cls, data: Any) -> Any:
@@ -231,21 +219,18 @@ class FSMDefinition(BaseModel):
 
     @model_validator(mode="after")
     def validate_fsm_structure(self) -> FSMDefinition:
-        """Comprehensive FSM validation for the 2-pass architecture."""
+        """The load rules of a whole definition: structure, kinds, arrival and roles."""
         logger.debug(f"Validating FSM: {self.name}")
 
-        # Basic structure validation
         if self.initial_state not in self.states:
             raise ValueError(unknown_initial_state_message(self.initial_state))
 
-        # Validate state.id matches dict key
         for state_id, state in self.states.items():
             if state.id != state_id:
                 raise ValueError(
                     f"State id '{state.id}' does not match dict key '{state_id}'"
                 )
 
-        # Validate all transitions
         for state_id, state in self.states.items():
             for transition in state.transitions:
                 if transition.target_state not in self.states:
@@ -253,7 +238,6 @@ class FSMDefinition(BaseModel):
                         dangling_transition_message(state_id, transition.target_state)
                     )
 
-        # Terminal state validation
         terminal_states = {
             state_id for state_id, state in self.states.items() if not state.transitions
         }
@@ -261,7 +245,6 @@ class FSMDefinition(BaseModel):
         if not terminal_states:
             raise ValueError("FSM must have at least one terminal state")
 
-        # Reachability validation
         reachable_states = reachable_from(
             {
                 state_id: [t.target_state for t in state.transitions]
@@ -274,7 +257,6 @@ class FSMDefinition(BaseModel):
         if orphaned_states:
             raise ValueError(orphaned_states_message(orphaned_states))
 
-        # Validate terminal state reachability
         reachable_terminals = terminal_states.intersection(reachable_states)
         if not reachable_terminals:
             raise ValueError("No terminal states are reachable from initial state")
@@ -300,16 +282,13 @@ class FSMDefinition(BaseModel):
         logger.debug(f"FSM '{self.name}' validation successful")
         return self
 
-    # The edge rules of a result-key state stay in the LOADER (they need the whole
-    # FSM and `FSMValidator` may never be stricter than the loader: do NOT move
-    # this call to core/verify/). They are the `check_definition` hook of each
-    # kind in state_kinds.py; the comment in `kind_call` says what the
-    # rules must keep. The real evaluator and `logic_referenced_keys` are handed
-    # in because that leaf module cannot import them.
+    # The edge rules of a result-key state stay in the LOADER (they need the whole FSM and
+    # `FSMValidator` may never be stricter than the loader: do NOT move this call to
+    # core/verify/). The real evaluator and `logic_referenced_keys` are handed in because
+    # the kind modules cannot import them.
     def _check_kind_rules(self) -> None:
-        """Cross-state rules of the state kinds (a call state's edges and
-        host keys), each asked of the kind registry; see
-        ``state_kinds.definition_problem``."""
+        """Cross-state rules of the state kinds (a call state's edges and host keys),
+        each asked of the kind registry (``state_kinds.definition_problem``)."""
         from fsm_llm.core.transition_evaluator import (
             TransitionEvaluator,  # circular at import
         )
@@ -330,12 +309,8 @@ def sorted_json_digest(value: Any) -> tuple[str, str]:
 
 
 def definition_canonical(definition: FSMDefinition) -> tuple[str, str]:
-    """``(digest, canonical text)`` of *definition*: the one identity recipe.
-
-    The text is ``json.dumps`` of ``model_dump(exclude_defaults=True)`` with
-    sorted keys and the digest is the 64-hex sha256 of that very text. Takes a
-    loaded definition.
-    """
+    """``(digest, canonical text)`` of *definition*: the one identity recipe
+    (``sorted_json_digest`` of ``model_dump(exclude_defaults=True)``)."""
     # The hash covers `model_dump(exclude_defaults=True)` so a new optional field changes no id; never the full dump, `exclude_unset` or `exclude_none`.
     return sorted_json_digest(definition.model_dump(exclude_defaults=True))
 
@@ -394,10 +369,8 @@ class Conversation(BaseModel):
     def _clipped(self, message: str) -> str:
         """``message`` cut to ``max_message_length``, ending in the truncation suffix.
 
-        Contract: a message within the limit is returned unchanged; a longer
-        one ends in ``MESSAGE_TRUNCATION_SUFFIX`` and is exactly
-        ``max_message_length`` long, or is a bare cut when the limit is not
-        longer than the suffix. The one truncation rule of both ``add_*``.
+        A cut message is exactly ``max_message_length`` long, or a bare cut when the
+        limit is not longer than the suffix. The one truncation rule of both ``add_*``.
         """
         limit = self.max_message_length
         if len(message) <= limit:
@@ -419,15 +392,10 @@ class Conversation(BaseModel):
         self._maintain_history_size()
 
     def get_recent(self, n: int | None = None) -> list[dict[str, str]]:
-        """Get recent conversation messages.
+        """The last ``n * 2`` messages (``n`` defaults to ``max_history_size``).
 
-        Args:
-            n: Number of exchange pairs (each pair = 1 user + 1 system message)
-               to return. Returns the last ``n * 2`` individual messages (a
-               window of messages, not of pairs: a silent state adds no reply
-               and a step adds no user message, so the window can hold fewer
-               than ``n`` turns). If fewer than ``n * 2`` messages exist, all
-               are returned. Defaults to max_history_size.
+        A window of messages, not of pairs: a silent state adds no reply and a step adds
+        no user message, so it can hold fewer than ``n`` turns.
         """
         if n is None:
             n = self.max_history_size
@@ -435,25 +403,13 @@ class Conversation(BaseModel):
         if n <= 0:
             return []
 
-        # Each exchange is assumed to be a user+system pair (2 messages).
-        # If the conversation has an odd number of messages (e.g., user sent
-        # but system hasn't replied yet), this may return a partial pair.
         return self.exchanges[-n * 2 :]
 
     def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:
-        """Search conversation history for exchanges matching a query.
+        """The exchanges that contain ``query`` (case-insensitive), most recent first.
 
-        Performs case-insensitive substring matching on all exchange
-        messages (both user and system). It searches ``exchanges`` only: the
-        ``summary`` (the digest of the exchanges trimmed from history) is not
-        searched, so text that was trimmed away is not found.
-
-        Args:
-            query: Search string.
-            limit: Maximum number of matching exchanges to return.
-
-        Returns:
-            List of matching exchange dicts, most recent first.
+        At most ``limit`` are returned. Only ``exchanges`` are searched, never the
+        ``summary``, so text that was trimmed from history is not found.
         """
         if not query:
             return []
@@ -461,7 +417,6 @@ class Conversation(BaseModel):
         query_lower = query.lower()
         matches: list[dict[str, str]] = []
 
-        # Search exchanges in reverse (most recent first)
         for exchange in reversed(self.exchanges):
             if len(matches) >= limit:
                 break
@@ -475,26 +430,12 @@ class Conversation(BaseModel):
     def get_summary_and_recent(
         self, n: int | None = None
     ) -> tuple[str | None, list[dict[str, str]]]:
-        """Get conversation summary (if any) and recent exchanges.
-
-        Convenience method for prompt builders that want to include
-        both the compressed summary of older history and the recent
-        exchange window.
-
-        Args:
-            n: Number of recent exchanges. Defaults to max_history_size.
-
-        Returns:
-            Tuple of (summary_text_or_None, recent_exchanges).
-        """
+        """``(summary or None, get_recent(n))`` for a prompt builder."""
         return self.summary, self.get_recent(n)
 
     def _maintain_history_size(self) -> None:
-        """Trim history to max_history_size exchanges (each = 2 messages).
-
-        When trimming, captures a simple text summary of the removed
-        exchanges to preserve context that would otherwise be lost.
-        """
+        """Trim history to ``max_history_size`` exchanges (each is 2 messages) and fold
+        what was removed into the summary."""
         limit = self.max_history_size * 2
         if limit == 0:
             self._append_to_summary(self.exchanges)
@@ -506,12 +447,8 @@ class Conversation(BaseModel):
             self.exchanges = self.exchanges[-limit:]
 
     def _append_to_summary(self, trimmed_exchanges: list[dict[str, str]]) -> None:
-        """Append trimmed exchanges to the conversation summary.
-
-        Produces a compact text representation of the trimmed exchanges
-        and appends it to the existing summary (if any). Caps total
-        summary length at ``CONVERSATION_SUMMARY_MAX_CHARS`` characters.
-        """
+        """Append one compact line of the trimmed exchanges to the summary, capped at
+        ``CONVERSATION_SUMMARY_MAX_CHARS`` characters."""
         if not trimmed_exchanges:
             return
 
@@ -589,26 +526,18 @@ class FSMContext(BaseModel):
         super().__init__(**data)
 
     def update(self, new_data: dict[str, Any]) -> None:
-        """Update context with new data.
-
-        Writes exactly the keys of ``new_data``, internal-prefix keys included
-        (no warning: see the comment below).
-        """
+        """Write exactly the keys of ``new_data``, internal-prefix keys included."""
         # No WARNING for an internal-prefix key here: every caller writes it by name through a public path; guard a new accidental-write path at that path.
         if new_data:
             logger.debug(f"Updating context with keys: {list(new_data.keys())}")
             self.data.update(new_data)
 
     def get_merged_data(self) -> dict[str, Any]:
-        """Non-hidden WorkingMemory buffers under the flat ``data`` dict.
+        """A new dict: the non-hidden WorkingMemory buffers overlaid by ``data``.
 
-        Returns a new dict: ``working_memory.get_all_data()`` (hidden buffers
-        never included) overlaid by ``data`` (``data`` wins on collision).
-        Internal-prefix keys are NOT stripped, so the result is a drop-in
-        for ``data`` wherever a consumer applies its own filter (the
-        transition evaluator, the Pass-2 prompt builder). Without working
-        memory, or with empty buffers, it equals ``dict(data)`` in content
-        and key order. Never raises.
+        ``data`` wins on collision and internal-prefix keys are NOT stripped, so the
+        result is a drop-in for ``data`` wherever a consumer applies its own filter.
+        Without working memory it equals ``dict(data)``.
         """
         # The one working-memory-under-data merge of every decision point: a buffer value never overrides context.data and hidden buffers are never merged.
         if self.working_memory is not None and hasattr(

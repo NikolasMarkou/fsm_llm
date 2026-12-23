@@ -1,40 +1,16 @@
 """The graph body of an executable: an FSM, or a template with options, variants and agent data.
 
-``GraphBody`` holds exactly one of ``fsm`` and ``extends`` (the id of a base pattern),
-``options_schema`` and ``options`` (the typed values a caller may give, and their defaults),
-``variants`` (named RFC 6902 patches), ``agent`` (how an agent runs the FSM) and ``strategy``
-(how reasoning selects and reads it). A body that carries template fields or ``agent`` is a
-pattern; ``executable.adapter_label`` says which. This module holds the models and the pure
-functions that turn a body and its options into a fresh FSM dict. The envelope class is in
-``executable``, which imports this module, and the instantiation entry points in
-``executable_instance``, which turns ``PatternBodyError`` into ``InstantiationError``. This
-module imports neither.
-
-The template:
-
 - An option reaches the FSM one way only: a ``body.fsm`` with a ``template`` header reads it
-  by an expression, ``{"$": {"var": "options.<name>"}}`` (``core.definitions.expand``). A
-  ``{{name}}`` variable is a different, text-only channel.
-- ``options_schema`` is a closed subset (``OptionSpec``): ``string``, ``integer``,
-  ``number``, ``boolean`` and ``array``; the entries of an array are scalars, FLAT objects
-  (scalar ``properties``, every one required, no extra key) or ``json`` (any NESTED JSON
-  value up to ``MAX_JSON_DEPTH`` levels and ``MAX_JSON_NODES`` values). Bounds are
-  ``minimum``, ``maximum``, ``maxLength``, ``maxItems`` and ``enum``; there is no ``$ref``
-  and no top-level ``object``. Values are checked strictly (a bool is no integer), and an
-  option with no entry in ``options`` has no default and is required.
+  by an expression, ``{"$": {"var": "options.<name>"}}``. A ``{{name}}`` variable is a
+  different, text-only channel.
+- ``options_schema`` is a closed subset (``OptionSpec``): no ``$ref`` and no top-level
+  ``object``. Values are checked strictly (a bool is no integer), and an option with no entry
+  in ``options`` has no default and is required.
 - ``variants`` are chosen only by the caller of ``instantiate_body``, never by an option,
   and applied one patch each in DECLARATION order, before anything is filled or expanded.
 
-Interface contract:
-
-- ``resolve_options(body, given) -> dict``: every option (given, else default), validated;
-  ``given`` is never mutated.
-- ``apply_variants(body, selected) -> dict``: a new dict when a variant ran, else
-  ``body.fsm`` itself (read only).
-
-The walks are iterative. Refusals are ``PatternBodyError`` (an ``FSMError`` and a
-``ValueError``) with a message that names options, variants and paths, never a value. Lazy:
-nothing at ``import fsm_llm`` loads this module.
+Refusals are ``PatternBodyError`` with a message that names options, variants and paths,
+never a value. This module imports neither ``executable`` nor ``executable_instance``.
 """
 
 from __future__ import annotations
@@ -83,10 +59,8 @@ MAX_OPTIONS = 64
 MAX_VARIANTS = 16
 MAX_OPTION_TEXT_CHARS = 10_000  # longest string option, and the cap of ``maxLength``
 MAX_OPTION_ITEMS = 256  # most entries of a list option, and the cap of ``maxItems``
-MAX_ITEM_PROPERTIES = (
-    16  # most properties of the object entries of a list option (D-016)
-)
-MAX_JSON_DEPTH = 24  # levels of one ``json`` entry (D-021)
+MAX_ITEM_PROPERTIES = 16  # most properties of the object entries of a list option
+MAX_JSON_DEPTH = 24  # levels of one ``json`` entry
 MAX_JSON_NODES = 20_000  # values of one ``json`` entry, containers included
 MAX_VARIANT_OPS = 64
 MAX_VARIANT_CHARS = 200_000
@@ -429,7 +403,7 @@ class GraphBody(_Model):
             raise ValueError(
                 "a strategy declaration does not go with template fields or agent"
             )
-        if self.extends is not None:  # a preset (D-033): the base owns the template
+        if self.extends is not None:  # a preset: the base owns the template
             if self.variants or self.agent is not None:
                 raise ValueError("a preset adds only options")
             for name in set(self.options) & set(properties):
@@ -498,8 +472,8 @@ def apply_variants(body: GraphBody, selected: Sequence[str]) -> dict[str, Any]:
     """The FSM of *body* with the *selected* variants applied in declaration order.
 
     One ``apply_json_patch`` per variant. Returns ``body.fsm`` itself when nothing is selected
-    (read only: the instantiation copies it). Raises ``PatternBodyError`` for an undeclared name or a
-    refused patch (the patch code and the variant name, never text of the patch).
+    (read only: the instantiation copies it). Raises ``PatternBodyError`` for an undeclared
+    name or a refused patch (the patch code and the variant name, never text of the patch).
     """
     assert body.fsm is not None
     if bad := [n for n in selected if not isinstance(n, str)]:

@@ -1,50 +1,18 @@
 """The configuration model of the ``wait`` form: a state that waits for a notice (``State.wait``).
 
-Interface contract:
+A ``wait`` state stops the run until a NOTICE arrives from outside the graph or a deadline
+passes, records it under ``result_key`` and routes on that record. Core only LOADS it, and a
+model-written document may not hold one (G5, V7). The fields:
 
-- ``WaitStateConfig`` (frozen, extras refused; definition version 5.0). A ``wait`` state stops
-  the run until a NOTICE of its name arrives from outside the graph, records it under
-  ``result_key`` and routes on that record. Fields:
-
-  - ``notice``: the name of the notice, an ASCII identifier (``ASCII_IDENTIFIER_PATTERN``) of
-    at most ``WAIT_NOTICE_MAX_LENGTH`` characters. Exactly one of ``notice`` and ``notices``, or
-    NEITHER for a pure-deadline wait (gospel 2.3: a wait suspends until a notice OR a deadline);
-    that form requires ``timeout_seconds`` and ``on_timeout`` and takes no payload (no
-    ``returns`` and no ``correlation_key``).
-  - ``notices``: 1 to ``WAIT_MAX_NOTICES`` DISTINCT names of that shape, the several-notice form
-    (plan b437dce8 step 6). The state collects the first matching notice of each name, in
-    arrival order, until ``mode`` is met. The ``correlation_key`` rule applies to every notice.
-  - ``mode`` (``notices`` only): ``"any"`` (one notice), ``"all"`` (every name; the default) or
-    ``{"count": n}`` (``n`` names, 1 to the length of ``notices``).
-  - ``correlation_key`` (optional): the context key whose value the correlation of a notice
-    must equal for this state to take it. A public, non-reserved, non-secret key name, the
-    rule of a call's ``choose.key``; the state READS it (``KindSpec.read_keys``).
-  - ``returns``: ``{parent key: output}``. A parent key is a public, non-reserved, non-secret
-    name and never an internal one. An output is ``value`` (the whole payload of the notice)
-    or ``value.<field>`` (one key of a payload that is an object; the rest of the name is one
-    key, not a path), the outputs of a tool a ``call`` state applies. With ``notices`` the only
-    output is ``value``: the list of ``{notice, payload}`` entries in arrival order.
-  - ``on_failure`` (required): a state id one transition of the state reaches (the kind's
-    ``check_state``).
-  - ``timeout_seconds`` and ``on_timeout`` (plan b437dce8 step 7, D-003, D-013; both or neither):
-    a finite number above 0, at most ``WAIT_MAX_TIMEOUT_SECONDS``, and the state id the wait goes
-    to when that long passed with its notices not met; the state must be one transition of the
-    state reaches (the kind's ``check_state``). The engine writes a wall-clock ``deadline`` into
-    the ``running`` record on arrival and checks it lazily, whenever the run is touched (no timer,
-    no thread): a spent deadline ends the wait ``failed/budget_spent`` (the partial list of a
-    several-notice wait kept as ``value``), and the loader requires the edge to ``on_timeout`` to
-    WIN on that record, the edge to ``on_failure`` on the other failures.
-  - ``result_key`` (default ``wait_result``): the public, non-reserved key the record is
-    written to; none of the return keys and not the correlation key. The pipeline makes it
-    handler-only (``KindSpec.result_key``).
-
-  The model also gives ``notice_names`` (the names, one or several), ``is_multi`` and ``needed``
-  (how many notices complete the state). A bad field raises pydantic's ``ValidationError``; the
-  model reads no context, clock or model. With no timeout a wait waits until its notice arrives
-  or the host cancels the run (plan 9ee64bbc D-009). Core only LOADS it: the loader judges the
-  state's edges by the result-edge rule of ``core/kind_call.py`` (``wait_edge_rule``), and a
-  model-written document may not hold a wait state (G5 through
-  ``KindSpec.raw_declared_targets``, V7).
+- ``notice`` or ``notices`` (1 to ``WAIT_MAX_NOTICES`` distinct names, collected in arrival
+  order until ``mode`` is met: ``"any"``, ``"all"`` (default) or ``{"count": n}``), or NEITHER
+  for a pure-deadline wait, which needs the timeout pair and takes no payload.
+- ``correlation_key``: the context key whose value the correlation of a notice must equal.
+- ``returns``: ``{parent key: output}``; a parent key is public, never internal; an output is
+  ``value`` (the payload) or ``value.<field>``; with ``notices`` only ``value`` (the list of
+  ``{notice, payload}`` entries).
+- ``on_failure`` (required), and ``timeout_seconds`` with ``on_timeout`` (both or neither): a
+  spent deadline ends the wait ``failed/budget_spent``, checked lazily (no timer, no thread).
 """
 
 from __future__ import annotations
@@ -197,9 +165,9 @@ class WaitStateConfig(BaseModel):
         if notice_forms > 1:
             raise ValueError("wait needs exactly one of notice and notices")
         if notice_forms == 0:
-            # Gospel 2.3: a wait suspends until a notice OR a deadline. No notice: it is a pure
-            # deadline, so timeout_seconds and on_timeout are required and there is no payload
-            # to return or correlate.
+            # A wait suspends until a notice OR a deadline. No notice: it is a pure deadline,
+            # so timeout_seconds and on_timeout are required and there is no payload to
+            # return or correlate.
             if self.timeout_seconds is None or self.on_timeout is None:
                 raise ValueError(
                     "a wait with no notice needs timeout_seconds and on_timeout "

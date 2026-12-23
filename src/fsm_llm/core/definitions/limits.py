@@ -57,8 +57,8 @@ DEFAULT_SYNTHESIZE_MAX_STEPS = 40
 SYNTHESIZE_GOAL_MAX_LENGTH = 2000
 SYNTHESIZE_KEY_MAX_LENGTH = 100
 
-#: The ``retry`` derived form (gospel 2.6): the default attempt bound and the ``origin`` of the
-#: states it is expanded into.
+#: The ``retry`` derived form: the default attempt bound and the ``origin`` of the states it
+#: is expanded into.
 DEFAULT_RETRY_MAX_ATTEMPTS = 3
 RETRY_ORIGIN = "retry"
 
@@ -88,19 +88,19 @@ WAIT_MAX_TIMEOUT_SECONDS = 30 * 24 * 3600.0
 #: joins it and the team rules of ``check_fsm`` read it.
 NOTICE_CALL_DONE = "call_done"
 
-#: The caps of a ``call`` state that ``spawn``s its target as a run of its own (plan b437dce8 step 11):
-#: the most notices its ``inbox`` pre-loads into the child, the most characters of compact JSON one
-#: payload of them may hold, and the deepest nesting of that data; here, not in ``constants.py``
-#: (pinned), like the other form caps.
+#: The caps of a ``call`` state that ``spawn``s its target as a run of its own: the most
+#: notices its ``inbox`` pre-loads into the child, the most characters of compact JSON one
+#: payload of them may hold, and the deepest nesting of that data; here, not in
+#: ``constants.py`` (pinned), like the other form caps.
 SPAWN_MAX_INBOX = 8
 SPAWN_INBOX_PAYLOAD_MAX_CHARS = 10_000
 SPAWN_INBOX_PAYLOAD_MAX_DEPTH = 8
 
-#: The bounds of a ``call`` state that evaluates a graph VALUE (``call.eval``, plan b437dce8 step
-#: 21): how deep evaluated graphs may nest (a root's eval frame is depth 1), what one value may
-#: hold before it is read at all (characters of its texts and keys, nodes, nesting), the turn
-#: budget of an evaluated frame whose call sets no ``max_steps``, and the size of the cache of
-#: judged digests; here, not in ``constants.py`` (pinned), like the other form caps.
+#: The bounds of a ``call`` state that evaluates a graph VALUE (``call.eval``): how deep
+#: evaluated graphs may nest (a root's eval frame is depth 1), what one value may hold before
+#: it is read at all (characters of its texts and keys, nodes, nesting), the turn budget of
+#: an evaluated frame whose call sets no ``max_steps``, and the size of the cache of judged
+#: digests; here, not in ``constants.py`` (pinned), like the other form caps.
 MAX_EVAL_DEPTH = 3
 EVAL_GRAPH_MAX_CHARS = 200_000
 EVAL_GRAPH_MAX_NODES = 20_000

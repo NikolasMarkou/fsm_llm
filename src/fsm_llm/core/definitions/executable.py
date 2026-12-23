@@ -1,13 +1,9 @@
 """The executable envelope: one JSON document that wraps a runnable body (V1 of its load).
 
-An executable is a header (``schema``, ``schema_version``, ``id``, ``version``, ``name``,
-``description``, ``contract``, ``requires``, ``capabilities``, ``lifecycle``, ``variables``,
-``metadata``) and a ``body``, the graph body of ``executable_pattern`` (``GraphBody``). No
-field names a kind: ``adapter_label`` reads it off the shape. The ``workflow`` body of an older
-release is refused in one line (``WORKFLOW_REFUSAL``). ``FSMDefinition`` and ``State`` have no
-field for any of this: ``body.fsm`` is the FSM dict, checked by the body loader (V2,
-``core.verify.executable``) and loaded by ``instantiate_envelope`` exactly as ``API`` loads
-it.
+An executable is a header and a ``body``, the ``GraphBody`` of ``executable_pattern``. No
+field names a kind: ``adapter_label`` reads it off the shape. ``FSMDefinition`` and ``State``
+have no field for any of this: ``body.fsm`` is the FSM dict, checked by the body loader
+(``core.verify.executable``) and loaded by ``instantiate_envelope`` exactly as ``API`` does.
 
 ``lifecycle``, ``capabilities``, ``contract`` and ``requires`` are CLAIMS of the document,
 never authorization. Document text is data: nothing here executes, imports or resolves it by
@@ -15,33 +11,7 @@ name. A caller's input is data too: ``contract.input_templates`` render caller a
 into an input VALUE, and ``variables`` are operator values that may not be named like an
 input.
 
-The two identities (the digest of the document as written, and of the instantiated body) and
-the instantiation are in ``executable_instance``, which imports this module; this module
-never imports it.
-
-Interface contract:
-
-- ``parse_executable(data) -> ExecutableEnvelope``: raises ``ExecutableDocumentError`` (its
-  ``problems`` hold one line per refusal) for a non-mapping, a document nested deeper than
-  ``MAX_DOCUMENT_DEPTH`` or any model error, and nothing else.
-- ``adapter_label(document)``: the adapter label (``fsm``, ``strategy``, ``procedure`` or
-  ``pattern``) of an envelope or a raw document; ``workflow`` for a raw document with the
-  removed body, which no envelope has.
-- ``has_workflow_body(document)``: whether a raw document has the removed ``workflow`` body
-  (``WORKFLOW_REFUSAL`` is the line a loader gives it). Never raises.
-- ``is_envelope_1x(document)``: whether a raw document is of format 1.x, which no model here
-  reads (``ENVELOPE_1X_REFUSAL`` is the line a loader gives it). Never raises.
-- ``newer_envelope_fields(envelope)``: findings for fields newer than the declared
-  ``schema_version`` (its own table, never ``schema.newer_fields``, which reads
-  ``.version``).
-- ``executable_json_schema()`` and ``schema_text()``: the generated JSON Schema and its
-  canonical text. ``SCHEMA_PATH`` is the shipped file, written by
-  ``python -m tests.executables_corpus --write`` and held equal to the models by a test (its
-  bytes depend on the pinned pydantic).
-- ``scan_placeholders(node)``: the ``{{name}}`` placeholders in the leaves and in the keys.
-
-Imported by name (``from fsm_llm.core.definitions.executable import parse_executable``);
-neither ``fsm_llm/__init__.py`` nor ``core/definitions/__init__.py`` imports it.
+``executable_instance`` imports this module, never the reverse. Import it by name.
 """
 
 from __future__ import annotations
@@ -123,7 +93,7 @@ WORKFLOW_REFUSAL = (
 
 #: Deepest container nesting a document may have. A valid FSM body nests about 100 levels
 #: (a JsonLogic maximum of 50 operators) below the header. The identity walks the free-form
-#: body itself (``_json_tree``), so no serializer depth guard of the platform applies (D-056).
+#: body itself (``_json_tree``), so no serializer depth guard of the platform applies.
 MAX_DOCUMENT_DEPTH = 200
 
 #: Longest problem line of a refused document (and of every ``load_executable`` message), and
@@ -312,7 +282,12 @@ def _problems(error: ValidationError) -> tuple[str, ...]:
 
 
 def parse_executable(data: object) -> ExecutableEnvelope:
-    """V1: *data* as an envelope, or ``ExecutableDocumentError``."""
+    """V1: *data* as an envelope.
+
+    Raises ``ExecutableDocumentError`` (one line per refusal in ``problems``) for a
+    non-mapping, a ``workflow`` body, a document nested deeper than ``MAX_DOCUMENT_DEPTH``
+    or any model error, and nothing else.
+    """
     if not isinstance(data, Mapping):
         raise ExecutableDocumentError(
             "an executable document must be a JSON object",
@@ -358,13 +333,12 @@ def is_envelope_1x(document: object) -> bool:
 def adapter_label(document: object) -> str | None:
     """The adapter label (``Executable.kind``) of an envelope or a raw, unchecked document.
 
-    A graph body with ``extends``, ``agent``, declared
-    options or variants is ``pattern``, else with ``strategy`` is ``strategy``; else
-    ``metadata`` with ``provenance`` is ``procedure``; else ``fsm``. An empty ``agent`` or
-    ``provenance`` counts, an empty options schema or variant table declares nothing. A raw
-    1.x document is read by its ``kind`` (``""`` when that is not a string). ``None`` for a
-    raw value that is no executable document (no mapping, or neither ``kind`` nor the
-    format id, as an FSM definition). Never raises.
+    A graph body with ``extends``, ``agent``, declared options or variants is ``pattern``,
+    else with ``strategy`` is ``strategy``; else ``metadata`` with ``provenance`` is
+    ``procedure``; else ``fsm``. An empty ``agent`` or ``provenance`` counts, an empty options
+    schema or variant table declares nothing. A raw document with the removed body is
+    ``workflow``; a raw 1.x document is read by its ``kind`` (``""`` when that is not a
+    string). ``None`` for a raw value that is no executable document. Never raises.
     """
     if isinstance(document, ExecutableEnvelope):
         body = document.body

@@ -95,7 +95,7 @@ class ModelToolCall(BaseModel):
 
 
 # The provider's ``finish_reason`` for a reply cut off at ``max_tokens``: the one
-# signal that tells a cut fragment from a whole reply (plan 0068b055 D-024).
+# signal that tells a cut fragment from a whole reply.
 FINISH_REASON_LENGTH = "length"
 
 # The cut-off record of the last turn only, written through `context.record_cut_off`: never in the llm-state result, never a re-inlined literal or a second flag.

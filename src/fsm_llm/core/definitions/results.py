@@ -36,23 +36,12 @@ def form_record(
     **extra: Any,
 ) -> dict[str, Any]:
     """The uniform record of a form: ``status``, ``state``, then ``reason`` and ``value`` when
-    set, then the form's own keys.
+    set, then the form's own keys. The one place the shared record shape is written.
 
-    Interface contract (the one place the shared record shape is written; used by the ``call``
-    record builders of ``engine/kinds/call_records.py`` and ``engine/kinds/call.py``):
-
-    - ``state_id``: the id of the state that writes the record, stored as ``state`` (the stamp
-      ``record_belongs`` reads).
-    - ``status``, ``reason``: members, stored as their wire strings.
-    - ``reason`` and ``value`` are OMITTED when ``None``: an absent key means null, so a record
-      with nothing to say carries neither. A falsy value that is not ``None`` (``0``, ``""``,
-      ``False``, ``[]``) is kept. ``value`` is the form's payload, never copied or checked.
-    - ``extra``: the form's own keys, appended after the shared ones in the order given;
-      ``status``, ``reason`` and ``value`` given here are a ``TypeError`` (a keyword given
-      twice) and ``state`` is a ``ValueError``.
-
-    Returns a new dict, key order ``status``, ``state``, ``reason``, ``value`` (each only when
-    present), then the extras. Raises only for a ``state`` extra.
+    ``state_id`` is the state that writes the record, stored as ``state``. ``reason`` and
+    ``value`` are OMITTED when ``None`` (an absent key means null); a falsy value that is
+    not ``None`` is kept. ``extra`` keys follow in the order given; a ``state`` extra is a
+    ``ValueError``.
     """
     if "state" in extra:
         raise ValueError("form_record: 'state' is the first argument, not an extra key")
@@ -70,17 +59,12 @@ def last_failure_reason(
 ) -> Reason | None:
     """The reason of the form record of *data* that failed the run, else ``None``.
 
-    Interface contract (callers: the run outcome of ``FsmInstance``, a popped child of a
-    ``call`` state and ``Workflow.run``): *data* is the context of a run. A form record is a
-    mapping with a ``status`` and the ``state`` that wrote it (``form_record``); the candidates
-    are those whose status is ``failed`` or ``aborted``. *entered_from* names the states whose
-    edge led into the failed terminal the run ended in (the state of its last step): a candidate
-    stamped by one of them is the failure of the run, even when a flow that loops left a failed
-    record of an earlier pass in a slot written later. With none of those, or when
-    *entered_from* is empty, the last candidate in the order the keys were first written wins.
-    The candidate gives its ``reason``, a known ``Reason`` value, else ``None``. Never raises.
-    It is the reason a failed terminal state cannot carry, because the ``result`` of a state is
-    static.
+    *data* is the context of a run; the candidates are the form records (a mapping with a
+    ``status`` and a ``state``) whose status is ``failed`` or ``aborted``. *entered_from*
+    names the states whose edge led into the failed terminal the run ended in: a candidate
+    stamped by one of them wins, even when a loop left a failed record of an earlier pass
+    in a slot written later. Otherwise the last candidate in key order wins. A reason that
+    is no known ``Reason`` gives ``None``. Never raises.
     """
     failed = [
         record

@@ -1,4 +1,4 @@
-"""Configuration models of the state kinds: context scope, call and synthesize; the llm config.
+"""Configuration models of the state kinds: context scope, call and synthesize.
 
 The ``LLMStateConfig`` is in ``llm_state.py`` and the ``parallel`` models are in ``parallel.py``
 (they extend ``CallApplication`` of this module)."""
@@ -122,14 +122,11 @@ def checked_public_names(
 ) -> tuple[str, ...]:
     """The names in *value* (a list or tuple), each a public key name; else ``ValueError``.
 
-    Contract: *value* must be a ``list`` or ``tuple`` of ``str`` (``checked_key_names``
-    drops duplicates and refuses a non-collection or a non-``str`` member); every name must
-    be non-blank, at most ``SYNTHESIZE_KEY_MAX_LENGTH`` characters, not internal-prefixed or
-    reserved, and not secret-looking (``is_forbidden_context_entry``). *argument* names the
-    value in the message. The one rule of the host keys a ``synthesize`` or a ``call`` state
-    takes or returns (census D2). ``secret_ok=True`` drops the secret-looking test and keeps
-    the others: it is for names that are not host context keys, the PARAMETER names of the
-    mapping form of ``call.inputs``.
+    Every name must be non-blank, at most ``SYNTHESIZE_KEY_MAX_LENGTH`` characters, not
+    internal-prefixed or reserved, and not secret-looking (``is_forbidden_context_entry``).
+    The one rule of the host keys a form takes or returns. ``secret_ok=True`` drops the
+    secret-looking test only: it is for names that are not host context keys, the PARAMETER
+    names of the mapping form of ``call.inputs``. *argument* names the value in the message.
     """
     if not isinstance(value, (list, tuple)):
         raise ValueError(f"{argument} must be a list, not {type(value).__name__}")

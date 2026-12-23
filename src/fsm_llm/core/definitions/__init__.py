@@ -1,18 +1,8 @@
-"""
-Enhanced FSM-LLM definitions with the 2-pass architecture.
+"""The definition models of the FSM language: one import surface.
 
-This package defines the core data structures for a refined 2-pass FSM-LLM system:
-1. Pass 1: Data extraction + transition evaluation
-2. Pass 2: Response generation based on final state
-
-Key Changes:
-- Separate data extraction from response generation
-- Response generation occurs after transition evaluation
-- Enhanced request/response models for each pass
-
-The package is the one import surface of the layer (`from fsm_llm.core.definitions import
-State`); each name is re-exported
-here, so a patch or a private-name import aims at the defining module.
+Import from the package (``from fsm_llm.core.definitions import State``); each name is
+re-exported here, so a patch or a private-name import aims at the defining module. The lazy
+modules (``expand``, ``executable*``) are never re-exported here.
 """
 
 from __future__ import annotations

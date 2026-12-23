@@ -19,12 +19,10 @@ from .limits import _ASCII_IDENTIFIER, MAX_CLASSIFICATION_INTENTS
 class ClassificationPromptConfig:
     """Controls classification prompt generation behavior.
 
-    Bounds are checked at construction and a violation raises ``ValueError``
-    naming the field: ``max_tokens >= 1``, ``0.0 <= temperature <= 2.0`` and
-    ``1 <= max_intents <= MAX_MULTI_INTENTS`` (the
-    ``MultiClassificationResult.intents`` pydantic cap, so a request for more
-    intents than the result model can hold is refused up front instead of being
-    silently truncated).
+    A bound violation raises ``ValueError`` naming the field: ``max_tokens >= 1``,
+    ``0.0 <= temperature <= 2.0`` and ``1 <= max_intents <= MAX_MULTI_INTENTS`` (the cap of
+    ``MultiClassificationResult.intents``, so a request for more intents than the result
+    model can hold is refused instead of silently truncated).
 
     ``temperature`` is advisory on Ollama models: ``apply_ollama_params(...,
     structured=True)`` forces ``temperature=0`` for structured classification

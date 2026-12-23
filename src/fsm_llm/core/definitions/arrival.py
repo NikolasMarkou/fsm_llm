@@ -1,42 +1,16 @@
-"""``StateResult`` and the arrival rules of a state (definition schema 5.0).
+"""``StateResult`` and the arrival rules of a state.
 
 Beside its kind a state may carry five optional fields: ``set`` (context key to a JsonLogic
 expression, evaluated in insertion order when the state is entered), ``clear`` (keys dropped
 on entry, before ``set``), ``say`` (static text shown to the user with no model call),
-``result`` (a ``StateResult`` on a terminal state, the outcome the run reports) and
-``origin`` (written by the template expander). This module loads and judges them, the
-analyses read them and the engine applies them. None of them is a state kind: a kind is
-decided by its config field alone (``core.state_kinds``).
+``result`` (a ``StateResult`` on a terminal state) and ``origin`` (written by a macro
+expander). None of them is a state kind.
 
-Interface contract:
-
-- ``StateResult``: frozen, ``extra="forbid"``; ``status`` is a core ``Status`` (default
-  ``ok``), ``reason`` a core ``Reason`` or ``None``. It labels a terminal state and is never
-  read as an authorization.
-- ``arrival_state_problem(state)``: the first rule one state breaks, as a message without the
-  ``State '<id>':`` prefix, else ``None``; reads by ``getattr``. It refuses a ``say`` beside
-  ``response_instructions`` (two reply sources); a ``set`` or ``clear`` key that is not a
-  public name (``checked_public_names``, the one name rule of the host keys: blank,
-  internal-prefixed, reserved, ``visits``, secret-looking and over-long names are refused;
-  ``agent_trace`` is allowed in a ``set`` only); a ``clear`` that lists a key twice; a
-  ``set`` expression that is not well-formed JsonLogic over the operator allow-list
-  (``check_logic_operators``, the one gate rule); and a ``result`` on a state with
-  transitions. The loader applies it to EVERY origin: a model-origin gate (G5, V7) adds the
-  refusals that depend on who wrote the document and never removes one.
-- ``arrival_problem(definition, result_keys)``: the cross-state rule: no ``set`` or
-  ``clear`` key may be a result key of the definition (``result_key_names``, handed in
-  because ``fsm`` imports this module). The message starts with ``State '<id>':``.
-- The visit counter: the engine keeps the counts under the internal key ``_visits`` and a
-  gate or expression reads them as ``visits.<state_id>`` through ``visit_overlay(data)`` (a
-  ``VisitCounts``; an unvisited state reads 0). The engine counts only when
-  ``definition_counts_visits(definition)`` says so, so the context of any other definition
-  gains no key; ``definition_reads_visits(definition)`` is the narrower answer (something reads
-  the counter), which the dwell rule of the run loops asks. ``checked_visits(value,
-  state_ids)`` is the one shape rule for counts read from a file (a session or a log).
-
-Nothing here raises on a loaded state or definition. ``FSMDefinition`` and ``State`` raise
-the messages as ``ValueError``, so ``FSMValidator`` reports the same defects and is never
-stricter than the loader.
+The loader applies these rules to EVERY origin: a model-origin gate (G5, V7) adds refusals
+and never removes one. Nothing here raises on a loaded state or definition: ``State`` and
+``FSMDefinition`` raise the messages as ``ValueError``, so ``FSMValidator`` reports the same
+defects. The visit counts live under the internal key ``_visits`` and are read as
+``visits.<state_id>``.
 """
 
 from __future__ import annotations
@@ -94,7 +68,13 @@ class StateResult(BaseModel):
 
 
 def arrival_state_problem(state: Any) -> str | None:
-    """The first arrival rule *state* breaks, else ``None`` (see the module contract)."""
+    """The first arrival rule *state* breaks, as a message with no state prefix, else ``None``.
+
+    Refused: ``say`` beside ``response_instructions``; a ``set`` or ``clear`` key that is not
+    a public name (``checked_public_names``; ``agent_trace`` is allowed in a ``set`` only); a
+    ``clear`` that lists a key twice; a ``set`` expression that fails
+    ``check_logic_operators``; a ``result`` on a state with transitions.
+    """
     if getattr(state, "say", None) is not None and (
         getattr(state, "response_instructions", None) is not None
     ):
@@ -105,9 +85,9 @@ def arrival_state_problem(state: Any) -> str | None:
     assignments = getattr(state, "set", None)
     if assignments:
         # `agent_trace` is the one framework key a `set` may write: the trace an agent document
-        # keeps (an agent graph builds each entry with `obj`), plan 984b4c50 D-005. A `clear`
-        # and a `result_key` still refuse it, and the model-origin gates (G5, V7) refuse it in
-        # both places, so a model-written document never writes the trace.
+        # keeps (an agent graph builds each entry with `obj`). A `clear` and a `result_key`
+        # still refuse it, and the model-origin gates (G5, V7) refuse it in both places, so a
+        # model-written document never writes the trace.
         try:
             checked_public_names(
                 [name for name in assignments if name != CONTEXT_KEY_AGENT_TRACE],
@@ -174,10 +154,9 @@ class VisitCounts(dict[str, int]):
 def visit_overlay(data: Mapping[str, Any]) -> VisitCounts:
     """The ``visits`` value a gate or ``set`` expression reads, from the context *data*.
 
-    Contract: *data* is a context mapping (``context.data`` or its merge); the counts are the
-    mapping under ``_visits``. A missing or malformed entry gives an empty overlay (every state
-    reads 0), a count that is not a non-negative ``int`` is left out. Never raises, returns a new
-    object each call.
+    The counts are the mapping under ``_visits``. A missing or malformed entry gives an
+    empty overlay (every state reads 0); a count that is not a non-negative ``int`` is left
+    out. Never raises.
     """
     stored = data.get(CONTEXT_KEY_VISITS_INTERNAL)
     if not isinstance(stored, Mapping):
@@ -194,9 +173,9 @@ def visit_overlay(data: Mapping[str, Any]) -> VisitCounts:
 def checked_visits(value: Any, state_ids: Collection[str]) -> dict[str, int]:
     """The counts of *value* that name a state of *state_ids* with a non-negative ``int``.
 
-    Contract: for counts read from a file (a saved session, an event log), where nothing is
-    trusted: anything that is not a mapping gives ``{}``; a key that names no state, a ``bool``,
-    a float or a negative count is dropped. Returns a new dict. Never raises.
+    For counts read from a file (a saved session, an event log), where nothing is trusted:
+    anything that is not a mapping gives ``{}``; a key that names no state, a ``bool``, a
+    float or a negative count is dropped. Never raises.
     """
     if not isinstance(value, Mapping):
         return {}
@@ -220,11 +199,9 @@ _VISITS_MEMO_LIMIT = 256
 def definition_counts_visits(definition: Any) -> bool:
     """Whether the engine keeps the visit counter for *definition*.
 
-    Contract: *definition* is a loaded ``FSMDefinition``. True when the definition reads
-    ``visits`` (``definition_reads_visits``), or a state has ``set``, ``clear`` or ``say``;
-    False otherwise, and then the engine writes no ``_visits`` key, so the context, snapshots
-    and log blobs of such a definition hold nothing for it. The answer is memoized per
-    definition object. Never raises.
+    True when the definition reads ``visits`` (``definition_reads_visits``) or a state has
+    ``set``, ``clear`` or ``say``. Otherwise the engine writes no ``_visits`` key, so the
+    context, snapshots and log blobs hold nothing for it. Memoized per definition object.
     """
     return _visits_answers(definition)[0]
 
@@ -232,12 +209,10 @@ def definition_counts_visits(definition: Any) -> bool:
 def definition_reads_visits(definition: Any) -> bool:
     """Whether anything of *definition* can read the visit counter.
 
-    Contract: *definition* is a loaded ``FSMDefinition``. True when a gate, a ``set`` expression
-    or a ``call`` or ``parallel`` input expression reads ``visits`` (a computed read name counts:
-    it may name it); every other place takes a key NAME, and ``visits`` is no valid one. A
-    counter that a definition keeps but never reads (``set``, ``clear`` or ``say`` alone) can
-    change no decision, so the dwell rule of the run loops compares it only when this is True
-    (plan 9ee64bbc D-019). Memoized with ``definition_counts_visits``. Never raises.
+    True when a gate, a ``set`` expression or a ``call`` or ``parallel`` input expression
+    reads ``visits`` (a computed read name counts: it may name it). A counter that is kept
+    but never read can change no decision, so the dwell rule of the run loops compares it
+    only when this is True.
     """
     return _visits_answers(definition)[1]
 

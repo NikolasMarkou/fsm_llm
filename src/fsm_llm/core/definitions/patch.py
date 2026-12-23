@@ -170,18 +170,16 @@ def apply_json_patch(
 ) -> dict[str, Any]:
     """Apply ``ops`` to a deep copy of ``document`` and return it.
 
-    Interface contract (callers: variant selection of a pattern body, tests): ``ops`` is a
-    list of at most ``max_ops`` objects, each exactly ``{op, path}`` (``remove``)
-    or ``{op, path, value}`` (``add``, ``replace``, ``test``); ``move``, ``copy``
-    and extra keys are refused. A path is an RFC 6901 pointer of at most 12
-    tokens. ``add`` needs an existing parent, an index up to the length or
-    ``-``; the others need an existing target; ``test`` is strict JSON equality.
-    The whole patch is at most ``max_chars`` characters (an estimate from one
-    iterative walk, taken before any op is read) and its values nest at most
-    ``MAX_PATCH_DEPTH`` deep. Returns a new dict; ``document`` is never touched.
-    Raises only ``JsonPatchError`` for every defect of the patch, and applies
-    nothing on any refusal; the checks run in this order: document type,
-    ``ops`` type, ``max_ops``, the size and depth walk, then each op in turn.
+    ``ops`` is a list of at most ``max_ops`` objects, each exactly ``{op, path}``
+    (``remove``) or ``{op, path, value}`` (``add``, ``replace``, ``test``). A path is an
+    RFC 6901 pointer of at most ``MAX_POINTER_TOKENS`` tokens. ``add`` needs an existing
+    parent, an index up to the length or ``-``; the others need an existing target;
+    ``test`` is strict JSON equality. The whole patch is at most ``max_chars`` characters
+    (an estimate from one walk, taken before any op is read).
+
+    Raises only ``JsonPatchError``, and applies nothing on any refusal; the checks run in
+    this order: document type, ``ops`` type, ``max_ops``, the size and depth walk, then
+    each op in turn.
     """
     if not isinstance(document, dict):
         raise JsonPatchError("bad-document")

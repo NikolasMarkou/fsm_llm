@@ -2,37 +2,14 @@
 
 A definition may carry a table ``FSMDefinition.roles`` of name to ``Role``, and any state may
 name one entry with ``State.role``. A role holds NAMES and operator text only: ``model``
-names a connection, ``tools`` name tools, ``approval`` names an approval object. Core loads
+names a connection (``ROLE_NAME_PATTERN`` refuses ``/`` and ``:``, so a provider model id
+cannot be written), ``tools`` name tools, ``approval`` names an approval object. Core loads
 and judges the shape and imports nothing that could resolve a name (no ``llm``, ``policy``,
 ``tools`` or ``agents``); the host gives the objects behind the names in a catalog the
-engine reads. A role is a claim and never authorizes anything. Design record:
-``docs/agents_in_fsm.md``.
+engine reads. A role is a claim and never authorizes anything.
 
-Interface contract:
-
-- ``Role``: ``extra="forbid"``. Every field is optional: ``persona`` and ``instructions``
-  operator text (capped like state text), ``model`` a connection NAME
-  (``ROLE_NAME_PATTERN`` refuses ``/`` and ``:``, so a provider model id cannot be
-  written), ``tools`` distinct tool names (``ROLE_TOOL_NAME_PATTERN``, the charset of a
-  registered tool), ``approval`` an approval NAME, ``context_scope`` a ``ContextScope``,
-  ``max_seconds`` a finite number above zero.
-- ``worn_roles(state)``: ``((name, where), ...)`` of the roles the branches of a ``parallel``
-  state wear (``where`` names the branch); empty for every other state.
-- ``role_problem(definition)``: the one loader rule over a loaded ``FSMDefinition``: the
-  first defect as a message, else ``None``. It refuses a role name that is not an ASCII
-  identifier, a state or a parallel branch that names an unknown role, a branch role that sets
-  a field a ``call`` state does not take, a role on a kind that takes none
-  (``KindSpec.role_fields`` empty) and a role that sets a field the kind of a state wearing
-  it does not take (so a role shared by two kinds may set only the fields both take).
-  ``FSMDefinition`` raises it as a ``ValueError``, so ``FSMValidator`` reports the same
-  defect and is never stricter than the loader.
-- ``catalog_need(model, approval, tools) -> (kind, name) | None``: the first thing a role
-  needs from a host catalog (connection, approval, then the first tool). Never raises.
-- ``role_digest(name, role) -> str``: the 64-hex content digest of one role
-  (``canonical_digest`` over the name and the dump without ``None`` fields), the evidence a
-  call wearing a role adds to its ``executable/resolve`` event. A changed field or name
-  gives another digest; an unset and an absent field are the same. It is one-way: that event
-  never holds the role text. Never raises for a loaded ``Role``.
+``role_problem`` is the one loader rule; ``FSMDefinition`` raises it as a ``ValueError``, so
+``FSMValidator`` reports the same defect and is never stricter than the loader.
 """
 
 from __future__ import annotations
@@ -72,20 +49,18 @@ __all__ = [
 ROLE_NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
 
 #: The mode of a catalog approval entry, DERIVED by the host catalog from the approval object and
-#: never declared (plan 32019baf D-010): ``flagged`` is a callback and no policy (a tool's own
-#: ``requires_approval`` flag decides what is asked), ``policy`` is a policy (the host's predicate
-#: decides, so no static check can prove cover), ``none`` is an object holding neither (it can
-#: approve nothing). They are the strings of the ``approvals`` map of ``RoleCatalog.facts()`` and
-#: are spelled once here because core reads those facts duck-typed and cannot import the catalog.
+#: never declared: ``flagged`` is a callback and no policy (a tool's own ``requires_approval``
+#: flag decides what is asked), ``policy`` is a policy (the host's predicate decides, so no
+#: static check can prove cover), ``none`` is an object holding neither (it can approve
+#: nothing). Spelled once here because core reads the catalog facts duck-typed.
 ROLE_APPROVAL_MODE_FLAGGED = "flagged"
 ROLE_APPROVAL_MODE_POLICY = "policy"
 ROLE_APPROVAL_MODE_NONE = "none"
 
 #: A tool name as a role writes it: the charset of a registered tool (``tools.models``
-#: ``_TOOL_NAME_PATTERN``, the provider function-calling contract). Core may not import
-#: ``tools``, so the charset is spelled here once for the definition models; a role naming a
-#: tool no registry can hold is refused at load instead of at the first run.
-# The tool charset is spelled here a second time on purpose (core may not import `tools`); a test compares the two, and it is never loosened to any string.
+#: ``_TOOL_NAME_PATTERN``), so a role naming a tool no registry can hold is refused at load
+#: instead of at the first run.
+# The tool charset is spelled here a second time on purpose (core may not import `tools`): keep the two equal, and never loosen it to any string.
 ROLE_TOOL_NAME_PATTERN = r"^[a-zA-Z0-9_-]{1,64}$"
 _TOOL_NAME = re.compile(ROLE_TOOL_NAME_PATTERN)
 
@@ -175,8 +150,7 @@ class Role(BaseModel):
 def is_role_name(value: object) -> bool:
     """True when *value* can be a role NAME: an ASCII identifier of at most
     ``ROLE_ID_MAX_LENGTH`` characters, the rule ``role_problem`` applies to the keys of
-    ``roles``. The one test of a role label read back from a log (``llm/request`` and
-    ``usage_by_role``): ``ROLE_NAME_PATTERN`` is the CONNECTION name rule and is narrower."""
+    ``roles``."""
     return (
         isinstance(value, str)
         and len(value) <= ROLE_ID_MAX_LENGTH
@@ -188,7 +162,8 @@ def is_role_name(value: object) -> bool:
 def catalog_need(
     model: str | None, approval: str | None, tools: Sequence[str] | None
 ) -> tuple[str, str] | None:
-    """What a role with these fields needs from a catalog (see the module contract)."""
+    """``(kind, name)`` of the first thing a role with these fields needs from a host
+    catalog (connection, approval, then the first tool), else ``None``. Never raises."""
     if model is not None:
         return "connection", model
     if approval is not None:
@@ -199,8 +174,8 @@ def catalog_need(
 
 
 def worn_roles(state: Any) -> tuple[tuple[str, str], ...]:
-    """The roles the branches of *state* wear (see the module contract). Never raises on a
-    loaded state."""
+    """``((name, where), ...)`` of the roles the branches of a ``parallel`` *state* wear
+    (``where`` names the branch); empty for every other state."""
     parallel = getattr(state, "parallel", None)
     if parallel is None:
         return ()
@@ -239,8 +214,11 @@ def _branch_role_problem(state: Any, roles: Any) -> str | None:
 def role_problem(definition: Any) -> str | None:
     """The first role defect of *definition*, as a message, else ``None``.
 
-    See the module contract. The message of a state defect starts with ``State '<id>':`` like
-    the other kind rules, so the loader raises it as it is.
+    Refused: a role name that is not an ASCII identifier, a state or a parallel branch that
+    names an unknown role, a branch role that sets a field a ``call`` state does not take, a
+    role on a kind that takes none (``KindSpec.role_fields`` empty) and a role that sets a
+    field the kind of a state wearing it does not take (so a role shared by two kinds may
+    set only the fields both take). A state defect starts with ``State '<id>':``.
     """
     roles = getattr(definition, "roles", None) or {}
     for name in roles:
@@ -277,10 +255,11 @@ def role_problem(definition: Any) -> str | None:
 
 
 def role_digest(name: str, role: Role) -> str:
-    """The 64-hex content digest of the role *name* (see the module contract).
+    """The 64-hex content digest of the role *name*: ``canonical_digest`` over the name and
+    the dump without ``None`` fields, so an unset and an absent field are the same.
 
-    Contract: deterministic and one-way; reads only the loaded model, never a context, a record
-    or a catalog.
+    The evidence a call wearing a role adds to its ``executable/resolve`` event; one-way,
+    so that event never holds the role text.
     """
     # lazy: `executable_instance` is a lazy module that `import fsm_llm` never loads
     from .executable_instance import canonical_digest

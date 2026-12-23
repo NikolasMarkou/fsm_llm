@@ -31,18 +31,14 @@ class RunBudgetExceededError(FSMError):
     """A bounded run (``API.run_until_terminal`` or its stream form) spent a
     budget before the conversation ended.
 
-    Raised before the step that would exceed the budget, so every step already
-    run is kept (nothing is rolled back) and the conversation stays usable.
-    A state that stays BLOCKED on every step ends here too. The error does not
-    carry the ``AdvanceResult`` of the completed steps: read their replies from
-    ``API.get_conversation_history`` and the position from
-    ``API.get_current_state`` / ``API.get_data``.
+    Raised before the step that would exceed the budget, so every step already run is
+    kept and the conversation stays usable. A state that stays BLOCKED on every step ends
+    here too. The error carries no ``AdvanceResult``: read the replies from
+    ``API.get_conversation_history``.
 
-    Attributes:
-        budget: ``"steps"`` (``max_steps``), ``"seconds"`` (``max_seconds``) or, for the
-            ledger of a ``RunContext`` only, ``"runs"`` (``max_runs``).
-        limit: the value of the budget that was spent.
-        steps_done: steps the run completed before it stopped.
+    ``budget`` is ``"steps"`` (``max_steps``), ``"seconds"`` (``max_seconds``) or, for the
+    ledger of a ``RunContext`` only, ``"runs"`` (``max_runs``); ``limit`` is its value and
+    ``steps_done`` the steps completed before the stop.
     """
 
     def __init__(
@@ -69,10 +65,8 @@ class RunBudgetExceededError(FSMError):
 class BuildError(FSMError, ValueError):
     """A builder's ``build()`` refused its accumulated configuration.
 
-    Interface contract: ``BuildError(message, errors=None, **kwargs)``.
-    ``errors`` is the list of problem strings (defaults to ``[message]``);
-    ``kwargs`` (e.g. ``details``) go to ``FSMError``. A domain or constructor
-    error that caused the failure is chained as ``__cause__``.
+    ``errors`` is the list of problem strings (defaults to ``[message]``). A domain or
+    constructor error that caused the failure is chained as ``__cause__``.
     """
 
     # One class for every builder, with the ValueError base kept: existing ``except ValueError`` and ``pytest.raises(ValueError)`` on builders must keep passing.
@@ -84,16 +78,12 @@ class BuildError(FSMError, ValueError):
 class MissingExecutorError(FSMError, ValueError):
     """A state's kind needs an executor and none is registered for it.
 
-    Interface contract: ``MissingExecutorError(message, *, state_id=None, kind=None,
-    details=None)``; ``state_id`` and ``kind`` are the state that was refused and the name of
-    its kind (``None`` when the raiser has no state). Raised, once, where a definition enters
-    an ``API`` (construction, ``push_fsm``, the frame of ``fork`` and ``resume``) and at the
-    first Pass 1 of a bare ``FSMManager``, for a kind whose ``KindSpec.requires_executor`` is
-    set and which the per-instance ``executors`` map and the module table do not hold. It is
-    also raised, at the same sites, for a state of a kind whose ``KindSpec.requires_targets``
-    is set (``call``) on an ``API`` with no ``targets=`` resolver; the message names the
-    resolver. It is a ``ValueError`` too, so a caller that maps ``ValueError`` to a refusal
-    shows the message.
+    Raised where a definition enters an ``API`` (construction, ``push_fsm``, the frame of
+    ``fork`` and ``resume``) and at the first Pass 1 of a bare ``FSMManager``: for a kind
+    whose ``KindSpec.requires_executor`` is set and no executor is registered, and for a
+    kind whose ``KindSpec.requires_targets`` is set (``call``) on an ``API`` with no
+    ``targets=`` resolver. ``state_id`` and ``kind`` name the refused state (``None`` when
+    the raiser has no state). Also a ``ValueError``.
     """
 
     def __init__(
@@ -112,14 +102,10 @@ class MissingExecutorError(FSMError, ValueError):
 class ModelNotConfiguredError(FSMError, ValueError):
     """No LLM model was named anywhere: not by argument, not by ``LLM_MODEL``.
 
-    Interface contract: ``ModelNotConfiguredError(message=None, details=None)``.
-    ``message`` defaults to ``ModelNotConfiguredError.DEFAULT_MESSAGE`` (one
-    line, names the three ways to set a model, names no concrete model), so
-    every raiser shares one text. Raised by ``llm.resolve_model`` and so by every constructor that
-    builds a real interface (``API``, ``Agent``, ...); an injected
-    ``llm_interface`` needs no model and never raises it. It is a
-    ``ValueError`` too, so a REST layer that maps ``ValueError`` to a 400 shows
-    the message as is.
+    ``message`` defaults to ``DEFAULT_MESSAGE``, so every raiser shares one text. Raised by
+    ``llm.resolve_model`` and so by every constructor that builds a real interface; an
+    injected ``llm_interface`` needs no model. Also a ``ValueError``, so a REST layer that
+    maps ``ValueError`` to a 400 shows the message as is.
     """
 
     # Never replace this error with a built-in default model (a fresh install must fail clearly), and keep the ValueError base (the monitor maps it to a 400).

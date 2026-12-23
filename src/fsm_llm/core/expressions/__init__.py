@@ -1,20 +1,8 @@
 """JsonLogic evaluator for transition conditions and state expressions.
 
-JsonLogic writes a logical expression as a JSON object, so a condition is stored with its
-FSM definition. ``evaluate_logic(logic, data)`` runs one; the operators are the allow-list
-``constants.ALLOWED_JSONLOGIC_OPERATIONS`` (comparison, logic, arithmetic, text, arrays and
-context access)::
-
-    from fsm_llm.core.expressions import evaluate_logic
-
-    logic = {
-        "and": [
-            {"==": [{"var": "customer.status"}, "vip"]},
-            {"==": [{"var": "issue.priority"}, "high"]},
-        ]
-    }
-    context = {"customer": {"status": "vip"}, "issue": {"priority": "high"}}
-    evaluate_logic(logic, context)  # True
+``evaluate_logic(logic, data)`` runs one expression, such as
+``{"==": [{"var": "customer.status"}, "vip"]}``; the operators are the allow-list
+``constants.ALLOWED_JSONLOGIC_OPERATIONS``.
 
 None, UNDEFINED and missing (applied by ``evaluate_logic``):
 

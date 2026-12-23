@@ -1,16 +1,9 @@
 """Presets: a ``pattern`` document that ``extends`` another one.
 
-A preset names a base pattern by id and adds options and option defaults; it
-carries no template. ``resolve_extends`` walks the chain through a caller-supplied lookup
-and returns the FLAT document (the base with the preset applied), which the caller parses
-and checks like any pattern: no consumer of an envelope learns about ``extends``.
-
-Interface contract: ``resolve_extends(preset, lookup) -> dict`` (a new document dict;
-``lookup(id) -> ExecutableEnvelope | None`` returns the base as written or already flat; the
-chain has at most ``MAX_EXTENDS_DEPTH`` links). ``PresetError`` (a ``PatternBodyError``)
-names the chain for a cycle, a chain that is too deep or a base that cannot be found, and the
-clashing options for an option the preset redeclares; it never holds a value. In the flat
-document:
+A preset names a base pattern by id and adds options and option defaults; it carries no
+template. ``resolve_extends`` walks the chain through a caller-supplied lookup and returns
+the FLAT document (the base with the preset applied), which the caller parses and checks
+like any pattern: no consumer of an envelope learns about ``extends``. In the flat document:
 
 - the header (``schema``, ``schema_version``, ``id``, ``version``, ``name``,
   ``description``, ``lifecycle``, ``metadata``) is the preset's own;
@@ -90,7 +83,12 @@ def _overlay(base: dict[str, Any], top: ExecutableEnvelope) -> dict[str, Any]:
 
 # A preset is resolved once, here, at load, to a flat document: no second reader of `extends`, no override of what the base binds, the depth and cycle checks stay.
 def resolve_extends(preset: ExecutableEnvelope, lookup: BaseLookup) -> dict[str, Any]:
-    """The flat document of *preset*, its chain read through *lookup* (see the module text)."""
+    """The flat document of *preset* (a new dict), its chain read through *lookup*.
+
+    ``lookup(id)`` returns the base as written or already flat, or ``None``. Raises
+    ``PresetError`` (names, never a value) for a cycle, a chain of more than
+    ``MAX_EXTENDS_DEPTH`` links, a base that cannot be found or a redeclared option.
+    """
     chain = [preset]
     while (name := chain[-1].body.extends) is not None:
         path = " -> ".join(_shown(c.id) for c in chain)

@@ -1,8 +1,7 @@
 """The ``llm`` state config (``LLMStateConfig``).
 
-Moved out of ``kinds.py`` (plan 2026-12-18, the headroom split): the ``llm`` form
-carries the widest field set of the kind configs. ``kinds`` defines
-``check_result_key``, which this module reads; ``kinds`` never imports this one.
+``kinds`` defines ``check_result_key``, which this module reads; ``kinds`` never imports
+this one.
 """
 
 from __future__ import annotations

@@ -110,12 +110,10 @@ class FieldExtractionConfig(BaseModel):
     def _check_validation_rule_types(rules: dict[str, Any]) -> None:
         """Type-check the rules the extractor compares against at runtime.
 
-        Raises ``ValueError`` naming the offending key, so a bad rule fails at load instead of
-        as a ``TypeError`` on the first extraction turn. ``min_value`` and ``max_value`` are
-        ``float()``-coerced at use, so each must be a finite number or a string ``float()``
-        reads as one (not a bool, ``None`` or a container): the extractor skips a numeric check
-        when the VALUE is not a number, which is right, but it would also skip it for a
-        non-numeric RULE and silently disable the check.
+        Raises ``ValueError`` naming the offending key, so a bad rule fails at load.
+        ``min_value`` and ``max_value`` must each be a finite number or a string ``float()``
+        reads as one: the extractor skips a numeric check for a non-numeric RULE, which
+        would silently disable it.
         """
         for key in ("min_value", "max_value"):
             if key in rules and not _is_finite_number(rules[key]):
@@ -127,10 +125,9 @@ class FieldExtractionConfig(BaseModel):
             v = rules.get(key)
             if key in rules and (not isinstance(v, int) or isinstance(v, bool)):
                 raise ValueError(f"validation_rules {key!r} must be an int, got {v!r}")
-        # Inverted bounds (B6 of plan 52ce5464) would reject every value, and the
-        # extractor then retries a field that can never pass. Equal bounds accept
-        # one value and a negative `min_length` bounds nothing: both stay legal.
-        # The values of the keys present are checked above (ints, finite numbers).
+        # Inverted bounds would reject every value, and the extractor then retries a
+        # field that can never pass. Equal bounds accept one value and a negative
+        # `min_length` bounds nothing: both stay legal.
         low, high = rules.get("min_length"), rules.get("max_length")
         if high is not None and high < 0:
             raise ValueError(f"validation_rules 'max_length' is negative: {high}")
@@ -160,16 +157,11 @@ class FieldExtractionConfig(BaseModel):
 
 
 def checked_key_names(keys: object, *, argument: str) -> tuple[str, ...]:
-    """The names in ``keys``, checked to be a collection of ``str`` names.
+    """The names in ``keys``, in order, duplicates dropped.
 
-    Contract (callers: :func:`typed_field_extraction`, ``handlers``
-    ``clear_keys_delta``/``clear_keys_on_entry``, ``ContextCompactor``, ``API`` bounded runs'
-    ``seconds_exempt_states``): ``keys`` must be an iterable of ``str`` that
-    is not itself a ``str`` or ``bytes`` (whose characters would be taken as
-    names). Returns the names in order, duplicates dropped (``()`` for an
-    empty iterable; emptiness is the caller's rule). Raises ``ValueError``
-    naming ``argument`` for ``None``, a ``str``/``bytes``, a non-iterable, or
-    a non-``str`` member.
+    Raises ``ValueError`` naming ``argument`` unless ``keys`` is an iterable of ``str`` that
+    is not itself a ``str`` or ``bytes`` (whose characters would be taken as names). An
+    empty iterable gives ``()``: emptiness is the caller's rule.
     """
     if isinstance(keys, (str, bytes)) or not isinstance(keys, Iterable):
         raise ValueError(
@@ -197,20 +189,16 @@ def typed_field_extraction(
 ) -> dict[str, Any]:
     """Build one typed ``field_extractions`` entry with a narrowed prompt context.
 
-    Contract (callers: the agents FSM builders, the reasoning FSMs):
-        - Returns a raw dict for ``State(field_extractions=[...])`` that
-          :class:`FieldExtractionConfig` accepts: ``field_name`` declared as ``field_type``,
-          ``context_keys`` as given (order kept, duplicates dropped), ``required`` as given
-          (a null required field costs one retry call), and instructions that tell the model to
-          read the value from the task and the listed keys in the per-field prompt's
-          ``FIELD_PROMPT_CONTEXT_LABEL`` section, followed by ``instructions``.
-        - ``context_keys`` must be non-empty: ``None`` (all visible context) is the unnarrowed
-          prompt this builder exists to avoid. An internal-prefixed key is refused (it names
-          framework state, never a value the model should read).
-        - Raises ``ValueError`` for a ``field_type`` outside :data:`TypedFieldType`, a
-          ``field_name`` in ``constants.EXTRACTION_ENVELOPE_KEYS``, a ``context_keys`` that is
-          ``None``, a bare ``str`` or not a collection of ``str`` (:func:`checked_key_names`),
-          an empty ``context_keys``, or an internal-prefixed context key.
+    Returns a raw dict that :class:`FieldExtractionConfig` accepts. Its instructions tell
+    the model to read the value from the task and the listed ``context_keys`` (order kept,
+    duplicates dropped), followed by ``instructions``. A null ``required`` field costs one
+    retry call.
+
+    ``context_keys`` must be non-empty: ``None`` (all visible context) is the unnarrowed
+    prompt this builder exists to avoid. Raises ``ValueError`` for a ``field_type`` outside
+    :data:`TypedFieldType`, a ``field_name`` in ``constants.EXTRACTION_ENVELOPE_KEYS``, and a
+    ``context_keys`` that is no collection of ``str``, is empty or holds an
+    internal-prefixed key.
 
     Pair it with an empty state-level ``extraction_instructions``: core then runs only these
     per-field calls, each on its own narrowed context, and makes no bulk call for the state.

@@ -1,10 +1,8 @@
 """Configuration models of the ``parallel`` state kind: ``ParallelStateConfig``, its
 ``ParallelBranch`` (with an optional ``InlineGraph``) and its ``ParallelMap``.
 
-Moved out of ``kinds.py`` (plan b437dce8 step 2, a pure move: no body changed) for headroom under
-the module size cap. ``fsm_llm.core.definitions`` is the one import surface (its static
-``__all__`` re-exports both names); the branch model ``CallApplication`` and the name checks stay
-in ``kinds.py``, which imports nothing from this module.
+The branch model ``CallApplication`` and the name checks are in ``kinds.py``, which imports
+nothing from this module.
 """
 
 from __future__ import annotations

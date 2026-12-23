@@ -98,13 +98,11 @@ class _PromptRequest(BaseModel):
     ) -> _PromptRequestT:
         """Build the request; an over-cap prompt raises ``PromptTooLargeError``.
 
-        Parameters: ``fields`` are the model's own fields (as for the
-        constructor); ``prompt_context`` is the context mapping the system
-        prompt was built from, read only to name its largest keys.
-        Returns the request. Raises ``PromptTooLargeError`` (an ``LLMResponseError``,
-        chained from the ``ValidationError``) when every validation error is an over-cap
-        ``system_prompt`` / ``user_message``; any other ``ValidationError``
-        propagates unchanged.
+        ``fields`` are the model's own fields; ``prompt_context`` is the context mapping
+        the system prompt was built from, read only to name its largest keys. Raises
+        ``PromptTooLargeError`` (chained from the ``ValidationError``) when every validation
+        error is an over-cap ``system_prompt`` or ``user_message``; any other
+        ``ValidationError`` propagates unchanged.
         """
         try:
             return cls(**fields)

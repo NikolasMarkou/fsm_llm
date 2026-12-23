@@ -1,17 +1,11 @@
 """``CallEval``: the third alternative of a call state, a graph that is a value.
 
-Interface contract:
+``graph`` is a JsonLogic expression evaluated over the context of the frame (plus the
+``visits`` overlay) when the call is pushed, and must yield an FSM definition as a JSON
+object; ``{"var": "procedure"}`` reads it from a key. ``allow`` is the closed list of tool
+and executable names the evaluated graph may use (empty: none).
 
-- ``CallEval(graph=<JsonLogic expression>, allow=(<names>,))``: ``graph`` is evaluated over the
-  context of the frame (plus the ``visits`` overlay) when the call is pushed, and must yield an
-  FSM definition as a JSON object; ``{"var": "procedure"}`` reads it from a key. ``allow`` is the
-  closed list of tool and executable names the evaluated graph may use (empty: none). Frozen;
-  unknown fields are refused. ``reads`` is the parent context keys the expression reads
-  (``visits`` excluded).
-- ``eval_problem(config) -> str | None``: why a ``CallStateConfig`` that sets ``eval`` cannot take
-  what else it sets, else ``None``.
-
-Core only loads it: the value is judged by ``core.verify.executable_model.judge_eval_graph`` and
+Core only loads it: the value is judged by ``core.verify.eval_gate.judge_eval_graph`` and
 run by ``engine/api/eval_run.py``.
 """
 

@@ -10,39 +10,14 @@ from fsm_llm.logging import logger
 def _type_names(values: Any) -> str:
     """The distinct type names of ``values``, in first-seen order, for a log line.
 
-    Interface contract: ``values`` any iterable; returns text such as
-    ``"str, int"`` and never a value. The evaluator logs an operand's TYPE and
-    never the operand: a context holds extracted user text and credentials.
+    The evaluator logs an operand's TYPE and never the operand: a context holds
+    extracted user text and credentials.
     """
     return ", ".join(dict.fromkeys(type(value).__name__ for value in values))
 
 
 def cat(*args: Any) -> str:
-    """
-    Concatenate the string representation of all arguments.
-
-    This function converts all arguments to strings and concatenates them
-    together without any separators.
-
-    Args:
-        *args: Values to concatenate (any type, will be converted to string)
-
-    Returns:
-        str: Concatenated string representation of all arguments
-
-    Example:
-        >>> cat("Hello", " ", "World")
-        'Hello World'
-        >>> cat(1, 2, 3)
-        '123'
-        >>> cat("Value: ", 42, ", Active: ", True)
-        'Value: 42, Active: True'
-
-    Note:
-        - All arguments are converted using str() function
-        - No separators are added between arguments
-        - Empty arguments list returns empty string
-    """
+    """The ``cat`` operator: the ``str()`` of every argument, joined with no separator."""
     return "".join(str(arg) for arg in args)
 
 
@@ -67,20 +42,10 @@ def _membership(needle: Any, haystack: Any) -> bool:
 
 
 def _logical_not(*args: Any) -> bool:
-    """Logical NOT — negates the FIRST argument only.
+    """``!``: negate the FIRST argument only (True with no argument). Never raises.
 
-    JsonLogic's ``!`` is unary. Extra arguments are discarded, which is a
-    silent footgun for FSM authors who write ``{"!": [a, b]}`` expecting
-    "neither a nor b"; this logs a WARNING so the mistake is visible.
-
-    Args:
-        *args: Evaluated operands. Only ``args[0]`` participates.
-
-    Returns:
-        bool: ``not args[0]``, or ``True`` when no argument is supplied.
-
-    Failure mode: never raises — a malformed arity warns and still returns
-    a bool, keeping ``!`` total like every other operator in the registry.
+    ``!`` is unary. Extra arguments are discarded with a WARNING, so an author who wrote
+    ``{"!": [a, b]}`` expecting "neither a nor b" sees the mistake.
     """
     if not args:
         return True

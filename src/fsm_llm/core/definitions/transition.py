@@ -54,27 +54,10 @@ def _walk_logic_nodes(node: Any, _depth: int = 0) -> Iterator[tuple[str, Any]]:
     """Yield every `(operator, arguments)` pair in a JsonLogic `node`, visiting
     exactly the positions `evaluate_logic` evaluates as logic.
 
-    A JsonLogic object is a dict whose single key is an operator mapping to its
-    argument value(s): a list/tuple of arguments, or one bare argument. Each
-    argument is evaluated as logic one level deeper. A list or tuple met AS an
-    argument is DATA (`evaluate_logic` returns it unevaluated), so its elements,
-    dicts included, are never walked; nor are the raw arguments of the
-    `JSONLOGIC_RAW_ARGUMENT_OPERATIONS` (`var`, `missing`, `missing_some`).
-
     Only an operator's argument list is walked, never a data list or a raw-argument operator, and the depth and single-key checks stay so that load and ``evaluate_logic`` agree.
 
-    An empty dict is malformed JsonLogic and raises ValueError, never skipped; the helper lives here because expressions.py imports from definitions.
-
-    Contract:
-        node: a JsonLogic position that `evaluate_logic` evaluates (the root
-            logic dict, or one operator argument).
-        _depth: the `evaluate_logic` depth of `node` (0 for the root).
-    Yields: each `(operator key, raw argument value)` pair encountered, in
-        traversal order. Callers: `TransitionCondition._validate_logic` (load-time operator
-        allow-list) and `logic_referenced_keys` (validator gating checks).
-    Raises: ValueError if an evaluated position is deeper than
-        MAX_JSONLOGIC_DEPTH, or an operator dict has zero keys (D-007) or more
-        than one key.
+    Raises ValueError for a position deeper than MAX_JSONLOGIC_DEPTH, an empty operator
+    dict (malformed JsonLogic, never skipped) or one with more than one key.
     """
     for operator, arguments, _in_lambda in _walk_logic_scoped(node, _depth, False):
         yield operator, arguments
@@ -120,14 +103,11 @@ def _logic_read_names(logic: Any) -> Iterator[Any]:
     argument of `var` (None when it has none), every name of `missing` and
     `missing_some`, and the argument of the one-argument `has_context`.
 
-    The one place that says which positions of a JsonLogic tree name a context
-    key; `logic_referenced_keys` and `logic_has_unresolvable_reads` read it, so
-    the two cannot disagree. A yielded value is whatever the definition holds
-    (a string, a computed `{"cat": ...}` dict, a number); the callers judge it.
-    A read inside a lambda body (`map`, `filter`, `reduce`, `all`, `some`,
-    `none`) is a read of the element, never of the context, and is not yielded;
-    the array argument and the `reduce` initial value are outer scope and are.
-    Raises ValueError exactly when `_walk_logic_nodes` does.
+    The one place that says which positions of a JsonLogic tree name a context key. A
+    yielded value is whatever the definition holds (a string, a computed dict, a
+    number); the callers judge it. A read inside a lambda body is a read of the
+    element and is not yielded; the array argument and the `reduce` initial value are
+    outer scope and are. Raises ValueError exactly when `_walk_logic_nodes` does.
     """
     for operator, arguments, in_lambda in _walk_logic_scoped(logic, 0, False):
         if in_lambda:
@@ -146,20 +126,12 @@ def _logic_read_names(logic: Any) -> Iterator[Any]:
 
 
 def logic_referenced_keys(logic: Any) -> set[str]:
-    """Return the top-level context keys a JsonLogic expression reads.
+    """The top-level context keys a JsonLogic expression reads (empty for None).
 
-    A key counts when it is named literally by `var` (a dotted path counts as
-    its first segment: `profile.email` reads `profile`), by `missing` /
-    `missing_some`, or by the one-argument `has_context` shorthand. A value
-    that only appears as a compared literal is not a reference, and a computed
-    name (`{"var": {"cat": ...}}`) cannot be resolved statically and is skipped
-    (`logic_has_unresolvable_reads` reports it).
-
-    Contract:
-        logic: a `TransitionCondition.logic` value (dict, or None/falsy).
-    Returns: the set of referenced first-segment key names (empty for None).
-    Raises: ValueError exactly when `_walk_logic_nodes` does (malformed logic,
-        which the loader already rejects).
+    A key counts when it is named literally by `var` (a dotted path counts as its first
+    segment: `profile.email` reads `profile`), by `missing` or `missing_some`, or by the
+    one-argument `has_context`. A computed name (`{"var": {"cat": ...}}`) is skipped
+    (`logic_has_unresolvable_reads` reports it). Raises ValueError for malformed logic.
     """
     if not logic:
         return set()
@@ -176,11 +148,9 @@ def logic_model_reads(logic: Any, *, visits: bool = True) -> set[str]:
     gate): `logic_referenced_keys` plus EVERY segment of every `var` path, lambda bodies
     included, so `cfg._hidden` is judged as `_hidden` too and `cfg.api_key` as `api_key`.
 
-    Contract: `logic` is a condition, a `set` or a `call` input expression (any value; falsy
-    reads nothing). With `visits` false a path into `visits` is left out: the visit counter is
-    the engine's to give. Returns: a set of names. A `var` of a whole object (`{"var": "cfg"}`)
-    is not seen through: what the object holds is known only at run time.
-    Raises: ValueError exactly when `_walk_logic_nodes` does.
+    With `visits` false a path into `visits` is left out: the visit counter is the engine's
+    to give. A `var` of a whole object (`{"var": "cfg"}`) is not seen through. Raises
+    ValueError for malformed logic.
     """
     paths = list(logic_referenced_keys(logic))
     if not logic:
@@ -199,20 +169,13 @@ def logic_model_reads(logic: Any, *, visits: bool = True) -> set[str]:
 
 
 def logic_has_unresolvable_reads(logic: Any) -> bool:
-    """Say whether `logic` reads a context key whose name cannot be resolved
-    statically: a computed name (`{"var": {"cat": ...}}`), an empty name, a
-    non-string name, a name with a leading dot (`.a`), or a `var` with no
-    argument. Fails closed: such a read may touch any key, so an analysis that
-    needs the exact key set must treat the whole expression as unknown.
+    """True when `logic` reads a context key whose name cannot be resolved statically: a
+    computed name (`{"var": {"cat": ...}}`), an empty or non-string name, a name with a
+    leading dot, or a `var` with no argument.
 
-    Only the positions `logic_referenced_keys` reads are judged: the raw
-    arguments of `var`, `missing` and `missing_some` (a default value, say) and
-    data lists are not logic, so a dict inside them never counts.
-
-    Contract:
-        logic: a `TransitionCondition.logic` value (dict, or None/falsy).
-    Returns: True when any read name is unresolvable; False for None/falsy.
-    Raises: ValueError exactly when `_walk_logic_nodes` does.
+    Fails closed: such a read may touch any key, so an analysis that needs the exact key
+    set must treat the whole expression as unknown. Only the positions
+    `logic_referenced_keys` reads are judged. Raises ValueError for malformed logic.
     """
     if not logic:
         return False
@@ -225,9 +188,8 @@ def logic_has_unresolvable_reads(logic: Any) -> bool:
 def logic_has_extra_negation_operands(logic: Any) -> bool:
     """True when a `!` or `!!` node of `logic` holds two or more operands.
 
-    `!` reads only its first operand, so the second does nothing; `!!` with more than
-    one operand is always false (`bool()` refuses the extra arguments). Contract: `logic`
-    is a `TransitionCondition.logic` value; None or malformed logic is False.
+    `!` reads only its first operand; `!!` with more than one is always false. None or
+    malformed logic is False.
     """
     try:
         return any(
@@ -241,11 +203,10 @@ def logic_has_extra_negation_operands(logic: Any) -> bool:
 def check_logic_operators(logic: Any) -> None:
     """Raise ``ValueError`` unless `logic` is well-formed JsonLogic over the allow-list.
 
-    The one load-time rule of a JsonLogic expression, read by `TransitionCondition` (a gate)
-    and by the `set` expressions of a state: an empty or multi-key operator object, nesting
-    deeper than `MAX_JSONLOGIC_DEPTH` and an operator outside `ALLOWED_JSONLOGIC_OPERATIONS`
-    are refused (`_walk_logic_nodes` raises the first two). Contract: `logic` is any value; a
-    primitive or a list is data and passes. Never mutates it.
+    The one load-time rule of a JsonLogic expression (a gate, a `set` expression): an
+    empty or multi-key operator object, nesting deeper than `MAX_JSONLOGIC_DEPTH` and an
+    operator outside `ALLOWED_JSONLOGIC_OPERATIONS` are refused. A primitive or a list is
+    data and passes.
     """
     unknown = sorted(
         {
@@ -296,9 +257,7 @@ class TransitionCondition(BaseModel):
 
     @model_validator(mode="after")
     def _validate_logic(self) -> TransitionCondition:
-        """Reject an empty/nested-empty (H6), non-allow-listed-operator (H8),
-        multi-key or over-deep (B5, D-014) `logic` dict at LOAD time, so `API.from_file` and `fsm-llm-validate`
-        both fail on a malformed condition instead of blowing up mid-conversation.
+        """Refuse a malformed `logic` at LOAD time (`check_logic_operators`).
 
         Raises a plain ValueError (pydantic ``value_error``, promoted to ERROR by the validator) so validator and loader agree; ``logic is None`` stays valid.
         """

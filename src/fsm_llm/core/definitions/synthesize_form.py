@@ -1,37 +1,16 @@
-"""
-The ``synthesize`` derived form: a state that holds a ``synthesize`` field is expanded, before
-the definition is validated, into ``call`` states of the language.
+"""The ``synthesize`` derived form: a state that holds a ``synthesize`` field is expanded,
+before the definition is validated, into four ``call`` states of the language.
 
-A state ``S`` with ``{"synthesize": {...}, "transitions": T}`` becomes four states:
-
-- ``S`` applies the executable ``synthesis.compile`` (``fsm_llm.synthesis`` serves it) with the
-  author's goal and key names; the graph it returns, its digest and its version go to the
-  keys ``<result_key>_graph``, ``_id`` and ``_version``; no state between this one and the
-  evaluation extracts anything.
+- ``S`` applies the executable ``synthesis.compile`` with the author's goal and key names; the
+  graph, its digest and its version go to ``<result_key>_graph``, ``_id`` and ``_version``.
 - ``S__run`` evaluates that graph (``call.eval``, an empty allow-list) with the declared inputs
-  and merges the declared return keys. The resolver that serves ``synthesis.compile`` is asked
-  whether the value may run (``engine/api/eval_run.py``).
-- ``S__count`` is reached from both: it writes ``{status, procedure_id, version, reason}`` to the
-  author's ``result_key`` on arrival (``set``) and applies the tool ``synthesis_record_run`` (the
-  run count of the library).
-- ``S__done`` drops every key the form wrote for itself (``clear``), so only the author's
-  ``result_key`` and the return keys stay in the host's context and prompts, and carries the
-  author's transitions ``T`` unchanged.
+  and merges the declared return keys.
+- ``S__count`` is reached from both: it writes ``{status, procedure_id, version, reason}`` to
+  the author's ``result_key`` on arrival and applies the tool ``synthesis_record_run``.
+- ``S__done`` clears every key the form wrote for itself and carries the author's
+  transitions unchanged.
 
-Core names the executable and the tool and imports nothing of ``fsm_llm.synthesis``. An ``API``
-runs such a definition with a resolver and a tool source that serve both names.
-
-Interface contract (callers: ``FSMDefinition`` and ``core.loaders.expand_if_template``):
-
-- ``holds_synthesize(data) -> bool``: whether *data* is a definition dict with such a state.
-- ``procedure_id_key(run_result_key) -> str``: the context key that holds the digest of the
-  procedure a run state evaluates, from that state's ``result_key``.
-- ``expand_synthesize_states(data) -> dict``: *data* itself when it holds none (same object),
-  else a new dict with the expanded states; *data* is
-  never mutated. Raises ``ValueError`` naming the state for a field that is not a
-  ``SynthesizeConfig``, a role, a terminal state, edges that do not route the four sample
-  results (``kind_call.check_result_edges``), or an emitted id the definition already uses.
-  Idempotent: an expanded dict holds no ``synthesize`` field.
+Core names the executable and the tool and imports nothing of ``fsm_llm.synthesis``.
 """
 
 from __future__ import annotations
@@ -295,7 +274,12 @@ def _emitted(
 
 
 def expand_synthesize_states(data: dict[str, Any]) -> dict[str, Any]:
-    """*data* with every ``synthesize`` state expanded (see the module docstring)."""
+    """*data* with every ``synthesize`` state expanded; *data* itself when it holds none.
+
+    Never mutates *data*. Raises ``ValueError`` naming the state for a field that is not a
+    ``SynthesizeConfig``, a role, a terminal state, edges that do not route the sample
+    results (``kind_call.check_result_edges``) or an emitted id the definition already uses.
+    """
     if not holds_synthesize(data):
         return data
     states: dict[str, Any] = {}

@@ -3,44 +3,15 @@
 Two identities: the TEMPLATE identity is ``canonical_digest`` of the envelope's canonical
 dump (``exclude_defaults``, by alias, so a later defaulted field moves nothing); it never
 reads the options or variants a caller chose. The INSTANCE identity is
-``definition_digest`` of the instantiated, loaded FSM. A caller's task enters neither.
+``definition_digest`` of the instantiated, loaded FSM (for a pattern, of the EXPANDED
+definition). A caller's task enters neither.
 
-By adapter label:
+A pattern is instantiated in a fixed order (options, variants, variables, expansion): an
+option value enters the instance only as the result of an expression, so it is never read
+as template syntax or as a ``{{name}}`` marker. Every refusal is an ``InstantiationError``
+that names things, never a value.
 
-- ``fsm``, ``strategy``, ``procedure``: the declared ``{{name}}`` variables are filled in the
-  string leaves of ``body.fsm``.
-- ``pattern``: a fresh FSM dict is built from the variants the caller selected (declaration
-  order), the options (given, else default, validated) and the text variables. A body with a
-  ``template`` header is then EXPANDED over the resolved options
-  (``core.definitions.expand``). The order is fixed (options, variants, variables,
-  expansion): an option value enters the instance only as the result of an expression, so it
-  is never read as template syntax or as a ``{{name}}`` marker. The instance identity is that
-  of the EXPANDED definition. A refused expansion is a ``TemplateExpansionError`` with a
-  ``code`` of ``EXPANSION_CODES``; its text holds no value.
-
-Interface contract (every refusal is an ``InstantiationError`` that names things, never a
-value):
-
-- ``instantiate_envelope(envelope, *, options=None, variables=None, variants=()) ->
-  (FSMDefinition, record)``: refuses a declared variable with no value, a value for an
-  undeclared name, a non-text value, ``options`` or ``variants`` on a document that is no
-  pattern, and a body that does not load. ``record`` is ``{"options", "variables"}``, plus
-  ``"variants"`` for a pattern.
-- ``instantiate_body(envelope, options=None, *, variants=(), variables=None) -> dict``: the
-  FSM dict of a pattern, before it is loaded.
-- ``rebuild_instance(envelope, record, expected_instance_identity)``: instantiates again
-  from a record and raises ``InstanceIdentityMismatchError`` unless the digest matches.
-- ``identity_of(template, instance=None) -> Identity``.
-- ``canonical_digest(payload) -> str``: 64-hex sha256 of the sorted-key JSON.
-- ``substitute_variables(node, values)``: a filled copy.
-  ``variable_problems(envelope, values) -> list[str]`` is empty when the values fill the
-  declared variables.
-- ``render_inputs(contract, inputs, *, optional=())``: renders ``contract.input_templates``
-  from the caller's arguments into input values.
-
-``executable`` holds the models and errors and never imports this module. Imported by name
-(``from fsm_llm.core.definitions.executable_instance import identity_of``); neither
-``fsm_llm/__init__.py`` nor ``core/definitions/__init__.py`` imports it.
+``executable`` never imports this module. Import it by name.
 """
 
 from __future__ import annotations
@@ -162,11 +133,10 @@ def identity_of(
 ) -> Identity:
     """Both identities: of *template* (its canonical dump) and, when given, of *instance*.
 
-    The instance identity of an FSM body is ``definition_digest`` of its ``FSMDefinition``
-    whether the caller holds the definition or a dict that loads as one (one instance, one
-    identity, so a log keyed by either form matches). A mapping that does not load as an FSM
-    is hashed as written (``canonical_digest``). The instance identity is ``None`` when no instance is given. Raises
-    ``ExecutableDocumentError`` only for a tree nested past ``MAX_DOCUMENT_DEPTH``.
+    An instance that is an ``FSMDefinition``, or a dict that loads as one, has the
+    ``definition_digest`` of that definition (one instance, one identity); a mapping that
+    does not load as an FSM is hashed as written. Raises ``ExecutableDocumentError`` only
+    for a tree nested past ``MAX_DOCUMENT_DEPTH``.
     """
     # Only the shallow header goes through `model_dump`; `metadata` and `body.fsm` go through `_json_tree`, because pydantic's recursion guard differs per platform.
     dump = template.model_dump(
@@ -196,11 +166,9 @@ def substitute_variables(node: Any, values: Mapping[str, str]) -> Any:
     """A copy of *node* with ``{{name}}`` replaced by ``values[name]`` in every string LEAF.
 
     Keys are left alone, an unknown ``{{name}}`` stays as text and a replacement is never
-    rescanned. A Mapping becomes a dict, a list stays a list and a tuple a tuple. A
-    container reached by two paths (shared, acyclic) is filled and copied in both places.
-    The walk uses an explicit stack (a caller already deep in its own stack must not meet
-    ``RecursionError``); the caller still bounds the depth (``MAX_DOCUMENT_DEPTH``). Raises
-    ``ValueError`` (no value in the text) for a cyclic structure: it has no finite copy.
+    rescanned. A Mapping becomes a dict, a list stays a list and a tuple a tuple. The
+    caller bounds the depth (``MAX_DOCUMENT_DEPTH``). Raises ``ValueError`` (no value in
+    the text) for a cyclic structure.
     """
     # Iterative (no `RecursionError`) and it builds: a shared container is filled in every place, and a cycle is told by the current path, whose markers hold the container.
     holder: list[Any] = [None]
@@ -386,9 +354,8 @@ def instantiate_body(
     """The FSM of a pattern *envelope* as a fresh dict: variants, text, then expansion.
 
     *variants* are names the caller (the adapter) selects, applied in declaration order; an
-    option can never select one. *options* are checked against the options schema and fall back
-    to the defaults of the body. Two calls
-    return equal dicts that share nothing with each other or with the envelope.
+    option can never select one. *options* are checked against the options schema and fall
+    back to the defaults of the body. The result shares nothing with the envelope.
     """
     return _pattern_instance(envelope, options, variables, variants)[0]
 
@@ -402,7 +369,11 @@ def instantiate_envelope(
 ) -> tuple[FSMDefinition, dict[str, Any]]:
     """The FSM body of *envelope* with its variables filled, and the instantiation record.
 
-    A pattern also takes *options* and *variants* (see ``instantiate_body``) and records both.
+    The record is ``{"options", "variables"}``, plus ``"variants"`` for a pattern, which
+    also takes *options* and *variants* (see ``instantiate_body``). Raises
+    ``InstantiationError`` for a declared variable with no value, a value for an undeclared
+    name, a non-text value, *options* or *variants* on a document that is no pattern, and
+    a body that does not load.
     """
     if adapter_label(envelope) == "pattern":
         filled, record = _pattern_instance(envelope, options, variables, variants)

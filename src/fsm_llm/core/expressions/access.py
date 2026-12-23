@@ -10,39 +10,12 @@ from fsm_llm.logging import logger
 
 
 def get_var(data: dict[str, Any], var_name: str, not_found: Any = None) -> Any:
-    """
-    Get variable value from data dictionary using dot notation.
+    """The value at a dotted path of ``data``, or ``not_found``.
 
-    This function supports nested object access using dot notation and
-    array indexing using numeric keys.
-
-    Args:
-        data: Dictionary containing the data to search
-        var_name: Variable name to look up, supports dot notation for nested access
-        not_found: Value to return if the variable is not found (default: None)
-
-    Returns:
-        Any: The value of the variable or not_found if not present
-
-    Example:
-        >>> data = {"user": {"name": "Alice", "scores": [95, 87, 92]}}
-        >>> get_var(data, "user.name")
-        'Alice'
-        >>> get_var(data, "user.scores.1")
-        87
-        >>> get_var(data, "user.age", "unknown")
-        'unknown'
-
-    Note:
-        - Supports both dictionary key access and list index access
-        - Numeric keys are automatically converted for list indexing
-        - Returns not_found value for any access failures
-        - Each segment is tried as the string key first, then as ``int(segment)`` on any
-          sequence, so a numeric segment also indexes a STRING (``code.0`` is its first
-          character), a negative index counts from the end (``items.-1`` is the last item,
-          ``items.-4`` of three items is not found), and Python's ``int()`` leniency applies
-          (``items.+1`` is ``items.1``, a segment with surrounding spaces or ``_`` digit
-          separators converts too). This is the json-logic-py behaviour, kept as it is.
+    Each segment is tried as a key first, then as ``int(segment)`` on any sequence, so a
+    numeric segment indexes a list or a string (``code.0`` is its first character), a
+    negative index counts from the end (``items.-1``) and Python's ``int()`` leniency
+    applies (``items.+1`` is ``items.1``). An empty or ``None`` name returns ``data``.
     """
     if var_name == "" or var_name is None:
         return data
@@ -52,11 +25,9 @@ def get_var(data: dict[str, Any], var_name: str, not_found: Any = None) -> Any:
 
     for _i, key in enumerate(keys):
         try:
-            # Try dictionary key access first
             current_data = current_data[key]
         except (TypeError, KeyError):
             try:
-                # Try numeric index access for lists/arrays
                 current_data = current_data[int(key)]
             except (ValueError, IndexError, TypeError, KeyError):
                 return not_found
@@ -70,9 +41,8 @@ _ABSENT = object()
 def is_missing(data: dict[str, Any], var_name: Any) -> bool:
     """True when ``var_name`` is absent from ``data``, or holds ``None`` or ``""``.
 
-    Interface contract: ``data`` any mapping, ``var_name`` a (dotted) path as accepted by
-    ``get_var``. Never raises. ``0``, ``False`` and empty containers are present. This is the
-    one "missing" predicate behind the ``missing`` and ``missing_some`` operators and
+    Never raises. ``0``, ``False`` and empty containers are present. This is the one
+    "missing" predicate behind the ``missing`` and ``missing_some`` operators and
     ``TransitionCondition.requires_context_keys``; do not write a second one.
     """
     value = get_var(data, var_name, _ABSENT)
@@ -80,34 +50,10 @@ def is_missing(data: dict[str, Any], var_name: Any) -> bool:
 
 
 def missing(data: dict[str, Any], *args: Any) -> list[str]:
+    """The ``missing`` operator: the names that are missing per ``is_missing``.
+
+    The names are the arguments, or the one list given as the first argument.
     """
-    Implement the 'missing' operator for finding missing variables.
-
-    This function checks if the specified variables exist in the data and
-    returns a list of those that don't exist.
-
-    Args:
-        data: Dictionary containing the data to check
-        *args: Variable names to check for existence. Can be individual strings
-               or a single list of strings.
-
-    Returns:
-        list[str]: List of variable names that are missing from the data
-
-    Example:
-        >>> data = {"a": 1, "c": 3}
-        >>> missing(data, "a", "b", "c")
-        ['b']
-        >>> missing(data, ["a", "b", "c"])
-        ['b']
-
-    Note:
-        - Supports both individual arguments and a single list argument
-        - A variable is missing per ``is_missing`` (absent, None or ``""``),
-          with dot notation
-        - Empty list means all variables are present
-    """
-    # Handle case where args is a single list
     var_names: tuple[Any, ...] | list[Any] = args
     if args and isinstance(args[0], list):
         var_names = args[0]
@@ -116,33 +62,8 @@ def missing(data: dict[str, Any], *args: Any) -> list[str]:
 
 
 def missing_some(data: dict[str, Any], min_required: int, args: list[str]) -> list[str]:
-    """
-    Implement the 'missing_some' operator for conditional missing variable check.
-
-    This function checks if at least min_required variables are present in the data.
-    If the minimum requirement is met, it returns an empty list. Otherwise,
-    it returns the list of missing variables.
-
-    Args:
-        data: Dictionary containing the data to check
-        min_required: Minimum number of variables that must be present
-        args: List of variable names to check
-
-    Returns:
-        list[str]: Empty list if minimum requirement is met, otherwise list of missing variables
-
-    Example:
-        >>> data = {"a": 1, "c": 3}
-        >>> missing_some(data, 2, ["a", "b", "c"])
-        []  # 2 of 3 variables are present, requirement met
-        >>> missing_some(data, 3, ["a", "b", "c"])
-        ['b']  # Only 2 of 3 present, requirement not met
-
-    Note:
-        - Returns empty list as soon as minimum requirement is satisfied
-        - If min_required < 1, always returns empty list
-        - A variable is missing per ``is_missing`` (absent, None or ``""``)
-    """
+    """The ``missing_some`` operator: ``[]`` when at least ``min_required`` names are
+    present (always when it is below 1), else the names missing per ``is_missing``."""
     if min_required < 1:
         return []
 
@@ -158,7 +79,6 @@ def missing_some(data: dict[str, Any], min_required: int, args: list[str]) -> li
             missing_vars.append(arg)
         else:
             found += 1
-            # Early exit if we've found enough variables
             if found >= min_required:
                 return []
 
@@ -170,7 +90,7 @@ def missing_some(data: dict[str, Any], min_required: int, args: list[str]) -> li
 
 
 def _op_var(values: list, data: dict[str, Any], _depth: int) -> Any:
-    """Handle the 'var' operator — variable access with dot notation."""
+    """The ``var`` operator: variable access with dot notation."""
     if not values:
         logger.error("var operator requires at least one argument")
         return None
@@ -188,12 +108,12 @@ def _op_var(values: list, data: dict[str, Any], _depth: int) -> Any:
 
 
 def _op_missing(values: list, data: dict[str, Any], _depth: int) -> list[str]:
-    """Handle the 'missing' operator — find missing variables."""
+    """The ``missing`` operator over its raw arguments."""
     return missing(data, *values)
 
 
 def _op_missing_some(values: list, data: dict[str, Any], _depth: int) -> list[str]:
-    """Handle the 'missing_some' operator — conditional missing check."""
+    """The ``missing_some`` operator over its raw arguments."""
     if len(values) != 2:
         logger.error(f"missing_some requires exactly 2 arguments, got {len(values)}")
         return []
@@ -201,8 +121,8 @@ def _op_missing_some(values: list, data: dict[str, Any], _depth: int) -> list[st
     if isinstance(minimum, float) and minimum.is_integer():
         minimum = int(minimum)
     if not isinstance(minimum, int) or isinstance(minimum, bool):
-        # A clean, catchable error (the condition fails) instead of a bare
-        # TypeError from `min_required < 1` (audit B8).
+        # A clean, catchable error (the condition fails), never a bare TypeError
+        # from `min_required < 1`.
         raise TransitionEvaluationError(
             f"missing_some minimum must be an integer, got {type(values[0]).__name__}"
         )
