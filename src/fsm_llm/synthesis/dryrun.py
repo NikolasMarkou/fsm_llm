@@ -200,16 +200,48 @@ def _pool(narrow: tuple[str, tuple[str, ...]] | None, lits: list[Any]) -> list[A
     return pool
 
 
+# A field type to the kind of value the pool holds for it; any other field type is "any".
+_TYPED_KINDS = {"bool": "bool", "int": "number", "float": "number"}
+
+
+def _typed_keys(state: State) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """``{key: (kind, intents)}`` for the keys the state's own extraction types:
+    "intent", "bool", "number" or "any". A later entry of the same name wins."""
+    found: dict[str, tuple[str, tuple[str, ...]]] = {
+        c.field_name: ("intent", tuple(i.name for i in c.intents))
+        for c in state.classification_extractions or []
+    }
+    for f in state.field_extractions or []:
+        found[f.field_name] = (_TYPED_KINDS.get(f.field_type, "any"), ())
+    return found
+
+
+def _mentioned_keys(state: State) -> tuple[str, ...]:
+    """The keys the state declares or requires, duplicates kept (a read in a
+    gate's logic is no mention, nor is a ``result_key``)."""
+    return (
+        *(state.required_context_keys or []),
+        *(state.set or {}),
+        *(f.field_name for f in state.field_extractions or []),
+        *(c.field_name for c in state.classification_extractions or []),
+        *(
+            key
+            for t in state.transitions or []
+            for c in t.conditions or []
+            for key in c.requires_context_keys or []
+        ),
+    )
+
+
 def _narrowing(
     state: State, sid: str, mentions: dict[str, set[str]], outside: frozenset[str]
 ) -> dict[str, tuple[str, tuple[str, ...]]]:
     """Keys whose value the state's own extraction types: bool, number or
     intent name. Only a key no other state mentions, no input and no handler
     can supply (another producer could write another type)."""
-    found = kind_of(state).typed_keys(state)
     return {
         k: v
-        for k, v in found.items()
+        for k, v in _typed_keys(state).items()
         if v[0] != "any" and mentions.get(k, set()) <= {sid} and k not in outside
     }
 
@@ -219,7 +251,7 @@ def _mentions(definition: FSMDefinition) -> dict[str, set[str]]:
     in logic is not a producer; a ``result_key`` is ``handler_only_names``)."""
     mentions: dict[str, set[str]] = {}
     for sid, state in definition.states.items():
-        for name in kind_of(state).mentioned_keys(state):
+        for name in _mentioned_keys(state):
             mentions.setdefault(name, set()).add(sid)
     return mentions
 

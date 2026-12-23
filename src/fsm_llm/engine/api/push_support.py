@@ -43,7 +43,7 @@ class PushSupportMixin(_ApiSurface):
         ``context_to_pass``, then the caller's history under ``_inherited_history``.
 
         The inherited part never carries a ``result_key`` a kind of ``child_definition``
-        owns (``KindSpec.inherits_result_on_push`` is false); ``context_to_pass`` may set it.
+        owns (``KindSpec.result_key``); ``context_to_pass`` may set it.
         """
         initial_context: dict[str, Any] = {}
 
@@ -57,11 +57,9 @@ class PushSupportMixin(_ApiSurface):
             # Never inherit a result key a child llm state owns (the child would skip its call and answer with the parent's reply); an explicit `context_to_pass` still passes it.
             # The loop drops what a kind owns; never add a second rule by state origin (a stale inherited `synthesis_result` routes nothing).
             for state in child_definition.states.values():
-                spec = kind_of(state)
-                if not spec.inherits_result_on_push:
-                    key = spec.result_key(state)
-                    if key is not None:
-                        initial_context.pop(key, None)
+                key = kind_of(state).result_key(state)
+                if key is not None:
+                    initial_context.pop(key, None)
 
         if context_to_pass:
             initial_context.update(context_to_pass)

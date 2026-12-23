@@ -41,10 +41,8 @@ from fsm_llm.core.kind_call import (
     wait_read_keys,
 )
 from fsm_llm.core.kind_hooks import (
-    _mentioned_keys,
     _no_declared_tools,
     _no_definition_problem,
-    _no_edge_rule,
     _no_lint,
     _no_minted_keys,
     _no_raw_declared_targets,
@@ -56,7 +54,6 @@ from fsm_llm.core.kind_hooks import (
     _no_state_problem,
     _on_failure_check,
     _result_key_of,
-    _typed_keys,
 )
 from fsm_llm.core.kind_llm import (
     _llm_check_state,
@@ -286,7 +283,8 @@ class KindSpec:
     # The `State` field holding the kind's config model; None for the default kind.
     config_field: str | None = None
     # The context key the kind writes its result to, or None. Such a key is
-    # handler-only: no extraction may write it.
+    # handler-only: no extraction may write it, and `API.push_fsm` drops the
+    # parent's value of it from the child's initial context.
     result_key: Callable[[Any], str | None] = _no_result_key
     # The result key of a state whose config names none. None for `llm` too: its
     # default is a kernel constant this leaf cannot import.
@@ -296,9 +294,6 @@ class KindSpec:
     # True when a model-written state may be of the kind. False by default, so a
     # new kind is refused at model origin until its spec says otherwise.
     model_writable: bool = False
-    # False when `API.push_fsm` must drop the parent's value of the result key
-    # from the child's initial context.
-    inherits_result_on_push: bool = True
     # The `State` fields the kind cannot also declare (they would be dead config);
     # a field is declared when its value is truthy.
     forbidden_declarations: tuple[str, ...] = ()
@@ -312,21 +307,11 @@ class KindSpec:
     # The kind's rule over one state, run after the forbidden declarations: a
     # message without the state id, or None.
     check_state: Callable[[Any], str | None] = _no_state_problem
-    # The `kind_call.EdgeRule` the loader judges the state's edges by; None for a
-    # kind whose edges it does not judge.
-    edge_rule: Callable[[Any], EdgeRule | None] = _no_edge_rule
     # `(definition, state, evaluator, logic_keys)`: the cross-state rule, a message
     # or None. Run by the loader, never by `validator.py` (never stricter than it).
     check_definition: Callable[
         [Any, Any, Any, Callable[[Any], set[str]]], str | None
     ] = _no_definition_problem
-    # The keys the state declares or requires, duplicates kept. A read in a gate's
-    # logic is no mention, nor is a `result_key`. G6a narrows a key to a type only
-    # when no other state mentions it.
-    mentioned_keys: Callable[[Any], tuple[str, ...]] = _mentioned_keys
-    # `{key: (kind, intents)}` for the keys the state's own extraction types:
-    # "intent", "bool", "number" or "any" (G6a drops the "any" entries).
-    typed_keys: Callable[[Any], dict[str, tuple[str, tuple[str, ...]]]] = _typed_keys
     # `(state_id, state_dict, fsm_data, services)`: WARNING messages, never an
     # error. Called only when the raw config value is a dict.
     lint_raw: Callable[[str, dict[str, Any], dict[str, Any], Any], list[str]] = _no_lint
@@ -358,13 +343,6 @@ class KindSpec:
     # None. The turn asks this hook and never reads a kind's config field.
     say_text: Callable[[Any, Any], str | None] = _no_say_text
 
-    def sample_results(
-        self, state: Any
-    ) -> tuple[tuple[str, dict[str, Any] | None], ...]:
-        """The ``(label, result)`` samples of the state's ``edge_rule``, or ``()``."""
-        rule = self.edge_rule(state)
-        return () if rule is None else rule.samples
-
 
 # The extraction channels a kind that replaces Pass 1 cannot also declare: they
 # would never run (the loader refuses them, in this order).
@@ -387,9 +365,6 @@ LLM = KindSpec(
     config_field="llm",
     result_key=_result_key_of("llm"),
     model_writable=True,
-    # An inherited llm result would make the child's llm state skip its call
-    # (skip-if-set) and answer with the parent's reply, so the key is dropped on push.
-    inherits_result_on_push=False,
     forbidden_declarations=_EXTRACTION_DECLARATIONS,
     dryrun_judged=False,
     check_state=_llm_check_state,
@@ -416,11 +391,9 @@ CALL = KindSpec(
     default_result_key=DEFAULT_CALL_RESULT_KEY,
     writer_label="the call executor",
     model_writable=True,
-    inherits_result_on_push=False,
     forbidden_declarations=("llm", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=_on_failure_check("call"),
-    edge_rule=call_edge_rule,
     check_definition=_call_check_definition,
     produced_keys=_produced_with_returns("call"),
     lint_raw=call_lint_raw,
@@ -448,11 +421,9 @@ PARALLEL = KindSpec(
     result_key=_result_key_of("parallel"),
     default_result_key=DEFAULT_PARALLEL_RESULT_KEY,
     writer_label="the parallel executor",
-    inherits_result_on_push=False,
     forbidden_declarations=("llm", "call", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=_on_failure_check("parallel"),
-    edge_rule=parallel_edge_rule,
     check_definition=_parallel_check_definition,
     produced_keys=_produced_with_returns("parallel"),
     raw_result_key=parallel_raw_result_key,
@@ -468,7 +439,6 @@ WAIT = KindSpec(
     result_key=_result_key_of("wait"),
     default_result_key=DEFAULT_WAIT_RESULT_KEY,
     writer_label="the wait executor",
-    inherits_result_on_push=False,
     forbidden_declarations=(
         "llm",
         "call",
@@ -477,7 +447,6 @@ WAIT = KindSpec(
     ),
     dryrun_judged=False,
     check_state=_on_failure_check("wait", "on_failure", "on_timeout"),
-    edge_rule=wait_edge_rule,
     check_definition=_wait_check_definition,
     produced_keys=_produced_with_returns("wait"),
     raw_result_key=wait_raw_result_key,

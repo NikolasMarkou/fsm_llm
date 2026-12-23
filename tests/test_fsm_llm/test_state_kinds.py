@@ -25,6 +25,7 @@ from pydantic import BaseModel, ValidationError
 from fsm_llm.core import state_kinds as sk
 from fsm_llm.core.definitions import FSMDefinition, State
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
+from fsm_llm.synthesis import dryrun
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.support import _plain_state
 
@@ -948,7 +949,7 @@ class TestVerifierHooks:
     def test_mentioned_keys_equal_the_old_rule_over_the_corpus(self):
         checked = 0
         for name, _loaded, state in self._states():
-            hook = list(sk.kind_of(state).mentioned_keys(state))
+            hook = list(dryrun._mentioned_keys(state))
             assert hook == self._old_mentions(state), (name, state.id)
             checked += 1
         assert checked > 300
@@ -956,7 +957,7 @@ class TestVerifierHooks:
     def test_typed_keys_equal_the_old_rule_over_the_corpus(self):
         checked = typed = 0
         for name, _loaded, state in self._states():
-            hook = sk.kind_of(state).typed_keys(state)
+            hook = dryrun._typed_keys(state)
             assert hook == self._old_typed(state), (name, state.id)
             checked += 1
             typed += any(kind != "any" for kind, _ in hook.values())
@@ -987,7 +988,7 @@ class TestVerifierHooks:
                 },
             ],
         )
-        assert sk.CONVERSATION.typed_keys(state) == {
+        assert dryrun._typed_keys(state) == {
             "k": ("number", ()),
             "s": ("any", ()),
         }
@@ -1143,18 +1144,17 @@ class TestVerifierHooks:
     def test_the_gate_narrows_the_keys_the_hook_types(self, monkeypatch):
         from fsm_llm.synthesis.dryrun import analyze_dryrun
 
-        self._swap_conversation(monkeypatch, typed_keys=lambda state: {})
+        monkeypatch.setattr(dryrun, "_typed_keys", lambda state: {})
         assert analyze_dryrun(self._dead_edge_definition()) == []
 
     def test_the_gate_counts_the_keys_the_hook_mentions(self, monkeypatch):
-        """A key another state mentions is not narrowed: the hook says who does."""
+        """A key another state mentions is not narrowed."""
         from fsm_llm.synthesis.dryrun import analyze_dryrun
 
         definition = self._dead_edge_definition()
         done = definition.states["done"]
-        self._swap_conversation(
-            monkeypatch,
-            mentioned_keys=lambda state: ("ok",) if state is done else (),
+        monkeypatch.setattr(
+            dryrun, "_mentioned_keys", lambda state: ("ok",) if state is done else ()
         )
         # `ask` no longer mentions `ok` itself: the mention of `done` alone is
         # another state's, so the key is not narrowed and the edge can fire.
@@ -1594,7 +1594,6 @@ class TestTheWaitKind:
         assert (
             sk.WAIT.result_key(self._state(result_key="paid_result")) == "paid_result"
         )
-        assert sk.WAIT.inherits_result_on_push is False
 
     def test_it_takes_no_role_and_no_resolver(self):
         assert sk.WAIT.role_fields == ()
@@ -1627,9 +1626,9 @@ class TestTheWaitKind:
         assert sk.WAIT.minted_keys(correlated) == ()
 
     def test_its_samples_are_the_result_edge_samples(self):
-        from fsm_llm.core.kind_call import WAIT_SAMPLES
+        from fsm_llm.core.kind_call import WAIT_SAMPLES, wait_edge_rule
 
-        assert sk.WAIT.sample_results(self._state()) is WAIT_SAMPLES
+        assert wait_edge_rule(self._state()).samples is WAIT_SAMPLES
         assert [label for label, _ in WAIT_SAMPLES] == [
             "absent",
             "running",

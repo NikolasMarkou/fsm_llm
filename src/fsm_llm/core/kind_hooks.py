@@ -19,41 +19,6 @@ def _no_minted_keys(state: Any) -> tuple[str, ...]:
     return ()
 
 
-def _mentioned_keys(state: Any) -> tuple[str, ...]:
-    """The default ``mentioned_keys``: every key the state declares or requires."""
-    return (
-        *(getattr(state, "required_context_keys", None) or []),
-        *(getattr(state, "set", None) or {}),
-        *(f.field_name for f in getattr(state, "field_extractions", None) or []),
-        *(
-            c.field_name
-            for c in getattr(state, "classification_extractions", None) or []
-        ),
-        *(
-            key
-            for t in getattr(state, "transitions", None) or []
-            for c in getattr(t, "conditions", None) or []
-            for key in getattr(c, "requires_context_keys", None) or []
-        ),
-    )
-
-
-# The extraction value types a gate can reason about: a field type to the kind
-# of value the pool of gate G6a holds for it. Any other field type is "any".
-_TYPED_KINDS = {"bool": "bool", "int": "number", "float": "number"}
-
-
-def _typed_keys(state: Any) -> dict[str, tuple[str, tuple[str, ...]]]:
-    """The default ``typed_keys``; a later entry of the same name wins."""
-    found: dict[str, tuple[str, tuple[str, ...]]] = {
-        c.field_name: ("intent", tuple(i.name for i in c.intents))
-        for c in getattr(state, "classification_extractions", None) or []
-    }
-    for f in getattr(state, "field_extractions", None) or []:
-        found[f.field_name] = (_TYPED_KINDS.get(f.field_type, "any"), ())
-    return found
-
-
 def _no_lint(
     state_id: str, state: dict[str, Any], fsm_data: dict[str, Any], services: Any
 ) -> list[str]:
@@ -108,10 +73,6 @@ def _on_failure_check(config_field: str, *edges: str) -> Callable[[Any], str | N
         return None
 
     return check
-
-
-def _no_edge_rule(state: Any) -> None:
-    return None
 
 
 def _no_definition_problem(
