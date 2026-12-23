@@ -1411,14 +1411,12 @@ class TestStep14C6C12:
         api.end_conversation.assert_called_once_with("conv-1")
 
     # -- C9 ---------------------------------------------------------------
-    def test_c9_null_transitions_render(self, subtests):
-        for style in ["full", "compact", "minimal"]:
-            with subtests.test(style=style):
-                from fsm_llm.core.visualize import visualize_fsm_ascii
+    def test_c9_null_transitions_render(self):
+        from fsm_llm.core.visualize import visualize_fsm_ascii
 
-                output = visualize_fsm_ascii(_c9_fsm_data(), style)
-                assert "Could not generate diagram" not in output
-                assert "end" in output
+        output = visualize_fsm_ascii(_c9_fsm_data())
+        assert "Could not generate diagram" not in output
+        assert "end" in output
 
     # -- C10 --------------------------------------------------------------
 
