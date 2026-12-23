@@ -167,7 +167,7 @@ FSM definition (JSON, default `version` 5.0):
 - Approval: a tool with `requires_approval` runs only when the approver the host gave (`API(approver=)`) granted that exact call. No document, role, context key or caller input makes a grant. Everything fails closed (`engine/api/primitive_approval.py`).
 - A caller's `initial_context` never sets run-output keys; a child frame is handed only its declared inputs (`engine/kinds/call_inputs.py`).
 - Library logging is off until `setup_logging()` or `enable_debug_logging()`. Never add a per-subpackage `logger.disable`.
-- Every `API` has an event log: its own in memory by default (a conversation's lines are forgotten when it ends), files when the host names a directory. The log never changes what is sent to a model. In a directory log a line is written and fsynced before the model call it announces; order is `seq`, never `ts`.
+- Every `API` has an event log: its own in memory by default (it holds the latest finished turn of a live conversation, not its history, and forgets a conversation that ends), files when the host names a directory. The log never changes what is sent to a model. In a directory log a line is written and fsynced before the model call it announces; order is `seq`, never `ts`.
 - `FSMValidator.validate()` is never stricter than the loader; `check_fsm` is the stricter check.
 - No module holds more than 800 lines of code (`test_module_size_guard.py`).
 - A rule beside code is one plain comment line saying what not to do there and why. No plan id, no decision number. Read the comments before editing nearby.

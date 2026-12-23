@@ -56,13 +56,15 @@ def open_event_log(
 ) -> tuple[EventLog, bool]:
     """Return ``(log, owned)`` for the ``event_log`` argument of ``API``.
 
-    ``None`` makes a log in memory and a ``str`` or path a directory log, both owned and
-    closed by the API; an ``EventLog`` is shared and left open by ``close``; anything else
-    is ``TypeError``.
+    ``None`` makes a log in memory that keeps no history and a ``str`` or path a directory
+    log, both owned and closed by the API; an ``EventLog`` is shared and left open by
+    ``close``; anything else is ``TypeError``.
     """
     if isinstance(event_log, EventLog):
         return event_log, False
-    if event_log is None or isinstance(event_log, (str, os.PathLike)):
+    if event_log is None:
+        return EventLog(history=False), True
+    if isinstance(event_log, (str, os.PathLike)):
         return EventLog(event_log), True
     raise TypeError(
         f"event_log must be an EventLog, a str or a path, got {type(event_log).__name__}"

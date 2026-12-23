@@ -531,6 +531,8 @@ class JsonlWriter:
 class JsonlStore:
     """The line store of a directory log: one ``<id>.jsonl`` per tree under *directory*."""
 
+    history = True  # a file keeps every line and every blob until ``prune``
+
     def __init__(self, directory: Path) -> None:
         self._dir = directory
 

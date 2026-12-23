@@ -44,6 +44,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.loaders import load_fsm_definition
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
+from fsm_llm.engine.events import StateMemo
 from fsm_llm.engine.kinds.bindings import FrameBindings
 from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
@@ -153,6 +154,9 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         # was given a limit. Written under ``_lock`` with the instance, charged in
         # ``_enter_turn``, dropped with the instance.
         self._turn_budgets: dict[str, TurnBudget] = {}
+        # What the last logged state of each conversation held (``events.StateMemo``):
+        # made at its first state blob, read under its ``conv_lock``, dropped with the instance.
+        self._state_memos: dict[str, StateMemo] = {}
 
         # Cache and instance management
         self.fsm_cache: OrderedDict[str, FSMDefinition] = OrderedDict()
@@ -394,6 +398,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             self.instances.pop(conversation_id, None)
             self._conversation_locks.pop(conversation_id, None)
             self._turn_budgets.pop(conversation_id, None)
+            self._state_memos.pop(conversation_id, None)
             self._bindings.drop(conversation_id)
 
     def detach_conversations(self, conversation_ids: Sequence[str]) -> None:
@@ -424,6 +429,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
                     self.instances.pop(conversation_id, None)
                     self._conversation_locks.pop(conversation_id, None)
                     self._turn_budgets.pop(conversation_id, None)
+                    self._state_memos.pop(conversation_id, None)
                     self._bindings.drop(conversation_id)
         finally:
             for gate in taken:

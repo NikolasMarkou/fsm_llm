@@ -234,6 +234,10 @@ def _key(key: Any) -> str:
     return _marker(key)
 
 
+#: The leaf types ``to_jsonable`` returns as they are, whatever their value.
+_AS_IS = frozenset({str, bool, type(None)})
+
+
 def to_jsonable(value: Any, *, max_depth: int = MAX_PAYLOAD_DEPTH - 1) -> Any:
     """Return a copy of *value* that ``encode_event`` accepts, or the value itself if a leaf.
 
@@ -244,6 +248,16 @@ def to_jsonable(value: Any, *, max_depth: int = MAX_PAYLOAD_DEPTH - 1) -> Any:
     for the envelope, so a result stored directly as an event field always encodes.
     Deliberately not ``default=str``: that hides the ``repr`` of an object in the log.
     """
+    # the envelope of most events: one level of plain leaves under text keys, copied as it is
+    if type(value) is dict and max_depth >= 1:
+        for key, leaf in value.items():
+            kind = type(leaf)
+            if type(key) is not str or not (
+                kind in _AS_IS or (kind is int and leaf.bit_length() <= MAX_INT_BITS)
+            ):
+                break
+        else:
+            return dict(value)
     holder: list[Any] = [None]
     active: set[int] = set()
     # (source, destination container, slot in it, depth); a source of None with depth -1 is

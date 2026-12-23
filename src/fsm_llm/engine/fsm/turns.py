@@ -20,6 +20,7 @@ from fsm_llm.core.definitions import (
     RunBudgetExceededError,
 )
 from fsm_llm.engine.events import (
+    StateMemo,
     abegin_turn,
     aend_turn,
     end_closed_turn,
@@ -134,6 +135,7 @@ class TurnsMixin:
         _active_turns: set[str]
         _out_of_turn_handlers: set[str]
         _turn_budgets: dict[str, TurnBudget]
+        _state_memos: dict[str, StateMemo]
         instances: dict[str, FSMInstance]
         _pipeline: MessagePipeline
 

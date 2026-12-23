@@ -28,7 +28,7 @@ from fsm_llm.core.redaction import REDACTED
 from fsm_llm.engine.events import declared_internal_keys
 from fsm_llm.engine.session import SessionState, session_state_from_projection
 from fsm_llm.logging import logger
-from fsm_llm.runtime import EventLog, LogCorruptError
+from fsm_llm.runtime import EventLog, EventType, LogCorruptError
 from fsm_llm.runtime.stores import FrameProjection, fold_stack, turn_cut
 from fsm_llm.runtime.stores.session import public_context
 
@@ -177,7 +177,9 @@ class ForkMixin(_ApiSurface):
         ``0`` is the state before the first turn.
 
         Raises:
-            FSMError: no log for the id, or no state at that point.
+            FSMError: no log for the id, no state at that point, or a turn before the
+                latest finished one on a log that keeps no history (the API's own log in
+                memory: pass ``event_log=EventLog()`` or a directory to keep it).
             ValueError: *at_turn* is not an int of 0 or more, is past the last finished turn
                 or names a turn that has not finished.
             LogCorruptError: a damaged log, or a frame whose definition the log cannot give
@@ -190,6 +192,15 @@ class ForkMixin(_ApiSurface):
         if next(log.read(conversation_id), None) is None:
             raise FSMError(_no_log(log, conversation_id))
         cut = turn_cut(log.read(conversation_id), at_turn)
+        # A log that keeps no history holds the blobs of the latest finished turn only: refuse an earlier cut by name, never fold it onto a blob that is gone.
+        later = log.query(conversation_id, types=[EventType.TURN_END], since_seq=cut)
+        if not log.keeps_history and next(later, None) is not None:
+            raise FSMError(
+                f"fork of turn {at_turn} of conversation '{conversation_id}': the event "
+                "log this API built for itself keeps only the latest finished turn; to "
+                "fork an earlier one give the API a log that keeps history "
+                "(event_log=EventLog() or event_log=<directory>)"
+            )
         projection = fold_stack(log.query(conversation_id, until_seq=cut), log.get_json)
         if projection is None:
             raise FSMError(

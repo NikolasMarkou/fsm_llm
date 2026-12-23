@@ -5,6 +5,10 @@ so the log's boundary is not in the pipeline; the ``API`` calls ``record_state``
 it writes out of any turn. With no scope bound (a manager no ``API`` drives) ``open_turn`` is one
 ``ContextVar`` read and nothing is built or written.
 
+A turn reads the state twice (before it and after it) and most context entries are the
+same both times, so ``StateMemo`` keeps what the last blob of a conversation held and
+``filter_context`` runs again only for an entry that changed.
+
 Privacy: at level ``shape`` (``log.stores_values`` is False) no producer here STORES a blob. A
 turn keeps the DIGEST of its start and end state so ``rolled_back`` and ``abandoned`` stay
 distinct, and the digest is never written. At level ``values`` every blob is stored with its
@@ -55,10 +59,100 @@ if TYPE_CHECKING:
 _KIND_KEY_FIELDS = ("messages_key", "response_format_key")
 
 
+#: Leaf types whose equal values of one type always filter and encode to the same thing.
+_PLAIN = frozenset({str, int, bool, bytes, type(None)})
+#: The nodes ``_same`` compares in one context entry before it calls the entry changed.
+_SAME_NODES = 10_000
+_ABSENT: Any = object()
+
+
+def _same(old: Any, new: Any) -> bool:
+    """True when *new* is *old* down to the type of every node and the order of every key.
+
+    Stricter than ``==``: ``1`` is not ``True`` and ``0.0`` is not ``-0.0``. A leaf of any
+    other type (it may have changed in place), a key that is not a ``str`` and a value past
+    ``_SAME_NODES`` are never the same.
+    """
+    stack = [(old, new)]
+    for _ in range(_SAME_NODES):
+        if not stack:
+            return True
+        old, new = stack.pop()
+        kind = type(new)
+        if type(old) is not kind:
+            return False
+        if kind in _PLAIN:
+            if old != new:
+                return False
+        elif kind is float:
+            if old.hex() != new.hex():
+                return False
+        elif kind is dict:
+            if len(old) != len(new):
+                return False
+            for (old_key, old_value), (key, value) in zip(
+                old.items(), new.items(), strict=True
+            ):
+                if type(key) is not str or type(old_key) is not str or old_key != key:
+                    return False
+                stack.append((old_value, value))
+        elif kind is list or kind is tuple:
+            if len(old) != len(new):
+                return False
+            stack.extend(zip(old, new, strict=True))
+        else:
+            return False
+    return False
+
+
+class StateMemo:
+    """The context entries the last state blob of one conversation held, raw and filtered.
+
+    Read and written only while the conversation's ``conv_lock`` is held (a turn or
+    ``_read_under_lock``).
+    """
+
+    __slots__ = ("raw", "safe")
+
+    def __init__(self) -> None:
+        self.raw: dict[Any, Any] = {}
+        self.safe: dict[str, Any] = {}
+
+    # Reuse only an entry whose raw value is the same as last time: a changed or new entry always passes `filter_context`, never a cheaper check.
+    def filtered(self, raw: dict[Any, Any]) -> dict[str, Any]:
+        """Return ``filter_context(raw)`` and keep *raw* (the caller must not change it).
+
+        An entry ``_same`` as the one the last call saw takes its filtered form from that
+        call. A key that is not a ``str`` filters the whole mapping afresh: two keys may
+        then meet in one name.
+        """
+        last_raw, last_safe = self.raw, self.safe
+        changed: dict[str, Any] = {}
+        for key, value in raw.items():
+            if type(key) is not str:
+                self.raw, self.safe = {}, {}
+                return filter_context(raw)
+            old = last_raw.get(key, _ABSENT)
+            kind = type(value)
+            if type(old) is not kind or (
+                old != value if kind in _PLAIN else not _same(old, value)
+            ):
+                changed[key] = value
+        fresh = filter_context(changed) if changed else {}
+        safe: dict[str, Any] = {}
+        for key in raw:
+            source = fresh if key in changed else last_safe
+            if key in source:
+                safe[key] = source[key]
+        self.raw, self.safe = raw, safe
+        return safe
+
+
 class _TurnManager(Protocol):
-    """What ``open_turn`` reads of the manager (``TurnsMixin`` declares both for mypy)."""
+    """What ``open_turn`` reads of the manager (``TurnsMixin`` declares them for mypy)."""
 
     instances: dict[str, FSMInstance]
+    _state_memos: dict[str, StateMemo]
 
     def get_fsm_definition(self, fsm_id: str) -> FSMDefinition: ...
 
@@ -74,6 +168,7 @@ class TurnHandle:
     start_blob: dict[str, Any]
     message: str | None
     fields: dict[str, Any]
+    memo: StateMemo
     start_ref: str | None = None
 
 
@@ -136,20 +231,27 @@ def _instance_of(manager: _TurnManager, conversation_id: str) -> FSMInstance:
     return instance
 
 
-def state_blob(instance: FSMInstance, definition: FSMDefinition) -> dict[str, Any]:
+def state_blob(
+    instance: FSMInstance, definition: FSMDefinition, memo: StateMemo | None = None
+) -> dict[str, Any]:
     """Return the JSON-safe state of *instance* for the log.
 
     Context, working memory and provenance go through ``filter_context`` (secret-looking
     values redacted); ``internal`` holds the values of ``declared_internal_keys`` and
-    NOTHING else. The caller holds the instance's ``conv_lock`` or owns the instance.
+    NOTHING else. With *memo* (the conversation's own) the context entries that did not
+    change since its last blob are not filtered again; the result is the same either way.
+    The caller holds the instance's ``conv_lock`` or owns the instance.
     """
     snapshot = snapshot_from_instance(instance)
     keys = declared_internal_keys(definition)
     data = instance.context.data
+    context = snapshot["context_data"]
     blob: dict[str, Any] = {
         "fsm_id": instance.fsm_id,
         "current_state": snapshot["current_state"],
-        "context_data": filter_context(snapshot["context_data"]),
+        "context_data": filter_context(context)
+        if memo is None
+        else memo.filtered(context),
         "conversation_history": snapshot["conversation_history"],
         "conversation_summary": snapshot["conversation_summary"],
         "working_memory": _working_memory(snapshot["working_memory"]),
@@ -240,9 +342,9 @@ def open_turn(
     }
     if message is not None:
         fields["source"] = current_message_source().value
-    return TurnHandle(
-        scope, instance, definition, state_blob(instance, definition), message, fields
-    )
+    memo = manager._state_memos.setdefault(conversation_id, StateMemo())
+    start = state_blob(instance, definition, memo)
+    return TurnHandle(scope, instance, definition, start, message, fields, memo)
 
 
 def _write_start(handle: TurnHandle) -> None:
@@ -315,7 +417,7 @@ async def aend_turn(
     if handle is None:
         return
     with warn_on_failure(EventType.TURN_END):
-        end_blob = state_blob(handle.instance, handle.definition)
+        end_blob = state_blob(handle.instance, handle.definition, handle.memo)
         # A cancel that lands on this write raises with the turn committed; never swallow it, re-raise it later or shield the whole `finally`.
         await handle.scope.log.lane_call(
             handle.scope.root_id, _write_end, handle, end_blob, error
@@ -332,7 +434,7 @@ def end_closed_turn(handle: TurnHandle | None) -> None:
     if handle is None:
         return
     with warn_on_failure(EventType.TURN_END):
-        end_blob = state_blob(handle.instance, handle.definition)
+        end_blob = state_blob(handle.instance, handle.definition, handle.memo)
         handle.scope.close_requests()
         # Queue this `turn/end` behind the turn's lane jobs with `ordered=True`, never inline and never waited for; `GeneratorExit` is not passed as the error.
         handle.scope.log.lane_after(
@@ -379,8 +481,14 @@ def _read_state_blob(manager: FSMManager, conversation_id: str) -> dict[str, Any
     definition = manager.get_fsm_definition(
         _instance_of(manager, conversation_id).fsm_id
     )
+    memos = (
+        manager._state_memos
+    )  # the memo is made under the hold, so never for a gone id
     return manager._read_under_lock(
-        conversation_id, lambda inst: state_blob(inst, definition)
+        conversation_id,
+        lambda inst: state_blob(
+            inst, definition, memos.setdefault(conversation_id, StateMemo())
+        ),
     )
 
 

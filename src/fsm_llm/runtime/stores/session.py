@@ -201,6 +201,13 @@ class ReplayFrame:
         return None if self.push is None else self.push.get("child_conversation_id")
 
 
+#: The wire strings the state rule reads for every event (an enum ``.value`` is a call).
+_TURN_START = EventType.TURN_START.value
+_TURN_END = EventType.TURN_END.value
+_CONTEXT_RECORD = EventType.CONTEXT_RECORD.value
+_ROLLED_BACK = TurnOutcome.ROLLED_BACK.value
+
+
 def event_ref(event: Mapping[str, Any], key: str) -> str | None:
     """The non-empty string at *key* of *event*, else ``None``. Never raises."""
     value = event.get(key)
@@ -211,9 +218,9 @@ def carries_state(event: Mapping[str, Any]) -> bool:
     """True for the events that move a frame's state: both turn boundaries and a record that
     brings a state or a delta."""
     kind = event.get("type")
-    if kind in (EventType.TURN_START.value, EventType.TURN_END.value):
+    if kind == _TURN_START or kind == _TURN_END:
         return True
-    return kind == EventType.CONTEXT_RECORD.value and bool(
+    return kind == _CONTEXT_RECORD and bool(
         event_ref(event, "state_ref") or event_ref(event, "delta_ref")
     )
 
@@ -225,16 +232,16 @@ def apply_state(frame: ReplayFrame, event: Mapping[str, Any]) -> None:
     """
     kind = event.get("type")
     state_ref = event_ref(event, "state_ref")
-    if kind == EventType.TURN_START.value and state_ref:
+    if kind == _TURN_START and state_ref:
         frame.ref, frame.deltas = state_ref, []
         frame.turn_start = state_ref
-    elif kind == EventType.TURN_END.value:
-        if event.get("outcome") == TurnOutcome.ROLLED_BACK.value:
+    elif kind == _TURN_END:
+        if event.get("outcome") == _ROLLED_BACK:
             state_ref = frame.turn_start or state_ref
         if state_ref:
             frame.ref, frame.deltas = state_ref, []
         frame.turn_start = None
-    elif kind == EventType.CONTEXT_RECORD.value:
+    elif kind == _CONTEXT_RECORD:
         if state_ref:
             frame.ref, frame.deltas = state_ref, []
         elif frame.ref and (delta_ref := event_ref(event, "delta_ref")):

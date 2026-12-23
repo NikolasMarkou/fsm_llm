@@ -78,6 +78,8 @@ def filter_context(
     """
     if not isinstance(mapping, Mapping):
         raise TypeError(f"filter_context takes a mapping, got {type(mapping).__name__}")
+    if not mapping:
+        return {}
     # Internal keys leave a payload at every depth and only allow-listed top-level names stay; never keep them by prefix or deny-list (`_approval_granted` lives there).
     keep = frozenset(keep_internal)
     redacted = redact_context(dict(mapping))

@@ -1,14 +1,16 @@
 """The event log in memory: the default of every ``API`` and ``EventLog()`` with no root.
 
-Four layers: the store itself (lines, blobs, the count of the lines that name a blob), the
+Five layers: the store itself (lines, blobs, the count of the lines that name a blob), the
 default ``API`` (it has a log, forks and resumes on it, writes no file), the drop rule (the
-API's own log forgets an ended conversation, a host's ``EventLog()`` keeps it) and the
-operations that need a directory (refused by name). Counts and bytes, never timing.
+API's own log forgets an ended conversation, a host's ``EventLog()`` keeps it), the log with
+no history (the API's own: the blobs of the latest finished turn only) and the operations
+that need a directory (refused by name). Counts and bytes, never timing.
 """
 
 from __future__ import annotations
 
 import asyncio
+import copy
 import subprocess
 import sys
 import threading
@@ -20,6 +22,7 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.events import state_blob
 from fsm_llm.engine.executables import ExecutableRegistry, Runner
 from fsm_llm.runtime import (
     EventLog,
@@ -28,7 +31,9 @@ from fsm_llm.runtime import (
     EventType,
     LogCorruptError,
     PrivacyLevel,
+    canonical_json,
 )
+from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.runtime.stores.memory import MemoryStore
 from fsm_llm.testing import MockLLM2Interface
 from tests.test_fsm_llm.event_log_support import child_env
@@ -152,7 +157,7 @@ class TestStore:
             with pytest.raises(LogCorruptError, match="missing"):
                 log.get_json(own)
             log.drop("c2")
-            assert (store._lines, store._blobs, store._named) == ({}, {}, {})
+            assert (store._trees, store._blobs, store._named) == ({}, {}, {})
 
     def test_a_put_that_waits_for_its_line_survives_a_drop(self) -> None:
         with EventLog() as log:
@@ -204,12 +209,10 @@ class TestDefaultApi:
         api = _api()
         conversation_id, _ = api.start_conversation()
         api.converse("one", conversation_id)
-        api.update_context(conversation_id, {"go": 1})
-        api.converse("two", conversation_id)
-        assert api.get_current_state(conversation_id) == "b"
+        api.update_context(conversation_id, {"note": "after the turn"})
 
         forked, state = api.fork(conversation_id, at_turn=1)
-        assert state.current_state == "a"
+        assert state.current_state == "a" and "note" not in state.context_data
         assert api.get_current_state(forked) == "a"
         first = next(api.event_log.read(forked))
         assert first["forked_from"]["conversation_id"] == conversation_id
@@ -267,10 +270,10 @@ class TestDrop:
         api.converse("hi", kept)
         api.converse("hi", ended)
         api.end_conversation(ended)
-        assert list(store._lines) == [kept]
+        assert list(store._trees) == [kept]
         assert list(api.event_log.read(ended)) == []
         api.end_conversation(kept)
-        assert (store._lines, store._blobs, store._loose) == ({}, {}, {})
+        assert (store._trees, store._blobs, store._loose) == ({}, {}, {})
 
     def test_a_failed_start_leaves_nothing(self) -> None:
         class _Down(MockLLM2Interface):
@@ -280,7 +283,7 @@ class TestDrop:
         api = API.from_definition(_FSM, llm_interface=_Down())
         with pytest.raises(FSMError):
             api.start_conversation()
-        assert _store(api.event_log)._lines == {}
+        assert _store(api.event_log)._trees == {}
 
     def test_a_hosts_log_keeps_an_ended_conversation_until_the_host_drops_it(
         self,
@@ -296,6 +299,213 @@ class TestDrop:
             log.drop(conversation_id)
             store = _store(log)
             assert (log.conversation_ids(), store._blobs) == ([], {})
+
+
+_WIDE = {f"seed_{n:04d}": f"value {n:04d} " * 8 for n in range(200)}
+
+
+def _turns(api: API, count: int) -> tuple[str, list[tuple[int, int]]]:
+    """Run *count* turns on a wide context; the blobs and their bytes after each turn."""
+    conversation_id, _ = api.start_conversation(dict(_WIDE))
+    store, sizes = _store(api.event_log), []
+    for turn in range(count):
+        api.converse(f"message {turn}", conversation_id)
+        sizes.append((len(store._blobs), sum(map(len, store._blobs.values()))))
+    return conversation_id, sizes
+
+
+class TestNoHistory:
+    def test_the_apis_own_log_keeps_no_history_and_a_hosts_does(
+        self, tmp_path: Path
+    ) -> None:
+        assert _api().event_log.keeps_history is False
+        assert EventLog().keeps_history and EventLog(tmp_path).keeps_history
+        with pytest.raises(ValueError, match="history=False"):
+            EventLog(tmp_path, history=False)
+
+    def test_a_long_chat_holds_the_blobs_of_its_latest_turn_only(self) -> None:
+        api = _api(max_history_size=2)
+        conversation_id, sizes = _turns(api, 30)
+        # the state after the turn is the one blob held, whatever came before it
+        assert {count for count, _ in sizes} == {1}
+        instance = api.fsm_manager.instances[conversation_id]
+        now = canonical_json(state_blob(instance, api.fsm_definition))
+        assert sizes[-1][1] == len(now) < 1.5 * sizes[0][1]
+        lines = list(api.event_log.read(conversation_id))
+        assert [e["type"] for e in lines].count(EventType.TURN_END.value) == 30
+
+    def test_a_hosts_log_in_memory_keeps_every_blob(self) -> None:
+        with EventLog() as log:
+            _, sizes = _turns(_api(event_log=log, max_history_size=2), 30)
+        counts = [count for count, _ in sizes]
+        assert counts == sorted(counts) and counts[-1] >= 60  # a state at each boundary
+
+    def test_a_fork_of_an_earlier_turn_is_refused_by_name(self) -> None:
+        api = _api()
+        conversation_id, _ = api.start_conversation()
+        api.converse("one", conversation_id)
+        api.converse("two", conversation_id)
+        for earlier in (0, 1):
+            with pytest.raises(FSMError, match=r"event_log=EventLog\(\)"):
+                api.fork(conversation_id, at_turn=earlier)
+        assert api.list_active_conversations() == [conversation_id]
+
+    def test_the_same_fork_works_on_a_hosts_log(self) -> None:
+        with EventLog() as log:
+            api = _api(event_log=log)
+            conversation_id, _ = api.start_conversation()
+            api.converse("one", conversation_id)
+            api.update_context(conversation_id, {"go": 1})
+            api.converse("two", conversation_id)
+            forked, state = api.fork(conversation_id, at_turn=1)
+            assert (state.current_state, api.get_current_state(forked)) == ("a", "a")
+            _, start = api.fork(conversation_id, at_turn=0)
+            assert (
+                start.conversation_history[-1]["system"]
+                and "go" not in start.context_data
+            )
+
+    def test_fork_of_the_current_turn_detach_and_resume_still_work(self) -> None:
+        api = _api()
+        conversation_id, _ = _turns(api, 5)
+        api.update_context(conversation_id, {"note": "between turns"})
+        api.push_fsm(conversation_id, copy.deepcopy(_FSM), context_to_pass={"k": 1})
+        api.converse("to the child", conversation_id)
+        api.update_context(conversation_id, {"child_note": "kept"})
+        live = (api.get_data(conversation_id), api.get_stack_depth(conversation_id))
+
+        forked, _ = api.fork(conversation_id, at_turn=6)
+        assert api.get_stack_depth(forked) == 2
+        assert "child_note" not in api.get_data(forked)  # written after the cut
+
+        api.detach(conversation_id)
+        api.resume(conversation_id)
+        assert (
+            api.get_data(conversation_id),
+            api.get_stack_depth(conversation_id),
+        ) == live
+        api.converse("after the resume", conversation_id)
+        with pytest.raises(FSMError, match="latest finished turn"):
+            api.fork(conversation_id, at_turn=6)
+
+    def test_a_turn_that_is_open_keeps_what_the_turn_before_it_left(self) -> None:
+        with EventLog(history=False) as log:
+            first = log.put_json({"turn": 1})
+            log.append("c1", EventType.TURN_START, frame=0, state_ref=first)
+            log.append(
+                "c1", EventType.TURN_END, frame=0, state_ref=first, outcome="committed"
+            )
+            second = log.put_json({"turn": 2})
+            log.append("c1", EventType.TURN_START, frame=0, state_ref=second)
+            assert log.get_json(first) == {"turn": 1}  # a fork of turn 1 still reads it
+            log.append(
+                "c1", EventType.TURN_END, frame=0, state_ref=second, outcome="committed"
+            )
+            with pytest.raises(LogCorruptError, match="missing"):
+                log.get_json(first)
+            assert log.get_json(second) == {"turn": 2}
+
+    def test_what_an_answer_is_still_owed_keeps_its_blob(self) -> None:
+        with EventLog(history=False) as log:
+            state = log.put_json({"s": 1})
+            log.append(
+                "c1", EventType.CONTEXT_RECORD, frame=0, source="start", state_ref=state
+            )
+            payload = log.put_json({"payload": "p"})
+            sent = log.append(
+                "c1", EventType.NOTICE_SEND, frame=0, notice="paid", payload_ref=payload
+            )
+            arguments = log.put_json({"a": 1})
+            log.append(
+                "c1",
+                EventType.TOOL_CALL,
+                frame=0,
+                name="t",
+                call_id="x",
+                arguments_ref=arguments,
+            )
+            delta = log.put_json({"context": {"k": 1}})
+            log.append(
+                "c1",
+                EventType.CONTEXT_RECORD,
+                frame=0,
+                source="update_context",
+                delta_ref=delta,
+            )
+
+            def turn() -> None:
+                log.append("c1", EventType.TURN_START, frame=0, state_ref=state)
+                log.append(
+                    "c1",
+                    EventType.TURN_END,
+                    frame=0,
+                    state_ref=state,
+                    outcome="committed",
+                )
+
+            turn()
+            assert _store(log)._blobs.keys() == {
+                state,
+                payload,
+                arguments,
+            }  # the delta is folded in
+            log.append(
+                "c1", EventType.NOTICE_DELIVER, frame=0, notice="paid", send_seq=sent
+            )
+            log.append(
+                "c1", EventType.TOOL_RESULT, frame=0, name="t", call_id="x", status="ok"
+            )
+            turn()
+            assert _store(log)._blobs.keys() == {state}
+
+    def test_a_blob_two_conversations_hold_outlives_the_release_of_one(self) -> None:
+        with EventLog(history=False) as log:
+            shared, own = log.put_json({"definition": 1}), log.put_json({"s": "c1"})
+            for cid in ("c1", "c2"):
+                log.put_json({"definition": 1})
+                log.append(
+                    cid,
+                    EventType.CONTEXT_RECORD,
+                    frame=0,
+                    source="start",
+                    state_ref=shared,
+                )
+            log.append("c1", EventType.TURN_START, frame=0, state_ref=shared)
+            log.append(
+                "c1", EventType.TURN_END, frame=0, state_ref=own, outcome="committed"
+            )
+            assert _store(log)._blobs.keys() == {shared, own}
+            log.drop("c2")
+            assert _store(log)._blobs.keys() == {own}
+            log.drop("c1")
+            store = _store(log)
+            assert (store._blobs, store._named, store._loose) == ({}, {}, {})
+
+    def test_a_stack_the_fold_would_refuse_keeps_everything(self) -> None:
+        with EventLog(history=False) as log:
+            first = log.put_json({"s": 1})
+            log.append(
+                "c1", EventType.TURN_START, frame=1, state_ref=first
+            )  # no push covers it
+            second = log.put_json({"s": 2})
+            log.append(
+                "c1", EventType.TURN_END, frame=1, state_ref=second, outcome="committed"
+            )
+            assert _store(log)._blobs.keys() == {first, second}
+
+    def test_the_log_holds_exactly_what_a_fold_reads(self) -> None:
+        api = _api()
+        conversation_id, _ = _turns(api, 3)
+        api.push_fsm(conversation_id, copy.deepcopy(_FSM), context_to_pass={"k": 1})
+        api.converse("to the child", conversation_id)
+        log, read = api.event_log, set()
+
+        def load(ref: str) -> Any:
+            read.add(ref)
+            return log.get_json(ref)
+
+        assert fold_stack(log.read(conversation_id), load) is not None
+        assert read == _store(log)._blobs.keys()
 
 
 class TestNeedsADirectory:

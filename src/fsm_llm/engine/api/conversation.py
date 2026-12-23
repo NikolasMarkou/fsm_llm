@@ -165,9 +165,10 @@ class API(
                 Host authority only: no document, role, option or context value can
                 supply it or a grant.
             event_log: Where the event log of this API lives. ``None``: in memory,
-                owned by the API, and the lines of a conversation are forgotten when
-                it ends. A directory path: files, owned and closed by the API. An
-                ``EventLog``: shared and left open by ``close``.
+                owned by the API, with no history (the latest finished turn of a
+                conversation can be forked, an earlier one cannot) and nothing of a
+                conversation that ended. A directory path: files, owned and closed by
+                the API. An ``EventLog``: shared and left open by ``close``.
             max_steps: Default lifetime turn budget of the root conversation and of
                 every frame pushed on it (an int of at least 1; ``None``: no limit).
                 A snapshot restore, a fork and a resume start a fresh budget from it.

@@ -114,6 +114,9 @@ class EventLog(ToolEventsMixin):
     redact: a hook ``(kind, value) -> value``. It runs inside ``put_json`` and on the inline
         arguments of a tool call, after the built-in filters. Any failure of it is
         ``EventPayloadError`` and the checkpoint it guards fails.
+    history: ``False`` (a log in memory only, ``ValueError`` with a root) keeps the lines
+        of a conversation but only the blobs its latest finished turn still needs: it can
+        be resumed, detached and forked at that turn, never at an earlier one.
     max_open_writers: at most that many idle writers stay open (two file descriptors and
         the advisory lock each). The least recently used idle one is closed when another is
         needed and a later append of its id re-opens the same file. ``None`` is unbounded
@@ -134,6 +137,7 @@ class EventLog(ToolEventsMixin):
         *,
         privacy: PrivacyLevel | str = PrivacyLevel.VALUES,
         redact: RedactionHook | None = None,
+        history: bool = True,
         max_open_writers: int | None = DEFAULT_MAX_OPEN_WRITERS,
     ) -> None:
         self._privacy = PrivacyLevel.from_string(privacy)
@@ -154,7 +158,9 @@ class EventLog(ToolEventsMixin):
         self._lines: JsonlStore | MemoryStore
         self._blobs: BlobStore | MemoryStore
         if self.root is None:
-            self._lines = self._blobs = MemoryStore()
+            self._lines = self._blobs = MemoryStore(history=history)
+        elif not history:
+            raise ValueError("history=False is for a log in memory: give no root")
         else:
             self._lines = JsonlStore(self.root / LOG_DIR)
             self._blobs = BlobStore(self.root)
@@ -174,6 +180,11 @@ class EventLog(ToolEventsMixin):
     def privacy(self) -> PrivacyLevel:
         """The level this log writes at."""
         return self._privacy
+
+    @property
+    def keeps_history(self) -> bool:
+        """False for a log that holds the blobs of each conversation's latest turn only."""
+        return self._lines.history
 
     @property
     def stores_values(self) -> bool:

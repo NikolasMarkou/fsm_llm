@@ -33,6 +33,7 @@ from fsm_llm.runtime.stores.session import (
 )
 
 _TOOL_TYPES = (EventType.TOOL_CALL.value, EventType.TOOL_RESULT.value)
+_PUSH, _POP = EventType.STACK_PUSH.value, EventType.STACK_POP.value
 
 #: Types that never move the stack: they are neither a push, a pop nor a state, and one that
 #: arrives late (a ``tool/result`` of frame 0 after a ``stack/push`` to frame 1) must not drop
@@ -236,6 +237,30 @@ def _frame_projection(
         ) from None
 
 
+def move_stack(frames: list[ReplayFrame], event: Mapping[str, Any]) -> None:
+    """Apply one event to the replayed *frames*: a push, a pop, or a state at its frame."""
+    kind = event.get("type")
+    if kind == _PUSH:
+        _push(frames, event)
+    elif kind == _POP:
+        _pop(frames, event)
+    elif kind not in NON_MOVING_TYPES:
+        target = _at_frame(frames, _int_field(event, "frame"), event)
+        if target is not None and carries_state(event):
+            apply_state(target, event)
+
+
+def stack_refs(frames: list[ReplayFrame]) -> set[str]:
+    """Every blob a projection of *frames* would read, and the start of each open turn."""
+    refs: set[str | None] = set()
+    for frame in frames:
+        refs.update((frame.ref, frame.turn_start, *frame.deltas))
+        if frame.push is not None:
+            refs.add(event_ref(frame.push, "definition_ref"))
+            refs.add(event_ref(frame.push, "return_context_ref"))
+    return {ref for ref in refs if ref}
+
+
 def fold_stack(
     events: Iterable[Mapping[str, Any]], load_blob: Callable[[str], Any]
 ) -> StackProjection | None:
@@ -254,17 +279,9 @@ def fold_stack(
         refuse_shape(event)  # a log without values holds no stack: never None
         last_seq = event["seq"]
         conversation_id = conversation_id or event.get("conversation_id")
-        kind = event.get("type")
-        if kind in _TOOL_TYPES:
+        if event.get("type") in _TOOL_TYPES:
             tools.append(event)
-        if kind == EventType.STACK_PUSH.value:
-            _push(frames, event)
-        elif kind == EventType.STACK_POP.value:
-            _pop(frames, event)
-        elif kind not in NON_MOVING_TYPES:
-            target = _at_frame(frames, _int_field(event, "frame"), event)
-            if target is not None and carries_state(event):
-                apply_state(target, event)
+        move_stack(frames, event)
     if not frames or frames[0].ref is None:
         return None
     root = build_projection(
