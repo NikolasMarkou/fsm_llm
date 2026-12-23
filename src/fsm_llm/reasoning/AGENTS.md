@@ -5,7 +5,7 @@ Purpose: Structured reasoning as a library written in the graph language (`docs/
 
 ## Scope
 
-- In: `solve` and `asolve`, the eligibility rule for strategies, the private tools the graphs apply, the bounded arithmetic evaluator, the executables `reasoning.<name>` and `reasoning.solve`, the CLI `python -m fsm_llm.reasoning` (no console script) and the JSON documents under `strategies/`.
+- In: `solve` and `asolve`, the eligibility rule for strategies, the private tools the graphs apply, the bounded arithmetic evaluator, the executables `reasoning.<name>` and `reasoning.solve` and the JSON documents under `strategies/`.
 - Not here: the evaluator. `API`, the `call` kind, frames, `ExecutableRegistry`, `RunContext` and `RunResult` belong to the engine and core. This package holds no state loop, no stack and no handler.
 - Not here: the `reasoning_react` agent pattern. It lives in `fsm_llm.agents` and reaches `reasoning.solve` by name through a registry.
 - A subpackage: `import fsm_llm` does not load it. It imports the engine and the layers below it, never its siblings `agents`, `synthesis` and `workflows`, and never `meta` (`.importlinter`, the layers contract).
@@ -24,7 +24,6 @@ Purpose: Structured reasoning as a library written in the graph language (`docs/
 | `constants.py` | `ReasoningType`, `OrchestratorStates`, `ContextKeys`, `Defaults`, `ORCHESTRATOR_HANDLER_ONLY_KEYS`, `SOLVE_DRIVER_KEYS`, the tool and executable ids, `solve_step_budget` |
 | `utilities.py` | `lookup_reasoning_type`, `map_reasoning_type`, `get_available_reasoning_types`, built from `selection.choices_for` on each call |
 | `exceptions.py` | `ReasoningError`, `ReasoningExecutionError`, `ReasoningRegistryError` |
-| `__main__.py` | The CLI, `main() -> int` |
 | `__init__.py` | The static `__all__` and the registration of the `reasoning` executable source |
 
 ## Rules
@@ -71,10 +70,6 @@ Executables and the entry point:
 - `reasoning.solve` as an executable runs through `asolve`. It is never resumable and refuses a seed, setup, finish, handle, `on_start` and `seconds_exempt_states` with `TypeError`. Its result drops `final_context`, `all_responses`, `partial_context` and `message` from `detail`.
 - The private tools are offered to no caller and named by no model. A host that pushes a built-in calculator graph from its own `call` state passes `API(tools=private_primitives())`.
 
-The CLI:
-
-- Product output is `print`, never the logger. Library logging is enabled only by `--verbose`.
-
 ## Failure modes
 
 - `ReasoningError(FSMError)` is the root of the package.
@@ -85,7 +80,6 @@ The CLI:
 - `KeyboardInterrupt` and `SystemExit` are not caught by the solve body; the `API` is still closed.
 - A missing or unparsable strategy file raises its own error (a packaging bug, not an input). A file that is no valid executable raises `ExecutableError` from `executables._envelope`.
 - `load_document` and `load_fsm` raise `KeyError` for a name outside `FSM_NAMES`, `strategy_facts` for one outside `STRATEGY_ORDER`.
-- CLI exit codes: 0 ok, 1 failure (one `error:` line on stderr, a traceback only with `--verbose`; a result with no answer is a failure), 2 usage error (an unknown `--type` included), 130 Ctrl-C.
 
 ## Testing
 

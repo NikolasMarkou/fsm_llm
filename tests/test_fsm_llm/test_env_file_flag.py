@@ -1,8 +1,7 @@
 """``--env-file`` on every CLI that needs a model.
 
 Plan d454fd62 step 18 (D-005), reworked in step 18.1. ``fsm-llm`` got the flag
-in step 17; here ``fsm-llm-eval``, ``fsm-llm-meta``, ``python -m
-fsm_llm.reasoning`` and ``fsm-llm-monitor`` get the same one through
+in step 17; here ``fsm-llm-eval``, ``fsm-llm-meta`` and ``fsm-llm-monitor`` get the same one through
 ``cli_support.add_env_file`` and ``apply_env_file``. The CLIs that call no model
 (``fsm-llm-okf``, ``fsm-llm-skills``, ``fsm-llm-validate``,
 ``fsm-llm-visualize``) must not have it. Precedence: ``--model`` flag, process
@@ -19,7 +18,7 @@ directory and a restored ``os.environ``.
 
 Six child interpreters remain (``TestRealProcesses``), one real end to end per
 CLI family through the module entry point (the wiring an in-process call
-cannot see): reasoning, eval, meta and monitor each refuse a bad ``--env-file``
+cannot see): eval, meta and monitor each refuse a bad ``--env-file``
 or a missing model as one line and exit 1, and two probes prove the file
 supplies the model and the process environment beats it. Every child runs in a
 temporary directory with a scrubbed environment whose model-server variables
@@ -47,7 +46,7 @@ from tests.test_fsm_llm.support import _child_env
 _REPO = Path(fsm_llm.__file__).resolve().parents[2]
 _DATASET = _REPO / "evaluation" / "datasets" / "simple_greeting_cases.json"
 _MESSAGE = ModelNotConfiguredError.DEFAULT_MESSAGE
-_NEEDS_A_MODEL = ("reasoning", "eval", "meta")
+_NEEDS_A_MODEL = ("eval", "meta")
 _ALL = ("fsm-llm", *_NEEDS_A_MODEL, "monitor")
 
 
@@ -81,15 +80,7 @@ class _Probe:
 
 
 def _install_probe(cli: str, monkeypatch) -> None:
-    if cli == "reasoning":
-        import fsm_llm.reasoning.__main__ as mod
-        from fsm_llm.llm import resolve_model
-
-        def solve(problem, model=None, **kwargs):
-            _Probe(resolve_model(model))
-
-        monkeypatch.setattr(mod, "solve", solve)
-    elif cli == "eval":
+    if cli == "eval":
         import fsm_llm.eval.__main__ as mod
 
         def create_run_dir(config, model, dataset):
@@ -133,14 +124,7 @@ def _call(cli: str, args: list[str], monkeypatch, capsys, *, probe: bool = False
     if probe or cli == "monitor":
         _install_probe(cli, monkeypatch)
     try:
-        if cli == "reasoning":
-            import fsm_llm.reasoning.__main__ as mod
-
-            monkeypatch.setattr(
-                sys, "argv", ["python -m fsm_llm.reasoning", "a problem", *args]
-            )
-            code = mod.main()
-        elif cli == "eval":
+        if cli == "eval":
             import fsm_llm.eval.__main__ as mod
 
             code = mod.main_cli(["run", str(_DATASET), *args])
@@ -401,7 +385,6 @@ cli.main_cli()
 """
 
 _REAL = {
-    "reasoning": ["-m", "fsm_llm.reasoning", "a problem"],
     "eval": ["-m", "fsm_llm.eval", "run", str(_DATASET)],
     "meta": ["-m", "fsm_llm.meta.cli"],
     "monitor": ["-m", "fsm_llm.monitor", "--no-browser"],

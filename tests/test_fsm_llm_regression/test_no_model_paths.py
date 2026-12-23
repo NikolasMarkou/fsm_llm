@@ -647,10 +647,6 @@ class TestEveryCliWithoutAModel:
         proc = _child(["-m", "fsm_llm", "--fsm", str(fsm_file)], tmp_path)
         _one_line_exit_1(proc.returncode, proc.stderr)
 
-    def test_reasoning(self, tmp_path: Path) -> None:
-        proc = _child(["-m", "fsm_llm.reasoning", "what is 2 + 2"], tmp_path)
-        _one_line_exit_1(proc.returncode, proc.stderr)
-
     def test_meta(self, tmp_path: Path) -> None:
         proc = _child(["-m", "fsm_llm.meta.cli"], tmp_path)
         _one_line_exit_1(proc.returncode, proc.stderr)

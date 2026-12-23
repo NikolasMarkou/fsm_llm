@@ -374,7 +374,7 @@ Every example is a folder with a `run.py` you can read and run. They live in the
 | `fsm-llm-eval` | Score the examples or your own test conversations against a real model |
 | `fsm-llm-okf` | Browse, search and check knowledge bundles |
 | `fsm-llm-skills` | List and check Agent Skills folders |
-| `python -m fsm_llm.reasoning "problem"` | Solve a problem from the terminal |
+| `fsm-llm-run reasoning.solve --input problem="..."` | Solve a problem from the terminal |
 
 Every command prints its flags with `--help`.
 
