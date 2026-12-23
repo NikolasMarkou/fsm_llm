@@ -1,22 +1,13 @@
 """The blob store of the event log: content-addressed files, written once, checked on read.
 
-A blob is bytes named by their SHA-256: ``<root>/blobs/<aa>/<62 hex>`` and the reference
-``sha256:<64 hex>`` that an event carries (``BLOB_REF_RE``). A large or sensitive-shaped payload
-goes here and the event keeps only the reference, so an event line stays under
-``MAX_EVENT_BYTES``. The name is the hash, so a write is idempotent: the same bytes from two
-threads or two processes land on the same file, and the loser of a race has nothing to retry.
-A read re-hashes, so a torn, tampered or substituted file is refused, never returned.
+A blob is bytes named by their SHA-256: ``<root>/blobs/<aa>/<62 hex>``, and an event carries
+the reference ``sha256:<64 hex>``. The name is the hash, so a write is idempotent: the same
+bytes from two threads or two processes land on the same file, and the loser of a race has
+nothing to retry. A read re-hashes, so a torn, altered or substituted file is refused, never
+returned.
 
-``BlobStore`` is the one class, ``blob_ref`` the one hash rule. Imports ``runtime.constants``,
-``runtime.events``, ``runtime.stores.jsonl`` (its directory fsync), ``fileio`` and the
-standard library.
-
-Unverified until the Windows run: ``os.replace`` onto a target another process holds open
-(``PermissionError`` there, handled below and simulated in the tests), antivirus holding a
-fresh file, and path length on a runner (the relative path is 71 characters). Power-loss
-durability is argued, not tested: a new blob is fsynced and so is its directory (POSIX); the
-entries of ``blobs/`` and ``logs/`` in the log root are not fsynced, so after a power loss that
-hits the first write into a fresh root the whole directory can be missing.
+A new blob and its directory are fsynced (the directory on POSIX only); the entry of
+``blobs/`` in the log root is not.
 """
 
 from __future__ import annotations
@@ -67,24 +58,10 @@ def blob_ref(data: bytes) -> str:
 class BlobStore:
     """Content-addressed blobs under ``<root>/blobs``.
 
-    Interface contract (callers: ``EventLog``, ``ToolEventsMixin``):
-        - ``BlobStore(root)``: *root* is the log root (the directory holding ``logs/`` and
-          ``blobs/``). Does no I/O; nothing is created until the first ``put``.
-        - ``put(data: bytes) -> ref``: stores *data* and returns its reference; the same
-          bytes always give the same reference and one file (a present blob's mtime is
-          refreshed, best effort, so a prune counts a re-put young). ``EventPayloadError`` for a
-          non-bytes value or one over ``MAX_BLOB_BYTES`` (nothing written), ``LogWriteError``
-          for an ``OSError`` (no temp file is left behind).
-        - ``put_json(value) -> ref``: ``put`` of ``canonical_json(value)``, so the same value
-          gives the same reference whatever its key order; ``EventPayloadError`` for a value
-          that is too deep (``MAX_PAYLOAD_DEPTH``), cyclic or not JSON.
-        - ``get(ref) -> bytes``: the bytes, after re-hashing them. ``LogCorruptError`` when
-          the blob is missing, over the cap, or does not hash to its name.
-        - ``exists(ref) -> bool`` and ``path_for(ref) -> Path``: a reference is checked
-          against ``BLOB_REF_RE`` (``fullmatch``) before any path is built; a malformed one
-          raises ``EventPayloadError`` and touches no disk.
-        - Thread and process safe without a lock: see ``put``. A stray ``*.tmp`` (a writer
-          killed between the temp file and the replace) is ignored by every method.
+    *root* is the log root. No I/O until the first ``put``. Thread and process safe without
+    a lock. A reference is checked against ``BLOB_REF_RE`` before any path is built: a
+    malformed one raises ``EventPayloadError`` and touches no disk. A stray ``*.tmp`` (a
+    writer killed before its replace) is ignored by every method.
     """
 
     def __init__(self, root: str | os.PathLike[str]) -> None:
@@ -102,12 +79,22 @@ class BlobStore:
         return self.path_for(ref).is_file()
 
     def put_json(self, value: Any) -> str:
-        """Store the canonical JSON of *value* and return its reference."""
+        """Store the canonical JSON of *value* and return its reference.
+
+        The same value gives the same reference whatever its key order. ``EventPayloadError``
+        for a value that is too deep, cyclic or not JSON.
+        """
         return self.put(canonical_json(value, what="blob payload"))
 
     # Local write-if-absent writer (temp file, fsync, os.replace): never the atomic-save helper, never repeat the replace; only the win32 blob check retries, bounded.
     def put(self, data: bytes) -> str:
-        """Store *data* if absent and return its reference (see the class contract)."""
+        """Store *data* if absent and return its reference.
+
+        The mtime of a present blob is refreshed, best effort, so a prune counts a blob put
+        again as young. ``EventPayloadError`` for a non-bytes value or one over
+        ``MAX_BLOB_BYTES`` (nothing written), ``LogWriteError`` for an ``OSError`` (no temp
+        file is left behind).
+        """
         if not isinstance(data, bytes):
             raise EventPayloadError(f"a blob is bytes, got {type(data).__name__}")
         if len(data) > MAX_BLOB_BYTES:
@@ -155,7 +142,11 @@ class BlobStore:
                 pass
 
     def get(self, ref: str) -> bytes:
-        """Return the bytes stored under *ref*, re-hashed (see the class contract)."""
+        """Return the bytes stored under *ref*, re-hashed.
+
+        ``LogCorruptError`` when the blob is missing, over the cap or does not hash to its
+        name.
+        """
         path = self.path_for(ref)
         try:
             data = _read(path)
@@ -200,13 +191,12 @@ def _read(path: Path) -> bytes:
 
 
 def _winner_is_there(path: Path, data: bytes, ref: str) -> bool:
-    """True when *path* is the blob *ref* after a replace that was refused (see ``put``).
+    """True when *path* is the blob *ref* after a replace that was refused.
 
     One hash check everywhere. On win32 only, the check is repeated up to ``_VERIFY_TRIES``
-    times, ``_VERIFY_PAUSE_SECONDS`` apart, and when the file stayed unreadable to the last
-    try a regular file of ``len(data)`` bytes is accepted. False means the caller re-raises
-    its original error: a readable file that hashes wrong, a file of another size, a missing
-    file and a persistent failure never count as success.
+    times, and when the file stayed unreadable to the last try a regular file of
+    ``len(data)`` bytes is accepted. A readable file that hashes wrong, a file of another
+    size and a missing file never count as success.
     """
     windows = sys.platform == "win32"
     tries = _VERIFY_TRIES if windows else 1

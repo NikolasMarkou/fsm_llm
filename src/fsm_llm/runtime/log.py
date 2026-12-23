@@ -1,26 +1,10 @@
 """The event log: one append-only JSONL file per conversation tree, plus the shared blobs.
 
-``EventLog(root)`` owns the layout ``<root>/logs/<root conversation id>.jsonl`` and
-``<root>/blobs/``. It keeps one ``JsonlWriter`` per conversation id (opened on first use, so
-nothing is created until something is written; at most ``max_open_writers`` idle ones stay
-open, the least recently used is closed and a later append re-opens it) and adds what the
-writer does not know: the envelope (``ts``, ``conversation_id``, ``frame``, ``type``), the
-checkpoint rule, the privacy level and redaction hook, reads and queries, blobs, and the
-checkpoint API of a tool call (``tool_call``).
-
-Privacy: a producer passes structured state and context payloads through
-``runtime.filtering.filter_context``. Free text (a prompt, a reply, a user message) is stored
-as the model saw it, so a free-text secret reaches disk at level ``values`` unless the
-redaction hook handles it (limits: ``runtime.privacy``). Keep the log directory as private as
-a session directory.
-
-The leaf lock ``_guard`` protects the writer table and its bookkeeping. It is never held
-across an append or a call into another component, so the log adds no edge to the lock order
-of ``FSMManager``. It IS held while a writer is built (taking the file lock, opening the file
-and scanning it for a torn tail) and while an idle one is closed, so the first append of a
-large log makes the first append of another conversation on the same ``EventLog`` wait for
-that scan. Imports ``core``, the kernel and ``runtime`` modules only. Windows behavior is that
-of ``stores.jsonl`` and ``blobs`` (unverified until the Windows run).
+``EventLog`` keeps one ``JsonlWriter`` per conversation id and adds the envelope, the
+checkpoint rule, the privacy level, the redaction hook, reads and blobs. The leaf lock
+``_guard`` IS held while a writer is built (the file lock, the open and the torn-tail scan)
+and while an idle one is closed, so the first append of a large log makes the first append
+of another conversation on the same ``EventLog`` wait for that scan.
 """
 
 from __future__ import annotations
@@ -88,11 +72,9 @@ _RESERVED_FIELDS = frozenset(ENVELOPE_KEYS) | {LEVEL_KEY}
 def warn_on_failure(kind: EventType | str) -> Iterator[None]:
     """Run a write that comes AFTER the thing it records; an ``Exception`` is a WARNING.
 
-    Interface contract (callers: the turn scope, the stack events, ``aend_turn``): the body is
-    one or more appends; an ``Exception`` out of it is swallowed and logged as ``event log:
-    <kind> not written (<ExceptionType>)`` (the type name only, never the message), because the
-    outcome it describes already happened and must not be hidden by the log. A
-    ``BaseException`` that is not an ``Exception`` (an interrupt, ``SystemExit``) propagates.
+    The outcome already happened and must not be hidden by the log. The warning names the
+    exception type only, never its message. A ``BaseException`` that is not an ``Exception``
+    (an interrupt, ``SystemExit``) propagates.
     """
     try:
         yield
@@ -102,11 +84,10 @@ def warn_on_failure(kind: EventType | str) -> Iterator[None]:
 
 
 def _timestamp() -> str:
-    """The informational ``ts``: ISO 8601 UTC with milliseconds and ``Z``, from ``time.time()``.
+    """The informational ``ts``: ISO 8601 UTC with milliseconds and ``Z``.
 
-    Read through the module-level ``time`` so a test can bind a stand-in clock. Never the
-    order of anything (``seq`` is), so a clock that stands still, runs backwards or returns
-    nonsense changes nothing but this text; an unreadable value becomes the epoch.
+    Read through the module-level ``time`` so a test can bind a clock. Never the order of
+    anything (``seq`` is); an unreadable clock value becomes the epoch.
     """
     try:
         moment = datetime.datetime.fromtimestamp(time.time(), tz=datetime.UTC)
@@ -116,87 +97,30 @@ def _timestamp() -> str:
 
 
 class EventLog(ToolEventsMixin):
-    """The durable event log of one directory (see the module docstring).
+    """The durable event log of one directory: ``<root>/logs/`` and ``<root>/blobs/``.
 
-    Interface contract (callers: ``runtime``, ``engine``, ``monitor.eventlog`` and a host):
-        - ``EventLog(root, *, privacy=PrivacyLevel.VALUES, redact=None,
-          max_open_writers=DEFAULT_MAX_OPEN_WRITERS)``: *root* holds ``logs/`` and ``blobs/``.
-          No I/O until first use. Usable as a context manager; ``close()`` releases every writer
-          and is idempotent.
-        - ``append(conversation_id, type, *, frame=0, checkpoint=None, **fields) -> int``:
-          appends one event and returns its ``seq`` (1-based, contiguous per id). *type* is an
-          ``EventType`` or its wire string (``ValueError`` otherwise). *conversation_id* is the
-          ROOT id of the tree (``check_conversation_id``); *frame* the stack index (root 0).
-          *fields* are the per-type payload; they pass through ``to_jsonable`` (markers for
-          non-JSON leaves, depth cut) but NOT through the secret filter: pass structured
-          context through ``filter_context`` first. ``v``, ``seq``, ``ts``, ``conversation_id``,
-          ``frame``, ``type`` and the level marker are never fields (``EventPayloadError``).
-          *checkpoint* ``None`` takes ``is_checkpoint``; ``True`` or ``False`` forces it. A
-          checkpoint is fsynced before ``append`` returns. Failure: ``LogWriteError`` (the disk,
-          a closed log, a poisoned writer: nothing after it is written, so the model call it
-          guards must not run), ``LogLockedError`` (another writer holds this id),
-          ``EventPayloadError``, ``LogCorruptError`` (a damaged existing log).
-        - ``append(..., held=True)``: refuses an id this log no longer holds (appended to or opened
-          and not released; an evicted idle writer is still held) with ``LogReleasedError`` (a
-          ``LogWriteError``): nothing is written and no writer is opened. The check and the append
-          are one step against ``release``, so a late line cannot re-open a writer a detach or an
-          end just released (the ``notice/send`` of a notify racing one, D-045).
-        - ``append_batch(conversation_id, events, *, frame=0, checkpoint=None) -> list[int]``:
-          each of *events* is a mapping with ``type``, an optional ``frame`` and fields; all go
-          out in ONE write with contiguous ``seq`` and at most one fsync (when any is a
-          checkpoint, or *checkpoint* is True). NOT crash atomic: after a kill a whole-line
-          prefix of the batch may exist.
-        - ``read(conversation_id, *, since_seq=0) -> Iterator[dict]`` and ``query(...)``: see
-          their docstrings. An id with no log reads as empty. ``LogCorruptError`` for a damaged
-          log; never repairs, never writes.
-        - ``put_blob(bytes) -> ref``, ``put_json(value, *, kind=None) -> ref``,
-          ``get_blob(ref) -> bytes``, ``get_json(ref)``: the ``BlobStore`` of the log root (blobs
-          are shared by every tree). *kind* (a ``RedactionKind``) is required while a hook is
-          set. ``digest_json(value) -> ref`` is the reference of *value*, storing nothing.
-        - ``privacy="shape"`` writes a per-type field allow-list (``privacy.SHAPE_FIELDS``), no
-          blob and no ``*_ref``, and marks every event ``lvl: "shape"``: ``put_json`` and
-          ``put_blob`` refuse (``EventPayloadError``), the producers read ``stores_values`` and
-          build no blob, and a fold of such a log raises ``LogPrivacyError``.
-        - *redact* is the hook ``(kind, value) -> value`` of ``privacy.run_redaction``: it runs
-          inside ``put_json`` and on the inline arguments of a tool call, after the built-in
-          filters; ``put_blob`` is refused while it is set; any failure is
-          ``EventPayloadError`` and the checkpoint it guards fails.
-        - ``tool_begin(...)`` and ``tool_end(...)``: the two emitters of ``tool/call`` and
-          ``tool/result`` (what ``runtime.scope`` writes for ``ToolRegistry.execute``);
-          ``tool_call(conversation_id, *, name, call_id, arguments, ...)``: the same pair as one
-          context manager. ``unknown_tool_calls(conversation_id)`` reports the unresolved ones.
-        - ``conversation_ids() -> list[str]``, ``release(conversation_id)``, ``prune(...)``.
-        - ``max_open_writers``: at most that many idle writers stay open (two file descriptors
-          and the advisory lock each, plus the writers with an append in flight, which are never
-          closed). The least recently used idle, unpoisoned one is closed when another is needed,
-          and a later append of its id re-opens the same file (it reads the tail of the log,
-          never the whole file, and refuses a file another process changed or replaced
-          meanwhile), so a host holds about ``2 * max_open_writers`` descriptors however many
-          conversations idle. ``open_writer_count()`` is the number open now. ``None`` is
-          unbounded (the lock is held for the conversation's life), ``0`` closes a writer the
-          moment its append ends (every append re-opens); a bool, a negative or a non-int is a
-          ``ValueError``.
-        - A closed idle writer holds no lock, so another process can write, resume or prune that
-          conversation (a re-open meeting its lock is ``LogLockedError``, a vanished file
-          ``LogCorruptError``, nothing is recreated). In this log the id stays LIVE
-          (``has_writer``; ``open_existing`` refuses it, ``prune`` skips it) until
-          ``release(conversation_id)`` (``API`` does it when a root conversation ends) or
-          ``close()``. A host that starts many conversations must still end them
-          (``API.end_conversation``) or close the API or the log. A writer or log that is
-          dropped without either is closed by the finalizer of ``JsonlWriter``.
-        - ``lane_after(conversation_id, fn, *, ordered=False)``: the deferral of the joined reply
-          of a streamed call and of ``stack/push`` in async mode (one whole job behind the tree's
-          lane jobs, never awaited, ``ordered=True``). Every ``append`` and ``append_batch`` of
-          the tree waits for the last ordered job (bounded by ``LANE_WAIT_SECONDS``, never on a
-          lane thread; past the bound the write is refused with ``LogWriteError``), so an inline
-          write cannot land before it. A reader may not see the deferred event until the next
-          drain (``release``, ``close``, the next awaited write of the tree).
-        - Recovery: a failed write POISONS the writer of that id, and every later append of
-          that tree raises ``LogWriteError`` until ``release(conversation_id)`` (the next
-          append reopens the file, repairs a torn tail and continues the ``seq``) or
-          ``close()`` of the log. A late append to a released id (a straggler thread of a
-          timed-out handler) reopens a writer; it is closed again by the next ``release`` or
-          ``close``.
+    No I/O until first use. Usable as a context manager; ``close()`` is idempotent. A
+    *conversation_id* here is always the ROOT id of its tree.
+
+    privacy: ``"values"`` (the default) stores prompts, replies and states as blobs.
+        ``"shape"`` writes only the per-type fields of ``privacy.SHAPE_FIELDS``, no blob and
+        no ``*_ref``, and marks every event ``lvl``: ``put_json`` and ``put_blob`` refuse
+        and a fold of such a log raises ``LogPrivacyError``.
+    redact: a hook ``(kind, value) -> value``. It runs inside ``put_json`` and on the inline
+        arguments of a tool call, after the built-in filters. Any failure of it is
+        ``EventPayloadError`` and the checkpoint it guards fails.
+    max_open_writers: at most that many idle writers stay open (two file descriptors and
+        the advisory lock each). The least recently used idle one is closed when another is
+        needed and a later append of its id re-opens the same file. ``None`` is unbounded
+        and keeps every lock, ``0`` closes a writer the moment its append ends.
+
+    A closed idle writer holds no lock, so another process can write, resume or prune that
+    conversation. In this log the id stays live (``open_existing`` refuses it, ``prune``
+    skips it) until ``release(conversation_id)``, which ``API`` calls when a root
+    conversation ends, or ``close()``.
+
+    A failed write poisons the writer of that id: every later append of the tree raises
+    ``LogWriteError`` until ``release(conversation_id)`` or ``close()``.
     """
 
     def __init__(
@@ -253,7 +177,7 @@ class EventLog(ToolEventsMixin):
         self, conversation_id: str, *, held: bool = False
     ) -> Iterator[JsonlWriter]:
         """Yield the writer of *conversation_id*, pinned (never evicted) until the block ends;
-        with *held*, an id this log no longer holds raises ``LogReleasedError`` (D-045)."""
+        with *held*, an id this log no longer holds raises ``LogReleasedError``."""
         check_conversation_id(conversation_id)
         with self._guard:
             writer = self._writers.get(conversation_id)
@@ -333,8 +257,7 @@ class EventLog(ToolEventsMixin):
     ) -> _T:
         """Run one boundary write on the lane thread of the tree *conversation_id* (the ROOT id).
 
-        See ``runtime.lanes.Lanes.lane_call``: inline in sync mode, FIFO per tree, and a cancelled
-        await leaves the job running.
+        Inline in sync mode, FIFO per tree; a cancelled await leaves the job running.
         """
         return await self._lanes.lane_call(conversation_id, fn, *args)
 
@@ -343,11 +266,10 @@ class EventLog(ToolEventsMixin):
     ) -> None:
         """Run *fn* behind the jobs already queued for the tree *conversation_id*, never waiting.
 
-        A cancel arm uses it as is. A deferred write (``stream_done``, ``stack/push``) passes
-        ``ordered=True``: every ``append`` of the tree then waits for the last such job first
-        (``_await_deferred``), and is refused when the bounded wait runs out. Inline when the
-        lane of the tree never started (no boundary write was ever queued on it) and after
-        ``close``.
+        With ``ordered=True`` (a deferred write) every ``append`` of the tree waits for the
+        last such job, at most ``LANE_WAIT_SECONDS``, and is refused with ``LogWriteError``
+        past that. A reader may not see the deferred event until the next drain. Inline when
+        the lane of the tree never started and after ``close``.
         """
         job = self._lanes.after(conversation_id, fn)
         if job is not None and ordered:
@@ -384,18 +306,12 @@ class EventLog(ToolEventsMixin):
     def open_existing(self, conversation_id: str) -> int:
         """Take the writer of an EXISTING log and return its last ``seq``.
 
-        Interface contract (caller: ``API.resume``): the lock is taken here, BEFORE the caller reads
-        anything, so what it then reads is what it will continue. A torn tail is cut and the ``seq``
-        continues, as for any writer. The writer stays until ``release`` or ``close``, but it is not
-        pinned: under a small ``max_open_writers`` an append of another conversation can evict it and
-        so drop the lock.
+        The writer is not pinned: under a small ``max_open_writers`` an append of another
+        conversation can evict it and so drop the lock.
 
-        Raises ``FileNotFoundError`` for an id with no log (no log, ``.lock`` or directory is
-        created); ``LogLockedError`` when another process or ``EventLog`` holds the lock, and when
-        the id is already live in THIS log (two ``API`` objects share one ``EventLog`` and so one
-        writer: the lock cannot tell them apart); ``LogCorruptError`` for a damaged log (the lock is
-        released again); ``EventPayloadError`` for a bad id; ``LogWriteError`` for a closed log or an
-        OS failure.
+        Raises ``FileNotFoundError`` for an id with no log, ``LogLockedError`` when another
+        process or ``EventLog`` holds the lock or the id is already live in THIS log,
+        ``LogCorruptError`` for a damaged log and ``LogWriteError`` for a closed log.
         """
         check_conversation_id(conversation_id)
         # Take the writer lock here, before the caller reads the log; never fold first and lock after, and never create a file, lock or directory for an unknown id.
@@ -441,7 +357,18 @@ class EventLog(ToolEventsMixin):
         held: bool = False,
         **fields: Any,
     ) -> int:
-        """Append one event and return its ``seq`` (see the class contract)."""
+        """Append one event and return its ``seq`` (1-based, contiguous per tree).
+
+        *type* is an ``EventType`` or its wire string (``ValueError`` otherwise); *frame* is
+        the stack index (root 0). *fields* pass through ``to_jsonable`` but NOT through the
+        secret filter, and an envelope key among them is ``EventPayloadError``. *checkpoint*
+        ``None`` takes ``is_checkpoint``; a checkpoint is fsynced before this returns. With
+        *held*, an id this log no longer holds raises ``LogReleasedError`` and nothing is
+        written or opened: the check and the append are one step against ``release``.
+
+        Raises ``LogWriteError`` (the act this event guards must not run), ``LogLockedError``
+        (another writer holds the id) and ``LogCorruptError`` (a damaged existing log).
+        """
         self._await_deferred(conversation_id)
         event = self._envelope(conversation_id, type, frame, fields)
         with self._lease(conversation_id, held=held) as writer:  # checks the id
@@ -457,7 +384,12 @@ class EventLog(ToolEventsMixin):
         frame: int = 0,
         checkpoint: bool | None = None,
     ) -> list[int]:
-        """Append *events* in one write and return their ``seq`` numbers (see the class contract)."""
+        """Append *events* in ONE write and return their contiguous ``seq`` numbers.
+
+        Each event is a mapping with ``type``, an optional ``frame`` and fields. At most one
+        fsync (when any is a checkpoint, or *checkpoint* is True). NOT crash atomic: after a
+        kill a whole-line prefix of the batch may exist.
+        """
         # nothing is created until something is written; a bad id still raises
         if not events:
             check_conversation_id(conversation_id)
@@ -483,9 +415,8 @@ class EventLog(ToolEventsMixin):
     ) -> Iterator[dict[str, Any]]:
         """Yield the committed events of one tree with ``seq > since_seq``, in ``seq`` order.
 
-        Missing log: yields nothing. A newline-less tail is ignored, a damaged log raises
-        ``LogCorruptError`` (see ``read_events``). Opens a separate descriptor, so it is safe
-        beside an open writer of the same process.
+        A missing log yields nothing, a newline-less tail is ignored and a damaged log raises
+        ``LogCorruptError``. Never repairs or writes; safe beside an open writer.
         """
         check_conversation_id(conversation_id)
         try:
@@ -570,8 +501,8 @@ class EventLog(ToolEventsMixin):
     def put_json(self, value: Any, *, kind: RedactionKind | str | None = None) -> str:
         """Store the canonical JSON of *value* (``EventPayloadError`` when too deep or not JSON).
 
-        With a hook the stored value is what the hook returned for *kind* (see the class
-        contract); at level ``shape`` it refuses.
+        With a hook the stored value is what the hook returned for *kind* (a
+        ``RedactionKind``, then required); at level ``shape`` it refuses.
         """
         self._refuse_values("blob")
         return self._blobs.put_json(self._redacted(kind, value))
@@ -579,8 +510,8 @@ class EventLog(ToolEventsMixin):
     def digest_json(self, value: Any) -> str:
         """Return the reference ``put_json`` gives *value* with no hook, storing nothing.
 
-        What a ``shape`` log uses to tell a rolled-back turn from an abandoned one (equal
-        digests): the digest is compared in memory and never written.
+        A ``shape`` log compares two of them in memory to tell a rolled-back turn from an
+        abandoned one; the digest is never written.
         """
         return blob_ref(canonical_json(value, what="blob payload"))
 
@@ -591,8 +522,7 @@ class EventLog(ToolEventsMixin):
     def get_json(self, ref: str) -> Any:
         """Return the JSON value of blob *ref*; ``LogCorruptError`` if it is not JSON or too deep.
 
-        ``RecursionError`` and ``MemoryError`` of the parser count as corruption, and the depth
-        is checked (``MAX_PAYLOAD_DEPTH``) after parsing, as for a log line.
+        ``RecursionError`` and ``MemoryError`` of the parser count as corruption.
         """
         data = self._blobs.get(ref)
         try:
@@ -621,16 +551,13 @@ class EventLog(ToolEventsMixin):
     ) -> PruneReport:
         """Delete old logs, then the blobs no remaining log names; the default deletes nothing.
 
-        Retention is explicit only (``runtime.retention``). A log is a candidate when its file mtime
-        (never ``ts``) is *max_age_seconds* old or more than *max_logs* newer logs exist; one whose
-        writer lock is held or that is live in this log is skipped (``logs_busy``). Then blobs that
-        no remaining log or live blob names and that are older than *blob_grace_seconds* go.
-        *dry_run* deletes nothing but still takes and gives back the non-blocking writer lock of each
-        candidate that has a ``.lock`` (a writer that opens at that instant can see
-        ``LogLockedError``). Meant for a root with NO active writer on the same blobs: a re-put in the
-        microseconds between the last check and the delete can still lose the blob (the reader then
-        raises ``LogCorruptError``). An empty ``.lock`` stays for every pruned log and the mark phase
-        reads every live blob in full. ``ValueError`` for a negative limit.
+        A log is a candidate when its file mtime is *max_age_seconds* old or more than
+        *max_logs* newer logs exist; one whose writer lock is held or that is live in this
+        log is skipped (``logs_busy``). Then blobs that nothing remaining names and that are
+        older than *blob_grace_seconds* go. *dry_run* deletes nothing but still takes and
+        gives back the writer lock of each candidate. Meant for a root with NO active writer
+        on the same blobs: a blob put again between the last check and the delete is lost.
+        ``ValueError`` for a negative limit.
         """
         with self._guard:
             live = frozenset(self._live)  # an idle live conversation has a free lock
@@ -646,12 +573,9 @@ class EventLog(ToolEventsMixin):
     def release(self, conversation_id: str) -> None:
         """Close and forget the writer of one id (a finished tree); a later append reopens it.
 
-        This is also the recovery of a poisoned writer (see the class contract). While a lane
-        thread serves this tree the release runs on it, behind the jobs already queued (so each
-        meets the writer it was queued against), and the caller waits for it (``settle``: at most
-        ``LANE_WAIT_SECONDS``, never on a lane thread), so a finished conversation holds no
-        writer, file or lock when this returns: ``API.resume`` and a new ``EventLog`` on the
-        directory can follow at once.
+        Also the recovery of a poisoned writer. The release runs behind the lane jobs
+        already queued for the tree and the caller waits for it (at most
+        ``LANE_WAIT_SECONDS``), so the id holds no writer, file or lock when this returns.
         """
         release = partial(self._release_now, conversation_id)
         settle([self._lanes.after(conversation_id, release)])
@@ -666,10 +590,8 @@ class EventLog(ToolEventsMixin):
     def close(self) -> None:
         """Close every writer and refuse later appends. Idempotent; the files stay.
 
-        New lane jobs are refused first, then each lane closes ITS writers behind the jobs
-        already queued (a job in flight and every queued one meets the writer it was queued
-        against, so no ``llm/request`` is left without its end), the lane threads end once those
-        ran, and ``close`` waits for the closes as ``release`` does. A second call returns at once.
+        Each lane closes ITS writers behind the jobs already queued, so every queued job
+        meets the writer it was queued against; ``close`` waits as ``release`` does.
         """
         with self._guard:
             if self._closed:

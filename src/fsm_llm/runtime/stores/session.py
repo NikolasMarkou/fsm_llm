@@ -1,44 +1,11 @@
 """Session projections of the event log: the versioned ``SessionProjection``, the migration of
 old ``FileSessionStore`` files and the fold of a log.
 
-Layer ``runtime``: plain dicts and the module's own pydantic model, never ``engine.SessionState``
-(``engine`` sits above this layer; ``engine.session.EventLogSessionStore`` adapts the two).
-
-Interface contract:
-    - ``SessionProjection`` (``v`` is 2, ``extra="forbid"``): ``conversation_id``, ``fsm_id``,
-      ``current_state``, ``context_data`` (public keys only), ``conversation_history``,
-      ``conversation_summary``, ``working_memory`` (``{"buffers", "hidden_buffers"}`` or None, the
-      shape of ``SessionState.working_memory``), ``provenance``, ``completion_context`` (the
-      transcript and response format values the log carried, NOT yet checked against a
-      definition: the restore does that), ``unknown_tool_calls`` and ``last_seq``.
-    - ``migrate_session(payload) -> SessionProjection``: a payload without ``v`` is the
-      ``SessionState`` JSON (v1) and migrates to v2 (``metadata["pipeline_extracted"]`` becomes
-      ``provenance``; ``stack_depth``, ``saved_at`` and every other ``metadata`` key are
-      advisory and dropped); ``v`` 2 is validated as it is; a larger ``v`` raises
-      ``SessionVersionError``, any other malformed payload ``LogCorruptError``. A payload nested
-      past ``MAX_PAYLOAD_DEPTH`` is refused. Neither version is trusted to hold only public
-      keys: internal-prefixed keys of ``context_data`` are dropped.
-    - ``projection_from_legacy_file(path) -> SessionProjection``: a bounded binary read
-      (``MAX_SESSION_FILE_BYTES``, refused unread above it) of an ``<id>.json`` session file,
-      parsed with ``RecursionError`` and ``MemoryError`` counted as corruption, then
-      ``migrate_session``. ``FileNotFoundError`` for a missing file.
-    - ``fold_session(events, load_blob) -> SessionProjection | None``: *events* are decoded
-      envelopes in ``seq`` order (``EventLog.read``), *load_blob* maps a ``sha256:`` reference to
-      its JSON value (``EventLog.get_json``). Reads FRAME 0 only. The state is that of the last
-      state-carrying event (``turn/start``, ``turn/end`` and ``context/record`` with a
-      ``state_ref``, and the ``stack/pop`` that returns to the root, whose ``state_ref`` holds
-      what the child gave back); a ``turn/end`` with outcome ``rolled_back`` returns to the state of its own
-      ``turn/start`` whatever it carries; a ``context/record`` with a ``delta_ref`` (the
-      ``update_context`` write) is applied onto the state in force (a ``None`` value is set,
-      not deleted: ``API.update_context`` keeps the key). A crash leaves no ``turn/end``, so
-      the open turn's ``turn/start`` state stands. An unknown event type is skipped.
-      ``tool/call`` events of ANY frame without a ``tool/result`` become
-      ``unknown_tool_calls``; nothing is executed or retried. Returns None when no event
-      carries a state. A bad event stream (a corrupt middle line) raises from *events*; a state
-      or delta blob that is missing, tampered or of the wrong shape raises ``LogCorruptError``.
-      ``LogPrivacyError`` as soon as ANY event of any frame carries the ``lvl`` marker (a log
-      written at level ``shape``, or a ``values`` log a ``shape`` writer continued).
-      Internal-prefixed keys of ``context_data`` are dropped here, whatever a blob says.
+Plain dicts and this module's own pydantic model, never ``engine.SessionState``. No payload
+of either version is trusted to hold only public keys: internal-prefixed keys of
+``context_data`` are dropped at this reader. ``completion_context`` holds the transcript and
+response format values the log carried, NOT yet checked against a definition: the restore
+does that.
 """
 
 from __future__ import annotations
@@ -111,8 +78,8 @@ def _validated(data: Mapping[str, Any]) -> SessionProjection:
 def public_context(context_data: Any) -> Any:
     """*context_data* without its internal-prefixed top-level keys (``has_internal_prefix``).
 
-    The one rule of the projection layer, shared by the fold and both versions of the
-    migration; anything that is not a dict is returned as it is for the validation to refuse.
+    Shared by the folds and both versions of the migration. Anything that is not a dict is
+    returned as it is for the validation to refuse.
     """
     if not isinstance(context_data, dict):
         return context_data
@@ -144,7 +111,13 @@ def _migrate_1_to_2(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def migrate_session(payload: Mapping[str, Any]) -> SessionProjection:
-    """Return the v2 projection of *payload* (see the module docstring)."""
+    """Return the v2 projection of *payload*.
+
+    A payload without ``v`` is the ``SessionState`` JSON (v1): its
+    ``metadata["pipeline_extracted"]`` becomes ``provenance`` and every other ``metadata``
+    key is dropped. A larger ``v`` raises ``SessionVersionError``; any other malformed or
+    too deep payload raises ``LogCorruptError``.
+    """
     if not isinstance(payload, Mapping):
         raise LogCorruptError("session payload is not a JSON object")
     if not check_depth(payload, MAX_PAYLOAD_DEPTH):
@@ -167,7 +140,11 @@ def migrate_session(payload: Mapping[str, Any]) -> SessionProjection:
 
 
 def projection_from_legacy_file(path: str | os.PathLike[str]) -> SessionProjection:
-    """Read an old ``FileSessionStore`` file and migrate it (see the module docstring)."""
+    """Read an old ``FileSessionStore`` file and migrate it.
+
+    A bounded read (``MAX_SESSION_FILE_BYTES``): a larger, non-regular or unparsable file is
+    ``LogCorruptError``, a missing one ``FileNotFoundError``.
+    """
     try:
         data = read_bytes(
             path, MAX_SESSION_FILE_BYTES, regular_only=True, follow_symlinks=True
@@ -192,9 +169,9 @@ def projection_from_legacy_file(path: str | os.PathLike[str]) -> SessionProjecti
 def _apply_delta(context: dict[str, Any], internal: dict[str, Any], delta: Any) -> None:
     """Apply one ``update_context`` delta blob; a ``None`` value is a value, as in the write.
 
-    A whole delta that is not an object is a forged blob (``LogCorruptError``). A PART that is
-    absent, ``None`` or not an object is skipped, as before: a redaction hook may replace a part
-    (``DELTA`` kind), and a log written with one must stay restorable.
+    A whole delta that is not an object is a forged blob (``LogCorruptError``). A PART that
+    is absent, ``None`` or not an object is skipped: a redaction hook may replace a part, and
+    a log written with one must stay restorable.
     """
     if not isinstance(delta, dict):
         raise LogCorruptError("a context delta blob is not a JSON object")
@@ -244,8 +221,7 @@ def carries_state(event: Mapping[str, Any]) -> bool:
 def apply_state(frame: ReplayFrame, event: Mapping[str, Any]) -> None:
     """Apply one state-carrying event to its frame.
 
-    The one state rule of both folds: ``fold_session`` for the root and ``stack.fold_stack``
-    for every frame. A push and a pop move a frame in their own fold.
+    The one state rule of both folds. A push and a pop move a frame in their own fold.
     """
     kind = event.get("type")
     state_ref = event_ref(event, "state_ref")
@@ -268,10 +244,16 @@ def apply_state(frame: ReplayFrame, event: Mapping[str, Any]) -> None:
 def fold_session(
     events: Iterable[Mapping[str, Any]], load_blob: Callable[[str], Any]
 ) -> SessionProjection | None:
-    """Return the projection of a log (see the module docstring).
+    """Return the projection of the ROOT frame of a log, or None when no event carries a state.
 
-    Tracks blob references only; the blobs of the winning state and of the deltas after it are
-    read once, at the end.
+    *events* are decoded envelopes in ``seq`` order; *load_blob* maps a ``sha256:`` reference
+    to its JSON value. A ``turn/end`` with outcome ``rolled_back`` returns to the state of
+    its own ``turn/start``, and a crash leaves no ``turn/end``, so the open turn's
+    ``turn/start`` state stands. ``tool/call`` events of ANY frame without a ``tool/result``
+    become ``unknown_tool_calls``. The blobs are read once, at the end.
+
+    Raises ``LogCorruptError`` for a state or delta blob that is missing, altered or of the
+    wrong shape, and ``LogPrivacyError`` as soon as any event carries the ``lvl`` marker.
     """
     root = ReplayFrame(push=None)
     child_open = False  # a frame above the root was pushed and has not returned
@@ -317,9 +299,7 @@ def _mapping(blob: Mapping[str, Any], key: str) -> dict[str, Any]:
 def _working_memory(blob: Mapping[str, Any]) -> dict[str, Any] | None:
     """The ``working_memory`` of a state blob for the projection: ``None`` when it has none.
 
-    Checks what the honest writer guarantees (``snapshots.py``: the buffers are an object and
-    ``hidden_buffers`` a sorted list of names), so a forged blob is ``LogCorruptError`` here and
-    never a raw ``ValueError``, a ``frozenset("abc")`` or a set of numbers at the restore.
+    A forged blob is ``LogCorruptError`` here, never a raw error at the restore.
     """
     memory = blob.get("working_memory")
     hidden = blob.get("hidden_buffers")
@@ -346,8 +326,8 @@ def build_projection(
 ) -> SessionProjection:
     """Read the winning state blob, apply the deltas after it and validate the result.
 
-    The one builder of a state projection: ``fold_session`` calls it for the root and
-    ``stores.stack.fold_stack`` for every frame (*conversation_id* is then the frame's own id).
+    The one builder of both folds; for a frame above the root *conversation_id* is the
+    frame's own id.
     """
     # The fold drops internal-prefixed keys of `context_data` whatever a blob says: a forged `_approval_granted` would otherwise reach the HITL gate at restore.
     blob = load_blob(ref)

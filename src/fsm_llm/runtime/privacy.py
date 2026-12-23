@@ -1,47 +1,19 @@
 """Privacy of the event log: two levels, one redaction hook, one field allow-list.
 
-Interface contract (callers: ``EventLog``, the two folds; ``runtime.scope`` and the engine
-producers read the level through ``EventLog.stores_values``):
-    - ``PrivacyLevel``: ``VALUES`` (the default of ``EventLog(root)``: prompts, replies, user
-      messages and states are blobs) and ``SHAPE`` (a log with no value at all).
-      ``from_string`` refuses an unknown name (``ValueError``).
-    - ``SHAPE_FIELDS``: per event type, the field names a ``shape`` event may carry. Everything
-      else is dropped by ``EventLog._envelope``, so a field a producer gains fails closed. No
-      name in it ends in ``_ref``, and a type with no entry carries no field.
-    - ``RedactionKind``: what a hook is handed, a closed vocabulary: ``PROMPT``, ``RESPONSE``,
-      ``USER_MESSAGE``, ``STATE``, ``DELTA`` (also a pushed frame's return context),
-      ``ARGUMENTS``, ``DEFINITION``.
-    - ``run_redaction(hook, kind, value) -> value``: calls ``hook(kind, copy_of_value)`` and
-      returns what it gave back. The hook must be PURE and DETERMINISTIC (the state digest of
-      a turn compares two blobs, and a blob is deduplicated by its bytes); it gets a deep copy
-      (writing into it changes nothing the engine uses) and must return a JSON value no deeper
-      than ``MAX_PAYLOAD_DEPTH``. Any failure is ``EventPayloadError`` and nothing is written:
-      an exception (the type name only is kept), an input nested too deep to hand over, and,
-      at the canonical encoding both consumers (``put_json`` and the inline arguments of a
-      tool call) apply right after, a result that is not JSON or nested too deep. The caller
-      turns that into its own refusal, so a checkpoint that cannot be redacted stops the model
-      call it guards.
-    - ``refuse_shape(event)``: ``LogPrivacyError`` when *event* carries the ``lvl`` marker. The
-      folds call it on EVERY event they read, so a log written at ``shape``, and a ``values``
-      log a ``shape`` writer continued, are refused loudly, never answered with ``None``.
+Levels: ``values`` (the default) stores prompts, replies, user messages and states as blobs;
+``shape`` stores no value at all, only the per-type fields of ``SHAPE_FIELDS``. A field a
+producer gains is dropped at ``shape`` until it is listed there, so it fails closed.
 
-The hook runs INSIDE the log, on the JSON-ready value, AFTER the built-in filters
-(``filter_context`` and ``redact_context``: a secret-looking context entry reaches the hook
-already replaced) and before canonical encoding, so what the hook returns is what is stored.
-It sees blobs and the inline arguments of a tool call; ``put_blob`` (raw bytes) is refused
-while a hook is set, because bytes cannot be redacted.
+The hook of ``EventLog(redact=)`` runs INSIDE the log, on the JSON-ready value, AFTER the
+built-in filters and before canonical encoding, so what it returns is what is stored. It
+must be PURE and DETERMINISTIC: the state digest of a turn compares two blobs, and a blob is
+deduplicated by its bytes. A hook that rewrites a ``state`` or a ``definition`` blob can
+make a fork, resume or restore fail or differ.
 
-Honest limits. (1) At level ``values`` the log holds the text the model saw. The built-in
-filters judge context ENTRIES (names and shapes), not free text: a card number typed into a
-message reaches disk, and so does a secret inside a reply or a prompt, unless the hook handles
-it. A free-text secret is the one thing only the user's hook can recognise: this module ships
-no scanner, because a half filter gives false safety. (2) A hook that rewrites a ``state`` or
-a ``definition`` blob (an id, the history) can make a fork, resume or restore fail or differ.
-(3) A ``shape`` log carries ids, names, counts, outcomes and codes. Those are not secrets, but
-they say which states a conversation visited and when. Keep the directory as private as a
-session directory at either level.
-
-Imports ``core.codes``, ``runtime.constants`` and ``runtime.events`` only.
+The built-in filters judge context ENTRIES, not free text: at ``values`` a secret typed into
+a message reaches disk unless the hook handles it. This module ships no scanner, because a
+half filter gives false safety. A ``shape`` log still says which states a conversation
+visited and when.
 """
 
 from __future__ import annotations
@@ -96,9 +68,8 @@ RedactionHook = Callable[[RedactionKind, Any], Any]
 
 _PROVIDER_CALL = ("source", "call_type", "stream", "purpose")
 
-#: The fields a ``shape`` event may carry (see the module docstring). Names, ids, counts,
-#: codes and flags: no reference, no text, no value. The produced types are listed; a type
-#: absent here carries no field at all.
+#: The fields a ``shape`` event may carry: names, ids, counts, codes and flags. No reference,
+#: no text, no value. A type absent here carries no field at all.
 SHAPE_FIELDS: Mapping[EventType, frozenset[str]] = MappingProxyType(
     {
         EventType.TURN_START: frozenset({"state", "has_user_message", "source"}),
@@ -243,7 +214,11 @@ def shape_only(event_type: EventType, fields: Mapping[str, Any]) -> dict[str, An
 
 
 def refuse_shape(event: Mapping[str, Any]) -> None:
-    """Raise ``LogPrivacyError`` when *event* was written at a level without values."""
+    """Raise ``LogPrivacyError`` when *event* was written at a level without values.
+
+    The folds call it on EVERY event they read, so a ``values`` log a ``shape`` writer
+    continued is refused too, never answered with ``None``.
+    """
     if LEVEL_KEY in event:
         raise LogPrivacyError(
             f"event {event.get('seq')} of this log was written at privacy level "
@@ -253,7 +228,12 @@ def refuse_shape(event: Mapping[str, Any]) -> None:
 
 
 def run_redaction(hook: RedactionHook, kind: RedactionKind | str, value: Any) -> Any:
-    """Return what *hook* makes of *value* (see the module docstring); ``EventPayloadError`` else."""
+    """Return what *hook* makes of a deep copy of *value*.
+
+    ``EventPayloadError``, and nothing is written, for an unknown *kind*, a value nested too
+    deep to hand over and a hook that raises (only the type name is kept). A result that is
+    not JSON or too deep fails at the canonical encoding the caller applies next.
+    """
     try:
         member = RedactionKind.from_string(kind)
     except ValueError as exc:

@@ -1,42 +1,9 @@
 """The executable protocol and its errors.
 
-An *executable* is anything that can be run by id under a ``RunContext``: an FSM-body document
-(``fsm``, ``strategy``, ``procedure`` kinds, served by ``GraphExecutable``) or code
-(``CodeBackedExecutable`` and the adapters of other packages). This module holds the two
-Protocols, the errors, one default and the two checks every adapter makes before a run
-(``check_input_keys``, ``require_callables``).
-
-Interface contract:
-
-- ``Executable`` (a runtime-checkable Protocol): ``id``, ``kind``, ``version``, ``contract``,
-  ``requires``, ``capabilities``, ``lifecycle``, ``template_identity`` (the digest of the
-  canonical envelope, never ``None``: a code-backed built-in states its own);
-  ``instantiate(options=None, variables=None) -> Instance``; ``run(inputs, *, context)`` (the
-  default instance's run, a sync name) and ``arun(inputs, *, context)`` (the one body).
-- ``Instance`` (a Protocol): ``record`` (the instantiation record, ``{"options", "variables"}``),
-  ``instance_identity`` (``None`` when the body has no static instance), ``run`` and ``arun``
-  as above. An instance is built per run and is never retained by a registry.
-- Both ``run`` and ``arun`` return a ``fsm_llm.core.results.RunResult`` and raise
-  ``ValueError`` for an input key the contract does not declare (before any model call).
-- ``Executable.resume(handle, *, context=None, message=None)`` (a sync name) and ``aresume`` (the
-  one body) continue an OPEN run of the executable (``running`` and detached, or killed before its
-  ``run/end``) from the event log of *context*; *message* is one user message for it. Only an
-  FSM-body executable holds a continuation (``GraphExecutable``, plan 9ee64bbc step 7, D-005,
-  D-026); every other kind raises ``refuse_resume``'s ``ExecutableError`` before any model call.
-- Errors, all ``ExecutableError`` (``FSMError``, the root of ``core.definitions.executable``):
-  ``ExecutableNotFoundError`` (no such id or version), ``ExecutableCollisionError`` (a duplicate
-  ``(id, version)`` or alias clash), ``ExecutableKindError`` (a kind with no adapter),
-  ``ExecutableEvictedError`` (a template identity is neither current nor retained; names it).
-- ``check_input_keys(executable_id, inputs, allowed)``: ``ValueError`` for an input key not in
-  *allowed* and for any key with an internal prefix (a caller input is data, never an engine key);
-  ``require_callables(executable_id, required, registry)``: ``ExecutableError`` naming the
-  *required* names a ``RunContext.callables`` registry (or ``None``) does not hold. Both run before
-  any model call and are the one copy of the rule for the body and code-backed adapters.
-- ``refuse_resume(executable_id, kind)``: raises the ``ExecutableError`` of a kind that holds no
-  continuation, the one text of the ``resume`` and ``aresume`` of the code-backed
-  adapters and of the solve document.
-- ``NonResumableMixin``: ``arun``, ``resume`` and ``aresume`` of such an executable (a class with
-  ``id``, ``kind`` and ``instantiate``): the default instance's run, and the two refusals.
+An *executable* is anything that can be run by id under a ``RunContext``: an FSM-body
+document (``GraphExecutable``) or code (``CodeBackedExecutable`` and the adapters of
+other packages). ``check_input_keys`` and ``require_callables`` are the one copy of the
+two checks every adapter makes before a model call.
 """
 
 from __future__ import annotations
@@ -92,7 +59,12 @@ class ExecutableEvictedError(ExecutableError):
 
 @runtime_checkable
 class Instance(Protocol):
-    """One instantiated executable: a body with its variables filled, runnable."""
+    """One instantiated executable: a body with its variables filled, runnable.
+
+    ``record`` is the instantiation record ``{"options", "variables"}``;
+    ``instance_identity`` is ``None`` when the body has no static instance. Built per
+    run, never retained by a registry.
+    """
 
     record: Mapping[str, Any]
     instance_identity: str | None
@@ -108,7 +80,14 @@ class Instance(Protocol):
 
 @runtime_checkable
 class Executable(Protocol):
-    """Something a registry can serve and a runner can run. See the module docstring."""
+    """Something a registry can serve and a runner can run.
+
+    ``template_identity`` is the digest of the canonical envelope, never ``None``.
+    ``run`` and ``arun`` return a ``RunResult`` and raise ``ValueError`` for an
+    undeclared input key, before any model call. ``resume`` and ``aresume`` continue an
+    OPEN run from the event log of *context*; only an FSM-body executable holds a
+    continuation, every other kind raises ``ExecutableError``.
+    """
 
     id: str
     kind: str
@@ -151,7 +130,7 @@ class Executable(Protocol):
 
 
 def refuse_resume(executable_id: str, kind: str) -> NoReturn:
-    """``ExecutableError``: an executable of *kind* holds no continuation (see the module docstring)."""
+    """Raise the ``ExecutableError`` of a kind that holds no continuation."""
     raise ExecutableError(
         f"executable {executable_id!r} (kind {kind!r}) holds no continuation: only a run of an "
         "FSM-body executable that stopped to wait can be resumed",
@@ -160,7 +139,7 @@ def refuse_resume(executable_id: str, kind: str) -> NoReturn:
 
 
 class NonResumableMixin:
-    """The methods of an executable that holds no continuation (see the module docstring).
+    """``arun``, ``resume`` and ``aresume`` of an executable that holds no continuation.
 
     Listed before any base that can resume, so that these are the ones found.
     """
@@ -198,7 +177,7 @@ class NonResumableMixin:
 def check_input_keys(
     executable_id: str, inputs: Mapping[str, Any], allowed: Collection[str]
 ) -> None:
-    """Refuse an input key that is not in *allowed* or that has an internal prefix (``ValueError``)."""
+    """``ValueError`` for an input key not in *allowed* or with an internal prefix."""
     if undeclared := sorted(str(k) for k in inputs if k not in allowed):
         raise ValueError(
             f"executable {executable_id!r} declares no input {undeclared}; "

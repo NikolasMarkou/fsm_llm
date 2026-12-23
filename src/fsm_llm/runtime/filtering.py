@@ -1,10 +1,7 @@
 """The write-time payload filter of the event log: ``filter_context``.
 
-``filter_context`` is the one way a structured payload (a context, a state, a delta) becomes
-log-safe: ``core.redaction.redact_context``, then internal-prefixed keys dropped, then
-``to_jsonable``. ``visible_entries`` is the rule for the key names an event may carry and
-``visible_outputs`` the rule for the outputs a run returns. Imports
-``core``, the kernel and ``runtime.events`` only.
+``visible_entries`` is the rule for the key names an event may carry and
+``visible_outputs`` the rule for the outputs a run returns.
 """
 
 from __future__ import annotations
@@ -22,11 +19,9 @@ from fsm_llm.security.names import has_credential_prefix
 def _redact_arguments(text: str) -> str:
     """Redact the secret-named entries of tool-call arguments that travel as JSON TEXT.
 
-    A transcript stores ``tool_calls[].function.arguments`` as a JSON string, which a walk by
-    key name never reads. A string that parses to a JSON object goes through ``redact_context``
-    and is re-dumped (compact, ASCII) only when something was redacted, so every other
-    arguments string is returned byte for byte; text that is not a JSON object is returned as
-    it is.
+    A transcript stores ``tool_calls[].function.arguments`` as a JSON string, which a walk
+    by key name never reads. The text is re-dumped only when something was redacted, so
+    every other arguments string is returned byte for byte.
     """
     try:
         parsed = json.loads(text)
@@ -44,8 +39,8 @@ def _scrub_in_place(node: Any) -> None:
     """Drop every internal-prefixed string key and redact the JSON text of ``arguments``
     entries, in the dicts under *node*, in place.
 
-    Iterative with a visited set, so a shared subtree is walked once and a deep value cannot
-    raise ``RecursionError``. Only ever called on a fresh copy made by ``redact_context``.
+    Iterative with a visited set. Only ever called on a fresh copy made by
+    ``redact_context``.
     """
     stack = [node]
     seen: set[int] = set()
@@ -72,19 +67,14 @@ def filter_context(
 ) -> dict[str, Any]:
     """Return the log-safe copy of a structured payload (a context, a state, a delta).
 
-    Interface contract (callers: the engine's state blob and ``context/record`` producers):
-        - Secret-looking values are replaced through ``redact_context`` (names and values
-          judged by ``is_forbidden_context_entry``, depth cut at ``MAX_CONTEXT_FILTER_DEPTH``,
-          cycles cut); then every internal-prefixed key (``has_internal_prefix``) is dropped at
-          every depth, except the TOP-LEVEL names listed in *keep_internal* (the completion
-          transcript keys a definition declares; they are redacted like any value); an
-          ``arguments`` string that is a JSON object (a transcript's tool call) is redacted by
-          its entry names too; then ``to_jsonable`` turns what JSON cannot hold into typed
-          markers.
-        - The result is a new dict that shares nothing mutable with *mapping*, always passes
-          ``encode_event`` as an event field, and is at most ``MAX_PAYLOAD_DEPTH - 1`` deep.
-        - Never raises for content (a 100,000 deep value is cut, not recursed into);
-          ``TypeError`` for a non-mapping.
+    Secret-looking values are replaced through ``redact_context``. Then every
+    internal-prefixed key is dropped at every depth, except the TOP-LEVEL names listed in
+    *keep_internal* (the transcript keys a definition declares; they are redacted like any
+    value). An ``arguments`` string that is a JSON object is redacted by its entry names
+    too. Then ``to_jsonable`` turns what JSON cannot hold into typed markers.
+
+    The result shares nothing mutable with *mapping* and always encodes as an event field.
+    Never raises for content (a deep value is cut); ``TypeError`` for a non-mapping.
     """
     if not isinstance(mapping, Mapping):
         raise TypeError(f"filter_context takes a mapping, got {type(mapping).__name__}")
@@ -123,8 +113,7 @@ def visible_entries(mapping: Mapping[str, Any]) -> dict[str, Any]:
     """Return the entries of *mapping* an event may name or carry, as a new dict.
 
     Drops an entry whose key is not a string, is internal-prefixed or is secret-looking
-    (``is_forbidden_context_entry``), so one rule decides the ``keys`` and the delta blob of the
-    extraction, miss and handler events. For names alone pass ``dict.fromkeys(names)``.
+    (``is_forbidden_context_entry``). For names alone pass ``dict.fromkeys(names)``.
     """
     return {
         key: value

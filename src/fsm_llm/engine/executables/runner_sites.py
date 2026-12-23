@@ -1,46 +1,10 @@
-"""``Spawns`` of a ``Runner``: how a run is spawned, and the spawned runs that are read from a
-place in their spawner. The rest of the life of a child (its host, ``call_done``, closing) is in
-``runner_children.py``, whose docstring states the rules of ``aspawn``.
+"""``Spawns`` of a ``Runner``: how a run is spawned, and runs read off their spawner.
 
-Most spawned runs need nothing but a registry id. Three do not: a branch of a ``parallel`` state
-that holds an inline ``graph``, a run that wears a ``role`` of its spawner (a spawning ``call``
-state or a parallel branch), and a run spawned by a run that itself wears one. Such a run is
-spawned with a SITE, ``{"state": <state id>, "branch": <index or null>}``, which its ``run/start``
-also logs; what the site means is read from the spawner's own definition every time: at the spawn
-and again after a restart. Nothing of the graph or the role is stored.
-
-Interface contract:
-
-- ``Spawns(driver, table, log, context, registry, ends, children, tree)``: the part of one
-  ``Runner`` behind its ``aspawn``, ``aspawn_all`` and ``drop_runs``.
-- ``_from_site(parent_handle, site, target) -> (GraphExecutable, AmbientRole | None)`` (a worker
-  call): the executable of the run (*target* from the registry, or with ``None`` the inline graph
-  of the branch, under the spawner executable's own tools, approver and roles) and the ambient
-  role it wears: the role of the state or branch, resolved in the spawner executable's catalog and
-  composed with the role the spawner itself wears (tools intersect, approvers add up, the time
-  limit only gets smaller), or ``None``. Raises for a spawner that cannot be read or does not
-  rebuild to its logged body, for a site its definition does not have and for a role its catalog
-  cannot serve: the run is then not started, or not resumed.
-- ``_worn(context, site, ambient) -> RunContext``: *context* for such a run: it carries the site
-  (written on the run's ``run/start``) and the role (installed on the run's ``API`` by
-  ``run_outcome.wear``), and the role's ``max_seconds`` narrows the ``max_seconds`` of its legs.
-- ``aspawn_all(parent_handle, requests, *, context=None) -> list[Reason | None]``: ``aspawn`` for
-  several runs at once: each request is ``{"target", "inputs", "handle", "site"}``, every run is
-  launched before any is waited for (a child's start is a model call), and the answers come back
-  in request order.
-- ``drop_runs(handles)``: the runs a decided join no longer waits for: their cancel tokens are
-  set (each stops between its steps and stays open in its log), nothing is owed for them and an
-  idle one leaves the index. The durable half is the ``spawn_dropped`` decision in the spawner's
-  log, which ``load`` reads. Never raises.
-- ``_queue_missing(handle, executable, parent_handle, inbox) -> Reason | None``: the inbox of a
-  child an earlier ask already started. A death between the child's ``run/start`` and the last
-  ``notice/send`` of its inbox leaves entries unsent; the retry sends each entry the child's log
-  holds no send of user source for (matched by name and logged payload, one send per entry), and
-  gives a run that woke one hosted leg. ``None`` once nothing is missing; ``push_failed`` when the
-  run stayed held for ``MAX_SPAWN_START_SECONDS``.
-- ``drop_let_go(parent)`` (a worker call): ``drop_runs`` of the hosted and idle runs of *parent*
-  that its log names as dropped. A join decided in a take-back (the delivery of the last
-  ``call_done``) has no Runner to tell, so the Runner asks the log. Never raises.
+A branch of a ``parallel`` state that holds an inline ``graph``, and a run that wears a
+``role`` of its spawner, are spawned with a SITE, ``{"state": <state id>, "branch":
+<index or null>}``, which the ``run/start`` also logs. What the site means is read from
+the spawner's own definition at the spawn and again after a restart: nothing of the
+graph or the role is stored.
 """
 
 from __future__ import annotations
@@ -89,8 +53,8 @@ Site = Mapping[str, Any]
 
 
 def _inline_executable(owner: GraphExecutable, branch: Any) -> GraphExecutable:
-    """The executable of the inline graph of *branch*, an entry of *owner*'s own definition. Its id
-    is derived from its content, so the same branch is the same executable after a restart."""
+    """The executable of the inline graph of *branch*. Its id is derived from its
+    content, so the same branch is the same executable after a restart."""
     document: dict[str, Any] = {
         "schema": "fsm-llm/executable",
         "schema_version": "2.0",
@@ -110,8 +74,7 @@ def _inline_executable(owner: GraphExecutable, branch: Any) -> GraphExecutable:
 
 
 def _application(definition: FSMDefinition, site: Site) -> tuple[Any, str | None]:
-    """``(branch or None, role name or None)`` of *site* in *definition*; ``ExecutableError`` for
-    a place the definition does not have."""
+    """``(branch or None, role name or None)`` of *site* in *definition*."""
     state = definition.states.get(str(site.get("state")))
     if state is None:
         raise ExecutableError("the spawning state is not in the spawner's definition")
@@ -129,9 +92,8 @@ def _application(definition: FSMDefinition, site: Site) -> tuple[Any, str | None
 def _spawner(
     registry: ExecutableRegistry, log: EventLog, handle: str, level: int
 ) -> tuple[GraphExecutable, FSMDefinition, Any, Any]:
-    """``(executable, definition, site, parent)`` of the run *handle*, read from its ``run/start``:
-    the executable it runs as (itself read from ITS spawner when it is an inline graph), the root
-    definition it rebuilds to, and where it was spawned from."""
+    """``(executable, definition, site, parent)`` of the run *handle*, read from its
+    ``run/start`` (an inline graph is itself read from ITS spawner)."""
     if level > DEFAULT_MAX_STACK_DEPTH:
         raise ExecutableError("spawned runs are nested too deep")
     start, _ = run_marks(log.read(handle))
@@ -171,7 +133,7 @@ def _spawner(
 def _ambient_at(
     registry: ExecutableRegistry, log: EventLog, handle: str, site: Site, level: int
 ) -> AmbientRole | None:
-    """The role a run spawned from *site* of the run *handle* wears (see the module docstring)."""
+    """The role a run spawned from *site* of the run *handle* wears."""
     owner, definition, above, parent = _spawner(registry, log, handle, level)
     outer = None
     if isinstance(above, Mapping) and isinstance(parent, str):
@@ -191,8 +153,7 @@ def _ambient_at(
 
 
 class Spawns:
-    """The spawn of a child run, and the runs read off their spawner (see the module docstring
-    and that of ``runner_children``)."""
+    """The part of a ``Runner`` behind ``aspawn``, ``aspawn_all`` and ``drop_runs``."""
 
     def __init__(
         self,
@@ -215,9 +176,8 @@ class Spawns:
         self._tree = tree
 
     def _child_state(self, handle: str, parent: str, target: str) -> bool | None:
-        """``None``: the log holds nothing of *handle* (a fresh start). ``True``: it holds the
-        ``run/start`` of this parent and target. ``False``: events but no start, or another
-        parent's or target's run (worker)."""
+        """``None``: the log holds nothing of *handle*. ``True``: it holds the
+        ``run/start`` of this parent and target. ``False``: anything else."""
         events = list(self._log.read(handle))
         if not events:
             return None
@@ -232,9 +192,8 @@ class Spawns:
     def _reserve_member(
         self, member: str | None, handle: str, parent: str
     ) -> Reason | None:
-        """Write the roster entry ``{member: handle}`` into the hidden ``metadata`` buffer of the
-        tree's memory (a name is used once per tree); ``push_failed`` when it is taken by another
-        child. With no memory, or no member, nothing is written."""
+        """Write the roster entry ``{member: handle}`` into the tree's memory (a name is
+        used once per tree); ``push_failed`` when another child has it."""
         memory = self._tree.memory_of(parent)
         if member is None or memory is None:
             return None
@@ -257,8 +216,7 @@ class Spawns:
         reason: Reason,
         reserved: bool = False,
     ) -> Reason:
-        """Undo a spawn that did not happen: the roster entry (only if it is still this child's)
-        and the start reservation; returns *reason*."""
+        """Undo a spawn that did not happen (roster entry, reservation); *reason* back."""
         if member is not None:
             memory = self._tree.memory_of(parent)
             key = None if memory is None else self._tree.member_key(parent, member)
@@ -283,8 +241,19 @@ class Spawns:
         context: Any = None,
         site: Mapping[str, Any] | None = None,
     ) -> Reason | None:
-        """Start *executable_id* as a run of its own for the run *parent_handle* (see the module
-        docstring)."""
+        """Start *executable_id* as a run of its own for the run *parent_handle*.
+
+        Returns ``None`` once the child is ACCEPTED (its ``run/start`` is in the log and
+        its *inbox* is queued), else the refusal reason; the checks run before the
+        ledger is charged and a charge is never given back.
+
+        IDEMPOTENT per *handle*: a log that holds the ``run/start`` of *handle* for this
+        parent and target is accepted again and nothing starts; only the inbox entries
+        it lacks are sent. A log that holds other events of *handle* is ``run_lost``. A
+        ``CancelledError`` propagates and the child, if it started, keeps running: the
+        next ask accepts it. A child that logs its ``run/start`` after the spawn was
+        refused for time ends ``failed`` and owes no ``call_done``.
+        """
         asked = await self._prepare_child(
             parent_handle,
             executable_id,
@@ -311,8 +280,8 @@ class Spawns:
         context: Any = None,
         site: Mapping[str, Any] | None = None,
     ) -> _Waiting | Reason | None:
-        """Check and LAUNCH one child without waiting for it: a refusal, ``None`` for a child that
-        is already in, or the ``_Waiting`` that ``_await_child`` resolves."""
+        """Check and LAUNCH one child without waiting for it: a refusal, ``None`` for a
+        child that is already in, or the ``_Waiting`` that ``_await_child`` resolves."""
         with self._table.lock:
             self._table.check_open()
         try:
@@ -407,8 +376,9 @@ class Spawns:
     def _missing_inbox(
         self, handle: str, inbox: Sequence[Mapping[str, Any]]
     ) -> list[Mapping[str, Any]]:
-        """The entries of *inbox* the log of the open run *handle* holds no send for (worker); none
-        for a run that has ended. A send is compared as the log holds it, through its filters."""
+        """The entries of *inbox* the log of the open run *handle* holds no send for,
+        compared as the log holds a send (through its filters); none for a run that has
+        ended."""
         events = list(self._log.read(handle))
         if run_marks(events)[1] is not None:
             return []
@@ -440,8 +410,9 @@ class Spawns:
         parent_handle: str,
         inbox: Sequence[Mapping[str, Any]],
     ) -> Reason | None:
-        """Send the started child *handle* what its log lacks of *inbox* (see the module
-        docstring). One caller holds a run at a time, so a child whose leg runs is waited for."""
+        """Send the started child *handle* the entries of *inbox* its log lacks. A run
+        that woke gets one hosted leg; ``push_failed`` when the run stayed held too
+        long."""
         deadline = time.monotonic() + MAX_SPAWN_START_SECONDS
         woke = False
 
@@ -519,6 +490,13 @@ class Spawns:
     def _from_site(
         self, parent_handle: str, site: Site, target: str | None
     ) -> tuple[Any, AmbientRole | None]:
+        """The executable and the ambient role of a run spawned from *site* (a worker).
+
+        With no *target* the executable is the inline graph of the branch, under the
+        spawner executable's own tools, approver and roles. The role composes with the
+        one the spawner wears: tools intersect, approvers add up, the time limit only
+        gets smaller.
+        """
         ambient = _ambient_at(self._registry, self._log, parent_handle, site, 0)
         if target is not None:
             return self._registry.get(target), ambient
@@ -532,6 +510,8 @@ class Spawns:
     def _worn(
         context: RunContext, site: Site, ambient: AmbientRole | None
     ) -> RunContext:
+        """*context* for a run spawned from *site*: it carries the site and the role,
+        and the role's ``max_seconds`` narrows that of its legs."""
         limit = None if ambient is None else ambient.max_seconds
         worn = dataclasses.replace(
             context, max_seconds=tighter(context.max_seconds, limit)
@@ -542,8 +522,7 @@ class Spawns:
         return worn
 
     async def reload_site(self, handle: str, run: Run, site: Site) -> None:
-        """Give the run *handle* a restart indexed its worn context and, for an inline graph, its
-        executable, both read from its spawner (``aload``)."""
+        """Give the run *handle* its worn context and inline executable again."""
         parent = run.parent
         if parent is None or run.context is None:
             raise ExecutableError(f"run {handle!r} names a site and no spawner")
@@ -564,7 +543,9 @@ class Spawns:
         *,
         context: Any = None,
     ) -> list[Reason | None]:
-        """Start several runs for the run *parent_handle* at once (see the module docstring)."""
+        """``aspawn`` for several runs: each request is ``{"target", "inputs", "handle",
+        "site"}``, every run is launched before any is waited for, the answers are in
+        request order."""
         asked = [
             await self._prepare_child(
                 parent_handle,
@@ -582,7 +563,9 @@ class Spawns:
         ]
 
     def drop_runs(self, handles: Sequence[str]) -> None:
-        """Let go of runs a decided join no longer waits for (see the module docstring)."""
+        """Let go of runs a decided join no longer waits for: their tokens are set (each
+        stops between its steps and stays open in its log), nothing is owed for them and
+        an idle one leaves the index. Never raises."""
         with self._table.lock:
             tokens = []
             for handle in handles:
@@ -598,8 +581,8 @@ class Spawns:
         logger.debug(f"Runner: {len(handles)} runs dropped by their spawner's join")
 
     def drop_let_go(self, parent: str) -> None:
-        """Drop the runs of *parent* that its log says its join let go (see the module
-        docstring)."""
+        """``drop_runs`` of the runs of *parent* its log names as dropped (a join
+        decided in a take-back has no Runner to tell). Never raises."""
         with self._table.lock:
             runs = [h for h, host in self._table.hosts.items() if host.parent == parent]
             runs += [

@@ -1,42 +1,8 @@
 """Tools as executables: ``ToolExecutable`` and ``ToolMount`` (one namespace for both).
 
-A ``ToolRegistry`` stays the store of primitives; ``ExecutableRegistry.mount_tools(tools)`` makes
-its tools reachable BY ID through the registry, so a tool and an executable share one namespace.
-The mount is a LAZY OVERLAY, not a copy: an id the registry does not hold is looked up in the live
-tool source (a tool registered after the mount is found), and the collision check is made again at
-that lookup.
-
-Interface contract:
-
-- ``ToolExecutable(definition, tools)``: an ``Executable`` (a ``CodeBackedExecutable``) of kind
-  ``primitive``, version ``"1"``, lifecycle ``builtin``, capability ``tools``. ``id`` is the tool
-  name. ``contract.inputs`` are the REQUIRED parameter names of the tool's schema, the other
-  parameters are ``optional_inputs``, ``contract.outputs`` is ``["value"]``. ``requires_approval``
-  is read from the tool definition. ``template_identity`` is ``describe_tool``'s digest of the
-  definition's claims, equal to what ``ToolTargets`` answers. ``resolved()`` is its
-  ``ResolvedPrimitive``. ``run``/``arun`` apply the tool once through ``ToolRegistry.execute`` on a
-  worker thread (``aoffload``) and return ``RunResult(outputs={"value": result})``; a failed or
-  timed out tool is ``failed/unexpected_error`` (``detail["tool_status"]`` is ``unknown`` for a
-  timeout: the tool may still run). A tool that ``requires_approval`` is REFUSED here with
-  ``failed/approval_required``: approval is decided in the ``call`` form only
-  (``engine/api/primitive_approval.py``). This path takes no approver and no grant (a
-  ``RunContext`` has no approver), so it fails closed; do NOT add a grant parameter here (a
-  caller could then make one: the call form derives its own after the ask).
-- ``ToolMount(tools)``: ``tools`` the source, ``executable(name)`` the overlay answer (``None`` for
-  a name that is not a mountable tool), ``clash(executable_id)`` the tool name that equals or
-  differs only in case from an executable id, ``overlay(id, version, found, ids)`` the one lookup
-  rule of ``ExecutableRegistry.get``, ``verify(executable_ids)`` the mount-time check, and
-  ``subset(names)`` the narrowing op: a NEW mount over ``ToolRegistry.subset(names)`` (an unknown
-  name raises ``ToolNotFoundError``).
-- ``verify`` raises ``ValueError`` listing every tool that cannot be an executable id or a
-  contract (a leading ``_`` or ``-``, two tools that differ only in case, a name or a parameter
-  list over the id limits): a tool is never skipped silently. It then raises ``NameCollisionError``
-  (namespace ``executables``, ``name`` the id) for a tool whose name is, or differs only in case
-  from, an executable the registry holds; nothing is mounted on a refusal.
-- ``overlay`` raises ``NameCollisionError`` when a held executable id clashes with a tool, and when a
-  tool clashes with a held id in case only; otherwise it answers the ``ToolExecutable`` of a tool
-  whose id the registry lacks, else ``None``. Fail closed: a collision made after the mount (an
-  executable registered later, a tool registered later) raises at the next lookup.
+``ExecutableRegistry.mount_tools(tools)`` makes the tools of a ``ToolRegistry``
+reachable BY ID. The mount is a LAZY OVERLAY, not a copy: an id the registry does not
+hold is looked up in the live tool source, and the collision check is made again there.
 """
 
 from __future__ import annotations
@@ -70,7 +36,11 @@ _ERROR_CHARS = 500
 
 
 class ToolExecutable(CodeBackedExecutable):
-    """One tool as an executable. See the module docstring."""
+    """One tool as an executable of kind ``primitive``.
+
+    ``id`` is the tool name, ``contract.inputs`` are the REQUIRED parameter names of its
+    schema, the others are ``optional_inputs`` and the one output is ``value``.
+    """
 
     def __init__(self, definition: Any, tools: ToolSource) -> None:
         shape = describe_tool(definition)
@@ -108,7 +78,13 @@ class ToolExecutable(CodeBackedExecutable):
         context: RunContext,
         identity: Identity,
     ) -> RunResult:
-        """Apply the tool once, unless it needs approval (then refuse, fail closed)."""
+        """Apply the tool once on a worker thread, unless it needs approval.
+
+        A timed out tool is ``failed/unexpected_error`` with ``detail["tool_status"]``
+        ``unknown``: it may still run. A tool that ``requires_approval`` is REFUSED with
+        ``failed/approval_required`` (approval is decided in the ``call`` form only). Do
+        NOT add a grant parameter here: a caller could then make one.
+        """
         if self.requires_approval:
             return self.stopped(
                 Status.FAILED,
@@ -143,7 +119,7 @@ class ToolExecutable(CodeBackedExecutable):
 
 
 class ToolMount:
-    """A live tool source mounted into an ``ExecutableRegistry``. See the module docstring."""
+    """A live tool source mounted into an ``ExecutableRegistry``."""
 
     def __init__(self, tools: ToolSource) -> None:
         self.tools = tools
@@ -173,7 +149,13 @@ class ToolMount:
         found: Any,
         ids: Iterable[str],
     ) -> ToolExecutable | None:
-        """The lookup rule of ``ExecutableRegistry.get`` (see the module docstring)."""
+        """The one lookup rule of ``ExecutableRegistry.get``.
+
+        ``NameCollisionError`` when the held executable *found* clashes with a tool, or
+        a tool with a held id in case only; else the ``ToolExecutable`` of a tool whose
+        id the registry lacks, or ``None``. A collision made after the mount so raises
+        at the next lookup.
+        """
         if found is not None:
             if (tool := self.clash(id)) is not None:
                 raise _collision(id, tool)
@@ -190,7 +172,12 @@ class ToolMount:
         return candidate
 
     def verify(self, executable_ids: Iterable[str]) -> None:
-        """Refuse a source that cannot be mounted: ``ValueError``, then ``NameCollisionError``."""
+        """Refuse a source that cannot be mounted; nothing is mounted on a refusal.
+
+        ``ValueError`` listing every tool that cannot be an executable id or a contract
+        (a tool is never skipped silently), then ``NameCollisionError`` for a tool whose
+        name is, or differs only in case from, an executable the registry holds.
+        """
         problems = mount_problems(self.tools)
         for definition in self.tools.list_tools():
             if tool_id_problem(definition.name) is not None:
@@ -209,7 +196,7 @@ class ToolMount:
                 raise _collision(held, tool)
 
     def subset(self, names: Iterable[str]) -> ToolMount:
-        """A narrowed mount over ``ToolRegistry.subset(names)``."""
+        """A NEW mount over ``ToolRegistry.subset(names)``."""
         return ToolMount(self.tools.subset(names))
 
 

@@ -1,51 +1,13 @@
 """The turn scope: how the engine reaches the event log without carrying it in signatures.
 
-A ``TurnScope`` names the log, the ROOT conversation id and the stack frame of what is running.
-It lives in a ``ContextVar`` (never process-global) and is bound around a turn by ``bind`` (a
-new scope) or ``activate`` (an existing one). Binding it also installs the scope's request
-observer (``llm.observer``), which logs the exact provider request of a ``LiteLLMInterface``,
-and its tool observer (``core.tool_observer``). Without a bound scope nothing is logged: a
-conversation without a log pays one ``ContextVar`` read per call.
+A ``TurnScope`` names the log, the ROOT conversation id and the stack frame of what is
+running. ``bind`` and ``activate`` bind it around a turn and install its request observer
+(``llm.observer``) and tool observer (``core.tool_observer``).
 
-Interface contract (callers: ``engine``, tests; one engine model call is ``runtime.calls``):
-    - ``TurnScope(log, root_id, frame=0)``: frozen; ``.log``, ``.root_id``, ``.frame``,
-      ``.observer`` and ``.tool_observer``.
-    - ``current_scope() -> TurnScope | None``.
-    - ``bind(log, root_id, frame=0)`` and ``activate(scope)``: context managers that bind the
-      scope and its observers, yield the scope and reset all on exit (error included). Reset
-      in the context that bound; a thread sees the scope only when started through
-      ``contextvars.copy_context().run`` (handler and tool-timeout threads are).
-    - ``emit(type, **fields) -> int | None``: append one event under the scope's root id and
-      frame and return its ``seq``; ``None`` and no I/O without a scope. A failing append
-      RAISES (``EventLogError``): a log that drops events silently would lie, and the poisoned
-      writer refuses the next checkpoint anyway. ``frame`` is not a field (the scope owns it).
-    - ``scoped_iter(scope, iterator)``: a generator that binds *scope* around each ``next()``
-      of *iterator* and around its ``close()``, and yields OUTSIDE the binding, so a stream
-      consumed on another thread or context never resets a token it did not set.
-
-Fields of the model-call events:
-    - all three: ``source`` (``"provider"`` or ``"engine"``), ``call_type``, ``purpose`` (a
-      ``Purpose`` value: the ``llm.purpose`` scope, else the one the call type implies).
-    - ``llm/request``: ``model``, ``stream``, ``prompt_ref`` (a blob: the allow-listed provider
-      input, or ``{source, request_type, request}``) and, only when a role scope is set,
-      ``role`` (the role NAME).
-    - ``llm/response``: ``request_seq``, ``response_ref``, ``finish_reason``, or
-      ``unrecorded: true`` when the reply cannot be written (the call still succeeds); a
-      stream adds ``stream`` and ``abandoned``. A provider reply also holds the requested
-      ``model`` and, when it carried token usage, the integers ``prompt_tokens``,
-      ``completion_tokens`` and ``total_tokens``, which ``runtime.usage`` folds without
-      reading a blob. An engine-logged reply and a stream carry no tokens, which the fold
-      counts as ``usage_missing`` as the meter does.
-    - ``provider/error``: ``request_seq``, ``error_type`` (a class name), ``failure_code`` (an
-      ``LlmFailureCode`` value), an integer ``status_code`` when the error has one,
-      ``stream: true`` for a stream. Never message text.
-
-At level ``shape`` (``runtime.privacy``) a request and a reply build and store no blob, so
-there is no ``prompt_ref`` or ``response_ref``, only the codes, flags and integers above. At
-``values`` with a redaction hook the blobs are the hook's output (``prompt`` and ``response``
-kinds).
-
-Imports ``llm`` (the observer seam), ``core`` and ``runtime`` modules only, never ``engine``.
+A model-call event carries ``source`` (``"provider"`` or ``"engine"``), ``call_type`` and
+``purpose``; an ``llm/response`` and a ``provider/error`` name their request by
+``request_seq``. A reply that cannot be written is ``unrecorded: true`` and the call still
+succeeds. At level ``shape`` a request and a reply build and store no blob.
 """
 
 from __future__ import annotations
@@ -93,7 +55,7 @@ class _Pending(NamedTuple):
 
 @dataclass(frozen=True)
 class TurnScope:
-    """The log, root conversation id and frame of what is running (see the module docstring)."""
+    """The log, root conversation id and frame of what is running."""
 
     log: EventLog
     root_id: str
@@ -131,7 +93,7 @@ def current_scope() -> TurnScope | None:
 
 @contextmanager
 def activate(scope: TurnScope) -> Iterator[TurnScope]:
-    """Bind *scope* and its request observer for the ``with`` body, then reset both."""
+    """Bind *scope* and its two observers for the ``with`` body, then reset them."""
     scope_token = SCOPE.set(scope)
     observer_token = install_observer(scope.observer)
     tool_token = install_tool_observer(scope.tool_observer)
@@ -147,10 +109,9 @@ def activate(scope: TurnScope) -> Iterator[TurnScope]:
 def detach() -> Iterator[None]:
     """Clear the scope and both observers for the ``with`` body, then restore them.
 
-    Interface contract: for an ``API`` with NO event log that runs a turn while another log's
-    scope is bound in the same Context (a tool or an executable run on a worker thread that
-    copied the Context): its model calls, tool calls and records belong to no log, never to
-    the outer conversation's. Binds nothing new; restores exactly what it cleared.
+    For an ``API`` with NO event log that runs a turn while another log's scope is bound in
+    the same Context (a tool or an executable run on a worker thread that copied it): its
+    calls belong to no log, never to the outer conversation's.
     """
     scope_token = SCOPE.set(None)
     observer_token = install_observer(None)
@@ -171,7 +132,11 @@ def bind(
 
 
 def emit(type: EventType | str, **fields: Any) -> int | None:
-    """Append one event under the current scope and return its ``seq`` (``None`` without one)."""
+    """Append one event under the current scope and return its ``seq`` (``None`` without one).
+
+    No I/O without a scope. A failing append RAISES: a log that drops events silently would
+    lie. ``frame`` is not a field (the scope owns it).
+    """
     scope = SCOPE.get()
     if scope is None:
         return None
@@ -179,7 +144,11 @@ def emit(type: EventType | str, **fields: Any) -> int | None:
 
 
 def scoped_iter(scope: TurnScope, iterator: Iterable[Any]) -> Iterator[Any]:
-    """Yield what *iterator* yields, with *scope* bound only while *iterator* runs."""
+    """Yield what *iterator* yields, with *scope* bound only while *iterator* runs.
+
+    The binding covers each ``next()`` and the ``close()``; the yield is OUTSIDE it, so a
+    stream consumed on another thread or context never resets a token it did not set.
+    """
     inner = iter(iterator)
     try:
         while True:
@@ -205,14 +174,9 @@ def write_quietly(scope: TurnScope, kind: EventType, **fields: Any) -> None:
 def _dump(value: Any) -> Any:
     """The JSON-ready form of a reply or request, through ``to_jsonable``.
 
-    ``model_dump(mode="json")`` first (the exact wire form); a value JSON mode refuses (a plain
-    object a handler put in a context) is dumped in Python mode instead. Either way the result
-    goes through ``to_jsonable``, so a leaf JSON cannot hold (an object, NaN, a huge int)
-    becomes a typed marker, the request degrades the way the state blob does and the extraction
-    it guards behaves as it does with the log off. ``to_jsonable`` cuts only below
-    ``MAX_PAYLOAD_DEPTH + 1``, so a value that is really too deep still reaches ``put_json``
-    deeper than its limit and is refused, never recorded cut. A dump that fails either way
-    raises (``log_request`` turns that into the deliberate refusal).
+    A value ``model_dump(mode="json")`` refuses is dumped in Python mode instead.
+    ``to_jsonable`` cuts only below ``MAX_PAYLOAD_DEPTH + 1``, so a value that is really too
+    deep is refused by ``put_json``, never recorded cut.
     """
     dump = getattr(value, "model_dump", None)
     if not callable(dump):
@@ -227,10 +191,9 @@ def _dump(value: Any) -> Any:
 def request_body(request: Any) -> Any:
     """The JSON form of an engine request with secret-looking entries redacted.
 
-    A request object carries raw context mappings (``FieldExtractionRequest.context``) beside
-    its prompt text; the prompt builders keep secret-looking entries out of the text, but not
-    out of those mappings, so the dump goes through ``redact_context`` (names and values judged
-    by ``is_forbidden_context_entry``) before it becomes a blob.
+    A request object carries raw context mappings beside its prompt text, and the prompt
+    builders keep secret-looking entries out of the text only, so the dump goes through
+    ``redact_context`` before it becomes a blob.
     """
     body = _dump(request)
     return redact_context(body) if isinstance(body, dict) else body
@@ -271,8 +234,7 @@ def response_fields(
 def _usage_fields(response: Any, model: str | None) -> dict[str, Any]:
     """The inline token integers of a provider reply (none without usage) and its model.
 
-    Integers only (from ``usage_counts``, the meter's own reader): the fold of
-    ``runtime.usage`` never reads a blob and a ``shape`` log can hold them.
+    Integers only, so the usage fold never reads a blob and a ``shape`` log can hold them.
     """
     counts = usage_counts(response)
     fields: dict[str, Any] = (
@@ -298,10 +260,9 @@ def error_fields(error: BaseException, *, tools_sent: bool) -> dict[str, Any]:
 def role_field() -> dict[str, str]:
     """``{"role": name}`` when this context has a role scope holding a role name, else ``{}``.
 
-    The ``role`` label goes on ``llm/request`` only (a response or error is joined to it by
-    ``request_seq``). The key is absent, never ``None``, so a request with no role keeps its line
-    byte for byte. Call it on the caller's side, where ``resolve_purpose`` is called, so the label
-    does not depend on the context a lane job runs in.
+    The label goes on ``llm/request`` only. The key is absent, never ``None``, so a request
+    with no role keeps its line byte for byte. Call it on the caller's side, where
+    ``resolve_purpose`` is called: a lane job runs in another context.
     """
     role = current_role()
     return {"role": role} if role is not None and is_role_name(role) else {}
@@ -311,8 +272,7 @@ def log_request(scope: TurnScope, build: Callable[[], Any], **fields: Any) -> in
     """Build the request blob, write it and the ``llm/request`` checkpoint; fail closed.
 
     EVERY failure (a request that cannot be dumped, a blob or an append that cannot be
-    written) is one ``LogWriteError`` and the model call is not made: a refusal chosen on
-    purpose, never a raw serialization error for the call site to swallow.
+    written) is one ``LogWriteError`` and the model call is not made.
     """
     try:
         if scope.log.stores_values:  # a shape log builds no request blob at all
@@ -502,9 +462,8 @@ class _OpenTool(NamedTuple):
 class _ToolObserver:
     """The ``ToolObserver`` of one scope (``core.tool_observer``): ``tool/call`` and ``tool/result``.
 
-    ``begin_tool`` writes ``tool/call`` before the body (fsynced when side-effecting) and
-    RAISES when it cannot (the registry then runs no body); ``end_tool`` writes ``tool/result``
-    and a failure is a WARNING, so the call stays ``unknown``. It never changes the arguments.
+    ``begin_tool`` RAISES when it cannot write ``tool/call`` (the registry then runs no
+    body); a failed ``tool/result`` write is a WARNING, so the call stays ``unknown``.
     """
 
     def __init__(self, scope: TurnScope) -> None:

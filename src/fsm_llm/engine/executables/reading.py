@@ -1,14 +1,9 @@
-"""Reading and assembling the path sources of ``ExecutableRegistry`` (``ReadingMixin``): the
-files of a path source are read and validated, a preset file binds its base from what the same
-pass loaded, and the entries a snapshot serves are assembled, first source wins. A preset is
-bound before the pass knows which entry the registry finally serves for its base id, and is
-never rebuilt inside the pass: the residual layouts are listed in the docstring of ``registry``.
+"""Reading and assembling the path sources of ``ExecutableRegistry`` (``ReadingMixin``).
 
-It holds the file reading (``_members``, ``_read_document``), the two phases of a pass
-(``_in_rounds``: every item without ``extends`` first, then the presets in rounds), the snapshot
-and its assembly (``_Snapshot``, ``_assemble``), and the methods ``load_sources``,
-``_read_paths``, ``_build_file``, ``_staged_bases`` and ``_add_from_source``. The contract of
-each method is in the docstring of ``registry``; the leaf ``_lock`` rule is stated there and
+A preset file binds its base from what the same pass loaded, before the pass knows which
+entry the registry finally serves for that id, and is never rebuilt inside the pass. It
+can so stay on an entry the registry does not serve: each such layout is a row of
+``TestDocumentedResidualsOfPresetBinding``. The leaf ``_lock`` rule of the registry
 binds these methods too.
 """
 
@@ -77,17 +72,13 @@ def _in_rounds(
     attempt: Callable[[_T], str | None],
     fail: Callable[[_T, str], None],
 ) -> None:
-    """Add every item in two phases: the items with no base first, then the presets in rounds.
+    """Add the items in two phases: those with no base, then the presets in rounds.
 
-    *base_of* gives the id an item extends (``None`` for a plain item; an item it raises on is
-    a failed item, reported by class name only). *attempt* returns ``None`` when the item is
-    settled (added, or refused and reported by *attempt* itself) and the problem text when it
-    failed; *fail* records that problem. A preset whose base *has_base* does not hold yet is
-    deferred; each round attempts the deferred presets in list order, so a chain resolves in
-    any order. A round that settles nothing ends the loop: every preset still deferred has no
-    base the pass can bind (a cycle, or no such item), each is attempted once for its own
-    problem and only then reported as failed, so no one of them is ever offered as a base to
-    another. Bounded: every round settles at least one item, else the loop ends.
+    *attempt* returns ``None`` when the item is settled and the problem text when it
+    failed; *fail* records it. A preset whose base *has_base* does not hold yet is
+    deferred, so a chain resolves in any order. A round that settles nothing ends the
+    loop: each preset still deferred is attempted once for its own problem, and none of
+    them is ever offered as a base to another.
     """
     deferred: list[tuple[_T, str]] = []
     for item in items:
@@ -146,7 +137,7 @@ class _Snapshot:
 def _assemble(
     candidates: Iterable[tuple[Any, str]],
 ) -> tuple[dict[tuple[str, str], _Entry], list[str]]:
-    """First-wins entries over *candidates*, memory entries first, and the refusals (pure, no I/O)."""
+    """First-wins entries over *candidates*, memory entries first, and the refusals."""
     entries: dict[tuple[str, str], _Entry] = {}
     versions: dict[str, list[str]] = {}
     cased: dict[str, str] = {}
@@ -215,12 +206,11 @@ def _read_document(target: Path) -> tuple[dict[str, Any] | None, str | None]:
 
 
 def _members(path: Path) -> list[tuple[str, Path | None, str | None]]:
-    """The files one path source contributes: ``(label, target, problem)``, no lock involved.
+    """The files one path source contributes: ``(label, target, problem)``.
 
-    A file is one member; a directory contributes its ``*.json`` files in sorted order, each
-    confined by ``resolve_within``; a symlink or a member that is not a regular file (a FIFO, a
-    socket, a device) is reported and skipped, never opened; a path that does not exist
-    contributes nothing (its entries drop out).
+    A directory contributes its ``*.json`` files in sorted order, each confined by
+    ``resolve_within``. A symlink or a member that is no regular file is reported and
+    skipped, never opened; a path that does not exist contributes nothing.
     """
     if path.is_symlink():
         return [(str(path), None, "a symbolic link is skipped")]
@@ -300,16 +290,12 @@ class ReadingMixin:
         keep: AbstractSet[str],
         order: Sequence[str],
     ) -> Callable[[str], ExecutableEnvelope | None]:
-        """The base lookup of one reload pass: the entry the registry would serve for an id.
+        """The base lookup of one reload pass: the entry the registry would serve.
 
-        The candidates are what the pass staged (*staged*: casefolded id to label to
-        executable, read live), the memory entries of the current snapshot and the kept entries
-        of the files that FAILED HARD in this pass (*keep*, read live), in the order `reload`
-        assembles them (memory first, then the files in FILE order, *order*); `_assemble`
-        refuses what it refuses and `_Snapshot.latest` picks the greatest version, so the base
-        is the entry that `get` would serve among those known when a preset is bound; a
-        definition of the id that a later round stages, or the kept entry of a file that only
-        fails at the stall, is not known then.
+        The candidates are what the pass staged, the memory entries and the kept entries
+        of the files that FAILED HARD in this pass (*staged* and *keep* are read live),
+        in the order ``reload`` assembles them; ``_assemble`` and ``_Snapshot.latest``
+        pick as ``get`` would.
         """
         at = {label: i for i, label in enumerate(order)}
         held: dict[
@@ -340,11 +326,13 @@ class ReadingMixin:
         return lookup
 
     def load_sources(self) -> ReloadReport:
-        """Call each not-yet-called source factory once and add what it returns.
+        """Call each source factory not called yet, once, and add what it returns.
 
-        Concurrent calls are serialized by ``_load_lock`` (re-entrant, taken before ``_lock``
-        and never the reverse): a second caller returns after the first one's factories ran,
-        so the names it sees as called are registered."""
+        Nothing is raised: a failing factory, and an item that raises anything but an
+        ``ExecutableError``, are reported by class name only (the text may carry a
+        secret). Concurrent calls are serialized by ``_load_lock`` (re-entrant, taken
+        before ``_lock`` and never the reverse).
+        """
         self._sources.load_entry_points()
         failed: dict[str, list[str]] = {}
         refused: list[str] = []
@@ -372,10 +360,8 @@ class ReadingMixin:
         failed: dict[str, list[str]],
         refused: list[str],
     ) -> None:
-        """Add the items one source produced in the phases of ``_in_rounds``: the plain items,
-        then the presets in rounds, each bound to what the registry holds for its base id.
-        Every read of an item sits inside the per-item guard.
-        """
+        """Add the items one source produced in the phases of ``_in_rounds``. Every read
+        of an item sits inside the per-item guard."""
         _in_rounds(
             produced,
             _extends_of,

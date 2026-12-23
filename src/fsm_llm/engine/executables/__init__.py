@@ -1,13 +1,8 @@
-"""Executables by id: the protocol, the FSM-body adapter, the registry with template retention,
-weighted aliases, the executable namespaces and the ``Runner``, the one host of resumable runs
-(``runner.py``: start, resume, notify, publish, load).
+"""Executables by id: the protocol, the graph adapter, the registry and the ``Runner``.
 
-Imported by name (``from fsm_llm.engine.executables import ExecutableRegistry``);
-``import fsm_llm`` loads none of it, and ``fsm_llm.engine.api`` and the engine packages below it
-import none of it (an import contract). It imports no extension package: a package declares its
-built-ins through the ``executable_sources`` namespace. The tool mount (``ToolExecutable``,
-``ToolMount``) is imported by module, ``fsm_llm.engine.executables.primitives``, so this package
-keeps its pinned module set.
+Imported by name; ``import fsm_llm`` loads none of it. The tool mount is imported by
+module, ``fsm_llm.engine.executables.primitives``, so this package keeps its pinned
+module set.
 """
 
 from .adapters import FsmInstance, GraphExecutable

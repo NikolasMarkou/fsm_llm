@@ -1,55 +1,5 @@
-"""How a run of an FSM body becomes its ``RunResult`` (``RunOutcomeMixin`` of ``FsmInstance``),
-and the run's record in its event log (the module functions below).
-
-The mixin is a pure move out of ``adapters.py`` (plan 9ee64bbc step 7, D-023: the module would
-otherwise pass the size headroom when step 7 adds the resumable run). ``FsmInstance`` inherits
-the four methods; their contracts are in their docstrings and in the docstring of ``adapters``.
-
-- ``_outcome(api, conversation_id, results, greeting, context, identity, finish, *, keep=False)``:
-  the result of a run whose step loop returned (a suspension, an ended run, the host's ``finish``
-  verdict); with *keep* a suspension is ``running`` with its handle (``_drive`` detaches it).
-- ``_identity()``: both digests of a run of this instance.
-- ``_stopped(status, reason, handle, identity, **detail)``: the result of a stop.
-- ``_finished(data, *, answer, steps, final_state, handle, identity, terminal=None, strict=True)``:
-  the result of a run that ended (the declared outputs, the strategy answer, a terminal result;
-  a terminal that declares a failure is the status of the run, ahead of an absent declared
-  output, and with no reason of its own it takes that of the last failed call record).
-
-The run's record (plan 9ee64bbc step 7, D-024, D-026; callers: ``adapters``, and the ``Runner``):
-
-- ``record_end(api, conversation_id, target, identity, outcome)``: the ``run/end`` of a held run
-  that ends (inline, best effort; with no outcome the error in flight decides:
-  ``aborted/cancelled`` for a cancel or an interrupt, ``failed`` with no reason otherwise).
-- ``run_log_of(context)``: a context manager over the event log of *context* (its own
-  ``EventLog``, or a fresh reader of its path closed on exit); ``ExecutableError`` with none.
-- ``open_run(log, handle, target) -> (run_start, record)``: the ``run/start`` of the OPEN run
-  *handle* of executable *target* and its instantiation record. ``ExecutableError`` for no run, a
-  run that ended, another executable's run or a run logged at level ``shape`` (no record).
-- ``taken(executable, log, handle, *, close=True) -> FsmInstance | RunResult``: the instance of the
-  open run, rebuilt from its ``run/start`` (``open_run``'s refusals raise); when the logged body
-  does not rebuild under *executable* to the logged instance identity (the identity of the body
-  decides, never the template's: D-038) the run can never continue under it and the result is
-  ``failed/run_lost``, after ``close_lost`` closed it when *close* (``aresume``; the ``Runner``
-  take-backs ask ``close=False``: they read or deliver, a restart after a deploy closes nothing).
-- ``close_lost(log, handle, target, logged)``: closes an open run no API holds as
-  ``failed/run_lost`` (``close_run``); ``held(handle)`` (a ``RunHeldError``: the writer lock of
-  the run is held by another leg or process) or "has ended" as ``ExecutableError``; nothing
-  written then.
-- ``has_ended(log, handle) -> bool``: the log holds a ``run/end`` for *handle*.
-- The marks of a SPAWNED run (plan b437dce8 step 20; a ``decision`` event at the run's top frame,
-  so the stack fold does not move): ``record_mark(api, handle, kind)`` appends one (best effort,
-  one WARNING), ``WAITS_FOR_USER`` by a leg that stops to wait for a user message and
-  ``SPAWN_ABANDONED`` by a child whose spawner was already told it did not start. The readers take
-  the events of the run: ``waits_for_user(events)`` (the mark, and no ``turn/start`` after it) and
-  ``was_abandoned(events)``.
-
-The seams of a leg (a pure move out of ``adapters.py``, D-046: it was at the size headroom; each
-contract is in its docstring): ``_before_step``, ``_send``, ``_release``, ``_keeps`` and
-``_cancel_view``.
-
-A run its spawner reads off a site (``runner_sites.py``) carries it on its context: ``wear(api,
-handle, context)`` installs the ambient role of such a context on the run's ``API`` before its
-conversation exists, and ``site_fields(context)`` is what its ``run/start`` adds.
+"""How a run of an FSM body becomes its ``RunResult`` (``RunOutcomeMixin`` of
+``FsmInstance``), the run's record in its event log, and the seams of a leg.
 """
 
 from __future__ import annotations
@@ -117,10 +67,9 @@ SPAWN_ABANDONED = "spawn_abandoned"
 
 
 def record_mark(api: API, handle: str, kind: str) -> None:
-    """Append the ``decision`` *kind* to the log of the held run *handle*, at its top frame.
-
-    Contract: best effort (a failure is one WARNING and never raises an ``Exception``); a no-op
-    with the log off. At the top frame, so the depth-indexed stack fold reads no pop into it."""
+    """Append the ``decision`` *kind* to the log of the held run *handle*, at its top
+    frame (the stack fold then reads no pop into it). Best effort: one WARNING, never
+    raises."""
     log = api.event_log
     if log is None:
         return
@@ -134,8 +83,8 @@ def record_mark(api: API, handle: str, kind: str) -> None:
 
 
 def wear(api: API, handle: str, context: RunContext | None) -> None:
-    """Give the root conversation *handle* of *api* the ambient role *context* carries, if any.
-    Before the conversation starts or is taken back: its greeting and its frames read it."""
+    """Give the root conversation *handle* of *api* the ambient role *context* carries,
+    if any, before the conversation starts or is taken back."""
     ambient = getattr(context, "ambient", None)
     if ambient is not None:
         api.fsm_manager._bindings.bind(handle, ambient=ambient)
@@ -152,7 +101,8 @@ def _is_mark(event: Mapping[str, Any], kind: str) -> bool:
 
 
 def waits_for_user(events: Iterable[Mapping[str, Any]]) -> bool:
-    """True when the last leg of the run of *events* stopped to wait for a user message."""
+    """True when the last leg of the run of *events* stopped to wait for a user message
+    (its mark, and no ``turn/start`` after it)."""
     waiting = False
     for event in events:
         if _is_mark(event, WAITS_FOR_USER):
@@ -168,7 +118,7 @@ def was_abandoned(events: Iterable[Mapping[str, Any]]) -> bool:
 
 
 class RunOutcomeMixin:
-    """The result mapping of ``FsmInstance`` (see the module docstring)."""
+    """The result mapping of ``FsmInstance``."""
 
     if TYPE_CHECKING:
         # Provided by ``FsmInstance`` (declared for mypy only).
@@ -187,14 +137,12 @@ class RunOutcomeMixin:
         *,
         keep: bool = False,
     ) -> RunResult:
-        """The result of a run whose step loop returned (the values: the module docstring).
+        """The result of a run whose step loop returned.
 
-        Contract: called inside the ``try`` of ``_drive`` with the conversation live. A dwell
-        stop is mapped after ``context.raise_if_stopped()`` (a set token or a spent ledger raises
-        to the stop arms): ``running`` with the conversation as handle when *keep* (the run keeps
-        its continuation in its event log: ``_drive`` detaches it), else ``aborted``; an ended run
-        is ``_finished`` and, with *finish*, the host's verdict (``TypeError`` when it is no
-        ``RunResult``).
+        A suspension is mapped after ``context.raise_if_stopped()`` (a set token or a
+        spent ledger outranks it): ``running`` with the conversation as handle when
+        *keep*, else ``aborted``. An ended run is ``_finished`` and, with *finish*, the
+        host's verdict.
         """
         # A run the loop stopped without ending is `aborted/<reason>`, mapped after `raise_if_stopped`, with no handle, answer or `finish`, unless it keeps its continuation (`running`).
         suspended = run_suspension(api, conversation_id, results)
@@ -246,6 +194,7 @@ class RunOutcomeMixin:
         identity: Identity,
         **detail: Any,
     ) -> RunResult:
+        """The result of a stop."""
         return RunResult(
             status=status,
             reason=reason,
@@ -267,6 +216,9 @@ class RunOutcomeMixin:
         strict: bool = True,
         entered_from: Collection[str] = (),
     ) -> RunResult:
+        """The result of a run that ended. A terminal that declares a failure is the
+        status of the run, ahead of an absent declared output; with no reason of its own
+        it takes that of the last failed call record."""
         owner = self.executable
         envelope = owner.envelope
         detail = {"kind": owner.kind, "steps": steps, "final_state": final_state}
@@ -334,15 +286,12 @@ def record_end(
     *,
     with_outputs: bool = False,
 ) -> None:
-    """Write the ``run/end`` of a held run that ends here (inline, best effort: never raises).
+    """Write the ``run/end`` of a held run that ends here (best effort: never raises).
 
-    Contract: called from the ``finally`` of ``FsmInstance._drive`` only, before the
-    conversation is ended. The status and reason are the outcome's; with none, the error in
-    flight decides (``aborted/cancelled`` for a cancel or an interrupt, else ``failed``).
-    *with_outputs* (a run another run spawned, plan b437dce8 step 11) adds ``outputs_ref``: the
-    declared outputs of the outcome as ONE blob through the log's own filters (internal-prefixed
-    keys dropped, secret-looking values redacted), so the host can hand them to the spawner
-    after a restart; a blob that cannot be written is one WARNING and the line goes without it.
+    Called from the ``finally`` of ``FsmInstance._drive`` only, before the conversation
+    is ended. With no outcome the error in flight decides: ``aborted/cancelled`` for a
+    cancel or an interrupt, else ``failed``. *with_outputs* (a spawned run) adds the
+    declared outputs as ONE blob through the log's own filters, for the spawner.
     """
     if api is None or conversation_id is None:
         return
@@ -378,7 +327,8 @@ def record_end(
 
 @contextmanager
 def run_log_of(context: RunContext) -> Iterator[EventLog]:
-    """The event log of *context* to read a run from (see the module docstring)."""
+    """The event log of *context* to read a run from: its own ``EventLog``, or a fresh
+    reader of its path closed on exit. ``ExecutableError`` with none."""
     event_log = context.event_log
     if event_log is None:
         raise ExecutableError(
@@ -392,7 +342,9 @@ def run_log_of(context: RunContext) -> Iterator[EventLog]:
 
 
 def open_run(log: EventLog, handle: str, target: str) -> tuple[dict[str, Any], Any]:
-    """The ``run/start`` of an OPEN run and its record (see the module docstring)."""
+    """The ``run/start`` of the OPEN run *handle* of *target*, and its record;
+    ``ExecutableError`` for no run, an ended run, another executable's run or a
+    ``shape`` run."""
     start, end = run_marks(log.read(handle))
     if start is None:
         raise ExecutableError(f"no run {handle!r} in the event log")
@@ -414,7 +366,12 @@ def open_run(log: EventLog, handle: str, target: str) -> tuple[dict[str, Any], A
 async def taken(
     executable: GraphExecutable, log: EventLog, handle: str, *, close: bool = True
 ) -> FsmInstance | RunResult:
-    """The instance of the OPEN run *handle*, or its ``failed/run_lost`` (the module docstring)."""
+    """The instance of the OPEN run *handle*, rebuilt from its ``run/start``.
+
+    When the logged body does not rebuild under *executable* to the logged instance
+    identity the result is ``failed/run_lost``, and with *close* the run is closed first
+    (the ``Runner`` take-backs pass ``close=False``).
+    """
     start, record = await aoffload(open_run, log, handle, executable.id)
     logged = Identity(
         template_identity=start.get("template_identity"),
@@ -446,7 +403,9 @@ def held(handle: str) -> RunHeldError:
 
 
 def close_lost(log: EventLog, handle: str, target: str, logged: Identity) -> None:
-    """Close the open run *handle* as ``failed/run_lost`` (see the module docstring)."""
+    """Close the open run *handle*, which no API holds, as ``failed/run_lost``.
+    ``RunHeldError`` when its writer lock is held, ``ExecutableError`` when it has
+    ended: nothing is written."""
     try:
         closed = close_run(
             log,
@@ -489,9 +448,9 @@ def _keeps(is_held: bool, api: API | None) -> bool:
 
 # A leg's API gets only the cancel token of its context (and the ledger as `run_ledger`, to count child runs), never the whole context; a take-back gets no view.
 def _cancel_view(context: RunContext, is_held: bool = False) -> RunContext:
-    """*context* with its token only: no model, log, targets, tools, step ledger or limit. Its ledger
-    is carried as ``run_ledger`` (child runs only, read by ``engine.api.call_push``); with *is_held*
-    (a leg of a resumable run) it also carries ``held``, read by name by ``holds_run``."""
+    """*context* with its token only: no model, log, targets, tools, step ledger or
+    limit. The ledger is carried as ``run_ledger`` (child runs only); *is_held* adds
+    ``held``."""
     unseen: dict[str, Any] = dict.fromkeys(_UNSEEN)
     view = replace(context, **unseen)
     object.__setattr__(view, "run_ledger", context.budget)
@@ -505,12 +464,8 @@ def _before_step(
     hook: Callable[[str, int], None] | None,
     conversation_id: str,
 ) -> Callable[[int], None]:
-    """The ``before_step`` of a run: the hook of the context alone, or that hook and then *hook*.
-
-    Contract: *hook* (a host's, from ``setup``) runs only after the cancel check and the ledger
-    charge of ``context.step_hook()`` passed, so a cancel or a spent ledger outranks it. Raises
-    what either raises.
-    """
+    """The ``before_step`` of a run: ``context.step_hook()``, then the host's *hook*, so
+    a cancel or a spent ledger outranks the hook."""
     check = context.step_hook()
     if hook is None:
         return check
@@ -523,8 +478,8 @@ def _before_step(
 
 
 async def _send(api: API, conversation_id: str, message: str) -> str | None:
-    """The one user message of a resumed leg: a turn with source ``user`` (D-026), or nothing
-    for a conversation whose body has already ended (a run killed before its ``run/end``)."""
+    """The one user message of a resumed leg (source ``user``), or nothing for a
+    conversation whose body has already ended."""
     if api.has_conversation_ended(conversation_id):
         logger.warning(
             f"executable run: {conversation_id} has already ended, the message is not sent"
@@ -537,13 +492,10 @@ async def _send(api: API, conversation_id: str, message: str) -> str | None:
 def _release(
     api: API | None, conversation_id: str | None, *, detach: bool = False
 ) -> None:
-    """End the run's conversation once (or *detach* it) and close its API; a failure here is
-    logged, never raised.
+    """End the run's conversation once (or *detach* it) and close its API; never raises.
 
-    Contract: called from the ``finally`` of ``FsmInstance.arun`` only, so an error in cleanup
-    must not replace the outcome (a result, or the exception in flight, a cancel included). A
-    detach that fails leaves the conversation to ``close``, which ends it in memory only: the log
-    still holds the continuation (no ``run/end`` was written).
+    Called from a ``finally``: a cleanup error is logged, never replaces the outcome. A
+    failed detach leaves the conversation to ``close``; the log keeps the continuation.
     """
     if api is None:
         return

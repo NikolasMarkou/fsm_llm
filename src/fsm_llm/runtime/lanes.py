@@ -1,32 +1,10 @@
 """Lane threads of the event log: where a boundary write runs so it does not block the loop.
 
-A logged async turn fsyncs many times (the log, the blobs and their directories), and each
-fsync stalls the event loop for milliseconds. ``Lanes`` runs one boundary write as ONE job on a
-lane thread and the caller awaits it: the job is the sync write function itself, run on another
-thread. Nothing is queued as data: a line is still written and fsynced by the job
-itself, never buffered (see the comment on ``Lanes``).
-
-Interface contract (callers: ``EventLog.lane_call``, ``EventLog.close`` and ``release``):
-    - ``Lanes(count=LANE_COUNT)``: no thread starts until the first ``lane_call``; a sync-only
-      host never starts one. One ``Lanes`` belongs to one ``EventLog``.
-    - ``await lanes.lane_call(root_id, fn, *args)``: returns what ``fn(*args)`` returns and
-      raises what it raises. With ``aio.SYNC`` set (a ``run_sync`` caller, no loop) ``fn`` runs
-      inline on the caller's thread. Otherwise the job runs on the lane of *root_id* with a
-      copy of the caller's Context (a ContextVar set by the caller is visible there). The
-      lane is a stable hash of the ROOT id over ``count`` single-thread executors, so the jobs
-      of one tree run in FIFO order. A cancelled await returns at once and the job STILL runs
-      (an orphan job: its result is dropped); a job that raises after its await was cancelled
-      is not reported. ``LogWriteError`` after ``shutdown``.
-    - ``lanes.after(root_id, fn) -> Future | None``: runs ``fn`` after every job already queued
-      on the lane of *root_id*, without waiting for it (a failure is a WARNING with the exception
-      type); when no job ever ran on that lane, or after ``shutdown``, ``fn`` runs inline and the
-      result is ``None``. ``settle(jobs) -> bool`` waits for the futures ``after`` returned, at
-      most ``LANE_WAIT_SECONDS`` (a WARNING and ``False`` when one is still running); on a lane
-      thread it never waits (``on_lane_thread()``) and answers ``False``.
-    - ``lanes.shutdown(final=None) -> list[Future]``: idempotent, never waits; queued jobs still
-      run, then the threads end, and no new job is accepted. ``final(lane_index)`` runs behind
-      the queued jobs of each started lane (the futures are returned) and inline for the others.
-Imports ``aio`` and ``runtime.events`` only.
+A logged async turn fsyncs many times and each fsync stalls the event loop. ``Lanes`` runs
+one boundary write as ONE job on a lane thread and the caller awaits it. The job is the sync
+write function itself: nothing is queued as data, and a line is still written and fsynced by
+the job, never buffered. One ``Lanes`` belongs to one ``EventLog``; no thread starts until
+the first ``lane_call``, so a sync-only host never starts one.
 """
 
 from __future__ import annotations
@@ -63,9 +41,9 @@ def on_lane_thread() -> bool:
 def settle(jobs: Iterable[Future[Any] | None]) -> bool:
     """Wait for the futures ``Lanes.after`` returned; True when every one has finished.
 
-    Bounded by ``LANE_WAIT_SECONDS`` (a WARNING when one is still running: the caller decides, and
-    the job still runs). Never waits on a lane thread: the job would wait for its own queue, or
-    two lanes for each other, so the answer there is ``False`` at once.
+    Bounded by ``LANE_WAIT_SECONDS`` (a WARNING when one is still running; the job still
+    runs). Never waits on a lane thread: the job would wait for its own queue, or two lanes
+    for each other, so the answer there is ``False`` at once.
     """
     queued = [job for job in jobs if job is not None]
     if not queued:
@@ -92,7 +70,11 @@ def _warn_on_failure(future: Future[Any]) -> None:
 
 # The lanes carry whole boundary writes, not a queue of appends: no buffered line, no split job, no module-global lanes, no default executor, no cancelled job future.
 class Lanes:
-    """At most ``count`` single-thread FIFO executors, started lazily (see the module doc)."""
+    """At most ``count`` single-thread FIFO executors, started lazily.
+
+    The lane of a tree is a stable hash of its ROOT id, so the jobs of one tree run in FIFO
+    order.
+    """
 
     def __init__(self, count: int = LANE_COUNT) -> None:
         if count < 1:
@@ -127,7 +109,12 @@ class Lanes:
             return pool.submit(fn, *args)
 
     async def lane_call(self, root_id: str, fn: Callable[..., T], /, *args: Any) -> T:
-        """Run ``fn(*args)`` on the lane of *root_id* and await it (inline in sync mode)."""
+        """Run ``fn(*args)`` on the lane of *root_id* and await it (inline in sync mode).
+
+        The job runs with a copy of the caller's Context. A cancelled await returns at once
+        and the job STILL runs; its result or failure is then dropped. ``LogWriteError``
+        after ``shutdown``.
+        """
         if SYNC.get():
             return fn(*args)
         job = self._submit(root_id, True, contextvars.copy_context().run, fn, *args)
@@ -137,7 +124,11 @@ class Lanes:
         return await asyncio.shield(inner)
 
     def after(self, root_id: str, fn: Callable[[], object]) -> Future[object] | None:
-        """Run *fn* behind the queued jobs of *root_id*'s lane, else inline (see the module doc)."""
+        """Run *fn* behind the queued jobs of *root_id*'s lane, without waiting for it.
+
+        A failure of the job is a WARNING naming the exception type. When no job ever ran on
+        that lane, or after ``shutdown``, *fn* runs inline and the result is ``None``.
+        """
         job = self._submit(root_id, False, fn)
         if job is None:
             fn()

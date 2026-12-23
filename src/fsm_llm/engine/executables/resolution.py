@@ -1,8 +1,6 @@
-"""The target resolution of ``ExecutableRegistry`` (``ResolutionMixin``): ``resolve_target``,
-``non_frame_kind``, ``set_alias`` and ``resolve``, with the ``Resolution`` record.
+"""``ResolutionMixin``: the target resolution and the aliases of ``ExecutableRegistry``.
 
-The contract of each method is in the docstring of ``registry``; the leaf ``_lock`` rule is
-stated there and binds ``set_alias`` too.
+The leaf ``_lock`` rule of the registry binds ``set_alias`` too.
 """
 
 from __future__ import annotations
@@ -25,11 +23,10 @@ if TYPE_CHECKING:  # lazy at run time: the module set a registry import loads is
 
 __all__ = ["Resolution", "ResolutionMixin"]
 
-#: The code-backed kinds a ``call`` names and refuses (``non_frame_kind``): delegated mode, which
-#: ran them off the turn, was removed (plan 984b4c50 D-003).
+#: The code-backed kinds a ``call`` names and refuses (``non_frame_kind``).
 _REFUSED_CALL_KINDS = ("pattern",)
 #: The kinds that are never a frame: their code and per-run objects would not run. A
-#: mounted tool (``primitive``) has no body at all: it is applied in place (plan 31d45e86).
+#: mounted tool (``primitive``) has no body at all: it is applied in place.
 _NEVER_A_FRAME_KINDS = ("pattern", "primitive")
 
 
@@ -82,18 +79,20 @@ class ResolutionMixin:
     def resolve_target(
         self, target_id: str, *, conversation_id: str | None = None
     ) -> ResolvedTarget | None:
-        """The definition a ``call`` pushes for *target_id*, or ``None`` (see the module docstring of
-        ``registry``).
+        """The definition a ``call`` pushes for *target_id*, or ``None``.
 
-        ``conversation_id`` is accepted for the ``TargetResolver`` Protocol; aliases and
-        experiments are not routed here.
+        The greatest version, instantiated with no variables; for a ``strategy`` its
+        declared ``results`` are the target's own output map. ``None`` for a miss, a
+        deprecated entry, a body that does not instantiate and a code-backed kind. Never
+        raises for a miss, never loads a module by the id and keeps no instance. Aliases
+        are not routed here.
         """
         try:
             executable = self.get(target_id)
         except ExecutableNotFoundError:
             return None
         if getattr(executable, "lifecycle", None) is Lifecycle.DEPRECATED:
-            return None  # selection refuses a deprecated strategy: so does a call (D-044 (2))
+            return None  # selection refuses a deprecated strategy: so does a call
         program = getattr(executable, "frame_program", None)
         if program is not None:
             return _program_target(target_id, executable, program)
@@ -131,11 +130,9 @@ class ResolutionMixin:
         )
 
     def non_frame_kind(self, target_id: str) -> str | None:
-        """``"pattern"`` when *target_id* names such an executable, else ``None``.
-
-        The kind a ``call`` state is refused for (``failed/push_failed``): it is no frame, and
-        nothing runs it from a call state. Never raises; an unknown id and a body kind answer
-        ``None``."""
+        """``"pattern"`` when *target_id* names such an executable, else ``None``: the
+        kind a ``call`` state is refused for (``failed/push_failed``). Never raises for
+        a miss."""
         try:
             kind = getattr(self.get(target_id), "kind", None)
         except ExecutableNotFoundError:
@@ -145,11 +142,9 @@ class ResolutionMixin:
     def resolve_primitive(
         self, target_id: str, *, conversation_id: str | None = None
     ) -> ResolvedPrimitive | None:
-        """The mounted tool *target_id* names, or ``None`` (see the registry docstring).
-
-        Raises ``NameCollisionError`` when the name is also an executable of the registry (or
-        differs only in case): the lookup rule of ``ToolMount.overlay``. ``None`` with no mount.
-        """
+        """The mounted tool *target_id* names, or ``None`` (``NameCollisionError`` when
+        the name is also an executable of the registry, or differs from one only in
+        case)."""
         mount = self._mount
         if mount is None:
             return None
@@ -162,7 +157,7 @@ class ResolutionMixin:
     def set_alias(
         self, name: str, routes: Mapping[str, float], *, target: str | None = None
     ) -> None:
-        """Define or replace an alias (see ``fsm_llm.engine.executables.aliases``)."""
+        """Define or replace an alias (the rules are in ``aliases``)."""
         spec = make_alias(name, routes, target)
         with self._lock:
             self._aliases = {**self._aliases, name: spec}
@@ -177,8 +172,8 @@ class ResolutionMixin:
     ) -> Resolution:
         """The executable an alias (or a plain id) serves for one conversation.
 
-        A pinned identity is returned as is and never rolls: a resumed conversation keeps what
-        it was served. No ``executable/resolve`` event is written here.
+        A pinned identity is returned as is and never rolls: a resumed conversation
+        keeps what it was served.
         """
         if pinned_template_identity is not None:
             return Resolution(

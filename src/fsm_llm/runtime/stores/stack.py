@@ -1,42 +1,14 @@
 """The fold of a log into a whole conversation STACK, and the turn cut a fork reads.
 
-Layer ``runtime``: plain dicts and this module's own pydantic models, never an engine type.
-``session.fold_session`` stays root-only (a snapshot restore and ``EventLogSessionStore`` rely
-on it); this module is the one reader of frames above the root, for ``fork`` and ``resume``.
+The one reader of frames above the root, for ``fork`` and ``resume``. Events occur only at
+the top frame, so an event at a lower frame means the frames above it were popped. Only what
+survives to the final stack is read: the blobs of a popped frame never are.
 
-Interface contract:
-    - ``fold_stack(events, load_blob) -> StackProjection | None``: *events* are decoded
-      envelopes in ``seq`` order (``EventLog.read`` or ``query``), *load_blob* maps a ``sha256:``
-      reference to its JSON value (``EventLog.get_json``). ``None`` when no frame 0 event carries
-      a state (as ``fold_session``). Otherwise ``StackProjection``: ``root`` (a
-      ``SessionProjection`` of frame 0, built by the one ``session.build_projection``, whose
-      ``unknown_tool_calls`` cover EVERY frame and whose ``last_seq`` is the last event read) and
-      ``frames``, the frames above the root in stack order, each a ``FrameProjection``:
-      ``depth`` (the stack length with this frame on top, 2 for the first child),
-      ``child_conversation_id``, ``fsm_id``, ``definition_ref`` (a blob that was read and is a
-      JSON object, NOT yet loaded as a definition: the restore parses it and compares the
-      ``fsm_id``), ``state`` (a ``SessionProjection``; ``completion_context`` is what the log
-      carried and is NOT checked against a definition here), ``return_context`` (public keys,
-      values already redacted when written), ``shared_context_keys``, ``preserve_history`` and
-      ``max_steps`` and ``max_seconds`` (the frame's own lifetime turn limits as pushed, ``None``
-      for none; a bool, NaN, negative or non-number is ``LogCorruptError``).
-      Internal-prefixed keys of ``context_data`` are dropped in every frame, whatever a blob says,
-      and so are internal-prefixed keys of ``return_context`` and internal-prefixed NAMES of
-      ``shared_context_keys`` (the writer never logs one, so a log that has one is forged).
-    - ``turn_cut(events, at_turn) -> int``: the ``seq`` after which a fork of turn *at_turn* cuts
-      the log (``EventLog.query(until_seq=...)``). A turn is one ``turn/start`` .. ``turn/end``
-      pair at ANY frame (one ``converse`` or ``advance`` call), a rolled-back turn counts, the
-      greeting is not a turn. ``at_turn=0`` is the genesis: the last event before the first
-      ``turn/start`` (every event when there is none; 0 when the first event is a turn start);
-      ``at_turn=N`` is the ``seq`` of the Nth ``turn/end``, so a delta or a push written between
-      turn N and turn N+1 is not in it. ``ValueError`` for a bool, a non-int or a negative
-      *at_turn*, for one past the last finished turn and for a turn that has not finished.
-
-Failure: ``LogPrivacyError`` for an event that carries the ``lvl`` marker (a ``shape`` log, or a
-``values`` log a ``shape`` writer continued; ``turn_cut`` reads no state and does not refuse);
-``LogCorruptError`` for a frame the log cannot give back (the recovery rule is at
-``fold_stack``). Reads only what survives to the final stack: the blobs of a frame that was
-popped are never read.
+A ``FrameProjection`` holds ``depth`` (the stack length with the frame on top, 2 for the
+first child), ``definition_ref`` (a blob checked to be a JSON object, NOT yet loaded as a
+definition), ``state`` (its ``completion_context`` is not checked against a definition
+here) and what its push logged: ``return_context``, ``shared_context_keys``,
+``preserve_history`` and the lifetime turn limits ``max_steps`` and ``max_seconds``.
 """
 
 from __future__ import annotations
@@ -64,10 +36,8 @@ _TOOL_TYPES = (EventType.TOOL_CALL.value, EventType.TOOL_RESULT.value)
 
 #: Types that never move the stack: they are neither a push, a pop nor a state, and one that
 #: arrives late (a ``tool/result`` of frame 0 after a ``stack/push`` to frame 1) must not drop
-#: the child by the "an event at a lower frame infers a lost pop" rule (D-006 of plan 3f4530d3);
-#: so are the approval events (D-007) and the extraction family and ``handler`` (D-008), the
-#: run pair, which a resumable run writes at frame 0 whatever frame is on top (D-024 of plan
-#: 9ee64bbc), and the notice pair (a send at frame 0, D-032).
+#: the child by the "an event at a lower frame means a lost pop" rule. The run pair and
+#: ``notice/send`` are written at frame 0 whatever frame is on top.
 NON_MOVING_TYPES = frozenset(
     kind.value
     for kind in (
@@ -130,13 +100,12 @@ def _int_field(event: Mapping[str, Any], key: str) -> int:
 def _at_frame(
     frames: list[ReplayFrame], index: int, event: Mapping[str, Any]
 ) -> ReplayFrame | None:
-    """The frame an event of frame *index* belongs to, after rules (b) and (c).
+    """The frame an event of frame *index* belongs to.
 
-    An event at a frame below the top means the frames above it were popped (events occur only
-    at the top frame): they are dropped. An event at a frame the stack does not hold is
-    ignored unless it carries a state: the greeting of a child comes before its ``stack/push``,
-    and a frame no push covers has no state to give (the root, which has no push, is made by
-    its own first state-carrying event).
+    An event below the top drops the frames above it. An event at a frame the stack does not
+    hold is ignored unless it carries a state: the greeting of a child comes before its
+    ``stack/push``. The root, which has no push, is made by its own first state-carrying
+    event.
     """
     if index < len(frames) - 1:
         del frames[index + 1 :]
@@ -154,7 +123,7 @@ def _at_frame(
 
 
 def _push(frames: list[ReplayFrame], event: Mapping[str, Any]) -> None:
-    """Rule (b): a ``stack/push`` of depth d makes frame d-1 exist."""
+    """A ``stack/push`` of depth d makes frame d-1 exist."""
     depth = _int_field(event, "depth")
     if (
         not 2 <= depth <= DEFAULT_MAX_STACK_DEPTH
@@ -181,7 +150,7 @@ def _push(frames: list[ReplayFrame], event: Mapping[str, Any]) -> None:
 
 
 def _pop(frames: list[ReplayFrame], event: Mapping[str, Any]) -> None:
-    """Rule (c): a ``stack/pop`` of depth d truncates the stack to d frames."""
+    """A ``stack/pop`` of depth d truncates the stack to d frames."""
     depth = _int_field(event, "depth")
     if depth < 1 or _int_field(event, "frame") != depth - 1:
         raise LogCorruptError(
@@ -220,7 +189,7 @@ def _lifetime_limit(push: Mapping[str, Any], key: str, where: str) -> Any:
 def _frame_projection(
     index: int, frame: ReplayFrame, load_blob: Callable[[str], Any], last_seq: int
 ) -> FrameProjection:
-    """Rule (f) and the per-frame build of a frame that survived to the final stack."""
+    """The projection of a frame that survived to the final stack."""
     push = frame.push or {}
     depth = index + 1
     where = f"the frame of stack/push event {push.get('seq')} (depth {depth})"
@@ -270,7 +239,12 @@ def _frame_projection(
 def fold_stack(
     events: Iterable[Mapping[str, Any]], load_blob: Callable[[str], Any]
 ) -> StackProjection | None:
-    """Return the stack a log holds (see the module docstring)."""
+    """Return the stack a log holds, or None when no frame 0 event carries a state.
+
+    The arguments are those of ``fold_session``. The root's ``unknown_tool_calls`` cover
+    EVERY frame and its ``last_seq`` is the last event read. Raises ``LogPrivacyError`` for
+    an event marked ``lvl`` and ``LogCorruptError`` for a frame the log cannot give back.
+    """
     # The fold is depth-indexed in `seq` order and a `stack/push` is the only commit of a frame: never count pushes and pops or guess a lost push from a child's data.
     frames: list[ReplayFrame] = []
     tools: list[Mapping[str, Any]] = []
@@ -307,7 +281,14 @@ def fold_stack(
 
 
 def turn_cut(events: Iterable[Mapping[str, Any]], at_turn: int) -> int:
-    """Return the ``seq`` a fork of turn *at_turn* cuts at (see the module docstring)."""
+    """Return the ``seq`` after which a fork of turn *at_turn* cuts the log.
+
+    A turn is one ``turn/start`` .. ``turn/end`` pair at ANY frame; a rolled-back turn
+    counts, the greeting does not. ``at_turn=0`` is the last event before the first
+    ``turn/start``. ``at_turn=N`` is the ``seq`` of the Nth ``turn/end``, so a delta or a
+    push written between turn N and turn N+1 is not in it. ``ValueError`` for a bad
+    *at_turn*, for one past the last finished turn and for a turn that has not finished.
+    """
     if type(at_turn) is not int or at_turn < 0:
         raise ValueError(f"at_turn must be an int of 0 or more, got {at_turn!r:.40}")
     previous = starts = ends = 0

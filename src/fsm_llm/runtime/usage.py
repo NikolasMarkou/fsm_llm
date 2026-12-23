@@ -1,35 +1,15 @@
 """Usage as a projection of the event log.
 
-The meter of an interface (``fsm_llm.llm.usage``) and the events of a log are two records of the
-same calls. They fold through ONE function and ONE record shape (``UsageRecord``, ``fold``), so
-a count means the same thing in both. A reader picks ONE source: the ledger and the events are
-never added (one outcome event exists per call, so a sum would count twice). Tokens, calls and
-errors are counted; cost is not.
+The meter of an interface (``fsm_llm.llm.usage``) and the events of a log are two records of
+the same calls, folded through ONE function and ONE record shape. A reader picks ONE source
+and never adds them. Tokens, calls and errors are counted; cost is not. The fold never reads
+a blob.
 
-Interface contract (caller: ``monitor.eventlog``):
-    - ``usage_from_events(events) -> LLMUsage``: folds the ``llm/response`` and ``provider/error``
-      events of any iterable (``log.read(id)``, ``log.query(...)``); other events are skipped
-      and a ``llm/request`` is never counted. An event is one call: a response is an answered
-      call whose three inline token integers (all present) are its usage, any other response
-      (an engine-logged reply, a stream, ``unrecorded: true``) counts as ``usage_missing``, an
-      error is a call that raised. The kind is ``usage_kind(call_type, stream)``. Never reads a
-      blob and never raises on an event it can read. One difference from the meter: a stream
-      that raises while it is read is one error here, where the meter (which counts at the
-      send) saw an answered call.
-    - ``usage_by_purpose(events) -> dict[str, LLMCallCounts]``: the same fold keyed by
-      ``purpose`` (a ``Purpose`` value) instead of by kind. An event with no ``purpose``, or one
-      outside ``Purpose``, takes the purpose its ``call_type`` implies. The sums equal
-      ``usage_from_events`` of the same events.
-    - ``usage_by_role(events) -> dict[str, LLMCallCounts]``: the same fold keyed by the ``role``
-      label of the ``llm/request`` a response or error answers (``request_seq`` names it), so
-      the events given must include the requests (``log.read(id)`` does; a ``log.query`` that
-      leaves them out folds everything as unattributed). One tree per call: ``seq`` is per
-      tree. A call with no label, an outcome whose request is not in *events* and a label that
-      is not a role name (``is_role_name``) fall in ``USAGE_UNATTRIBUTED_ROLE`` (``"-"``);
-      every event lands in exactly one bucket, so the sums equal ``usage_from_events``. The
-      label is a record of the role scope (``llm.purpose.role_scope``) and decides nothing.
-
-Imports ``core``, ``llm`` and ``runtime`` modules only.
+An event is one call: an ``llm/response`` with all three inline token integers is an
+answered call with usage, any other response (an engine-logged reply, a stream,
+``unrecorded: true``) counts as ``usage_missing``, and a ``provider/error`` is a call that
+raised. One difference from the meter: a stream that raises while it is read is one error
+here, where the meter, which counts at the send, saw an answered call.
 """
 
 from __future__ import annotations
@@ -104,15 +84,28 @@ def _records(
 
 
 def usage_from_events(events: Iterable[Mapping[str, Any]]) -> LLMUsage:
-    """The usage the ``llm/response`` and ``provider/error`` events of *events* describe."""
+    """The usage the ``llm/response`` and ``provider/error`` events of *events* describe.
+
+    Keyed by ``usage_kind(call_type, stream)``; every other event is skipped.
+    """
     return fold(_records(events))
 
 
 def usage_by_purpose(events: Iterable[Mapping[str, Any]]) -> dict[str, LLMCallCounts]:
-    """The calls, errors and tokens of *events* per purpose (see the module docstring)."""
+    """The calls, errors and tokens of *events* per purpose.
+
+    An event with no ``purpose``, or one outside ``Purpose``, takes the purpose its
+    ``call_type`` implies. The sums equal ``usage_from_events`` of the same events.
+    """
     return dict(fold(_records(events, by_purpose=True)).by_kind)
 
 
 def usage_by_role(events: Iterable[Mapping[str, Any]]) -> dict[str, LLMCallCounts]:
-    """The calls, errors and tokens of *events* per role label (see the module docstring)."""
+    """The calls, errors and tokens of *events* per role label.
+
+    The label is the ``role`` of the ``llm/request`` an outcome names by ``request_seq``, so
+    *events* must include the requests, and of ONE tree (``seq`` is per tree). A call with
+    no label, an outcome whose request is not in *events* and a label that is not a role
+    name fall in ``USAGE_UNATTRIBUTED_ROLE``. The label decides nothing.
+    """
     return dict(fold(_records(events, by_role=True)).by_kind)

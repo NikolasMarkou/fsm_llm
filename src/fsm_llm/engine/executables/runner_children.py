@@ -1,55 +1,14 @@
-"""``ChildHost`` of a ``Runner``: the runs a ``call`` state SPAWNS (plan b437dce8 step 11, D-001).
+"""``ChildHost`` of a ``Runner``: the spawned runs it hosts and what their end owes.
 
-A spawned child is a ROOT run: its own conversation tree, its own event log (``run/start`` names the
-spawner as ``parent``, source ``run``), resumable by the ordinary ``Runner`` machinery. It is not a
-pushed frame, so the stack fold and D-042 of plan 9ee64bbc (a pushed child is never resumable) are
-untouched. The ``Runner`` is the HOST that owns the child's task (an async caller) or worker thread
-(a sync caller); the engine starts none (``engine/api/spawn_run.py``).
+A child is a ROOT run a ``call`` state spawned: its own conversation tree and event log
+(``run/start`` names the spawner as ``parent``, source ``run``), never a pushed frame.
+The ``Runner`` owns its task (an async caller) or daemon thread (a sync caller).
 
-Interface contract (the public names are on ``Runner``; ``docs/executables.md`` has the rules):
-
-- ``aspawn(parent_handle, executable_id, inputs, *, handle, inbox=(), member=None, context=None)`` (its body is in ``runner_sites.py``)
-  -> Reason | None``: what ``settle_spawn`` calls. ``None`` once the child is ACCEPTED: its
-  ``run/start`` is in the log and its *inbox* (a list of ``{notice, payload}`` entries of source
-  ``user``) is queued; else the refusal: ``push_failed`` (this Runner is at ``max_live``, the
-  parent is not an open run of its log, the target is no graph executable, the member name is taken
-  in the tree, or the child did not start in time), ``unknown_target``, ``depth_refused``
-  (``context.depth`` is at ``DEFAULT_MAX_STACK_DEPTH``), ``budget_spent`` (the ledger's
-  ``max_runs``), ``inputs_missing`` (the child refused its inputs), ``run_lost`` (the log holds
-  events of *handle* but no ``run/start``), or the reason the child's start failed with. It is
-  IDEMPOTENT per *handle*: a log that holds ``run/start`` of *handle* for this parent and target
-  is accepted again and nothing starts. The checks run before the ledger is charged; the charge
-  precedes the start and is never given back. A closed Runner raises ``ExecutableError``; a
-  ``CancelledError`` propagates (the child, if it started, keeps running and the next ask with the
-  same handle accepts it). A child that logs its ``run/start`` only after the spawn was refused
-  for time marks itself abandoned and ends ``failed``: it is never resumed and owes no
-  ``call_done``.
-- A run that ENDS ends the children it spawned and did not join, ``aborted/cancelled`` and
-  transitively (``runner_ends.py``). A child whose last leg stopped to wait for a user message
-  gets no leg from ``load``.
-  With a *site* (``runner_sites.py``) the run is read off its spawner: an inline graph
-  (*executable_id* ``None``) or a run that wears a role; ``aspawn_all`` there starts several.
-- ``take_result(handle) -> RunResult | None``: the result of a leg the Runner drove on its OWN
-  account for the run *handle* (a spawned child's first leg and a parent a ``call_done`` woke, when
-  no caller of that run was waiting for it), once; ``None`` when there is none.
-- ``drain(max_seconds=None) -> bool`` / ``adrain``: wait until no child is hosted (each ended, stopped
-  or stopped to wait, and what its end delivered was driven); False when *max_seconds* passed first.
-  Nothing is cancelled.
-- ``close()`` / ``aclose()``: every child's cancel token is set (a child stops between steps and
-  stays OPEN in its log, resumable by a later ``load``), worker threads are joined and tasks awaited
-  for at most ``LANE_WAIT_SECONDS`` (``aclose``; the sync ``close`` joins threads, and tasks only
-  when called from another thread than their loop's), then the owned log closes once nothing is held.
-  Never blocks forever: a straggler is logged and left (threads are daemons).
-
-The notice ``call_done`` (source ``run``, correlation the child's handle, payload ``{handle, status,
-reason, outputs}``, strings labelled untrusted when the parent takes it, D-016) is OWED to the parent
-from the moment the child's log holds its ``run/end``: kept in ``RunTable.owed`` (child handle to
-parent handle) and delivered through ``anotify`` at the first touch that finds the parent indexed, idle and
-not waiting for its approver or user (a run notice is refused to those, D-016): the end of any
-``_hold``, ``aload``. A woken parent gets one leg. Delivery is AT LEAST ONCE: the payload is read from
-the child's log (``run/end``, ``outputs_ref``), a parent whose log already holds a ``call_done`` of
-that child is never sent a second, and ``aload`` rebuilds ``owed`` from the log after a restart. A
-duplicate after a crash stays queued and harmless (the wait takes the first).
+``call_done`` (correlation the child's handle, payload ``{handle, status, reason,
+outputs}``) is OWED to the parent once the child's log holds its ``run/end``. It is
+delivered at the first touch that finds the parent indexed, idle and not waiting for its
+approver or user, never twice to a parent whose log holds it, and ``aload`` rebuilds
+``RunTable.owed`` after a restart.
 """
 
 from __future__ import annotations
@@ -100,9 +59,9 @@ class _Abandoned(Exception):
 
 
 class _Started:
-    """The hand-off of one spawn, decided ONCE under a lock: the child is accepted (its
-    ``run/start`` and inbox are written), it failed (``reason``), or the spawner abandoned it
-    because neither happened in time. Thread-safe: the child runs on another thread or task."""
+    """The hand-off of one spawn, decided ONCE under a lock: the child is accepted, it
+    failed (``reason``), or the spawner abandoned it because neither happened in time.
+    """
 
     def __init__(self) -> None:
         self.event = threading.Event()
@@ -152,7 +111,7 @@ def _start_reason(error: BaseException) -> Reason:
 
 
 class ChildHost:
-    """The children a ``Runner`` hosts and what their end owes (see the module docstring)."""
+    """The children a ``Runner`` hosts and what their end owes."""
 
     def __init__(
         self,
@@ -177,8 +136,8 @@ class ChildHost:
     # ---- hosting -----------------------------------------------------------------------------
 
     def launch(self, host: Host, make: Callable[[], Coroutine[Any, Any, None]]) -> None:
-        """Run ``make()`` as the host's own task (async caller) or worker thread (sync caller), in
-        a FRESH Context (no turn scope of the spawner leaks into the child)."""
+        """Run ``make()`` as the host's own task or daemon thread, in a FRESH Context:
+        no turn scope of the spawner leaks into the child."""
         with self._table.lock:
             self._table.check_open()
             self._table.hosts[host.handle] = host
@@ -303,9 +262,9 @@ class ChildHost:
         self.launch(host, lambda: self._resume_child(handle, run))
 
     def child_stop(self, handle: str, parent: str) -> Reason | bool:
-        """Why ``load`` gives the open child *handle* no leg (worker): ``NEEDS_USER_INPUT`` for one
-        whose last leg waited for a user message, ``True`` for one that was abandoned or whose
-        spawner has ended, ``False`` for one that resumes by itself."""
+        """Why ``load`` gives the open child *handle* no leg: ``NEEDS_USER_INPUT`` when
+        its last leg waited for a user message, ``True`` when it was abandoned or
+        dropped or its spawner has ended, ``False`` for one that resumes by itself."""
         events = list(self._log.read(handle))
         if was_abandoned(events) or not self._driver._open_run(parent):
             return True
@@ -314,7 +273,7 @@ class ChildHost:
         return Reason.NEEDS_USER_INPUT if waits_for_user(events) else False
 
     def child_context(self, parent: str, depth: int) -> RunContext:
-        """The context a child indexed by ``load`` runs under: the Runner's, one level down, with a
+        """The context of a child ``load`` indexed: the Runner's, one level down, with a
         token linked to the Runner's own (the spawner's token died with its process)."""
         return dataclasses.replace(
             self._context,
@@ -334,18 +293,19 @@ class ChildHost:
                 del self._results[next(iter(self._results))]
 
     def take_result(self, handle: str) -> RunResult | None:
-        """The result a leg the Runner drove on its own account left for the run *handle*, once."""
+        """The result of a leg the Runner drove on its own account for *handle*, once."""
         with self._table.lock:
             return self._results.pop(handle, None)
 
     # ---- the end of a child: call_done -------------------------------------------------------
 
     async def flush_owed(self, owner: str | None = None) -> RunResult | None:
-        """Deliver what is owed to every parent that can take it now. Not re-entrant: a delivery
-        wakes a parent whose leg may end more children, and the loop here picks them up; a call
-        while another is running only asks it to look again. Returns the result of the leg a
-        delivery gave the run *owner* (a caller that waits for that run), the others are kept for
-        ``take_result``."""
+        """Deliver what is owed to every parent that can take it now.
+
+        Not re-entrant: a call while another is running only asks it to look again.
+        Returns the result of the leg a delivery gave the run *owner*; the others wait
+        for ``take_result``.
+        """
         with self._table.lock:
             if self._flushing:
                 self._again = True
@@ -418,9 +378,9 @@ class ChildHost:
         self._driver._forget_roots()
 
     def done_payload(self, child: str, parent: str) -> dict[str, Any] | None:
-        """The payload of ``call_done`` of *child* for *parent*, read from the logs (worker), or
-        ``None`` when the child's log holds no ``run/end``, names another parent, the parent has
-        ended, or the parent's log already holds a ``call_done`` for this child (told once)."""
+        """The payload of ``call_done`` of *child* for *parent*, read from the logs;
+        ``None`` when the child has not ended or names another parent, or the parent has
+        ended or was told."""
         events = list(self._log.read(child))
         start, end = run_marks(events)
         if start is None or end is None or start.get("parent") != parent:
@@ -456,8 +416,8 @@ class ChildHost:
         return payload
 
     def _told(self, parent_events: Sequence[Mapping[str, Any]], child: str) -> bool:
-        """True when a ``notice/send`` of ``call_done`` of source ``run`` correlated with *child* is
-        in the events (a user's notice of that name is no delivery and keeps nothing from one)."""
+        """True when the events hold a ``notice/send`` of ``call_done`` of source
+        ``run`` for *child* (a user's notice of that name is no delivery)."""
         for event in parent_events:
             if (
                 event.get("type") == "notice/send"
@@ -476,7 +436,7 @@ class ChildHost:
     # ---- closing -----------------------------------------------------------------------------
 
     async def adrain(self, max_seconds: float | None = None) -> bool:
-        """Wait until no spawned run is hosted here (see the module docstring)."""
+        """Wait until no child is hosted here; False once *max_seconds* passed."""
         deadline = None if max_seconds is None else time.monotonic() + max_seconds
         while True:
             with self._table.lock:
@@ -508,7 +468,8 @@ class ChildHost:
                     logger.warning(f"Runner: child {host.handle} is still running")
 
     async def astop(self) -> None:
-        """The child half of ``aclose``: tokens set, threads joined and tasks awaited (bounded)."""
+        """The child half of ``aclose``: tokens set, threads joined and tasks awaited,
+        each wait bounded (a straggler is logged or cancelled and left)."""
         hosts = self.stop_hosts()
         await aoffload(self._join_threads, hosts)
         tasks = [h.task for h in hosts if h.task is not None and not h.task.done()]
@@ -522,9 +483,8 @@ class ChildHost:
                 await asyncio.wait(pending, timeout=LANE_WAIT_SECONDS)
 
     def stop(self) -> None:
-        """The child half of the sync ``close``: tokens set, threads joined (bounded), tasks of
-        another thread's loop waited for; a task of THIS thread's loop cannot be awaited here
-        (``aclose`` does)."""
+        """The child half of the sync ``close``: tokens set, threads joined (bounded); a
+        task of THIS thread's loop cannot be awaited here (``aclose`` does)."""
         hosts = self.stop_hosts()
         self._join_threads(hosts)
         try:

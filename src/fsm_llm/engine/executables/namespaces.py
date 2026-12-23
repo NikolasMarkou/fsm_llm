@@ -1,22 +1,11 @@
 """The executable namespaces.
 
-``EXECUTABLE_KINDS`` (entry-point group ``fsm_llm.executable_kinds``) maps an adapter label
-(``adapter_label``) to the adapter factory that turns a parsed envelope into an ``Executable``:
-``fsm``, ``strategy`` and ``procedure`` are registered here, each by its own function (a
-``NameRegistry`` refuses one object under two names). ``EXECUTABLE_SOURCES`` (group
-``fsm_llm.executable_sources``) maps a source name
-to a zero-argument factory returning an iterable of ``Executable`` objects or envelope documents:
-how a package such as ``fsm_llm.agents`` declares its built-ins without the engine importing it.
-
-Interface contract:
-
-- ``adapter_for(kind)`` returns the factory ``factory(envelope, **options) -> Executable`` of
-  the kind, loading the entry-point group on a miss, or raises ``ExecutableKindError`` naming the
-  kind and the known ones.
-- A source registers by an explicit ``EXECUTABLE_SOURCES.register(name, factory)`` call when its
-  package is imported; ``pyproject.toml`` also declares the sources ``reasoning`` and ``meta`` as
-  entry points of the group, and no entry of ``fsm_llm.executable_kinds``. The registries are plain
-  module constants, listed by the namespace test of ``tests/test_fsm_llm/test_names.py``.
+``EXECUTABLE_KINDS`` (entry-point group ``fsm_llm.executable_kinds``) maps an adapter
+label to the factory that turns a parsed envelope into an ``Executable``; each kind has
+its own function, because a ``NameRegistry`` refuses one object under two names.
+``EXECUTABLE_SOURCES`` (group ``fsm_llm.executable_sources``) maps a source name to a
+zero-argument factory returning executables or envelope documents: how a package
+declares its built-ins without the engine importing it.
 """
 
 from __future__ import annotations
@@ -50,7 +39,8 @@ EXECUTABLE_SOURCES: NameRegistry[Callable[[], Iterable[Any]]] = NameRegistry(
 def adapter_for(
     kind: str, kinds: NameRegistry[Callable[..., Any]] | None = None
 ) -> Callable[..., Any]:
-    """The adapter factory of *kind* (``kinds`` defaults to ``EXECUTABLE_KINDS``)."""
+    """The adapter factory of *kind* (``kinds`` defaults to ``EXECUTABLE_KINDS``);
+    ``ExecutableKindError`` names an unknown kind and the known ones."""
     registry = EXECUTABLE_KINDS if kinds is None else kinds
     try:
         return registry.resolve(kind)

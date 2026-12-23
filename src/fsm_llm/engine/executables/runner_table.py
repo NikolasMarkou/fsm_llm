@@ -1,29 +1,9 @@
-"""``RunTable``: the state a ``Runner`` and its parts share, and what the parts call back.
+"""``RunTable``: what a ``Runner`` and its parts share, and what the parts call back.
 
-A ``Runner`` is composed of four parts, each in a module of its own: ``RunEnds``
-(``runner_ends.py``), ``ChildHost`` (``runner_children.py``), ``Spawns`` (``runner_sites.py``) and
-``TeamBoard`` (``team.py``), beside its ``TreePolicy`` (``runner_trees.py``). They share ONE table
-and reach the ``Runner`` itself only through ``Driver``.
-
-Interface contract (module private to ``engine.executables``):
-
-- ``RunTable(max_live)``: ``runs`` (the index), ``hosts`` (the children hosted now), ``owed`` (child
-  handle to parent handle: a ``call_done`` not delivered yet) and ``ending`` (the runs that end
-  ``aborted/cancelled`` as soon as nothing holds them). All of them, and the count of starts in
-  flight, are read and written under ``lock``, a LEAF: nothing is awaited, logged to the event log
-  or locked while it is held. ``check_open`` and ``full`` are called with the lock held; every other
-  method takes it itself. The reservation count and the closed flag are written here only.
-- ``reserve() -> bool``: check that the Runner is open (``ExecutableError``) and below ``max_live``
-  and reserve one start, in ONE hold; False at the cap. A reservation ends in ``started`` or in
-  ``unreserve``.
-- ``started(target, template, handle, *, parent, context) -> Run | None``: turn a reservation into
-  an index entry the caller holds, or give it back (no handle, or the table is shut).
-- ``shut()``: refuse later calls and forget every run no caller holds.
-- ``idle() -> bool``: shut, with no start in flight and no run held.
-- ``served() -> set[str] | None``: the runs that keep their tree alive: indexed, hosted or owed a
-  ``call_done``; ``None`` while a start is in flight (that run is not in the index yet).
-- ``waits_for(run, entry)`` and ``listed(run)``: whether the last known wait of *run* takes a
-  notice, and *run* as an entry of ``Runner.list_waiting``.
+The parts are ``RunEnds`` (``runner_ends.py``), ``ChildHost`` (``runner_children.py``),
+``Spawns`` (``runner_sites.py``) and ``TeamBoard`` (``team.py``), beside a
+``TreePolicy`` (``runner_trees.py``). They share ONE table and reach the ``Runner``
+itself only through ``Driver``.
 """
 
 from __future__ import annotations
@@ -48,8 +28,8 @@ __all__ = ["Driver", "Host", "Run", "RunTable", "listed", "waits_for"]
 T = TypeVar("T")
 
 #: A run in one of these waits is answered by its approver or its user alone, never by a notice of
-#: another run (plan b437dce8 D-016): ``Runner`` refuses a run notice to it, and a ``call_done``
-#: stays owed (no WARNING per touch) until the parent is somewhere else.
+#: another run: ``Runner`` refuses a run notice to it, and a ``call_done`` stays owed (no
+#: WARNING per touch) until the parent is somewhere else.
 NOT_FOR_RUNS = frozenset({Reason.AWAITING_APPROVAL, Reason.NEEDS_USER_INPUT})
 
 
@@ -65,7 +45,7 @@ class Run:
         None  # `notices.deadline` of its wait, when it has a timeout
     )
     busy: bool = False  # a caller holds it
-    lost: bool = False  # its body is not the registry's (D-038)
+    lost: bool = False  # its body is not the registry's
     parent: str | None = (
         None  # the run that spawned it (``call.spawn``): owed its ``call_done``
     )
@@ -91,8 +71,8 @@ def waits_for(run: Run, entry: Mapping[str, Any]) -> bool:
 
 
 def listed(run: Run) -> dict[str, Any]:
-    """One entry of ``list_waiting``: the notice name (a list of names for a several-notice
-    wait) and correlation value of a wait, if any."""
+    """One entry of ``list_waiting``: the notice name (a list of names for a
+    several-notice wait) and correlation value of a wait, if any."""
     config, data = run.wait or (None, {})
     notice: Any = None
     if config is not None:  # one name, or the list of a several-notice wait
@@ -102,7 +82,14 @@ def listed(run: Run) -> dict[str, Any]:
 
 
 class RunTable:
-    """The shared state of one ``Runner`` and the leaf lock over it (see the module docstring)."""
+    """The shared state of one ``Runner`` and the leaf lock over it.
+
+    ``runs`` is the index, ``hosts`` the children hosted now, ``owed`` maps a child to
+    the parent its ``call_done`` is not delivered to yet, ``ending`` holds the runs that
+    end ``aborted/cancelled`` as soon as nothing holds them. All are read and written
+    under ``lock``, a LEAF. ``check_open`` and ``full`` are called with the lock held;
+    every other method takes it itself.
+    """
 
     def __init__(self, max_live: int) -> None:
         self.lock = threading.Lock()
@@ -126,6 +113,8 @@ class RunTable:
         return len(self.runs) + self._starting >= self.max_live
 
     def reserve(self) -> bool:
+        """Reserve one start, in ONE hold; False at ``max_live``. A reservation ends in
+        ``started`` or in ``unreserve``."""
         with self.lock:
             self.check_open()
             if self.full():
@@ -146,6 +135,7 @@ class RunTable:
         parent: str | None = None,
         context: RunContext | None = None,
     ) -> Run | None:
+        """Turn a reservation into an index entry the caller holds, or give it back."""
         with self.lock:
             self._starting -= 1
             if handle is None or self._closed:
@@ -156,16 +146,20 @@ class RunTable:
             return run
 
     def shut(self) -> None:
+        """Refuse later calls and forget every run no caller holds."""
         with self.lock:
             self._closed = True
             self.runs = {h: run for h, run in self.runs.items() if run.busy}
 
     def idle(self) -> bool:
+        """True when shut, with no start in flight and no run held."""
         with self.lock:
             busy = self._starting or any(run.busy for run in self.runs.values())
             return self._closed and not busy
 
     def served(self) -> set[str] | None:
+        """The runs that keep their tree alive (indexed, hosted or owed a
+        ``call_done``); ``None`` while a start is in flight."""
         with self.lock:
             if self._starting:
                 return None

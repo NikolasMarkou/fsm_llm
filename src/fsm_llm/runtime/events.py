@@ -1,13 +1,9 @@
 """The event vocabulary, the error family and the safe encoder of the event log.
 
-One event is one line: compact JSON, ASCII only (``ensure_ascii=True``), keys sorted, ending in
-one ``b"\\n"``. Newline is the only commit marker, so the encoding never lets a newline or a
-Unicode line separator (U+2028, U+0085) appear inside a line, and readers split on the byte
-``b"\\n"`` and never on ``str.splitlines``. Nesting depth is bounded by ``MAX_PAYLOAD_DEPTH``
-on write and on read, iteratively: ``json.loads`` and ``json.dumps`` recurse (or, with
-``indent``, allocate gigabytes) on a hostile value, and the limit differs per Python version.
-
-Imports ``core`` (``FSMError``), the kernel and ``runtime.constants`` only.
+One event is one line: compact JSON, ASCII only, keys sorted, ending in one ``b"\\n"``. The
+newline is the only commit marker, so the encoding never lets a newline or a Unicode line
+separator appear inside a line. Nesting depth is checked iteratively on write and on read:
+``json.loads`` and ``json.dumps`` recurse on a hostile value.
 """
 
 from __future__ import annotations
@@ -60,33 +56,22 @@ class EventType(str, Enum):
     CONTEXT_RECORD = "context/record"
     COMPACTION_EPOCH = "compaction/epoch"
     TURN_END = "turn/end"
-    # The run vocabulary of E2.1 (plan ace7a8c8 D-059). ``run/start`` and ``run/end`` were written
-    # by ``settle`` for a delegated ``call`` (plan baa37f40 K7.4, D-052) until delegated mode was
-    # removed (plan 984b4c50 step 4); since plan 9ee64bbc step 7 (D-024) a RESUMABLE executable run
-    # writes them into its own root log (``FsmInstance.arun(resumable=True)``, which
-    # ``GraphExecutable.arun`` asks for when its context holds an event log), at frame 0 (they are
-    # ``NON_MOVING_TYPES`` of the stack fold). An older log's pair (at the top frame of a parent)
-    # still reads and folds. ``executable/resolve`` is written by the ``call`` executor when a
-    # target resolves (plan 3f4530d3 step 5c). Unknown types are refused on write and tolerated on
-    # read, so adding members changes no old log and needs no ``LOG_FORMAT_VERSION`` bump.
-    # ``run/start`` (a checkpoint: fsynced after the run's start, before its first step) carries
-    # ``handle`` (the root conversation id), ``target`` (the executable id), the template and
-    # instance identity, the ``source`` of the request (a ``MessageSource`` value), the ``parent``
-    # run reference and, at level ``values`` only, the instantiation record by reference
-    # (``record_ref``, what ``Executable.resume`` rebuilds the instance from); ``run/end`` carries
-    # ``handle``, ``target``, ``status``, ``reason`` and both identities, and is written for every
-    # way a held run ends except a suspension it detaches (``runtime.checkpoint.run_marks``: a run
-    # with a start and no end is open).
+    # ``executable/resolve`` is written by the ``call`` executor when a target resolves. A
+    # RESUMABLE executable run writes ``run/start`` and ``run/end`` into its own root log at
+    # frame 0. ``run/start`` is a checkpoint (fsynced after the run's start, before its first
+    # step) and holds, at level ``values`` only, ``record_ref``: the instantiation record
+    # ``Executable.resume`` rebuilds the instance from. ``run/end`` is written for every way a
+    # held run ends except a suspension it detaches: a run with a start and no end is open.
+    # An unknown type is refused on write and tolerated on read, so a new member changes no
+    # old log and needs no ``LOG_FORMAT_VERSION`` bump.
     EXECUTABLE_RESOLVE = "executable/resolve"
     RUN_START = "run/start"
     RUN_END = "run/end"
-    # The notice pair (plan 9ee64bbc step 10, D-032; ``NON_MOVING_TYPES`` of the stack fold):
-    # ``notice/send`` (frame 0, a checkpoint written before the notice can be taken) carries
-    # ``notice``, ``source`` (the ``source`` the host gave ``API.notify``, ``user`` by default), ``payload_chars``
-    # and, at level ``values`` only, ``payload_ref`` (the payload and the correlation as one
-    # blob); ``notice/deliver`` (at the frame of the wait that took it, after its final record)
-    # carries ``notice``, ``send_seq`` and ``state``. A send no deliver names is UNDELIVERED and
-    # ``API.resume`` gives it back to the inbox (``runtime.checkpoint.undelivered_notices``).
+    # ``notice/send`` (frame 0, a checkpoint written before the notice can be taken) holds
+    # ``notice``, ``source``, ``payload_chars`` and, at level ``values`` only, ``payload_ref``
+    # (the payload and the correlation as one blob). ``notice/deliver`` (at the frame of the
+    # wait that took it, after its final record) holds ``notice``, ``send_seq`` and ``state``.
+    # A send no deliver names is UNDELIVERED and ``API.resume`` gives it back to the inbox.
     NOTICE_SEND = "notice/send"
     NOTICE_DELIVER = "notice/deliver"
 
@@ -114,17 +99,10 @@ class TurnOutcome(str, Enum):
         return _parse(cls, value, "turn outcome")
 
 
-#: Every type the format declares (the 21 of roadmap row 1.1, the three run types and the notice
-#: pair). ``compaction/epoch`` is the one declared type with no producer.
+#: Every type the format declares. ``compaction/epoch`` is the one with no producer.
 DECLARED_TYPES: frozenset[EventType] = frozenset(EventType)
 
-#: The types product code writes today: ``tool/call`` and ``tool/result`` come from
-#: ``ToolRegistry.execute`` through ``core.tool_observer`` (``tool/result`` also as the ``unknown``
-#: record of ``API.resume``), the approval pair from ``HumanInTheLoop.request_approval`` through the
-#: same seam, the extraction family from the Pass-1 seam and the classifier, ``handler`` from
-#: ``HandlerSystem.execute_handlers``, ``executable/resolve`` from the ``call`` executor, the run
-#: pair from a resumable executable run (plan 9ee64bbc step 7), the notice pair from ``API.notify``
-#: and the wait part of ``settle`` (step 10). The set test builds the table of scenarios from
+#: The types product code writes today. The test that holds this set builds its scenarios from
 #: product paths only, never from ``EventLog.tool_call`` or ``EventLog.append``.
 PRODUCED_TYPES: frozenset[EventType] = frozenset(
     {
@@ -192,11 +170,9 @@ def check_depth(value: Any, limit: int = MAX_PAYLOAD_DEPTH) -> bool:
     """Return True when no container in *value* nests deeper than *limit*.
 
     A dict, list or tuple is a container; the outermost is depth 1 and a scalar adds none.
-    Iterative (an explicit stack, no recursion), so a 100,000-deep value cannot raise
-    ``RecursionError``. A reference cycle nests without end and returns False. A container
-    reached again at a depth no deeper than the deepest it was walked at is not walked again
-    (a deeper meeting is, since its subtree now ends deeper), so a value with shared children
-    costs its distinct nodes, not its paths. Never raises.
+    Iterative, so a deep value cannot raise ``RecursionError``. A reference cycle returns
+    False. A container met again no deeper than it was already walked is not walked again,
+    so shared children cost their distinct nodes, not their paths. Never raises.
     """
     stack: list[tuple[Any, int]] = [(value, 0)]
     seen: dict[int, int] = {}
@@ -261,16 +237,12 @@ def _key(key: Any) -> str:
 def to_jsonable(value: Any, *, max_depth: int = MAX_PAYLOAD_DEPTH - 1) -> Any:
     """Return a copy of *value* that ``encode_event`` accepts, or the value itself if a leaf.
 
-    Containers (dict, list, tuple) are copied, a tuple becoming a list. A leaf JSON cannot
-    hold becomes a typed marker string such as ``"<set>"`` (``datetime`` and ``date`` become
-    ISO text, ``Decimal`` and ``UUID`` their text, bytes ``"<bytes:N>"``, a non-finite float
-    ``"<float:nan>"``, an int over ``MAX_INT_BITS`` bits ``"<int:N bits>"``: its digits would make
-    ``json.dumps`` raise). A container nested deeper than *max_depth* and a reference cycle become
-    ``"<truncated:depth>"`` and ``"<cycle>"``. The default depth leaves room for the envelope
-    (depth 1), so a result stored directly as an event field always encodes; a caller that
-    nests it deeper passes a smaller *max_depth*. Iterative, so depth cannot raise
-    ``RecursionError``. Deliberately not ``default=str``: that hides a ``repr`` of an object
-    (a secret in an attribute) in the log; a marker names the type and nothing else.
+    Containers are copied, a tuple becoming a list. A leaf JSON cannot hold becomes a typed
+    marker string such as ``"<set>"`` (``datetime`` and ``date`` become ISO text, ``Decimal``
+    and ``UUID`` their text). A container nested deeper than *max_depth* and a reference
+    cycle become ``"<truncated:depth>"`` and ``"<cycle>"``. The default depth leaves room
+    for the envelope, so a result stored directly as an event field always encodes.
+    Deliberately not ``default=str``: that hides the ``repr`` of an object in the log.
     """
     holder: list[Any] = [None]
     active: set[int] = set()
@@ -319,12 +291,10 @@ def _check_envelope(event: object, error: type[EventLogError], what: str) -> Non
 def canonical_json(value: Any, *, what: str = "payload") -> bytes:
     """Return the canonical ASCII JSON bytes of *value*: compact, keys sorted, no newline.
 
-    The one place the log's ``json.dumps`` arguments live; ``encode_event`` (a line) and the
-    blob store (``BlobStore.put_json``) both call it, so an event and a blob never encode
-    differently. Raises ``EventPayloadError`` (naming *what*) when *value* nests deeper than
-    ``MAX_PAYLOAD_DEPTH`` or holds a cycle (checked before ``json.dumps`` runs), or holds a
-    value JSON cannot (pass it through ``to_jsonable`` first; NaN and infinity are refused).
-    No size cap here: the caller applies its own.
+    The one place the log's ``json.dumps`` arguments live, so an event and a blob never
+    encode differently. Raises ``EventPayloadError`` (naming *what*) when *value* nests
+    deeper than ``MAX_PAYLOAD_DEPTH``, holds a cycle or holds a value JSON cannot (NaN and
+    infinity included). No size cap here: the caller applies its own.
     """
     if not check_depth(value, MAX_PAYLOAD_DEPTH):
         raise EventPayloadError(
@@ -346,10 +316,9 @@ def canonical_json(value: Any, *, what: str = "payload") -> bytes:
 def encode_event(envelope: dict[str, Any]) -> bytes:
     """Return the log line of *envelope*: compact ASCII JSON with sorted keys and one ``b"\\n"``.
 
-    Raises ``EventPayloadError`` when the envelope lacks a key of ``ENVELOPE_KEYS``, nests
-    deeper than ``MAX_PAYLOAD_DEPTH``, holds a value JSON cannot (pass a payload through
-    ``to_jsonable`` first), or encodes to more than ``MAX_EVENT_BYTES`` bytes including the
-    newline (put a large payload in a blob). The depth is checked before ``json.dumps`` runs.
+    Raises ``EventPayloadError`` when the envelope lacks a key of ``ENVELOPE_KEYS``, fails
+    ``canonical_json`` or encodes to more than ``MAX_EVENT_BYTES`` bytes including the
+    newline (put a large payload in a blob).
     """
     _check_envelope(envelope, EventPayloadError, "event")
     data = canonical_json(envelope, what="event") + b"\n"
@@ -365,9 +334,8 @@ def decode_event(line: bytes) -> dict[str, Any]:
     """Return the event of one log *line* (a trailing ``b"\\n"`` is allowed).
 
     Raises ``LogCorruptError`` for a line over ``MAX_EVENT_BYTES`` (checked before any
-    parsing), not ASCII, not a JSON object, so deep that ``json.loads`` gives up
-    (``RecursionError`` and ``MemoryError`` are corruption, not crashes), nested deeper than
-    ``MAX_PAYLOAD_DEPTH`` once parsed, lacking an envelope key, or of a newer format version.
+    parsing), not ASCII JSON, too deep (``RecursionError`` and ``MemoryError`` of the parser
+    are corruption, not crashes), lacking an envelope key or of a newer format version.
     """
     if len(line) > MAX_EVENT_BYTES:
         raise LogCorruptError(

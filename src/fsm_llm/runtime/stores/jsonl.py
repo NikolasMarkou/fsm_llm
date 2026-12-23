@@ -1,24 +1,9 @@
 """The JSONL store of the event log: one append-only file per conversation tree.
 
 One event is one ``os.write`` of ``compact_ascii_json + b"\\n"`` on an ``O_APPEND`` fd, never
-buffered, so a process killed between two events loses nothing it acknowledged. The newline
-is the only commit marker: a last line without one was never committed. Only the writer that
-holds the log's advisory lock repairs a torn tail (cuts the file back to the last newline); a
-reader ignores a newline-less tail and never writes. A bad or gapped line in the middle is
-corruption and raises, it is never skipped.
-
-``JsonlWriter`` is the writer, ``read_events`` the reader, ``check_conversation_id`` the file
-name rule. Imports ``runtime.events``, ``runtime.constants`` and the standard library only
-(``fcntl`` and ``msvcrt`` are imported inside the lock functions, so the module imports on
-every platform).
-
-Unverified until the Windows run: ``msvcrt.locking`` on a real file (contention and release
-when the process dies), the effect of ``O_BINARY`` on the raw fd, ``os.ftruncate`` on an
-``O_APPEND`` handle, and killing a Windows child. Power-loss durability is argued, not tested:
-a checkpoint append is followed by ``os.fsync`` (see ``append``); nothing else is. The
-directory fsync covers a new file's entry in its own directory only: the entries of ``logs/`` and
-``blobs/`` in the log root are not fsynced either (a power loss on the first write into a fresh
-root can lose the directory).
+buffered, so a process killed between two events loses nothing it acknowledged. Only a
+checkpoint append is fsynced. ``fcntl`` and ``msvcrt`` are imported inside the lock
+functions, so the module imports on every platform.
 """
 
 from __future__ import annotations
@@ -73,21 +58,16 @@ def _binary_flag() -> int:
 
 def _nofollow() -> int:
     """``os.O_NOFOLLOW`` where the platform has it, else 0 (Windows: the ``lstat`` guard of
-    ``JsonlWriter._open`` is then the whole defense). Read at call time, like ``_binary_flag``."""
+    ``JsonlWriter._open`` is then the whole defense). Read at call time."""
     return getattr(os, "O_NOFOLLOW", 0)
 
 
 def check_conversation_id(conversation_id: str) -> str:
     """Return *conversation_id* when it is a safe file name on every platform.
 
-    Interface contract (callers: ``JsonlWriter``, ``EventLog``, ``runtime.retention``, ``engine``,
-    ``monitor.eventlog``):
-        - ``conversation_id`` must fully match ``CONVERSATION_ID_RE`` (lowercase letters,
-          digits, ``_`` and ``-``, 1 to 64 characters: two ids never differ only by case, and
-          nothing can reach another directory) and must not be a Windows device name
-          (``con``, ``nul``, ``com1`` ...; reserved with or without an extension).
-        - Returns the id unchanged; raises ``EventPayloadError`` otherwise. Never touches
-          the disk.
+    It must fully match ``CONVERSATION_ID_RE`` (lowercase letters, digits, ``_`` and ``-``,
+    1 to 64 characters) and must not be a Windows device name (``con``, ``nul``, ``com1``
+    ...), else ``EventPayloadError``. Never touches the disk.
     """
     if not isinstance(conversation_id, str) or not CONVERSATION_ID_RE.fullmatch(
         conversation_id
@@ -115,10 +95,8 @@ def is_conversation_id(candidate: str) -> bool:
 def _try_lock(fd: int) -> bool:
     """Take the exclusive advisory lock on *fd*: True if taken, False if another holds it.
 
-    POSIX ``flock(LOCK_EX | LOCK_NB)``, Windows ``msvcrt.locking(LK_NBLCK)`` on byte 0 (the fd
-    is at position 0). Refused, never waited for. The OS releases the lock when the process
-    dies, so there is no stale lock and no pid to probe. Any ``OSError`` that is not
-    contention propagates.
+    Refused, never waited for. The OS releases the lock when the process dies, so there is
+    no stale lock and no pid to probe. An ``OSError`` that is not contention propagates.
     """
     try:
         if sys.platform == "win32":
@@ -154,7 +132,7 @@ def _release_lock(fd: int) -> None:
 def exclusive_lock(
     log_dir: Path, conversation_id: str, *, create: bool = True
 ) -> Iterator[bool]:
-    """Yield True while the caller holds the writer lock ``<id>.lock`` (caller: retention).
+    """Yield True while the caller holds the writer lock ``<id>.lock``.
 
     Refused, never waited for: a live writer of this process or another, or a lock file that
     cannot be opened, yields False. The file is never read or unlinked. With *create* False a
@@ -184,10 +162,9 @@ def exclusive_lock(
 
 
 def fsync_directory(directory: Path) -> None:
-    """Make a new file's directory entry durable (callers: ``JsonlWriter`` and ``BlobStore``).
+    """Make a new file's directory entry durable. Never raises.
 
-    Interface contract: *directory* is an existing directory; returns None and never raises (a
-    file system that cannot fsync a directory is skipped). POSIX only: ``os.open`` of a
+    A file system that cannot fsync a directory is skipped. POSIX only: ``os.open`` of a
     directory raises on Windows, so it does nothing there.
     """
     if sys.platform == "win32":
@@ -207,12 +184,10 @@ def fsync_directory(directory: Path) -> None:
 def _scan(fd: int) -> Iterator[tuple[dict[str, Any], int]]:
     """Yield ``(event, end_offset)`` of every committed line of *fd*, from offset 0.
 
-    A committed line ends in ``b"\\n"``. Splits on that byte only (never ``splitlines``).
-    Raises ``LogCorruptError`` for a committed line that fails ``decode_event`` (over the cap,
-    not JSON, too deep ...), whose ``seq`` is not its 1-based line number, or a tail with no
-    newline that is too long to be the torn prefix of any valid line. A shorter newline-less
-    tail is not committed: the scan ends before it. Memory is bounded by ``_CHUNK_BYTES`` plus
-    ``MAX_EVENT_BYTES`` however large the file is.
+    Splits on ``b"\\n"`` only (never ``splitlines``). Raises ``LogCorruptError`` for a line
+    that fails ``decode_event`` or whose ``seq`` is not its 1-based line number, and for a
+    newline-less tail too long to be the torn prefix of a valid line. A shorter
+    newline-less tail is not committed: the scan ends before it.
     """
     pending = b""
     offset = 0
@@ -250,8 +225,7 @@ _TAIL_BYTES = 2 * MAX_EVENT_BYTES + 1
 def _read_at(fd: int, size: int, offset: int) -> bytes:
     """Up to *size* bytes of *fd* at *offset*; the position of *fd* is left as it was.
 
-    ``os.pread``; where it is absent (Windows) a seek and read, the position put back (the scan
-    that follows an undecided ``_tail`` reads the same fd from where it stood).
+    The scan that follows an undecided ``_tail`` reads the same fd from where it stood.
     """
     if hasattr(os, "pread"):
         return os.pread(fd, size, offset)
@@ -267,10 +241,9 @@ def _read_at(fd: int, size: int, offset: int) -> bytes:
 def _tail(fd: int, size: int) -> tuple[int, int] | None:
     """``(end offset of the last committed line, its seq)`` from the last ``_TAIL_BYTES`` of *fd*.
 
-    Interface contract (caller: ``JsonlWriter._open``): *size* is the ``fstat`` size; no committed
-    line gives ``(0, 0)``; None when the window cannot decide (a short read, fewer than two
-    newlines in a window not at offset 0), so the caller scans; ``LogCorruptError`` when the last
-    committed line fails ``decode_event`` or has no integer ``seq``. Never writes.
+    No committed line gives ``(0, 0)``. None when the window cannot decide (a short read,
+    fewer than two newlines in a window not at offset 0), so the caller scans.
+    ``LogCorruptError`` when the last committed line fails ``decode_event``.
     """
     start = max(0, size - _TAIL_BYTES)
     buf = _read_at(fd, size - start, start)
@@ -291,14 +264,9 @@ def _tail(fd: int, size: int) -> tuple[int, int] | None:
 def read_events(path: str | os.PathLike[str]) -> Iterator[dict[str, Any]]:
     """Yield the committed events of the log at *path*, in file order. Never writes.
 
-    Interface contract (callers: ``EventLog.read``, tests):
-        - A generator: the file is opened at the first ``next()`` and closed when the
-          generator ends or is closed. A missing file raises ``FileNotFoundError`` then.
-        - Ignores a last line without a newline (it was never committed) and never repairs
-          it; only a lock-holding ``JsonlWriter`` truncates.
-        - Raises ``LogCorruptError`` on a bad, over-cap, too-deep or misnumbered line and on
-          a newline-free tail of ``MAX_EVENT_BYTES`` or more; a refused line is never parsed.
-        - Each event is the decoded envelope dict; ``seq`` is the order, ``ts`` is not.
+    A generator: a missing file raises ``FileNotFoundError`` at the first ``next()``. A last
+    line without a newline is ignored. ``LogCorruptError`` for a bad or misnumbered line, an
+    over-long newline-free tail and a path that is no regular file.
     """
     try:
         handle = open_bytes(path, regular_only=True, follow_symlinks=True)
@@ -316,47 +284,20 @@ def read_events(path: str | os.PathLike[str]) -> Iterator[dict[str, Any]]:
 class JsonlWriter:
     """The single writer of one log file; holds the file's advisory lock until ``close``.
 
-    Interface contract (callers: ``EventLog``, tests):
-        - ``JsonlWriter(path)``: *path* must be ``<id>.jsonl`` with ``id`` accepted by
-          ``check_conversation_id`` (else ``EventPayloadError``, nothing touched). Creates the
-          parent directory (``0o700``), takes the lock ``<id>.lock`` beside the log
-          (``LogLockedError`` if another writer holds it, in this process or another),
-          opens the log (``0o600``, append-only), repairs a torn tail and learns the last
-          ``seq``. ``LogCorruptError`` for a log with a bad or gapped middle line (the lock is
-          released again); ``LogWriteError`` for any other ``OSError``.
-        - A log path that is not a regular file (a symbolic link, a directory) is
-          ``LogCorruptError`` before the lock is opened: the appends would land outside the log
-          root. The log and the lock are opened with ``O_NOFOLLOW`` where the platform has it, so
-          a link at ``<id>.lock`` is ``LogWriteError`` and never followed. Windows has no
-          ``O_NOFOLLOW``: there the ``lstat`` check is the whole defense (unverified until the
-          Windows run).
-        - ``JsonlWriter(path, create=False)``: the log must already exist. A missing log raises
-          ``FileNotFoundError`` BEFORE anything is created (no directory, no ``.lock``, no log).
-          The lock is taken before the log is scanned; the torn-tail repair and the ``seq``
-          continuation are those of a creating writer.
-        - ``JsonlWriter(path, create=False, expect=writer.resume_point)`` (a RE-OPEN of an
-          evicted idle writer): every check above is kept, but the scan becomes a read of the last
-          ``2 * MAX_EVENT_BYTES + 1`` bytes, so the cost does not grow with the log. A file that
-          is not the one that was closed (another inode) or whose last committed ``seq`` is not
-          the recorded one (appended or cut while the lock was free) is ``LogCorruptError``; a
-          torn tail is cut. The middle is trusted; a first open and ``resume`` scan the whole log.
-        - ``append(event, *, checkpoint=False) -> int``: *event* holds every envelope key
-          except ``v`` and ``seq``; the writer assigns both (``seq`` is the previous plus 1,
-          never a clock) and returns the ``seq``. Thread safe. ``EventPayloadError`` (bad or
-          oversized payload) writes nothing and changes nothing. A failure while writing or
-          fsyncing poisons the writer: that append raises ``LogWriteError`` (``OSError``) or
-          the interrupt itself, and every later append raises ``LogWriteError``, so nothing
-          can land after a partial line and a failed checkpoint can never be followed by the
-          call it protects.
-        - ``append_many(events, *, checkpoint=False) -> list[int]``: *events* are appended as
-          consecutive lines in ONE write (contiguous ``seq``, one fsync when *checkpoint*);
-          every event is encoded first, so a refused payload writes nothing. Not crash
-          atomic: a kill inside the write leaves a whole-line prefix of the batch (never a
-          half line once the next writer cut the tail). An empty list writes nothing.
-        - ``close()``: idempotent; releases the fd and the lock. The ``.lock`` file stays. A
-          writer that is dropped without ``close`` is closed by its finalizer, so a forgotten
-          one frees its two descriptors and the lock when the object is collected (do not rely
-          on it: a long-running host closes, see ``EventLog``).
+    The constructor takes the lock ``<id>.lock`` beside ``<id>.jsonl`` (``LogLockedError``
+    if another writer holds it), opens the log append-only, cuts a torn tail and learns the
+    last ``seq``. ``LogCorruptError`` for a bad or gapped middle line and for a log path
+    that is no regular file (checked before the lock is opened); ``LogWriteError`` for any
+    other ``OSError``.
+
+    create=False: a missing log raises ``FileNotFoundError`` BEFORE anything is created.
+    expect: the ``resume_point`` of the writer that was closed, for a RE-OPEN of an evicted
+        idle writer. Only the tail of the log is read. Another file, or another last
+        ``seq`` than the recorded one, is ``LogCorruptError``.
+
+    The writer assigns ``v`` and ``seq`` (the previous plus 1, never a clock). Appends are
+    thread safe. A failure or an interrupt while writing or fsyncing poisons the writer:
+    every later append raises ``LogWriteError``, so nothing lands after a partial line.
     """
 
     def __init__(
@@ -472,7 +413,7 @@ class JsonlWriter:
             good = 0
             size = scanned.st_size
             tail = _tail(read_fd, size) if expect else None
-            # a re-open: the tail only, the middle is trusted (D-005)
+            # a re-open: the tail only, the middle is trusted
             if tail is not None:
                 good, self._seq = tail
             else:
@@ -494,7 +435,12 @@ class JsonlWriter:
     def append_many(
         self, events: Sequence[Mapping[str, Any]], *, checkpoint: bool = False
     ) -> list[int]:
-        """Append *events* as consecutive lines in one write; return their ``seq`` numbers."""
+        """Append *events* as consecutive lines in one write; return their ``seq`` numbers.
+
+        Every event is encoded first, so a refused payload writes nothing. One fsync when
+        *checkpoint*. Not crash atomic: a kill inside the write leaves a whole-line prefix
+        of the batch.
+        """
         for event in events:
             if "seq" in event or "v" in event:
                 raise EventPayloadError(

@@ -1,50 +1,17 @@
 """The team primitives: the tools, the roster and the shared memory of one tree of runs.
 
-A TREE is a run a host started on a ``Runner`` and every run spawned from it, to any depth
-(``call.spawn`` and the runs of a ``parallel`` state). ``Runner(..., team=True)`` gives each run of
-a tree the tools below beside the tools of its context, and one ``WorkingMemory`` the whole tree
-shares. Without the option no run sees any of it.
+A TREE is a run a host started on a ``Runner`` and every run spawned from it.
+``Runner(..., team=True)`` gives each run of a tree the ``team_*`` tools and one
+``WorkingMemory`` the whole tree shares, kept in the event log and read back after a
+restart.
 
-The tools (a ``call`` state applies them like any other tool; a role's ``tools`` narrows them):
-
-- ``team_notify(to, notice, payload=None)``: a notice to one run of the tree. *to* is a member
-  name (the ``as`` of the call that spawned it) or ``parent``; never a handle. It is delivered as a
-  notice of source ``run`` (labelled when a wait takes it, and refused while the receiver waits for
-  its approver or its user), and a run it wakes gets one hosted leg. Answers ``{"sent", "reason"}``
-  with a reason of ``unknown_member``, ``refused``, ``busy`` (retry), ``ended`` or ``invalid``.
-- ``team_publish(notice, payload=None, correlation=None)``: the same notice to every other run of
-  THIS tree that waits for it now. Answers ``{"delivered": n}``.
-- ``team_remember``, ``team_recall``, ``team_forget``, ``team_list_memories``: the four memory
-  tools (``fsm_llm.tools.memory``) over the tree's memory. What recall and list read back is text
-  other runs wrote: it is control-stripped and starts with ``RUN_UNTRUSTED_LABEL``, and both tools
-  are annotated ``open_world``. A parameter that names a memory entry is ``entry`` and not ``key``:
-  ``key`` is a secret-looking name, so a log would show the entry as ``<redacted>`` and a
-  model-written graph could not pass it.
-- ``team_claim(entry)``: take *entry* for the calling run, once per tree. Answers
-  ``{"claimed", "by"}`` (``by`` is a member name, ``root``, or ``member`` for an owner the roster
-  does not name). The claims are a hidden buffer of the memory: no memory tool lists, reads,
-  writes or forgets them.
-- ``team_update_if(entry, value, expected=None)``: set *entry* of the team memory to *value* only while
-  it holds *expected* (``None``: only while it is absent). Answers ``{"updated"}``.
-- ``team_status(member)``: how a member's run stands: ``{"status", "reason"}``.
-- ``team_cancel(member)``: end the run of a member THIS run spawned ``aborted/cancelled`` (a running
-  one stops between its steps first), with every run below it; the calling run gets its
-  ``call_done``. Any other name (``parent``, the root, a sibling) is ``unknown_member``. Answers
-  ``{"cancelled", "reason"}``.
-
-The roster ``{member: handle}`` is the hidden ``metadata`` buffer of the tree's memory: no tool
-lists, reads or returns it, so no model ever sees a handle. The memory, roster included, is kept
-in the Runner's event log (``engine/api/team_memory.py``) and read back after a restart, so a
-member name stays taken.
-
-Interface contract:
-
-- ``team_tools(context, handle) -> ToolRegistry``: the tools of the run *handle*, bound to
-  ``context.memory`` (its tree's memory) and ``context.runner`` (a ``Runner`` with ``team=True``);
-  ``ExecutableError`` for a context with neither.
-- ``TeamTree``: the ``TreePolicy`` of a ``Runner(team=True)`` (the memory and the tools of a tree).
-- ``TeamBoard(driver, table, log, ends, tree)``: the part of a ``Runner`` behind the tools (the
-  roster, the deliveries, the cancel).
+The roster ``{member: handle}`` is the hidden ``metadata`` buffer of that memory: no
+tool lists, reads or returns it, so no model ever sees a handle. The claims of
+``team_claim`` are a second hidden buffer no memory tool reaches. What the recall and
+list tools read back is text other runs wrote: it is control-stripped and starts with
+``RUN_UNTRUSTED_LABEL``. A parameter that names a memory entry is ``entry``, not
+``key``: ``key`` is a secret-looking name, which a log would redact and a model-written
+graph could not pass.
 """
 
 from __future__ import annotations
@@ -97,7 +64,8 @@ def _labelled(text: str) -> str:
 
 # A model names a run only by its roster name or `parent`: never accept or return a handle, resolve a name in another tree, or send under any source but `run`.
 def team_tools(context: RunContext, handle: str) -> ToolRegistry:
-    """The team tools of the run *handle* (see the module docstring)."""
+    """The team tools of the run *handle*, bound to the memory and Runner of *context*
+    (``ExecutableError`` for a context with no memory or no ``Runner(team=True)``)."""
     from fsm_llm.tools import ToolAnnotations, ToolRegistry, tool  # lazy layer
     from fsm_llm.tools.memory import memory_tool_definitions
 
@@ -265,7 +233,7 @@ class TeamTree(TreePolicy):
 
 
 class TeamBoard:
-    """What the team tools of the runs of one ``Runner`` do (see the module docstring)."""
+    """The part of a ``Runner`` behind the team tools: roster, deliveries, cancel."""
 
     def __init__(
         self,

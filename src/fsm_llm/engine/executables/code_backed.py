@@ -1,36 +1,9 @@
-"""``CodeBackedExecutable``: the base of an executable whose body is Python code, not a document.
+"""``CodeBackedExecutable``: the base of an executable whose body is code, not a file.
 
-A built-in agent pattern or ``reasoning.solve`` has no envelope to load: it is a class that builds
-and runs an object per run. The package that owns the code subclasses this base and registers its
-instances through the ``executable_sources`` namespace, so the engine imports no extension
-package. The base holds what every such executable shares and leaves one hook.
-
-Interface contract:
-
-- ``CodeBackedExecutable(*, id, kind, impl, contract, requires=None, capabilities=(),
-  optional_inputs=(), optional_callables=(), version="1")``: ``impl`` is the dotted name of the
-  code (a claim of the code revision, never of behaviour); ``lifecycle`` is always ``builtin``.
-  ``template_identity`` is ``canonical_digest({kind, id, version, impl, contract, fsm_llm:
-  IDENTITY_FORMAT, requires})``: it never depends on a caller's task or the package version. ``requires.callables`` names the host objects
-  a run REQUIRES, ``optional_callables`` those it reads when present, both looked up in
-  ``RunContext.callables``; ``optional_inputs`` are input keys a caller may give beside the
-  declared ones.
-- ``instantiate(options=None, variables=None) -> CodeBackedInstance``: any option or variable is
-  an ``InstantiationError`` (the body has none); the instance has ``instance_identity=None``
-  (a code-backed body has no static instance, a known limit) and an empty record.
-- ``run(inputs, *, context=None)`` is ``run_sync`` over ``arun``; ``arun`` is the default
-  instance's run. The instance checks, in order and before any model call: an input key that is
-  neither declared nor optional, or that has an internal prefix, is a ``ValueError``; a missing
-  declared input is ``failed/inputs_missing``; an unresolved ``requires.callables`` name raises
-  ``ExecutableError`` naming it; a set cancel token is ``aborted/cancelled``; a spent
-  ``context.budget`` is ``aborted/budget_spent`` with ``detail["shared_budget"]``. Then it awaits
-  the hook ``execute(inputs, objects, context, identity)`` (``objects`` is the resolved required
-  names plus the present optional ones) and returns its ``RunResult``. What ``execute`` raises
-  propagates unchanged.
-- A subclass implements ``execute`` and maps its own errors to results (``stopped`` builds one).
-- ``resume`` and ``aresume`` refuse (``protocol.refuse_resume``): code holds no continuation.
-- ``STOP_ERRORS`` and ``stop_of(error, context)`` are the one rule for what a run that *error*
-  stopped reports, read by the FSM-body run and by ``reasoning.solve``.
+The package that owns the code subclasses this base, implements ``execute`` and
+registers its instances through the ``executable_sources`` namespace, so the engine
+imports no extension package. ``STOP_ERRORS`` and ``stop_of`` are the one rule for what
+a stopped run reports, read by the FSM-body run too.
 """
 
 from __future__ import annotations
@@ -80,9 +53,9 @@ def stop_of(
 ) -> tuple[Status, Reason, dict[str, Any]]:
     """The status, reason and ``detail`` facts of a run that *error* stopped.
 
-    Contract: *error* is one of ``STOP_ERRORS`` itself (a caller that reads causes walks
-    ``cause_chain``); the dict is new on each call. A provider failure gives the error's type
-    only: a provider message can carry text a log should not. Never raises.
+    *error* is one of ``STOP_ERRORS`` itself (a caller that reads causes walks
+    ``cause_chain``). A provider failure gives the error's type only: a provider message
+    can carry text a log should not.
     """
     if isinstance(error, RunCancelledError):
         return Status.ABORTED, Reason.CANCELLED, {}
@@ -98,12 +71,9 @@ def stop_of(
 
 
 def cause_chain(error: BaseException) -> Iterator[BaseException]:
-    """``error`` then its ``__cause__`` chain, outermost first, at most eight causes deep.
-
-    Contract: an executable that maps a stop wrapped by the code it runs (an agent chains a
-    ``RunCancelledError`` into its own ``AgentError``, a solve into ``ReasoningExecutionError``)
-    reads the chain with this one walk. It never raises and never reads ``__context__``.
-    """
+    """``error`` then its ``__cause__`` chain, outermost first, at most eight deep. For
+    an executable that maps a stop wrapped by the code it runs; never reads
+    ``__context__``."""
     current: BaseException | None = error
     for _ in range(_CAUSE_HOPS + 1):
         if current is None:
@@ -113,7 +83,17 @@ def cause_chain(error: BaseException) -> Iterator[BaseException]:
 
 
 class CodeBackedExecutable(NonResumableMixin, ABC):
-    """A template whose body is code. See the module docstring."""
+    """A template whose body is code.
+
+    ``impl`` is the dotted name of the code (a claim of the code revision, never of
+    behaviour). ``template_identity`` is a digest of kind, id, version, impl, contract
+    and requires: it never depends on a caller's task or the package version.
+    ``requires.callables`` names the host objects a run REQUIRES and
+    ``optional_callables`` those it reads when present, both looked up in
+    ``RunContext.callables``; ``optional_inputs`` are input keys a caller may give
+    beside the declared ones. A subclass maps its own errors to results (``stopped``);
+    what ``execute`` raises propagates.
+    """
 
     def __init__(
         self,
@@ -224,7 +204,14 @@ class CodeBackedInstance:
     async def arun(
         self, inputs: Mapping[str, Any], *, context: RunContext | None = None
     ) -> RunResult:
-        """Check, resolve, then await the hook (see the module docstring)."""
+        """Check, resolve, then await the hook ``execute``.
+
+        In order, before any model call: an undeclared or internal-prefixed input key is
+        a ``ValueError``; a missing declared input is ``failed/inputs_missing``; an
+        unresolved ``requires.callables`` name raises ``ExecutableError``; a set cancel
+        token is ``aborted/cancelled``; a spent ``context.budget`` is
+        ``aborted/budget_spent``.
+        """
         owner = self.executable
         context = RunContext() if context is None else context
         inputs = render_inputs(owner.contract, inputs, optional=owner.optional_inputs)
@@ -245,7 +232,7 @@ class CodeBackedInstance:
             context.cancel.raise_if_cancelled()
         except RunCancelledError:
             return owner.stopped(Status.ABORTED, Reason.CANCELLED, identity)
-        # a spent shared ledger refuses the run before any model call (plan 7efd5cb4 D-007)
+        # a spent shared ledger refuses the run before any model call
         if spent := context.ledger_detail():
             return owner.stopped(Status.ABORTED, Reason.BUDGET_SPENT, identity, **spent)
         return await owner.execute(inputs, objects, context, identity)

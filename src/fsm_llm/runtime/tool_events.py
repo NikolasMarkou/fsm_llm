@@ -52,14 +52,12 @@ class ToolEventsMixin:
     ) -> None:
         """Append ``tool/call`` BEFORE a tool body runs (the one emitter of that event).
 
-        Fields: ``name``, ``call_id``, ``side_effecting``, ``gated`` when given, and the
-        *arguments* after ``redact_context``: inline when small, else ``arguments_ref`` to a
-        blob. A side-effecting call is fsynced first (``is_checkpoint``), so if
-        ``LogWriteError`` is raised the body must not run. With a redaction hook the arguments
-        pass through it (kind ``arguments``) after ``redact_context``, and a failing hook raises
-        before the event. At level ``shape`` the event carries ``argument_keys`` (the sorted
-        names) and no value. *side_effecting* defaults to True: a tool is side-effecting unless
-        it says it only reads.
+        The *arguments* go through ``redact_context`` and then the redaction hook (kind
+        ``arguments``): inline when small, else ``arguments_ref`` to a blob. At level
+        ``shape`` the event carries ``argument_keys`` (the sorted names) and no value. A
+        side-effecting call is fsynced first, so if this raises the body must not run.
+        *side_effecting* defaults to True: a tool is side-effecting unless it says it only
+        reads.
         """
         if (
             not isinstance(name, str)
@@ -184,15 +182,14 @@ class ToolEventsMixin:
     ) -> Iterator[None]:
         """Checkpoint a tool call: ``with log.tool_call(...): run_the_tool()``.
 
-        ``tool_begin`` BEFORE the body (see it), then on a normal exit ``tool/result`` with
-        ``status: "ok"``; when the body raises an ``Exception`` it appends ``status: "failed"``
-        with the exception's type name (never its message) and re-raises (a failing result
-        append is logged, not raised, so the tool's own error is not masked). When the process
-        dies inside, or the body is interrupted by a ``BaseException`` that is not an
-        ``Exception`` (an interrupt, ``SystemExit``), no result is written: the call stays
-        unresolved and a reader reports it as ``unknown``, because the log cannot tell whether
-        the tool ran. Nothing retries it. ``ToolRegistry.execute`` does not use this manager:
-        it reaches the log through ``core.tool_observer``.
+        ``tool_begin`` BEFORE the body, then ``tool/result`` with ``status: "ok"`` on a normal
+        exit. When the body raises an ``Exception`` it appends ``status: "failed"`` with the
+        exception's type name (never its message) and re-raises; a failing append of that
+        result is logged, not raised, so the tool's own error is not masked. When the process
+        dies inside, or the body is cut by an interrupt or ``SystemExit``, no result is
+        written: a reader reports the call as ``unknown`` and nothing retries it.
+        ``ToolRegistry.execute`` does not use this manager: it reaches the log through
+        ``core.tool_observer``.
         """
         self.tool_begin(
             conversation_id,

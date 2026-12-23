@@ -25,14 +25,14 @@ MAX_PAYLOAD_DEPTH = 32
 #: Largest Python int (in bits) the log writes as a JSON number; a bigger one becomes the typed
 #: marker ``"<int:N bits>"``. 2,048 bits are 617 digits, under the 640 digits of the smallest
 #: limit ``sys.set_int_max_str_digits`` accepts, so ``json.dumps`` never refuses an honest int
-#: whatever the process setting (the default limit of 4,300 digits made it raise).
+#: whatever the process setting.
 MAX_INT_BITS = 2048
 
 #: Directory names under a log root: ``<root>/logs/<id>.jsonl`` and ``<root>/blobs/<aa>/<62 hex>``.
 LOG_DIR = "logs"
 BLOB_DIR = "blobs"
 
-#: The keys every event carries, in the roadmap's order. The rest is per event type.
+#: The keys every event carries. The rest is per event type.
 ENVELOPE_KEYS = ("v", "seq", "ts", "conversation_id", "frame", "type")
 
 #: The reserved event field of a log written at a privacy level other than ``values``: its value

@@ -1,9 +1,8 @@
 """Retention of the event log: delete old logs on request, then the blobs nobody names.
 
-``EventLog.prune`` calls ``prune_root``. Nothing here runs by itself and with no criterion given
-nothing is read or deleted. A log's age is its file mtime, never ``ts``. Windows behavior is
-unverified until the Windows run: a refused unlink (``PermissionError``, simulated through
-``_unlink``) is skipped, counted, never retried.
+``EventLog.prune`` calls ``prune_root``. Nothing here runs by itself and with no criterion
+given nothing is read or deleted. A log's age is its file mtime, never ``ts``. A refused
+unlink is skipped, counted, never retried.
 """
 
 from __future__ import annotations

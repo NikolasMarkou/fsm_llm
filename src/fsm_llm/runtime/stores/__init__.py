@@ -1,9 +1,9 @@
 """The stores of the runtime layer: where the event log's bytes live and what is read back.
 
-``jsonl`` is the append-only file per conversation tree; ``session`` is the versioned session
-projection, its migration and the fold of a log; ``stack`` folds a log into its whole stack of
-frames and finds the cut of a fork. This ``__init__`` is the one import surface
-of the package (a static ``__all__``); a private name is imported from its module.
+``jsonl`` is the append-only file per conversation tree, ``session`` the versioned session
+projection, its migration and the root fold, ``stack`` the fold of the whole stack and the
+cut of a fork. This ``__init__`` is the one import surface of the package (a static
+``__all__``); a private name is imported from its module.
 """
 
 from __future__ import annotations

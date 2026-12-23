@@ -1,32 +1,15 @@
 """The engine-call recorder: ``llm_call``, its async form ``allm_call`` and ``LlmCall``.
 
-Interface contract (callers: ``engine``, tests):
-    - ``llm_call(interface, call_type, request, *, stream=False)`` wraps one model call:
-      ``with llm_call(llm, "completion", request) as call: reply = ...; call.response(reply)``.
-      ``async with allm_call(...)`` and ``await call.aresponse(reply)`` is the async form.
-      Without a turn scope nothing is logged.
-    - A stream (``stream=True``) reads its chunks through ``call.stream(chunks)``
-      (``call.astream(chunks)`` for an async generator, which also guards the call that opens
-      the stream, run on the first step) and calls ``call.stream_done(joined_text)`` in its
-      ``finally``.
-    - An observed interface (``is_observed``) is logged by the request observer of the scope;
-      the call only adds the joined reply of a stream and a mid-stream error.
-    - Any other interface (a double, a mock, a custom class, a wrapper) is logged here: the
-      ``llm/request`` checkpoint BEFORE the call, ``llm/response`` after,
-      ``provider/error`` when an ``Exception`` escapes or the call is cancelled
-      (``asyncio.CancelledError``, raised again). The inner observer is switched off for the
-      call (for a stream, per chunk), so a wrapper around a ``LiteLLMInterface`` is not
-      logged twice.
-    - A stream that raised writes no ``llm/response``. One cut by ``KeyboardInterrupt``,
-      ``SystemExit`` or a cancel is no provider outage: its ``stream_done`` writes
-      ``llm/response`` with ``abandoned``, and no ``provider/error`` follows.
-    - The request blob of an engine-logged call is redacted (secret-looking context entries
-      of the request object become ``<redacted>``).
-    - Fail closed: a request that cannot be logged raises ``LogWriteError`` and the call is
-      not made. A failing ``llm/response`` or ``provider/error`` write is a WARNING, never an
-      error that hides the model's own outcome.
+``with llm_call(llm, "completion", request) as call: reply = ...; call.response(reply)``. A
+stream reads its chunks through ``call.stream(chunks)`` and calls
+``call.stream_done(joined_text)`` in its ``finally``.
 
-Imports ``llm`` (the observer seam), ``core`` and ``runtime`` modules only, never ``engine``.
+An observed interface (``is_observed``) is logged by the request observer of the scope; the
+call only adds the joined reply of a stream and a mid-stream error. Any other interface is
+logged here: ``llm/request`` BEFORE the call, ``llm/response`` after, ``provider/error``
+when an ``Exception`` escapes or the call is cancelled. A stream that raised writes no
+``llm/response``. One cut by an interrupt or a cancel is no provider outage: its
+``stream_done`` writes ``llm/response`` with ``abandoned`` and no ``provider/error`` follows.
 """
 
 from __future__ import annotations
@@ -58,8 +41,7 @@ from fsm_llm.runtime.scope import (
 
 
 class LlmCall:
-    """The recorder ``llm_call`` yields (see the module docstring). An internal helper, not
-    public API and not for construction."""
+    """The recorder ``llm_call`` yields. An internal helper, not for construction."""
 
     __slots__ = (
         "_call_type",
@@ -137,22 +119,15 @@ class LlmCall:
         """Yield the chunks of *chunks* and remember how the stream ended.
 
         An engine-logged call switches the inner request observer off only WHILE each chunk
-        is being produced (never across a ``yield``), so a stream consumed on another thread
-        or context never resets a token it did not set. With no scope *chunks* is returned as
-        it is. Not ``iterate_sync`` over ``astream``: that would run the caller's iterator with
-        ``aio.SYNC`` set.
+        is being produced, never across a ``yield``. Not ``iterate_sync`` over ``astream``:
+        that would run the caller's iterator with ``aio.SYNC`` set.
         """
         if self._scope is None:
             return chunks
         return self._produce(chunks)
 
     def astream(self, chunks: AsyncGenerator[str, None]) -> AsyncGenerator[str, None]:
-        """The async form of ``stream``: the same bookkeeping over an async generator.
-
-        An engine-logged call switches the inner request observer off only WHILE a chunk is
-        awaited (a ``ContextVar`` set and reset inside one step, never across a ``yield``).
-        With no scope *chunks* is returned as it is.
-        """
+        """The async form of ``stream``: the same bookkeeping over an async generator."""
         if self._scope is None:
             return chunks
         return self._aproduce(chunks)
@@ -208,11 +183,8 @@ class LlmCall:
     def stream_done(self, text: str, *, abandoned: bool | None = None) -> None:
         """Record the joined reply of a streamed call (once), and whether the reader gave up.
 
-        *abandoned* ``None`` (the default) is read from ``stream``: abandoned unless the
-        chunks ran out. A stream that raised writes no ``llm/response`` here: its
-        ``provider/error`` is the outcome (``llm_call`` writes it when the error escapes).
-        The write runs inline in sync mode (and when no job ever started the lane of the tree)
-        and as one queued lane job otherwise.
+        *abandoned* ``None`` is read from ``stream``: abandoned unless the chunks ran out. A
+        stream that raised writes nothing here: its ``provider/error`` is the outcome.
         """
         scope = self._scope
         if scope is None or self._done or self._errored:
@@ -267,8 +239,8 @@ _NO_CALL = LlmCall(None, None, "", "", logs_reply=False)
 def llm_call(
     interface: Any, call_type: str, request: Any, *, stream: bool = False
 ) -> Iterator[LlmCall]:
-    """Wrap one engine model call so the log holds its request and outcome (see the module
-    docstring): ``allm_call`` entered and left with no event loop."""
+    """Wrap one engine model call so the log holds its request and outcome: ``allm_call``
+    entered and left with no event loop."""
     recording = allm_call(interface, call_type, request, stream=stream)
     call = run_sync(recording.__aenter__())
     try:

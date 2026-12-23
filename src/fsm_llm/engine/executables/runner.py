@@ -1,68 +1,7 @@
-"""``Runner``: the one host of resumable runs of one registry (One Graph plan 9ee64bbc step 12).
+"""``Runner``: the one host of resumable runs of one registry.
 
-It starts runs of the executables a registry serves, indexes the OPEN ones (``running``: stopped
-to wait and detached, their continuation in the event log, D-004, D-024) and wakes them. A run is
-always ``arun`` or ``aresume`` of the registry entry; between two legs it is its log plus one
-index entry, which ``load`` rebuilds in a new ``Runner``. The ENGINE starts no task, thread, poll or
-timer, and neither does a run that does not spawn: a wait's ``timeout_seconds`` deadline (plan
-b437dce8 step 7, D-003) is checked when the run is touched, and by ``expire``, which the host calls
-when it wants to sweep. The one thing a ``Runner`` itself hosts in the background is a run a
-``call`` state SPAWNED (plan b437dce8 step 11, D-001): its own asyncio task (an async caller) or
-worker thread (a sync caller), tracked in a table under the leaf lock, that ``close``/``aclose``
-cancels and joins. The rules of spawned runs and of ``call_done`` are in ``runner_children.py``;
-the parts a ``Runner`` is composed of are listed in ``runner_table.py``.
-
-Interface contract (D-006, D-034; a method that does work is ``run_sync`` over its ``a`` twin,
-except ``close``/``aclose``, which are separate bodies, and the sync-only ``list_waiting``,
-``take_result`` and ``drop_runs``; the full rules are in ``docs/executables.md``):
-
-- ``Runner(registry, *, context, max_live=DEFAULT_MAX_LIVE_RUNS, team=False)``: *context* runs every
-  leg and holds an event log that stores values (``ValueError``; a path becomes ONE owned
-  ``EventLog``); ``team=True`` gives the runs of each tree the ``team_*`` tools and one shared
-  memory (``team.py``);
-  ``max_live`` (an int of at least 1) caps the indexed runs plus the starts in flight.
-- ``start(executable_id, inputs=None)``: ``arun`` of the entry; over the cap ``failed/push_failed``
-  and nothing starts (check and reservation are ONE lock hold); a ``running`` or ``aborted``
-  result (the run is left open: a stop of a leg, D-039) is indexed.
-- ``resume(handle, *, message=None)``: one ``aresume`` leg: a user message, or the approver asked
-  again (only its yes runs the tool, D-033).
-- ``notify(handle, notice, payload=None, *, correlation=None, source=MessageSource.USER)``: the run is taken back with no step
-  (``API.resume`` rebuilds its inbox), ``anotify`` there, detached again; a run the notice woke gets
-  one leg (its result; ``running`` with ``detail["delivered"]`` when another process took the run
-  before the leg: delivered, not driven), else ``None``: queued for a later wait, never an
-  approval answer. ``source`` (a ``MessageSource``) is passed to ``API.notify``: a ``run`` notice is
-  labelled untrusted data, and a run whose last observed reason is ``awaiting_approval`` or
-  ``needs_user_input`` refuses it before it is taken back (``FSMError``, one WARNING, nothing
-  queued or logged; plan b437dce8 D-016).
-- ``publish(notice, payload=None, *, correlation=None, source=MessageSource.USER)``: each indexed run that waits for it now
-  (``notices.matches``), in turn, each in its own ``try``: ``{handle: result or Exception}``
-  (a run another caller holds: its ``RunHeldError``, retry).
-- ``expire()``: the sweep of spent wait deadlines, by the host's call: each indexed run that
-  waits with a ``deadline`` the clock reached (``wait.expired``) is taken back, its wait ends
-  ``failed/budget_spent`` (``settle_wait``: the ``on_timeout`` edge then routes it) and it gets
-  one leg, each in its own ``try``: ``{handle: result or Exception}`` (a run another caller
-  holds: its ``RunHeldError``, retry). A notice or ``resume`` that touches a run checks its
-  deadline first too, and ``load`` settles a spent wait at the take-back with no leg and no
-  model call (the run stays due: the next ``expire``, or a ``resume``, gives it its leg).
-- ``load(*, drive=True)``: each OPEN run of the log (``run/start``, no ``run/end``) is indexed by one take-back
-  and probe with no step, up to the cap: ``{"loaded", "left", "lost", "failed"}`` (handles). A
-  take-back never closes a run: ``lost`` (its body changed) stays open and unindexed (D-038).
-  After the probe, an open SPAWNED child that waits on no record and for no user message, and
-  whose spawner is still open, gets one hosted leg (it makes model calls), and every ``call_done``
-  the logs owe an open parent is delivered. ``drive=False`` does neither (a host that only lists
-  what waits: no leg and no model call).
-- ``aspawn(...)`` and ``take_result(handle)`` (``runner_children.py``): what ``settle_spawn`` calls
-  to start a spawned child, and the result of a leg the Runner drove for a run on its own account
-  (a child's first leg, a parent a ``call_done`` woke).
-- ``drain(max_seconds=None)``: wait until no spawned run is hosted here (a host that is about to
-  exit; ``close`` cancels them instead).
-- A spawned run does not outlive its spawner (``runner_ends.py``): when a run ends, the open runs
-  it spawned end ``aborted/cancelled``, transitively, and ``load`` closes an open run whose spawner
-  has ended instead of indexing it.
-- ``list_waiting()``; ``close()`` / ``aclose()``: later calls raise ``ExecutableError``, children
-  are stopped and joined (bounded), an owned log closes once nothing is held. One caller holds a
-  run at a time: ``notify`` or ``resume`` of a held run raises ``ExecutableError`` (retry after
-  it). The index keeps a run while its log has no ``run/end``.
+Between two legs a run is its event log plus one index entry. The parts a ``Runner`` is
+composed of are listed in ``runner_table.py``.
 """
 
 from __future__ import annotations
@@ -104,7 +43,21 @@ _LOAD_KEYS = ("loaded", "left", "lost", "failed")
 
 
 class Runner:
-    """The one host of resumable runs of one registry (see the module docstring)."""
+    """The one host of resumable runs of one registry.
+
+    It starts runs of the executables the registry serves, indexes the OPEN ones and
+    wakes them. A run stays open when a leg stopped to wait or was stopped (a cancel
+    token, a spent budget, a provider failure): its continuation is in the event log and
+    the index keeps it while that log has no ``run/end``. ``load`` rebuilds the index in
+    a new ``Runner``. The only background work is a SPAWNED run, which ``close`` stops
+    and joins.
+
+    *context* runs every leg: it names no ``parent`` and holds an event log that stores
+    values (``ValueError``; a path becomes ONE owned ``EventLog``). *max_live* caps the
+    indexed runs plus the starts in flight. ``team=True`` gives each tree the ``team_*``
+    tools and one shared memory. One caller holds a run at a time (``RunHeldError``:
+    retry).
+    """
 
     def __init__(
         self,
@@ -121,7 +74,7 @@ class Runner:
         log = context.event_log
         if log is None or (isinstance(log, EventLog) and not log.stores_values):
             raise ValueError("a Runner needs an event log that stores values")
-        if context.parent is not None:  # a child run keeps no continuation (D-042)
+        if context.parent is not None:  # a child run keeps no continuation
             raise ValueError(
                 "a Runner needs a top-level context, not one naming a parent"
             )
@@ -148,7 +101,8 @@ class Runner:
     async def astart(
         self, executable_id: str, inputs: Mapping[str, Any] | None = None
     ) -> RunResult:
-        """Start a run of *executable_id* (see the module docstring)."""
+        """Start a run of *executable_id*. Over ``max_live`` the result is
+        ``failed/push_failed`` and nothing starts; a run left open is indexed."""
         executable = self._registry.get(executable_id)
         if not self._table.reserve():  # at the cap: refuse the start
             detail = {"kind": executable.kind, "max_live": self._table.max_live}
@@ -173,12 +127,11 @@ class Runner:
         handle: str | None = None,
         on_start: Any = None,
     ) -> RunResult:
-        """The first leg of a new run whose start the caller already reserved (``astart``, and a
-        spawned child, which names its *parent*, the *handle* it takes and its *on_start* seam)."""
+        """The first leg of a new run whose start the caller reserved."""
         try:
             if parent is None and handle is None:
                 result = await executable.arun(dict(inputs), context=context)
-            else:  # a spawned child is a root run of its own, resumable (D-042 is for pushed frames)
+            else:  # a spawned child is a root run of its own, resumable (a pushed frame is not)
                 assert isinstance(executable, GraphExecutable)
                 result = await executable.instantiate().arun(
                     dict(inputs),
@@ -190,8 +143,8 @@ class Runner:
         except BaseException:
             self._started(executable.id, None, None)
             raise
-        # D-039: a stop leaves the run open, but only a run the log holds (D-051: a solve
-        # and any run that kept no continuation return `aborted` with a handle)
+        # a stop leaves the run open, but only a run the log holds (a solve and any run
+        # that kept no continuation return `aborted` with a handle)
         left_open = result.status is Status.RUNNING or (
             result.status is Status.ABORTED
             and await aoffload(_is_open, self._log, result.handle)
@@ -219,7 +172,7 @@ class Runner:
         return run_sync(self.aresume(handle, message=message))
 
     async def aresume(self, handle: str, *, message: str | None = None) -> RunResult:
-        """One leg of the indexed run *handle* (see the module docstring)."""
+        """One leg of the indexed run *handle*: a user *message*, or the approver again."""
         run = self._claim(handle)
         return await self._hold(handle, run, self._leg(handle, run, message))
 
@@ -248,7 +201,14 @@ class Runner:
         correlation: str | int | None = None,
         source: MessageSource | str = MessageSource.USER,
     ) -> RunResult | None:
-        """Give the indexed run *handle* one notice (see the module docstring)."""
+        """Give the indexed run *handle* one notice, with no step before it.
+
+        Returns the result of the one leg a woken run gets (``running`` with
+        ``detail["delivered"]`` when another process took the run first), else ``None``:
+        the notice is queued for a later wait, never an approval answer. A ``run``
+        notice is refused with ``FSMError`` while the run waits for its approver or its
+        user.
+        """
         entry = notice_entry(
             notice, payload, correlation, source
         )  # ValueError, nothing held
@@ -276,7 +236,8 @@ class Runner:
         correlation: str | int | None = None,
         source: MessageSource | str = MessageSource.USER,
     ) -> dict[str, RunResult | Exception]:
-        """Give a notice to every run that waits for it (see the module docstring)."""
+        """Give a notice to every indexed run that waits for it now, in turn: ``{handle:
+        result or Exception}`` (a held run is its ``RunHeldError``: retry)."""
         entry = notice_entry(notice, payload, correlation, source)
 
         def work(handle: str, run: Run) -> Awaitable[RunResult | None]:
@@ -289,7 +250,8 @@ class Runner:
         return run_sync(self.aexpire())
 
     async def aexpire(self) -> dict[str, RunResult | Exception]:
-        """Settle every indexed run whose wait deadline passed (see the module docstring)."""
+        """Sweep spent wait deadlines, at the host's call: each due run has its wait
+        ended ``failed/budget_spent`` and gets one leg."""
         return await self._each(
             lambda run: expired(run.deadline), self._expire, "its deadline"
         )
@@ -300,16 +262,14 @@ class Runner:
         work: Callable[[str, Run], Awaitable[RunResult | None]],
         what: str,
     ) -> dict[str, RunResult | Exception]:
-        """Run *work* on each indexed run for which *due* holds, in turn, each in its own ``try``
-        (one run's failure never keeps the others from theirs): ``{handle: result or error}``; a
-        run another caller holds is its ``RunHeldError`` (D-044)."""
+        """Run *work* on each indexed run for which *due* holds, each in its ``try``."""
         table = self._table
         with table.lock:
             table.check_open()
             receivers = [h for h, run in table.runs.items() if due(run)]
         results: dict[str, RunResult | Exception] = {}
         for handle in receivers:
-            with table.lock:  # still due: hold it, or say who does (D-044)
+            with table.lock:  # still due: hold it, or say who does
                 run = table.runs.get(handle)
                 if run is None or handle in table.ending or not due(run):
                     continue
@@ -332,7 +292,15 @@ class Runner:
         return run_sync(self.aload(drive=drive))
 
     async def aload(self, *, drive: bool = True) -> dict[str, list[str]]:
-        """Index the open runs of the event log (see the module docstring)."""
+        """Index the OPEN runs of the event log (``run/start``, no ``run/end``).
+
+        Each is taken back and probed with no step, up to the cap. Returns handles under
+        ``loaded``, ``left`` (over the cap), ``lost`` and ``failed``. A take-back never
+        closes a run: a ``lost`` one (its body changed) stays open and unindexed. With
+        *drive*, an open spawned child that waits for nothing gets one hosted leg (model
+        calls), one whose spawner has ended is closed, and every owed ``call_done`` is
+        delivered.
+        """
         table = self._table
         with table.lock:
             table.check_open()
@@ -408,8 +376,7 @@ class Runner:
         return report
 
     async def _loaded(self, handle: str, run: Run, site: Any) -> bool:
-        """The take-back of a run ``aload`` indexed; True when lost. A run spawned from a *site*
-        is first read off its spawner (its inline graph, its role)."""
+        """The take-back of a run ``aload`` indexed; True when lost."""
         run.context = await aoffload(
             self._tree.context_for, run.context or self._context, handle, run.parent
         )
@@ -418,13 +385,13 @@ class Runner:
         return await self._probe(handle, run)
 
     def list_waiting(self) -> dict[str, dict[str, Any]]:
-        """The indexed runs no caller holds (see the module docstring)."""
+        """The indexed runs no caller holds, each with why and for what it waits."""
         with self._table.lock:
             runs = self._table.runs
             return {h: listed(run) for h, run in runs.items() if not run.busy}
 
     def close(self) -> None:
-        """Refuse later calls and forget the index; an owned log closes once nothing is held."""
+        """Refuse later calls and forget the index; an owned log closes once idle."""
         self._table.shut()
         self._children.stop()
         self._close_if_idle()
@@ -440,11 +407,11 @@ class Runner:
         return run_sync(self.adrain(max_seconds))
 
     async def adrain(self, max_seconds: float | None = None) -> bool:
-        """Wait until no spawned run is hosted here (see the module docstring)."""
+        """Wait until no spawned run is hosted here; False once *max_seconds* passed."""
         return await self._children.adrain(max_seconds)
 
     def take_result(self, handle: str) -> RunResult | None:
-        """The result a leg the Runner drove on its own account left for the run *handle*, once."""
+        """The result of a leg the Runner drove on its own account for *handle*, once."""
         return self._children.take_result(handle)
 
     async def aspawn(
@@ -459,8 +426,7 @@ class Runner:
         context: Any = None,
         site: Mapping[str, Any] | None = None,
     ) -> Reason | None:
-        """Start *executable_id* as a run of its own for the run *parent_handle* (the rules are in
-        ``runner_children``)."""
+        """Start *executable_id* as a run of its own for *parent_handle*."""
         return await self._spawns.aspawn(
             parent_handle,
             executable_id,
@@ -487,10 +453,7 @@ class Runner:
         self._spawns.drop_runs(handles)
 
     def _resume_open_child(self, handle: str, run: Run) -> None:
-        """Host one leg of an open spawned child ``load`` indexed that waits for nothing (it was
-        killed mid-run, or stopped by a token that died with its process): the run resumes
-        itself, as any child does. A child that waits for a notice, an approval or a message
-        stays indexed for the caller that answers it."""
+        """Host one leg of an open spawned child that waits for nothing."""
         try:
             held_run = self._claim(handle)
         except ExecutableError:
@@ -539,10 +502,9 @@ class Runner:
         return run
 
     async def _hold(self, handle: str, run: Run, work: Awaitable[T]) -> T:
-        """Await *work* on the run this caller holds, then let it go: it leaves the index once its
-        log holds its ``run/end`` (read after the work, whatever it returned or raised). Then
-        every ``call_done`` owed to an idle parent is delivered (``ChildHost.flush_owed``); when that woke
-        THIS run and *work* returned a result, the caller gets the later result of the run."""
+        """Await *work* on the run this caller holds, then let it go: it leaves the
+        index once its log holds its ``run/end``, and every ``call_done`` owed to an
+        idle parent is delivered."""
         ended = False
         try:
             outcome = await work
@@ -571,16 +533,14 @@ class Runner:
         self._tree.forget_roots(self._table.served)
 
     def _close_if_idle(self) -> None:
-        """Close an owned log once the Runner is closed and nothing holds a run or a start. Every
-        let-go comes here, so the roots of the trees it ended are dropped here too."""
+        """Close an owned log once the Runner is closed and nothing is held."""
         self._forget_roots()
         if self._table.idle() and self._owns_log:
             self._log.close()
 
     def _executable(self, run: Run) -> Executable:
-        """The executable *run* started on: its logged template (current or retained), else the
-        greatest version of its id (``taken`` then lets the instance identity decide, D-038);
-        a spawned run keeps the executable it was spawned as."""
+        """The executable *run* started on: its logged template, else the greatest
+        version of its id; a spawned run keeps the executable it was spawned as."""
         if run.executable is not None:
             return cast(Executable, run.executable)
         try:
@@ -591,10 +551,8 @@ class Runner:
     async def _taken_api(
         self, handle: str, run: Run, use: Callable[[API], Awaitable[T]]
     ) -> T | RunResult:
-        """Take the held run back into an API of its own WITHOUT a step, ``use`` it, let it go:
-        ``taken`` (``close=False``: a body that no longer rebuilds returns ``failed/run_lost`` and
-        leaves the run open), then ``API.resume`` (``held`` for a lock held elsewhere); detached and
-        closed on every path."""
+        """Take the held run back into an ``API`` WITHOUT a step, ``use`` it, let it go;
+        a body that no longer rebuilds is ``failed/run_lost`` and stays open."""
         executable = self._executable(run)
         if not isinstance(executable, GraphExecutable):
             refuse_resume(run.target, executable.kind)
@@ -624,8 +582,7 @@ class Runner:
         return await self._index(handle, run, result)
 
     async def _index(self, handle: str, run: Run, result: RunResult) -> RunResult:
-        """*result* of a leg of the held run; a ``running`` one records why it waits and, for a
-        notice, what for (``_probe``: one that raises leaves it unknown; the result stands)."""
+        """*result* of a leg of the held run; a ``running`` one records why it waits."""
         running = result.status is Status.RUNNING
         run.wait, run.deadline = None, None
         run.reason = result.reason if running else None
@@ -667,8 +624,7 @@ class Runner:
         return await self._drive(handle, run)
 
     async def _expire(self, handle: str, run: Run) -> RunResult | None:
-        """Take the held run back, let ``settle_wait`` end its spent wait and, once that moved it
-        on, drive it one leg (its result)."""
+        """Take the held run back, end its spent wait, then drive one leg."""
 
         async def touch(api: API) -> bool:
             await settle(api, handle, wake=True, waiting_only=True)
@@ -684,7 +640,7 @@ class Runner:
         run.reason, run.wait, run.deadline = None, None, None
         try:
             return await self._leg(handle, run, None)
-        except RunHeldError:  # taken elsewhere since: delivered, not driven (D-044)
+        except RunHeldError:  # taken elsewhere since: delivered, not driven
             return RunResult(
                 status=Status.RUNNING, handle=handle, detail={"delivered": True}
             )
@@ -711,8 +667,8 @@ class Runner:
 
 
 def _is_open(log: EventLog, handle: str | None) -> bool:
-    """True when *log* holds a ``run/start`` of *handle* and no ``run/end``; False for no handle
-    and, with one WARNING, for a log that cannot be read (the run is then left to ``load``)."""
+    """True when *log* holds a ``run/start`` of *handle* and no ``run/end``; False for
+    no handle and, with one WARNING, for an unreadable log."""
     if handle is None:
         return False
     try:

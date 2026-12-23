@@ -1,22 +1,7 @@
-"""One directory of executable documents loaded beside a set of built-ins (the ``--executables DIR`` flag).
+"""A directory of executable documents loaded beside built-ins (``--executables DIR``).
 
-Interface contract: ``load_directory_registry(directory, builtins, *, prog, lazy=()) -> ExecutableRegistry``.
-*directory* is one directory or a sequence of them (the first one wins an id they share); each must
-be an existing directory (``FileNotFoundError`` otherwise, one line for the CLI); *lazy* are
-directories that may not exist yet (a library's ``executables`` before its first save): they come
-after *directory* and contribute nothing until they exist, then at every ``reload()``;
-*builtins* are registered FIRST, so a file whose id collides with one is refused and never replaces
-it. The file rules are the registry's (sorted ``*.json`` in any case of the suffix, a BOM accepted, a
-symbolic link or a file over ``MAX_DOCUMENT_BYTES`` skipped). Each unreadable or invalid file and each
-collision is ONE stderr line ``<prog>: warning: <label>: <why>``, capped and control-stripped, and the
-load goes on. A file here loads as OPERATOR origin (the registry default), never as a model document:
-nothing in it passes the V7 allow-list, so the directory is as trusted as the command line.
-
-``with_directories(base, directories, library, *, prog) -> ExecutableRegistry`` is the assembly
-``fsm-llm`` and ``fsm-llm-run`` share: *base* plus the documents of *directories* and then of
-``<library>/executables``, by the rules above; *base* itself when there is no directory to read
-(no *directories*, and no *library* or one with no ``executables``). A symlinked ``executables``
-is ``LibraryError``; nothing is created.
+A file here loads as OPERATOR origin, never as a model document: nothing in it passes
+the V7 allow-list, so the directory is as trusted as the command line.
 """
 
 from __future__ import annotations
@@ -39,7 +24,14 @@ def load_directory_registry(
     prog: str,
     lazy: Sequence[Path] = (),
 ) -> ExecutableRegistry:
-    """The registry of *builtins* plus the documents of *directory* (see the module docstring)."""
+    """The registry of *builtins* plus the documents of *directory*.
+
+    *directory* is one existing directory or several (``FileNotFoundError`` otherwise;
+    the first wins an id they share). *lazy* directories may not exist yet and
+    contribute once they do, at a ``reload()``. *builtins* are registered FIRST, so a
+    file never replaces one. Each bad file and each collision is ONE stderr line and the
+    load goes on.
+    """
     directories = [directory] if isinstance(directory, Path) else list(directory)
     for each in directories:
         if not each.is_dir():
@@ -63,7 +55,11 @@ def with_directories(
     *,
     prog: str,
 ) -> ExecutableRegistry:
-    """*base* plus the documents of *directories* and of *library* (see the module docstring)."""
+    """*base* plus the documents of *directories* and then of ``<library>/executables``.
+
+    *base* itself when there is no directory to read. A symlinked ``executables`` is
+    ``LibraryError``; nothing is created.
+    """
     folders = list(directories)
     saved = executables_dir(library) if library is not None else None
     if saved is not None:
