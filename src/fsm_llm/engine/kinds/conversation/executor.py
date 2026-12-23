@@ -3,11 +3,7 @@
 ``ConversationExecutor`` is what the registry holds for the ``conversation`` kind (and, as the
 passive fallback, for a kind nobody registered). It is a stateless singleton shared by every
 pipeline of the process, so it cannot hold a pipeline: each call builds a ``ConversationPass1``
-bound to the services of the calling pipeline and runs the method on it.
-
-Interface contract: ``ConversationPass1(services)``, where ``services`` is the pipeline (or a
-test double with the members of ``_PipelineServices``). It holds nothing else, lives for one
-call and is not shared between threads. The unit tests call its private methods.
+bound to the services of the calling pipeline, which lives for that one call.
 """
 
 from __future__ import annotations

@@ -1,9 +1,8 @@
 """
 Session persistence for FSM-LLM conversations.
 
-Provides a ``SessionStore`` interface and ``FileSessionStore``
-implementation for saving and restoring conversation state across
-process restarts.
+``SessionStore`` is the interface. ``FileSessionStore`` keeps one JSON file per session;
+``EventLogSessionStore`` reads a session back from an event log.
 
 Usage::
 
@@ -11,16 +10,9 @@ Usage::
 
     store = FileSessionStore("./sessions")
     api = API.from_file("bot.json", model="gpt-4", session_store=store)
-
-    # Start or resume conversation
     conv_id, response = api.start_conversation()
-
-    # State is auto-saved after each converse() call
-    response = api.converse("Hello!", conv_id)
-
-    # Explicit save/load
-    api.save_session(conv_id)
-    api.load_session(conv_id)
+    response = api.converse("Hello!", conv_id)  # auto-saved after each turn
+    api.save_session(conv_id)  # explicit save
 """
 
 from __future__ import annotations
@@ -73,27 +65,15 @@ class SessionState(BaseModel):
             "(stacks are not restorable; only the root frame is saved)."
         ),
     )
-    # Optional carrier for a conversation's WorkingMemory. When populated the
-    # shape is {"buffers": {name: {k: v}, ..., "_hidden_buffers": [name, ...]},
-    # "hidden_buffers": [name, ...]}. "buffers" is WorkingMemory.to_dict()'s
-    # OWN return verbatim (D-021, memory.py), which since D-021 embeds a
-    # "_hidden_buffers" list INSIDE that dict alongside the real buffer-name
-    # keys (never a buffer's own contents itself -- see memory.py D-026,
-    # which makes that name unusable as a real buffer name). The outer
-    # sibling "hidden_buffers" key (engine/api/sessions.py's save_session) carries the exact
-    # same list explicitly, so the two are redundant on this specific path
-    # (engine/api/sessions.py always passes hidden_buffers= explicitly to
-    # WorkingMemory.from_dict on restore, so the embedded copy inside
-    # "buffers" is read but never relied on here). The embedded key exists
-    # because a DIFFERENT caller,
-    # fsm_llm/agents/memory_persistence.py, has no sibling key and depends on
-    # it. The flat context_data does NOT carry WorkingMemory, so it is
-    # persisted here. Default None keeps old session files (written before
-    # this field existed) loadable unchanged.
+    # The conversation's WorkingMemory (the flat context_data does not carry it):
+    # {"buffers": <WorkingMemory.to_dict()>, "hidden_buffers": [name, ...]}.
+    # "buffers" also embeds a "_hidden_buffers" list, which
+    # agents/memory_persistence.py depends on; a restore passes the outer list
+    # explicitly. Default None keeps session files without the field loadable.
     working_memory: dict[str, Any] | None = None
-    # A6: `Conversation.summary`, the digest of exchanges trimmed out of
-    # `conversation_history`. Default None keeps session files written
-    # before this field existed loadable unchanged.
+    # `Conversation.summary`, the digest of exchanges trimmed out of
+    # `conversation_history`. Default None keeps session files without the field
+    # loadable.
     conversation_summary: str | None = None
     saved_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     metadata: dict[str, Any] = Field(default_factory=dict)
@@ -104,66 +84,35 @@ class SessionStore(abc.ABC):
 
     @abc.abstractmethod
     def save(self, session_id: str, state: SessionState) -> None:
-        """Save session state.
-
-        Args:
-            session_id: Unique session identifier.
-            state: Session state to persist.
-        """
+        """Save the state of session ``session_id``."""
         ...
 
     @abc.abstractmethod
     def load(self, session_id: str) -> SessionState | None:
-        """Load session state.
-
-        Args:
-            session_id: Unique session identifier.
-
-        Returns:
-            Session state if found, None otherwise.
-        """
+        """Load a session's state; None when the store has none for the id."""
         ...
 
     @abc.abstractmethod
     def delete(self, session_id: str) -> bool:
-        """Delete a saved session.
-
-        Args:
-            session_id: Unique session identifier.
-
-        Returns:
-            True if session existed and was deleted.
-        """
+        """Delete a saved session; True if it existed and was deleted."""
         ...
 
     @abc.abstractmethod
     def list_sessions(self) -> list[str]:
-        """List all saved session IDs.
-
-        Returns:
-            List of session identifiers.
-        """
+        """List all saved session IDs."""
         ...
 
     def exists(self, session_id: str) -> bool:
-        """Check whether a session exists in the store.
-
-        Default implementation uses ``load()``.  Subclasses may override
-        for efficiency.
-        """
+        """Check whether a session exists in the store (by default through ``load()``)."""
         return self.load(session_id) is not None
 
 
 class FileSessionStore(SessionStore):
     """File-based session store using JSON files.
 
-    Each session is stored as a separate JSON file in the given
-    directory.  Thread-safe for distinct session IDs (no locking
-    across files).
-
-    Args:
-        directory: Path to the directory for session files.
-            Created automatically if it does not exist.
+    Each session is one JSON file in ``directory``, which is created if it does
+    not exist. Thread-safe for distinct session IDs (no locking across files). A
+    session id holds only letters, digits, hyphens and underscores (``ValueError``).
     """
 
     def __init__(self, directory: str | Path) -> None:
@@ -183,16 +132,13 @@ class FileSessionStore(SessionStore):
     def save(self, session_id: str, state: SessionState) -> None:
         """Persist a session via an atomic temp-file write + rename.
 
-        Note: the JSON round-trip is lossy for non-JSON-native context
-        values. A tuple loads back as a list. A value whose EXACT type is
-        ``datetime``/``date``/``time``/``timedelta``/``Decimal``/``UUID`` is
-        written as its ``str()`` and loads back as that string. Anything else
-        that is not JSON-native (set, bytes, a subclass of those scalars, a
-        custom object) is written as ``"<redacted:TypeName>"``; its
-        ``str()`` is never called (see ``context.filtering.redacting_json_default``). The file
-        still holds the FULL context: secret-looking KEYS are removed only
-        from LLM prompts. Keep the session directory as private as the data
-        it stores.
+        The JSON round trip is lossy for context values that are not JSON-native. A
+        tuple loads back as a list. A value whose EXACT type is ``datetime``,
+        ``date``, ``time``, ``timedelta``, ``Decimal`` or ``UUID`` is written as its
+        ``str()``. Anything else (a set, bytes, a custom object) is written as
+        ``"<redacted:TypeName>"`` and its ``str()`` is never called. The file holds
+        the FULL context: secret-looking KEYS are removed only from LLM prompts. Keep
+        the session directory as private as the data it stores.
         """
         path = self._path(session_id)
         data = state.model_dump()
@@ -209,11 +155,9 @@ class FileSessionStore(SessionStore):
             data = json.loads(raw.decode("utf-8"))
             return SessionState.model_validate(data)
         except (json.JSONDecodeError, ValueError, OSError, RecursionError) as e:
-            # OSError covers PermissionError, ENAMETOOLONG from exists() and the
-            # TOCTOU window where the file is deleted between exists() and the
-            # read, and a file that is not a regular one; RecursionError is a JSON too deep for a count-based
-            # parser (3.11 to 3.13), not a ValueError; contract is to return
-            # None on any unreadable/invalid session, never raise (CB3-001).
+            # Return None for any unreadable or invalid session, never raise. OSError
+            # covers a file deleted between exists() and the read and one that is not
+            # regular; RecursionError is a JSON too deep for the parser, not a ValueError.
             logger.warning(f"Failed to load session {session_id}: {e}")
             return None
 
@@ -285,27 +229,22 @@ class EventLogSessionStore(SessionStore):
     Resume with the existing verb: ``API(session_store=EventLogSessionStore(log))
     .restore_session(old_id)`` starts a NEW conversation seeded from the log of *old_id*.
 
-    Interface contract:
-        - ``EventLogSessionStore(log, *, legacy_dir=None)``: *log* is the ``EventLog`` to read;
-          *legacy_dir*, when given, is a ``FileSessionStore`` directory (created if missing)
-          consulted for an id the log has no state for, through the versioned projection
-          (``projection_from_legacy_file``), so old and new sessions restore through one path.
-        - ``load(id)``: the fold of the log of root conversation *id* (the state of its last
-          committed turn, or the pre-turn state of an open one, frame 0 only), as a
-          ``SessionState`` whose ``metadata`` holds ``pipeline_extracted`` (provenance),
-          ``completion_context`` (the internal values the log carried: transcript, response
-          format, visit counter), ``unknown_tool_calls`` (tool calls the log cannot resolve,
-          never retried) and ``last_seq`` (the last event the fold read); a key is absent when
-          it is empty. ``None`` when neither the log nor the legacy directory knows *id*. A
-          corrupt log raises ``LogCorruptError``; it is never skipped past. A log written at
-          privacy level ``shape`` (or a ``values`` log continued as ``shape``) raises
-          ``LogPrivacyError`` (an ``FSMError``): it holds no state, and "unknown id" would lie.
-          An id outside the log's id rule raises ``EventPayloadError`` unless a legacy directory
-          can hold it.
-        - ``exists`` (a file of that id, no fold), ``list_sessions`` (the log ids and the
-          legacy ids, sorted): reads.
-        - ``save``: a documented no-op (the engine writes the log itself, ``API`` auto-save
-          still calls it). ``delete`` raises ``EventLogError``: the log is append-only.
+    *legacy_dir*, when given, is a ``FileSessionStore`` directory (created if missing)
+    consulted for an id the log has no state for, so old and new sessions restore through
+    one path.
+
+    - ``load(id)``: the fold of the log of root conversation *id* (the state of its last
+      committed turn, or the pre-turn state of an open one, frame 0 only). The ``metadata``
+      holds ``pipeline_extracted`` (provenance), ``completion_context`` (the internal
+      values the log carried), ``unknown_tool_calls`` (never retried) and ``last_seq``; a
+      key is absent when it is empty. ``None`` when neither the log nor the legacy
+      directory knows *id*. Raises ``LogCorruptError`` for a corrupt log,
+      ``LogPrivacyError`` for a log written at privacy level ``shape`` (it holds no state)
+      and ``EventPayloadError`` for an id outside the log's id rule that no legacy
+      directory can hold.
+    - ``exists`` and ``list_sessions`` read membership only, never a fold.
+    - ``save`` is a no-op (the engine writes the log itself). ``delete`` raises
+      ``EventLogError``: the log is append-only.
     """
 
     def __init__(self, log: EventLog, *, legacy_dir: str | Path | None = None) -> None:
@@ -336,10 +275,8 @@ class EventLogSessionStore(SessionStore):
     def exists(self, session_id: str) -> bool:
         """Whether the log (or the legacy directory) has a file for *session_id*.
 
-        Membership, as ``list_sessions`` reports it, never a fold: a corrupt log
-        or a shape-level log (which ``load`` refuses) exists. An id outside the
-        log's id rule raises ``EventPayloadError`` unless a legacy directory can
-        hold it, as in ``load``.
+        Membership, never a fold: a corrupt log or a shape-level log (which ``load``
+        refuses) exists. An id outside the log's id rule raises as in ``load``.
         """
         try:
             check_conversation_id(session_id)

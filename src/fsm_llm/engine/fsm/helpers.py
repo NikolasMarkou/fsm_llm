@@ -27,15 +27,13 @@ def _strip_internal_mapping(source: dict[Any, Any]) -> dict[Any, Any]:
     """Apply the internal-prefix drop at every level via the shared walker."""
 
     def _should_drop(key: Any, _value: Any, _full_key: str) -> str | None:
-        # A non-`str` key carries no prefix to match and `has_internal_prefix`
-        # would raise on it (constants.py D-017), so it is kept -- its VALUE
-        # is still filtered.
+        # A non-`str` key has no prefix to match and `has_internal_prefix` would raise
+        # on it, so it is kept; its VALUE is still filtered.
         if isinstance(key, str) and has_internal_prefix(key):
             return "internal key prefix"
         return None
 
-    # No `leaf` hook here: a
-    # handler-stored object is application data for `get_data`, not a leak.
+    # No `leaf` hook here: a handler-stored object is application data for `get_data`.
     # No node budget either: `get_data` and `save_session` must return the whole value or raise, never a truncated one.
     return filter_context_tree(source, MAX_CONTEXT_FILTER_DEPTH, _should_drop)
 
@@ -50,12 +48,9 @@ def with_conversation_context(func):
     the async body it drives).
     """
 
-    @wraps(func)  # Preserve function metadata
+    @wraps(func)
     def wrapper(self, conversation_id, *args, **kwargs):
-        # Bind the conversation ID to the logger
         kwargs.setdefault("log", logger.bind(conversation_id=conversation_id))
-
-        # Call the original function with the contextual logger
         return func(self, conversation_id, *args, **kwargs)
 
     return wrapper
@@ -69,11 +64,8 @@ def _unexpected_turn_failure(log: Any, message: str | None, exc: Exception) -> F
 
 
 class _ConversationRegistry(Protocol):
-    """What ``_conversation_entry`` reads of a manager: its two lookup tables.
-
-    A structural type, so the mixins of ``FSMManager`` (which are not
-    ``FSMManager``) can pass ``self`` (mypy only; a runtime no-op).
-    """
+    """What ``_conversation_entry`` reads of a manager: its two lookup tables (mypy only, so
+    the mixins of ``FSMManager`` can pass ``self``)."""
 
     instances: dict[str, FSMInstance]
     _conversation_locks: dict[str, TurnGate]
@@ -105,16 +97,11 @@ def _conversation_entry(
 ) -> tuple[FSMInstance, TurnGate | None]:
     """The instance and the per-conversation lock of ``conversation_id``.
 
-    Interface contract: the CALLER HOLDS ``manager._lock`` (the lookup reads ``instances`` and
-    ``_conversation_locks`` and takes no lock of its own, so the ``_lock -> conv_lock`` order is
-    the caller's). A module function, not a method, so the nested ``_stream`` closure of
-    ``_open_locked_stream`` can use it without a ``self._helper`` dispatch. Raises
-    ``FSMError("Conversation <id> not found")`` for an unknown conversation. ``missing_lock`` says
-    what an instance with no lock means (the two are created and removed together, so this is a
-    broken invariant): ``"raise"`` an ``FSMError`` (reads, ``update_conversation_context``),
-    ``"keyerror"`` a bare ``KeyError`` (the turn and stream bodies), ``"unlocked"`` returns
-    ``None`` for the lock and the caller proceeds without it (``set_conversation_state``,
-    ``end_conversation``).
+    The CALLER HOLDS ``manager._lock``: the lookup takes no lock of its own. Raises
+    ``FSMError("Conversation <id> not found")`` for an unknown conversation. ``missing_lock``
+    says what an instance with no lock means (the two are created and removed together, so it
+    is a broken invariant): ``"raise"`` an ``FSMError``, ``"keyerror"`` a bare ``KeyError``,
+    ``"unlocked"`` returns ``None`` for the lock and the caller proceeds without it.
     """
     if conversation_id not in manager.instances:
         raise _not_found(conversation_id)
@@ -140,12 +127,9 @@ def _require_registered(
 ) -> None:
     """Refuse a conversation that ended while the caller waited on its gate.
 
-    Contract: call it AFTER ``conv_lock`` is held, on the ``instance`` the earlier lookup
-    returned. Raises ``_not_found`` when ``instances`` no longer holds that very object
-    (ended, or ended and started again under the id). Takes NO lock: ``end_conversation``
-    removes the instance while it holds the gate, so a read here is ordered after the
-    removal, and taking ``_lock`` under ``conv_lock`` would invert the ``_lock -> conv_lock``
-    order.
+    Call it AFTER ``conv_lock`` is held, on the ``instance`` the earlier lookup returned.
+    Raises ``_not_found`` when ``instances`` no longer holds that very object. Takes NO
+    lock: ``_lock`` under ``conv_lock`` would invert the lock order.
     """
     if manager.instances.get(conversation_id) is not instance:
         raise _not_found(conversation_id)

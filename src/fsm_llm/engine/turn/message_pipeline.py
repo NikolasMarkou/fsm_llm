@@ -1,9 +1,5 @@
 """``MessagePipeline``: the 2-pass message processing engine.
 
-- Pass 1: data extraction, transition evaluation, state transition.
-- Pass 2: response generation from the final state.
-- The handler bridge (handlers get a deep copy of the context; their deltas are merged back).
-
 ``FSMManager`` delegates all message processing here; the pipeline owns no instance and no
 lock. This module holds the shell (constructor, ``get_state``, ``role_for``, ``llm_for``,
 ``execute_handlers``); the rest are the mixins of this package. The conversation kind's Pass-1
@@ -98,25 +94,23 @@ class MessagePipeline(
             field_extraction_prompt_builder or FieldExtractionPromptBuilder()
         )
         # Content-keyed, bounded; see `_get_classifier`. The lock guards
-        # check/construct/evict/insert as one unit (review W2, step 2).
+        # check/construct/evict/insert as one unit.
         self._classifier_cache: dict[str, Classifier] = {}
         self._classifier_cache_lock = threading.Lock()
         # Per-pipeline executors by kind name (read-only after this line, so any
-        # thread may read it); they override the module table of `engine/kinds/registry.py`
-        # for this pipeline only. See `executors.check_executors`.
+        # thread may read it); they override the module table for this pipeline only.
         self._executors = check_executors(executors)
-        # The resolver of the `call` kind (None: no state of the pipeline resolves a target);
-        # the call executor reads it through `_PipelineServices.target_resolver` (D-021).
-        # An explicit `tools=` with no resolver gives a one-purpose `ToolTargets` (plan 31d45e86 step 6).
+        # The resolver of the `call` kind (None: no state of the pipeline resolves a target).
+        # An explicit `tools=` with no resolver gives a one-purpose `ToolTargets`.
         explicit_tools = check_tools(tools)
         self.target_resolver = targets_with_tools(
             check_targets(targets), explicit_tools
         )
         # The host catalog behind the names of a role (None: no catalog); read-only after this
-        # line. `llm_for` is the one reader (plan 32019baf, step 10).
+        # line.
         self.role_catalog = check_roles(roles)
-        # The one tool source (primitives, D-003): `tools=`, else the catalog's own registry; two
-        # different registries are refused (`ValueError`). Read by the call kind from step 7 on.
+        # The one tool source: `tools=`, else the catalog's own registry; two different
+        # registries are refused (`ValueError`).
         self.tools = tools_for(explicit_tools, self.role_catalog)
         # What the open frames carry beside their conversations (program, ambient role, bound
         # of an evaluated graph). `FSMManager` drops the bindings with their conversation.
@@ -170,20 +164,16 @@ class MessagePipeline(
         return fsm_def.states[instance.current_state]
 
     # ----------------------------------------------------------
-    # Roles: the seams of the conversation-state overlay (plan 32019baf, step 10)
+    # Roles: the seams of the conversation-state overlay
     # ----------------------------------------------------------
 
     def role_for(self, instance: FSMInstance, state: State) -> Role | None:
         """The ``Role`` *state* wears in the definition of *instance*, or ``None``.
 
-        Interface contract: ``state`` is the current state of ``instance``. The table read is the
-        instance's OWN definition (``fsm_resolver(instance.fsm_id)``): a pushed child answers from
-        ITS roles table, never its parent's. A state with no role returns ``None`` after one
-        attribute test (no resolver call), the hot path of every definition without roles. A state
-        of a kind other than ``conversation`` or ``llm`` returns ``None`` too, wearing a role or
-        not: the overlay (persona, instructions, model, read scope) is the conversation kind's, and
-        a ``call`` state's role has no consumer. A role name the table lacks cannot occur after
-        load; if it does, ``FSMError`` names the state and the role and nothing falls back silently.
+        The table read is the instance's OWN definition, never its parent's. The ambient role
+        of the frame fills only what the state's own role leaves unset. A state of a kind
+        other than ``conversation`` or ``llm`` returns ``None``, wearing a role or not. A role
+        name the table lacks raises ``FSMError``; nothing falls back silently.
         """
         name = state.role
         ambient = self.ambient_of(instance)
@@ -214,16 +204,11 @@ class MessagePipeline(
         """The interface that serves the EXTRACTION and REPLY calls of *state* (field and bulk
         extraction, the Ollama memo gate, the reply, the stream and the greeting).
 
-        Interface contract: returns ``self.llm_interface`` ITSELF (the same object, never a wrapper)
-        when ``role_for`` is ``None`` or the role names no model; else
-        ``role_catalog.interface(role.model)``. A role that names a model while the pipeline has no
-        catalog cannot occur after ``API`` construction (``_require_roles`` refuses it); if it does,
-        ``FSMError`` names the role, never a silent fallback. Failures of the catalog
-        (``MissingExecutorError`` for an unknown name, ``FSMError`` for a failed factory) propagate
-        unchanged.
-
-        Only the conversation executor and Pass 2 call this. The classifier and the tie-break keep
-        the conversation's own interface.
+        With no role, or a role that names no model, it is the frame's own interface
+        (``frame_interface``: the same object, never a wrapper); else the catalog's interface
+        for ``role.model``. A role that names a model while there is no catalog raises
+        ``FSMError``, never a silent fallback. The classifier and the tie-break never call
+        this.
         """
         # The role's interface serves the extraction and reply calls only; never route `Classifier` through `llm_for` or wrap `self.llm_interface` here.
         role = self.role_for(instance, state)
@@ -293,9 +278,7 @@ class MessagePipeline(
         """Run the handlers of one timing point.
 
         Handlers get a deep copy of the context; the delta they return is merged back into the
-        instance, a ``None`` value deleting its key (an ERROR delta is not merged). Everything after
-        ``timing`` is keyword-only, so a positional argument cannot silently bind to
-        ``current_state``.
+        instance, a ``None`` value deleting its key (an ERROR delta is not merged).
         """
         # No handler at this timing: skip the deep copy; never extend the skip to the pre-turn snapshots, rollback needs them.
         # `handlers_at` is an optional fast-path hook; never call it unguarded, a duck-typed system with only `execute_handlers` must keep working.

@@ -42,9 +42,6 @@ def _bulk_verdict(
     """What the additive bulk pass does with one extracted ``value`` for a key holding
     ``current``. Pure: it reads its arguments and writes nothing.
 
-    ``configured`` says the key has a field config (``value`` is then already validated) and
-    ``recorded_digest`` is the provenance digest recorded for the key, or None.
-
     Returns ``add`` (the key is unset), ``correct`` (overwrite a value the pipeline itself
     extracted), ``reject`` (a correction the user asked for that may not be applied) or
     ``skip`` (leave the key alone and say nothing).
@@ -76,10 +73,9 @@ class _PassState:
     """What the phases of one data extraction share; each phase writes into it.
 
     ``configs`` are the field configs of the pass (narrowed to the unset fields by the first
-    field pass) and ``cfg_by_name`` all of them by name. ``memo`` is the null-result memo of the
-    turn or None. ``field_values`` holds the values from field calls only (no bulk or
-    classification value): the retry is seeded with them so a dependent field sees the value its
-    first prompt saw.
+    field pass) and ``cfg_by_name`` all of them by name. ``field_values`` holds the values
+    from field calls only: the retry is seeded with them so a dependent field sees the value
+    its first prompt saw.
     """
 
     configs: list[FieldExtractionConfig]
@@ -109,7 +105,7 @@ class ConversationExtractionMixin(_ConversationSurface):
         that kind's executor writes.
 
         Resolved per instance through ``fsm_resolver``, so a stacked child uses its own list, not
-        the root's. Empty for a definition with neither.
+        the root's.
         """
         return handler_only_names(self._services.fsm_resolver(instance.fsm_id))
 
@@ -120,8 +116,7 @@ class ConversationExtractionMixin(_ConversationSurface):
         ``result_key``, which only the executor of its state's kind writes. An author-listed
         ``handler_only_keys`` entry stays classifiable.
 
-        The ONE filter of Pass 1, its retry loop and the pass after a transition (the rule is
-        stated in ``post_transition.py``). Returns a new list.
+        The ONE filter of Pass 1, its retry loop and the pass after a transition.
         """
         closed = result_key_names(self._services.fsm_resolver(instance.fsm_id))
         return [
@@ -230,9 +225,6 @@ class ConversationExtractionMixin(_ConversationSurface):
         log = logger.bind(conversation_id=conversation_id)
         bulk_failed = False
         if state.extraction_instructions:
-            # Fallback: bulk extraction for states with instructions
-            # but no explicit field configs.  Uses a single LLM call
-            # to extract any relevant data the instructions describe.
             log.debug(
                 "No field configs but extraction_instructions present; "
                 "using bulk extraction fallback"
@@ -241,8 +233,7 @@ class ConversationExtractionMixin(_ConversationSurface):
                 instance, user_message, state, conversation_id
             )
             bulk_failed = isinstance(bulk_data, _BulkFailed)
-            # Don't overwrite values already set in context (e.g. by
-            # handlers) — bulk extraction is best-effort for NEW data.
+            # Never overwrite a value already set in context (by a handler, for example).
             if bulk_data:
                 existing = instance.context.data
                 bulk_data = {
@@ -267,9 +258,8 @@ class ConversationExtractionMixin(_ConversationSurface):
         """The first per-field pass. Narrows ``ps.configs`` to the unset fields, sets
         ``ps.cfg_by_name`` and ``ps.memo`` and takes the valid results into ``ps``.
         """
-        # Skip fields already set in context (e.g. by handlers). The names
-        # are captured first: the additive bulk pass needs the
-        # config-covered set, not the filtered one (D-004, D-015).
+        # Skip fields already set in context. The names are captured first: the additive
+        # bulk pass needs the config-covered set, not the filtered one.
         ps.cfg_by_name = {c.field_name: c for c in ps.configs}
         # Identical null extractions are memoised only on Ollama (temperature 0), keyed on the interface the calls use; never a success, and a Mock `.model` must not enable it.
         model = getattr(self._services.llm_for(instance, state), "model", None)
@@ -313,9 +303,8 @@ class ConversationExtractionMixin(_ConversationSurface):
         for retry_num in range(1, max_retries + 1):
             existing_context = instance.context.data
 
-            # Find missing required field configs. A key seeded as None is
-            # unset, as in the filter of the first pass; the agent `[]`/`{}` rule
-            # (D-046 of plan 21cd7f8e) is NOT widened to this retry.
+            # A key seeded as None is unset, as in the filter of the first pass; the
+            # agent `[]`/`{}` rule is NOT widened to this retry.
             missing_field_configs = (
                 [
                     cfg
@@ -328,7 +317,6 @@ class ConversationExtractionMixin(_ConversationSurface):
                 else []
             )
 
-            # Find missing required classification configs
             missing_class_configs = (
                 [
                     cfg

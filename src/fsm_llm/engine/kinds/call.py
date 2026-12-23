@@ -1,64 +1,20 @@
 """``CallExecutor``: the call kind. Pass 1 resolves a target and writes a request, with no
 model call.
 
-A state with ``State.call`` runs one target and merges its declared outputs. Pass 1 only
-DECIDES: it picks the target (the fixed ``target``, or the value of ``choose.key`` when it is
-in the closed list, else ``fallback``), resolves it through the pipeline's ``TargetResolver``,
-reads the declared ``inputs`` (``call_inputs.py``) and writes ONE extracted key,
-``{config.result_key: record}``:
+Pass 1 only DECIDES: it picks the target (``chosen_target``), resolves it through the
+pipeline's ``TargetResolver``, reads the declared ``inputs`` (``call_inputs.py``) and writes
+ONE extracted key, ``{config.result_key: record}``. The record is a FINAL ``failed`` one (the
+transition evaluation of the same turn takes the failure edge) or a ``running`` request of
+mode ``frame`` (a child to push, or a graph value to evaluate when it names no target),
+``spawn`` or ``primitive`` (a tool).
 
-- a refusal: the FINAL record ``{status: failed, state, reason, target, template_identity,
-  instance_identity}``, so the transition evaluation of the same turn takes the failure edge;
-- or a request: the ``running`` record ``{status, state, target, template_identity,
-  instance_identity, mode, request}``, as handler-only turn data.
+Pass 1 runs NOTHING: ``settle`` (``engine/api``) pushes the child, starts the spawn or applies
+the tool after the commit. It takes the target, the inputs, the role and the budgets from the
+parent's own definition and context, never from the record: ``request`` is evidence and the
+durable intent, not an instruction. A record written in Pass 1 rolls back with the turn.
 
-The mode of a request:
-
-- ``frame`` with no target: the state evaluates a graph value (``call.eval``); ``settle`` judges
-  and pushes it (``engine/api/eval_run.py``).
-- ``frame``: the target has an FSM body. ``settle`` (``engine/api/calls.py``) pushes the child,
-  pops it and merges ``returns``.
-- ``spawn`` (``call.spawn``, plan b437dce8 step 11): a frame target that starts as a run of its
-  own under the ``Runner``; ``settle`` applies it (``engine/api/spawn_run.py``) and writes the
-  final record the parent moves on from.
-- ``primitive``: no frame answers the name and the pipeline's resolver or tool source does
-  (``resolve_primitive``). Pass 1 runs NOTHING; ``settle`` applies the tool after the commit
-  (``engine/api/primitive_run.py``), once the host's approver granted a call that needs it
-  (``primitive_approval.py``).
-
-Refused here: a code-backed ``pattern`` (it has no frame to push and nothing
-runs it from a call state: ``failed/push_failed`` with a WARNING naming the target and its
-kind). A role on a call to a FRAME is served: the frame is pushed with the ambient role
-(``engine/api/role_frames.py``), which ``settle`` derives again from the parent's own state; the
-record never carries it. A role on a call to a TOOL is served by ``settle`` too
-(``engine/api/primitive_run.py``): it narrows the name by the role's ``tools`` and adds its
-``approval``, and gives no persona, instructions, model or ``max_seconds`` (a tool makes no model
-call and carries its own timeout).
-
-The executor makes no model call, holds no stack and imports neither ``engine.api``,
-``engine.turn`` nor ``engine.fsm``: a record written in Pass 1 rolls back with the turn like
-every other write. ``settle`` takes the target, the inputs and the budgets from the parent's
-own definition and context, never from the record: ``request`` is evidence and the durable
-intent, not an instruction.
-
-The record helpers live in ``call_records.py``; import them from there.
-
-Interface contract:
-
-- ``CallExecutor.aextract(pipeline, instance, user_message, conversation_id, state)``: the one
-  Pass-1 body (``extract`` is ``run_sync`` over it). Skip-if-set: a value at the result key
-  that belongs to the state (``record_belongs``, any status) returns no data and asks no
-  resolver. A pipeline with no resolver raises ``MissingExecutorError``; a state with no
-  ``call`` config raises ``FSMError``.
-- ``write_call_request(result_key, *, state_id, target, resolved, inputs, max_steps,
-  max_seconds)``: the frame request (the executor writes its request through it
-  too). ``write_primitive_request(result_key, *, state_id, target, primitive, inputs)``: the
-  primitive request (no instance identity, no budgets). Both return a
-  ``DataExtractionResponse`` with confidence 1.0 and exactly the result key.
-  ``request.inputs`` holds the given values, each through ``runtime.to_jsonable`` and replaced
-  by a marker past ``_REQUEST_VALUE_MAX_CHARS``; the value of a parameter whose NAME looks
-  like a secret is ``"<redacted>"`` (the target still gets the real value: ``settle`` reads
-  the inputs again from the context).
+The executor holds no stack and imports neither ``engine.api``, ``engine.turn`` nor
+``engine.fsm``. The record helpers live in ``call_records.py``; import them from there.
 """
 
 from __future__ import annotations
@@ -144,8 +100,8 @@ def _record_resolve(
 ) -> None:
     """Append ``executable/resolve``: a target id and the identities and mode it resolved to.
 
-    A call that wears a role adds ``role`` (its name) and ``role_digest`` (``role_digest``, one-way:
-    never the role text); a call with no role writes exactly the fields it always did."""
+    A call that wears a role adds ``role`` (its name) and ``role_digest`` (one-way: never the
+    role text); a call with no role adds neither key."""
     if current_scope() is not None:
         with warn_on_failure(EventType.EXECUTABLE_RESOLVE):
             emit(
@@ -233,12 +189,10 @@ def _request_body(
     max_seconds: float | None,
 ) -> dict[str, Any]:
     """The ``request`` of a running record: the target, the declared inputs as recorded values
-    and the budgets of the call (evidence and durable intent, never an instruction to
-    ``settle``).
+    and the budgets of the call.
 
-    A parameter with a secret-looking NAME is recorded as ``REDACTED``: the record is a context
-    value that handlers, a session snapshot and the caller read, and it must not be a second
-    copy of a secret. ``settle`` never reads it back.
+    A parameter with a secret-looking NAME is recorded as ``REDACTED``: handlers, a session
+    snapshot and the caller read the record, and it must not be a second copy of a secret.
     """
     return {
         "target": target,
@@ -279,8 +233,8 @@ class CallExecutor(RecordExecutor):
             )
         key = config.result_key
         if config.eval is not None:
-            # a graph value: nothing to resolve here. `settle` reads and judges it after the
-            # commit (`engine/api/eval_run.py`); Pass 1 only asks
+            # a graph value: nothing to resolve here; `settle` reads and judges it after the
+            # commit (`engine/api/eval_run.py`)
             if call_inputs(config, data) is None:
                 return refuse(key, Reason.INPUTS_MISSING, state_id=state.id)
             return write_eval_request(key, state_id=state.id)
@@ -291,7 +245,7 @@ class CallExecutor(RecordExecutor):
         try:
             resolved = resolver.resolve_target(target, conversation_id=conversation_id)
             if resolved is None:
-                # one namespace (plan 31d45e86 D-003): a name no frame answers may be a tool
+                # one namespace: a name no frame answers may be a tool
                 primitive = resolve_primitive(
                     resolver,
                     tools,
@@ -376,11 +330,10 @@ class CallExecutor(RecordExecutor):
         ``mode: primitive`` that ``settle`` applies after the commit (Pass 1 runs nothing).
 
         Refused here, with the FINAL record: ``preserve_history`` or ``spawn`` on it
-        (``push_failed``; a role is served by ``settle``: it narrows and asks), no source to run
-        the tool on (``unknown_target``), and an input that is missing or does not fit the tool's
-        parameter schema (``inputs_missing``). Approval is NOT decided here: a tool that requires it
-        writes the same request, and ``settle`` asks the host's approver before the tool starts
-        (``engine/api/primitive_approval.py``), so there is one place that decides.
+        (``push_failed``), no source to run the tool on (``unknown_target``), and an input that
+        is missing or does not fit the tool's parameter schema (``inputs_missing``). Approval is
+        NOT decided here: a tool that requires it writes the same request and ``settle`` asks
+        the host's approver, so there is one place that decides.
         """
         key = config.result_key
 

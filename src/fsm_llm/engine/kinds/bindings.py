@@ -1,9 +1,8 @@
 """What the open frames of one pipeline carry beside their conversations.
 
 A frame may hold a program (``OpenFrame``), an ambient role (``AmbientRole``) and the bound of an
-evaluated graph (``EvalScope``). ``FrameBindings`` owns the three tables, so what a frame may
-resolve and what goes with it when its conversation is gone are decided in one place.
-``MessagePipeline`` owns one instance; ``engine/api`` reaches it through the manager.
+evaluated graph (``EvalScope``). ``FrameBindings`` owns the three tables; ``MessagePipeline``
+owns one instance and ``engine/api`` reaches it through the manager.
 """
 
 from __future__ import annotations
@@ -23,10 +22,9 @@ __all__ = ["FrameBindings"]
 class FrameBindings:
     """The bindings of the open frames of one pipeline, by conversation id.
 
-    Interface contract: ``bind`` writes what it is given and touches nothing else; ``drop``
-    removes all three bindings of an id and never raises (an unknown id is a no-op). The three
-    tables are attributes for reading; write them through ``bind`` and ``drop``. No lock is taken:
-    each write is one dict operation on an id that only its own push, restore or cleanup names.
+    The three tables are attributes for reading; write them through ``bind`` and ``drop``. No
+    lock is taken: each write is one dict operation on an id that only its own push, restore
+    or cleanup names.
     """
 
     def __init__(self) -> None:
@@ -68,11 +66,10 @@ class FrameBindings:
     ) -> tuple[Any, ToolSource | None]:
         """The resolver and the tool source of the states of *conversation_id*.
 
-        A program frame's own tools and no other target, else *targets* and *tools* (the
-        pipeline's); narrowed to the tool names of the ambient role of the frame when it names
-        some, and to the allow-list (tools AND executables) of the evaluated graph the frame runs
-        under (never widened). Both bound the HOST tools: a program's own step stays when every
-        host tool it runs is allowed.
+        A program frame's own tools and no other target, else *targets* and *tools*; narrowed
+        (never widened) to the tool names of the frame's ambient role and to the allow-list
+        (tools AND executables) of the evaluated graph it runs under. Both bound the HOST
+        tools: a program's own step stays when every host tool it runs is allowed.
         """
         frame = self.frames.get(conversation_id)
         if frame is None:

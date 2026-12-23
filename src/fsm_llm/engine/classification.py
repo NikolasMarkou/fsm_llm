@@ -66,9 +66,8 @@ def _reasoning_text(value: Any) -> str:
 def _confidence_of(raw: Any) -> float:
     """A model-supplied ``confidence`` as a clamped ``[0, 1]`` float.
 
-    ``NaN`` and infinities become 0.0 (so ``is_low_confidence`` fires, never 1.0; see
-    ``core.coerce.coerce_confidence``); a value ``float()`` cannot read (``{...}``, ``null``,
-    text) is warned about and becomes 0.0. Never raises.
+    ``NaN``, infinities and a value ``float()`` cannot read become 0.0 (so
+    ``is_low_confidence`` fires), never 1.0.
     """
     try:
         return coerce_confidence(raw, 0.0)
@@ -86,15 +85,7 @@ def _entities_of(raw: Any) -> dict:
 # The old keyword `llm` is refused by name (else `**llm_kwargs` swallows it and a private interface is built); no alias, and no generic unknown-kwarg check.
 def _refuse_old_llm_keyword(owner: str, llm_kwargs: dict[str, Any]) -> None:
     """Raise ``TypeError`` when ``llm_kwargs`` holds the keyword ``llm``, which would otherwise be
-    swallowed: the parameter is ``llm_interface``.
-
-    Interface contract (callers: ``Classifier.__init__`` and
-    ``HierarchicalClassifier.__init__``):
-        - ``owner``: the class name used in the message.
-        - ``llm_kwargs``: the constructor's ``**llm_kwargs`` (not modified).
-        - Returns ``None``; raises ``TypeError`` naming ``llm_interface`` when
-          the key ``llm`` is present.
-    """
+    swallowed: the parameter is ``llm_interface``. ``owner`` is the class name of the message."""
     if "llm" in llm_kwargs:
         raise TypeError(
             f"{owner}() got an unexpected keyword argument 'llm': "
@@ -116,22 +107,20 @@ class Classifier:
     ``complete`` call (a ``json_schema`` response format, the prompt config's
     ``temperature`` and ``max_tokens``) on one ``LLMInterface``:
 
-    - ``llm_interface`` given: that interface (its model, connection
-      settings, timeout and usage meter). ``model`` defaults to the
-      interface's ``model`` attribute; a ``model`` that is not that ``str``
-      attribute (an interface without one included), an ``api_key``, any
-      ``llm_kwargs``, or an ``llm_interface`` that is not an ``LLMInterface``
-      implementing ``complete`` are refused (``ValueError``): the interface
-      owns the model and the connection.
+    - ``llm_interface`` given: that interface, used as is. ``model`` defaults to
+      the interface's ``model`` attribute; a ``model`` that differs from it, an
+      ``api_key``, any ``llm_kwargs``, or an ``llm_interface`` that does not
+      implement ``complete`` are refused (``ValueError``): the interface owns
+      the model and the connection.
+    - ``llm_interface`` omitted: a ``fsm_llm.LiteLLMInterface`` constructed here from
+      ``model`` (default env ``LLM_MODEL``, else ``ModelNotConfiguredError``), ``api_key`` and
+      ``llm_kwargs`` (``timeout`` defaults to ``DEFAULT_LLM_TIMEOUT_SECONDS``; names in
+      ``RESERVED_LLM_CALL_KWARGS`` are ignored, the prompt config owns ``temperature``
+      and ``max_tokens``).
 
     A call fails with ``ClassificationError`` when ``complete`` raises
     ``LLMResponseError`` (an outage, an unreadable reply) or the reply is not
     a classification; any other exception from the interface propagates.
-    - ``llm_interface`` omitted: a ``fsm_llm.LiteLLMInterface`` constructed here from
-      ``model`` (default env ``LLM_MODEL``, else ``ModelNotConfiguredError``), ``api_key`` and
-      ``llm_kwargs`` (``timeout`` defaults to 120 seconds; ``retries`` has
-      that interface's meaning; names in ``RESERVED_LLM_CALL_KWARGS`` are
-      ignored, the prompt config owns ``temperature`` and ``max_tokens``).
     """
 
     def __init__(
@@ -233,24 +222,15 @@ class Classifier:
         """
         Classify a single user message into one intent.
 
-        Args:
-            user_message: The message to classify (sent as the user turn), or
-                ``None`` when there is no user message: the system prompt
-                then asks for a classification of ``context`` alone and the
-                user turn is left empty for the LLM layer to fill.
-            context: Optional per-call context ``{"history", "purpose",
-                "data"}`` rendered, sanitized and security-filtered, into the
-                system prompt (see ``build_classification_context_block``).
-                None or ``{}`` sends exactly the context-free prompt.
+        ``user_message`` is sent as the user turn; ``None`` means there is no user
+        message, and the system prompt then asks for a classification of ``context``
+        alone. ``context`` is an optional per-call ``{"history", "purpose", "data"}``
+        rendered, sanitized and security-filtered, into the system prompt; None or
+        ``{}`` sends exactly the context-free prompt.
 
-        Returns:
-            ClassificationResult with intent, confidence, reasoning, and entities.
-
-        Raises:
-            ClassificationError: ``complete`` failed (an outage, an unreadable
-                reply).
-            ClassificationResponseError: The reply is not a classification
-                (it is a ``ClassificationError`` too).
+        Raises ``ClassificationError`` when ``complete`` failed (an outage, an
+        unreadable reply) and its subclass ``ClassificationResponseError`` when the
+        reply is not a classification.
         """
         return run_sync(self.aclassify(user_message, context))
 
@@ -269,11 +249,8 @@ class Classifier:
         """
         Classify a message that may contain multiple intents.
 
-        ``user_message`` and ``context`` have the meaning they have in
-        ``classify``.
-
-        Returns:
-            MultiClassificationResult with a ranked list of IntentScores.
+        ``user_message`` and ``context`` have the meaning they have in ``classify``.
+        The result ranks its IntentScores by confidence, highest first.
         """
         return run_sync(self.aclassify_multi(user_message, context))
 
@@ -315,16 +292,14 @@ class Classifier:
     ) -> dict:
         """Make the LLM call and return the parsed JSON dict.
 
-        ``user_message`` of ``None`` selects the context-only system prompt
-        and reaches the LLM layer as ``None`` (no user message); a string,
-        ``""`` included, is sent as the user's message.
+        ``user_message`` of ``None`` selects the context-only system prompt and
+        reaches the LLM layer as ``None``; ``""`` is a message the user sent.
         """
         start = time.time()
 
         # Per-call context is appended here to the cached base prompt, never baked into the constructor or the cache key, and always through the shared sanitizer.
         if user_message is None:
-            # Built per call: the cached prompts are the message wording, and
-            # a message-free call is the rarer path.
+            # Built per call: the cached prompts are the message wording.
             base_prompt = build_classification_system_prompt(
                 self.schema,
                 replace(self.config, multi_intent=multi_intent),
@@ -376,11 +351,9 @@ class Classifier:
         """
         Extract a JSON dict from a classification reply.
 
-        ``response.text`` is the reply content, or the model's reasoning trace
-        when the content was empty (recovered by the LLM layer for a reply
-        with no tool call). Raises ``ClassificationResponseError`` when there
-        is no text or no JSON object in it; when the provider cut the reply
-        off at ``max_tokens`` (``response.truncated``) the error says so.
+        Raises ``ClassificationResponseError`` when there is no text or no JSON
+        object in it; when the provider cut the reply off at ``max_tokens`` the
+        error says so.
         """
         text = response.text
         cut = f" ({cut_off_note(max_tokens)})" if response.truncated else ""
@@ -400,11 +373,10 @@ class Classifier:
     def _resolve_intent(self, raw: Any) -> str | None:
         """Map a model-supplied intent onto a declared intent name.
 
-        Contract: an exact match wins; otherwise a case- and
-        surrounding-whitespace-insensitive match is accepted only when it
-        folds onto exactly ONE declared name (``"BUY"`` -> ``"buy"``). Returns
-        None for a non-``str`` value, an unknown name, or an ambiguous fold,
-        so the caller applies the fallback intent. Never raises.
+        An exact match wins; otherwise a case- and surrounding-whitespace-insensitive
+        match is accepted only when it folds onto exactly ONE declared name. Returns
+        None for a non-``str`` value, an unknown name or an ambiguous fold, so the
+        caller applies the fallback intent.
         """
         if not isinstance(raw, str):
             return None
@@ -486,9 +458,8 @@ class Classifier:
                 "Multi-intent response contained no valid intents after filtering"
             )
 
-        # MultiClassificationResult.intents enforces max_length=MAX_MULTI_INTENTS;
-        # keep the highest-scored intents to avoid an uncaught pydantic
-        # ValidationError.
+        # MultiClassificationResult.intents enforces max_length=MAX_MULTI_INTENTS:
+        # keep the highest-scored intents, or pydantic raises a ValidationError.
         if len(scored) > MAX_MULTI_INTENTS:
             logger.warning(
                 "Multi-intent response truncated: discarding "
@@ -543,8 +514,7 @@ class HierarchicalClassifier:
             **llm_kwargs,
         )
         # One interface (one connection, one usage meter) for every stage: the
-        # domain stage built it from `model`/`api_key`/`llm_kwargs` or took the
-        # injected `llm_interface`, the intent stages send through the same one.
+        # intent stages send through the one the domain stage built or was given.
         self._intent_classifiers: dict[str, Classifier] = {
             domain: Classifier(
                 schema=intent_schema,

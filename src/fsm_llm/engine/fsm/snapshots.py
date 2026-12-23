@@ -43,21 +43,15 @@ _SnapshotT = TypeVar("_SnapshotT")
 def snapshot_from_instance(inst: FSMInstance) -> dict[str, Any]:
     """The fields of ``SnapshotsMixin.get_conversation_snapshot`` read from ONE instance.
 
-    Interface contract: the caller holds the instance's ``conv_lock`` (or owns the instance),
-    because every field is read in this one call (the atomicity of the snapshot is the
-    caller's hold, see ``get_conversation_snapshot``). Fast in-memory work only: no
-    definition lookup, no manager lock. Returns the dict that method documents. Never
-    raises for content. Shared with the event log's state blob (``engine/events.py``),
-    which reads the same fields so a logged state and a saved session cannot drift.
+    The caller holds the instance's ``conv_lock`` (or owns the instance). In-memory work
+    only: no definition lookup, no manager lock. Shared with the event log's state blob,
+    so a logged state and a saved session cannot drift.
     """
     wm_obj = inst.context.working_memory
     working_memory: dict[str, dict[str, Any]] | None = None
     hidden_buffers: list[str] = []
-    # WorkingMemory guards its own buffers with its OWN internal
-    # lock (memory.py, independent of `_lock`/`conv_lock`), so
-    # calling `to_dict()` here -- already inside `conv_lock` -- does
-    # not nest under/invert either FSMManager lock. See plan.md
-    # Assumptions.
+    # WorkingMemory guards its buffers with its own lock, independent of `_lock` and
+    # `conv_lock`, so `to_dict()` here inverts neither FSMManager lock.
     if wm_obj is not None and hasattr(wm_obj, "to_dict"):
         working_memory = wm_obj.to_dict()
         hidden_buffers = sorted(getattr(wm_obj, "hidden_buffers", frozenset()))
@@ -80,11 +74,7 @@ def snapshot_from_instance(inst: FSMInstance) -> dict[str, Any]:
 
 
 class SnapshotsMixin:
-    """Reads, snapshots and the restore seed of ``FSMManager``, all under ``conv_lock``.
-
-    ``_lock`` is taken only for the dict lookup and released before ``conv_lock`` is
-    acquired (the ``_lock`` then ``conv_lock`` order, never the reverse).
-    """
+    """Reads, snapshots and the restore seed of ``FSMManager``, all under ``conv_lock``."""
 
     if TYPE_CHECKING:
         # Provided by ``FSMManager`` (declared for mypy only).
@@ -102,17 +92,9 @@ class SnapshotsMixin:
     def _acquire_or_refuse(conv_lock: Any, conversation_id: str) -> None:
         """Acquire ``conv_lock`` for an end-of-conversation step, bounded.
 
-        Interface contract:
-          - Parameters: the conversation's lock and its id (for the message).
-          - Returns: None with the lock HELD; the caller must release it.
-          - Failure: if the lock is not acquired within
-            ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS`` (read at call time), logs
-            ERROR and raises ``ConversationBusyError`` (an ``FSMError``, "...
-            still processing a turn ..."); the lock is not held and nothing
-            has been changed. A ``TurnGate`` held by a turn of THIS event loop
-            (a task) never makes the loop thread wait: the gate raises
-            ``ConversationBusyError`` at once, with no log line, and nothing has
-            been changed either.
+        Returns with the lock HELD; the caller releases it. Not acquired within
+        ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS`` (read at call time): logs ERROR and
+        raises ``ConversationBusyError`` with nothing changed.
         """
         if not conv_lock.acquire(timeout=END_CONVERSATION_LOCK_TIMEOUT_SECONDS):
             logger.error(
@@ -135,29 +117,18 @@ class SnapshotsMixin:
     ) -> _SnapshotT:
         """Run ``snapshot_fn`` against a conversation under its ``conv_lock``.
 
-        Interface contract:
-          - Parameters: ``conversation_id`` (must be an active conversation) and
-            ``snapshot_fn``, a callable taking the ``FSMInstance`` and returning
-            a point-in-time in-memory snapshot. ``bounded=True`` waits for the
-            lock at most ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS`` (the end
-            path); the default waits as long as the running turn takes.
-          - Returns: whatever ``snapshot_fn`` returns.
-          - Failure: raises ``FSMError`` if the conversation is unknown, ended
-            while the call waited, has an instance but no per-conversation lock
-            (a broken invariant), or (``bounded`` only) if the lock is not
-            acquired in time. Called on the thread of an event loop while a task
-            of that loop holds the conversation, it raises
-            ``ConversationBusyError`` at once (bounded or not): waiting would
-            block the loop that must release it.
+        ``bounded=True`` waits for the lock at most
+        ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS`` (the end path); the default waits as
+        long as the running turn takes. Raises ``FSMError`` for a conversation that is
+        unknown or ended while the call waited, and ``ConversationBusyError`` at once on
+        the thread of an event loop while a task of that loop holds the conversation.
 
-        HARD RULE: ``snapshot_fn`` runs while holding ``conv_lock`` and MUST do
-        only fast in-memory work. It MUST NOT call ``resolve_state_definition`` /
-        ``get_fsm_definition`` (a cache miss runs ``fsm_loader``, arbitrary and
-        possibly slow code, and would hold ``conv_lock`` across it), nor anything
-        that takes ``self._lock`` (a lock-order inversion). Resolve state OUTSIDE
-        this call, after it returns.
+        HARD RULE: ``snapshot_fn`` runs under ``conv_lock`` and does only fast in-memory
+        work. It never calls ``resolve_state_definition`` or ``get_fsm_definition`` (a
+        cache miss runs ``fsm_loader`` under the lock) nor anything that takes
+        ``self._lock`` (a lock-order inversion). Resolve state after this call returns.
         """
-        # Take `_lock` only for the dict lookup, release it, then take `conv_lock`; never resolve a definition inside `snapshot_fn` (a cache miss runs `fsm_loader`).
+        # Take `_lock` only for the dict lookup and release it before `conv_lock`.
         with self._lock:
             instance, conv_lock = _conversation_entry(
                 self, conversation_id, missing_lock="raise"
@@ -165,7 +136,7 @@ class SnapshotsMixin:
 
         # The wait for the gate is where an end_conversation queued before this reader
         # removes the conversation: re-check, lock-free, once the gate is held (both
-        # branches) and raise the not-found error. Do NOT take `_lock` for it (D-005).
+        # branches) and raise the not-found error. Do NOT take `_lock` for it.
         if not bounded:
             with conv_lock:
                 _require_registered(self, conversation_id, instance)
@@ -180,14 +151,8 @@ class SnapshotsMixin:
     def get_end_snapshot(self, conversation_id: str) -> dict[str, Any]:
         """Read what ``API.end_conversation`` caches, under ONE bounded hold.
 
-        Interface contract:
-          - Parameters: ``conversation_id`` (an active conversation).
-          - Returns: ``{"data": <get_conversation_data view>, "state": str,
-            "history": <get_conversation_history view>}``, one consistent
-            point-in-time read.
-          - Failure: ``FSMError`` for an unknown conversation, or when a turn
-            holds the lock past ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS`` (the
-            same refusal ``end_conversation`` raises).
+        Returns ``{"data", "state", "history"}`` (the views of the three getters) as one
+        point-in-time read; raises as ``_read_under_lock(bounded=True)``.
         """
         # The end path's read is bounded like the end itself; never switch `API.end_conversation` to the waiting getters and never bound the ordinary getters.
         return self._read_under_lock(
@@ -218,16 +183,12 @@ class SnapshotsMixin:
     def get_conversation_data(self, conversation_id: str) -> dict[str, Any]:
         """Get collected context data (internal metadata keys filtered out).
 
-        The internal-prefix filter is applied at every nesting level -- inside
-        nested dicts and inside dicts nested in lists/tuples -- so
-        ``{"user": {"_internal_note": "x"}}`` is filtered like its flat
-        equivalent. Matched keys are DROPPED (not redacted). Recursion is
-        bounded at ``MAX_CONTEXT_FILTER_DEPTH``; a container deeper than that is
-        dropped rather than returned unfiltered.
+        Internal-prefixed keys are DROPPED (not redacted) at every nesting level. A
+        container deeper than ``MAX_CONTEXT_FILTER_DEPTH`` is dropped, never returned
+        unfiltered.
         """
-        # Run the filter UNDER conv_lock: it rebuilds the whole structure, so a
-        # single pass yields an independent, fully-filtered snapshot that a
-        # concurrent turn can neither tear nor resize mid-iteration (C1).
+        # Filter UNDER conv_lock: the filter rebuilds the whole structure, so one pass
+        # gives an independent snapshot a concurrent turn can neither tear nor resize.
         return self._read_under_lock(
             conversation_id,
             lambda inst: _strip_internal_mapping(inst.context.data),
@@ -240,16 +201,8 @@ class SnapshotsMixin:
     def set_conversation_state(self, conversation_id: str, state_name: str) -> None:
         """Set an existing conversation's current state to a validated FSM state.
 
-        Interface contract:
-          - Parameters: `conversation_id` (an existing conversation), `state_name`
-            (a state id that MUST exist in that conversation's FSM definition).
-          - Returns: None; mutates `instance.current_state` in place.
-          - Failure: raises `FSMError` if the conversation is unknown OR
-            `state_name` is not a state in its FSM definition (never silently
-            mis-sets).
-
-        Used by session restore to reinstate the saved `current_state` after the
-        conversation has been (re)created at `initial_state`.
+        Raises `FSMError` if the conversation is unknown or `state_name` is not a state
+        of its FSM definition. Used by session restore.
         """
         # The validated, locked setter lives in the manager (the membership check stops a foreign state id); release `_lock` before resolving the definition or taking `conv_lock`.
         with self._lock:
@@ -271,7 +224,7 @@ class SnapshotsMixin:
     def get_conversation_history(self, conversation_id: str) -> list[dict[str, str]]:
         """Get conversation history."""
         # get_recent() returns a NEW list; taking it under conv_lock keeps it
-        # consistent with a concurrent turn's exchanges mutation (C1).
+        # consistent with a concurrent turn's exchanges mutation.
         return self._read_under_lock(
             conversation_id,
             lambda inst: inst.context.conversation.get_recent(),
@@ -281,35 +234,15 @@ class SnapshotsMixin:
     def get_conversation_snapshot(self, conversation_id: str) -> dict[str, Any]:
         """Everything ``save_session`` needs, read under ONE ``conv_lock`` hold.
 
-        Interface contract:
-          - Parameters: ``conversation_id`` (an active conversation).
-          - Returns: a dict with keys ``current_state`` (str),
-            ``context_data`` (internal-key-filtered, see
-            ``get_conversation_data``), ``conversation_history`` (see
-            ``get_conversation_history``), ``working_memory`` (the buffer
-            dict from ``WorkingMemory.to_dict()``, or ``None`` if the
-            conversation has no working memory configured),
-            ``hidden_buffers`` (sorted list of hidden buffer names, ``[]``
-            if none/none configured), ``provenance`` (a shallow copy of
-            ``context.metadata[PROVENANCE_METADATA_KEY]``, ``{}`` if absent), and
-            ``conversation_summary`` (``Conversation.summary``, str or
-            ``None``), and, only for a conversation that keeps the visit counter,
-            ``visits`` (a copy of its ``{state_id: count}``).
-          - Failure: same as ``_read_under_lock`` (``FSMError`` for an
-            unknown conversation or a missing per-conversation lock).
+        Returns a dict with ``current_state``, ``context_data`` (as
+        ``get_conversation_data``), ``conversation_history``, ``working_memory``
+        (``WorkingMemory.to_dict()`` or ``None``), ``hidden_buffers`` (sorted names),
+        ``provenance``, ``conversation_summary`` and, only for a conversation that keeps
+        the visit counter, ``visits`` (``{state_id: count}``).
 
-        Atomicity: do not compose this from separate getter calls. Each of those
-        takes and releases ``conv_lock`` on its own, so a turn can land between
-        them and give a torn pair (pre-transition state with post-transition
-        data).
-
-        The guarantee covers the READ only: ``conversation_history`` and
-        ``working_memory`` are new outer containers whose nested mutable values
-        still alias the live instance. Only ``context_data`` is rebuilt end to
-        end. A caller that keeps the result and mutates it must copy first.
-
-        Stack depth is deliberately not included: it lives in the API under a
-        different lock and does not change within a turn.
+        Only the READ is atomic: the nested values of ``conversation_history`` and
+        ``working_memory`` still alias the live instance (only ``context_data`` is rebuilt
+        end to end), so copy before mutating the result. Stack depth is not included.
         """
         return self._read_under_lock(conversation_id, snapshot_from_instance)
 
@@ -325,23 +258,10 @@ class SnapshotsMixin:
     ) -> None:
         """Apply a restored frame's seeds under ONE ``conv_lock`` hold.
 
-        Interface contract:
-          - Parameters: ``conversation_id`` (an active conversation, freshly
-            started by a restore, ``fork`` or ``resume``); ``summary`` (set when
-            not ``None``); ``history`` (``{"user": ...}`` / ``{"system": ...}``
-            exchanges, appended in order); ``provenance`` (a shallow copy is
-            stored under ``PROVENANCE_METADATA_KEY`` when not ``None``);
-            ``working_memory`` (a built ``WorkingMemory``, assigned when not
-            ``None``); ``internal_context`` (internal-prefixed context entries
-            written as they are when not ``None``: the CALLER vets the keys and
-            passes only the names the frame's definition declares).
-            ``None`` means "keep the fresh conversation's value".
-          - Returns: None; mutates the instance in place.
-          - Failure: same as ``_read_under_lock`` (``FSMError`` for an unknown
-            conversation or a missing per-conversation lock).
-
-        The restore-side twin of ``get_conversation_snapshot``; the seed body does
-        in-memory work only.
+        For a conversation freshly started by a restore, ``fork`` or ``resume``. An
+        argument that is ``None`` keeps the fresh conversation's value.
+        ``internal_context`` entries are written as they are: the CALLER vets the keys
+        and passes only the names the frame's definition declares.
         """
 
         def _seed(inst: FSMInstance) -> None:
@@ -370,16 +290,12 @@ class SnapshotsMixin:
             return conversation_id in self.instances
 
     def copy_raw_context_data(self, conversation_id: str) -> dict[str, Any] | None:
-        """A shallow copy of the UNFILTERED ``context.data`` (internal and
-        secret-looking keys included), taken under ``_lock`` only; ``None`` for an
-        unknown conversation. For framework readers that need a key the caller-visible
-        views drop (``settle``, the pop-context merge, the agent patterns); do not
-        hand it to a user as it is.
+        """A shallow copy of the UNFILTERED ``context.data``; ``None`` if unknown.
 
-        An unlocked point-in-time copy, on purpose: ``dict(data)`` of one dict is a
-        single C call (no resize error, no torn dict), but a copy can land between two
-        writes of a running turn. It is NOT taken through ``_read_under_lock``, so it
-        neither waits for a turn in flight nor raises for one.
+        Internal and secret-looking keys are included: it is for framework readers, do
+        not hand it to a user as it is. Taken under ``_lock`` only, NOT through
+        ``_read_under_lock``: it neither waits for a turn in flight nor raises for one,
+        so the copy can land between two writes of a running turn.
         """
         with self._lock:
             instance = self.instances.get(conversation_id)
@@ -389,28 +305,16 @@ class SnapshotsMixin:
         """Get complete conversation data for analysis.
 
         ``current_state`` is ``{id, description, purpose, is_terminal}`` and, only when the
-        state wears a role, ``role`` (the role NAME, read from the definition of the frame
-        itself; the key is absent otherwise, never ``None``).
-
-        ``metadata`` is a shallow copy of ``context.metadata``. Besides
-        ``_pipeline_extracted`` (provenance digests) it carries
-        ``classification_results`` ({field_name: latest full classification
-        record}) and, for the latest turn only, ``transition_classification``
-        (the ambiguous-transition classifier record). Both are JSON-native and
-        replaced, never mutated in place, so a returned snapshot stays stable.
-
-        ``collected_data`` is the RAW context, internal-prefixed and secret-looking keys
-        included. A caller that shows it redacts it first (the monitor snapshot does).
+        state wears a role, ``role`` (its NAME). ``metadata`` is a shallow copy of
+        ``context.metadata``: ``_pipeline_extracted`` (provenance digests),
+        ``classification_results`` ({field_name: latest record}) and, for the latest turn
+        only, ``transition_classification``. ``collected_data`` is the RAW context,
+        internal-prefixed and secret-looking keys included: redact it before showing it.
         """
-        # Snapshot every mutable container (+ fsm_id/state_id and the debug-model
-        # refs) in ONE pass under conv_lock, so collected_data / history / metadata
-        # AND the current_state sub-dict are internally consistent and cannot be
-        # torn by a concurrent turn (C1). The
-        # last_* refs are replaced by assignment on the write path (never mutated
-        # in place), so calling model_dump() on them OUTSIDE the lock is safe and
-        # keeps the lock-hold short.
-        # A positional tuple keeps each element's static type precise (a mixed
-        # dict would widen every value to a union).
+        # Snapshot every mutable container in ONE pass under conv_lock so the parts
+        # agree. The last_* refs are replaced by assignment, never mutated in place,
+        # so model_dump() on them outside the lock is safe.
+        # A positional tuple keeps each element's static type precise.
         (
             fsm_id,
             state_id,
@@ -434,14 +338,10 @@ class SnapshotsMixin:
             ),
         )
 
-        # State resolution may run fsm_loader on a cache miss, so it happens
-        # OUTSIDE conv_lock (the snapshot has already returned). Resolve the State from the
-        # fsm_id + state_id CAPTURED in the snapshot -- NOT via
-        # resolve_state_definition(instance), which re-reads inst.current_state fresh: a
-        # concurrent transition between the snapshot and that re-read would yield a
-        # torn current_state sub-dict (id from the snapshot, description/purpose/
-        # is_terminal from a newer state). Keying off the captured id keeps the
-        # whole sub-dict internally consistent with the snapshot.
+        # Resolve the State OUTSIDE conv_lock (a cache miss runs fsm_loader), from the
+        # fsm_id and state_id CAPTURED in the snapshot, never through
+        # resolve_state_definition(instance): that re-reads current_state, and a
+        # concurrent transition would tear the current_state sub-dict.
         fsm_def = self.get_fsm_definition(fsm_id)
         if state_id not in fsm_def.states:
             raise StateNotFoundError(f"State '{state_id}' not found in FSM '{fsm_id}'")
@@ -454,10 +354,9 @@ class SnapshotsMixin:
             "is_terminal": not current_state.transitions,
         }
         if current_state.role is not None:
-            # plan 32019baf step 22: the NAME of the role this state wears in the definition of
-            # the frame itself (a pushed child answers from its own states); a key that is
-            # absent, never ``None``, for a state with no role, so a roleless snapshot is
-            # byte for byte what it was before roles existed
+            # The role NAME from the definition of the frame itself (a pushed child
+            # answers from its own states); the key is absent, never ``None``, for a
+            # state with no role, so a roleless snapshot keeps its exact keys.
             state_info["role"] = current_state.role
         return {
             "id": conversation_id,

@@ -1,9 +1,6 @@
 """The turn path of ``FSMManager`` (``TurnsMixin``): the turn guard, the locked turn (an
 ``async def`` body, the sync names drive it through ``run_sync``), the lazy locked stream and
-the ERROR handlers.
-
-The ``_lock`` then ``conv_lock`` order and the lazy ``conv_lock`` of the nested stream closure
-are the contracts of the comments below.
+the ERROR handlers. ``conv_lock`` is only ever taken non-blocking here.
 """
 
 from __future__ import annotations
@@ -54,15 +51,10 @@ def _claim_turn(
 ) -> tuple[TurnGate, GateTicket | None]:
     """Claim ``conversation_id`` for one turn under ``manager._lock``; return ``(conv_lock, ticket)``.
 
-    Contract: the one claim of a turn (sync or async) and of a stream's first step; it holds
-    ``_lock`` for the claim only (``_enter_turn``) and lets go of it BEFORE anything else runs.
-    The ticket is what the claim bound to this Context (``None`` for a lock that is not a
-    ``TurnGate``): the turn keeps it and gives the pair to ``_release_turn``, which releases by
-    ticket so the release does not depend on the Context it runs in. A turn the lifetime budget
-    refuses leaves nothing claimed (``_enter_turn`` undid it), writes one ``decision`` event
-    outside every manager lock (``record_budget_spent``, a no-op with the event log off) and
-    raises the ``RunBudgetExceededError``. Any other error is ``_enter_turn``'s.
-    A module function, not a method, so the nested stream closure takes no ``self`` dispatch.
+    The one claim of a turn and of a stream's first step. ``_lock`` is held for the claim
+    only. The ticket goes to ``_release_turn``, so the release does not depend on the
+    Context it runs in. A turn the lifetime budget refuses leaves nothing claimed and
+    writes one ``decision`` event outside every manager lock.
     """
     try:
         with manager._lock:
@@ -82,11 +74,8 @@ def _release_turn(
     conv_lock: TurnGate,
     ticket: GateTicket | None,
 ) -> None:
-    """Undo ``_claim_turn``: drop the id from ``_active_turns`` (taking no lock), then release.
-
-    Contract: ``ticket`` is the one ``_claim_turn`` returned. With a ticket the hold goes by
-    ticket (any Context, any thread); without one (a bare lock) it is a plain ``release()``.
-    """
+    """Undo ``_claim_turn``: drop the id from ``_active_turns`` (taking no lock), then release
+    by ticket (any Context, any thread), or plainly for a bare lock."""
     manager._active_turns.discard(conversation_id)
     if ticket is None:
         conv_lock.release()
@@ -100,15 +89,12 @@ def _turn_arms(
 ) -> Iterator[FSMInstance]:
     """The terminal check, the user message and the error arms of one locked turn or stream.
 
-    Contract: the caller holds ``conv_lock`` and runs its pipeline entry in the block, on the
-    yielded instance. A terminal state raises ``FSMError`` before anything is added. ``message``
-    is added as the user exchange (``None``: a turn with no user message) and popped again by
-    whatever leaves the block with an exception, unless a reply follows it by then. An
-    ``FSMError`` is re-raised as it is and any other ``Exception`` as an ``FSMError`` chained
-    from it, both after the ERROR handlers; an interrupt, a cancel and a ``GeneratorExit`` are
-    re-raised bare with no handler. What else is restored is the rule of the driver body, which
-    differs for ``GeneratorExit``: a closed turn is rolled back whole, an abandoned stream keeps
-    its partial reply. A module function, as ``_claim_turn``.
+    The caller holds ``conv_lock`` and runs its pipeline entry in the block. A terminal state
+    raises ``FSMError`` before anything is added. ``message`` is added as the user exchange
+    and popped again by whatever leaves the block with an exception, unless a reply follows
+    it by then. An ``FSMError`` is re-raised as it is and any other ``Exception`` as an
+    ``FSMError`` chained from it, both after the ERROR handlers; an interrupt, a cancel and
+    a ``GeneratorExit`` are re-raised bare with no handler.
     """
     instance = manager.instances[conversation_id]
     if not manager.resolve_state_definition(instance, conversation_id).transitions:
@@ -138,11 +124,8 @@ def _turn_arms(
 
 
 class TurnsMixin:
-    """The turn path of ``FSMManager``: claim the conversation, run one sync or streamed turn, release it.
-
-    Lock order: ``_lock`` then ``conv_lock``, never the reverse; ``conv_lock`` is only ever
-    taken non-blocking here.
-    """
+    """The turn path of ``FSMManager``: claim the conversation, run one turn or streamed turn,
+    release it."""
 
     if TYPE_CHECKING:
         # Provided by ``FSMManager`` (declared for mypy only).
@@ -165,17 +148,13 @@ class TurnsMixin:
     ) -> GateTicket | None:
         """Claim ``conversation_id`` for one turn; caller holds ``self._lock``.
 
-        Contract: raises ``FSMError`` when a turn is already in flight for this
-        conversation on ANY thread or task (same-thread re-entry included, which the
-        gate alone would let through) or when ``conv_lock`` is held elsewhere. On
-        success ``conv_lock`` is held and the id is in ``_active_turns``, and the
-        ticket of that hold is returned (``None`` for a lock that is not a
-        ``TurnGate``); the caller MUST release both in a ``finally`` through
-        ``_release_turn`` (``_active_turns.discard`` first, taking no lock, then the
-        release by ticket). A conversation with a lifetime
-        budget is charged here, after the claim and before any model call: a spent
-        budget raises ``RunBudgetExceededError`` with the claim UNDONE (the caller's
-        ``finally`` is not armed yet), so nothing is held after the raise.
+        Raises ``FSMError`` when a turn is already in flight for this conversation on ANY
+        thread or task (same-thread re-entry included, which the gate alone would let
+        through) or when ``conv_lock`` is held elsewhere. On success the caller MUST undo
+        the claim in a ``finally`` through ``_release_turn``, with the returned ticket
+        (``None`` for a lock that is not a ``TurnGate``). The lifetime budget is charged
+        here and nowhere else: a spent one raises ``RunBudgetExceededError`` with the
+        claim UNDONE.
         """
         # Turn-level guard against a handler that nests `converse` on its own conversation; never make `conv_lock` a plain lock or take `_lock` in the release path.
         if conversation_id in self._active_turns:
@@ -195,7 +174,7 @@ class TurnsMixin:
             )
         ticket = getattr(conv_lock, "current_ticket", lambda: None)()
         self._active_turns.add(conversation_id)
-        # The lifetime budget is charged here, after the claim and before the first model call; a spent budget undoes the claim before raising, and no event log write under `_lock`.
+        # A spent budget undoes the claim before raising; no event log write under `_lock`.
         budget = self._turn_budgets.get(conversation_id)
         if budget is not None:
             try:
@@ -209,11 +188,8 @@ class TurnsMixin:
     def _handlers_out_of_turn(self, conversation_id: str) -> Iterator[None]:
         """Mark ``conversation_id`` while handlers run with no turn in flight.
 
-        Contract: wraps the handler dispatches that hold the gate and have no ``_active_turns``
-        entry (``update_conversation_context``, ``end_conversation`` and the END pass of a failed
-        start); while the mark is set ``_enter_turn`` refuses a turn on the id (``FSMError``). Takes
-        no lock. A nested dispatch (an END handler that calls ``update_context``) finds the mark
-        already set and leaves it to the outer call: only the call that set it clears it.
+        While the mark is set ``_enter_turn`` refuses a turn on the id. Takes no lock. Only
+        the call that set the mark clears it, so a nested dispatch leaves it.
         """
         outermost = conversation_id not in self._out_of_turn_handlers
         self._out_of_turn_handlers.add(conversation_id)
@@ -227,12 +203,11 @@ class TurnsMixin:
     def process_message(
         self, conversation_id: str, message: str, log: Any = None
     ) -> str:
-        """Process user message with the 2-pass architecture.
+        """Process a user message with the 2-pass turn and return the reply.
 
-        Pass 1: Data extraction + transition evaluation + transition execution
-        Pass 2: Response generation based on final state
-
-        ``run_sync`` over ``aprocess_message``, the one body.
+        Pass 1 extracts data, evaluates transitions and moves the state; Pass 2 writes
+        the reply from the final state. Raises ``FSMError`` for an unknown conversation,
+        a turn already in flight, a terminal state or a failed turn.
         """
         reply: str = run_sync(self.aprocess_message(conversation_id, message, log=log))
         return reply
@@ -241,11 +216,8 @@ class TurnsMixin:
     async def aprocess_message(
         self, conversation_id: str, message: str, log: Any = None
     ) -> str:
-        """The async twin of ``process_message``: the same turn, awaiting every model call.
-
-        The pipeline entry goes through ``acall`` so a patch of ``process`` still intercepts
-        in sync mode.
-        """
+        """The async twin of ``process_message`` and the one body. The pipeline entry goes
+        through ``acall``, so a patch of ``process`` still intercepts in sync mode."""
         return await self._run_locked_turn(
             conversation_id,
             message,
@@ -259,20 +231,8 @@ class TurnsMixin:
     def advance(self, conversation_id: str, log: Any = None) -> AdvanceResult:
         """Run one turn of the current state with no user message.
 
-        The same locked turn as ``process_message`` (turn guard, terminal
-        check, ERROR handlers, error mapping). No user exchange is appended to
-        the history, so a failed step pops none.
-
-        Args:
-            conversation_id: The conversation to advance.
-
-        Returns:
-            The ``AdvanceResult`` of the step.
-
-        Raises:
-            FSMError: unknown conversation, a turn already in flight for it
-                (re-entrant or concurrent), a terminal current state
-                ("Conversation has ended ..."), or a failed step.
+        The same locked turn as ``process_message`` (it raises the same way), with no user
+        exchange appended to the history.
         """
         step: AdvanceResult = run_sync(self.aadvance(conversation_id, log=log))
         return step
@@ -296,16 +256,8 @@ class TurnsMixin:
         log: Any,
         run: Callable[[FSMInstance], Awaitable[_TurnT]],
     ) -> _TurnT:
-        """Claim the conversation, run one turn (an ``async def``: ``process_message`` and
-        ``advance`` drive it through ``run_sync``), release it.
-
-        Contract: ``message`` is the user's text, or ``None`` for a turn with
-        no user message; ``run`` is the pipeline entry for that turn and its
-        return value is returned. Raises ``FSMError`` for an unknown
-        conversation, a turn already in flight, a terminal state, or a failed
-        turn (see ``_process_message_locked``). The turn guard and
-        ``conv_lock`` are always released.
-        """
+        """Claim the conversation, run one turn through ``run`` (the pipeline entry), release
+        it. ``message`` of ``None`` is a turn with no user message."""
         # One locked turn for a message turn and a message-free step; never copy this block for the no-message case.
         conv_lock, ticket = _claim_turn(self, conversation_id)
         # The event log's turn boundary lives here, not in the pipeline; the error is captured as its type by `except BaseException`, never read from `sys.exc_info()`.
@@ -334,15 +286,12 @@ class TurnsMixin:
     def process_message_stream(
         self, conversation_id: str, message: str, log: Any = None
     ) -> Iterator[str]:
-        """Process user message, streaming the Pass 2 response.
+        """Process a user message, streaming the Pass 2 response.
 
-        Pass 1 (extraction + transitions) runs fully.  Pass 2 yields
-        response tokens as they arrive from the LLM.
-
-        This is a thin NON-generator wrapper: it runs the EAGER, lock-free
-        existence check at CALL time (so a created-but-not-yet-iterated stream
-        cannot skip validation) and returns a lazy iterator (``iterate_sync`` over
-        ``aprocess_message_stream``) that does the actual Pass-1/Pass-2 work.
+        Pass 1 (extraction and transitions) runs fully, then Pass 2 yields reply chunks
+        as they arrive. Raises ``FSMError`` at CALL time for an unknown conversation;
+        the returned lazy iterator claims the conversation at its first ``next()`` and
+        raises there for a turn already in flight, a terminal state or a failed turn.
         """
         return iterate_sync(
             self.aprocess_message_stream(conversation_id, message, log=log)
@@ -368,22 +317,8 @@ class TurnsMixin:
         """Run one turn of the current state with no user message, streaming
         the Pass 2 reply.
 
-        The same locked stream turn as ``process_message_stream`` (eager
-        existence check, lazy turn guard, terminal check, ERROR handlers,
-        error mapping). No user exchange is appended to the history, so a
-        failed or abandoned step pops none. A silent state yields no chunk.
-
-        Args:
-            conversation_id: The conversation to advance.
-
-        Returns:
-            A lazy iterator over the reply chunks.
-
-        Raises:
-            FSMError: at call time for an unknown conversation; at the first
-                ``next()`` for a turn already in flight (re-entrant or
-                concurrent), a terminal current state ("Conversation has
-                ended ..."), or a failed step.
+        The same locked stream turn as ``process_message_stream`` (it raises the same
+        way). A silent state yields no chunk.
         """
         return iterate_sync(self.aadvance_stream(conversation_id, log=log))
 
@@ -410,14 +345,9 @@ class TurnsMixin:
     ) -> AsyncGenerator[str, None]:
         """Validate the conversation now, return the lazy locked stream turn (an async generator).
 
-        Contract: ``message`` is the user's text, or ``None`` for a turn with
-        no user message; ``run`` is the pipeline stream entry for that turn.
-        Raises ``FSMError`` at CALL time for an unknown conversation. The
-        returned generator claims the turn guard and ``conv_lock`` at its
-        first ``next()`` and releases both when it finishes, fails or is
-        closed; it raises ``FSMError`` for a turn already in flight, a
-        terminal state, or a failed turn. A never-iterated generator holds
-        nothing.
+        Raises ``FSMError`` at CALL time for an unknown conversation. The generator claims
+        the turn guard and ``conv_lock`` at its first step and releases both when it
+        finishes, fails or is closed. A never-iterated generator holds nothing.
         """
         # One locked stream turn for a message turn and a message-free step; never copy the closure below for the no-message case.
         with self._lock:
@@ -426,12 +356,8 @@ class TurnsMixin:
 
         # The prologue above never touches `conv_lock`: it is taken inside this nested closure so an abandoned generator leaks no lock; never a `self.`-attribute generator.
         async def _stream() -> AsyncGenerator[str, None]:
-            # conv_lock is acquired non-blocking at the FIRST ``next()`` (lazy),
-            # preserving the no-leak-on-abandonment property.  The existence
-            # check runs again implicitly when this grabs
-            # ``self._conversation_locks[conversation_id]`` under ``self._lock`` —
-            # cheap, and it correctly handles a conversation that vanished
-            # between call and first iteration.
+            # The claim repeats the existence check under ``self._lock``, so a
+            # conversation that vanished between the call and the first step is caught.
             conv_lock, ticket = _claim_turn(self, conversation_id)
             # The event log's turn boundary, as in `_run_locked_turn` (see the comment there).
             turn = None
@@ -461,11 +387,7 @@ class TurnsMixin:
         log: Any,
         run: Callable[[FSMInstance], Awaitable[_TurnT]],
     ) -> _TurnT:
-        """Run one turn while holding the per-conversation lock.
-
-        ``message`` of ``None`` is a turn with no user message: no user
-        exchange is appended, so none is popped when the turn fails.
-        """
+        """Run one turn while holding the per-conversation lock."""
         state_id = self.instances[conversation_id].current_state
         log.info(f"Processing turn in state: {state_id}")
         with _turn_arms(self, conversation_id, message, log) as instance:
@@ -479,15 +401,10 @@ class TurnsMixin:
     ) -> None:
         """Run the ERROR-timing handlers for ``exc`` (called from an ``except`` arm).
 
-        Contract: call only from inside an ``except Exception`` / ``except
-        FSMError`` arm, after ``_rollback_user_message``, on the thread that
-        already holds this conversation's ``conv_lock``. Takes no lock of its own
-        (``HandlerSystem`` does its own locking), so the ``_lock -> conv_lock``
-        order is untouched. Never call it for ``KeyboardInterrupt`` /
-        ``SystemExit`` / ``GeneratorExit``. Returns ``None`` when the handlers
-        ran (or none are registered); if an ERROR handler raises, that exception
-        is raised chained ``from exc`` and REPLACES ``exc`` as what the caller
-        sees. The caller re-raises ``exc`` itself when this returns.
+        Call only from an ``except Exception`` or ``except FSMError`` arm, after
+        ``_rollback_user_message``, and never for an interrupt, a cancel or a
+        ``GeneratorExit``. Takes no lock. If an ERROR handler raises, that exception is
+        raised chained ``from exc`` and REPLACES ``exc``.
         """
         try:
             self._pipeline.execute_handlers(
@@ -512,13 +429,10 @@ class TurnsMixin:
     def _rollback_user_message(
         instance: FSMInstance, message: str | None, log: Any
     ) -> None:
-        """Remove last user message from history to avoid duplicates on retry.
+        """Remove the last user message from history so a retry does not duplicate it.
 
-        Called immediately after ``add_user_message`` in error paths, so the
-        last exchange is always the one just added.  We verify it is a user
-        message (not a system reply) before popping. ``message`` of ``None``
-        (a turn that appended no user exchange) pops nothing: the last entry,
-        whatever it is, belongs to an earlier turn.
+        Pops only when the last exchange is a user message (not a reply). ``message`` of
+        ``None`` pops nothing: the last entry belongs to an earlier turn.
         """
         if message is None:
             return

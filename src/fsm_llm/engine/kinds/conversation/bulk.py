@@ -24,19 +24,15 @@ from .surface import _ConversationSurface
 class _BulkFailed(dict):
     """Empty marker returned by ``_abulk_extract_from_instructions`` when the
     bulk call raised. It compares equal to ``{}`` and is falsy, so every caller
-    and the two pinned private call shapes still see "nothing extracted"; the
-    two ``_execute_data_extraction`` call sites read ``isinstance`` first.
+    still sees "nothing extracted"; the call sites read ``isinstance`` first.
 
-    The flag is this marker class: never a ``(dict, bool)`` return or out-parameter (pinned spy signatures), a ``context.metadata`` entry or a ``rejected_corrections`` key.
+    The flag is this marker class: never a ``(dict, bool)`` return or out-parameter,
+    a ``context.metadata`` entry or a ``rejected_corrections`` key.
     """
 
 
 class ConversationBulkMixin(_ConversationSurface):
     """Bulk extraction of the conversation kind."""
-
-    # ----------------------------------------------------------
-    # Pass 1: Field-based extraction (replaces bulk extract_data)
-    # ----------------------------------------------------------
 
     async def _abulk_extract_from_instructions(
         self,
@@ -47,20 +43,14 @@ class ConversationBulkMixin(_ConversationSurface):
     ) -> dict[str, Any]:
         """One bulk call over the state's ``extraction_instructions``.
 
-        Returns the extracted key-value pairs (may be empty), without empty values and without the
-        keys this channel may not write: handler-only, internal-prefixed, secret-looking and the
-        agent marker.
+        Returns the extracted key-value pairs, without empty values and without the keys this
+        channel may not write: handler-only, internal-prefixed, secret-looking and the agent
+        marker. ``user_message`` of ``None`` builds the prompt from the context the state may
+        read and the recent conversation; the request carries ``None``, never ``""``.
 
-        ``user_message`` of ``None`` (a turn with no user message) builds the prompt from the
-        context the state may read and the recent conversation; the request carries ``None`` (the
-        LLM layer sends the neutral instruction), never ``""``, which is a message the user sent
-        empty.
-
-        Failure: any exception from the call is a WARNING and the return is the ``_BulkFailed``
-        marker, so the turn goes on with ``extraction_failed=True``. That includes the
-        ``LLMResponseError`` for a reply cut off at ``max_tokens`` that is not valid JSON: the turn
-        does NOT fail. A cut reply that still parses is committed as is. Neither case enters the
-        cut-off record (``record_cut_off``).
+        Any exception from the call (a cut reply that does not parse included) is a WARNING
+        and the return is the ``_BulkFailed`` marker, so the turn goes on with
+        ``extraction_failed=True``.
         """
         log = logger.bind(conversation_id=conversation_id)
         prompt_context: dict[str, Any] | None = None
@@ -97,9 +87,8 @@ class ConversationBulkMixin(_ConversationSurface):
             f"{present_in}. Use descriptive snake_case key names."
         )
 
-        # The state's role model when it names one, else the conversation's interface itself
-        # (plan 32019baf, step 10). Outside the `try`: a role the catalog cannot serve is a
-        # loud error, never a failed bulk pass.
+        # Outside the `try`: a role the catalog cannot serve is a loud error, never a failed
+        # bulk pass.
         llm = self._services.llm_for(instance, state)
 
         # Bulk extraction goes through the public `extract_bulk_data` of the interface, never a cast and a private call of one concrete class.
@@ -113,9 +102,8 @@ class ConversationBulkMixin(_ConversationSurface):
                 async with allm_call(llm, "data_extraction", request) as call:
                     response = await acall(llm, "extract_bulk_data", request)
                     await call.aresponse(response)
-            # Filter out None/empty values — extract_bulk_data returns the
-            # extraction verbatim; this merge-time filtering is this
-            # caller's own concern, not the LLM interface's.
+            # `extract_bulk_data` returns the extraction verbatim: the None and empty values
+            # are dropped here.
             # User text steers this channel, so it never plants the agent marker, a secret-named, internal-prefixed or handler-only key; declared names get no exemption.
             handler_only = self._handler_only_keys(instance)
             return {

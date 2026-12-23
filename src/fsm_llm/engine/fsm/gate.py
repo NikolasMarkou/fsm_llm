@@ -6,27 +6,10 @@ a child task, an ``asyncio.to_thread`` worker and a ``copy_context().run`` threa
 a tool thread) inherit it and re-enter; a sibling task and a plain ``Thread`` (empty Context) do
 not.
 
-Interface contract:
-    - ``TurnGate(conversation_id=None)``: the id only names the conversation in a refusal.
-    - ``acquire(blocking=True, timeout=-1) -> bool``: the owner re-enters (a depth count) and gets
-      True. A second owner with ``blocking=False`` gets False at once and never waits. A blocking
-      second owner on a plain thread waits for the holder to release, bounded by ``timeout`` when
-      it is not negative (False on expiry). A blocking second owner on the thread of an event loop
-      whose holder was taken on that loop raises ``ConversationBusyError`` at once, whatever the
-      timeout: the wait could never end, the loop is what would release it. There is no async
-      acquire: a turn that finds the gate held is refused by its caller. Waiting threads are
-      served in arrival order and the LAST release hands the gate to the first of them directly
-      (it is never free in between), so the thread that just released cannot take it back before
-      a waiter ran: a lock released and retaken in a tight loop must not starve a reader.
-    - ``release(ticket=None) -> None``: one hold. With no ticket it is the hold of the current
-      Context. With the ticket ``current_ticket()`` returned after the ``acquire`` it works from
-      any Context and any thread, so a stream's ``finally`` may run in an asyncgen finalizer.
-      Failure: ``RuntimeError`` when the Context (or the ticket) is not the owner.
-    - ``locked() -> bool``; ``current_ticket() -> GateTicket | None`` (this Context's owner
-      ticket); ``with gate:`` is a blocking ``acquire`` then ``release``.
-    - Nothing here logs, imports a conversation or calls out while the mutex is held. The binding
-      is only ever ``set`` to a new tuple, never reset with a token (a token raises ``ValueError``
-      in another Context), and a released ticket drops out of the tuple at the next ``acquire``.
+There is no async acquire: a turn that finds the gate held is refused by its caller. Nothing
+here logs or calls out while the mutex is held. The binding is only ever ``set`` to a new
+tuple, never reset with a token (a token raises ``ValueError`` in another Context), and a
+released ticket drops out of the tuple at the next ``acquire``.
 """
 
 from __future__ import annotations
@@ -78,7 +61,8 @@ def _running_loop_thread() -> int | None:
 
 
 class TurnGate:
-    """A re-entrant lock owned by a ticket (the module docstring is the contract)."""
+    """A re-entrant lock owned by a ticket; ``with gate:`` is a blocking ``acquire`` then
+    ``release``. ``conversation_id`` only names the conversation in a refusal."""
 
     def __init__(self, conversation_id: str | None = None) -> None:
         self._conversation_id = conversation_id  # only for the refusal message
@@ -105,6 +89,14 @@ class TurnGate:
         self._cond.notify_all()
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        """Take one hold; the owner re-enters (a depth count) and gets True.
+
+        A second owner with ``blocking=False`` gets False at once. A blocking second owner on
+        a plain thread waits in arrival order, bounded by ``timeout`` seconds when it is not
+        negative (False on expiry). On the thread of an event loop whose holder was taken on
+        that loop it raises ``ConversationBusyError`` at once, whatever the timeout: the loop
+        is what would release it.
+        """
         deadline = None if timeout < 0 else time.monotonic() + timeout
         with self._cond:
             mine = self._mine()
@@ -152,6 +144,12 @@ class TurnGate:
             self._hand_over()
 
     def release(self, ticket: GateTicket | None = None) -> None:
+        """Release one hold: the current Context's, or that of *ticket* from any Context and
+        any thread (a stream's ``finally`` may run in an asyncgen finalizer).
+
+        ``RuntimeError`` when the Context (or the ticket) is not the owner. The LAST release
+        hands the gate to the oldest waiter directly, so the releaser cannot retake it first.
+        """
         with self._cond:
             held = self._mine() if ticket is None else ticket
             if held is None or held is not self._owner:
@@ -166,6 +164,7 @@ class TurnGate:
         return self._owner is not None
 
     def current_ticket(self) -> GateTicket | None:
+        """This Context's owner ticket, or ``None`` when it does not hold the gate."""
         return self._mine()
 
     def __enter__(self) -> TurnGate:

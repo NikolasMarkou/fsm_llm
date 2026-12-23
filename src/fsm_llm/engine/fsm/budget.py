@@ -3,26 +3,7 @@
 ``FSMManager`` keeps one ``TurnBudget`` per manager conversation id that was given a limit, so
 the root conversation and every pushed frame each have their own. Only
 ``TurnsMixin._enter_turn`` charges it; ``FSMManager.turn_budget_spent`` and
-``turn_budget_steps`` read it.
-
-Interface contract:
-    - ``TurnBudget(max_steps, max_seconds)``: the private record. ``started`` is the
-      ``_monotonic()`` reading at creation, ``steps_taken`` the turns charged so far,
-      ``exempt`` the state ids in which a spent clock does not forbid a turn.
-      ``spent() -> "seconds" | "steps" | None`` names the budget that forbids the NEXT turn
-      (seconds first when both are spent, as ``run_until_terminal`` reports them); ``charge()``
-      raises ``RunBudgetExceededError(budget, limit, steps_taken)`` when ``spent()`` names one,
-      and otherwise counts one turn. No lock of its own: the caller of ``_enter_turn`` holds the
-      manager ``_lock``.
-    - ``open_budget(max_steps, max_seconds) -> TurnBudget | None``: ``None`` when both limits are
-      ``None``, so a conversation with no limit has no record.
-    - ``check_turn_limits(max_steps, max_seconds)``: the validator of a lifetime limit, each
-      ``None`` or valid (``ValueError`` otherwise).
-    - ``_check_run_budgets(max_steps, max_seconds)``: the validator of a per-call run budget,
-      the one definition of "a valid limit".
-    - ``_check_dwell_steps(dwell_steps)``: the validator of a run loop's ``dwell_steps``,
-      ``None`` or an ``int`` of at least 2 (``ValueError`` otherwise).
-    - ``_monotonic``: the clock of the seconds budget; a test binds a stand-in on this module.
+``turn_budget_steps`` read it. ``_check_run_budgets`` is the one definition of "a valid limit".
 """
 
 from __future__ import annotations
@@ -45,9 +26,8 @@ class EndedFrameOffer(int):
 def _check_run_budgets(max_steps: int, max_seconds: float | None) -> None:
     """Validate the budgets of a bounded run; raise ``ValueError`` if invalid.
 
-    Contract: ``max_steps`` must be an ``int`` (not a ``bool``) of at least 1;
-    ``max_seconds`` must be ``None`` or an ``int`` or ``float`` (not a
-    ``bool``) above 0 (NaN is refused).
+    ``max_steps`` must be an ``int`` (not a ``bool``) of at least 1; ``max_seconds`` must
+    be ``None`` or an ``int`` or ``float`` (not a ``bool``) above 0 (NaN is refused).
     """
     if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1:
         raise ValueError(f"max_steps must be an integer >= 1, got {max_steps!r}")
@@ -64,8 +44,8 @@ def _check_run_budgets(max_steps: int, max_seconds: float | None) -> None:
 def _check_dwell_steps(dwell_steps: int | None) -> None:
     """Validate the ``dwell_steps`` of a bounded run; raise ``ValueError`` if invalid.
 
-    Contract: ``None`` (the dwell rule off) or an ``int`` (not a ``bool``) of at least 2: one
-    step that changed nothing is an ordinary retry, so the shortest stall the rule names is two.
+    ``None`` (the dwell rule off) or an ``int`` (not a ``bool``) of at least 2: one step that
+    changed nothing is an ordinary retry, so the shortest stall the rule names is two.
     """
     if dwell_steps is not None and (
         isinstance(dwell_steps, bool)
@@ -80,8 +60,7 @@ def _check_dwell_steps(dwell_steps: int | None) -> None:
 def check_turn_limits(max_steps: int | None, max_seconds: float | None) -> None:
     """Validate the lifetime limits of a conversation; each is ``None`` or a valid limit.
 
-    Contract: the same rules as ``_check_run_budgets`` (it is called for each given limit, so
-    the messages are the same), ``ValueError`` for the first invalid one; ``None`` passes.
+    The rules and messages of ``_check_run_budgets``; ``ValueError`` for the first invalid one.
     """
     if max_steps is not None:
         _check_run_budgets(max_steps, None)
@@ -92,7 +71,12 @@ def check_turn_limits(max_steps: int | None, max_seconds: float | None) -> None:
 # One private budget record per manager conversation id, charged in `_enter_turn` only; never keep the count in context, a snapshot, a session or a record shared with a parent.
 @dataclass
 class TurnBudget:
-    """The limits and the count of one conversation (see the module docstring)."""
+    """The limits and the count of one conversation.
+
+    ``started`` is the ``_monotonic()`` reading at creation, ``steps_taken`` the turns charged
+    so far, ``exempt`` the state ids in which a spent clock does not forbid a turn. No lock of
+    its own: the caller of ``_enter_turn`` holds the manager ``_lock``.
+    """
 
     max_steps: int | None
     max_seconds: float | None

@@ -24,11 +24,9 @@ from fsm_llm.core.definitions import (
 def _response_temperature(instance: FSMInstance) -> float | None:
     """The conversation's Pass-2 sampling temperature, or ``None``.
 
-    Contract: returns ``context.data[CONTEXT_KEY_RESPONSE_TEMPERATURE]``
-    unchanged (``None`` when absent). Every Pass-2 request (sync, stream,
-    greeting) carries it, and ``ResponseGenerationRequest`` refuses a value
-    that is not a number in [0, 2] (a bool or a string included), so a bad
-    value fails the turn instead of being dropped or coerced.
+    ``context.data[CONTEXT_KEY_RESPONSE_TEMPERATURE]`` unchanged. Every Pass-2 request
+    carries it and ``ResponseGenerationRequest`` refuses a bad value, so it fails the
+    turn instead of being dropped or coerced.
     """
     # The per-conversation Pass 2 temperature travels on the request, so an injected interface gets it too; never coerce or drop a bad value.
     value: float | None = instance.context.data.get(CONTEXT_KEY_RESPONSE_TEMPERATURE)
@@ -47,8 +45,7 @@ def _record_transition_classification(
 def _is_silent(state: State) -> bool:
     """True when ``state`` says nothing: ``response_instructions`` is ``""``.
 
-    ``None`` (the field left out) is not silent: that state gets a default
-    reply prompt. Read by the three Pass-2 entries (sync, stream, greeting).
+    ``None`` (the field left out) is not silent: that state gets a default reply prompt.
     """
     return state.response_instructions is not None and not state.response_instructions
 
@@ -58,24 +55,14 @@ _NOT_CAPTURED: Any = object()
 
 @dataclasses.dataclass(slots=True)
 class _TurnSnapshot:
-    """The in-memory instance state a failed turn rolls back (internal).
+    """The in-memory instance state a failed turn rolls back: the ONE list of it.
 
-    Interface contract: ``capture(instance, whole_turn=True)`` records ``current_state`` and
-    deep-copies ``context.data`` and ``context.metadata``. The whole-turn form (the default)
-    also deep-copies ``context.working_memory``, keeps the three introspection records
-    ``last_extraction_response``, ``last_transition_decision`` and ``last_response_generation``
-    (references: a turn replaces them by assignment, never in place) and the conversation
-    history: a copy of ``exchanges`` and the ``summary`` as they stand at the capture (the
-    manager has already added the user message of a message turn). A copy and not a length,
-    because adding a reply trims the oldest exchanges into the summary. ``whole_turn=False`` is
-    the per-transition snapshot, which keeps none of these, so its restore leaves the records
-    the turn has set and the history alone.
-
-    ``restore(instance)`` puts the captured values back: ``data``, ``metadata`` and
-    ``exchanges`` are refilled in place, the rest rebound, ``current_state`` reassigned. A
-    restore leaves the turn's user message in place: the manager arms pop it. Neither call
-    raises beyond what ``copy.deepcopy`` raises. The one list of what a turn can roll back
-    lives here; the callers keep their own try shapes.
+    ``capture`` records ``current_state`` and deep-copies ``context.data`` and
+    ``context.metadata``. The whole-turn form (the default) also keeps the working memory,
+    the three introspection records and the history (a copy of ``exchanges`` and the
+    ``summary``, the user message of a message turn included). ``whole_turn=False`` is the
+    per-transition snapshot, which keeps none of these. ``restore`` leaves the turn's user
+    message in place: the manager arms pop it.
     """
 
     state: str
@@ -110,15 +97,11 @@ class _TurnSnapshot:
             last_response_generation=(
                 instance.last_response_generation if whole_turn else _NOT_CAPTURED
             ),
-            # The whole-turn snapshot holds the HISTORY too (D-002 of plan 8525c797, review
-            # round): an interrupt that lands after Pass 2 added the reply restored the state
-            # and kept both the user message and the reply, so a retry ran on a stale reply.
-            # Do NOT capture a length and truncate to it (adding a reply trims the oldest
-            # exchanges into `summary`, so a length cuts the wrong entries and the summary keeps
-            # the trimmed text: copy the list and the summary), do NOT restore it in the
-            # per-transition snapshot, and do NOT pop the user message here (the manager arms
-            # do, only while it is the last entry). The stream body has no restore for
-            # GeneratorExit, so an abandoned stream keeps its partial reply.
+            # The whole-turn snapshot holds the HISTORY too, so an interrupt after Pass 2
+            # added the reply leaves no stale reply for a retry. Do NOT capture a length and
+            # truncate to it (adding a reply trims the oldest exchanges into `summary`: copy
+            # the list and the summary), do NOT restore it in the per-transition snapshot, and
+            # do NOT pop the user message here (the manager arms do).
             exchanges=(
                 [dict(e) for e in instance.context.conversation.exchanges]
                 if whole_turn
@@ -132,11 +115,9 @@ class _TurnSnapshot:
     def restore_turn_records(self, instance: FSMInstance) -> None:
         """Put back only ``last_transition_decision`` and ``last_response_generation``.
 
-        For a turn whose Pass 1 raised an ``Exception``: Pass 1 keeps what it
-        committed (the whole ``restore`` would wipe it), but these two records
-        are pure introspection the turn start already cleared, so the failed
-        turn leaves the previous turn's. A per-transition snapshot holds none
-        and this does nothing.
+        For a turn whose Pass 1 raised an ``Exception``: Pass 1 keeps what it committed, but
+        these two records were cleared at the turn start, so the failed turn leaves the
+        previous turn's. A per-transition snapshot holds none and this does nothing.
         """
         if self.working_memory is not _NOT_CAPTURED:
             instance.last_transition_decision = self.last_transition_decision
@@ -160,13 +141,10 @@ class _TurnSnapshot:
 
 @dataclasses.dataclass(slots=True)
 class _TurnRecord:
-    """What one turn of ``MessagePipeline._run_turn`` did (internal, not exported).
+    """What one turn of ``MessagePipeline._run_turn`` did; returned only when it succeeded.
 
-    Contract: created by ``_run_turn`` with ``state_before`` set and filled as
-    the turn runs; returned only when the turn succeeded. ``transition_outcome``
-    is ``None`` when no evaluation ran (terminal state). ``response`` is the
-    Pass-2 text, or ``None`` when the turn ended on a silent state. A failed
-    turn raises and returns no record.
+    ``transition_outcome`` is ``None`` when no evaluation ran (terminal state). ``response``
+    is the Pass-2 text, or ``None`` when the turn ended on a silent state.
     """
 
     state_before: str

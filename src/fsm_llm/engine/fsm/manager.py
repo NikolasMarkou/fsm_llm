@@ -1,12 +1,11 @@
 """``FSMManager``: the conversation lifecycle of the 2-pass engine.
 
 It owns the conversation instances, their per-conversation locks and the FSM definition cache,
-and delegates message processing to ``MessagePipeline``. Thread-safe per conversation (see
-docs/architecture.md).
+and delegates message processing to ``MessagePipeline``. This module is the shell; the start,
+turn and read paths are the mixins of ``starts.py``, ``turns.py`` and ``snapshots.py``.
 
-This module is the shell: the constructor, the definition cache, end and context update. The
-start path is ``StartsMixin`` (``starts.py``), the turn path ``TurnsMixin`` (``turns.py``), the
-reads, snapshots and restore seed ``SnapshotsMixin`` (``snapshots.py``).
+Lock order: ``_lock``, then a conversation's ``TurnGate`` (``conv_lock``), never the reverse.
+Under ``_lock`` a gate is taken only without waiting.
 """
 
 from __future__ import annotations
@@ -71,7 +70,9 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     """Conversation lifecycle orchestrator.
 
     Manages instances, thread-safe locking, and FSM definition caching.
-    Delegates 2-pass message processing to :class:`MessagePipeline`.
+    Delegates 2-pass message processing to :class:`MessagePipeline`. One turn per
+    conversation at a time: a second one is refused with ``FSMError``, never queued.
+    It knows nothing of a stack: a pushed frame is one more conversation.
     """
 
     def __init__(
@@ -96,19 +97,17 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     ):
         """Create the manager.
 
-        ``executors`` is a ``{kind_name: StateExecutor}`` map (or a list of executors, each naming
-        its ``kind``) for THIS manager's pipeline only; it overrides the module table of
-        ``engine/kinds/registry.py`` (``engine.kinds.check_executors``: ``TypeError`` for a bad
-        value, ``ValueError`` for an unknown kind name). ``targets`` is the ``TargetResolver`` of
-        the ``call`` kind (``engine.kinds.targets.check_targets``: ``TypeError`` for a value with no
-        callable ``resolve_target``). ``roles`` is the ``RoleCatalog`` behind the names of the roles
-        of a definition (``engine.roles.check_roles``: ``TypeError`` for any other value); a bare
-        manager does not check a definition against it (``API`` does, at its entries). ``tools`` is a
-        ``ToolRegistry`` (``engine.kinds.primitives.check_tools``: ``TypeError`` for anything else)
-        whose tools are targets of a ``call`` state by name; with no ``targets`` the pipeline gets a
-        one-purpose ``ToolTargets``, and a different registry beside ``roles=`` (whose catalog tools
-        are the default source) is a ``ValueError``. All four are keyword-only and handed to the
-        pipeline.
+        ``llm_interface`` is required. The four keyword-only arguments are handed to the
+        pipeline; a value of the wrong type is a ``TypeError``:
+
+        - ``executors``: a ``{kind_name: StateExecutor}`` map (or a list of executors, each
+          naming its ``kind``) for THIS manager only; it overrides the module table
+          (``ValueError`` for an unknown kind name).
+        - ``targets``: the ``TargetResolver`` of the ``call`` kind.
+        - ``roles``: the ``RoleCatalog`` behind the role names of a definition. A bare
+          manager does not check a definition against it (``API`` does, at its entries).
+        - ``tools``: a ``ToolRegistry`` whose tools are targets of a ``call`` state by name.
+          A different registry beside the one of ``roles=`` is a ``ValueError``.
 
         ``handler_error_mode`` (default ``None``: ``continue``) configures the manager's own
         ``HandlerSystem``; a ``ValueError`` when given beside ``handler_system``, whose own mode
@@ -145,7 +144,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         self._lock = threading.Lock()
         # Per-conversation locks to prevent concurrent mutations on the same instance
         self._conversation_locks: dict[str, TurnGate] = {}
-        # Conversation ids with a turn in flight (D-018 re-entrancy guard). Added
+        # Conversation ids with a turn in flight (the re-entrancy guard). Added
         # under ``_lock`` after ``conv_lock`` is acquired; discarded WITHOUT any
         # lock in the ``finally`` (a lone ``set.discard`` is atomic under the GIL).
         self._active_turns: set[str] = set()
@@ -153,12 +152,11 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         # a turn (no ``_active_turns`` entry, which ``peek_turn`` reports as "turn in flight").
         # ``_enter_turn`` refuses a turn on such an id, so a handler cannot start a nested turn
         # of the same frame (a turn that first pushes a call child runs on the child's id and
-        # is not refused, D-016). Set and discarded by the dispatching call, taking no lock.
+        # is not refused). Set and discarded by the dispatching call, taking no lock.
         self._out_of_turn_handlers: set[str] = set()
-        # Lifetime turn budgets (plan 5a6a1f80 D-010, ``budget.py``): one record per manager
-        # conversation id that was given a limit. Written under ``_lock`` with the instance,
-        # charged in ``_enter_turn``, dropped with the instance; a conversation with no limit
-        # has no entry.
+        # Lifetime turn budgets (``budget.py``): one record per manager conversation id that
+        # was given a limit. Written under ``_lock`` with the instance, charged in
+        # ``_enter_turn``, dropped with the instance.
         self._turn_budgets: dict[str, TurnBudget] = {}
 
         # Cache and instance management
@@ -300,9 +298,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     ) -> State:
         """The full ``State`` of the instance's current state.
 
-        ``API.get_current_state(conversation_id)`` returns only the state id; the two have
-        different names because their return types differ. A cache miss runs ``fsm_loader``, so
-        never call it under ``conv_lock`` for a read.
+        A cache miss runs ``fsm_loader``, so never call it under ``conv_lock`` for a read.
         """
         return self._pipeline.get_state(instance, conversation_id)
 
@@ -311,9 +307,8 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         """Hold a conversation between two turns for the upkeep of a program frame, after
         deleting the keys of *drop* and their provenance digests (reserved keys stay).
 
-        Contract: taken without waiting, as a turn takes it, so a conversation another thread
-        holds is refused (``FSMError``) before anything is touched; what runs inside may read
-        and update it again.
+        Taken without waiting, so a conversation another thread holds is refused
+        (``FSMError``) before anything is touched.
         """
         with self._lock:
             instance, conv_lock = _conversation_entry(
@@ -338,15 +333,17 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def update_conversation_context(
         self, conversation_id: str, context_update: dict[str, Any], log: Any = None
     ) -> None:
-        """Update conversation context data."""
+        """Update conversation context data and run the CONTEXT_UPDATE handlers.
+
+        Raises ``FSMError`` for an unknown conversation or one that is being processed
+        (never waits). A handler that fails rolls back only the keys this call wrote.
+        """
         if not isinstance(context_update, dict):
             raise FSMError("context_update must be a dictionary")
 
         with self._lock:
-            # L11: an instance present with no per-conversation lock is a broken
-            # create-together / remove-together invariant. Fail loud instead of
-            # silently proceeding with an UNLOCKED write (which would race the
-            # 2-pass write path): missing_lock="raise", as in _read_under_lock.
+            # An instance with no per-conversation lock is a broken invariant: fail
+            # loud (missing_lock="raise"), never proceed with an UNLOCKED write.
             instance, conv_lock = _conversation_entry(
                 self, conversation_id, missing_lock="raise"
             )
@@ -384,9 +381,8 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
                     ),
                 )
         finally:
-            # The gate is ticket-owned: a cleanup never frees it, so this release cannot meet
-            # a released lock. A mismatched release is a defect and surfaces, as at the
-            # other release sites (no swallow).
+            # The gate is ticket-owned: a cleanup never frees it. A mismatched release is a
+            # defect and surfaces (no swallow).
             conv_lock.release()
 
     # ----------------------------------------------------------
@@ -396,13 +392,9 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def _cleanup_conversation_resources(self, conversation_id: str) -> None:
         """Drop the manager's records of one conversation, running no handler.
 
-        Contract: under ``_lock`` it pops the instance, the per-conversation gate and the turn
-        budget of *conversation_id*; an unknown id is a no-op and nothing raises. It runs no END
-        handler, writes no log line and knows nothing of a call mark (those belong to the API stack,
-        see ``API.end_conversation``). Callers: the failed-start arms of ``starts.py``,
-        ``end_conversation`` after its handlers, and, on purpose, the API's interrupt teardown of a
-        half-restored conversation (``_abandon_half_restored`` and
-        ``_rollback_push(run_end_handlers=False)``), which must run no handler. Thread-safe.
+        Pops the instance, the gate, the turn budget and the frame bindings under ``_lock``;
+        an unknown id is a no-op. The API's teardown of a half-restored conversation calls
+        it on purpose: that must run no END handler.
         """
         with self._lock:
             self.instances.pop(conversation_id, None)
@@ -413,13 +405,10 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def detach_conversations(self, conversation_ids: Sequence[str]) -> None:
         """Drop the records of the frames of one stack at once, running no handler.
 
-        Contract (caller: ``API.detach``): under ONE ``_lock`` hold it refuses with ``FSMError``,
-        dropping nothing, when any of *conversation_ids* has a turn or an ``update_context`` or END
-        handler in flight or its gate is held by another owner. Every gate is taken WITHOUT waiting
-        while ``_lock`` is held (the turn's own order, ``_lock -> conv_lock``), so no turn can start
-        between the check and the drop and nothing ever waits. Then the instance, gate and turn
-        budget of every id are popped (an unknown id is skipped) and the gates it took are released
-        after ``_lock``. Writes no log line and knows nothing of a stack or a call mark.
+        For ``API.detach``. Under ONE ``_lock`` hold it refuses with ``FSMError``, dropping
+        nothing, when any of *conversation_ids* has a turn or an ``update_context`` or END
+        handler in flight or its gate is held by another owner. Every gate is taken WITHOUT
+        waiting, so no turn can start between the check and the drop.
         """
         taken: list[TurnGate] = []
         try:
@@ -449,11 +438,8 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def turn_budget_spent(self, conversation_id: str) -> str | None:
         """Name the lifetime budget that forbids the next turn of ``conversation_id``.
 
-        Contract: ``"seconds"`` or ``"steps"`` (seconds first when both are spent), or ``None``
-        for a conversation with no limit, an unknown or ended id, or a budget with room left.
-        Reads one record and takes no lock; the answer is a fact of the record, not of the
-        text of any ``RunBudgetExceededError``, so a driver can tell its own frame's budget from
-        another one's.
+        ``"seconds"`` or ``"steps"`` (seconds first), or ``None`` for no limit, an unknown id
+        or a budget with room left. Takes no lock.
         """
         budget = self._turn_budgets.get(conversation_id)
         if budget is None:
@@ -480,10 +466,8 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def turn_budget_steps(self, conversation_id: str) -> int | None:
         """Count the turns charged to ``conversation_id`` so far (its lifetime count).
 
-        Contract: the number of turns the budget has counted (a rolled-back turn included,
-        the greeting never), or ``None`` for a conversation with no limit, an unknown or
-        ended id. Reads one record and takes no lock; the same fact ``turn_budget_spent``
-        judges, so a driver that traces or reports steps reads it here and keeps no count.
+        A rolled-back turn is counted, the greeting never. ``None`` for a conversation with
+        no limit or an unknown id. Takes no lock.
         """
         budget = self._turn_budgets.get(conversation_id)
         return None if budget is None else budget.steps_taken
@@ -491,13 +475,10 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def peek_turn(self, conversation_id: str) -> tuple[str, bool] | None:
         """The current state and whether a turn is in flight for ``conversation_id``.
 
-        Contract: ``(current_state, turn_in_flight)``, or ``None`` for an unknown or ended id.
-        Taken under ``_lock`` only and NEVER under or toward a conversation lock, so it neither
-        waits for a turn (a thread) nor raises for one (a sibling task): this is the one read
-        ``settle`` makes of a frame it must not disturb. The pair is a point-in-time fact of
-        two attributes, not one consistent snapshot of a running turn: a caller that acts on
-        ``turn_in_flight == False`` accepts that a turn may start right after (the next settle
-        heals what that leaves).
+        ``(current_state, turn_in_flight)``, or ``None`` for an unknown or ended id. Taken
+        under ``_lock`` only and NEVER under or toward a conversation lock, so it neither waits
+        for a turn nor raises for one: the one read ``settle`` makes of a frame it must not
+        disturb. A point-in-time pair: a turn may start right after it returns.
         """
         with self._lock:
             instance = self.instances.get(conversation_id)
@@ -507,15 +488,20 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
 
     @with_conversation_context
     def end_conversation(self, conversation_id: str, log: Any = None) -> None:
-        """End conversation and clean up resources."""
+        """Run the END_CONVERSATION handlers, then drop the conversation's records.
+
+        Waits for a running turn at most ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS`` and then
+        raises ``ConversationBusyError`` with nothing changed. Raises ``FSMError`` for an
+        unknown id or one another end removed meanwhile. The records are dropped even when
+        a handler raises.
+        """
         with self._lock:
             instance, conv_lock = _conversation_entry(
                 self, conversation_id, missing_lock="unlocked"
             )
 
-        # Acquire per-conversation lock to ensure no concurrent process_message.
-        # Use timeout to prevent indefinite blocking if a thread is stuck.
-        # On timeout refuse with FSMError and leave the instance and its lock untouched; never proceed with the cleanup under a live turn.
+        # The wait for the turn is bounded: on timeout refuse and leave the instance and its
+        # lock untouched; never proceed with the cleanup under a live turn.
         if conv_lock is not None:
             self._acquire_or_refuse(conv_lock, conversation_id)
             # Re-check lock-free after the wait that `instances` still holds this very instance (another end may have run); never take `_lock` under `conv_lock`.
@@ -528,9 +514,8 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             with self._handlers_out_of_turn(conversation_id):
                 self._execute_handlers(HandlerTiming.END_CONVERSATION, conversation_id)
         finally:
-            # Clean up while holding conv_lock to prevent race with process_message.
-            # Lock ordering is safe: process_message uses non-blocking conv_lock
-            # acquisition, so _lock→conv_lock never creates circular wait.
+            # Clean up while holding conv_lock. Taking `_lock` here is safe: a turn takes
+            # conv_lock non-blocking under `_lock`, so no circular wait can form.
             self._cleanup_conversation_resources(conversation_id)
             if conv_lock is not None:
                 conv_lock.release()
@@ -539,9 +524,8 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def prune_orphaned_locks(self) -> list[str]:
         """Remove locks for conversations that no longer have active instances.
 
-        Pure lock bookkeeping: no handler runs and no conversation ends. Not
-        to be confused with ``API.cleanup_stale_conversations``, the idle-time
-        reaper that ends conversations. Returns the pruned conversation ids.
+        Pure lock bookkeeping: no handler runs and no conversation ends. Returns the
+        pruned conversation ids.
         """
         with self._lock:
             stale_ids = [

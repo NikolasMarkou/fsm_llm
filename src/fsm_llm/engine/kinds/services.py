@@ -1,15 +1,9 @@
 """What an executor may ask of the turn pipeline: ``_PipelineServices`` (a ``Protocol``).
 
-The kind executors live BELOW ``engine/turn/`` (the pipeline imports them, never the reverse),
-so an executor cannot name ``MessagePipeline``. It receives the pipeline as the ``pipeline``
-argument of ``extract`` and ``after_transition`` and reads the members listed here, nothing
-else.
-
-Interface contract: a structural type, never instantiated and never imported at run time by
-``engine/turn/`` (mypy checks that ``MessagePipeline`` satisfies it, because the turn calls
-``executor.extract(self, ...)``). A member is added here only when an executor reads it; a
-member nothing reads is removed. ``_apply_context_scope`` is a static method of the pipeline
-(Pass 2 owns it); the others are the pipeline's attributes and methods of the same name.
+The kind executors live BELOW ``engine/turn/``, so an executor cannot name
+``MessagePipeline``. It receives the pipeline as the ``pipeline`` argument of ``extract`` and
+``after_transition`` and reads the members listed here, nothing else. A member is added here
+only when an executor reads it; a member nothing reads is removed.
 """
 
 from __future__ import annotations
@@ -45,11 +39,10 @@ class _PipelineServices(Protocol):
     data_extraction_prompt_builder: DataExtractionPromptBuilder
     field_extraction_prompt_builder: FieldExtractionPromptBuilder
     fsm_resolver: Callable[[str], FSMDefinition]
-    # The resolver of the `call` kind, read by its executor (plan baa37f40, D-021); None when
-    # the pipeline was given none.
+    # The resolver of the `call` kind; None when the pipeline was given none.
     target_resolver: TargetResolver | None
     # The one tool source of the pipeline (`tools=`, else the role catalog's registry), the
-    # primitives a `call` state may name (plan 31d45e86, step 6); None when there is none.
+    # primitives a `call` state may name; None when there is none.
     tools: ToolSource | None
 
     # The resolver and tool source of one conversation: the two above, or a program frame's
@@ -59,8 +52,7 @@ class _PipelineServices(Protocol):
     ) -> tuple[TargetResolver | None, ToolSource | None]: ...
 
     # The interface of the extraction calls of a state: the conversation's own, or the one its
-    # role names (plan 32019baf, step 10). The conversation executor reads this, never
-    # `llm_interface`.
+    # role names. The conversation executor reads this, never `llm_interface`.
     def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface: ...
 
     # The role of a state in the definition of its instance (None: no role); the conversation

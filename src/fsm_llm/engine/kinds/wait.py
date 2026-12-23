@@ -1,23 +1,15 @@
 """``WaitExecutor``: the wait kind. Pass 1 decides, ``settle`` applies.
 
 A state with ``State.wait`` stops the run until a NOTICE of its name arrives (``API.notify``). As
-for the call and parallel kinds, Pass 1 (and the arrival in the state) only DECIDES: it writes the
-handler-only ``running`` record ``{status, state, mode: wait}``, which rolls back with the turn,
-and reads no notice (the inbox is the ``API``'s). ``settle`` (``engine/api/notices.py``,
-``settle_wait``) takes a matching queued notice after the turn committed.
+for the call kind (``call.py``), Pass 1 and the arrival only DECIDE: they write the ``running``
+record ``{status, state, mode: wait}`` and read no notice (the inbox is the ``API``'s).
+``settle_wait`` (``engine/api/notices.py``) takes a matching queued notice after the turn
+committed.
 
-Interface contract: ``WAIT_MODE`` is the ``mode`` of the record. ``WaitExecutor`` skips a record
-that belongs to the state (``record_belongs``, any status) and otherwise writes the running record
-in Pass 1 and on arrival (``commit_arrival``), so the end settle of the turn that enters the state
-can take a notice sent before it. No model call, no frame request; ``FSMError`` for a state with
-no wait config.
-
-The deadline of a wait with a ``timeout_seconds`` (plan b437dce8 step 7, D-003): the ``running``
-record carries ``deadline``, a wall-clock instant (``now()`` plus the timeout), so a snapshot and
-the event log keep it. ``now()`` is the one clock of a wait deadline (tests bind ``time`` of this
-module); ``deadline_of(record)`` reads a record's deadline (a finite number or ``None``, never
-trusted further than that) and ``expired(deadline)`` is True once ``now()`` reached it. Nothing
-here watches the clock: ``settle_wait`` and the ``Runner`` ask, whenever the run is touched.
+A wait with a ``timeout_seconds`` carries ``deadline`` in its ``running`` record, a wall-clock
+instant, so a snapshot and the event log keep it. ``now()`` is the one clock of a wait deadline
+(tests bind ``time`` of this module). Nothing here watches the clock: ``settle_wait`` and the
+``Runner`` ask, whenever the run is touched.
 """
 
 from __future__ import annotations

@@ -1,70 +1,17 @@
 """``RoleCatalog``: the host's objects behind the names a role uses.
 
-Design record ``docs/agents_in_fsm.md``. A definition
-holds NAMES (``Role.model``, ``Role.tools``, ``Role.approval``) and a role authorizes nothing;
-the catalog is where authority lives, and it is host code. It gives a connection name an
-``LLMInterface``, a tool name a definition in one ``ToolRegistry`` (the superset a role may
-narrow) and an approval name a ``HumanInTheLoop``. The host hands it to ``API(roles=)``,
-``FSMManager(roles=)`` or ``MessagePipeline(roles=)`` (checked by ``check_roles``); ``API``
-refuses a definition it cannot serve by the rules of ``core/verify/roles.py``
-(``engine/api/helpers.py`` ``_require_roles``).
+A definition holds NAMES (``Role.model``, ``Role.tools``, ``Role.approval``) and a role
+authorizes nothing; the catalog is where authority lives, and it is host code. The host hands
+it to ``API(roles=)``, ``FSMManager(roles=)`` or ``MessagePipeline(roles=)``; ``API`` refuses a
+definition it cannot serve by the rules of ``core/verify/roles.py``.
 
-Interface contract:
+Threads: one lock PER connection name and one short LEAF table lock held only for the small
+dicts, never across a factory call, so ``usage()``, ``built_interfaces()`` and the cached read
+never wait behind a factory. A factory runs on the calling thread, which may be the event loop
+thread.
 
-- ``RoleCatalog(connections=None, *, tools=None, approvals=None)``: ``connections`` maps a name to
-  an ``LLMInterface`` or to a zero-argument FACTORY returning one. A connection or approval name
-  must match ``ROLE_NAME_PATTERN`` (``ValueError``; a provider model id such as ``ollama_chat/m``
-  is refused as in a ``Role``), a wrong type is a ``TypeError``. The mappings are copied; the
-  ``tools`` registry is the host's live object (a tool registered later is seen by the next
-  ``facts()``); ``approvals`` is a read-only view.
-- ``interface(name) -> LLMInterface``: a given interface is returned as is. A factory is called
-  ONCE, lazily, at the first use of its name under the lock of THAT name, and its result is cached
-  (one factory behind two names is two interfaces). A factory may ask for ANOTHER connection; one
-  that asks for its own name on its own thread gets an ``FSMError`` naming it, and a wait for a
-  factory another thread runs ends after ``ROLE_FACTORY_WAIT_SECONDS`` with an ``FSMError`` (two
-  factories that ask for each other end there) and nothing stays held. An unknown name is a
-  ``MissingExecutorError`` (a ``ValueError`` too, ``details`` ``connection`` and ``known``). A
-  factory that raised or returned a non-interface is an ``FSMError`` naming the connection and the
-  exception CLASS only, raised ``from None``: a factory closes over credentials and a provider
-  error may quote them. A failed factory caches nothing. ``KeyboardInterrupt`` and ``SystemExit``
-  pass through.
-- ``facts() -> dict``: a FROZEN plain-data contract, built fresh, JSON-serializable, ordered by
-  name, read duck-typed by ``core.verify.roles`` and by ``RoleFacts``::
-
-      {"connections": ["name", ...],
-       "tools": {"tool_name": {"requires_approval": bool,
-                               "read_only": bool | None, "open_world": bool | None}},
-       "approvals": {"name": "flagged" | "policy" | "none"}}
-
-  ``None`` is unannotated (not ``False``); ``tools`` is ``{}`` with no registry. The approval mode
-  is DERIVED from the object: a policy gives ``policy`` (the host's predicate decides),
-  a callback and no policy ``flagged``, neither ``none``.
-- ``built_interfaces() -> tuple[LLMInterface, ...]``: the interfaces built so far, one per distinct
-  OBJECT, in order of first use; a snapshot read under the leaf lock, never behind a factory.
-- ``usage() -> LLMUsage``: the sum of ``usage()`` of ``built_interfaces()``, one count per
-  object (an interface under two names, or also the API's own, counts once). An interface with no
-  ``usage()``, a raising one, or a non-``LLMUsage`` result contributes nothing; ``reset_usage()`` is
-  never called. ``by_role`` is empty: a connection is not a role, the split is the event log's.
-- ``check_roles(value) -> RoleCatalog | None``: the one check of the ``roles=`` argument.
-- ``AmbientRole`` and ``ambient_role(name, role, catalog, outer=None)``: the role of a ``call`` state
-  as it travels with the frame that call pushes (the ambient role, design record
-  ``docs/agents_in_fsm.md``): persona, instructions and connection NAME for the prompt and the
-  model of the frame's conversation states, the tool names the frame may resolve (``None``: the
-  host binding) and the approvers of its tool calls, read from the HOST catalog. ``outer`` is the
-  ambient role of the frame that holds the call: tools are the intersection (never wider), the
-  approvers add up (outermost first: every one of them must grant), and text and connection of the
-  inner role win when set.
-  ``FSMError`` when the catalog cannot give what the role names.
-
-Threads: one lock PER connection name (made at construction) and one short LEAF table lock held
-only for the small dicts, never across a factory call, so ``usage()``, ``built_interfaces()`` and
-the cached read never wait behind a factory. A factory runs on the calling thread, which may be
-the event loop thread (a slow factory blocks it). Concurrent first uses of one name call the
-factory once.
-
-Import rule: ``tools`` and ``policy`` are imported inside ``__init__`` only when a registry or an
-approval is given, so ``import fsm_llm`` loads neither (``test_import_laziness.py``,
-``test_role_catalog.py``). ``fsm_llm.RoleCatalog`` is the public name.
+``tools`` and ``policy`` are imported inside ``__init__`` only when a registry or an approval
+is given, so ``import fsm_llm`` loads neither.
 """
 
 from __future__ import annotations
@@ -114,7 +61,7 @@ def _checked_names(mapping: Any, what: str) -> dict[str, Any]:
 
 # The mode of an approval is derived from the object (policy, else callback, else none), never declared; no `all` mode, and the catalog builds no approver.
 def _approval_mode(approval: HumanInTheLoop) -> str:
-    """The mode of an approval object, read from what it holds (see the module contract)."""
+    """The mode of an approval object, read from what it holds."""
     if approval.has_approval_policy:
         return ROLE_APPROVAL_MODE_POLICY
     if approval.has_approval_callback:
@@ -130,7 +77,12 @@ def _hint(value: Any) -> bool | None:
 class RoleCatalog:
     """The host's connections, tools and approvals behind the names of a definition's roles.
 
-    See the module docstring for the interface contract, the ``facts()`` shape and the lock.
+    ``connections`` maps a name to an ``LLMInterface`` or to a zero-argument FACTORY returning
+    one. ``tools`` is the one ``ToolRegistry`` a role may narrow: the host's live object, so a
+    tool registered later is seen. ``approvals`` maps a name to a ``HumanInTheLoop`` and is
+    kept as a read-only view. A connection or approval name must match ``ROLE_NAME_PATTERN``
+    (``ValueError``: a provider model id such as ``ollama_chat/m`` is not a name); a wrong
+    type is a ``TypeError``.
     """
 
     def __init__(
@@ -187,7 +139,18 @@ class RoleCatalog:
         self.approvals: Mapping[str, HumanInTheLoop] = MappingProxyType(checked)
 
     def interface(self, name: str) -> LLMInterface:
-        """The interface of connection *name*, built on first use (see the module docstring)."""
+        """The interface of connection *name*, built on first use.
+
+        A given interface is returned as is. A factory is called ONCE, lazily, under the lock
+        of THAT name, and its result is cached (one factory behind two names is two
+        interfaces); a failed factory caches nothing. A factory may ask for ANOTHER
+        connection.
+
+        Raises ``MissingExecutorError`` for an unknown name, and ``FSMError`` when the factory
+        raised or returned a non-interface (the error names the exception CLASS only: a
+        provider error may quote a credential), when a factory asks for its own name, or when
+        another thread still runs the factory after ``ROLE_FACTORY_WAIT_SECONDS``.
+        """
         built = self._built.get(name) if isinstance(name, str) else None
         if built is not None:
             return built
@@ -251,7 +214,17 @@ class RoleCatalog:
         )
 
     def facts(self) -> dict[str, Any]:
-        """Plain data for the catalog rules: names, tool flags and approval modes."""
+        """Plain data for the catalog rules, built fresh, JSON-serializable, ordered by name::
+
+            {"connections": ["name", ...],
+             "tools": {"tool_name": {"requires_approval": bool,
+                                     "read_only": bool | None, "open_world": bool | None}},
+             "approvals": {"name": "flagged" | "policy" | "none"}}
+
+        ``None`` is unannotated (not ``False``); ``tools`` is ``{}`` with no registry. The
+        approval mode is DERIVED from the object: a policy gives ``policy``, a callback and
+        no policy ``flagged``, neither ``none``.
+        """
         tools: dict[str, dict[str, Any]] = {}
         if self.tools is not None:
             for tool in sorted(self.tools.list_tools(), key=lambda t: t.name):
@@ -270,7 +243,7 @@ class RoleCatalog:
         }
 
     def built_interfaces(self) -> tuple[LLMInterface, ...]:
-        """The interfaces built so far, one per distinct object (see the module docstring)."""
+        """The interfaces built so far, one per distinct OBJECT, in order of first use."""
         distinct: dict[int, LLMInterface] = {}
         with self._table_lock:  # one copy of the dict, never behind a factory
             built = list(self._built.values())
@@ -279,7 +252,11 @@ class RoleCatalog:
         return tuple(distinct.values())
 
     def usage(self) -> LLMUsage:
-        """The summed usage of the interfaces built so far, one count per distinct object."""
+        """The summed usage of the interfaces built so far, one count per distinct object.
+
+        An interface with no ``usage()``, a raising one or a non-``LLMUsage`` result
+        contributes nothing; ``reset_usage()`` is never called.
+        """
         total: LLMUsage | None = None
         for llm in self.built_interfaces():
             read = getattr(llm, "usage", None)
@@ -306,7 +283,12 @@ def check_roles(roles: Any) -> RoleCatalog | None:
 
 @dataclass(frozen=True)
 class AmbientRole:
-    """The role a ``call`` state hands to the frame it pushes (see the module docstring)."""
+    """The role a ``call`` state hands to the frame it pushes.
+
+    Persona, instructions and connection NAME for the conversation states of the frame, the
+    tool names the frame may resolve (``None``: the host binding) and the approvers of its
+    tool calls, outermost first: every one of them must grant.
+    """
 
     name: str
     persona: str | None = None
@@ -344,12 +326,12 @@ def ambient_role(
 ) -> AmbientRole:
     """The ambient role of the frame a call wearing *role* (*name* in the PARENT's table) pushes.
 
-    Contract: reads the role from the parent's own definition (the caller's duty), never from a
-    record. A connection or approval the *catalog* lacks, or a role that needs a catalog and
-    got none, is an ``FSMError`` (``API`` construction refuses such a definition first, so this
-    is the fail-closed backstop). ``tools`` narrows: with an *outer* role the result is the
-    intersection, never wider. The approvers of an *outer* role are kept and the role's own is
-    added to them (an inner role cannot loosen what encloses it)."""
+    The caller reads *role* from the parent's own definition, never from a record. *outer* is
+    the ambient role of the frame that holds the call: ``tools`` are the intersection (never
+    wider), the approvers of *outer* are kept and the role's own is added, and the text and
+    connection of the inner role win when set. An approval the *catalog* lacks, or a role
+    that names a connection with no catalog, is an ``FSMError`` (the fail-closed backstop of
+    the check at ``API`` construction)."""
     if role.model is not None:
         if catalog is None:
             raise FSMError(

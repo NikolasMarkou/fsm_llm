@@ -41,9 +41,9 @@ def _logged_as(
 def _clear_turn_records(instance: FSMInstance) -> None:
     """Drop what belongs to the previous turn alone, in both turn bodies.
 
-    The cut-off record and the two introspection records: a silent state runs no
-    Pass 2, a stream has no response object and a BLOCKED or DETERMINISTIC turn runs no
-    classifier, so an earlier reply or tie decision would otherwise show as this turn's.
+    The cut-off record and the introspection records: without the clear an earlier reply
+    or tie decision would show as this turn's (a silent state runs no Pass 2, a BLOCKED or
+    DETERMINISTIC turn runs no classifier).
     """
     # A transition classification record belongs to its turn: clear it AFTER the snapshot so a rolled-back turn restores the prior records.
     instance.context.metadata.pop(METADATA_KEY_TRANSITION_CLASSIFICATION, None)
@@ -72,14 +72,8 @@ class DriverMixin(_PipelineSurface):
                 transition evaluation → state transition
         Pass 2: POST_PROCESSING handlers → response generation
 
-        Args:
-            instance: The FSM instance (already validated as non-terminal).
-            message: User message to process.
-            conversation_id: Conversation identifier.
-
-        Returns:
-            Generated response message; the empty string when the turn ended
-            on a silent state (empty ``response_instructions``).
+        ``instance`` is already validated as non-terminal. Returns the reply, or the
+        empty string when the turn ended on a silent state.
         """
         turn = await self._run_turn(instance, message, conversation_id)
         return turn.response or ""
@@ -93,22 +87,9 @@ class DriverMixin(_PipelineSurface):
     ) -> AdvanceResult:
         """Run one turn of the current state with no user message.
 
-        The same turn body as ``process`` (snapshot and rollback, handler
-        timings, extraction, transition evaluation, Pass 2). Differences: the
-        prompts carry no user message, and a silent state (empty
-        ``response_instructions``) makes no Pass-2 LLM call and appends nothing
-        to the history.
-
-        Args:
-            instance: The FSM instance (already validated as non-terminal).
-            conversation_id: Conversation identifier.
-
-        Returns:
-            The ``AdvanceResult`` of the step.
-
-        Raises:
-            FSMError: the current state is terminal (no transition evaluation
-                can run), or anything the turn body raises, after its rollback.
+        The same turn body as ``process``, with no user message in the prompts. A silent
+        state makes no Pass-2 LLM call and appends nothing to the history. Raises
+        ``FSMError`` when the current state is terminal.
         """
         self._require_non_terminal(instance, conversation_id)
         turn = await self._run_turn(instance, None, conversation_id)
@@ -130,9 +111,8 @@ class DriverMixin(_PipelineSurface):
     ) -> None:
         """Raise ``FSMError`` before any work when the current state is terminal.
 
-        Contract: the one guard of ``advance`` and ``advance_stream``, so the
-        two agree: a terminal state runs no extraction, no handler and no LLM
-        call, and leaves the history alone.
+        The one guard of ``advance`` and ``advance_stream``: a terminal state runs no
+        extraction, no handler and no LLM call, and leaves the history alone.
         """
         if not self.get_state(instance, conversation_id).transitions:
             raise FSMError(
@@ -142,19 +122,16 @@ class DriverMixin(_PipelineSurface):
     async def _run_turn(
         self, instance: FSMInstance, user_message: str | None, conversation_id: str
     ) -> _TurnRecord:
-        """Run one turn of the current state: the single turn body, an ``async def`` that
-        ``process`` and ``advance`` drive through ``run_sync``.
+        """Run one turn of the current state: the single turn body of ``process`` and ``advance``.
 
-        Contract: ``user_message`` is the user's text, or ``None`` for a turn with no user message.
-        Returns the ``_TurnRecord`` of a successful turn; on failure the exception propagates after
-        a rollback. An ``Exception`` of the PRE_PROCESSING handlers, the POST_PROCESSING handlers
-        or Pass 2, and a cancel or an interrupt anywhere, restore the whole pre-turn snapshot. An
-        ``Exception`` of Pass 1 keeps what Pass 1 committed and restores only the two introspection
-        records.
+        ``user_message`` is the user's text, or ``None`` for a turn with no user message.
+        Rollback: an ``Exception`` of the PRE_PROCESSING handlers, the POST_PROCESSING handlers
+        or Pass 2, and a cancel or an interrupt anywhere, restore the whole pre-turn snapshot.
+        An ``Exception`` of Pass 1 keeps what Pass 1 committed and restores only the
+        introspection records. Handler I/O is never undone.
         """
         # One turn body for a message turn and a message-free step; never add a second copy of this sequence for the no-message case.
-        # Contextualize propagates conversation_id to all downstream logger
-        # calls on this thread (llm/, core/transition_evaluator.py, etc.)
+        # Contextualize propagates conversation_id to every downstream logger call.
         with logger.contextualize(conversation_id=conversation_id, package="fsm_llm"):
             # Snapshot state, data, working memory and metadata by deep copy BEFORE Pass 1 (it mutates values in place); handler I/O is never undone.
             snapshot = _TurnSnapshot.capture(instance)
@@ -166,15 +143,12 @@ class DriverMixin(_PipelineSurface):
                 # PRE_PROCESSING has its own restore-on-exception block and Pass 1 stays outside both blocks: it owns its scoped partial-commit rollbacks.
                 # POST_PROCESSING shares the try of Pass 2 on purpose, so its failure also rolls back the committed Pass 1; never split it into its own block.
                 try:
-                    # Execute pre-processing handlers
                     self.execute_handlers(
                         instance,
                         HandlerTiming.PRE_PROCESSING,
                         current_state=instance.current_state,
                     )
                 except Exception:
-                    # Restore the pre-turn in-memory state so the turn is atomic.
-                    # Covers all handler-mutable fields, not just state+data.
                     snapshot.restore(instance)
                     raise
 
@@ -188,15 +162,12 @@ class DriverMixin(_PipelineSurface):
                         instance, user_message, conversation_id, turn=turn
                     )
                 except Exception:
-                    # Pass 1 keeps what it committed (the comment above), but the
-                    # two records cleared at the turn start are introspection only:
-                    # the failed turn leaves the previous ones.
+                    # Pass 1 keeps what it committed; only the records cleared at the
+                    # turn start come back, so the failed turn leaves the previous ones.
                     snapshot.restore_turn_records(instance)
                     raise
 
                 try:
-                    # Execute post-processing handlers (after potential transition)
-                    # A failure here shares the except block of Pass 2 and rolls back the committed Pass 1 transition too.
                     self.execute_handlers(
                         instance,
                         HandlerTiming.POST_PROCESSING,
@@ -215,12 +186,7 @@ class DriverMixin(_PipelineSurface):
                     turn.state_after = instance.current_state
                     return turn
                 except Exception:
-                    # Restore the pre-turn in-memory state so the turn is atomic.
-                    # Covers all handler-mutable fields, not just state+data.
-                    # This ALSO undoes Pass 1's already-committed state
-                    # transition + extracted data when the exception originated in
-                    # POST_PROCESSING (see the comment above), not only when
-                    # it originated in Pass 2.
+                    # This also undoes the transition and data Pass 1 committed.
                     snapshot.restore(instance)
                     raise
             except (
@@ -240,17 +206,8 @@ class DriverMixin(_PipelineSurface):
     ) -> Iterator[str]:
         """Execute 2-pass processing, streaming Pass 2 tokens.
 
-        Pass 1 runs fully (extraction + transition). Pass 2 yields
-        response tokens as they arrive from the LLM. ``iterate_sync`` over
-        ``aprocess_stream``, the one body.
-
-        Args:
-            instance: The FSM instance (already validated as non-terminal).
-            message: User message to process.
-            conversation_id: Conversation identifier.
-
-        Yields:
-            String chunks of the response as they arrive.
+        Pass 1 runs fully, then Pass 2 yields response tokens as they arrive.
+        ``iterate_sync`` over ``aprocess_stream``, the one body.
         """
         return iterate_sync(self.aprocess_stream(instance, message, conversation_id))
 
@@ -267,23 +224,8 @@ class DriverMixin(_PipelineSurface):
     ) -> Iterator[str]:
         """Run one turn of the current state with no user message, streaming Pass 2.
 
-        The same stream turn body as ``process_stream``. Differences: the
-        prompts carry no user message, and a silent state (empty
-        ``response_instructions``) yields no chunk, makes no Pass-2 LLM call
-        and appends nothing to the history. ``iterate_sync`` over
-        ``aadvance_stream``.
-
-        Args:
-            instance: The FSM instance.
-            conversation_id: Conversation identifier.
-
-        Yields:
-            String chunks of the reply as they arrive; nothing for a silent
-            state.
-
-        Raises:
-            FSMError: at the first ``next()`` when the current state is
-                terminal, or anything the turn body raises, after its rollback.
+        The same stream turn body as ``process_stream``. A silent state yields no chunk.
+        Raises ``FSMError`` at the first ``next()`` when the current state is terminal.
         """
         return iterate_sync(self.aadvance_stream(instance, conversation_id))
 
@@ -303,12 +245,10 @@ class DriverMixin(_PipelineSurface):
     async def _stream_turn(
         self, instance: FSMInstance, user_message: str | None, conversation_id: str
     ) -> AsyncGenerator[str, None]:
-        """Run one turn of the current state, streaming Pass 2: the single stream turn body (the sync
-        stream is ``iterate_sync`` over it).
+        """Run one turn of the current state, streaming Pass 2: the single stream turn body.
 
-        Contract: ``user_message`` is the user's text, or ``None`` for a turn with no user message.
-        Yields the reply chunks. The rollback rules are those of ``_run_turn``; ``GeneratorExit``
-        (a consumer that stopped) restores nothing. The entries wrap it in ``_logged_as``.
+        The rollback rules are those of ``_run_turn``, except ``GeneratorExit`` (a consumer
+        that stopped), which restores nothing and keeps the partial reply.
         """
         # One stream turn body for a message turn and a message-free step; never add a second generator or fold this body into `_run_turn`.
         # Snapshot before Pass 1 here too (the guard of `_run_turn` never runs for a stream); the inner arms catch Exception only, so GeneratorExit keeps the partial reply.
@@ -320,16 +260,13 @@ class DriverMixin(_PipelineSurface):
 
             # As in `_run_turn`: PRE_PROCESSING has its own restore block, Pass 1 stays unwrapped and POST_PROCESSING shares the try of the stream Pass 2.
             try:
-                # Execute pre-processing handlers
                 self.execute_handlers(
                     instance,
                     HandlerTiming.PRE_PROCESSING,
                     current_state=instance.current_state,
                 )
             except Exception:
-                # Restore the pre-turn in-memory state so the streaming turn is
-                # atomic. Covers all handler-mutable fields. GeneratorExit deliberately
-                # does NOT reach here.
+                # GeneratorExit deliberately does NOT reach here.
                 snapshot.restore(instance)
                 raise
 
@@ -343,16 +280,11 @@ class DriverMixin(_PipelineSurface):
                     instance, user_message, conversation_id
                 )
             except Exception:
-                # Same as process(): only the two cleared records come back.
+                # As in `_run_turn`: only the cleared records come back.
                 snapshot.restore_turn_records(instance)
                 raise
 
             try:
-                # Execute post-processing handlers
-                #
-                # A failure here shares the except block below with
-                # Pass 2's streaming call -- see the comment above this
-                # method's PRE_PROCESSING try.
                 self.execute_handlers(
                     instance,
                     HandlerTiming.POST_PROCESSING,
@@ -373,9 +305,7 @@ class DriverMixin(_PipelineSurface):
                     async for chunk in chunks:
                         yield chunk
             except Exception:
-                # Restore the pre-turn in-memory state so the streaming turn is
-                # atomic. Covers all handler-mutable fields. GeneratorExit deliberately
-                # does NOT reach here.
+                # GeneratorExit deliberately does NOT reach here.
                 snapshot.restore(instance)
                 raise
         except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):

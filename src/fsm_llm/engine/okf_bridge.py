@@ -2,11 +2,9 @@
 
 ``create_okf_handler`` puts capped concept summaries of a bundle into a plain FSM's
 context. ``bundle_from_memory_entries`` (memory entries to an in-memory ``OKFBundle``) is
-defined in ``fsm_llm.okf.memory_export`` and importable from here too. The format itself
-(models, parser, loader, writer) is ``fsm_llm.okf``; the text helpers
-(``strip_unsafe_text``, ``capped_line``) are in ``fsm_llm.text``.
-OKF text is untrusted third-party prose: summaries are control-stripped and capped,
-and nothing a bundle names is executed.
+defined in ``fsm_llm.okf.memory_export`` and importable from here too. OKF text is
+untrusted third-party prose: summaries are control-stripped and capped, and nothing a
+bundle names is executed.
 
 The one engine module on OKF: it imports no subpackage, no provider SDK and no other engine
 module, and ``fsm_llm/__init__.py`` does not load it. Import it by name:
@@ -44,20 +42,18 @@ def create_okf_handler(
 ) -> BaseHandler:
     """Build a handler that writes capped concept summaries into the context.
 
-    Interface contract:
-        - Writes ``context_key`` = a list of at most ``max_items`` dicts
-          ``{id, type, title, description, trust_claimed, flags}`` (JSON-native;
-          strings control-stripped and cut at ``OKF_SUMMARY_FIELD_CHARS``;
-          ``flags`` sorted from stale, draft, deprecated). NEVER a body.
-        - Concepts: with ``query_key`` set and a non-blank ``str`` there (cut
-          to 1,000 chars), the best ``bundle.search`` hits; else the first
-          ``max_items`` by id. Deprecated ones only with ``include_deprecated``.
-          No ``states`` means all. Not critical: a failure is logged.
-        - Raises ``OKFError`` at build time for a blank, internal-prefixed,
-          secret-looking (for a string AND the list written) or reserved
-          ``context_key``; ``max_items`` outside ``1..OKF_SUMMARY_MAX_ITEMS``
-          (never clamped); bad ``states``, ``timing`` or ``query_key`` types.
-        - ``PRE_PROCESSING`` (default) runs on every turn, a BLOCKED one too.
+    - Writes ``context_key`` = a list of at most ``max_items`` dicts
+      ``{id, type, title, description, trust_claimed, flags}`` (JSON-native;
+      strings control-stripped and capped; ``flags`` sorted from stale, draft,
+      deprecated). NEVER a body.
+    - Concepts: with ``query_key`` set and a non-blank ``str`` there, the best
+      ``bundle.search`` hits; else the first ``max_items`` by id. Deprecated ones
+      only with ``include_deprecated``. No ``states`` means all.
+    - Raises ``OKFError`` at build time for a blank, internal-prefixed,
+      secret-looking or reserved ``context_key``; ``max_items`` outside
+      ``1..OKF_SUMMARY_MAX_ITEMS`` (never clamped); bad ``states``, ``timing`` or
+      ``query_key`` types.
+    - ``PRE_PROCESSING`` (default) runs on every turn, a BLOCKED one too.
     """
     if not isinstance(context_key, str) or not context_key.strip():
         raise OKFError(f"context_key must be a non-blank str, got {context_key!r}")

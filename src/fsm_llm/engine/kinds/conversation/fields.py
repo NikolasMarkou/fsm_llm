@@ -90,11 +90,8 @@ class ConversationFieldsMixin(_ConversationSurface):
         minted config of the same name. A kind that mints nothing (llm and synthesize among them)
         gets no config at all.
         """
-        # The minting rule (which keys, in which order, minus classification-owned
-        # keys, explicit field_extractions winning) lives in ONE place:
-        # `KindSpec.minted_keys` in src/fsm_llm/core/state_kinds.py, which also carries the
-        # rule comment. The flow analyses read the same hook. Do NOT
-        # re-spell the rule here.
+        # The minting rule lives in ONE place, `KindSpec.minted_keys`
+        # (core/state_kinds.py), which the flow analyses read too. Do NOT re-spell it here.
         names = kind_of(state).minted_keys(state)
         if not names:
             return []  # a kind that mints nothing gets no config, explicit or not
@@ -104,9 +101,6 @@ class ConversationFieldsMixin(_ConversationSurface):
             state.extraction_instructions
             or "Extract the value of this field from the user's input."
         )
-        # One config per auto-minted key; an explicit config of the same name
-        # overrides it (the explicit ones are appended after, user-defined, and
-        # take priority).
         configs: list[FieldExtractionConfig] = [
             FieldExtractionConfig(
                 field_name=key,
@@ -138,21 +132,16 @@ class ConversationFieldsMixin(_ConversationSurface):
         Each call sees the context the state may read (narrowed by the config's ``context_keys``)
         plus the values already extracted in this run, so a dependent field can read an earlier one
         (``tool_input`` sees ``tool_name``). A failed call is a WARNING and an invalid response,
-        never an exception.
-
-        ``user_message`` of ``None`` (no user message) gives the context-only prompt and stays
-        ``None`` on the request, never ``""``.
+        never an exception. ``user_message`` of ``None`` stays ``None`` on the request, never
+        ``""``.
 
         ``memo`` (``None`` disables it) maps ``(field_name, built prompt + "|" + message)`` to an
-        earlier NULL result; the caller passes one only for an Ollama interface.
-
-        ``seed`` is the field values an earlier pass of the same turn already extracted (not yet
-        committed): the retry of a missing field starts from them, so a dependent field sees the
-        value its first prompt saw. ``None`` starts empty.
+        earlier NULL result; the caller passes one only for an Ollama interface. ``seed`` is the
+        field values an earlier pass of the same turn already extracted: a retry starts from
+        them.
         """
         log = logger.bind(conversation_id=conversation_id)
         results: list[FieldExtractionResponse] = []
-        # Accumulate extracted values so later fields can see earlier ones
         extracted_so_far: dict[str, Any] = dict(seed or {})
 
         for field_config in field_configs:
@@ -161,18 +150,13 @@ class ConversationFieldsMixin(_ConversationSurface):
                 f"(type={field_config.field_type})"
             )
 
-            # Build dynamic context from config.context_keys
-            # The state's read_keys scope applies first and the field's own
-            # context_keys only narrows it (the classifier rule, one helper). An
-            # explicit list reads raw context.data (memory.py documents it), a field
-            # without one reads the user-visible merged view.
+            # The state's read_keys scope applies first and the field's own context_keys
+            # only narrows it. An explicit list reads raw context.data, a field without
+            # one reads the user-visible merged view.
             current_state = self._services.get_state(instance, conversation_id)
-            # The state's role model when it names one, else the conversation's interface
-            # itself (plan 32019baf, step 10); the Ollama memo gate read the same one. Outside
-            # the `try` below: a role the catalog cannot serve is a loud error, never a failed
-            # field.
+            # Outside the `try` below: a role the catalog cannot serve is a loud error,
+            # never a failed field.
             llm = self._services.llm_for(instance, current_state)
-            # The role's `context_scope` narrows the scope inside the one helper (step 12).
             role = self._services.role_for(instance, current_state)
             if field_config.context_keys is not None:
                 dynamic_context = self._services._apply_context_scope(
@@ -194,7 +178,6 @@ class ConversationFieldsMixin(_ConversationSurface):
             if extracted_so_far:
                 dynamic_context.update(extracted_so_far)
 
-            # Build prompt
             system_prompt = self._services.field_extraction_prompt_builder.build_field_extraction_prompt(
                 instance=instance,
                 field_config=field_config,
@@ -202,8 +185,8 @@ class ConversationFieldsMixin(_ConversationSurface):
                 dynamic_context=dynamic_context,
             )
 
-            # Build request. None (no user message) stays None on the request:
-            # the LLM layer fills the provider turn (07ad3f8c/D-044).
+            # None (no user message) stays None on the request: the LLM layer fills the
+            # provider turn.
             request = FieldExtractionRequest.checked(
                 prompt_context=dynamic_context,
                 system_prompt=system_prompt,
@@ -214,7 +197,7 @@ class ConversationFieldsMixin(_ConversationSurface):
                 validation_rules=field_config.validation_rules,
             )
 
-            # Call LLM (or reuse an identical null, D-035)
+            # Call the LLM, or reuse an identical null result
             memo_key = (
                 field_config.field_name,
                 f"{system_prompt}|{user_message or ''}",
@@ -241,7 +224,6 @@ class ConversationFieldsMixin(_ConversationSurface):
                     validation_error=f"LLM call failed: {e}",
                 )
 
-            # Validate and coerce
             response = self._validate_field_extraction(response, field_config)
             if was_cut_off(response):
                 record_cut_off(instance, field=field_config.field_name)
@@ -296,10 +278,6 @@ class ConversationFieldsMixin(_ConversationSurface):
                 reasoning="Model echoed field name instead of extracting a value",
             )
 
-        # A self-reported confidence of exactly 0.0 means the model could not
-        # ground the value (LV-01: dict-wrapped junk came back with low/zero
-        # confidence); treat it as "not extracted" regardless of the configured
-        # threshold (which defaults can leave at 0.0).
         # Reject exactly 0.0 whatever the threshold: it is what drops dict junk the model scored 0; a threshold-driven test is the same rule at the default.
         if response.confidence == 0.0:
             return rejected("Model reported zero confidence in the value")
@@ -323,9 +301,8 @@ class ConversationFieldsMixin(_ConversationSurface):
         except (ValueError, TypeError, json.JSONDecodeError) as e:
             return rejected(f"Type coercion to {config.field_type} failed: {e}")
 
-        # Validation rules. The pattern is compiled at load
-        # (`FieldExtractionConfig._check_validation_rule_types`), so a bad regex
-        # never reaches here.
+        # Validation rules. The pattern is compiled at load, so a bad regex never
+        # reaches here.
         rules = config.validation_rules or {}
         if "allowed_values" in rules and value not in rules["allowed_values"]:
             return rejected(

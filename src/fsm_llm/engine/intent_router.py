@@ -78,7 +78,8 @@ class IntentRouter:
         Route a classified result to the appropriate handler.
 
         If confidence is below the schema threshold, the clarification
-        handler is called instead.
+        handler is called instead. An intent with no handler goes to the handler
+        of the fallback intent; with neither, ``ClassificationError`` is raised.
         """
         if result.confidence < self.schema.confidence_threshold:
             logger.info(
@@ -125,11 +126,8 @@ class IntentRouter:
     def _resolve_handler(self, intent: str) -> HandlerFn:
         """Return the handler to invoke for ``intent``.
 
-        Contract: returns the handler registered for ``intent``; if none,
-        returns the handler registered for ``schema.fallback_intent`` and logs
-        a WARNING; if neither is registered, raises ``ClassificationError``.
-        Shared by ``route`` and ``route_multi`` so both paths fall back and
-        fail identically.
+        The handler registered for ``intent``; if none, the one registered for
+        ``schema.fallback_intent`` (with a WARNING); if neither, ``ClassificationError``.
         """
         handler = self._handlers.get(intent)
         if handler is not None:

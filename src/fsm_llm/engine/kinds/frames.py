@@ -5,40 +5,6 @@ configured agent pattern) also owns the tools its states apply, the context it s
 its budgets, a step of upkeep before each turn and the reading of its result. It hands them
 to the engine as a ``FrameProgram`` on the ``ResolvedTarget``; the engine never imports the
 package that wrote it.
-
-Interface contract (two call sites: ``engine/api/frames.py`` and the engine tests; one
-implementation outside tests, ``fsm_llm.agents.frames``):
-
-- ``FrameProgram.build(inputs, *, llm_interface, approver) -> OpenFrame``: called by ``settle``
-  once per push, with the filtered inputs of the call, the root ``API``'s interface and its
-  approver. No model call and no tool run. It raises ``FrameRefusedError`` for a host it
-  cannot run under (the call then ends with that reason, before any child exists).
-- ``OpenFrame``: ONE run. ``definition`` and ``instance_identity`` are what is pushed;
-  ``tools`` is the ONLY source the frame's states apply tools from (``None``: none) and
-  ``approver`` the only approver asked for them; ``seed`` is engine-side context laid over the
-  call's inputs; ``max_steps`` and ``max_seconds`` bound the frame (the call state's own
-  limits narrow them) and in a state of ``seconds_exempt`` a spent clock does not stop it.
-  The keys of ``transient_keys`` are deleted before each turn of the frame.
-  ``before_step(view, step)`` runs before each turn of the frame (``step`` is 1 for the
-  first); an exception there ends the frame with ``failure(error)``. ``finish(view, end)`` is
-  the result of a frame that ended or spent its budget.
-- ``FrameView``: the part of an ``API`` a frame's upkeep and verdict read, scoped to the
-  frame (``engine/api/frames.py``); every conversation id it is given means the frame.
-- ``FrameResult``: ``status``, ``reason``, ``answer`` and ``outputs`` (what the call's
-  ``returns`` read; ``answer`` is one of them).
-- ``OpenFrame.llm_interface`` (optional): the interface the frame's conversation and llm
-  states speak on; a run without the attribute, or with ``None``, speaks on the root ``API``'s.
-- ``OpenFrame.private_steps`` (optional): the names of ``tools`` that are the program's own
-  steps and not tools of the host, each mapped to the host tool names that step runs by itself
-  (empty: it runs none). A name the mapping lacks is a host tool. Read through
-  ``private_steps_of``; ``admitted(frame, allow)`` is an allow-list of host tool names plus the
-  steps of *frame* that run nothing outside it (a role or an evaluated graph bounds host tools,
-  never a step that reaches none).
-- ``PushPlan``: what ``settle`` pushes for any frame: the definition, ONLY the inputs the child
-  may see, the frame budget (``None`` for none), ``outputs`` (the child keys that carry its
-  declared outputs) and ``declared_inputs`` (the names it declares to take). The child is handed
-  no output that is not also a declared input (``call_inputs.filter_caller_inputs``). ``frame``
-  is one run of a program target: its tools and seed go with the push.
 """
 
 from __future__ import annotations
@@ -89,7 +55,8 @@ class FrameEnd:
 
 @dataclass(frozen=True)
 class FrameResult:
-    """What a finished frame gives its call: see the module docstring."""
+    """What a finished frame gives its call. ``outputs`` are what the call's ``returns`` read;
+    ``answer`` is one of them."""
 
     status: Status
     reason: Reason | None = None
@@ -98,7 +65,8 @@ class FrameResult:
 
 
 class FrameView(Protocol):
-    """The frame as its own program may read and write it."""
+    """The frame as its own program may read and write it: the part of an ``API`` scoped to
+    the frame. Every conversation id it is given means the frame."""
 
     @property
     def fsm_definition(self) -> FSMDefinition: ...
@@ -124,7 +92,24 @@ class FrameView(Protocol):
 
 
 class OpenFrame(Protocol):
-    """One run of a program. See the module docstring."""
+    """ONE run of a program.
+
+    - ``definition``, ``instance_identity``: what is pushed.
+    - ``tools``: the ONLY source the frame's states apply tools from (``None``: none);
+      ``approver``: the only approver asked for them.
+    - ``seed``: engine-side context laid over the call's inputs.
+    - ``max_steps``, ``max_seconds``: bound the frame (the call state's own limits narrow
+      them); in a state of ``seconds_exempt`` a spent clock does not stop it.
+    - ``transient_keys``: deleted before each turn of the frame.
+    - ``before_step(view, step)``: runs before each turn (``step`` is 1 for the first); an
+      exception there ends the frame with ``failure(error)``.
+    - ``finish(view, end)``: the result of a frame that ended or spent its budget.
+
+    Optional attributes: ``llm_interface`` (the interface the frame's states speak on;
+    absent or ``None`` is the root ``API``'s) and ``private_steps`` (the names of ``tools``
+    that are the program's own steps, each mapped to the host tool names that step runs by
+    itself; a name the mapping lacks is a host tool).
+    """
 
     definition: FSMDefinition
     instance_identity: str | None
@@ -146,7 +131,13 @@ class OpenFrame(Protocol):
 
 
 class FrameProgram(Protocol):
-    """What a resolved target carries to run as a frame with its own tools and verdict."""
+    """What a resolved target carries to run as a frame with its own tools and verdict.
+
+    ``build`` is called by ``settle`` once per push, with the filtered inputs of the call,
+    the root ``API``'s interface and its approver. It makes no model call and runs no tool,
+    and raises ``FrameRefusedError`` for a host it cannot run under (the call then ends with
+    that reason, before any child exists).
+    """
 
     def build(
         self, inputs: Mapping[str, Any], *, llm_interface: Any, approver: Any
@@ -154,20 +145,27 @@ class FrameProgram(Protocol):
 
 
 def private_steps_of(frame: object) -> Mapping[str, frozenset[str]]:
-    """The program's own steps of *frame* (see the module docstring); empty for no frame."""
+    """The program's own steps of *frame* (``OpenFrame.private_steps``); empty for no frame."""
     steps = getattr(frame, "private_steps", None)
     return steps if isinstance(steps, Mapping) else {}
 
 
 def admitted(frame: object, allow: frozenset[str]) -> frozenset[str]:
-    """*allow* plus the program's own steps of *frame* that run no host tool outside *allow*."""
+    """*allow* plus the program's own steps of *frame* that run no host tool outside *allow*:
+    a role or an evaluated graph bounds host tools, never a step that reaches none."""
     steps = private_steps_of(frame)
     return allow | {name for name, runs in steps.items() if runs <= allow}
 
 
 @dataclass(frozen=True)
 class PushPlan:
-    """What settle pushes: the definition, the child's only keys, the budget."""
+    """What settle pushes for any frame: the definition, ONLY the inputs the child may see and
+    the frame budget.
+
+    ``outputs`` are the child keys that carry its declared outputs and ``declared_inputs`` the
+    names it declares to take: the child is handed no output that is not also a declared
+    input. ``frame`` is one run of a program target: its tools and seed go with the push.
+    """
 
     definition: FSMDefinition
     inputs: Mapping[str, Any]

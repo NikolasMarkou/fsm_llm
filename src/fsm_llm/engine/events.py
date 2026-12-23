@@ -1,77 +1,14 @@
 """The engine's side of the event log: the state blob and the turn boundary.
 
-``FSMManager`` calls ``open_turn``, ``abegin_turn`` and ``aend_turn`` around every turn it runs
-(``engine/fsm/turns.py``), so the log's boundary is not in the pipeline; the ``API`` calls
-``record_state`` for the records it writes out of any turn (``engine/api/events.py``). With no
-scope bound (``runtime.current_scope()`` is ``None``, the log is off) ``open_turn`` is one
-``ContextVar`` read and returns ``None``, and ``aend_turn(None, ...)`` returns at once: nothing
-is built, nothing is written.
-
-Interface contract:
-    - ``state_blob(instance, definition) -> dict``: the JSON-safe state of one conversation:
-      ``fsm_id``, ``current_state``, ``context_data`` (the snapshot's internal-key-free
-      context through ``filter_context``, so secret-looking values are redacted),
-      ``conversation_history`` and ``conversation_summary`` as they are,
-      ``working_memory`` (buffers through ``filter_context``) and ``hidden_buffers``,
-      ``provenance``, and ``internal``: the values of ``declared_internal_keys`` and NOTHING
-      else (see the comment there). The caller holds the instance's ``conv_lock`` or owns the
-      instance.
-    - ``open_turn(manager, conversation_id, message) -> TurnHandle | None``, ``abegin_turn(handle)``
-      and ``aend_turn(handle, error_type)``: ``open_turn`` runs with ``conv_lock`` held, BEFORE
-      the user message is added, and builds the pre-turn state blob ON THE LOOP (it reads the live
-      instance); ``abegin_turn`` appends ``turn/start`` (``state_ref``, ``state``,
-      ``has_user_message``, ``source`` and, with a message, ``user_message_ref``) as ONE lane job.
-      A failing write raises (``EventLogError``, the turn does not start). ``aend_turn`` runs
-      AFTER the manager's rollback arms, takes no manager lock, builds the end state blob on the
-      loop and appends ``turn/end`` (``outcome`` and the ``state_ref`` at the end, a checkpoint)
-      as ONE lane job behind ``turn/start`` (nothing for a turn that did not start). It never
-      raises for an ``Exception``: a ``turn/end`` that cannot be written is a WARNING (the
-      poisoned writer refuses the next turn), because it runs in a ``finally`` that must
-      release the lock and must not replace the turn's own result.
-    - Outcome (``TurnOutcome``), decided by what the manager left in memory: no error is
-      ``committed``; ``KeyboardInterrupt`` and ``SystemExit`` are ``interrupted``;
-      ``GeneratorExit`` (a stream closed early) is ``abandoned`` (a closed non-stream turn ends
-      through ``end_closed_turn`` and reads as a cancelled one); any other exception is
-      ``rolled_back`` when the end state blob equals the start one (same ``state_ref``, the blobs
-      are content addressed) and ``abandoned`` when it does not (a partial Pass-1 commit that
-      the pipeline keeps by contract). The compare covers the whole blob, history and summary
-      included, so a failed turn whose only surviving change is in the history would read
-      ``abandoned``: the label is state-faithful.
-    - ``end_closed_turn(handle)``: the sync form of ``aend_turn`` for a turn coroutine that is
-      being closed: the same line, queued behind the turn's lane jobs and not waited for.
-    - ``record_budget_spent(error)``: append one ``decision`` event (``kind: "budget_spent"``,
-      ``budget``, ``limit``, ``steps_done`` and nothing else) for a turn the lifetime budget
-      refused (``fsm.budget.TurnBudget``); no-op with no scope bound, a WARNING when the write
-      fails, called by the turn path after the manager lock is released.
-    - ``delta_blob(delta, definition) -> dict``: the log-safe form of an out-of-turn context write
-      (``API.update_context``): ``{"context": ..., "internal": ...}``. ``context`` holds the
-      public keys through ``filter_context``; ``internal`` only the keys of
-      ``declared_internal_keys``, nothing else; a ``None`` value stays ``None`` (the write keeps
-      the key with value ``None``).
-    - ``record_delta(manager, scope, child_id, delta, *, source) -> int``: append the
-      ``context/record`` of an out-of-turn write to conversation *child_id* under *scope*: ``source``,
-      ``keys`` (the written key names, sorted) and ``delta_ref`` (the ``delta_blob`` of the
-      definition that conversation runs). Reads ``manager.instances`` here, not in the ``API``
-      modules (a source scan keeps the ``API`` off the manager's tables).
-    - ``record_state(manager, log, conversation_id, *, source, frame=0, root_id=None, **fields)
-      -> int``: append one ``context/record`` with the state of the conversation read under ONE
-      ``conv_lock`` hold (out of any turn: ``start_conversation``). ``arecord_state`` is the one body
-      (the read stays on the loop, the blob and the line are ONE lane job) and ``record_state`` its
-      ``run_sync`` wrapper. *conversation_id* is the id
-      the MANAGER knows; the event goes to the log of *root_id* (default: the same id) at
-      *frame*, so a pushed frame (its own manager id, the tree's root id) can be recorded.
-    - ``state_ref_of(manager, log, conversation_id) -> str``: the ``state_blob`` of the
-      conversation, read under ONE ``conv_lock`` hold, stored as a blob; the reference. The
-      ``stack/push`` (the child's post-greeting state) and ``stack/pop`` (the parent's
-      post-merge state) producers use it.
+``FSMManager`` calls ``open_turn``, ``abegin_turn`` and ``aend_turn`` around every turn it runs,
+so the log's boundary is not in the pipeline; the ``API`` calls ``record_state`` for the records
+it writes out of any turn. With no scope bound (the log is off) ``open_turn`` is one
+``ContextVar`` read and nothing is built or written.
 
 Privacy: at level ``shape`` (``log.stores_values`` is False) no producer here STORES a blob. A
-turn keeps the DIGEST of its start and end state (``_ref``) so ``rolled_back`` and
-``abandoned`` stay distinct, and the digest is never written (the log drops every ``*_ref``);
-``abegin_turn`` stores no user message, ``record_delta`` no delta. ``record_state`` still BUILDS
-the state blob at ``shape`` (``_read_state_blob`` always runs ``state_blob``, once per start,
-restore, fork or resume) to read ``current_state`` from it, and then drops it. At level
-``values`` every blob is stored with its ``RedactionKind`` for the user's hook.
+turn keeps the DIGEST of its start and end state so ``rolled_back`` and ``abandoned`` stay
+distinct, and the digest is never written. At level ``values`` every blob is stored with its
+``RedactionKind`` for the user's hook.
 
 Imports ``core``, ``runtime`` and ``engine.fsm.snapshots`` only; never the pipeline or the API.
 """
@@ -146,8 +83,7 @@ def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
     definition counts visits, and the long arrivals of a several-notice wait when it has one.
 
     Read through the kind registry (``kind_of(state).config_field``), so the engine never
-    names a kind config. Order is the definition's, duplicates dropped; empty for a definition
-    with neither.
+    names a kind config. Order is the definition's, duplicates dropped.
     """
     # The log carries internal keys only by this allow-list read from the running definition, never by prefix or a deny-list (a blob could forge a grant at restore).
     names: list[str] = []
@@ -158,9 +94,8 @@ def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
             name = getattr(config, attribute, None)
             if isinstance(name, str) and name and name not in names:
                 names.append(name)
-    # The visit counter (plan 31d45e86, step 4) is the one framework key beside the transcript
-    # keys, and only for a definition that reads it: any other keeps the tuple, and so its log
-    # blobs, as they were. A restore re-checks its shape (`arrival.checked_visits`).
+    # The visit counter is carried only for a definition that reads it, so any other keeps
+    # its tuple and its log blobs. A restore re-checks its shape (`arrival.checked_visits`).
     if definition_counts_visits(definition):
         names.append(CONTEXT_KEY_VISITS_INTERNAL)
     # the arrivals a several-notice wait keeps whole (`engine/api/notices.py`): a framework key
@@ -175,9 +110,8 @@ def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
 def _working_memory(memory: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """The buffers of a ``WorkingMemory.to_dict()`` through ``filter_context``, one by one.
 
-    ``to_dict`` adds a ``_hidden_buffers`` list that is not a buffer (the hidden names travel
-    in their own field) and an internal-prefixed buffer name would be dropped by the filter,
-    so each buffer is filtered on its own.
+    Each buffer is filtered on its own: the filter would drop an internal-prefixed buffer
+    name, and the ``_hidden_buffers`` list ``to_dict`` adds is not a buffer.
     """
     if memory is None:
         return None
@@ -193,10 +127,8 @@ def _working_memory(memory: Mapping[str, Any] | None) -> dict[str, Any] | None:
 def _instance_of(manager: _TurnManager, conversation_id: str) -> FSMInstance:
     """The instance of *conversation_id*, or ``FSMError`` when it is gone.
 
-    ``end_conversation`` ends a frame at the manager before the ``API`` drops its stack entry, so
-    a producer can name a frame that has just ended. Read through ``dict.get`` (atomic), never
-    through ``manager._lock``: ``open_turn`` runs under a ``conv_lock`` and ``_lock`` taken under
-    one breaks the lock order (``test_fsm_lock_order.py``).
+    Read through ``dict.get`` (atomic), never through ``manager._lock``: ``open_turn`` runs
+    under a ``conv_lock`` and ``_lock`` taken under one breaks the lock order.
     """
     instance = manager.instances.get(conversation_id)
     if instance is None:
@@ -205,7 +137,12 @@ def _instance_of(manager: _TurnManager, conversation_id: str) -> FSMInstance:
 
 
 def state_blob(instance: FSMInstance, definition: FSMDefinition) -> dict[str, Any]:
-    """Return the log-safe state of *instance* (see the module docstring)."""
+    """Return the JSON-safe state of *instance* for the log.
+
+    Context, working memory and provenance go through ``filter_context`` (secret-looking
+    values redacted); ``internal`` holds the values of ``declared_internal_keys`` and
+    NOTHING else. The caller holds the instance's ``conv_lock`` or owns the instance.
+    """
     snapshot = snapshot_from_instance(instance)
     keys = declared_internal_keys(definition)
     data = instance.context.data
@@ -227,7 +164,12 @@ def state_blob(instance: FSMInstance, definition: FSMDefinition) -> dict[str, An
 
 
 def delta_blob(delta: Mapping[str, Any], definition: FSMDefinition) -> dict[str, Any]:
-    """Return the log-safe form of a context write (see the module docstring)."""
+    """Return the log-safe form of an out-of-turn context write.
+
+    ``{"context": ..., "internal": ...}``: ``context`` holds the public keys through
+    ``filter_context``, ``internal`` only the keys of ``declared_internal_keys``. A ``None``
+    value stays ``None`` (the write keeps the key).
+    """
     keys = declared_internal_keys(definition)
     blob: dict[str, Any] = to_jsonable(
         {
@@ -251,7 +193,11 @@ def record_delta(
     *,
     source: str,
 ) -> int:
-    """Append the ``context/record`` of a context write (see the module docstring)."""
+    """Append the ``context/record`` of an out-of-turn write to conversation *child_id*.
+
+    Fields: ``source``, ``keys`` (the written key names, sorted) and, at level ``values``,
+    ``delta_ref``. The manager's tables are read here, so the ``API`` modules stay off them.
+    """
     definition = manager.get_fsm_definition(_instance_of(manager, child_id).fsm_id)
     fields: dict[str, Any] = {}
     if scope.log.stores_values:
@@ -278,8 +224,11 @@ def _ref(log: EventLog, blob: Mapping[str, Any]) -> str:
 def open_turn(
     manager: _TurnManager, conversation_id: str, message: str | None
 ) -> TurnHandle | None:
-    """Build what ``turn/start`` needs ON THE LOOP (it reads the live instance, which an orphan
-    lane job must never do); ``None`` with no scope bound."""
+    """Build what ``turn/start`` needs; ``None`` with no scope bound.
+
+    Runs with ``conv_lock`` held, BEFORE the user message is added, and builds the pre-turn
+    state blob ON THE LOOP: it reads the live instance, which an orphan lane job must never do.
+    """
     scope = current_scope()
     if scope is None:
         return None
@@ -319,7 +268,13 @@ async def abegin_turn(handle: TurnHandle | None) -> None:
 
 
 def _outcome(error: type[BaseException] | None, unchanged: bool) -> TurnOutcome:
-    """The outcome rule of the module docstring."""
+    """The outcome of a turn, from its error type and whether the state blob is unchanged.
+
+    No error is ``committed``; an interrupt is ``interrupted``; ``GeneratorExit`` (a stream
+    closed early) is ``abandoned``; any other error is ``rolled_back`` when the end state
+    equals the start one and ``abandoned`` when it does not (a partial Pass 1 commit the
+    pipeline keeps). The compare covers the whole blob, history and summary included.
+    """
     if error is None:
         return TurnOutcome.COMMITTED
     if issubclass(error, (KeyboardInterrupt, SystemExit)):
@@ -350,8 +305,13 @@ def _write_end(
 async def aend_turn(
     handle: TurnHandle | None, error: type[BaseException] | None
 ) -> None:
-    """Append ``turn/end`` for the turn that ran (the end state is read here, on the loop, AFTER
-    the rollback arms; the write is ONE lane job); never raises an ``Exception``."""
+    """Append ``turn/end`` for the turn that ran; never raises an ``Exception``.
+
+    The end state is read here, on the loop, AFTER the manager's rollback arms and with no
+    manager lock; the write is ONE lane job behind ``turn/start``. A write that fails is a
+    WARNING: this runs in a ``finally`` that must release the lock and must not replace the
+    turn's own result.
+    """
     if handle is None:
         return
     with warn_on_failure(EventType.TURN_END):
@@ -365,10 +325,9 @@ async def aend_turn(
 def end_closed_turn(handle: TurnHandle | None) -> None:
     """``aend_turn`` for a turn whose coroutine is being closed, which may not await.
 
-    The line is the one a cancel at the same point writes, in the same place: behind the lane
-    jobs the turn left running and the ``provider/error`` of a request with no outcome. Queued,
-    never waited for: the closing thread is usually the event loop's. Never raises an
-    ``Exception``.
+    The line is the one a cancel at the same point writes, queued behind the lane jobs the
+    turn left running and never waited for: the closing thread is usually the event loop's.
+    Never raises an ``Exception``.
     """
     if handle is None:
         return
@@ -392,10 +351,8 @@ def end_closed_turn(handle: TurnHandle | None) -> None:
 def record_budget_spent(error: RunBudgetExceededError) -> None:
     """Append the ``decision`` of a turn the lifetime budget refused; a no-op with no scope bound.
 
-    The event is ``kind: "budget_spent"`` with ``budget``, ``limit`` and ``steps_done`` of
-    *error* and nothing else (no user text: the refused message is never read). It runs AFTER
-    the refusal is decided and outside every manager lock, so it never raises an ``Exception``:
-    a write that fails is a WARNING and the caller raises the budget error as it would have.
+    The event holds ``budget``, ``limit`` and ``steps_done`` of *error* and no user text. It
+    runs outside every manager lock and never raises: a write that fails is a WARNING.
     """
     scope = current_scope()
     if scope is None:
@@ -416,7 +373,8 @@ def _read_state_blob(manager: FSMManager, conversation_id: str) -> dict[str, Any
     """The ``state_blob`` of *conversation_id*, read under ONE ``conv_lock`` hold.
 
     The definition is resolved BEFORE the hold (``_read_under_lock`` forbids resolving inside
-    it), as the comments of ``engine/fsm/`` require.
+    it). The blob is built at level ``shape`` too: ``record_state`` reads ``current_state``
+    from it.
     """
     definition = manager.get_fsm_definition(
         _instance_of(manager, conversation_id).fsm_id
@@ -451,11 +409,9 @@ async def arecord_state(
 ) -> int:
     """Append a ``context/record`` with the current state of *conversation_id*; return its ``seq``.
 
-    The state is read through ``_read_state_blob`` (one ``conv_lock`` hold) on the loop; the blob
-    and the line are ONE lane job. *source* names the writer (``"start"``); *fields* are extra
-    event fields. The event is written to the log of *root_id* (the tree's root conversation id,
-    default *conversation_id* itself, which is right for a root) at *frame*: a pushed frame has
-    its own manager id and the root's log id.
+    For a record written out of any turn. The state is read under one ``conv_lock`` hold on the
+    loop; the blob and the line are ONE lane job. *conversation_id* is the id the MANAGER knows;
+    the event goes to the log of *root_id* (default: the same id) at *frame*.
     """
     root = conversation_id if root_id is None else root_id
     blob = _read_state_blob(manager, conversation_id)

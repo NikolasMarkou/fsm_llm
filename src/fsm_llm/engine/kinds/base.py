@@ -1,7 +1,5 @@
 """``StateExecutor``, the base class of what a state's kind does in Pass 1 of a turn, and its
-two async-first bases.
-
-The contract is the package docstring of ``fsm_llm.engine.kinds``.
+async-first bases.
 """
 
 from __future__ import annotations
@@ -22,12 +20,24 @@ from .services import _PipelineServices
 
 class StateExecutor:
     """What the turn pipeline calls for a state of one kind. Subclass it and register the
-    instance; the contract is the package docstring of ``fsm_llm.engine.kinds``.
+    instance.
+
+    ``extract`` is the Pass-1 extraction of the instance's current state. ``pipeline`` is the
+    calling ``MessagePipeline`` seen through ``_PipelineServices``: read the members listed
+    there and nothing else. It must set ``instance.last_extraction_response`` to what it
+    returns and take no snapshot of its own. ``after_transition`` is called once after a
+    transition INTO a state of the kind (not for an agent-managed FSM).
+
+    The async turn calls ``aextract`` and ``aafter_transition``. An executor with only the
+    sync methods works in both modes (the default twin runs the sync one on a worker thread),
+    with two limits. After a cancel that thread runs on and may still write into the
+    conversation, so a cancel-safe executor overrides ``aextract``. A subclass of
+    ``ConversationExecutor`` or ``LLMExecutor`` that overrides only a sync method is bypassed
+    by the async turn: override the ``a`` twin too.
     """
 
-    # The kind name this executor serves, read by the list form of ``executors=``
-    # (``check_executors``): a list entry is registered under it. ``None`` on the base class: an
-    # executor that is only ever given in a ``{kind_name: executor}`` mapping needs no ``kind``.
+    # The kind name this executor serves, read by the list form of ``executors=``. ``None``
+    # is enough for an executor that is only ever given in a ``{kind_name: executor}`` mapping.
     kind: str | None = None
 
     # Whether the extracted data is passed through ``clean_context_keys`` before
@@ -109,10 +119,8 @@ class StateExecutor:
 class AsyncExtractExecutor(StateExecutor):
     """A ``StateExecutor`` whose Pass 1 is its ``aextract``: ``extract`` is ``run_sync`` of it.
 
-    Interface contract: a subclass defines ``aextract`` (the one body) and inherits the sync
-    ``extract`` that drives it with no event loop. A subclass with no ``aextract`` recurses (the
-    default ``aextract`` runs ``extract``). ``ConversationExecutor`` keeps its own sync route and
-    is not one.
+    A subclass with no ``aextract`` recurses (the default ``aextract`` runs ``extract``).
+    ``ConversationExecutor`` keeps its own sync route and is not one.
     """
 
     def extract(
@@ -131,9 +139,8 @@ class AsyncExtractExecutor(StateExecutor):
 class AsyncExecutor(AsyncExtractExecutor):
     """``AsyncExtractExecutor`` that also has an ``aafter_transition`` body (``call``).
 
-    Interface contract: a subclass defines ``aextract`` and ``aafter_transition``; the sync
-    ``extract`` and ``after_transition`` are ``run_sync`` of them. A subclass with no
-    ``aafter_transition`` recurses, like ``AsyncExtractExecutor`` without ``aextract``.
+    The sync ``extract`` and ``after_transition`` are ``run_sync`` of the two async bodies. A
+    subclass with no ``aafter_transition`` recurses.
     """
 
     def after_transition(
@@ -162,13 +169,13 @@ class AsyncExecutor(AsyncExtractExecutor):
 class RecordExecutor(AsyncExecutor):
     """The Pass 1 and the arrival of a kind whose state owns one result record.
 
-    Interface contract (``call``, ``parallel``, ``wait``): a subclass names the ``State`` field
-    of its config in ``_field``, the start of the refusal of a state without it in ``_who``
-    (``{}`` is the hook that was asked) and defines ``_decide``, which returns the record as
-    extracted data and writes nothing. A record that belongs to the state is never decided again.
+    For ``call``, ``parallel`` and ``wait``. A subclass names the ``State`` field of its
+    config in ``_field`` and defines ``_decide``, which returns the record as extracted data,
+    writes nothing and runs nothing. A record that belongs to the state (``record_belongs``)
+    is never decided again.
     """
 
-    # Why False: the record is the one typed result of the state and is committed as is:
+    # The record is the one typed result of the state and is committed as is:
     # ``clean_context_keys`` drops None values at every depth (``target: None`` and the
     # ``reason`` of a refusal are part of the shape).
     cleans_extracted = False

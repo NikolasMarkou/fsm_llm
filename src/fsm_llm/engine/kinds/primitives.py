@@ -2,77 +2,10 @@
 
 Tools and executables are ONE namespace: a tool is a primitive, and a ``call`` state names it
 by id like an executable. ``import fsm_llm`` loads this module, so it imports neither
-``fsm_llm.tools`` nor ``fsm_llm.policy`` (``test_import_laziness.py``): a tool source is
-reached through the duck-typed ``ToolSource`` Protocol. The mounting side (``ToolExecutable``
-and the overlay of ``ExecutableRegistry``) lives in ``engine.executables``, which the engine
-peers below it may not import.
-
-Interface contract:
-
-- ``ToolSource`` (a Protocol): the five members of a ``ToolRegistry`` this seam uses:
-  ``get(name)`` (raises for an unknown name), ``list_tools()``, ``subset(names)``,
-  ``execute(tool_call)`` and ``name in source``. ``check_tools(value)``: ``None`` or an object
-  with those callables, returned as is, else ``TypeError``; the one check of ``tools=`` on
-  ``API``, ``FSMManager``, ``MessagePipeline`` and ``RunContext``.
-- ``check_approver(value)``: ``None`` or an object with the four members of a
-  ``fsm_llm.policy.HumanInTheLoop`` the call form reads (``requires_approval`` and
-  ``request_approval`` callables, ``has_approval_policy`` and ``has_approval_callback``),
-  returned as is, else ``TypeError``; the one check of ``API(approver=)``. The approver is host
-  authority, never a context value and deliberately not a ``RunContext`` field (an
-  executable's context carries no approver); see ``engine/api/primitive_approval.py``.
-- ``tools_for(tools, roles)``: the ONE source of a pipeline: ``tools``, else the catalog's own
-  registry (``roles.tools``); two DIFFERENT objects raise ``ValueError``.
-- ``tool_id_problem(name)``: ``None`` for a tool name that is also a valid executable id, else
-  the sentence that says why not. ``mount_problems(tools)``: one sentence per tool that cannot
-  be an executable id, plus one per pair that differs only in case (the namespace is
-  case-insensitive).
-- ``describe_tool(definition) -> ToolShape``: the ONE reading of a ``ToolDefinition`` as an
-  executable contract. The template identity is the ``canonical_digest`` of the definition's
-  claims and the fixed ``IDENTITY_FORMAT``, never of the function or the package version.
-- ``primitive_of(tools, name) -> ResolvedPrimitive | None``: ``None`` for a name the source
-  lacks or a tool that cannot be an id; never raises for a miss.
-- ``ToolTargets(tools)``: the resolver of a bare ``API(tools=)``. ``resolve_target`` is always
-  ``None`` (a tool is never a frame), ``resolve_primitive`` answers from the LIVE source (a
-  tool registered after construction is found), ``subset(names)`` is a new ``ToolTargets``
-  over ``tools.subset``.
-- ``with_private_tools(private, resolver, tools) -> ToolSource | None``: the source of a run
-  whose CODE owns private primitives (``GraphExecutable(tools=)``, the reasoning host).
-  ``private`` ``None`` returns *tools* unchanged. Else the shared side is
-  ``tool_source(resolver, tools)``, and the result answers each private name from *private* and
-  every other name from the shared side (``private`` itself when there is none); a call goes to
-  the registry that owns the name, so its own ``execute`` rules apply. ``NameCollisionError``
-  (namespace ``executables``) when a private name is already a shared tool, a mounted tool or a
-  frame target of *resolver*. A tool registered LATER under a private name never takes its
-  place.
-- ``frame_targets(tools)``: the resolver of a program frame (``kinds/frames.py``): its own
-  tools are its only targets.
-- ``narrow_scope(resolver, tools, allow, *, frames=False)``: the ``(resolver, tools)`` of a frame
-  bound to the names of *allow*: primitives outside *allow* resolve to nothing and the source
-  holds only the names of *allow* it already held, so the result is never wider than what it
-  narrows (an empty *allow* gives no tool). Frame targets are narrowed too only with ``frames``:
-  an evaluated graph's allow-list bounds executables, a role's ``tools`` do not.
-- ``targets_with_tools(targets, tools)``: ``targets`` when set, else ``ToolTargets(tools)``
-  when *tools* is set, else ``None``.
-- ``resolve_primitive(resolver, tools, name, *, conversation_id=None)``: the answer of the
-  resolver when it is a ``PrimitiveResolver`` and has one, else of the source; ``None`` for no
-  such tool; ``NameCollisionError`` (namespace ``executables``) when the source's tool name is
-  also a target the resolver resolves. A mounted ``ExecutableRegistry`` additionally refuses an
-  id that differs only in case.
-- ``primitive_or_none(resolver, tools, name, *, conversation_id=None)``: ``resolve_primitive``
-  with a ``NameCollisionError`` read as no primitive (the one fail-closed reading of a name that
-  is both a tool and an executable, shared by the ``call`` and ``parallel`` kinds).
-- ``needs_approval(source, name, primitive)``: whether the tool *name* is flagged
-  (``requires_approval``) on the tool *source* it will RUN on or on the resolved *primitive*:
-  either one says so (fail closed). A resolver's mount and ``tools=`` can hold two different
-  tools of one name, and the flag of the one that does not run must never clear the one that does.
-- ``tool_source(resolver, tools)``: the source a primitive is RUN on: *tools*, else the tools a
-  mounted ``ExecutableRegistry`` resolver holds (``mounted_tools``), else ``None``.
-- ``primitive_input_problem(tools, name, values) -> str | None``: ``None`` when the input
-  *values* fit the parameter schema of the tool *name* (every required parameter present; no
-  parameter outside the listed properties, when it lists any; each value of the declared JSON
-  ``type`` and ``enum``), else one sentence naming the parameter and never the value. ``None``
-  for a source that does not hold the tool (the run then fails closed by itself). Checked at
-  the decision, so a value that cannot fit never reaches the tool.
+``fsm_llm.tools`` nor ``fsm_llm.policy``: a tool source is reached through the duck-typed
+``ToolSource`` Protocol. The mounting side (``ToolExecutable`` and the overlay of
+``ExecutableRegistry``) lives in ``engine.executables``, which the engine peers below it may
+not import.
 """
 
 from __future__ import annotations
@@ -129,7 +62,7 @@ _SOURCE_MEMBERS = ("get", "list_tools", "subset", "execute", "__contains__")
 
 @runtime_checkable
 class ToolSource(Protocol):
-    """The part of a ``ToolRegistry`` the engine reads. See the module docstring."""
+    """The part of a ``ToolRegistry`` the engine reads; ``get`` raises for an unknown name."""
 
     def get(self, name: str) -> Any: ...
 
@@ -143,7 +76,11 @@ class ToolSource(Protocol):
 
 
 def check_tools(tools: Any) -> ToolSource | None:
-    """Return *tools* when it is ``None`` or a tool source, else raise ``TypeError``."""
+    """Return *tools* when it is ``None`` or a tool source, else raise ``TypeError``.
+
+    The one check of ``tools=`` on ``API``, ``FSMManager``, ``MessagePipeline`` and
+    ``RunContext``.
+    """
     if tools is None:
         return None
     if not all(callable(getattr(tools, name, None)) for name in _SOURCE_MEMBERS):
@@ -160,7 +97,12 @@ _APPROVER_FLAGS = ("has_approval_policy", "has_approval_callback")
 
 
 def check_approver(approver: Any) -> Any:
-    """Return *approver* when it is ``None`` or a ``HumanInTheLoop``-shaped object, else raise ``TypeError``."""
+    """Return *approver* when it is ``None`` or a ``HumanInTheLoop``-shaped object, else raise
+    ``TypeError``.
+
+    The one check of ``API(approver=)``. The approver is host authority: never a context
+    value and deliberately not a ``RunContext`` field.
+    """
     if approver is None:
         return None
     if not all(callable(getattr(approver, name, None)) for name in _APPROVER_CALLABLES):
@@ -189,7 +131,7 @@ def tools_for(tools: Any, roles: Any) -> ToolSource | None:
 
 
 def tool_id_problem(name: str) -> str | None:
-    """Why *name* cannot be an executable id, or ``None`` (see the module docstring)."""
+    """The sentence that says why the tool *name* cannot be an executable id, or ``None``."""
     if not isinstance(name, str) or not name:
         return f"tool name {name!r} is not a name"
     if len(name) > EXECUTABLE_ID_MAX_LENGTH:
@@ -206,7 +148,8 @@ def tool_id_problem(name: str) -> str | None:
 
 
 def mount_problems(tools: ToolSource) -> list[str]:
-    """One sentence per tool of *tools* that cannot be mounted (see the module docstring)."""
+    """One sentence per tool of *tools* that cannot be an executable id, plus one per pair
+    that differs only in case (the namespace is case-insensitive)."""
     problems: list[str] = []
     cased: dict[str, str] = {}
     for definition in tools.list_tools():
@@ -239,7 +182,11 @@ def _jsonable(value: Any) -> Any:
 
 
 def describe_tool(definition: Any) -> ToolShape:
-    """The contract and identity of a tool definition (the one reading, see the module docstring)."""
+    """The ONE reading of a ``ToolDefinition`` as an executable contract.
+
+    The template identity is the ``canonical_digest`` of the definition's claims and the
+    fixed ``IDENTITY_FORMAT``, never of the function or the package version.
+    """
     # the digest recipe is a lazy core module: nothing at `import fsm_llm` loads it
     from fsm_llm.core.definitions.executable_instance import (
         IDENTITY_FORMAT,
@@ -298,7 +245,7 @@ def primitive_of(tools: ToolSource, name: str) -> ResolvedPrimitive | None:
 
 
 class ToolTargets:
-    """A resolver whose only targets are the tools of a source. See the module docstring."""
+    """The resolver of a bare ``API(tools=)``: its only targets are the tools of a source."""
 
     def __init__(self, tools: ToolSource) -> None:
         self.tools = tools
@@ -312,7 +259,8 @@ class ToolTargets:
     def resolve_primitive(
         self, target_id: str, *, conversation_id: str | None = None
     ) -> ResolvedPrimitive | None:
-        """The primitive of the live source for *target_id*, or ``None``."""
+        """The primitive of the LIVE source for *target_id* (a tool registered after
+        construction is found), or ``None``."""
         return primitive_of(self.tools, target_id)
 
     def subset(self, names: Iterable[str]) -> ToolTargets:
@@ -377,7 +325,13 @@ def narrow_scope(
     *,
     frames: bool = False,
 ) -> tuple[TargetResolver | None, ToolSource | None]:
-    """The resolver and tool source of a frame narrowed to the names of *allow*."""
+    """The resolver and tool source of a frame narrowed to the names of *allow*.
+
+    Primitives outside *allow* resolve to nothing and the source holds only the names of
+    *allow* it already held, so the result is never wider than what it narrows (an empty
+    *allow* gives no tool). Frame targets are narrowed too only with ``frames``: an
+    evaluated graph's allow-list bounds executables, a role's ``tools`` do not.
+    """
     source = tool_source(resolver, tools)
     narrowed = (
         None
@@ -404,7 +358,12 @@ def resolve_primitive(
     *,
     conversation_id: str | None = None,
 ) -> ResolvedPrimitive | None:
-    """The primitive *name* resolves to through *resolver* or *tools*, or ``None``."""
+    """The primitive *name* resolves to through *resolver* or *tools*, or ``None``.
+
+    The resolver answers first when it is a ``PrimitiveResolver``, else the source. Raises
+    ``NameCollisionError`` (namespace ``executables``) when the source's tool name is also a
+    target the resolver resolves.
+    """
     if is_primitive_resolver(resolver):
         found = resolver.resolve_primitive(name, conversation_id=conversation_id)
         if found is not None:
@@ -444,9 +403,10 @@ def primitive_or_none(
 def needs_approval(source: ToolSource, name: str, primitive: ResolvedPrimitive) -> bool:
     """Whether the tool *name* is flagged on *source* (what runs) or on *primitive* (what resolved).
 
-    Contract: ``True`` when the resolved primitive is flagged, when *source* holds the name and its
+    ``True`` when the resolved primitive is flagged, when *source* holds the name and its
     definition is flagged, and when *source* cannot say (``in`` or ``get`` raises: fail closed).
-    ``False`` for a name *source* does not hold. Never raises."""
+    ``False`` for a name *source* does not hold. A mount and ``tools=`` can hold two different
+    tools of one name: the flag of the one that does not run never clears the one that does."""
     if primitive.requires_approval:
         return True
     try:
@@ -460,7 +420,8 @@ def needs_approval(source: ToolSource, name: str, primitive: ResolvedPrimitive) 
 def tool_source(
     resolver: TargetResolver | None, tools: ToolSource | None
 ) -> ToolSource | None:
-    """The source a primitive is run on (see the module docstring)."""
+    """The source a primitive is RUN on: *tools*, else the tools a mounted resolver holds
+    (``mounted_tools``), else ``None``."""
     if tools is not None:
         return tools
     # a class-level property, as `is_primitive_resolver` reads a method: a mock has none
@@ -488,7 +449,13 @@ _JSON_TYPES: dict[str, Callable[[Any], bool]] = {
 def primitive_input_problem(
     tools: ToolSource | None, name: str, values: Mapping[str, Any]
 ) -> str | None:
-    """Why *values* do not fit the parameter schema of the tool *name*, or ``None``."""
+    """Why *values* do not fit the parameter schema of the tool *name*, or ``None``.
+
+    Checked: required parameters, unknown parameters (when the schema lists properties) and
+    the declared JSON ``type`` and ``enum`` of each value. The sentence names the parameter
+    and never the value. ``None`` for a source that does not hold the tool: the run then
+    fails closed by itself.
+    """
     if tools is None:
         return None
     try:
@@ -567,7 +534,13 @@ def with_private_tools(
     resolver: TargetResolver | None,
     tools: ToolSource | None,
 ) -> ToolSource | None:
-    """The tool source of a run with *private* primitives (see the module docstring)."""
+    """The tool source of a run whose CODE owns *private* primitives.
+
+    ``private`` ``None`` returns *tools* unchanged. Else each private name is answered from
+    *private* and every other name from the shared side; a call goes to the registry that
+    owns the name. Raises ``NameCollisionError`` when a private name is already a shared
+    tool, a mounted tool or a frame target of *resolver*.
+    """
     if private is None:
         return tools
     shared = tool_source(resolver, tools)

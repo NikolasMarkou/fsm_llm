@@ -46,10 +46,7 @@ class Pass1Mixin(_PipelineSurface):
         log.debug("Executing data extraction and transition pass")
 
         # Step 1: the state's own Pass-1 extraction. The state's kind picks the
-        # executor (the one dispatch seam of both turn paths): a conversation
-        # state runs the unified field-based extraction (converts
-        # required_context_keys and merges with explicit field_extractions), a
-        # llm state its one llm call (engine/kinds/llm.py).
+        # executor: the one dispatch seam of both turn paths.
         source_state = self.get_state(instance, conversation_id)
         executor = executor_for(source_state, self._executors)
         record_executor_start(source_state)
@@ -107,12 +104,8 @@ class Pass1Mixin(_PipelineSurface):
             turn=turn,
         )
 
-        # Step 4: Post-transition extraction — re-extract in the new state
-        # if a transition occurred.  This handles the common case where
-        # the user provides data relevant to the *next* state in the same
-        # message (e.g., providing email+age when the FSM just collected
-        # the name).  Skipped for agent-managed FSMs (detected by
-        # "agent_trace" context key) to avoid extra LLM calls.
+        # Step 4: the new state's `after_transition`, for data the same message gave
+        # for the NEXT state. Skipped for an agent-managed FSM (no extra LLM call).
         is_agent_fsm = _is_agent_managed(instance.context.data)
         if transition_occurred and not is_agent_fsm:
             new_state = self.get_state(instance, conversation_id)

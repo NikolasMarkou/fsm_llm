@@ -3,33 +3,8 @@
 ``call.py`` (``CallExecutor``) decides WHAT a call state writes; this module builds, judges
 and commits the record. Import these names from here, never through ``call.py``.
 
-Interface contract:
-
-- ``bounded_value(value)``: a JSON-safe copy of a value a primitive (a tool) returns, capped at
-  ``MAX_RETURN_VALUE_CHARS``. It is what the RECORD of a primitive call holds (prompts show
-  it); the declared ``returns`` take the whole value, up to ``MAX_PRIMITIVE_RETURN_CHARS``.
-- ``within_return_cap(value)``, ``branch_value_limit(count)`` and ``fitted_value(value, limit)``:
-  whether a joined value is within ``MAX_PRIMITIVE_RETURN_CHARS``; the share of that cap of one
-  of ``count`` branches of a ``parallel`` state; and ``(copy, cut)``, a JSON-safe copy of a
-  branch value that fits the share (a text is cut with a marker, the longest texts of a dict or
-  list are cut to one size, a container with nothing left to cut is the head and the end of its
-  JSON), so a joined list over the cap fits it and says which entries were cut.
-- ``record_belongs(record, state_id)``: whether a value at a call state's result key is a
-  record of ``state_id``, the one ownership rule of the executor and of ``settle``.
-- ``is_running_in_mode(record, state_id, mode)``: whether it is a ``running`` record of that
-  ``mode`` that belongs to ``state_id``: the one test of the three modes ``settle`` applies.
-- ``is_running_unserved(record, state_id, *modes)``: whether it is a ``running`` record of the
-  state in a mode that is none of *modes*: nobody serves it, so ``settle`` fails it.
-- ``shared_budget_extra(reason)`` and ``branch_entry(status, reason, value, *, cut)``: the key a
-  refusal of the run ledger adds, and the entry of one branch of a ``parallel`` state.
-- ``is_own_record(record, state_id)``: whether it is a record the state ITSELF stamped (an
-  unstamped record is nobody's). A transition that enters the state again sets such a record to
-  ``None`` in place.
-- ``_identities(resolved)``: the ``template_identity`` and ``instance_identity`` keys of a
-  record; private to the ``engine.kinds`` package.
-- ``record_response``, ``final_record``, ``refuse``, ``commit_arrival``, ``chosen_target``:
-  the builders and the commit shared by ``CallExecutor``, ``ParallelExecutor`` and
-  ``settle``; each docstring states its contract.
+``record_belongs`` is the one skip-if-set rule and ``is_own_record`` the one blanking rule,
+shared by the executors and by ``settle``.
 """
 
 from __future__ import annotations
@@ -87,12 +62,11 @@ __all__ = [
 
 
 def bounded_value(value: Any) -> Any:
-    """A JSON-safe copy of a value a primitive returns, capped.
+    """A JSON-safe copy of a value a primitive (a tool) returns, capped.
 
-    Contract: walked iteratively with a depth cap (never a recursive dump: a small Windows
-    stack). A text over ``MAX_RETURN_VALUE_CHARS`` is cut there and ends with a marker; any
-    other value over it is a one-line marker naming its type and size. Never raises for a value
-    ``to_jsonable`` accepts (every value).
+    It is what the RECORD of a primitive call holds (prompts show it); the declared
+    ``returns`` take the whole value. A text over ``MAX_RETURN_VALUE_CHARS`` is cut there and
+    ends with a marker; any other value over it is a one-line marker naming its type and size.
     """
     safe = to_jsonable(value)
     if isinstance(safe, str):
@@ -164,9 +138,8 @@ def _shrunk(node: Any, limit: int) -> Any | None:
     """*node* (a dict or list this call may change) with its longest texts cut to one common size so
     that it fits *limit*, or ``None`` when no cut of its texts is enough.
 
-    The common size is the largest one that fits (a binary search): a short text is never touched,
-    the long ones are cut to the same length, so two long fields share the room. Keys, the shape
-    and the JSON stay valid."""
+    The common size is the largest one that fits: a short text is never touched and two long
+    fields share the room."""
     leaves = _text_leaves(node)
     sizes = [_json_size(container[slot]) for container, slot in leaves]
     base = _json_size(node)
@@ -201,12 +174,10 @@ def fitted_value(value: Any, limit: int) -> tuple[Any, bool]:
     """``(copy, cut)``: a JSON-safe copy of *value* of at most *limit* characters of JSON, and
     whether anything was cut.
 
-    Contract: a value that fits is returned whole, ``cut`` false. A text over *limit* is cut in the
-    middle (its head and its end stay, a marker between). A dict or list over it keeps its keys and
-    its shape: its longest texts are cut to one common size (``_shrunk``). When no cut of its texts
-    is enough (many short rows), it becomes the head and the end of its compact JSON text, a string
-    with content. Escapes count (a control character is six characters of JSON). Never raises for
-    a value ``to_jsonable`` accepts.
+    A text over *limit* is cut in the middle (its head and its end stay, a marker between). A
+    dict or list over it keeps its keys and its shape: its longest texts are cut to one common
+    size. When no cut of its texts is enough, it becomes the head and the end of its compact
+    JSON text.
     """
     safe = to_jsonable(value)
     if _json_size(safe) <= limit:
@@ -225,10 +196,9 @@ def fitted_value(value: Any, limit: int) -> tuple[Any, bool]:
 def record_belongs(record: Any, state_id: str) -> bool:
     """Whether a value at a call state's result key is a record of ``state_id``.
 
-    Contract: ``True`` for a dict whose ``state`` is ``state_id`` or absent; ``False`` for a
-    dict stamped with another id (or a stamp that is not text) and for any non-dict. Never
-    raises. The executor skips only a value that belongs, and ``settle`` applies only a
-    ``running`` record that belongs to the parent's current state.
+    ``True`` for a dict whose ``state`` is ``state_id`` or absent; ``False`` for a dict stamped
+    with another id and for any non-dict. The executor skips only a value that belongs, and
+    ``settle`` applies only a ``running`` record that belongs to the parent's current state.
     """
     if not isinstance(record, dict):
         return False
@@ -239,12 +209,8 @@ def record_belongs(record: Any, state_id: str) -> bool:
 def is_running_in_mode(
     record: Any, state_id: str, mode: str
 ) -> TypeGuard[dict[str, Any]]:
-    """Whether *record* is a ``running`` record of ``mode`` *mode* of the state ``state_id``.
-
-    Contract: ``True`` for a dict that belongs to the state (``record_belongs``), whose ``status``
-    is ``running`` and whose ``mode`` is *mode* (``frame``, ``primitive`` or ``parallel``);
-    ``False`` for anything else. Never raises.
-    """
+    """Whether *record* is a ``running`` record of ``mode`` *mode* that belongs to the state
+    ``state_id`` (``record_belongs``): the one test of the modes ``settle`` applies."""
     return (
         record_belongs(record, state_id)
         and record.get("status") == Status.RUNNING.value
@@ -254,7 +220,7 @@ def is_running_in_mode(
 
 def is_running_unserved(record: Any, state_id: str, *modes: str) -> bool:
     """Whether *record* is a ``running`` record of the state ``state_id`` whose ``mode`` is none
-    of *modes* (a handler wrote it, or a version that had another mode). Never raises."""
+    of *modes*: nobody serves it, so ``settle`` fails it."""
     return (
         record_belongs(record, state_id)
         and record.get("status") == Status.RUNNING.value
@@ -282,8 +248,8 @@ def branch_entry(
 def is_own_record(record: Any, state_id: str) -> bool:
     """Whether *record* is a dict stamped ``state: state_id`` (the state's own earlier record).
 
-    Contract: stricter than ``record_belongs``: a record with no stamp (a handler write, a seed,
-    an older snapshot) is not the state's own and is never blanked. Never raises.
+    Stricter than ``record_belongs``: a record with no stamp (a handler write, a seed) is not
+    the state's own and is never blanked.
     """
     return isinstance(record, dict) and record.get("state") == state_id
 
@@ -303,9 +269,7 @@ def record_response(
 ) -> DataExtractionResponse:
     """A record as the one extracted key ``result_key`` (confidence 1.0).
 
-    Contract: the wrapper every call-shaped record shares
-    (``write_call_request``, ``refuse``); it copies nothing and checks
-    nothing, so the caller hands it a record it built."""
+    It copies nothing and checks nothing, so the caller hands it a record it built."""
     return DataExtractionResponse(extracted_data={result_key: record}, confidence=1.0)
 
 
@@ -320,8 +284,7 @@ def final_record(
     """The FINAL record of a call: the projection the loader's sample results pin
     (``CALL_SAMPLES``) plus the ``state`` stamp (``record_belongs``).
 
-    Contract: the one builder of a final record, shared by the executor (a refusal) and by
-    ``settle`` (a pop, a refusal); it copies nothing and checks nothing.
+    The one builder of a final record, shared by the executor and by ``settle``.
     """
     record = form_record(state_id, status, reason)
     # A call's final record keeps ``reason: null`` (an ``ok`` pop): the record is rendered into
@@ -366,11 +329,9 @@ def commit_arrival(
 ) -> None:
     """Commit the record an executor decided ON ARRIVAL at ``state_id``.
 
-    Contract: the post-transition commit shape: ``committed`` (the extracted data of the
-    decision, the one result key) is written to the context, then the CONTEXT_UPDATE handlers
-    run for those keys; a handler that fails undoes only them (one WARNING naming the state).
-    Shared by the executors of the result-key kinds; the source state's
-    ``extraction_response`` is not touched.
+    ``committed`` (the one result key) is written to the context, then the CONTEXT_UPDATE
+    handlers run for those keys; a handler that fails undoes only them (one WARNING naming
+    the state). The source state's ``extraction_response`` is not touched.
     """
     commit_with_key_rollback(
         instance.context,
@@ -391,11 +352,10 @@ def commit_arrival(
 def chosen_target(config: CallApplication, data: Mapping[str, Any]) -> str | None:
     """The target id a call state calls now, or ``None``.
 
-    Contract: ``config`` is ``state.call``; ``data`` the context of the frame. The fixed
-    ``target``; or, for ``choose``, the value of ``choose.key`` when it is a ``str`` in the
-    closed ``targets`` list, else ``fallback`` (``None`` when there is none). Reads nothing
-    else and never calls anything, so the executor and ``settle`` share ONE rule and a value
-    outside the list is never an id to resolve.
+    The fixed ``target``; or, for ``choose``, the value of ``choose.key`` in *data* (the
+    context of the frame) when it is a ``str`` in the closed ``targets`` list, else
+    ``fallback``. The executor and ``settle`` share this ONE rule: a value outside the list
+    is never an id to resolve.
     """
     choose = config.choose
     if choose is None:

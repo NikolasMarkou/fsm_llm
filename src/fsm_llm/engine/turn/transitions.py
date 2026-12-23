@@ -148,33 +148,23 @@ class TransitionsMixin(_PipelineSurface):
     ) -> Classifier:
         """Return the cached ``Classifier`` for this exact configuration, or build it.
 
-        Contract: ``schema`` is the intent schema, ``prompt_config`` the per-entry prompt override
-        (or ``None``) and ``model`` a per-entry model override (or ``None``). A ``model`` that is
-        ``None``, blank or equal to the conversation interface's ``model`` gives a classifier that
-        sends through ``self.llm_interface`` (a custom interface is honoured, its meter counts the
-        call). Any other ``model`` gives a classifier with its own interface built from the model
-        name only (no api_key, api_base or timeout of the conversation's interface is inherited).
-        The cache never returns a classifier built for another schema, prompt config, model or
-        interface object. A miss constructs through the module-level ``Classifier`` symbol (so
-        ``patch("fsm_llm.engine.turn.transitions.Classifier")`` keeps observing construction) and
-        evicts the oldest entry at ``MAX_CLASSIFIER_CACHE_SIZE``. Raises ``ClassificationError``
-        (soft at both call sites) when the classifier would send through a conversation interface
-        that does not implement ``complete``; other construction errors propagate unchanged.
+        A ``model`` that is ``None``, blank or equal to the conversation interface's ``model``
+        gives a classifier that sends through ``self.llm_interface``. Any other ``model`` gives
+        a classifier with its own interface built from the model name only (no api_key, api_base
+        or timeout of the conversation's interface is inherited). Raises ``ClassificationError``
+        (soft at both call sites) when the conversation interface does not implement
+        ``complete``; other construction errors propagate unchanged.
 
-        Thread safety: a ``MessagePipeline`` is shared across conversations, so the hit check, the
-        construction, the eviction and the insert run under ``self._classifier_cache_lock`` as one
-        unit (the eviction raced a concurrent insert without it; pinned by
-        ``test_eviction_race_two_threads``). Construction is pure CPU, so holding the lock across it
-        is cheap and also prevents a double construction on a shared miss.
+        A ``MessagePipeline`` is shared across conversations, so the hit check, the
+        construction, the eviction and the insert run under the cache lock as one unit.
         """
         # Classify through the conversation's own interface unless the entry names another model (no inherited credentials); cache by content plus `id(interface)` under one lock.
         # Not `llm_for`: a role's model serves extraction and reply calls only, never the
-        # classifier or the tie-break (plan 32019baf, step 10: the rule above stands).
+        # classifier or the tie-break.
         llm = self.llm_interface
         interface_model = getattr(llm, "model", None)
-        # A blank or whitespace-only entry model counts as unset, as an empty
-        # one does (Classifier would refuse it with a ValueError that fails
-        # every turn of the state).
+        # A blank or whitespace-only entry model counts as unset (Classifier would refuse
+        # it with a ValueError that fails every turn of the state).
         own_model = (
             model if model and model.strip() and model != interface_model else None
         )
@@ -224,19 +214,12 @@ class TransitionsMixin(_PipelineSurface):
         instance: FSMInstance,
         conversation_id: str,
     ) -> str | None:
-        """Resolve ambiguous transition using classification.
+        """Resolve an ambiguous transition with the classifier over the tied options.
 
-        Classification is always-on for ambiguous transitions. Builds a
-        ClassificationSchema from available transition options and uses
-        the Classifier to make a structured, confidence-scored decision.
-        ``user_message`` of ``None`` (no user message) makes the classifier
-        decide among the tied options from the per-call context alone.
-
-        Returns the selected target state id, or ``None`` when no transition
-        should happen (classifier failure, a confidence below the schema's
-        threshold, or the fallback intent). The caller treats any truthy
-        return as a transition, so "stay" must be ``None`` and never
-        ``instance.current_state``. Raises ``InvalidTransitionError`` for an
+        Returns the selected target state id, or ``None`` when no transition should happen
+        (classifier failure, a confidence below the schema's threshold, or the fallback
+        intent). "Stay" must be ``None`` and never ``instance.current_state``: the caller
+        treats any truthy return as a transition. Raises ``InvalidTransitionError`` for an
         intent that is not one of the tied targets.
         """
         log = logger.bind(conversation_id=conversation_id)
@@ -247,10 +230,8 @@ class TransitionsMixin(_PipelineSurface):
         current_state = self.get_state(instance, conversation_id)
 
         try:
-            # Inside the try, as at the extraction site: a construction
-            # failure degrades to "stay" like a classify() failure (review W2).
-            # The schema build is in it too: a tie set the schema cannot hold
-            # arrives as ClassificationError.
+            # Inside the try: a construction failure degrades to "stay" like a classify()
+            # failure, and a tie set the schema cannot hold arrives as ClassificationError.
             schema = self._build_transition_classification_schema(
                 current_state,
                 evaluation.available_options,
@@ -292,7 +273,6 @@ class TransitionsMixin(_PipelineSurface):
         record = _classification_record(result, schema.confidence_threshold)
         low_confidence = "low_confidence" in record
 
-        # Store the classification record in metadata.
         _record_transition_classification(instance, record)
 
         # Store as transition decision for debugging
@@ -341,16 +321,12 @@ class TransitionsMixin(_PipelineSurface):
     ) -> dict[str, Any]:
         """Per-call classifier context: ``{"history", "purpose", "data"}``.
 
-        ``history`` is the last ``CLASSIFIER_HISTORY_EXCHANGES`` exchanges
-        without the in-flight user message (the classifier receives that as
-        its user turn). With ``user_message`` of ``None`` no exchange is in
-        flight, so a trailing user entry is a past message and stays.
-        ``data`` is ``get_user_visible_data()`` (WorkingMemory included, data
-        wins) scoped by the state's ``read_keys`` and then, when given,
-        narrowed to ``context_keys`` (the intersection: ``context_keys`` can
-        never expose a key ``read_keys`` hides). Security filtering,
-        sanitization and the per-line history cap happen where it is rendered
-        (``context.layout.classification.build_classification_context_block``).
+        ``history`` is the last ``CLASSIFIER_HISTORY_EXCHANGES`` exchanges without the
+        in-flight user message (the classifier receives that as its user turn); with
+        ``user_message`` of ``None`` a trailing user entry is a past message and stays.
+        ``data`` is ``get_user_visible_data()`` (WorkingMemory included) scoped by the
+        state's ``read_keys`` and then narrowed to ``context_keys``. Security filtering and
+        sanitization happen where it is rendered.
         """
         # One builder for both classifier call sites; never pass raw context data or skip the scope, and the result is never a cache-key input.
         history = instance.context.conversation.get_recent(CLASSIFIER_HISTORY_EXCHANGES)
@@ -375,12 +351,8 @@ class TransitionsMixin(_PipelineSurface):
         state: State,
         options: list[TransitionOption],
     ) -> ClassificationSchema:
-        """Build a ClassificationSchema from transition options.
-
-        If the state has a custom ``transition_classification`` dict config,
-        merges user-provided descriptions and thresholds. Otherwise
-        auto-generates intents from transition descriptions.
-        """
+        """Build a ClassificationSchema from transition options, merging the descriptions and
+        threshold of the state's ``transition_classification`` dict config when it has one."""
         # a dict is manual mode (the user's descriptions and threshold), anything else auto
         config = state.transition_classification
         manual = config if isinstance(config, dict) else {}
@@ -433,7 +405,6 @@ class TransitionsMixin(_PipelineSurface):
             target_state=target_state,
         )
 
-        # Deep-copy full context for rollback if POST_TRANSITION handlers fail.
         # Snapshot and restore metadata with data: a None-delta deletion also pops the provenance digest, so a data-only rollback would desync them.
         snapshot = _TurnSnapshot.capture(instance, whole_turn=False)
 
@@ -446,10 +417,9 @@ class TransitionsMixin(_PipelineSurface):
             }
         )
 
-        # The arrival effects of the new state (`clear`, `set`, the visit counter, in that order:
-        # `ArrivalMixin.apply_arrival`) sit inside this snapshot: a failed arrival is a failed
-        # transition and restores the state, the data and the metadata like a failing
-        # POST_TRANSITION handler. They run BEFORE those handlers, which then see their writes.
+        # The arrival effects of the new state sit inside this snapshot: a failed arrival is a
+        # failed transition and is restored like a failing POST_TRANSITION handler. They run
+        # BEFORE those handlers, which then see their writes.
         try:
             self.apply_arrival(instance, conversation_id)
         except Exception as arrival_err:
@@ -475,8 +445,8 @@ class TransitionsMixin(_PipelineSurface):
             snapshot.restore(instance)
             raise
 
-        # A call or llm state entered again starts a new call (plan b6b24aef D-012): after the
-        # handlers, so a handler that cleared the record leaves nothing to blank.
+        # A call or llm state entered again starts a new call: blank after the handlers, so a
+        # handler that cleared the record leaves nothing to blank.
         self.blank_stale_record(instance, conversation_id)
 
         log.info(f"State transition executed: {old_state} -> {target_state}")

@@ -1,60 +1,10 @@
 """Inputs: read what a ``call`` state declares, filter what a run or a child graph takes.
 
-A call state declares ``inputs`` as a list of parent context key names (each handed over under
-its own name), as a mapping ``{parameter: JsonLogic expression}``, or as a string naming the
-key that holds the whole argument object (the last two need definition version 5.0). Every site
-that gathers inputs (the decision of ``CallExecutor``, the push of a frame, the run of a
-primitive and the derivation after an approval ask) calls ``call_inputs``, so there is one
-rule.
-
-Interface contract:
-
-- ``call_inputs(config, data, *, copy_values=False) -> dict[str, Any] | None``: the values the
-  target receives, keyed by parameter name, in declaration order; ``None`` when ANY value is
-  missing. ``config`` is a ``CallApplication`` (a ``CallStateConfig`` or one branch of a ``parallel`` state); ``data`` the context data of the frame (internal
-  keys included: a gate and a ``set`` expression read the same mapping).
-
-  - List form: ``data[name]``; a missing or ``None`` value is a missing input.
-  - Mapping form: each expression is evaluated with ``core.expressions.evaluate_logic`` over a
-    COPY of ``data`` plus the ``visits`` overlay (``visits.<state_id>``, the counts as they are
-    now). A missing input: an expression that yields ``None`` or that the evaluator refuses,
-    and the redaction placeholder ``"<redacted>"`` for a parameter whose NAME looks like a
-    secret.
-  - String form: what ``{"var": <string>}`` reads, the argument object. An absent or ``None``
-    object is no arguments (``{}``). The result is ``None`` for anything but a mapping of at
-    most ``ARRIVAL_MAX_KEYS`` entries whose keys are parameter names the mapping form could
-    declare (public and non-reserved; a secret-looking name is allowed), and for a redaction
-    placeholder under a secret-looking name. A ``None`` ENTRY is a value (a tool's schema
-    judges it).
-
-  Nothing is written and nothing is logged: the caller records the refusal
-  (``inputs_missing``), and the text of an evaluator error never reaches a record.
-  ``copy_values`` deep-copies each value (the push of a frame and the run of a primitive hand
-  the target a private copy). Never raises for a bad expression; with ``copy_values`` it raises
-  what ``copy.deepcopy`` raises.
-- ``filter_caller_inputs(inputs, *, side, source, owned=(), definition=None, outputs=(),
-  declared_inputs=(), warn=True) -> dict``: the one filter of what a caller hands over, as a new
-  dict (``None`` is empty, values not copied, the input never mutated). ``side`` (``InputSide``,
-  required) says who hands the entries to whom, and decides the refusals:
-
-  - every side: a name in ``owned``, what the receiver writes for itself (an agent passes its
-    run outputs and the approval keys, ``fsm_llm.agents.outcome.run_owned_keys``).
-  - ``IN_PROCESS`` (a host seeding its own agent run): nothing else. Internal-prefixed and
-    secret-looking names pass, because the host's approval policy and handlers read them (core
-    keeps both out of prompts).
-  - ``REMOTE`` (a client of ``AgentServer``): also every internal-prefixed name.
-  - ``FRAME`` (a child GRAPH: the push of a ``call`` state,
-    and ``FsmInstance.arun``; not ``push_fsm`` and not the inputs of
-    any tool): also an internal-prefixed name, a secret-looking NAME (the value is not
-    read), a result key of ``definition`` (the callee) and the first dot segment of a dotted one,
-    and, unless named in ``declared_inputs`` (what the callee declares to take), a name in
-    ``outputs`` (the child keys that carry what the callee declares to return) and a name in
-    ``definition.handler_only_keys``.
-
-  ``definition`` is required for ``FRAME``; it, ``outputs`` and ``declared_inputs`` are refused
-  on the other sides. ``ValueError`` for those two mistakes and for a ``side`` that is no
-  ``InputSide``; nothing else raises for ``str`` names. One line names ``source`` and the dropped
-  keys, never a value: a WARNING, or DEBUG with ``warn=False`` (a drop that is expected).
+A call state declares ``inputs`` as a list of parent context key names, as a mapping
+``{parameter: JsonLogic expression}``, or as a string naming the key that holds the whole
+argument object. Every site that gathers inputs (the decision, the push of a frame, the run of
+a primitive and the derivation after an approval ask) calls ``call_inputs``, so there is one
+rule. ``filter_caller_inputs`` is the one filter of what a caller hands a callee.
 """
 
 from __future__ import annotations
@@ -83,7 +33,19 @@ __all__ = ["InputSide", "call_inputs", "filter_caller_inputs"]
 def call_inputs(
     config: CallApplication, data: Mapping[str, Any], *, copy_values: bool = False
 ) -> dict[str, Any] | None:
-    """The input values of a call, or ``None`` when one is missing (see the module docstring)."""
+    """The values the target receives, by parameter name, or ``None`` when ANY is missing.
+
+    - List form: ``data[name]``; a missing or ``None`` value is a missing input.
+    - Mapping form: each expression is evaluated over a COPY of ``data`` plus the ``visits``
+      overlay. Missing: an expression that yields ``None`` or that the evaluator refuses,
+      and the redaction placeholder under a parameter whose NAME looks like a secret.
+    - String form: the argument object ``{"var": <string>}`` reads. Absent or ``None`` is no
+      arguments (``{}``); anything but a mapping of names the mapping form could declare is
+      missing. A ``None`` ENTRY is a value (a tool's schema judges it).
+
+    Nothing is written or logged: the text of an evaluator error never reaches a record.
+    ``copy_values`` deep-copies each value, so the target gets a private copy.
+    """
     declared = config.inputs
     values: dict[str, Any] = {}
     if isinstance(declared, str):
@@ -126,7 +88,8 @@ def _is_placeholder(name: str, value: Any) -> bool:
 
 def _argument_object(key: str, data: Mapping[str, Any]) -> dict[str, Any] | None:
     """The argument object at *key* as a new dict, ``{}`` when there is none, ``None`` when what
-    is there cannot be the arguments of a call (see the module docstring)."""
+    is there cannot be the arguments of a call: not a mapping, over ``ARRIVAL_MAX_KEYS``
+    entries, a key the mapping form could not declare, or a redaction placeholder."""
     try:
         found = evaluate_logic({"var": key}, dict(data))
     except Exception:  # the evaluator's own bound: a missing input
@@ -170,7 +133,24 @@ def filter_caller_inputs(
     declared_inputs: Iterable[str] = (),
     warn: bool = True,
 ) -> dict[str, Any]:
-    """What the receiver is handed of *inputs* (see the module docstring)."""
+    """What the receiver is handed of *inputs*, as a new dict (values are not copied).
+
+    ``side`` says who hands the entries to whom and decides the refusals:
+
+    - every side: a name in ``owned``, what the receiver writes for itself.
+    - ``IN_PROCESS`` (a host seeding its own agent run): nothing else. Internal-prefixed and
+      secret-looking names pass, because the host's approval policy and handlers read them.
+    - ``REMOTE`` (a client of ``AgentServer``): also every internal-prefixed name.
+    - ``FRAME`` (a child graph; not ``push_fsm`` and not the inputs of a tool): also an
+      internal-prefixed name, a secret-looking NAME, a result key of ``definition`` (the
+      callee) and the first dot segment of a dotted one, and, unless named in
+      ``declared_inputs``, a name in ``outputs`` or in ``definition.handler_only_keys``.
+
+    ``definition`` is required for ``FRAME``; it, ``outputs`` and ``declared_inputs`` are
+    refused on the other sides (``ValueError``, as for a ``side`` that is no ``InputSide``).
+    One log line names ``source`` and the dropped keys, never a value: a WARNING, or DEBUG
+    with ``warn=False``.
+    """
     if not isinstance(side, InputSide):
         raise ValueError(f"side must be an InputSide, got {side!r}")
     taken = frozenset(declared_inputs)

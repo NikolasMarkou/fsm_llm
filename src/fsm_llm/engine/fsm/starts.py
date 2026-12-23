@@ -1,8 +1,8 @@
 """The start path of ``FSMManager`` (``StartsMixin``): ``start_conversation``, its async body
 ``astart_conversation`` and the cleanup of a failed start.
 
-The lock registration under ``_lock`` and the ``TurnGate`` comment below are contracts of
-``test_fsm_lock_order.py``.
+A failed start leaves nothing registered. An interrupt or a cancel is never wrapped and runs
+no END handler.
 """
 
 from __future__ import annotations
@@ -35,11 +35,10 @@ if TYPE_CHECKING:
 def _seed_inherited_history(instance: FSMInstance) -> None:
     """Make the exchanges a push carried the history of the nested *instance*.
 
-    Contract: ``push_fsm(preserve_history=True)`` (and a ``call`` state with the flag) puts the
-    caller's exchanges under the reserved key ``_inherited_history``. They become this frame's own
-    ``Conversation`` before its greeting, so its prompts render them in the normal history section
-    under its own history cap, and the key leaves the context. An entry that is no
-    ``{"user" | "system": text}`` is skipped. Without the key nothing changes.
+    A push with ``preserve_history`` puts the caller's exchanges under the reserved key
+    ``_inherited_history``. They become this frame's own ``Conversation`` before its greeting
+    and the key leaves the context. An entry that is no ``{"user" | "system": text}`` is
+    skipped.
     """
     carried = instance.context.data.pop("_inherited_history", None)
     if not isinstance(carried, list):
@@ -58,10 +57,7 @@ def _seed_inherited_history(instance: FSMInstance) -> None:
 
 
 class StartsMixin:
-    """The start path of ``FSMManager``: register a conversation, run START handlers, greet.
-
-    Lock order: ``_lock`` then ``conv_lock``; the registration below takes only ``_lock``.
-    """
+    """The start path of ``FSMManager``: register a conversation, run START handlers, greet."""
 
     if TYPE_CHECKING:
         # Provided by ``FSMManager`` (declared for mypy only).
@@ -100,7 +96,7 @@ class StartsMixin:
         max_steps: int | None = None,
         max_seconds: float | None = None,
     ) -> tuple[str, str]:
-        """Start new conversation: ``run_sync`` over ``astart_conversation``, the one body
+        """Start a new conversation: ``run_sync`` over ``astart_conversation``, the one body
         (its docstring has the arguments)."""
         return run_sync(
             self.astart_conversation(
@@ -125,38 +121,26 @@ class StartsMixin:
         max_steps: int | None = None,
         max_seconds: float | None = None,
     ) -> tuple[str, str]:
-        """Start new conversation (the async body; the greeting awaits its model call).
+        """Start a new conversation and return ``(conversation_id, initial_response)``.
 
-        Args:
-            fsm_id: FSM definition id to instantiate.
-            initial_context: Optional initial context data.
-            suppress_start: Resume path. When True the instance is created,
-                registered and internal-key-seeded exactly as normal, but the
-                arrival effects of the initial state, the START_CONVERSATION
-                handler pass and the Pass-2 greeting are skipped, returning
-                ``(conversation_id, "")``. A restore, ``fork`` and ``resume`` use
-                it so they re-fire no start-of-conversation side effect and make no
-                greeting call.
-            conversation_id: Keep this id instead of minting a ``uuid4``. It must
-                pass ``check_conversation_id`` (``EventPayloadError``, an
-                ``FSMError``, otherwise) and not be live in ``instances``
-                (``FSMError``): nothing is registered when it is refused.
-            nested: The conversation is a pushed frame of another one (``push_fsm``, a ``call``
-                or ``synthesize`` child, a frame ``fork`` or ``resume`` rebuilds): its terminal
-                reply is not the last of the conversation, so Pass 2 does not say it is
-                (``METADATA_KEY_NESTED_FRAME``). Default False: the root.
-            max_steps: Lifetime turn budget of THIS conversation id (``converse``,
-                ``advance`` and both streams each count one, a rolled-back or refused-as-
-                terminal turn included, the greeting not): turn ``max_steps + 1`` raises
-                ``RunBudgetExceededError("steps", max_steps, max_steps)``. ``None`` (default)
-                is no limit. An int of at least 1, else ``ValueError`` before anything starts.
-            max_seconds: Lifetime wall-clock budget from the start of this conversation,
-                checked at the start of each turn (never mid-turn): a turn that starts
-                after it is spent raises ``RunBudgetExceededError("seconds", ...)``. ``None``
-                is no limit; a number above 0, else ``ValueError``.
+        - ``suppress_start``: the restore path (a restore, ``fork``, ``resume``). The
+          instance is created, registered and seeded as normal, but the arrival effects of
+          the initial state, the START_CONVERSATION handlers and the greeting are skipped,
+          and the reply is ``""``.
+        - ``conversation_id``: keep this id instead of minting a ``uuid4``. It must pass
+          ``check_conversation_id`` (``EventPayloadError``) and not be live (``FSMError``);
+          nothing is registered when it is refused.
+        - ``nested``: the conversation is a pushed frame of another one, so Pass 2 does not
+          say its terminal reply is the last of the conversation.
+        - ``max_steps``: the lifetime turn budget of THIS conversation id. Every turn counts
+          one (a rolled-back one too, the greeting not); the turn after the last raises
+          ``RunBudgetExceededError``. An int of at least 1 (``ValueError``); ``None`` is no
+          limit.
+        - ``max_seconds``: the lifetime wall-clock budget from the start, checked at the
+          start of each turn, never mid-turn. A number above 0 (``ValueError``).
 
-        Returns:
-            Tuple of (conversation_id, initial_response)
+        Raises ``FSMError`` when the arrival effects, a START handler or the greeting fail;
+        the conversation is then removed.
         """
         check_turn_limits(max_steps, max_seconds)
         instance = self._create_instance(fsm_id)
@@ -199,10 +183,7 @@ class StartsMixin:
                 self._turn_budgets[conversation_id] = budget
 
         if suppress_start:
-            # Resume path: skip the START_CONVERSATION handler pass and the
-            # Pass-2 greeting. Instance creation, lock registration and
-            # internal-key seeding above are unchanged. Returns before touching
-            # the default path below, so that path stays byte-for-byte the same.
+            # Restore path: no arrival effects, no START handler, no greeting.
             log.info(
                 f"Started conversation [{conversation_id}] with FSM [{fsm_id}] "
                 "(suppress_start: resume)"
@@ -266,21 +247,9 @@ class StartsMixin:
     ) -> None:
         """Fire END_CONVERSATION and release resources after a failed start.
 
-        Both `start_conversation` failure arms share this. Contract:
-
-        - `instances` and `_conversation_locks` are ALWAYS emptied, even when
-          the handler pass raises or is interrupted (the `finally`).
-        - Returns normally when the handler pass succeeds or when the handler
-          system chose to swallow the failure; the caller then re-raises
-          `original`.
-        - Raises the handler's exception, chained from `original`, when the
-          handler system decided it must propagate.
-
-        Args:
-            conversation_id: Conversation being torn down.
-            instance: Its instance, for the handlers' `current_state`.
-            original: The failure `start_conversation` is already unwinding from.
-            log: Conversation-bound logger.
+        The conversation's records are ALWAYS dropped. Returns normally when the handler
+        pass succeeds (the caller then re-raises `original`); a handler exception that
+        must propagate is raised chained from `original`.
         """
         try:
             # No turn is in flight and the dying conversation is still registered, so

@@ -73,32 +73,18 @@ class ConversationClassificationMixin(_ConversationSurface):
     ) -> dict[str, Any]:
         """Run classification extractions and return extracted data.
 
-        For each :class:`ClassificationExtractionConfig`, builds a
-        :class:`ClassificationSchema`, creates a :class:`Classifier`,
-        and stores the result in two places:
+        One classifier call per config (``configs_override`` runs only those, for a retry).
+        Each result is stored in two places:
 
-        - ``field_name`` → intent string in the returned dict (simple,
-          JsonLogic-friendly; fallback always, other intents only at or above
-          ``confidence_threshold``)
-        - ``context.metadata["classification_results"][field_name]`` → full
-          result dict (intent, confidence, reasoning, entities, plus
-          ``low_confidence`` when below ``confidence_threshold`` (a non-fallback
-          intent is then discarded) and ``context_snapshot`` of the
-          JSON-native ``context_keys`` values), written for every result. Readable via
-          ``FSMManager.get_complete_conversation``.
+        - ``field_name`` → intent string in the returned dict (fallback always, other
+          intents only at or above ``confidence_threshold``)
+        - ``context.metadata["classification_results"][field_name]`` → the full result
+          (intent, confidence, reasoning, entities, plus ``low_confidence`` when below
+          the threshold and ``context_snapshot`` of the JSON-native ``context_keys``
+          values), written for every result.
 
-        Args:
-            current_state: Current state (for config lookup).
-            user_message: User input to classify, or ``None`` when the turn
-                has no user message (the classifier then decides from the
-                per-call context alone).
-            instance: FSM instance (per-call context and the result record).
-            conversation_id: Logging context.
-            configs_override: If provided, run only these configs
-                (used during retry).
-
-        Returns:
-            Dict of extracted key-value pairs to merge into context.
+        A failed classification is skipped with a WARNING, or raises
+        ``ClassificationError`` when its config is ``required``.
         """
         log = logger.bind(conversation_id=conversation_id)
         configs = configs_override or self._classification_configs(
@@ -122,7 +108,7 @@ class ConversationClassificationMixin(_ConversationSurface):
                     prompt_config = ClassificationPromptConfig(**config.prompt_config)
 
                 # The conversation's own interface, never `llm_for` (a role's model serves
-                # extraction and reply only; plan 32019baf, step 10, 944e2692 D-006).
+                # extraction and reply only).
                 classifier = self._services._get_classifier(
                     schema, prompt_config, model=config.model
                 )
@@ -146,10 +132,8 @@ class ConversationClassificationMixin(_ConversationSurface):
                     f"intent={result.intent}, confidence={result.confidence:.2f}"
                 )
 
-                # The full result
-                # of EVERY classification of this field (fallback and
-                # discarded low-confidence ones too) is the inspectable
-                # record; see _record_classification_result.
+                # The full result of EVERY classification of this field (fallback and
+                # discarded low-confidence ones too) is the inspectable record.
                 full_result = _classification_record(
                     result, config.confidence_threshold
                 )
@@ -175,13 +159,12 @@ class ConversationClassificationMixin(_ConversationSurface):
                     )
                     continue
 
-                # Skip low confidence
                 if low:
                     _record_out_of_scope(
                         current_state, config, result, low_confidence=True
                     )
-                    # LV2-05 (D-037): an accepted stall (D-016), now visible: a
-                    # gated key left unset here holds the state with no other trace.
+                    # A gated key left unset here holds the state: the WARNING is its
+                    # only trace.
                     log.warning(
                         f"Classification extraction '{config.field_name}': "
                         f"intent '{result.intent}' at confidence "

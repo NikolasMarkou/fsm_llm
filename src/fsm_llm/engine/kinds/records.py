@@ -36,13 +36,8 @@ _CLASSIFICATION_SOFT_FAIL_EXCEPTIONS: tuple[type[Exception], ...] = (
 def _value_digest(value: Any) -> str:
     """Short stable digest of a context value, for provenance comparison.
 
-    Args:
-        value: any context value (JSON-native, or anything ``str()``-able).
-
-    Returns:
-        First 16 hex chars of the sha256 of the value's sorted-key JSON; a
-        ``repr`` fallback covers keys that cannot be sorted. Never raises for
-        ordinary values.
+    The first 16 hex chars of the sha256 of the value's sorted-key JSON; a ``repr``
+    fallback covers keys that cannot be sorted.
     """
     try:
         payload = json.dumps(value, sort_keys=True, default=str)

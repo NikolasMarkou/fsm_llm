@@ -58,14 +58,11 @@ class ConversationPostTransitionMixin(_ConversationSurface):
         """Post-transition extraction of a conversation state (the conversation
         executor's ``after_transition``).
 
-        Contract: called once, after a transition into ``new_state`` that is not
-        an agent-managed FSM's. Re-extracts in ``new_state`` what the same user
-        message holds for it (missing field keys, unset classification fields,
-        or a full re-run on a revisit) and folds the result into
-        ``extraction_response`` (its ``extracted_data``, ``rejected_corrections``
-        and ``extraction_failed``) and the context. Returns ``None``. An
-        extraction failure is logged and swallowed; a ``HandlerExecutionError``
-        propagates (the transition is already committed).
+        Re-extracts in ``new_state`` what the same user message holds for it (missing
+        field keys, unset classification fields, or a full re-run on a revisit) and
+        folds the result into ``extraction_response`` and the context. An extraction
+        failure is logged and swallowed; a ``HandlerExecutionError`` propagates (the
+        transition is already committed).
         """
         log = logger.bind(conversation_id=conversation_id)
         # The target state may read a handler-only key; the post-transition pass must not ask the extractor for it either.

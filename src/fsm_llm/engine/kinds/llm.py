@@ -1,7 +1,8 @@
 """``LLMExecutor``: the llm kind. Pass 1 is one ``LLMInterface.complete`` call.
 
-Interface contract: ``StateExecutor`` (the package docstring of ``fsm_llm.engine.kinds``) and
-``LLMExecutor.aturn``.
+The request is the state's instructions, its one ``<role>`` section and the consumer's
+transcript, nothing else. The role and ``extract`` sections are added only when set, so a
+state without them sends no extra byte.
 """
 
 from __future__ import annotations
@@ -46,12 +47,10 @@ class LLMExecutor(AsyncExtractExecutor):
     runs beside it, and arriving in an llm state makes no call until the next turn.
     """
 
-    # Why False: an llm state's data is its one typed result and is
-    # committed as is (the comment at the call site in ``engine/turn/pass1.py``,
-    # ``_aexecute_extraction_and_transition_pass``, holds the rule). Do NOT set it
-    # to True and do NOT clean the data elsewhere: ``clean_context_keys`` would
-    # drop ``text: None`` and a tool argument such as ``{"_id": 1}`` from the
-    # calls the consumer runs.
+    # An llm state's data is its one typed result and is committed as is. Do NOT set
+    # this to True and do NOT clean the data elsewhere: ``clean_context_keys`` would
+    # drop ``text: None`` and a tool argument such as ``{"_id": 1}`` from the calls
+    # the consumer runs.
     cleans_extracted = False
     kind = "llm"
 
@@ -63,28 +62,24 @@ class LLMExecutor(AsyncExtractExecutor):
         conversation_id: str,
         state: State,
     ) -> DataExtractionResponse:
-        # An llm state's Pass-1 work is its one completion call (D-003);
-        # no field, bulk or classification extraction runs beside it.
-        # An explicit error, never ``assert`` (stripped under ``python -O``): the
-        # dispatch picks this executor only for a state with an ``llm``
-        # config, so a state without one is a mis-registered or hand-built case.
+        # An explicit error, never ``assert`` (stripped under ``python -O``): a state
+        # without an ``llm`` config here is a mis-registered or hand-built case.
         if state.llm is None:
             raise FSMError(
                 f"LLMExecutor.extract needs a state with an llm "
                 f"config; state '{state.id}' has none"
             )
-        # An llm state wears a role (Tier A over the llm kind, plan 2026-12-18 D-006) or runs in a
-        # frame that carries an AMBIENT role (a `call` that wears one): then `llm_for` gives the
-        # role's connection, the role's persona and instructions are a `<role>` section of the one
-        # call, and the label names the role. With none it is `pipeline.llm_interface` itself, no
-        # section and no label, so a definition with no role sends the same bytes.
+        # A role the state wears, or the AMBIENT role of its frame: `llm_for` then gives the
+        # role's connection, its persona and instructions are a `<role>` section of the one
+        # call, and the label names the role. With none it is `pipeline.llm_interface` itself,
+        # no section and no label, so a definition with no role sends the same bytes.
         role = pipeline.role_for(instance, state)
         functions_tools: list[dict[str, Any]] | None = None
         functions_map: dict[str, str] | None = None
         functions = state.llm.functions
         if isinstance(functions, dict):
-            # A run-time selection (gospel 2.3): the expression reads the state's scoped context
-            # (its `context_scope` intersected with the role's). It must yield a list of ids.
+            # A run-time selection: the expression reads the state's scoped context (its
+            # `context_scope` intersected with the role's). It must yield a list of ids.
             scoped = pipeline._apply_context_scope(
                 instance.context.data, state, conversation_id, role=role
             )
@@ -98,8 +93,8 @@ class LLMExecutor(AsyncExtractExecutor):
             functions = selected
         if functions is not None:
             # A role's `tools` bound what the model is offered: `functions` intersected with the
-            # role (gospel 2.10, plan 2026-12-18 D-012). A role that offers none of the declared
-            # functions is a refusal, never a silent empty tool turn.
+            # role. A role that offers none of the declared functions is a refusal, never a
+            # silent empty tool turn.
             if role is not None and role.tools is not None:
                 offered = [name for name in functions if name in role.tools]
                 if not offered:
@@ -161,18 +156,16 @@ class LLMExecutor(AsyncExtractExecutor):
     ) -> DataExtractionResponse:
         """Pass-1 work of an llm state: one ``complete`` call.
 
-        Contract: sends exactly ``[system(config.instructions)]`` (when set) plus a copy of
-        ``context[config.messages_key]`` (absent or ``None``: empty), with ``config.tools`` or the
-        response format read from ``context[config.response_format_key]``. Returns the record of
-        ``_result_record`` under ``config.result_key``, or no data when that key is already set
-        (skip-if-set: no call). A cut reply is recorded on the instance. Never touches
-        ``Conversation.exchanges`` or the transcript.
+        Sends ``[system(config.instructions)]``, the role and ``extract`` sections (each when
+        set) and a copy of ``context[config.messages_key]``, with the tools or the response
+        format read from ``context[config.response_format_key]``. Returns the record of
+        ``_result_record`` under ``config.result_key``, or no data when that key is already
+        set (skip-if-set: no call). Never touches ``Conversation.exchanges`` or the transcript.
 
-        Raises:
-            LLMResponseError: the transcript is not a paired list of chat messages (or holds no
-                user message on a tool turn), the response format is missing or not a dict, the
-                request is invalid, the interface does not implement ``complete``, or the provider
-                call failed. Nothing is committed, so the turn fails with the context as it was.
+        Raises ``LLMResponseError`` when the transcript is not a paired list of chat messages
+        (or holds no user message on a tool turn), the response format is missing, the
+        request is invalid, the interface does not implement ``complete``, or the provider
+        call failed. Nothing is committed.
         """
         log = logger.bind(conversation_id=conversation_id)
         data = instance.context.data
@@ -205,14 +198,13 @@ class LLMExecutor(AsyncExtractExecutor):
             if config.instructions is not None
             else []
         )
-        # A role the state wears (or the ambient role of its frame) adds ONE system section, the
-        # same `<role>` section Pass 2 renders. No role: no section, and the bytes are the ones
-        # D-021 pins. Only a role-wearing state moves, and none of the shipped ones wears a role.
+        # A role adds ONE system section, the same `<role>` section Pass 2 renders. No role:
+        # no section and no byte moves.
         if (section := _role_section(role)) is not None:
             messages.append({"role": "system", "content": section})
         # An `extract` turn adds ONE system section asking for a JSON object of the declared
         # keys (no provider response_format: a shape every provider accepts). No `extract`:
-        # no section, and the bytes are the ones D-021 pins.
+        # no section and no byte moves.
         if config.extract is not None:
             messages.append(
                 {"role": "system", "content": _extract_instruction(config.extract)}
@@ -253,7 +245,7 @@ class LLMExecutor(AsyncExtractExecutor):
                 f"first: {e.errors()[0]['msg']}"
             ) from e
         try:
-            # the label is a ContextVar the log reads, never a request field (D-011 of 3f4530d3)
+            # the label is a ContextVar the log reads, never a request field
             with (
                 nullcontext()
                 if config.purpose is None
@@ -275,9 +267,7 @@ class LLMExecutor(AsyncExtractExecutor):
         )
         if was_cut_off(reply):
             record_cut_off(instance, field=config.result_key)
-        # `finish_reason` stays out of the committed result: its shape is
-        # the documented {kind, text, calls} (the provider's reason is on
-        # the CompletionResponse and in the WARNING for a cut reply).
+        # `finish_reason` stays out of the committed result: its shape is {kind, text, calls}.
         extracted: dict[str, Any] = {
             config.result_key: _result_record(instance.current_state, reply)
         }
@@ -290,9 +280,8 @@ class LLMExecutor(AsyncExtractExecutor):
 def _tool_definition(name: str, tools: Any, resolver: Any) -> Any:
     """The ``ToolDefinition`` of *name* on the tool source or the resolver's mount, or ``None``.
 
-    A source that cannot answer (``in`` or ``get`` raises, a lazy source) is read as holding no
-    definition: ``_function_schemas`` then builds the schema from the resolved primitive's
-    contract, never raises a raw error out of the executor.
+    A source that cannot answer (``in`` or ``get`` raises) is read as holding no definition:
+    ``_function_schemas`` then builds the schema from the resolved primitive's contract.
     """
     mounted = getattr(resolver, "mounted_tools", None) if resolver is not None else None
     for source in (tools, mounted):
@@ -311,9 +300,8 @@ def _contract_schema(
 ) -> dict[str, Any]:
     """A provider tool schema whose parameters are the string inputs of an executable contract.
 
-    A graph, an agent or a pattern declares names, not types, so every parameter is a string; the
-    required ones are the declared inputs, the optional ones are ``optional_inputs`` when the
-    caller has them (a ``ResolvedPrimitive``). Never raises.
+    A graph, an agent or a pattern declares names, not types, so every parameter is a string;
+    the required ones are the declared inputs, the optional ones ``optional_inputs``.
     """
     required = list(inputs)
     properties: dict[str, Any] = {
@@ -363,8 +351,7 @@ def _rename_calls(
     """Rewrite a reply's tool-call names from provider wire names back to executable ids.
 
     ``functions_map`` is id -> wire name (``_function_schemas``). A call whose name is a wire
-    name becomes the id; any other call is left as it is. No map, or no matching call, returns
-    *reply* unchanged.
+    name becomes the id; any other call is left as it is.
     """
     if not functions_map:
         return reply
@@ -381,9 +368,9 @@ def _rename_calls(
 def _wire_name(executable_id: str) -> str:
     """The provider function name for *executable_id*.
 
-    A provider function name is letters, digits, ``_`` and ``-`` only, at most 64 characters, so
-    a dot, ``:`` or ``/`` in an executable id becomes ``_``. Two ids that map to one wire name
-    are refused by ``_function_schemas`` (the mapping must be reversible).
+    A provider function name is letters, digits, ``_`` and ``-`` only, so a dot, ``:`` or
+    ``/`` in an executable id becomes ``_``. Two ids that map to one wire name are refused by
+    ``_function_schemas``.
     """
     return re.sub(r"[^A-Za-z0-9_-]", "_", executable_id)[:64]
 
@@ -393,13 +380,10 @@ def _function_schemas(
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """The provider tool schemas of the executable ids *names* and the id-to-wire-name map.
 
-    Each name resolves to a primitive (a tool: its parameter schema is used) or a frame (a graph,
-    an agent, a pattern: its declared inputs become string parameters). The provider function
-    name is ``_wire_name(id)`` so a dotted or slashed id is offerable; the map lets ``aturn``
-    name a ``tool_choice`` and rewrite a returned call name back to the id. Fail closed: a name
-    that resolves to neither, or to both a tool and an executable, raises ``LLMResponseError``,
-    and so does a pair of ids that share a wire name. The resolver and tool source are the
-    pipeline's for the conversation (``MessagePipeline.scope_for``).
+    Each name resolves to a primitive (a tool: its parameter schema is used) or a frame (its
+    declared inputs become string parameters). Fail closed: a name that resolves to neither,
+    or to both a tool and an executable, raises ``LLMResponseError``, and so does a pair of
+    ids that share a wire name.
     """
     from fsm_llm.core.names import NameCollisionError
     from fsm_llm.engine.kinds.primitives import resolve_primitive
@@ -456,8 +440,7 @@ def _extract_fields(fields: list[str], reply: CompletionResponse) -> dict[str, A
 
     ``kind == "final"`` and ``text`` a JSON object holding a key: that key's decoded value. Any
     other kind, a reply with no text, a reply that is not a JSON object or a key the reply
-    lacks: nothing. Values are JSON-native (``extract_json_from_text`` decodes with ``json``),
-    so no coercion runs here. Never raises.
+    lacks: nothing. No coercion runs here.
     """
     if (
         reply.kind != "final"
@@ -478,9 +461,9 @@ def _extract_fields(fields: list[str], reply: CompletionResponse) -> dict[str, A
 def _role_section(role: Role | None) -> str | None:
     """The ``<role>`` system section of an ``llm`` state, or ``None`` (no role, or no text).
 
-    The tags and the sanitizer are the ones ``ResponseGenerationPromptBuilder._build_role_section``
-    uses for Pass 2, so a role reads the same to a model on either kind. ``None`` for a role with
-    neither persona nor instructions (a role that only routes a model says nothing). Never raises.
+    The tags and the sanitizer are the ones Pass 2 uses, so a role reads the same to a model on
+    either kind. ``None`` for a role with neither persona nor instructions (a role that only
+    routes a model says nothing).
     """
     if role is None or not (role.persona or role.instructions):
         return None
@@ -505,11 +488,10 @@ def _result_record(state_id: str, reply: CompletionResponse) -> dict[str, Any]:
     """The record an llm state writes to its ``result_key``: ``{kind, text, calls}`` first, then
     the uniform form record of ``form_record``. ``finish_reason`` stays out.
 
-    Contract: ``state_id`` is the state that ran the call. ``calls`` and ``final`` are status
-    ``ok`` with ``value`` the text (``final``, omitted when the text is ``None``) or a deep copy
-    of the calls (``calls``); ``malformed`` is status ``failed`` with reason
-    ``malformed_output`` and no value. Key order: ``kind``, ``text``, ``calls``, ``status``,
-    ``state``, then ``reason`` and ``value`` only when set. Returns a new dict; never raises.
+    ``calls`` and ``final`` are status ``ok`` with ``value`` the text (``final``, omitted when
+    the text is ``None``) or a deep copy of the calls (``calls``); ``malformed`` is status
+    ``failed`` with reason ``malformed_output`` and no value. Key order: ``kind``, ``text``,
+    ``calls``, ``status``, ``state``, then ``reason`` and ``value`` only when set.
     """
     record: dict[str, Any] = reply.model_dump(mode="json", exclude={"finish_reason"})
     if reply.kind == "malformed":

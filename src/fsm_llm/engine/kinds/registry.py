@@ -1,6 +1,8 @@
 """The module table of executors, the check of an ``executors=`` argument and the lookup.
 
-Interface contract: the package docstring of ``fsm_llm.engine.kinds``.
+The module table is read by every pipeline in the process. An ``executors=`` map belongs to one
+pipeline, is never written after construction and overrides the module table for that pipeline
+only. The spec registry (``state_kinds.KINDS``) stays static and process-wide.
 """
 
 from __future__ import annotations
@@ -28,12 +30,8 @@ _CONVERSATION = ConversationExecutor()
 
 _CONVERSATION_KIND = "conversation"
 
-# Kind name -> executor: the ``state_kinds`` namespace of the name registry (plan ace7a8c8,
-# D-045; it names no entry-point group yet, that wiring is roadmap E2.3 and 5.5).
-# A kind whose spec sets ``requires_executor`` takes no fallback: an engine without its
-# executor refuses it with ``MissingExecutorError`` (plan baa37f40 D-041). A kind with no executor and no flag still runs
-# as conversation through ``executor_for``'s fallback, which honours a per-instance override of
-# ``conversation``.
+# Kind name -> executor: the ``state_kinds`` namespace of the name registry (it names no
+# entry-point group).
 _EXECUTORS: NameRegistry[StateExecutor] = NameRegistry("state_kinds")
 _EXECUTORS.register(_CONVERSATION_KIND, _CONVERSATION)
 _EXECUTORS.register("llm", LLMExecutor())
@@ -43,7 +41,7 @@ _EXECUTORS.register("wait", WaitExecutor())
 
 
 def register_executor(kind_name: str, executor: StateExecutor) -> None:
-    """Register (or replace) the executor of the kind named ``kind_name``.
+    """Register (or replace) the executor of the kind named ``kind_name`` in the MODULE table.
 
     One executor instance cannot serve two kind names (``NameCollisionError``).
     """
@@ -54,8 +52,7 @@ def _by_kind(executors: Sequence[StateExecutor]) -> dict[str, StateExecutor]:
     """The ``{kind name: executor}`` mapping of the list form of ``executors=``.
 
     Each entry must be a ``StateExecutor`` with a non-blank ``kind`` (``TypeError`` naming the
-    index). A kind named twice raises ``NameCollisionError``: the entries go through one local
-    ``NameRegistry``, the same primitive and the same refusal as the module table.
+    index). A kind named twice raises ``NameCollisionError``.
     """
     by_kind: NameRegistry[StateExecutor] = NameRegistry("executors")
     for index, executor in enumerate(executors):
@@ -83,12 +80,9 @@ def check_executors(
     ``executors`` is a ``{kind_name: executor}`` mapping, a list or tuple of executors (each
     registered under its ``kind``), or ``None`` (empty).
 
-    Raises:
-        TypeError: ``executors`` is neither a mapping nor a list or tuple, a key is not a
-            ``str``, a value or list entry is not a ``StateExecutor``, or a list entry names
-            no ``kind``.
-        ValueError: a key (or an entry's ``kind``) names no registered state kind.
-        NameCollisionError: a list names one kind twice.
+    Raises ``TypeError`` for a value of the wrong shape or type (or a list entry that names no
+    ``kind``), ``ValueError`` for a name that is no registered state kind and
+    ``NameCollisionError`` for a list that names one kind twice.
     """
     if executors is None:
         return MappingProxyType({})
@@ -126,18 +120,10 @@ def executor_for(
 ) -> StateExecutor:
     """The executor of ``state``'s kind.
 
-    Interface contract:
-        - Resolution order: the pipeline's own ``executors`` map for the kind's name, then the
-          module table for it, then the ``conversation`` entry of the same two tables in the same
-          order, then the built-in conversation executor. So a kind with no executor of its own (a
-          runtime kind nobody registered) runs as conversation, and a per-instance override of
-          ``conversation`` applies to it too.
-        - A kind whose spec says ``requires_executor`` has no such fallback: with
-          no entry of its own name in either table it raises ``MissingExecutorError`` naming the
-          state id, the kind and the remedy. This is the one rule;
-          ``_require_state_executors`` of ``engine/api`` asks it for every such state of a
-          definition.
-        - Raises nothing else; ``kind_of`` raises nothing for a state.
+    Resolution order: the pipeline's own ``executors`` map for the kind's name, then the
+    module table for it, then the ``conversation`` entry of the same two tables, then the
+    built-in conversation executor. A kind whose spec says ``requires_executor`` has no such
+    fallback: with no entry of its own name it raises ``MissingExecutorError``.
     """
     # A passive kind falls back through the per-instance "conversation" entry; a module-table alias would bypass an ``executors=`` override.
     # A ``requires_executor`` kind takes no conversation fallback and raises ``MissingExecutorError``; the loader and the validator never refuse the state.
