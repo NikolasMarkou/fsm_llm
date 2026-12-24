@@ -16,11 +16,9 @@ input.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping, Sequence
 from enum import Enum
-from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -63,12 +61,10 @@ __all__ = [
     "Requires",
     "StrategyDecl",
     "adapter_label",
-    "executable_json_schema",
     "has_workflow_body",
     "is_envelope_1x",
     "parse_executable",
     "scan_placeholders",
-    "schema_text",
 ]
 
 #: The format version an omitted ``schema_version`` takes. Never the FSM definition version
@@ -96,9 +92,6 @@ MAX_DOCUMENT_DEPTH = 200
 #: the longest key or path part inside one: a line carries document text, so it is bounded.
 PROBLEM_LINE_CHARS = 300
 _PROBLEM_PART_CHARS = 60
-
-#: The shipped JSON Schema, generated from the models (package data).
-SCHEMA_PATH = Path(__file__).with_name("schemas") / "executable.schema.json"
 
 _PLACEHOLDER = re.compile(r"\{\{([a-z][a-z0-9_]*)\}\}")
 _MAX_ITEMS = EXECUTABLE_MAX_ITEMS
@@ -370,24 +363,6 @@ def adapter_label(document: object) -> str | None:
 
 def _mapping(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
-
-
-# ---- the generated schema -------------------------------------------------------------------
-
-
-def executable_json_schema() -> dict[str, Any]:
-    """The JSON Schema of ``ExecutableEnvelope`` (its one body shape is ``GraphBody``)."""
-    return ExecutableEnvelope.model_json_schema()
-
-
-def schema_text() -> str:
-    """The canonical text of the shipped schema: sorted keys, indent 2, ASCII, one newline."""
-    return (
-        json.dumps(
-            executable_json_schema(), indent=2, sort_keys=True, ensure_ascii=True
-        )
-        + "\n"
-    )
 
 
 # ---- placeholders (read by the envelope validator, so they stay with the models) ------------
