@@ -4,7 +4,7 @@ A ``call`` state push, a ``synthesize`` state push (its rows are in
 ``test_fsm_llm_synthesis/test_executor.py``) and ``FsmInstance.arun`` (``Executable.run`` and the
 workflow ``ExecutableStep``) drop from the inputs: internal-prefixed names, secret-looking names
 and the callee's result keys, always; and a declared output or handler-only key of the callee that
-it does not also declare as an input. ``push_fsm`` (host authority) and the inputs of a tool are
+it does not also declare as an input. The inputs of a tool are
 not filtered.
 Offline: a scripted model.
 """

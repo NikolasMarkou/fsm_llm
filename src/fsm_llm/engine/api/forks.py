@@ -286,7 +286,7 @@ class ForkMixin(_ApiSurface):
     def _add_restored_frame(
         self, root_id: str, prepared: _Prepared, *, keep_id: bool = False
     ) -> None:
-        """Rebuild one frame on top of the stack of *root_id*, exactly as ``push_fsm`` adds one.
+        """Rebuild one frame on top of the stack of *root_id*, exactly as a push adds one.
 
         *keep_id* (``resume``) starts the frame under the id the log gave it and writes no push
         record; ``fork`` mints an id and records a ``restored`` push. The frame is appended and

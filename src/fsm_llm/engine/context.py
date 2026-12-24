@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fsm_llm.core.definitions.errors import FSMError, RunBudgetExceededError
 from fsm_llm.core.names import NameRegistry
-from fsm_llm.engine.fsm.budget import EndedFrameOffer, TurnBudget, check_turn_limits
+from fsm_llm.engine.fsm.budget import TurnBudget, check_turn_limits
 from fsm_llm.engine.kinds.primitives import check_tools
 from fsm_llm.llm.interface import LLMInterface
 from fsm_llm.memory import WorkingMemory
@@ -284,15 +284,13 @@ class RunContext:
 
     def step_hook(self) -> Callable[[int], None]:
         """A fresh ``before_step`` for ONE run: the cancel check, then one charge per distinct
-        step number (never for an ``EndedFrameOffer``, which only checks the token)."""
+        step number."""
         last = 0
 
         def hook(step: int) -> None:
             nonlocal last
             self.cancel.raise_if_cancelled()
             if self.budget is not None and step > last:
-                if isinstance(step, EndedFrameOffer):
-                    return  # an offer is no step: charged when the pop makes it one
                 self.budget.charge()
                 last = step
 

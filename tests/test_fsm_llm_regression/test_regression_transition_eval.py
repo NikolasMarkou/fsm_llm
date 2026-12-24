@@ -130,11 +130,11 @@ class TestContextCleaningEmptyCommit:
         assert instance.context.data == before
 
 
-# ── B2: pop_fsm stack.pop() before end_conversation() ────
+# ── B2: _pop stack.pop() before end_conversation() ────
 
 
-class TestPopFsmStackOrder:
-    """B2: pop_fsm should end_conversation before popping stack to maintain consistency on failure."""
+class TestPopStackOrder:
+    """B2: a pop should end_conversation before popping stack to maintain consistency on failure."""
 
     def test_stack_preserved_when_end_conversation_fails(self):
         """If end_conversation raises, the stack frame should still be present."""
@@ -181,7 +181,7 @@ class TestPopFsmStackOrder:
         api._temp_fsm_definitions = {}
         # Hand-built API (no __init__), so the idle-eviction map must be seeded like the
         # real constructor does (api.py `self._last_accessed: dict[str, float] = {}`);
-        # pop_fsm refreshes it under _stack_lock. Same seeding as the sibling hand-built
+        # _pop refreshes it under _stack_lock. Same seeding as the sibling hand-built
         # API fixtures in test_bugs.py / test_regression_expressions_and_transitions.py.
         api._last_accessed = {}
 
@@ -200,9 +200,9 @@ class TestPopFsmStackOrder:
         # plan 52ce5464, `TestPopKeepsTheFrameWhenTheEndIsRefused`).
         api.fsm_manager.has_instance.return_value = False
 
-        # pop_fsm should raise FSMError (end_conversation failure propagates)
+        # _pop should raise FSMError (end_conversation failure propagates)
         with pytest.raises(FSMError):
-            api.pop_fsm("conv1")
+            api._pop("conv1", None, frame_id="conv1_sub")
 
         # The stack is popped (via try-finally) even when end_conversation fails
         # and the child is gone, to avoid leaving a stale frame with an

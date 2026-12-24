@@ -2,7 +2,7 @@
 of pushes in flight.
 
 ``release_dropped_frames`` is the one bookkeeping of every exit that drops frames from a
-conversation stack (``pop_fsm`` and the refused branch of ``end_conversation``). Do not
+conversation stack (``_pop`` and the refused branch of ``end_conversation``). Do not
 hand-write a part of it at a call site.
 """
 

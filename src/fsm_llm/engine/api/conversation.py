@@ -167,7 +167,7 @@ class API(
                 none. ``targets``, ``roles``, ``tools`` or ``approver`` of the wrong shape.
             MissingExecutorError: the definition holds a state of a kind that has no
                 executor, a ``call`` state with no resolver, or a role the catalog
-                cannot serve. The same check runs at ``push_fsm``, ``fork`` and
+                cannot serve. The same check runs at a ``call`` push, ``fork`` and
                 ``resume``.
         """
         # `**llm_kwargs` would hand a removed keyword to the provider: refuse it by name.

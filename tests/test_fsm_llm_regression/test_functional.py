@@ -7,7 +7,7 @@ data extraction, response generation, and FSM stacking.
 
 import pytest
 
-from fsm_llm.core.definitions import FSMDefinition, FSMError, TransitionEvaluationResult
+from fsm_llm.core.definitions import FSMDefinition, TransitionEvaluationResult
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.api.conversation import API
 
@@ -63,47 +63,6 @@ def greeting_fsm_dict():
                 "description": "Farewell state",
                 "conversation": {
                     "purpose": "Say goodbye",
-                },
-                "transitions": [],
-            },
-        },
-    }
-
-
-@pytest.fixture
-def sub_fsm_dict():
-    """A simple sub-FSM for stacking tests."""
-    return {
-        "name": "address_collector",
-        "description": "Collect address",
-        "version": "4.1",
-        "initial_state": "ask_address",
-        "states": {
-            "ask_address": {
-                "id": "ask_address",
-                "description": "Ask for address",
-                "conversation": {
-                    "purpose": "Collect address from user",
-                },
-                "transitions": [
-                    {
-                        "target_state": "address_done",
-                        "description": "Address collected",
-                        "priority": 100,
-                        "conditions": [
-                            {
-                                "description": "Address provided",
-                                "requires_context_keys": ["address"],
-                            }
-                        ],
-                    }
-                ],
-            },
-            "address_done": {
-                "id": "address_done",
-                "description": "Address collected",
-                "conversation": {
-                    "purpose": "Confirm address",
                 },
                 "transitions": [],
             },
@@ -314,70 +273,6 @@ class TestDataCollection:
 
         data = api.get_data(conv_id)
         assert data["source"] == "web"
-
-
-# ── FSM Stacking Tests ──────────────────────────────────────────
-
-
-class TestFSMStacking:
-    """Test FSM push/pop stacking operations."""
-
-    def test_push_fsm(self, greeting_fsm_dict, sub_fsm_dict, mock_llm2_interface):
-        """Pushing a sub-FSM starts a new conversation on top of the stack."""
-        api = API(
-            fsm_definition=greeting_fsm_dict,
-            llm_interface=mock_llm2_interface,
-        )
-        conv_id, _ = api.start_conversation()
-
-        response = api.push_fsm(conv_id, sub_fsm_dict)
-
-        assert isinstance(response, str)
-        assert len(api.conversation_stacks[conv_id]) == 2
-        # Current state should be from the sub-FSM
-        assert api.get_current_state(conv_id) == "ask_address"
-
-    def test_pop_fsm(self, greeting_fsm_dict, sub_fsm_dict, mock_llm2_interface):
-        """Popping returns to the previous FSM."""
-        api = API(
-            fsm_definition=greeting_fsm_dict,
-            llm_interface=mock_llm2_interface,
-        )
-        conv_id, _ = api.start_conversation()
-        api.push_fsm(conv_id, sub_fsm_dict)
-
-        response = api.pop_fsm(conv_id)
-
-        assert isinstance(response, str)
-        assert len(api.conversation_stacks[conv_id]) == 1
-        assert api.get_current_state(conv_id) == "greeting"
-
-    def test_pop_last_fsm_raises(self, greeting_fsm_dict, mock_llm2_interface):
-        """Cannot pop the last FSM from the stack."""
-        api = API(
-            fsm_definition=greeting_fsm_dict,
-            llm_interface=mock_llm2_interface,
-        )
-        conv_id, _ = api.start_conversation()
-
-        with pytest.raises((FSMError, ValueError), match="only one FSM remaining"):
-            api.pop_fsm(conv_id)
-
-    def test_context_inheritance(
-        self, greeting_fsm_dict, sub_fsm_dict, mock_llm2_interface
-    ):
-        """A pushed FSM gets the inputs the host names."""
-        mock_llm2_interface.extraction_data = {"user_name": "Diana"}
-
-        api = API(
-            fsm_definition=greeting_fsm_dict,
-            llm_interface=mock_llm2_interface,
-        )
-        conv_id, _ = api.start_conversation(initial_context={"user_name": "Diana"})
-        api.push_fsm(conv_id, sub_fsm_dict, inputs=["user_name"])
-
-        data = api.get_data(conv_id)
-        assert data.get("user_name") == "Diana"
 
 
 # ── FSM Definition Validation Tests ──────────────────────────────

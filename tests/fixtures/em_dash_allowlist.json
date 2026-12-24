@@ -65,7 +65,6 @@
  "src/fsm_llm/tools/models.py": 1,
  "src/fsm_llm/tools/truncation.py": 2,
  "src/fsm_llm/workflows/__version__.py": 1,
- "tests/test_fsm_llm/test_api_elaborate.py": 1,
  "tests/test_fsm_llm/test_context_unit.py": 4,
  "tests/test_fsm_llm/test_core_hardening_seam.py": 5,
  "tests/test_fsm_llm/test_expressions.py": 2,

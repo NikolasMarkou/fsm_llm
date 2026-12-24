@@ -167,8 +167,8 @@ class LifecycleMixin(_ApiSurface):
             except Exception as e:
                 if self._frame_instance_present(frame_id):
                     dropped = self._drop_ended_frames(conversation_id, ended)
-                    # The frames above the refusing one are gone, and they leave the way a hand
-                    # pop's frame does (`pop_fsm`): marks and temp
+                    # The frames above the refusing one are gone, and they leave the way a
+                    # popped frame does (`_pop`): marks and temp
                     # defs through the one cleanup, then one `stack/pop` per frame, top first. The pop
                     # merges nothing and does NOT read the parent's state: the refusing frame is
                     # held by a turn and a read waits for it. The refusing frame and the root stay.

@@ -17,6 +17,10 @@ from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.llm.observer import OBSERVED_CALL_KEYS
 from fsm_llm.runtime import EventLog, canonical_json
 from tests.test_fsm_llm.event_log_support import _reply, tree_bytes
+from tests.test_fsm_llm.support import (
+    pop_frame,
+    push_frame,
+)
 from tests.test_fsm_llm.test_event_log_producers import (
     _CHILD,
     _FSM,
@@ -99,9 +103,9 @@ def _scenario(log: EventLog | None) -> SimpleNamespace:
             }
         )
         replies = [greeting, api.converse("Ann", cid)]
-        api.push_fsm(cid, copy.deepcopy(_CHILD))
+        push_frame(api, cid, _CHILD)
         replies.append(api.converse("hello child", cid))
-        api.pop_fsm(cid)
+        pop_frame(api, cid)
         replies.append(api.converse("go", cid))
         api.update_context(
             cid,

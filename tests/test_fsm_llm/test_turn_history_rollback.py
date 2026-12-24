@@ -65,7 +65,7 @@ def _signal_after_the_reply(signal: type[BaseException]) -> Iterator[None]:
 
 
 # One signal per row (`KeyboardInterrupt`): dropping `SystemExit` from the driver arms is killed
-# by the retry rows of `test_api_elaborate.py` and the atomic rows of `test_pipeline.py`.
+# by the atomic rows of `test_pipeline.py`.
 
 
 class TestAnInterruptAfterTheReplyIsAdded:

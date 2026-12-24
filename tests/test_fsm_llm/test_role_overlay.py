@@ -154,26 +154,6 @@ def _walk(api: API) -> str:
     return cid
 
 
-def _kid(model: str, state: str = "kid") -> dict[str, Any]:
-    return {
-        "name": "Kid",
-        "description": "A child with its own roles table",
-        "initial_state": state,
-        "roles": {"r1": {"model": model}},
-        "states": {
-            state: _state(
-                state,
-                role="r1",
-                response_instructions="Kid reply",
-                transitions=[
-                    {"target_state": "done", "description": "x", "conditions": _NEVER}
-                ],
-            ),
-            "done": _state("done", response_instructions="Done"),
-        },
-    }
-
-
 def _parent() -> dict[str, Any]:
     return {
         "name": "Parent",

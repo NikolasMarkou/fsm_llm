@@ -39,6 +39,7 @@ from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.tools import ToolCall
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import tree_files
+from tests.test_fsm_llm.support import push_child
 from tests.test_fsm_llm_agents.test_hitl_security import (
     _config,
     _ForgingLLM,
@@ -158,7 +159,7 @@ class TestAnAgentRunWritesTheAsk:
 
 
 def _scope_api(log: EventLog | None) -> tuple[API, str]:
-    api = API(child.chat_fsm(), llm_interface=child.stack_llm([]), event_log=log)
+    api = child.chat_api(child.stack_llm([]), log)
     cid, _ = api.start_conversation()
     return api, cid
 
@@ -465,7 +466,7 @@ class TestPrivacy:
 class TestTheFoldAndTheScopeFrame:
     def test_the_scope_binds_the_top_frame(self, log: EventLog):
         api, cid = _scope_api(log)
-        api.push_fsm(cid, child.tool_fsm())
+        push_child(api, cid)
         hitl = HumanInTheLoop(approval_callback=lambda request: True)
         _ask(api, cid, hitl)
         assert {e["frame"] for e in _approval_events(log, cid)} == {1}
@@ -473,7 +474,7 @@ class TestTheFoldAndTheScopeFrame:
     def test_a_late_ask_at_frame_zero_after_a_push_keeps_the_child(self, log: EventLog):
         api, cid = _scope_api(log)
         late = api.event_scope(cid)  # bound to frame 0 now
-        api.push_fsm(cid, child.tool_fsm())
+        push_child(api, cid)
         hitl = HumanInTheLoop(approval_callback=lambda request: True)
         with late:
             hitl.request_approval(ToolCall(tool_name="send", parameters={}), {})

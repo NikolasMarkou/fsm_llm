@@ -47,7 +47,10 @@ from fsm_llm.testing import (
     tool_call_reply,
 )
 from tests.test_fsm_llm.kind_corpus import advance_with_tools, run_tools, turn_logic
-from tests.test_fsm_llm.support import _state
+from tests.test_fsm_llm.support import (
+    _state,
+    stacked,
+)
 from tests.test_fsm_llm.test_llm_complete import _call, _Provider, _reply
 
 _SYSTEM = "You answer arithmetic and word questions with the tools you have."
@@ -794,29 +797,18 @@ class TestThroughLiteLLMInterface:
 
 
 class TestPushedChildOwnsItsCompletionResult:
-    """A pushed child never starts with a result key it owns, even when the push names it:
+    """A pushed child never starts with a result key it owns, even when the call names it:
     it would skip its own model call (skip-if-set) and answer with the parent's reply."""
 
-    def _parent(self) -> dict[str, Any]:
-        parent = _tool_fsm()
-        parent["states"]["call_model"]["transitions"][1]["target_state"] = "followup"
-        parent["states"]["followup"] = _state(
-            "followup",
-            transitions=[{"target_state": "done", "description": "End"}],
-        )
-        return parent
-
     def test_the_child_makes_its_own_call(self):
-        child = _tool_fsm()
-        child["name"] = "Child"
-        llm = _ScriptedLLM(final_reply("parent answer"), final_reply("child answer"))
-        api = _api(self._parent(), llm)
-        conv_id = _start(api, "parent task")
-        api.advance(conv_id)
-        api.advance(conv_id)
-        assert api.get_data(conv_id)[_RESULT]["value"]["text"] == "parent answer"
-
-        api.push_fsm(conv_id, child, inputs=[_RESULT])
+        llm = _ScriptedLLM(final_reply("child answer"))
+        parents = {"status": "ok", "state": "x", "value": {"text": "parent answer"}}
+        api, conv_id = stacked(
+            _tool_fsm(),
+            llm=llm,
+            data={_RESULT: parents},
+            call={"inputs": [_RESULT]},
+        )
         assert _RESULT not in api.get_data(conv_id)
         api.update_context(
             conv_id, {_MESSAGES: [{"role": "user", "content": "child task"}]}
@@ -824,12 +816,13 @@ class TestPushedChildOwnsItsCompletionResult:
         api.advance(conv_id)
         api.advance(conv_id)
 
-        assert len(llm.requests) == 2
-        assert llm.requests[1].messages[-1] == {
+        assert len(llm.requests) == 1
+        assert llm.requests[0].messages[-1] == {
             "role": "user",
             "content": "child task",
         }
-        assert api.get_data(conv_id)[_RESULT]["value"]["text"] == "child answer"
+        assert api.get_stack_depth(conv_id) == 1  # the child answered and was popped
+        assert api.get_data(conv_id)["child_record"]["status"] == "ok"
 
 
 class TestToolTurnWithoutATaskIsRefused:

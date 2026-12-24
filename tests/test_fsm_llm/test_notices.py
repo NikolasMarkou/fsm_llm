@@ -34,6 +34,7 @@ from fsm_llm.runtime.stores import fold_stack, jsonl
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.event_log_support import _Dead, has_writer, tree_bytes
+from tests.test_fsm_llm.support import push_frame
 from tests.test_fsm_llm.test_event_log_census import Census
 from tests.test_fsm_llm.test_event_log_crash import _Crash
 from tests.test_fsm_llm.test_executable_adapters import _doc
@@ -138,7 +139,7 @@ class TestTheEvents:
         with EventLog(tmp_path) as log:
             api = _api(log)
             cid, _ = api.start_conversation()
-            api.push_fsm(cid, kc._fsm("Child", "c", kc._state("c")))
+            push_frame(api, cid, kc._fsm("Child", "c", kc._state("c")))
             api.notify(cid, "paid")  # the top is the child: queued
             assert _of(log, cid, EventType.NOTICE_SEND)[0]["frame"] == 0
             folded = fold_stack(log.read(cid), log.get_json)

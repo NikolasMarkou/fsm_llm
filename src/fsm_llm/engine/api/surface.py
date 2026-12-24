@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import os
     from collections import Counter, deque
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
     from fsm_llm.core.definitions import AdvanceResult, FSMDefinition
     from fsm_llm.engine.fsm.manager import FSMManager
@@ -100,9 +100,9 @@ class _ApiSurface:
             self,
             conversation_id: str,
             new_fsm_definition: FSMDefinition,
-            handed: dict[str, Any] | None = None,
+            handed: dict[str, Any],
             *,
-            declared: Any = None,
+            parent_id: str,
             preserve_history: bool = False,
             max_steps: int | None = None,
             max_seconds: float | None = None,
@@ -112,10 +112,10 @@ class _ApiSurface:
         def _pop(
             self,
             conversation_id: str,
-            merged: dict[str, Any] | None = None,
+            merged: dict[str, Any] | None,
             *,
-            returns: Mapping[str, str] | None = None,
-        ) -> str: ...
+            frame_id: str,
+        ) -> None: ...
 
         def end_conversation(self, conversation_id: str) -> None: ...
 

@@ -33,6 +33,7 @@ from fsm_llm.runtime import (
 from fsm_llm.runtime.stores import jsonl
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_support import tree_bytes
+from tests.test_fsm_llm.support import push_frame
 from tests.test_fsm_llm.test_fsm_lock_order import (
     _PINNED,
     _short,
@@ -433,7 +434,7 @@ class TestOptIn:
     def test_a_pushed_child_turn_carries_the_root_id_and_a_frame(self, log: EventLog):
         api = _api(log)
         cid, _ = api.start_conversation()
-        api.push_fsm(cid, FSMDefinition(**_FSM))
+        push_frame(api, cid, FSMDefinition(**_FSM))
         api.converse("inside the child", cid)
         starts = _of(log, cid, START)
         assert [e["frame"] for e in starts] == [1]

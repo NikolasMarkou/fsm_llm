@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
 
@@ -17,16 +16,14 @@ from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, FSMError, State
 from fsm_llm.core.definitions.limits import EXECUTABLE_ID_MAX_LENGTH
 from fsm_llm.core.names import NameCollisionError
-from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.kinds.primitives import (
-    resolve_primitive,
+    needs_approval,
+    primitive_of,
     tool_id_problem,
     with_private_tools,
 )
 from fsm_llm.engine.kinds.targets import (
-    ResolvedPrimitive,
     ResolvedTarget,
-    is_primitive_resolver,
     role_binding,
 )
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
@@ -192,17 +189,15 @@ class _Granting:
 
 
 class TestWhenAToolCallNeedsApproval:
-    async def test_a_flagged_primitive_is_not_cleared_by_an_unflagged_running_tool(
-        self,
-    ):
-        """The flag of the resolved primitive holds when the tool that runs has none."""
-        mounted = ExecutableRegistry()
-        mounted.mount_tools(_registry(_search, "search", requires_approval=True))
-        record = await _applied(
-            "search", targets=mounted, tools=_registry(_search, "search")
-        )
-        assert _outcome(record) == ("failed", "approval_required")
-        assert CALLS == []
+    def test_a_flag_on_either_side_holds(self):
+        """The flag of what resolved and the flag of what runs: neither clears the other."""
+        flagged = _registry(_search, "search", requires_approval=True)
+        plain = _registry(_search, "search")
+        for source, resolved in ((plain, flagged), (flagged, plain)):
+            primitive = primitive_of(resolved, "search")
+            assert primitive is not None
+            assert needs_approval(source, "search", primitive) is True
+        assert needs_approval(plain, "search", primitive) is False
 
     async def test_a_source_that_cannot_be_read_counts_as_flagged(self):
         """A tool source whose lookup raises is treated as holding a flagged tool."""
@@ -314,13 +309,14 @@ class _OneName:
         return name == self._tool.name
 
 
-class TestWhatCanBeMounted:
+class TestWhatCanBeATarget:
     def test_a_tool_name_longer_than_an_executable_id_is_refused(self):
-        """A tool whose name is over the id length cap cannot be mounted."""
+        """A tool whose name is over the id length cap is no target."""
         at_the_cap = "t" * EXECUTABLE_ID_MAX_LENGTH
         assert tool_id_problem(at_the_cap) is None
-        with pytest.raises(ValueError, match="longer than the executable id limit"):
-            ExecutableRegistry().mount_tools(_OneName(at_the_cap + "t"))
+        over = at_the_cap + "t"
+        assert "longer than the executable id limit" in str(tool_id_problem(over))
+        assert primitive_of(_OneName(over), over) is None
 
 
 # --------------------------------------------------------------------------------------
@@ -348,19 +344,6 @@ class TestWhatAResolverAnswers:
         for returns in ({"answer": 1}, {1: "value"}):
             with pytest.raises(TypeError, match="str keys to str keys"):
                 ResolvedTarget(_leaf(), "t", "i", returns=returns)
-
-    def test_a_mock_is_no_primitive_resolver(self):
-        """A resolver method is read from the class, so a mock resolves no tool."""
-
-        class _Real:
-            def resolve_primitive(self, target_id, *, conversation_id=None):
-                return ResolvedPrimitive(target_id, "t")
-
-        mock = Mock()
-        mock.resolve_primitive.return_value = ResolvedPrimitive("mail", "t")
-        assert is_primitive_resolver(_Real()) is True
-        assert is_primitive_resolver(mock) is False
-        assert resolve_primitive(mock, None, "mail") is None
 
     async def test_a_resolver_that_fails_to_name_a_kind_is_an_unknown_target(self):
         """Asking for the non-frame kind of a target never raises."""

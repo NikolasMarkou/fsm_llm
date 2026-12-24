@@ -5,16 +5,13 @@ that chose its frame and the write of its record. Every marker, final record and
 therefore written through a ``SettleSite``, whose writers each do ONE ``update_context``, or
 write nothing and return ``False`` when the frame is no longer the idle top in that state.
 
-A push and a pop change the stack under its own lock: settle says what it expects with
-``expecting(...)`` around the call and the stack compares in the hold that changes it. A push
-that claims nothing is the host's; a top that is another frame raises ``FrameMoved``.
+A push and a pop name the frame settle decided on, and the stack compares it in the hold that
+changes the stack: a top that is another frame raises ``FrameMoved``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -34,9 +31,6 @@ if TYPE_CHECKING:
 __all__ = [
     "FrameMoved",
     "SettleSite",
-    "claim_pop",
-    "claim_push",
-    "expecting",
     "frame_is_top",
 ]
 
@@ -45,62 +39,13 @@ class FrameMoved(FSMError):
     """The top of a stack is not the frame a settle step decided on."""
 
 
-@dataclass
-class _Expected:
-    root_id: str
-    frame_id: str
-    definition: object  # of the push; ``None`` for a pop
-    claimed: bool = False
-
-
-# A context variable and not a keyword: a push by a sibling task must not see what settle expects.
-_EXPECTED: ContextVar[_Expected | None] = ContextVar("settle_expected", default=None)
-
-
-@contextmanager
-def expecting(root_id: str, frame_id: str, definition: object = None) -> Iterator[None]:
-    """For the push of *definition* onto ``root_id``, or (with none) the pop of ``root_id``, made
-    inside the block: *frame_id* must be the top frame when the stack changes."""
-    token = _EXPECTED.set(_Expected(root_id, frame_id, definition))
-    try:
-        yield
-    finally:
-        _EXPECTED.reset(token)
-
-
-def claim_push(root_id: str, definition: object) -> str | None:
-    """The frame id this push must land on when it is the push settle announced, else ``None``.
-    Answered once, to the first matching call."""
-    expected = _EXPECTED.get()
-    if expected is None or expected.claimed or expected.root_id != root_id:
-        return None
-    if expected.definition is None or (
-        definition is not expected.definition and definition != expected.definition
-    ):
-        return None
-    expected.claimed = True
-    return expected.frame_id
-
-
-def claim_pop(root_id: str) -> str | None:
-    """The frame id this pop must take when it is the pop settle announced, else ``None``.
-    Answered once, to the first matching call."""
-    expected = _EXPECTED.get()
-    if expected is None or expected.claimed or expected.root_id != root_id:
-        return None
-    if expected.definition is not None:
-        return None
-    expected.claimed = True
-    return expected.frame_id
-
-
 def frame_is_top(
     api: _ApiSurface, root_id: str, top: FSMStackFrame, state_id: str
 ) -> bool:
     """Whether *top* is still the top frame of ``root_id``'s stack, idle, in the state *state_id*.
 
-    Read before anything is written with ``update_context``: a frame pushed meanwhile would
-    otherwise receive the record. Never raises; takes no turn gate.
+    Read before anything is written with ``update_context``: another top frame would otherwise
+    receive the record. Never raises; takes no turn gate.
     """
     peek = api.fsm_manager.peek_turn(top.conversation_id)
     if peek is None or peek[1] or peek[0] != state_id:

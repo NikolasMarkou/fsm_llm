@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Protocol, TypeGuard, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from fsm_llm.core.definitions import FSMDefinition, FSMError, Role, State
 
@@ -27,13 +27,11 @@ __all__ = [
     "TARGET_MODE_FRAME",
     "TARGET_MODE_PRIMITIVE",
     "TARGET_MODE_SPAWN",
-    "PrimitiveResolver",
     "ResolvedPrimitive",
     "ResolvedTarget",
     "RoleBinding",
     "TargetResolver",
     "check_targets",
-    "is_primitive_resolver",
     "non_frame_kind",
     "role_binding",
     "tighter",
@@ -110,12 +108,11 @@ class TargetResolver(Protocol):
 # primitive branch by asking `resolve_primitive`, and the frame answer of a tool is always `None`.
 @dataclass(frozen=True)
 class ResolvedPrimitive:
-    """What a primitive resolver answers for a tool name: its identity and its input names.
+    """What a tool name resolves to: its identity and its input names.
 
     ``inputs`` are the REQUIRED parameter names of the tool's schema, ``optional_inputs`` the
-    others. ``requires_approval`` is read from the tool definition. ``executable`` is the
-    ``ToolExecutable`` a mounted registry answers with (``None`` from ``ToolTargets``).
-    ``mode`` is the constant ``TARGET_MODE_PRIMITIVE``.
+    others. ``requires_approval`` is read from the tool definition. ``mode`` is the constant
+    ``TARGET_MODE_PRIMITIVE``.
     """
 
     name: str
@@ -123,29 +120,7 @@ class ResolvedPrimitive:
     inputs: tuple[str, ...] = ()
     optional_inputs: tuple[str, ...] = ()
     requires_approval: bool = False
-    executable: Any = None
     mode: str = field(default=TARGET_MODE_PRIMITIVE, init=False)
-
-
-@runtime_checkable
-class PrimitiveResolver(Protocol):
-    """Resolves a tool name to a ``ResolvedPrimitive``.
-
-    ``None`` is "no such tool" (never raises for a miss); ``NameCollisionError`` for a name
-    that is both a tool and an executable.
-    """
-
-    def resolve_primitive(
-        self, target_id: str, *, conversation_id: str | None = None
-    ) -> ResolvedPrimitive | None: ...
-
-
-def is_primitive_resolver(obj: object) -> TypeGuard[PrimitiveResolver]:
-    """Whether *obj* is a ``PrimitiveResolver``: ``resolve_primitive`` is defined on its CLASS.
-
-    ``False`` for ``None``, a mock (its methods live on the instance) and an object that
-    forwards names through ``__getattr__`` (define the method on the class)."""
-    return callable(getattr(type(obj), "resolve_primitive", None))
 
 
 def non_frame_kind(resolver: object, target_id: str) -> str | None:

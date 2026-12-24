@@ -252,22 +252,13 @@ class LLMExecutor(StateExecutor):
         return DataExtractionResponse(extracted_data=extracted, confidence=1.0)
 
 
-def _tool_definition(name: str, tools: Any, resolver: Any) -> Any:
-    """The ``ToolDefinition`` of *name* on the tool source or the resolver's mount, or ``None``.
-
-    A source that cannot answer (``in`` or ``get`` raises) is read as holding no definition:
-    ``_function_schemas`` then builds the schema from the resolved primitive's contract.
-    """
-    mounted = getattr(resolver, "mounted_tools", None) if resolver is not None else None
-    for source in (tools, mounted):
-        if source is None:
-            continue
-        try:
-            if name in source:
-                return source.get(name)
-        except Exception:  # unreadable: no definition, the primitive's contract is used
-            return None
-    return None
+def _tool_definition(name: str, tools: Any) -> Any:
+    """The ``ToolDefinition`` of *name* on the tool source, or ``None`` for one that cannot say:
+    ``_function_schemas`` then builds the schema from the resolved primitive's contract."""
+    try:
+        return tools.get(name)
+    except Exception:
+        return None
 
 
 def _contract_schema(
@@ -381,7 +372,7 @@ def _function_schemas(
                 f"llm functions names {name!r}, which is both a tool and an executable"
             ) from error
         if primitive is not None:
-            definition = _tool_definition(name, tools, resolver)
+            definition = _tool_definition(name, tools)
             schemas.append(
                 _tool_schema(wire, definition)
                 if definition is not None

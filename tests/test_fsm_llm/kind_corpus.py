@@ -36,6 +36,7 @@ from unittest import mock
 from pydantic import ValidationError
 
 from tests.state_shapes import raw_state
+from tests.test_fsm_llm.support import stacked
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = (
@@ -1008,15 +1009,18 @@ def _scenario_completion() -> dict[str, Any]:
     form.advance(form_id)
 
     # A child that owns no such result key takes a completion result as a named input.
-    push_llm = ScriptedLLM([final_reply("5")], default_response="Fine.")
-    push = API.from_definition(_tool_fsm(), llm_interface=push_llm)
-    push_id, _ = push.start_conversation(
-        initial_context={"_completion_messages": question}
+    child = _fsm(
+        "Child",
+        "only",
+        _state("only", response_instructions="Hi", transitions=[_go("end")]),
+        _state("end"),
     )
-    push.advance(push_id)
-    push.advance(push_id)
-    child = _fsm("Child", "only", _state("only", response_instructions="Hi"))
-    push.push_fsm(push_id, child, inputs=["completion_result"])
+    push, push_id = stacked(
+        child,
+        llm=ScriptedLLM(default_response="Fine."),
+        data={"completion_result": api.get_data(conversation_id)["completion_result"]},
+        call={"inputs": ["completion_result"]},
+    )
     inherited = sorted(key for key in push.get_data(push_id) if not key.startswith("_"))
 
     llm.assert_exhausted()

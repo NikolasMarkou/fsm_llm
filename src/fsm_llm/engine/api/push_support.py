@@ -1,5 +1,5 @@
-"""The push support of ``API`` (``PushSupportMixin``): the depth check, the inputs of a host
-push, the history a ``call`` hands over, and the cleanup of a failed push.
+"""The push support of ``API`` (``PushSupportMixin``): the history a ``call`` hands over and the
+cleanup of a failed push.
 
 ``StackMixin`` (``stack.py``) inherits this class. ``_stack_lock`` is the plain non-reentrant
 ``Lock`` of the API, never held across an ``FSMManager`` call or an await.
@@ -9,56 +9,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
-from fsm_llm.core.definitions import CallApplication, FSMDefinition, FSMError
-from fsm_llm.engine.kinds.call_inputs import (
-    InputSide,
-    call_inputs,
-    filter_caller_inputs,
-)
+from fsm_llm.core.definitions import FSMError
 from fsm_llm.logging import logger
 
 from .ledger import release_pending_push
 from .surface import _ApiSurface
 
-# The target of the call application a host push stands for: a name, never resolved.
-_HOST_TARGET = "host"
-
 
 class PushSupportMixin(_ApiSurface):
-    """The depth check, what a child is handed and the cleanup of a failed push."""
-
-    def _validate_stack_depth(self, conversation_id: str) -> None:
-        """Raise FSMError if FSM stack depth limit is reached."""
-        current_depth = len(self.conversation_stacks.get(conversation_id, []))
-        if current_depth >= DEFAULT_MAX_STACK_DEPTH:
-            raise FSMError(
-                f"FSM stack depth limit ({DEFAULT_MAX_STACK_DEPTH}) reached for "
-                f"conversation {conversation_id}. Cannot push more FSMs."
-            )
-
-    def _host_inputs(
-        self, frame_id: str, child: FSMDefinition, declared: Any
-    ) -> dict[str, Any]:
-        """What a host push hands *child*: *declared* read from the frame *frame_id* as a
-        ``call`` state reads its ``inputs``, then the frame filter of a call.
-
-        ``ValueError`` for a declaration a call could not make, ``FSMError`` for a missing
-        input.
-        """
-        application = CallApplication(target=_HOST_TARGET, inputs=declared)
-        data = self.fsm_manager.copy_raw_context_data(frame_id) or {}
-        values = call_inputs(application, data, copy_values=True)
-        if values is None:
-            raise FSMError(
-                "push_fsm: an input it names is missing from the current frame"
-            )
-        return filter_caller_inputs(
-            values,
-            side=InputSide.FRAME,
-            source=f"FSM '{child.name}'",
-            definition=child,
-        )
+    """The history handed to a child and the cleanup of a failed push."""
 
     def _inherit_history(self, frame_id: str, initial_context: dict[str, Any]) -> None:
         """Put the exchanges of the frame *frame_id* under ``_inherited_history``: the child

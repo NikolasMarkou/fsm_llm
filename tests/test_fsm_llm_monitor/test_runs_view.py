@@ -72,16 +72,6 @@ def recorded(tmp_path: Path) -> SimpleNamespace:
 # ---- a `call` state in an FSM launch -------------------------------------------------------------
 
 
-def _kid() -> dict[str, Any]:
-    fsm = kc._fsm(
-        "Kid",
-        "c1",
-        kc._state("c1", response_instructions="C1.", transitions=[kc._go("c2")]),
-        kc._state("c2", set={"result": "child-done"}, response_instructions="C2."),
-    )
-    return spawn.envelope("kid", fsm, outputs=("result",))
-
-
 def _host() -> dict[str, Any]:
     status = {"var": "call_result.status"}
     return kc._fsm(

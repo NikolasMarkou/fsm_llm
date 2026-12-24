@@ -25,7 +25,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.limits import PARALLEL_ITEM_NAME, PARALLEL_MAX_BRANCHES
 from fsm_llm.core.definitions.results import form_record
-from fsm_llm.core.names import NameCollisionError
 
 from .base import RecordExecutor
 from .call_inputs import call_inputs
@@ -34,7 +33,6 @@ from .primitives import (
     ToolSource,
     primitive_input_problem,
     primitive_or_none,
-    tool_source,
 )
 from .services import _PipelineServices
 from .targets import ResolvedPrimitive, TargetResolver
@@ -163,11 +161,8 @@ def has_run_branch(
         target = chosen_target(application, chooser)
         if resolver is None or target is None:
             continue
-        try:
-            if resolver.resolve_target(target, conversation_id=conversation_id):
-                return True
-        except NameCollisionError:  # one name, two things: a failed entry, never a run
-            continue
+        if resolver.resolve_target(target, conversation_id=conversation_id):
+            return True
     return False
 
 
@@ -186,10 +181,9 @@ def branch_plan(
     ``unknown_target`` for the WHOLE state, so no branch runs. A branch that cannot run is a
     ``Branch`` with a ``reason``, never an exception.
     """
-    source = tool_source(resolver, tools)
-    if source is None:
+    if tools is None:
         return Reason.UNKNOWN_TARGET
-    problem = parallel_problem(config, data, source)
+    problem = parallel_problem(config, data, tools)
     if problem is not None:
         return problem
     branches = []
@@ -206,7 +200,7 @@ def branch_plan(
             branches.append(Branch(target, None, None, Reason.UNKNOWN_TARGET))
             continue
         inputs = call_inputs(application, view, copy_values=True)
-        if inputs is None or primitive_input_problem(source, target, inputs):
+        if inputs is None or primitive_input_problem(tools, target, inputs):
             branches.append(Branch(target, primitive, None, Reason.INPUTS_MISSING))
         else:
             branches.append(Branch(target, primitive, inputs))
@@ -218,7 +212,7 @@ def branch_plan(
         if found is None:
             return Reason.UNKNOWN_TARGET
         aggregate = Branch(config.aggregate, found, None)
-    return Plan(source, branches, aggregate)
+    return Plan(tools, branches, aggregate)
 
 
 class ParallelExecutor(RecordExecutor):
@@ -237,11 +231,8 @@ class ParallelExecutor(RecordExecutor):
     ) -> DataExtractionResponse:
         data = instance.context.data
         resolver, tools = pipeline.scope_for(conversation_id)
-        source = tool_source(resolver, tools)
-        runs = source is None and has_run_branch(
-            config, data, resolver, conversation_id
-        )
-        problem = parallel_problem(config, data, source, runs=runs)
+        runs = tools is None and has_run_branch(config, data, resolver, conversation_id)
+        problem = parallel_problem(config, data, tools, runs=runs)
         status, reason = (
             (Status.RUNNING, None) if problem is None else (Status.FAILED, problem)
         )

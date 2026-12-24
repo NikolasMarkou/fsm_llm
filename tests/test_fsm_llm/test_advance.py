@@ -34,7 +34,7 @@ from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import MockLLM2Interface
 from tests.state_shapes import raw_state
-from tests.test_fsm_llm.support import _TWO_STATE
+from tests.test_fsm_llm.support import _TWO_STATE, calling_api, push_child
 
 _REPLY = "Here is the plan for your trip."
 
@@ -672,13 +672,18 @@ class TestAdvanceGuards:
 
 
 class TestAdvanceStack:
-    def test_step_runs_the_pushed_sub_fsm(self):
-        llm = _ScriptedLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
+    def test_step_runs_the_child_of_a_call(self):
+        api = calling_api(
+            _ambiguous_fsm(),
+            llm=_ScriptedLLM({"city": "Paris"}),
+            parent=_trip_fsm(),
+            at="plan",
+        )
+        conv_id, _ = api.start_conversation()
         api.advance(conv_id)
         assert api.get_current_state(conv_id) == "plan"
 
-        api.push_fsm(conv_id, _ambiguous_fsm())
+        push_child(api, conv_id)
         with patch("fsm_llm.engine.turn.transitions.Classifier") as classifier_cls:
             classifier_cls.return_value = _classifier_choosing("billing")
             result = api.advance(conv_id)
@@ -686,10 +691,9 @@ class TestAdvanceStack:
         assert (result.state_before, result.state_after) == ("route", "billing")
         assert result.ended is True
 
-        api.pop_fsm(conv_id)
-        assert api.get_current_state(conv_id) == "plan"
-        result = api.advance(conv_id)
-        assert (result.state_before, result.state_after) == ("plan", "done")
+        assert api.get_stack_depth(conv_id) == 1  # the call popped it
+        path = [api.advance(conv_id).state_after for _ in range(2)]
+        assert path == ["plan", "done"]
 
 
 class TestConverseOnASilentState:

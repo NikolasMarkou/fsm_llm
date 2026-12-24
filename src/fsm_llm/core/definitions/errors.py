@@ -78,7 +78,7 @@ class BuildError(FSMError, ValueError):
 class MissingExecutorError(FSMError, ValueError):
     """A definition needs something the engine was not given.
 
-    Raised where a definition enters an ``API`` (construction, ``push_fsm``, the frame of
+    Raised where a definition enters an ``API`` (construction, the frame of a ``call``,
     ``fork`` and ``resume``) and at the first Pass 1 of a bare ``FSMManager``: for a kind
     whose ``KindSpec.requires_targets`` is set (``call``) on an ``API`` with no ``targets=``
     resolver, and for a role the ``roles=`` catalog cannot serve. ``state_id`` and ``kind`` name the refused state (``None`` when

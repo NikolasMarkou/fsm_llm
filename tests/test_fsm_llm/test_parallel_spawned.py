@@ -21,6 +21,7 @@ from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.runtime.usage import usage_by_role
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.testing.doubles import state_in_prompt
+from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.spawn_support import (
     BOUND,
@@ -391,6 +392,20 @@ class TestTheDecision:
             "value": None,
             "shared_budget": "runs",
         }
+
+    def test_a_branch_that_names_a_tool_and_an_executable_never_starts(self) -> None:
+        """One name, two things: neither the run nor the tool of that name starts."""
+        ran: list[str] = []
+        tools = ToolRegistry()
+        tools.register_function(
+            lambda: ran.append("a"), name="a", description="a tool of the same name"
+        )
+        runner = _FakeRunner()
+        api = _api(targets("a", "b", join="any"), runner, tools=tools)
+        cid, _ = api.start_conversation()
+        api.advance(cid)
+        assert [[r["target"] for r in asked] for asked in runner.asked] == [["b"]]
+        assert ran == []
 
 
 # --------------------------------------------------------------------------------------

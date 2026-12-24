@@ -96,9 +96,6 @@ class TestFunctionsLoad:
 class TestFunctionSchemas:
     def test_two_ids_that_share_a_wire_name_are_refused(self):
         class _Resolver:
-            def resolve_primitive(self, name: str, **_: Any) -> None:
-                return None
-
             def resolve_target(self, name: str, **_: Any) -> Any:
                 return SimpleNamespace(inputs=())
 

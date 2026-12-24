@@ -76,6 +76,7 @@ from tests.test_fsm_llm.support import (
     _fake_response,
     _tie_fsm,
     configure_mock_extract_field,
+    push_frame,
 )
 
 # ---------------------------------------------------------------------------
@@ -928,7 +929,7 @@ class TestClassifierNeedsAnInterfaceWithComplete:
         api = API.from_definition(_tie_fsm(), llm_interface=MockLLM2Interface())
         conv_id, _ = api.start_conversation()
         with pytest.raises(ValueError, match="does not implement complete"):
-            api.push_fsm(conv_id, _classifying_fsm())
+            push_frame(api, conv_id, _classifying_fsm())
         assert api.get_stack_depth(conv_id) == 1
 
     def test_a_model_beside_an_interface_without_one_is_refused(self):

@@ -31,6 +31,10 @@ from tests.test_fsm_llm.spawn_support import (
     registry,
     worker,
 )
+from tests.test_fsm_llm.support import (
+    apush_frame,
+    pop_frame,
+)
 
 
 def _spawn(**extra: Any) -> dict[str, Any]:
@@ -157,7 +161,7 @@ class TestSettleAsksTheRunner:
         ask = runner.aspawn_all
 
         async def moved(*args: Any, **kwargs: Any) -> list[Reason | None]:
-            await api.apush_fsm(cid, copy.deepcopy(side))
+            await apush_frame(api, cid, side)
             return await ask(*args, **kwargs)
 
         runner.aspawn_all = moved  # type: ignore[method-assign]
@@ -171,7 +175,7 @@ class TestSettleAsksTheRunner:
             runner.calls[0]["handle"],
         )
         runner.aspawn_all = ask  # type: ignore[method-assign]
-        api.pop_fsm(cid)
+        pop_frame(api, cid)
         api.advance(cid)  # the parent is the top again: asked with the same id
         first, second = runner.calls
         assert first["handle"] == second["handle"]

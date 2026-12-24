@@ -53,7 +53,12 @@ from tests.test_fsm_llm.event_log_support import (
     llm_call,
     tree_files,
 )
-from tests.test_fsm_llm.support import _state
+from tests.test_fsm_llm.support import (
+    _state,
+    apush_frame,
+    pop_frame,
+    push_frame,
+)
 from tests.test_fsm_llm.test_call_log import _api as _call_api
 from tests.test_fsm_llm.test_call_log import _play as _call_play
 from tests.test_fsm_llm.test_event_log_extraction import (
@@ -294,11 +299,11 @@ def _run(
     mark("start", cid)
     assert api.converse("Ann", cid) == "left reply"
     mark("turn", cid)
-    api.push_fsm(cid, copy.deepcopy(_CHILD))
+    push_frame(api, cid, _CHILD)
     mark("push", cid)
     assert api.converse("hello child", cid) == "child bye"
     mark("child_turn", cid)
-    api.pop_fsm(cid)
+    pop_frame(api, cid)
     mark("pop", cid)
     assert api.converse("go", cid) == "working"
     mark("second_turn", cid)
@@ -448,10 +453,10 @@ class TestTheProducers:
     def test_the_stack_events_name_the_child_and_the_frame(self, log: EventLog):
         api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
         cid, _ = api.start_conversation()
-        api.push_fsm(cid, copy.deepcopy(_CHILD))
+        push_frame(api, cid, _CHILD)
         child_id = api.get_sub_conversation_id(cid)
         api.update_context(cid, {"note": 1})
-        api.pop_fsm(cid, returns={"result": "note"})
+        pop_frame(api, cid, {"result": 1})
         push, pop = _events(log, cid, "stack/push", "stack/pop")
         assert (push["frame"], push["depth"], push["child_conversation_id"]) == (
             0,
@@ -502,8 +507,8 @@ def _types_of(log: EventLog, cid: str, after: int = 0) -> set[str]:
 
 
 def _scenario_turns(log: EventLog) -> set[str]:
-    """``start_conversation``, ``converse``, ``push_fsm``, ``pop_fsm``, ``update_context`` and
-    ``advance`` on a scripted engine."""
+    """``start_conversation``, ``converse``, a push, a pop, ``update_context`` and ``advance`` on a
+    scripted engine."""
     _, cid, _ = _run(log)
     return _types_of(log, cid)
 
@@ -798,7 +803,7 @@ class TestFailClosedAtTheSites:
             patch.object(jsonl, "_write", side_effect=OSError("disk full")),
             patch("fsm_llm.runtime.log.logger") as warned,
         ):
-            api.push_fsm(cid, copy.deepcopy(_SILENT_CHILD))
+            push_frame(api, cid, _SILENT_CHILD)
         assert api.get_stack_depth(cid) == 2
         assert warned.warning.called
 
@@ -815,7 +820,7 @@ class TestFailClosedAtTheSites:
             patch.object(jsonl, "_write", side_effect=OSError("disk full")),
             patch("fsm_llm.runtime.log.logger") as warned,
         ):
-            await api.apush_fsm(cid, copy.deepcopy(_SILENT_CHILD))
+            await apush_frame(api, cid, _SILENT_CHILD)
             log.release(cid)  # the drain: the job has run when it returns
         assert api.get_stack_depth(cid) == 2
         assert "stack/push not written" in warned.warning.call_args.args[0]
@@ -839,7 +844,7 @@ class TestFailClosedAtTheSites:
             patch.object(log, "put_json", side_effect=failing),
             patch("fsm_llm.engine.api.events.logger") as warned,
         ):
-            await api.apush_fsm(cid, copy.deepcopy(_SILENT_CHILD))
+            await apush_frame(api, cid, _SILENT_CHILD)
             log.release(cid)
         (push,) = _events(log, cid, "stack/push")
         assert push["definition_unrecorded"] is True and "definition_ref" not in push
@@ -870,7 +875,7 @@ class TestAFrameEndedBeforeItsRecordIsAnFsmError:
     ):
         api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
         cid, _ = api.start_conversation()
-        api.push_fsm(cid, copy.deepcopy(_CHILD))
+        push_frame(api, cid, _CHILD)
         child = api.get_sub_conversation_id(cid)
         real = api.fsm_manager.update_conversation_context
 

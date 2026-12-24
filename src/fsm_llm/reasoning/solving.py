@@ -159,7 +159,7 @@ async def asolve(
 
     :param registry: The strategies the solve may choose (every eligible one of an
         ``ExecutableRegistry``; it must hold ``analytical`` and one other). ``None`` is the
-        built-ins. Tools of a user strategy are mounted on it
+        built-ins. Tools of a user strategy go in the context's ``tools``
     :param context: A ``RunContext``: interface, event log, cancel token, shared budget,
         limits and tools (an explicit ``llm_interface`` wins)
     :param model: ``None`` reads env ``LLM_MODEL``; not used with an injected interface

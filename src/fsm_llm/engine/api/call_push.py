@@ -60,7 +60,7 @@ from .notices import settle_wait
 from .parallel_run import settle_parallel
 from .primitive_run import settle_primitive
 from .role_frames import ambient_for_call
-from .settle_site import FrameMoved, SettleSite, expecting
+from .settle_site import FrameMoved, SettleSite
 from .spawn_run import settle_spawn
 
 if TYPE_CHECKING:
@@ -291,16 +291,16 @@ async def _push_plan(
         api.fsm_manager._bindings.bind(child, ambient=ambient, scope=bound)
     pushed = False
     try:
-        with expecting(root_id, top.conversation_id, plan.definition):
-            greeting = await api._apush(
-                root_id,
-                plan.definition,
-                handed,
-                preserve_history=preserve_history,
-                max_steps=plan.max_steps,
-                max_seconds=plan.max_seconds,
-                child_id=child,
-            )
+        greeting = await api._apush(
+            root_id,
+            plan.definition,
+            handed,
+            parent_id=top.conversation_id,
+            preserve_history=preserve_history,
+            max_steps=plan.max_steps,
+            max_seconds=plan.max_seconds,
+            child_id=child,
+        )
         pushed = True
     except FrameMoved as error:
         logger.warning(f"State '{state.id}': {error}; its child is pushed later")

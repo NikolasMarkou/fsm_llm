@@ -158,17 +158,22 @@ class TestTransitionDecisionExcludedFromJsonMode:
 class TestEndConversationStackOrder:
     """VB5: end_conversation should tear down stack in reverse (LIFO) order."""
 
-    def test_teardown_is_lifo(self, sample_fsm_definition_v2, mock_llm2_interface):
+    def test_teardown_is_lifo(self, mock_llm2_interface):
         """Real API: frames are ended top-to-bottom, the root frame last."""
-        from fsm_llm.engine.api.conversation import API
+        from tests.test_fsm_llm.support import (
+            calling,
+            holding_fsm,
+            push_child,
+            stacked,
+        )
 
-        api = API(
-            fsm_definition=sample_fsm_definition_v2, llm_interface=mock_llm2_interface
+        api, root = stacked(
+            calling(holding_fsm(), "hold", "leaf"),
+            llm=mock_llm2_interface,
+            more={"leaf": holding_fsm()},
         )
         try:
-            root, _ = api.start_conversation()
-            api.push_fsm(root, sample_fsm_definition_v2)
-            api.push_fsm(root, sample_fsm_definition_v2)
+            push_child(api, root, "leaf")
             with api._stack_lock:
                 frame_ids = [f.conversation_id for f in api.conversation_stacks[root]]
             assert len(frame_ids) == 3

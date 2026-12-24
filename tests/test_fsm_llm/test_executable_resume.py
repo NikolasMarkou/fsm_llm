@@ -33,7 +33,7 @@ from fsm_llm.testing import ScriptedLLM
 from tests.conftest import current_timing_factor
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import REPO, child_env, has_writer
-from tests.test_fsm_llm.support import before_pass_two
+from tests.test_fsm_llm.support import before_pass_two, push_child
 from tests.test_fsm_llm.test_executable_adapters import (
     _doc,
     _long_fsm,
@@ -89,14 +89,11 @@ class TestDetach:
         conversation (an ``end`` record is written, the ended cache answers), a detach that writes a
         ``stack/pop``, a detach that keeps the writer (``LogLockedError`` on the other log)."""
         log = EventLog(tmp_path)
-        api = API.from_definition(
-            child.chat_fsm(),
-            llm_interface=ScriptedLLM(default_response="Root reply"),
-            event_log=log,
-        )
+        llm = ScriptedLLM(default_response="Root reply")
+        api = child.chat_api(llm, log)
         cid, _ = api.start_conversation()
         api.converse("Ann", cid)
-        api.push_fsm(cid, child.chat_fsm(), **child.PUSH_OPTIONS)
+        push_child(api, cid)
         golden = child.stack_view(api, cid)
         assert golden[0] == 2
         before = list(log.read(cid))
@@ -113,11 +110,7 @@ class TestDetach:
         with pytest.raises(ValueError, match="Unknown conversation"):
             api.get_data(cid)
         with EventLog(tmp_path) as other:
-            again = API.from_definition(
-                child.chat_fsm(),
-                llm_interface=ScriptedLLM(default_response="Root reply"),
-                event_log=other,
-            )
+            again = child.chat_api(llm, other)
             again.resume(cid)
             assert json_view(child.stack_view(again, cid)) == json_view(golden)
             again.close()
@@ -530,13 +523,9 @@ class TestTheProtocol:
     def _no_continuation(self) -> dict[str, Any]:
         from fsm_llm.reasoning.executables import builtin_executables
         from tests.test_fsm_llm.test_executable_code_backed import _Probe
-        from tests.test_fsm_llm.test_one_graph_namespace import _registry
 
-        tools = ExecutableRegistry()
-        tools.mount_tools(_registry())
         return {
             "code-backed": _Probe(),
-            "tool": tools.get("add"),
             "reasoning.solve": builtin_executables()[-1],
         }
 
