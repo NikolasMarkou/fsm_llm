@@ -19,7 +19,6 @@ The executor holds no stack and imports neither ``engine.api``, ``engine.turn`` 
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -49,6 +48,7 @@ from .base import RecordExecutor
 from .call_inputs import call_inputs
 from .call_records import (
     _identities,
+    _json_size,
     chosen_target,
     record_response,
     refuse,
@@ -78,16 +78,10 @@ from .targets import (
 _REQUEST_VALUE_MAX_CHARS = 2000
 
 
-def _safe_and_size(value: Any) -> tuple[Any, int]:
-    """A JSON-safe copy of *value* (``to_jsonable``: iterative, depth-capped) and the length of
-    its compact JSON text."""
-    safe = to_jsonable(value)
-    return safe, len(json.dumps(safe, ensure_ascii=False, separators=(",", ":")))
-
-
 def _recorded(value: Any) -> Any:
     """A JSON-safe copy of an input value, or a marker naming its type and size when large."""
-    safe, size = _safe_and_size(value)
+    safe = to_jsonable(value)
+    size = _json_size(safe)
     if size <= _REQUEST_VALUE_MAX_CHARS:
         return safe
     return f"<{type(value).__name__}, {size} characters of JSON, not recorded>"
@@ -117,92 +111,40 @@ def write_call_request(
     result_key: str,
     *,
     state_id: str,
-    target: str,
-    resolved: ResolvedTarget,
-    inputs: Mapping[str, Any],
-    max_steps: int | None,
-    max_seconds: float | None,
     mode: str = TARGET_MODE_FRAME,
+    target: str | None = None,
+    resolved: ResolvedTarget | ResolvedPrimitive | None = None,
+    inputs: Mapping[str, Any] | None = None,
+    max_steps: int | None = None,
+    max_seconds: float | None = None,
 ) -> DataExtractionResponse:
     """The ``running`` request record of a call, as the one extracted key ``result_key``.
 
     ``state_id`` is the id of the call state, stamped as ``state`` (``record_belongs``).
-    ``mode`` is ``frame`` (the child is pushed) or, for a spawning call, ``spawn``."""
+    ``mode`` says how ``settle`` applies it after the commit: ``frame``, ``primitive`` or
+    ``spawn``. ``request`` holds the declared inputs as recorded values and the budgets; a
+    parameter with a secret-looking NAME is ``REDACTED`` there. A call that evaluates a graph
+    value names no target and has no ``request``: ``settle`` reads both from the context."""
     record = form_record(
-        state_id,
-        Status.RUNNING,
-        target=target,
-        template_identity=resolved.template_identity,
-        instance_identity=resolved.instance_identity,
-        mode=mode,
-        request=_request_body(target, inputs, max_steps, max_seconds),
+        state_id, Status.RUNNING, target=target, **_identities(resolved), mode=mode
     )
+    if target is not None:
+        record["request"] = {
+            "target": target,
+            "inputs": {
+                name: REDACTED
+                if is_forbidden_context_entry(name, "")
+                else _recorded(value)
+                for name, value in (inputs or {}).items()
+            },
+            "max_steps": max_steps,
+            "max_seconds": max_seconds,
+        }
     # a frame whose program is lost with the process is told apart by this, not by
     # resolving its target again (`engine/api/frames.py`)
-    if resolved.program is not None:
+    if getattr(resolved, "program", None) is not None:
         record["program"] = True
     return record_response(result_key, record)
-
-
-def write_primitive_request(
-    result_key: str,
-    *,
-    state_id: str,
-    target: str,
-    primitive: ResolvedPrimitive,
-    inputs: Mapping[str, Any],
-) -> DataExtractionResponse:
-    """The ``running`` request record of a PRIMITIVE call (``mode: primitive``), as the one
-    extracted key ``result_key``. ``settle`` applies the tool after the turn commits; a primitive
-    has no frame and no budget of its own, so ``max_steps`` and ``max_seconds`` are ``None``."""
-    record = form_record(
-        state_id,
-        Status.RUNNING,
-        target=target,
-        template_identity=primitive.template_identity,
-        instance_identity=None,
-        mode=TARGET_MODE_PRIMITIVE,
-        request=_request_body(target, inputs, None, None),
-    )
-    return record_response(result_key, record)
-
-
-def write_eval_request(result_key: str, *, state_id: str) -> DataExtractionResponse:
-    """The ``running`` request of a call that evaluates a graph value (``mode: frame``), as the one
-    extracted key ``result_key``. It names no target and holds nothing of the graph or the inputs:
-    ``settle`` reads both from the context and adds the digest of the value when it pushes."""
-    record = form_record(
-        state_id,
-        Status.RUNNING,
-        target=None,
-        template_identity=None,
-        instance_identity=None,
-        mode=TARGET_MODE_FRAME,
-    )
-    return record_response(result_key, record)
-
-
-def _request_body(
-    target: str,
-    inputs: Mapping[str, Any],
-    max_steps: int | None,
-    max_seconds: float | None,
-) -> dict[str, Any]:
-    """The ``request`` of a running record: the target, the declared inputs as recorded values
-    and the budgets of the call.
-
-    A parameter with a secret-looking NAME is recorded as ``REDACTED``: a session
-    snapshot and the caller read the record, and it must not be a second copy of a secret.
-    """
-    return {
-        "target": target,
-        "inputs": {
-            name: REDACTED if is_forbidden_context_entry(name, "") else _recorded(value)
-            for name, value in inputs.items()
-        },
-        "max_steps": max_steps,
-        "max_seconds": max_seconds,
-    }
 
 
 class CallExecutor(RecordExecutor):
@@ -237,7 +179,7 @@ class CallExecutor(RecordExecutor):
             # commit (`engine/api/eval_run.py`)
             if call_inputs(config, data) is None:
                 return refuse(key, Reason.INPUTS_MISSING, state_id=state.id)
-            return write_eval_request(key, state_id=state.id)
+            return write_call_request(key, state_id=state.id)
         target = chosen_target(config, data)
         if target is None:
             return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id)
@@ -364,8 +306,13 @@ class CallExecutor(RecordExecutor):
         inputs = call_inputs(config, data)
         if inputs is None or primitive_input_problem(source, target, inputs):
             return refused(Reason.INPUTS_MISSING)
-        return write_primitive_request(
-            key, state_id=state.id, target=target, primitive=primitive, inputs=inputs
+        return write_call_request(
+            key,
+            state_id=state.id,
+            mode=TARGET_MODE_PRIMITIVE,
+            target=target,
+            resolved=primitive,
+            inputs=inputs,
         )
 
 

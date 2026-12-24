@@ -420,30 +420,6 @@ class Runner:
         """The result of a leg the Runner drove on its own account for *handle*, once."""
         return self._children.take_result(handle)
 
-    async def aspawn(
-        self,
-        parent_handle: str,
-        executable_id: str,
-        inputs: Mapping[str, Any],
-        *,
-        handle: str,
-        inbox: Sequence[Mapping[str, Any]] = (),
-        member: str | None = None,
-        context: Any = None,
-        site: Mapping[str, Any] | None = None,
-    ) -> Reason | None:
-        """Start *executable_id* as a run of its own for *parent_handle*."""
-        return await self._spawns.aspawn(
-            parent_handle,
-            executable_id,
-            inputs,
-            handle=handle,
-            inbox=inbox,
-            member=member,
-            context=context,
-            site=site,
-        )
-
     async def aspawn_all(
         self,
         parent_handle: str,
@@ -451,7 +427,7 @@ class Runner:
         *,
         context: Any = None,
     ) -> list[Reason | None]:
-        """Start several runs for the run *parent_handle* at once (see ``runner_sites``)."""
+        """Start one or several runs for the run *parent_handle* (see ``runner_sites``)."""
         return await self._spawns.aspawn_all(parent_handle, requests, context=context)
 
     def drop_runs(self, handles: Sequence[str]) -> None:

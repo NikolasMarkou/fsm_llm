@@ -212,12 +212,12 @@ class TestEndConversationStackOrder:
 class TestExceptionChaining:
     """VB6: FSMError and LLMResponseError should chain original exception with `from e`."""
 
-    def test_handle_conversation_errors_chains_exception(self):
-        """The handle_conversation_errors decorator should use `from e`."""
+    def test_api_errors_chains_exception(self):
+        """The api_errors decorator should use `from e`."""
         from fsm_llm.core.definitions import FSMError
-        from fsm_llm.engine.api.helpers import handle_conversation_errors
+        from fsm_llm.engine.api.helpers import api_errors
 
-        @handle_conversation_errors
+        @api_errors("Error in a method", "Failed in a method")
         def failing_method(self, conversation_id):
             raise RuntimeError("original error")
 

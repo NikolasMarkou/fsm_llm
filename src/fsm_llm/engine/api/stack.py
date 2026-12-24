@@ -34,7 +34,7 @@ from .helpers import (
     _require_classifier_interface,
     _require_roles,
     _require_target_resolver,
-    _unexpected_error,
+    api_errors,
 )
 from .ledger import register_pending_push, release_dropped_frames, release_pending_push
 from .pop_outcome import declared_returns
@@ -235,7 +235,8 @@ class StackMixin(PushSupportMixin):
         except (FSMError, ValueError):
             raise
         except Exception as e:
-            raise _unexpected_error(e, "Error pushing FSM", "Failed to push FSM") from e
+            logger.error(f"Error pushing FSM: {e!s}")
+            raise FSMError(f"Failed to push FSM: {e!s}") from e
         finally:
             if not push_succeeded:
                 if bound_id is not None:
@@ -295,7 +296,7 @@ class StackMixin(PushSupportMixin):
             previous_frame = stack[-2]
 
         # FSM manager operations outside the lock (they acquire per-conversation ``TurnGate``s)
-        try:
+        with api_errors("Error popping FSM", "Failed to pop FSM"):
             current_fsm_context = self._get_frame_context(current_frame)
             if returns:
                 checked_public_names(
@@ -368,11 +369,6 @@ class StackMixin(PushSupportMixin):
                 f"stack depth: {stack_depth}"
             )
             return response
-
-        except (FSMError, ValueError):
-            raise
-        except Exception as e:
-            raise _unexpected_error(e, "Error popping FSM", "Failed to pop FSM") from e
 
     def _get_frame_context(self, frame: FSMStackFrame) -> dict[str, Any]:
         """The conversation data of a stack frame; ``FSMError`` when it cannot be read."""

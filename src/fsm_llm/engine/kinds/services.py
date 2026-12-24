@@ -1,8 +1,8 @@
 """What an executor may ask of the turn pipeline: ``_PipelineServices`` (a ``Protocol``).
 
 The kind executors live BELOW ``engine/turn/``, so an executor cannot name
-``MessagePipeline``. It receives the pipeline as the ``pipeline`` argument of ``extract`` and
-``after_transition`` and reads the members listed here, nothing else. A member is added here
+``MessagePipeline``. It receives the pipeline as the ``pipeline`` argument of ``aextract`` and
+``aafter_transition`` and reads the members listed here, nothing else. A member is added here
 only when an executor reads it; a member nothing reads is removed.
 """
 

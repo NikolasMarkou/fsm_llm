@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from fsm_llm.aio import run_sync
+from fsm_llm.aio import iterate_sync, run_sync
 from fsm_llm.context import clean_context_keys
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
@@ -173,13 +173,9 @@ class TestThePipelineTakesNoHandlerKeyword:
             **extra,
         )
 
-    def test_handler_system_is_refused_by_name_with_what_replaces_it(self):
-        with pytest.raises(TypeError) as refused:
+    def test_handler_system_is_refused(self):
+        with pytest.raises(TypeError, match="'handler_system'"):
             self._build(handler_system=object())
-
-        message = str(refused.value)
-        assert "MessagePipeline() takes no 'handler_system' argument" in message
-        assert "event log" in message and "`call`" in message
 
     def test_any_other_unknown_keyword_is_a_plain_type_error(self):
         with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
@@ -198,14 +194,14 @@ class TestThePipelineTakesNoHandlerKeyword:
 
 
 class TestGenerateInitialResponse:
-    """Tests for MessagePipeline.generate_initial_response()."""
+    """Tests for MessagePipeline.agenerate_initial_response()."""
 
     def test_raises_state_not_found_for_invalid_instance_state(self):
         pipeline = _make_pipeline()
         instance = _make_instance(current_state="nonexistent")
 
         with pytest.raises(StateNotFoundError):
-            pipeline.generate_initial_response(instance, "conv-1")
+            run_sync(pipeline.agenerate_initial_response(instance, "conv-1"))
 
 
 def _think_initial_fsm_dict(response_instructions) -> dict:
@@ -299,7 +295,7 @@ class TestGenerateInitialResponseSkipsEmptyInstructions:
 
 
 class TestProcess:
-    """Tests for MessagePipeline.process() — the full 2-pass orchestration."""
+    """Tests for MessagePipeline.aprocess() — the full 2-pass orchestration."""
 
 
 def _transition_fsm():
@@ -363,7 +359,7 @@ class TestProcessPass2FailureIsAtomic:
 
         # The exception must propagate to the caller.
         with pytest.raises(RuntimeError, match="pass-2 boom"):
-            pipeline.process(instance, "My name is Alice", "conv-1")
+            run_sync(pipeline.aprocess(instance, "My name is Alice", "conv-1"))
 
         # ...but the turn must be atomic: state and context reverted to pre-turn.
         assert instance.current_state == "start", (
@@ -384,7 +380,7 @@ class TestProcessPass2FailureIsAtomic:
         )
 
         with pytest.raises(RuntimeError, match="pass-2 boom"):
-            pipeline.process(instance, "Hello", "conv-1")
+            run_sync(pipeline.aprocess(instance, "Hello", "conv-1"))
 
         assert instance.current_state == "end"
         assert instance.context.data.get("original") == "data"
@@ -408,7 +404,7 @@ class TestProcessPass2FailureIsAtomic:
         pipeline = _make_pipeline(llm=llm)
 
         with pytest.raises(RuntimeError, match="pass-2 boom"):
-            pipeline.process(instance, "Hello", "conv-1")
+            run_sync(pipeline.aprocess(instance, "Hello", "conv-1"))
 
         # The call ran (mutated the live fields), but the Pass-2 failure must
         # have restored the pre-turn snapshot of BOTH fields.
@@ -444,7 +440,11 @@ class TestProcessStreamPass2FailureIsAtomic:
 
         # Consuming the generator must surface the mid-stream exception.
         with pytest.raises(RuntimeError, match="stream boom"):
-            list(pipeline.process_stream(instance, "My name is Alice", "conv-1"))
+            list(
+                iterate_sync(
+                    pipeline.aprocess_stream(instance, "My name is Alice", "conv-1")
+                )
+            )
 
         # ...and the turn must be atomic: state + context reverted to pre-turn.
         assert instance.current_state == "start", (
@@ -472,7 +472,7 @@ class TestProcessStreamPass2FailureIsAtomic:
         pipeline = _make_pipeline(llm=llm)
 
         with pytest.raises(RuntimeError, match="stream boom"):
-            list(pipeline.process_stream(instance, "Hello", "conv-1"))
+            list(iterate_sync(pipeline.aprocess_stream(instance, "Hello", "conv-1")))
 
         assert instance.context.working_memory.get("scratch", "turn_key") is None, (
             "Streaming Pass-2 failure left the working_memory mutation committed"
@@ -492,7 +492,7 @@ class TestProcessStreamPass2FailureIsAtomic:
         instance.last_response_generation = previous
 
         with pytest.raises(RuntimeError, match="stream boom"):
-            list(pipeline.process_stream(instance, "Hi", "conv-1"))
+            list(iterate_sync(pipeline.aprocess_stream(instance, "Hi", "conv-1")))
 
         assert instance.last_response_generation is previous
 
@@ -734,7 +734,7 @@ class TestApplyContextScope:
         )
         instance = _make_instance(context_data={"visible_key": "show"})
         with _c_log_capture() as messages:
-            pipeline.process(instance, "test", "conv-1")
+            run_sync(pipeline.aprocess(instance, "test", "conv-1"))
         return [m for m in messages if "requested keys" in m]
 
     def test_a_scope_whose_keys_are_all_present_logs_no_missing_key_line(self):
@@ -1044,14 +1044,18 @@ class TestNoCorrectionWithoutUserMessage:
 
     def test_message_turn_reports_a_grounded_rejected_correction(self):
         pipeline, instance = self._setup(with_provenance=False)
-        resp = ConversationPass1(pipeline)._execute_data_extraction(
-            instance, "make it navy", "c"
+        resp = run_sync(
+            ConversationPass1(pipeline)._aexecute_data_extraction(
+                instance, "make it navy", "c"
+            )
         )
         assert resp.rejected_corrections == {"findings": "navy"}
 
     def test_no_message_produces_no_rejected_correction(self):
         pipeline, instance = self._setup(with_provenance=False)
-        resp = ConversationPass1(pipeline)._execute_data_extraction(instance, None, "c")
+        resp = run_sync(
+            ConversationPass1(pipeline)._aexecute_data_extraction(instance, None, "c")
+        )
         assert resp.rejected_corrections == {}
         assert "findings" not in resp.extracted_data
 

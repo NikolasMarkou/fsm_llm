@@ -129,9 +129,7 @@ class SnapshotsMixin:
         """
         # Take `_lock` only for the dict lookup and release it before `conv_lock`.
         with self._lock:
-            instance, conv_lock = _conversation_entry(
-                self, conversation_id, missing_lock="raise"
-            )
+            instance, conv_lock = _conversation_entry(self, conversation_id)
 
         # The wait for the gate is where an end_conversation queued before this reader
         # removes the conversation: re-check, lock-free, once the gate is held (both
@@ -205,19 +203,14 @@ class SnapshotsMixin:
         """
         # The validated, locked setter lives in the manager (the membership check stops a foreign state id); release `_lock` before resolving the definition or taking `conv_lock`.
         with self._lock:
-            instance, conv_lock = _conversation_entry(
-                self, conversation_id, missing_lock="unlocked"
-            )
+            instance, conv_lock = _conversation_entry(self, conversation_id)
 
         fsm_def = self.get_fsm_definition(instance.fsm_id)
         if state_name not in fsm_def.states:
             raise FSMError(f"'{state_name}' is not a state in FSM '{instance.fsm_id}'")
 
-        if conv_lock is not None:
-            with conv_lock:
-                _require_registered(self, conversation_id, instance)
-                instance.current_state = state_name
-        else:
+        with conv_lock:
+            _require_registered(self, conversation_id, instance)
             instance.current_state = state_name
 
     def get_conversation_history(self, conversation_id: str) -> list[dict[str, str]]:

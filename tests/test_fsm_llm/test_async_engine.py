@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import gc
 import json
-import threading
 import time
 from collections.abc import Callable
 from functools import partial
@@ -25,13 +24,11 @@ from unittest.mock import patch
 import pytest
 
 from fsm_llm import API
-from fsm_llm.aio import SuspendedInSyncModeError
+from fsm_llm.aio import SuspendedInSyncModeError, run_sync
 from fsm_llm.core.definitions import (
-    DataExtractionResponse,
     FSMError,
     RunBudgetExceededError,
 )
-from fsm_llm.engine.kinds import StateExecutor
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.conftest import bind_api_clock
@@ -219,36 +216,23 @@ def dump(response):
     return response.model_dump()
 
 
-class _SyncOnly(StateExecutor):
-    """The shape of the custom executors of the suite: only the sync methods."""
-
-    def __init__(self) -> None:
-        self.threads: list[int] = []
-
-    def extract(self, pipeline, instance, user_message, conversation_id, state):
-        self.threads.append(threading.get_ident())
-        return DataExtractionResponse(extracted_data={"k": 1})
-
-    def after_transition(self, *args):
-        self.threads.append(threading.get_ident())
-
-
-class TestDefaultTwinsOfAnExecutor:
-    """Kills: no default (AttributeError), a default that never leaves the loop thread
-    (the worker row), a default that always hops (the sync-mode row)."""
-
-
 def _play(bound):
-    """The scenario's turns, then a greeting, through the SYNC names (a failure is its type)."""
+    """The scenario's turns, then a greeting, stepped with no event loop (a failure is its type)."""
     pipeline, instance, cid = bound.pipeline, bound.instance, bound.cid
     out = []
     for message in bound.turns:
         if message is None:
-            out.append(_outcome(partial(pipeline.advance, instance, cid), repr))
+            out.append(
+                _outcome(lambda: run_sync(pipeline.aadvance(instance, cid)), repr)
+            )
             continue
         instance.context.conversation.add_user_message(message)
-        out.append(_outcome(partial(pipeline.process, instance, message, cid)))
-    out.append(_outcome(partial(pipeline.generate_initial_response, instance, cid)))
+        out.append(
+            _outcome(lambda m=message: run_sync(pipeline.aprocess(instance, m, cid)))
+        )
+    out.append(
+        _outcome(lambda: run_sync(pipeline.agenerate_initial_response(instance, cid)))
+    )
     return out
 
 

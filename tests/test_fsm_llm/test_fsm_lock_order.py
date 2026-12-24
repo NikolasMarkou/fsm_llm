@@ -94,9 +94,12 @@ class _RecLock:
         )
         return got
 
-    def release(self) -> None:
+    def release(self, *ticket) -> None:
         self._events.append((self._name, "release", threading.get_ident()))
-        self._inner.release()
+        self._inner.release(*ticket)
+
+    def current_ticket(self):
+        return self._inner.current_ticket()
 
     def __enter__(self):
         self.acquire()
@@ -199,7 +202,6 @@ _OPERATIONS: dict[str, Callable[[FSMManager, str], object]] = {
     "update_conversation_context": lambda m, c: m.update_conversation_context(
         c, {"k": 1}
     ),
-    "prune_orphaned_locks": lambda m, c: m.prune_orphaned_locks(),
     "get_fsm_definition": lambda m, c: m.get_fsm_definition("fsm"),
     "end_conversation": lambda m, c: m.end_conversation(c),
     "detach_conversations": lambda m, c: m.detach_conversations([c]),

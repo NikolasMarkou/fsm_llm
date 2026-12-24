@@ -382,7 +382,7 @@ class TestConversationMemoryLeak:
         )
 
 
-# ── P3-B3: handle_conversation_errors masks ValueError ───────
+# ── P3-B3: api_errors masks ValueError ───────
 
 
 class TestHandleConversationErrorsMasking:
@@ -390,9 +390,9 @@ class TestHandleConversationErrorsMasking:
 
     def test_non_conversation_valueerror_not_masked(self):
         """A ValueError about invalid state should NOT become 'Conversation not found'."""
-        from fsm_llm.engine.api.helpers import handle_conversation_errors
+        from fsm_llm.engine.api.helpers import api_errors
 
-        @handle_conversation_errors
+        @api_errors("Error in a method", "Failed in a method")
         def method_that_raises_state_error(self, conversation_id):
             raise ValueError("Invalid FSM state: 'nonexistent_state'")
 

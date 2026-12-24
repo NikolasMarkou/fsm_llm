@@ -44,7 +44,7 @@ from .runner_trees import TreePolicy
 
 __all__ = ["MAX_SPAWN_START_SECONDS", "Spawns"]
 
-#: How long ``aspawn`` waits for a child's ``run/start`` (its greeting is a model call).
+#: How long ``aspawn_all`` waits for a child's ``run/start`` (its greeting is a model call).
 MAX_SPAWN_START_SECONDS = 600.0
 #: How often a retry looks again whether the child it owes an inbox entry is free.
 _HELD_POLL_SECONDS = 0.05
@@ -153,7 +153,7 @@ def _ambient_at(
 
 
 class Spawns:
-    """The part of a ``Runner`` behind ``aspawn``, ``aspawn_all`` and ``drop_runs``."""
+    """The part of a ``Runner`` behind ``aspawn_all`` and ``drop_runs``."""
 
     def __init__(
         self,
@@ -229,45 +229,6 @@ class Spawns:
         return reason
 
     # The Runner owns the child's task or thread and holds no lock across a start, a log write or a model call; the child starts in a fresh Context, never as a pushed frame.
-    async def aspawn(
-        self,
-        parent_handle: str,
-        executable_id: str,
-        inputs: Mapping[str, Any],
-        *,
-        handle: str,
-        inbox: Sequence[Mapping[str, Any]] = (),
-        member: str | None = None,
-        context: Any = None,
-        site: Mapping[str, Any] | None = None,
-    ) -> Reason | None:
-        """Start *executable_id* as a run of its own for the run *parent_handle*.
-
-        Returns ``None`` once the child is ACCEPTED (its ``run/start`` is in the log and
-        its *inbox* is queued), else the refusal reason; the checks run before the
-        ledger is charged and a charge is never given back.
-
-        IDEMPOTENT per *handle*: a log that holds the ``run/start`` of *handle* for this
-        parent and target is accepted again and nothing starts; only the inbox entries
-        it lacks are sent. A log that holds other events of *handle* is ``run_lost``. A
-        ``CancelledError`` propagates and the child, if it started, keeps running: the
-        next ask accepts it. A child that logs its ``run/start`` after the spawn was
-        refused for time ends ``failed`` and owes no ``call_done``.
-        """
-        asked = await self._prepare_child(
-            parent_handle,
-            executable_id,
-            inputs,
-            handle=handle,
-            inbox=inbox,
-            member=member,
-            context=context,
-            site=site,
-        )
-        if isinstance(asked, _Waiting):
-            return await self._await_child(asked)
-        return asked
-
     async def _prepare_child(
         self,
         parent_handle: str,
@@ -543,15 +504,29 @@ class Spawns:
         *,
         context: Any = None,
     ) -> list[Reason | None]:
-        """``aspawn`` for several runs: each request is ``{"target", "inputs", "handle",
-        "site"}``, every run is launched before any is waited for, the answers are in
-        request order."""
+        """Start each of *requests* as a run of its own for the run *parent_handle*.
+
+        A request is ``{"target", "inputs", "handle"}`` with an optional ``site``,
+        ``inbox`` and ``member``. Every run is launched before any is waited for. The
+        answers are in request order: ``None`` once the child is ACCEPTED (its
+        ``run/start`` is in the log and its inbox is queued), else the refusal reason;
+        the checks run before the ledger is charged and a charge is never given back.
+
+        IDEMPOTENT per handle: a log that holds the ``run/start`` of the handle for this
+        parent and target is accepted again and nothing starts; only the inbox entries
+        it lacks are sent. A log that holds other events of the handle is ``run_lost``. A
+        ``CancelledError`` propagates and a child that started keeps running: the
+        next ask accepts it. A child that logs its ``run/start`` after the spawn was
+        refused for time ends ``failed`` and owes no ``call_done``.
+        """
         asked = [
             await self._prepare_child(
                 parent_handle,
                 request.get("target"),
                 request["inputs"],
                 handle=request["handle"],
+                inbox=request.get("inbox", ()),
+                member=request.get("member"),
                 context=context,
                 site=request.get("site"),
             )

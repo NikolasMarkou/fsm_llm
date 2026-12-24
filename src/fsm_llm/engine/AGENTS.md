@@ -46,10 +46,10 @@ Locks and turns:
 - `_run_turn` and `_stream_turn` each serve the message and the message-free form: never copy either for the no-message case and never merge them.
 - The transition gate reads the committed context only: never pass `extracted_data` to `evaluate_transitions`. "Stay" from the tie-break is `None`, never the current state, so a declared self-loop still fires.
 - The classifier uses the conversation's own interface, never `llm_for`. Its soft failure is `_CLASSIFICATION_SOFT_FAIL_EXCEPTIONS` only: never widen a site to `except Exception`.
-- No hook: the engine runs no host code at a timing of a turn. An effect is a form (`call` on a primitive) or an arrival binding (`set`, `clear`); what happened is in the event log (`turn/end` with `error_type` for a failed turn, the `end` record of `end_conversation`). A handler keyword is refused by name through `turn/message_pipeline.refuse_handler_keywords`.
+- No hook: the engine runs no host code at a timing of a turn. An effect is a form (`call` on a primitive) or an arrival binding (`set`, `clear`); what happened is in the event log (`turn/end` with `error_type` for a failed turn, the `end` record of `end_conversation`). A handler keyword of `API` and `Agent`, which take open keywords, is refused by name through `turn/message_pipeline.refuse_handler_keywords`.
 - Context reaches a prompt or a classifier only through `_apply_context_scope` (`read_keys` first, `context_keys` only narrows), never as raw `context.data`.
 - Arrival effects (`clear`, `set`, the visit count) run on a transition and for the initial state at start, never at a restore, `fork` or `resume`. `blank_stale_record` sets the state's own stamped record to `None` in place, after the arrival effects.
-- The async body is the one body; the sync name wraps it and reaches a model through `acall`. Kept apart on purpose: the sync `ConversationExecutor.extract` and `after_transition`, and `Runner.close` beside `aclose`.
+- The async body is the one body; the sync name wraps it and reaches a model through `acall`. Only a public entry has a sync name: the pipeline, the executors and the other private bodies are async alone and are awaited by name. Kept apart on purpose: `Runner.close` beside `aclose`.
 
 Kinds and settle:
 - A `call`, `parallel` or `wait` executor makes no model call and runs nothing: it writes one record, which rolls back with the turn. Tools, pushes and notices are applied by settle, after the commit.
@@ -88,7 +88,7 @@ Executables and `Runner`:
 - The registry retains templates, never instances. A registered entry closes its id to files. `reload` validates first, then swaps one snapshot.
 - One caller holds a run (`RunHeldError`): never hand a notice to a run another caller drives, queue one in the `Runner`, or step a run to probe it.
 - The engine starts no timer and no poll: a wait deadline is read when the run is touched or by `Runner.expire()`. The only background work is a spawned child, started in a fresh Context and joined by `close` or `aclose`.
-- Spawn: the handle is minted and written into the record before `runner.aspawn` (idempotent per handle). Refusals come before `RunBudget.charge_run()`, and a charge is never given back. With no `context.runner` the call ends `failed/push_failed`.
+- Spawn: the handle is minted and written into the record before `runner.aspawn_all` (idempotent per handle). Refusals come before `RunBudget.charge_run()`, and a charge is never given back. With no `context.runner` the call ends `failed/push_failed`.
 - A run that ends ends its spawned descendants; a run that only stops leaves them open. Never write `run/end` for a run a leg still holds. `call_done` is delivered at least once and never to a parent that waits for its approver or its user (`NOT_FOR_RUNS`).
 - Team tools take a roster name or `parent`, never a handle, and send with source `run` only. `team_cancel` ends only a run the caller spawned. A tool parameter that names a memory entry is `entry`, never `key`.
 - `RunBudget` is one ledger shared by reference through `derive`. A `CancelToken` is read between steps: it interrupts no model call and no approval wait.

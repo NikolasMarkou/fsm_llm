@@ -8,6 +8,7 @@ refinement prompt content, and field-level confidence threshold behavior.
 
 from unittest.mock import MagicMock
 
+from fsm_llm.aio import run_sync
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
     ResponseGenerationPromptBuilder,
@@ -150,12 +151,12 @@ class TestBuildFieldConfigsFromState:
 
 
 # ══════════════════════════════════════════════════════════════
-# 2. Multi-pass extraction in _execute_data_extraction
+# 2. Multi-pass extraction in _aexecute_data_extraction
 # ══════════════════════════════════════════════════════════════
 
 
 class TestMultiPassExtraction:
-    """Tests for field-level multi-pass extraction via _execute_data_extraction.
+    """Tests for field-level multi-pass extraction via _aexecute_data_extraction.
 
     The pipeline now calls ``llm.extract_field()`` per field (driven by
     ``required_context_keys``), not ``llm.extract_data()``.
@@ -177,8 +178,10 @@ class TestMultiPassExtraction:
         pipeline = _make_pipeline(fsm_def=fsm_def, llm=llm)
         instance = _make_instance()
 
-        result = ConversationPass1(pipeline)._execute_data_extraction(
-            instance, "hello", "conv1"
+        result = run_sync(
+            ConversationPass1(pipeline)._aexecute_data_extraction(
+                instance, "hello", "conv1"
+            )
         )
         # 2 fields attempted in pass 1, no retry pass
         assert llm.extract_field.call_count == 2
@@ -238,8 +241,10 @@ class TestMultiPassExtraction:
         pipeline = _make_pipeline(fsm_def=fsm_def, llm=llm)
         instance = _make_instance()
 
-        result = ConversationPass1(pipeline)._execute_data_extraction(
-            instance, "I'm Alice", "conv1"
+        result = run_sync(
+            ConversationPass1(pipeline)._aexecute_data_extraction(
+                instance, "I'm Alice", "conv1"
+            )
         )
         # Pass 1: name + email (2 calls), retry: email only (1 call) = 3 total
         assert llm.extract_field.call_count == 3
@@ -262,8 +267,10 @@ class TestMultiPassExtraction:
         # email already in context
         instance = _make_instance(context_data={"email": "a@b.com"})
 
-        result = ConversationPass1(pipeline)._execute_data_extraction(
-            instance, "hello", "conv1"
+        result = run_sync(
+            ConversationPass1(pipeline)._aexecute_data_extraction(
+                instance, "hello", "conv1"
+            )
         )
         # email already in context -> skip extraction, only extract name
         assert llm.extract_field.call_count == 1
@@ -292,7 +299,9 @@ class TestMultiPassExtraction:
         instance = _make_instance(context_data={"name": None})
 
         pass1 = ConversationPass1(_make_pipeline(fsm_def=fsm_def, llm=llm))
-        result = pass1._execute_data_extraction(instance, "I'm Alice", "conv1")
+        result = run_sync(
+            pass1._aexecute_data_extraction(instance, "I'm Alice", "conv1")
+        )
         assert llm.extract_field.call_count == 2
         assert result.extracted_data == {"name": "Alice"}
 

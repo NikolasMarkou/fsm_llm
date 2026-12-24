@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from fsm_llm.aio import run_sync
 from fsm_llm.core.definitions import (
     FSMContext,
     FSMDefinition,
@@ -89,11 +90,9 @@ class TestVB1SelfTransitionSuppressed:
             "evaluate_transitions",
             return_value=eval_result,
         ):
-            transition_occurred, _prev_state = (
-                manager._pipeline._execute_transition_evaluation_and_execution(
-                    instance,
-                    "test",
-                    cid,
+            transition_occurred, _prev_state = run_sync(
+                manager._pipeline._aexecute_transition_evaluation_and_execution(
+                    instance, "test", cid
                 )
             )
 

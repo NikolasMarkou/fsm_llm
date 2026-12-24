@@ -1,7 +1,7 @@
 """Regression tests for plan 8 verified bugs in fsm_llm."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -104,10 +104,10 @@ class TestContextCleaningEmptyCommit:
         # The conversation executor's Pass-1 extraction returns our response (the
         # seam of the kind registry, not a private method of the pipeline).
         extract = patch.object(
-            ConversationExecutor, "extract", return_value=extraction_response
+            ConversationExecutor, "aextract", return_value=extraction_response
         )
         # Mock transition evaluation to return no transition
-        manager._pipeline._execute_transition_evaluation_and_execution = MagicMock(
+        manager._pipeline._aexecute_transition_evaluation_and_execution = AsyncMock(
             return_value=(False, None)
         )
 

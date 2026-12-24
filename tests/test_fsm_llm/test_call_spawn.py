@@ -75,7 +75,7 @@ class _Dead(Exception):
 
 
 class _FakeRunner:
-    """The duck type the engine calls: ``aspawn``; records what it was asked."""
+    """The duck type the engine calls: ``aspawn_all``; records what it was asked."""
 
     def __init__(
         self,
@@ -89,19 +89,20 @@ class _FakeRunner:
         self.calls: list[dict[str, Any]] = []
         self.hold = hold  # a row that only reads the Pass-1 record never settles
 
-    async def aspawn(self, parent_handle, executable_id, inputs, **kwargs):
+    async def aspawn_all(self, parent_handle, requests, **kwargs):
+        (request,) = requests
         self.calls.append(
             {
                 "parent": parent_handle,
-                "target": executable_id,
-                "inputs": dict(inputs),
+                **request,
+                "inputs": dict(request["inputs"]),
                 **kwargs,
             }
         )
         if self.raises:
             self.raises -= 1
             raise _Dead
-        return self.reason
+        return [self.reason]
 
 
 class TestSettleAsksTheRunner:
@@ -162,13 +163,13 @@ class TestSettleAsksTheRunner:
         runner = _FakeRunner(Reason.PUSH_FAILED)
         api = _api(runner)
         cid, _ = api.start_conversation()
-        ask = runner.aspawn
+        ask = runner.aspawn_all
 
-        async def moved(*args: Any, **kwargs: Any) -> Reason | None:
+        async def moved(*args: Any, **kwargs: Any) -> list[Reason | None]:
             await api.apush_fsm(cid, copy.deepcopy(side))
             return await ask(*args, **kwargs)
 
-        runner.aspawn = moved  # type: ignore[method-assign]
+        runner.aspawn_all = moved  # type: ignore[method-assign]
         api.advance(cid)
         parent, child = (f.conversation_id for f in api.conversation_stacks[cid])
         manager = api.fsm_manager
@@ -178,7 +179,7 @@ class TestSettleAsksTheRunner:
             "running",
             runner.calls[0]["handle"],
         )
-        runner.aspawn = ask  # type: ignore[method-assign]
+        runner.aspawn_all = ask  # type: ignore[method-assign]
         api.pop_fsm(cid)
         api.advance(cid)  # the parent is the top again: asked with the same id
         first, second = runner.calls

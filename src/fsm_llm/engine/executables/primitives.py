@@ -195,10 +195,6 @@ class ToolMount:
             if (tool := self.clash(held)) is not None:
                 raise _collision(held, tool)
 
-    def subset(self, names: Iterable[str]) -> ToolMount:
-        """A NEW mount over ``ToolRegistry.subset(names)``."""
-        return ToolMount(self.tools.subset(names))
-
 
 def _collision(executable_id: str, tool_name: str) -> NameCollisionError:
     return NameCollisionError(

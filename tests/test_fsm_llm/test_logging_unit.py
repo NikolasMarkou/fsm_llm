@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.engine.api.helpers import handle_conversation_errors
+from fsm_llm.engine.api.helpers import api_errors
 from fsm_llm.engine.fsm.helpers import with_conversation_context
 
 
@@ -22,14 +22,14 @@ class TestWithConversationContext:
         assert FakeManager.my_method.__name__ == "my_method"
 
 
-class TestHandleConversationErrors:
-    """Tests for the handle_conversation_errors decorator."""
+class TestApiErrors:
+    """Tests for the api_errors contract, used as a decorator."""
 
     def test_reraises_value_error(self):
         """ValueError should be re-raised as-is."""
 
         class FakeAPI:
-            @handle_conversation_errors
+            @api_errors("Error in my_method", "Failed in my_method")
             def my_method(self, conversation_id):
                 raise ValueError("not found")
 
@@ -42,7 +42,7 @@ class TestHandleConversationErrors:
         from fsm_llm.core.definitions import FSMError
 
         class FakeAPI:
-            @handle_conversation_errors
+            @api_errors("Error in my_method", "Failed in my_method")
             def my_method(self, conversation_id):
                 raise FSMError("fsm issue")
 
@@ -55,7 +55,7 @@ class TestHandleConversationErrors:
         from fsm_llm.core.definitions import FSMError
 
         class FakeAPI:
-            @handle_conversation_errors
+            @api_errors("Error in my_method", "Failed in my_method")
             def my_method(self, conversation_id):
                 raise RuntimeError("something broke")
 
@@ -68,7 +68,7 @@ class TestHandleConversationErrors:
         from fsm_llm.core.definitions import FSMError
 
         class FakeAPI:
-            @handle_conversation_errors("Custom failure")
+            @api_errors("Error in my_method", "Custom failure")
             def my_method(self, conversation_id):
                 raise RuntimeError("boom")
 
@@ -80,7 +80,7 @@ class TestHandleConversationErrors:
         """Decorator should preserve the original function's name."""
 
         class FakeAPI:
-            @handle_conversation_errors
+            @api_errors("Error in my_method", "Failed in my_method")
             def my_method(self, conversation_id):
                 pass
 

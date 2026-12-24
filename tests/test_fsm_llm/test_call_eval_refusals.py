@@ -305,7 +305,7 @@ class TestSpawnFromInside:
         asked: list[Any] = []
 
         class Host:
-            async def aspawn(self, *args: Any, **kwargs: Any) -> None:
+            async def aspawn_all(self, *args: Any, **kwargs: Any) -> None:
                 asked.append(args)
 
         kid = {

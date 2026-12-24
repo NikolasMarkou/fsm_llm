@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from fsm_llm.aio import acall, run_sync
+from fsm_llm.aio import acall
 from fsm_llm.constants import COMPLETION_TOOL_CHOICE_KEYWORDS
 from fsm_llm.context import record_cut_off, was_cut_off
 from fsm_llm.context.layout import sanitize_text_for_prompt
@@ -38,11 +38,11 @@ from fsm_llm.llm.purpose import purpose_scope, role_scope
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
 
-from .base import AsyncExtractExecutor
+from .base import StateExecutor
 from .services import _PipelineServices
 
 
-class LLMExecutor(AsyncExtractExecutor):
+class LLMExecutor(StateExecutor):
     """The llm kind: Pass 1 is one ``complete`` call. No field, bulk or classification extraction
     runs beside it, and arriving in an llm state makes no call until the next turn.
     """
@@ -107,9 +107,7 @@ class LLMExecutor(AsyncExtractExecutor):
                 functions, *pipeline.scope_for(conversation_id)
             )
         with role_scope(pipeline.role_label(instance, state)):
-            response: DataExtractionResponse = await acall(
-                self,
-                "turn",
+            response = await self.aturn(
                 pipeline.llm_for(instance, state),
                 instance,
                 state.llm,
@@ -120,29 +118,6 @@ class LLMExecutor(AsyncExtractExecutor):
             )
         instance.last_extraction_response = response
         return response
-
-    @staticmethod
-    def turn(
-        llm_interface: LLMInterface,
-        instance: FSMInstance,
-        config: LLMStateConfig,
-        conversation_id: str,
-        role: Role | None = None,
-        functions_tools: list[dict[str, Any]] | None = None,
-        functions_map: dict[str, str] | None = None,
-    ) -> DataExtractionResponse:
-        """``run_sync`` over ``aturn``, the one body."""
-        return run_sync(
-            LLMExecutor.aturn(
-                llm_interface,
-                instance,
-                config,
-                conversation_id,
-                role,
-                functions_tools,
-                functions_map,
-            )
-        )
 
     @staticmethod
     async def aturn(

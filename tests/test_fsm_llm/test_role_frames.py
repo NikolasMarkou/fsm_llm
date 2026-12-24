@@ -583,7 +583,7 @@ class TestWhatStaysRefused:
         asked: list[Any] = []
 
         class _Host:
-            async def aspawn(self, *args: Any, **kwargs: Any) -> None:
+            async def aspawn_all(self, *args: Any, **kwargs: Any) -> None:
                 asked.append(args)
 
         child = _tool_child("ping")

@@ -1,5 +1,5 @@
 """Module-level helpers the ``API`` mixins share: the error wrapping, the ended-cache read, the
-``handle_conversation_errors`` decorator, the checks a definition passes where it enters an
+``api_errors`` contract, the checks a definition passes where it enters an
 ``API``, the ``RunContext`` adoption and ``llm_settings_for``.
 
 A helper that reads the API takes ``_ApiSurface`` (the mypy-only declarations of
@@ -8,8 +8,8 @@ A helper that reads the API takes ``_ApiSurface`` (the mypy-only declarations of
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from functools import wraps
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from fsm_llm.core.definitions import (
@@ -35,14 +35,21 @@ if TYPE_CHECKING:
 _ReadT = TypeVar("_ReadT")
 
 
-def _unexpected_error(error: Exception, log_text: str, error_text: str) -> FSMError:
-    """The ``FSMError`` that stands for an unexpected ``error`` at an ``API`` entry.
+@contextmanager
+def api_errors(log_text: str, error_text: str) -> Iterator[None]:
+    """The public error contract of an ``API`` entry, as a block or as a decorator.
 
-    Logs ``"<log_text>: <error>"`` at ERROR and returns
-    ``FSMError("<error_text>: <error>")``; the caller raises it ``from error``.
+    ``ValueError`` and ``FSMError`` pass through unchanged; any other ``Exception`` is
+    logged as ``log_text`` and re-raised as ``FSMError(error_text)`` chained from it; a
+    ``BaseException`` is untouched.
     """
-    logger.error(f"{log_text}: {error!s}")
-    return FSMError(f"{error_text}: {error!s}")
+    try:
+        yield
+    except (ValueError, FSMError):
+        raise
+    except Exception as e:
+        logger.error(f"{log_text}: {e!s}")
+        raise FSMError(f"{error_text}: {e!s}") from e
 
 
 def _read_or_ended(
@@ -68,39 +75,6 @@ def _read_or_ended(
         if cached and api._conversation_gone(conversation_id):
             return cast(_ReadT, cached.get(cache_key, default))
         raise
-
-
-def handle_conversation_errors(
-    method_or_error_msg: Callable[..., Any] | str | None = None,
-):
-    """Decorator: ``ValueError`` and ``FSMError`` pass through, any other ``Exception``
-    is re-raised as ``FSMError``. Used bare (the message names the method) or as
-    ``@handle_conversation_errors("Custom error message")``."""
-
-    def decorator(method):
-        @wraps(method)
-        def wrapper(self, conversation_id, *args, **kwargs):
-            error_message = (
-                method_or_error_msg
-                if isinstance(method_or_error_msg, str)
-                else f"Failed in {method.__name__}"
-            )
-
-            try:
-                return method(self, conversation_id, *args, **kwargs)
-            except (ValueError, FSMError):
-                raise
-            except Exception as e:
-                raise _unexpected_error(
-                    e, f"Error in {method.__name__}", error_message
-                ) from e
-
-        return wrapper
-
-    # Handle both @handle_conversation_errors and @handle_conversation_errors("msg")
-    if callable(method_or_error_msg):
-        return decorator(method_or_error_msg)
-    return decorator
 
 
 def _require_classifier_interface(

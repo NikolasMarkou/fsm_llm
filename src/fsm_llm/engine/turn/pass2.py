@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, aclosing
 from typing import Any
 
-from fsm_llm.aio import acall, acall_stream, run_sync
+from fsm_llm.aio import acall, acall_stream
 from fsm_llm.constants import (
     CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT,
     METADATA_KEY_NESTED_FRAME,
@@ -144,12 +144,6 @@ class Pass2Mixin(_PipelineSurface):
     # ----------------------------------------------------------
     # Initial response generation
     # ----------------------------------------------------------
-
-    def generate_initial_response(
-        self, instance: FSMInstance, conversation_id: str
-    ) -> str:
-        """``run_sync`` over ``agenerate_initial_response``, the one body."""
-        return run_sync(self.agenerate_initial_response(instance, conversation_id))
 
     async def agenerate_initial_response(
         self, instance: FSMInstance, conversation_id: str
