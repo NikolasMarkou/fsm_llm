@@ -90,25 +90,24 @@ def _make_event(event_type="conversation_start", conv_id="conv-1", **kwargs):
 # =============================================================================
 
 
-class TestOTELEnableOrder:
-    """F8 (monitor audit 1.5b): ``enable()`` takes the collector's
-    ``record_event`` BEFORE it marks itself enabled, so a bad collector leaves
-    the exporter disabled and without a collector."""
-
-
 class TestOTELExporterDisable:
-    def test_disable_restores_original(self):
-        cls = _import_otel()
-        exporter = cls()
-        collector = MagicMock()
-        original_fn = collector.record_event
+    def test_an_event_is_exported_only_while_enabled(self):
+        from fsm_llm_monitor.collector import EventCollector
+
+        exporter = _import_otel()()
+        exporter._tracer = MagicMock()
+        started = exporter._tracer.start_as_current_span
+        collector = EventCollector()
 
         exporter.enable(collector)
-        assert collector.record_event is not original_fn
+        exporter.enable(collector)  # a second call never exports an event twice
+        collector.record_event(_make_event("agent_cancelled"))
+        assert started.call_count == 1 and exporter.is_enabled is True
 
         exporter.disable()
-        assert collector.record_event is original_fn
-        assert exporter.is_enabled is False
+        collector.record_event(_make_event("agent_cancelled"))
+        assert started.call_count == 1 and exporter.is_enabled is False
+        assert len(collector.get_events()) == 2
 
 
 class TestOTELEventRouting:

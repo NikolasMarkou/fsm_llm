@@ -57,6 +57,7 @@ class EventCollector:
         self._logs: deque[LogRecord] = deque(maxlen=max_log_lines)
         self._lock = threading.Lock()
         self._sources: list[Callable[[], None]] = []
+        self._listeners: list[Callable[[MonitorEvent], None]] = []
         self._zero_counters()
 
         # Loguru sink ID for cleanup
@@ -106,6 +107,17 @@ class EventCollector:
         with self._lock:
             if pull in self._sources:
                 self._sources.remove(pull)
+
+    def add_listener(self, listener: Callable[[MonitorEvent], None]) -> None:
+        """Call *listener* with every event recorded from now on, outside the lock."""
+        with self._lock:
+            self._listeners.append(listener)
+
+    def remove_listener(self, listener: Callable[[MonitorEvent], None]) -> None:
+        """Stop calling *listener* (a no-op for one that was never added)."""
+        with self._lock:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
 
     # Called with the lock free: a source records its events through `record_event`.
     def pull(self) -> None:
@@ -176,6 +188,9 @@ class EventCollector:
                 self._total_agent_iterations += 1
             elif event.event_type == EVENT_AGENT_TOOL_CALL:
                 self._total_tool_calls += 1
+            listeners = list(self._listeners)
+        for listener in listeners:
+            listener(event)
 
     def record_log(self, record: LogRecord) -> None:
         """Record a log entry. Thread-safe."""
