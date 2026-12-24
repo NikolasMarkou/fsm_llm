@@ -47,60 +47,117 @@
       "version": "6.0",
       "$each": {
         "over": [
-          [
-            {
-              "target_state": "conclude",
-              "description": "Terminate when the framework signals completion",
-              "priority": 1,
-              "conditions": [
-                {
-                  "description": "Terminate when the framework signals completion",
-                  "logic": {
-                    "or": [
+          {
+            "edges": [
+              {
+                "target_state": "conclude",
+                "description": "Terminate when the framework signals completion",
+                "priority": 1,
+                "conditions": [
+                  {
+                    "description": "Terminate when the framework signals completion",
+                    "logic": {
+                      "or": [
+                        {
+                          "and": [
+                            {
+                              "==": [
+                                {
+                                  "var": "should_terminate"
+                                },
+                                true
+                              ]
+                            },
+                            {
+                              ">": [
+                                {
+                                  "var": [
+                                    "observation_count",
+                                    0
+                                  ]
+                                },
+                                0
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "==": [
+                            {
+                              "var": "max_iterations_reached"
+                            },
+                            true
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "target_state": "think",
+                "description": "Return to thinking",
+                "priority": 900
+              }
+            ],
+            "verdict": {
+              "status": {
+                "if": [
+                  {
+                    "var": "forced_stop_reason"
+                  },
+                  "failed",
+                  {
+                    "var": "max_iterations_reached"
+                  },
+                  "aborted",
+                  {
+                    "var": "last_reply.cut"
+                  },
+                  "failed",
+                  {
+                    "some": [
                       {
-                        "and": [
-                          {
-                            "==": [
-                              {
-                                "var": "should_terminate"
-                              },
-                              true
-                            ]
-                          },
-                          {
-                            ">": [
-                              {
-                                "var": [
-                                  "observation_count",
-                                  0
-                                ]
-                              },
-                              0
-                            ]
-                          }
-                        ]
+                        "var": "last_reply.fields"
                       },
                       {
-                        "==": [
+                        "in": [
                           {
-                            "var": "max_iterations_reached"
+                            "var": ""
                           },
-                          true
+                          [
+                            "tool_name",
+                            "tool_input",
+                            "should_terminate"
+                          ]
                         ]
                       }
                     ]
-                  }
-                }
-              ]
-            },
-            {
-              "target_state": "think",
-              "description": "Return to thinking",
-              "priority": 900
+                  },
+                  "failed",
+                  {
+                    "var": "agent_trace"
+                  },
+                  "ok",
+                  "failed"
+                ]
+              },
+              "reason": {
+                "if": [
+                  {
+                    "var": "forced_stop_reason"
+                  },
+                  null,
+                  {
+                    "var": "max_iterations_reached"
+                  },
+                  "budget_spent"
+                ]
+              }
             }
-          ]
+          }
         ],
-        "as": "loop_edges",
+        "as": "shared",
         "do": {
           "$key": "states",
           "$value": {
@@ -580,7 +637,7 @@
               "description": "Block a stop before any tool ran",
               "transitions": {
                 "$": {
-                  "var": "loop_edges"
+                  "var": "shared.edges"
                 }
               },
               "set": {
@@ -752,7 +809,7 @@
               "description": "Force the stop after three turns with no tool",
               "transitions": {
                 "$": {
-                  "var": "loop_edges"
+                  "var": "shared.edges"
                 }
               },
               "set": {
@@ -766,7 +823,7 @@
               "description": "Push the model toward a tool",
               "transitions": {
                 "$": {
-                  "var": "loop_edges"
+                  "var": "shared.edges"
                 }
               },
               "set": {
@@ -837,7 +894,7 @@
               "description": "Note that no tool was selected",
               "transitions": {
                 "$": {
-                  "var": "loop_edges"
+                  "var": "shared.edges"
                 }
               },
               "set": {
@@ -914,7 +971,7 @@
               "description": "Record the observation of the tool",
               "transitions": {
                 "$": {
-                  "var": "loop_edges"
+                  "var": "shared.edges"
                 }
               },
               "set": {
@@ -1105,7 +1162,7 @@
               "description": "A human refused the call",
               "transitions": {
                 "$": {
-                  "var": "loop_edges"
+                  "var": "shared.edges"
                 }
               },
               "set": {
@@ -1187,7 +1244,7 @@
               "description": "The call did not run",
               "transitions": {
                 "$": {
-                  "var": "loop_edges"
+                  "var": "shared.edges"
                 }
               },
               "set": {
@@ -1312,7 +1369,9 @@
               "id": "done_ok",
               "description": "The run answered",
               "result": {
-                "status": "ok"
+                "$": {
+                  "var": "shared.verdict"
+                }
               },
               "transitions": []
             },
@@ -1562,7 +1621,7 @@
         },
         {
           "op": "replace",
-          "path": "/$each/over/0/1",
+          "path": "/$each/over/0/edges/1",
           "value": {
             "target_state": "evaluate",
             "description": "Evaluate the result quality",
@@ -1618,7 +1677,7 @@
           "value": [
             {
               "$": {
-                "var": "loop_edges.0"
+                "var": "shared.edges.0"
               }
             },
             {
@@ -2117,6 +2176,15 @@
           "value": []
         },
         {
+          "op": "add",
+          "path": "/$each/do/$value/conclude/result",
+          "value": {
+            "$": {
+              "var": "shared.verdict"
+            }
+          }
+        },
+        {
           "op": "remove",
           "path": "/$each/do/$value/done_ok"
         },
@@ -2275,7 +2343,9 @@
             "id": "done_ok",
             "description": "The run answered",
             "result": {
-              "status": "ok"
+              "$": {
+                "var": "shared.verdict"
+              }
             },
             "transitions": []
           }
@@ -2455,6 +2525,11 @@
               "priority": 100
             }
           ]
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/conclude/result",
+          "value": null
         }
       ],
       "verify": [
@@ -2465,7 +2540,9 @@
             "id": "done_ok",
             "description": "The run answered",
             "result": {
-              "status": "ok"
+              "$": {
+                "var": "shared.verdict"
+              }
             },
             "transitions": []
           }
@@ -2744,6 +2821,11 @@
             "no_tool_streak",
             "verification"
           ]
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/conclude/result",
+          "value": null
         }
       ],
       "memory_verify": [

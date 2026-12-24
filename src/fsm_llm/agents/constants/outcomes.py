@@ -11,7 +11,7 @@ from enum import Enum
 
 from fsm_llm.core.codes import _parse
 
-__all__ = ["FORCED_STOP_REASONS", "StopReason"]
+__all__ = ["StopReason"]
 
 
 class StopReason(str, Enum):
@@ -20,7 +20,7 @@ class StopReason(str, Enum):
     A ``str`` Enum with the wire strings as values: a member equals, hashes and
     dumps as its string. ``ANSWERED`` and ``EVIDENCE`` derive status ``ok``
     (``RunResult.success``); every other value derives a status that is not
-    ``ok`` (``fsm_llm.core.codes.status_of_stop_reason``). Write ``.value``,
+    ``ok`` (``agents.outcome.stop_reason_of``). Write ``.value``,
     never ``str(member)`` or an f-string, into a message, a context dict or a
     definition: the formatting of a member is ``StopReason.X`` on every
     supported Python.
@@ -57,18 +57,3 @@ class StopReason(str, Enum):
     def from_string(cls, value: StopReason | str) -> StopReason:
         """The member for a member or an exact value; ``ValueError`` otherwise."""
         return _parse(cls, value, "stop_reason")
-
-
-# Reasons a forcing state or primitive may record in ``ContextKeys.FORCED_STOP_REASON``
-# (the prompt-chain gate records ``GATE_FAILED``; the run loop records
-# ``ENDED`` and ``TRUNCATED``).
-FORCED_STOP_REASONS: frozenset[StopReason] = frozenset(
-    {
-        StopReason.MAX_ITERATIONS,
-        StopReason.FORCED_PASS,
-        StopReason.STALLED,
-        StopReason.GATE_FAILED,
-        StopReason.ENDED,
-        StopReason.TRUNCATED,
-    }
-)

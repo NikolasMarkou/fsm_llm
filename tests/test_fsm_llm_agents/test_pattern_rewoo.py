@@ -69,7 +69,6 @@ class TestRewooIsAPatternAgent:
         assert envelope.requires.tools == "some"
         assert list(envelope.requires.callables) == ["tools"]
         assert applied_primitives(envelope) == (PLAN_TOOL,)
-        assert envelope.body.agent_block.evidence_keys == [ContextKeys.EVIDENCE_STATUS]
         assert envelope.body.variants == {}
 
 

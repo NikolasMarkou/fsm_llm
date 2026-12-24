@@ -437,7 +437,7 @@ class ParseMixin:
         # Prose that merely contains JSON passes through on purpose: no text shape separates it from a leaked envelope, so never widen the guard.
         # Reuses this class's own `_looks_like_json` and the module's
         # `extract_json_from_text`; core must not import the equivalent
-        # `is_extraction_envelope` from fsm_llm/agents/pattern_judges.py.
+        # `is_extraction_envelope` from fsm_llm/agents/pattern_answers.py.
         # Brace-shaped text is replaced only when it PARSES as JSON; drop <think> blocks first and never strip code fences here.
         content = remove_think_blocks(content).strip() or content
         parsed: Any = None

@@ -25,7 +25,7 @@ from fsm_llm.agents.host_tools import (
     tool_timeout,
 )
 from fsm_llm.agents.outcome import caller_prompt_keys
-from fsm_llm.agents.pattern_chain import is_chain, keep_gate_turn, raw_context
+from fsm_llm.agents.pattern_chain import is_chain, raw_context
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitive_records import (
     drop_record_value,
@@ -45,7 +45,6 @@ from fsm_llm.agents.pattern_tools import ShownResults, records_results
 from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.agents.verify_steps import VERIFY_RESULT_KEY
 from fsm_llm.core.definitions import (
-    CONTEXT_KEY_CUT_OFF,
     DEFAULT_CALL_RESULT_KEY,
     AgentError,
 )
@@ -59,12 +58,8 @@ if TYPE_CHECKING:
     from .run_guards import RunScope
 
 __all__ = [
-    "CARRIED_CUT_OFF",
     "GRAPH_STEPS_PER_ITERATION",
     "GRAPH_STEP_MARGIN",
-    "answer_marked_cut",
-    "carry_cut_off",
-    "carried_cut_off",
     "cut_observations",
     "graph_api_kwargs",
     "graph_definition",
@@ -76,9 +71,6 @@ __all__ = [
     "refusal_keeper",
     "refuse_unsupported",
 ]
-
-#: The internal context key a graph run keeps the cut-off record of its last SPEAKING step under (below).
-CARRIED_CUT_OFF = "_answer_cut_off"
 
 #: Engine steps one iteration of the dearest shipped graph costs (a reflexion turn; react costs 6).
 GRAPH_STEPS_PER_ITERATION = 8
@@ -265,52 +257,10 @@ def graph_run_output_keys(envelope: ExecutableEnvelope) -> frozenset[str]:
             *named,
             DEFAULT_CALL_RESULT_KEY,
             DEFAULT_PARALLEL_RESULT_KEY,
-            CARRIED_CUT_OFF,
             *primitive_writes(envelope),
             *step_result_keys(envelope),
         }
     )
-
-
-def carry_cut_off(api: Any, conversation_id: str, step: int) -> None:
-    """Keep the cut-off record of a speaking previous step under ``CARRIED_CUT_OFF``.
-
-    A graph answers in a speaking state and then takes silent steps, and the engine
-    clears the record at every turn, so the last turn never carries the cut of the
-    reply.
-    """
-    raw = raw_context(api, conversation_id)
-    held = raw.get(CARRIED_CUT_OFF)
-    if step <= 1:
-        if held:  # a forged or stale value of a previous run never reaches the verdict
-            api.update_context(conversation_id, {CARRIED_CUT_OFF: {}})
-        return
-    state = api.fsm_definition.states.get(api.get_current_state(conversation_id))
-    form = None if state is None else state.conversation
-    if form is None or not (form.response_instructions or form.say):
-        return  # the previous step was silent: its (empty) record says nothing about the answer
-    record = raw.get(CONTEXT_KEY_CUT_OFF)
-    record = dict(record) if isinstance(record, dict) else {}
-    if record != (held or {}):
-        api.update_context(conversation_id, {CARRIED_CUT_OFF: record})
-
-
-def carried_cut_off(api: Any, conversation_id: str) -> dict[str, Any]:
-    """The record ``carry_cut_off`` kept, ``{}`` when there is none."""
-    if conversation_id not in api.list_active_conversations():
-        return {}
-    record = raw_context(api, conversation_id).get(CARRIED_CUT_OFF)
-    return dict(record) if isinstance(record, dict) else {}
-
-
-def answer_marked_cut(api: Any, conversation_id: str) -> bool:
-    """True when ``ContextKeys.ANSWER_TRUNCATED`` is true in the run's context.
-
-    False for a conversation that is gone.
-    """
-    if conversation_id not in api.list_active_conversations():
-        return False
-    return raw_context(api, conversation_id).get(ContextKeys.ANSWER_TRUNCATED) is True
 
 
 def cut_observations(api: Any, conversation_id: str) -> None:
@@ -365,7 +315,6 @@ def graph_upkeep(
     records = records_results(envelope)
     primitives = (*applied_primitives(envelope), *step_primitives(envelope))
     verifies = verify_primitives(envelope)
-    gates = is_chain(envelope)
     keepers: dict[str, Callable[[], None]] = {}
     condense = make_observation_summarizer(summarize_after) if summarize_after else None
 
@@ -387,10 +336,6 @@ def graph_upkeep(
                 # the verdict is in `verification`; the record would show the task a second time
                 drop_record_value(api, conversation_id, verifies, key=VERIFY_RESULT_KEY)
             failed = failed_critical_call(api, conversation_id, primitives, scope)
-        if gates:
-            keep_gate_turn(api, conversation_id)
-        else:
-            carry_cut_off(api, conversation_id, step)
         if failed:
             raise failed
 

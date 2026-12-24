@@ -186,9 +186,9 @@ def expression_reads(
 
 
 def _v7_reads(position: Position, expression: object) -> list[str]:
-    """The names V7 judges an expression by. A condition may read the visit counter; a ``set``
-    or a ``call`` input may not."""
-    if position in (Position.SET_READ, Position.INPUT_READ):
+    """The names V7 judges an expression by. A condition may read the visit counter; a ``set``,
+    a ``result`` or a ``call`` input may not."""
+    if position in (Position.SET_READ, Position.RESULT_READ, Position.INPUT_READ):
         return expression_reads(expression)[0]
     if position is Position.CONDITION_READ:
         return expression_reads(expression, visits=False)[0]
@@ -202,6 +202,7 @@ _V7_POSITIONS = frozenset(
         Position.CLEAR,
         Position.SET,
         Position.SET_READ,
+        Position.RESULT_READ,
         Position.INPUT_READ,
         Position.RETURN_KEY,
     }
@@ -235,8 +236,8 @@ def arrival_key_problems(
 
     Also the two reads that show no name: a `set` of a computed or empty name and
     the string form of `call.inputs`. A handler-only name is refused where the
-    state writes it through `set`, `clear` or `call.returns` and where a `set` or
-    input expression reads it. A message names the key (capped), never a value.
+    state writes it through `set`, `clear` or `call.returns` and where a `set`,
+    `result` or input expression reads it. A message names the key (capped), never a value.
     """
     assignments = state.get("set")
     call = state.get("call")

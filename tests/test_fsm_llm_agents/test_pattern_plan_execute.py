@@ -9,7 +9,7 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitives import (
@@ -186,7 +186,6 @@ class TestPlanExecuteIsAPatternAgent:
         envelope = pf.load_envelope("plan_execute")
 
         assert envelope.requires.tools == "none" and not envelope.capabilities
-        assert envelope.body.agent_block.evidence_keys == [ContextKeys.STEP_RESULTS]
         assert envelope.body.options["max_replans"] == Defaults.MAX_REPLANS
         assert list(envelope.body.variants) == ["without_tools"]
         assert applied_primitives(envelope) == (DESCRIBE_TOOL, CHECK_TOOL)

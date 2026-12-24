@@ -339,8 +339,9 @@ class TestParityWithTheHandlerPath:
         result = _agent(model=CutAtTheEnd("search")).run(runs._TASK)
         assert result.detail["stop_reason"] == StopReason.TRUNCATED
 
-    def test_a_forged_carried_cut_record_is_dropped_with_the_other_run_keys(self):
-        result = _agent().run(runs._TASK, {"_answer_cut_off": {"reply": True}})
+    @pytest.mark.parametrize("key", ["_cut_off", "last_reply"])
+    def test_a_forged_cut_record_is_not_read(self, key):
+        result = _agent().run(runs._TASK, {key: {"reply": True, "cut": True}})
         assert result.detail["stop_reason"] == StopReason.ANSWERED
 
     # The named differences of RunResult.final_context, the whole list: each is pinned below and

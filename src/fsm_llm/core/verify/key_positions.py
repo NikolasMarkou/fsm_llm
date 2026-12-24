@@ -34,6 +34,7 @@ class Position(str, Enum):
     CLEAR = "clear"
     SET = "set"
     SET_READ = "set expression"
+    RESULT_READ = "result expression"
     INPUT_READ = "call.inputs expression"
     #: the string form of ``call.inputs``: the first segment of the path
     INPUT_OBJECT = "call.inputs path"
@@ -154,7 +155,7 @@ def key_uses(state: Mapping[str, Any], reads: ExpressionReader) -> Iterator[KeyU
 
     Order: extractions, ``required_context_keys``, ``context_scope``, the result
     keys of the conversation and llm forms, ``clear``, ``set`` (each key, then what its expression
-    reads), the ``call``, the ``synthesize`` field, then each condition of each
+    reads), what the ``result`` reads, the ``call``, the ``synthesize`` field, then each condition of each
     edge. G5's findings follow this order.
     """
     yield from _extractions(state)
@@ -170,6 +171,9 @@ def key_uses(state: Mapping[str, Any], reads: ExpressionReader) -> Iterator[KeyU
         yield KeyUse(str(key), Position.SET)
         for name in reads(Position.SET_READ, expression):
             yield KeyUse(name, Position.SET_READ)
+    for expression in _mapping(state.get("result")).values():
+        for name in reads(Position.RESULT_READ, expression):
+            yield KeyUse(name, Position.RESULT_READ)
     call = state.get("call")
     if isinstance(call, dict):
         yield from _call_uses(call, reads)

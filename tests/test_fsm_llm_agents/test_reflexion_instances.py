@@ -112,24 +112,24 @@ _CASES: dict[str, Callable[[], dict[str, Any] | None]] = {
 
 #: case -> the digest of the definition ``reflexion.json`` instantiated as a whole graph
 _PINNED: dict[str, str] = {
-    "plain": "c50e49070f590588fffd3d13c95f3e0622dcbf36829de1f0a078012976c1d661",
-    "two_tools": "f4f47b81b12742150f2c28d5989a58fc61bb6b93c58808fa42d032fc14e01965",
-    "approval_flagged_tool": "2fa792835d1e35e264cb66b2c42c116198ae8c8084a1d9fca0e22954c7e7dee7",
-    "approval_policy": "0354ccfaecf11a56609419fa653d54fa362be23c1aae3d734e271c63df478fc3",
-    "structured": "6ac238980a89ad204f446bc7e3c0ec0663cacc9c11eb5aca4df8ae20687a4650",
-    "structured_approval": "428b5b5208f9dfc7a93319477f75dd28138812bc8a158c7885099084413aa03b",
-    "caller_keys": "3e376114baa8aa953d8e24d13a46177684b3b9360674861b46f73c708d63945f",
-    "seeded_own_output": "4740d3d1baea9f4a92bea3fd84bb6cb20fc52c4a938ec63bb58f56c2ab91077c",
-    "three_iterations": "f099262b3dd7ae39418d4797bbae0aebcd86262367580f1f970fda034e5ff4bf",
-    "one_reflection": "24415c8ffcd54094f2a2c83d466c79baf49ac64b172d3af98aefe94d7e5f78a2",
-    "reflections_by_options": "81c9f2a6589527103119ed3805d5f2b2c6cb9a5c154e53c7807eaa3786167a30",
-    "reflect_every_n_is_no_setting_of_it": "c50e49070f590588fffd3d13c95f3e0622dcbf36829de1f0a078012976c1d661",
-    "instructions": "c50e49070f590588fffd3d13c95f3e0622dcbf36829de1f0a078012976c1d661",
-    "preset_over_it": "d7d076a77c7fb40960e8802a4fa8893f096d3a849cd0128cec4dcc95717b60fb",
-    "preset_structured_approval": "d583890d64b1b77edde25cefe9dd93822df801ea1ce111c1fca1f2bcab00e3e0",
-    "pattern_fsm_defaults": "f4f47b81b12742150f2c28d5989a58fc61bb6b93c58808fa42d032fc14e01965",
-    "pattern_fsm_approval_keys": "eb9754e173b97d8cf4f678622cfabec43cca9ccab4579370ce09a1ad70c8c36d",
-    "preview": "14dbd91dd85ce3f68805a93dc119416652fc1cc87957e78385ecf726c00bdca0",
+    "plain": "0b83950e6ce039e37c4b4606d3aeeac942b406c40f65105b36481ea55b48fae7",
+    "two_tools": "5c8ab287d7845a30dffe28b03ee99b5ceab67f6301d6995a2fad9b47e14905ff",
+    "approval_flagged_tool": "f277c5c29fda563770450bff9598409691d3fb9982b31cde79e07927d5899677",
+    "approval_policy": "b98d3d3de31a3eda9f7186424adaedcce1f1855a4718372540e6a31474d31296",
+    "structured": "5077a6b1139721ae912b6868f4e62edc4e784c36969f61f6b1ead9cdfcc398cf",
+    "structured_approval": "322c000d131ba19710ddbfe433607fa92886e568082f412927d47880d55c86be",
+    "caller_keys": "bf661023c48b256fe9e657792ca40f956ef10b76f652013b29f050d3ba65ed26",
+    "seeded_own_output": "901667c8ae2bef5132e43363fe51c0262a42ef54962176d038cdd453b8421568",
+    "three_iterations": "1d7a2ba6ef2fc0e98a0f529a782578c818c63a8fd30dbb0bd5ab5e90d333084e",
+    "one_reflection": "81d8ada4fbcf4cbfdea0acfbc9b62059e0128ab14db3eb4dbe6705ea56f6fe06",
+    "reflections_by_options": "c835f935074bac711f34fa0e0a4fa3957a4cb606b06d50538fca1e273b6a2e39",
+    "reflect_every_n_is_no_setting_of_it": "0b83950e6ce039e37c4b4606d3aeeac942b406c40f65105b36481ea55b48fae7",
+    "instructions": "0b83950e6ce039e37c4b4606d3aeeac942b406c40f65105b36481ea55b48fae7",
+    "preset_over_it": "c4d87119960fef3049866a340cae9353738513169791bd8d9e09351949c7e27f",
+    "preset_structured_approval": "1c53169a4781062604711556f43b885b7b115eb09a0acb0dcb99c8708a6bff88",
+    "pattern_fsm_defaults": "5c8ab287d7845a30dffe28b03ee99b5ceab67f6301d6995a2fad9b47e14905ff",
+    "pattern_fsm_approval_keys": "b68fbbd6a0a7c029ada41210e1fd48178b318df22a7b9babb28ea0630e3070c7",
+    "preview": "fb19177891a2bb6719323615eba6b5875cac5fe391dca0b38e69634dc09acc1c",
 }
 
 
@@ -165,10 +165,10 @@ def test_the_default_instances_of_both_files_are_the_ones_recorded_before_the_me
 ):
     # the react graph did not move when its file gained the variant, and the variant is the old reflexion graph
     assert _default_instance("react") == (
-        "9caf1430668f9bc51b292f09f433b54b2fe0084e3955c6875b4854bae0615e2d"
+        "5fb9e459a171865f3e7c54a47ef9858a7268f141a54eced80b2c0497dd4a955b"
     )
     assert _default_instance("reflexion") == (
-        "11bd3a25ffc59b22b39070c22c4c74d4a42669492f5117cd3001c85add2cd1a7"
+        "08df1430d3566f17fa42f856ac8c1c7126433bbfe4defbe2b2d6b3e7ac00148d"
     )
 
 

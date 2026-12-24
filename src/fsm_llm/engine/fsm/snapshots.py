@@ -20,7 +20,9 @@ from fsm_llm.core.definitions import (
     FSMError,
     FSMInstance,
     StateNotFoundError,
+    StateResult,
 )
+from fsm_llm.engine.turn.arrival import ended_result
 from fsm_llm.logging import logger
 
 from .helpers import (
@@ -292,6 +294,22 @@ class SnapshotsMixin:
         with self._lock:
             instance = self.instances.get(conversation_id)
             return None if instance is None else dict(instance.context.data)
+
+    def ended_result(self, conversation_id: str) -> StateResult | None:
+        """What the ``result`` of the current state gives the run; ``None`` for a state that
+        declares none and an unknown conversation. Read it between turns only."""
+        with self._lock:
+            instance = self.instances.get(conversation_id)
+        if instance is None:
+            return None
+        states = self.get_fsm_definition(instance.fsm_id).states
+        ended_in = instance.current_state
+        entered_from = [
+            sid
+            for sid, source in states.items()
+            if any(edge.target_state == ended_in for edge in source.transitions)
+        ]
+        return ended_result(states[ended_in], instance, entered_from)
 
     def get_complete_conversation(self, conversation_id: str) -> dict[str, Any]:
         """Get complete conversation data for analysis.

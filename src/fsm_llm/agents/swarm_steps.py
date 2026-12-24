@@ -17,18 +17,15 @@ from typing import Any
 
 from fsm_llm.agents.outcome import run_owned_keys
 from fsm_llm.agents.pattern_specs import SPECS
-from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.definitions.limits import ASCII_IDENTIFIER_PATTERN
-from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.memory import BUFFER_METADATA
 
 __all__ = [
     "is_swarm",
     "pop_swarm_keywords",
-    "swarm_end",
     "swarm_run_objects",
     "swarm_upkeep",
 ]
@@ -136,23 +133,4 @@ def swarm_upkeep(
     return upkeep
 
 
-# A member is its own `call` state so each can wear a role: never fold the members into one `choose` state or let a terminal `result` outrank the stop reason for every pattern.
-def swarm_end(
-    envelope: ExecutableEnvelope,
-    api: Any,
-    final_state: str,
-    context: Mapping[str, Any],
-) -> tuple[Status, Reason | None] | None:
-    """The status a swarm's terminal state declares for a failure, else ``None``."""
-    if not is_swarm(envelope):
-        return None
-    state = api.fsm_definition.states.get(final_state)
-    declared = None if state is None else state.result
-    if declared is None or declared.status is Status.OK:
-        return None
-    if declared.reason is not None:
-        return declared.status, declared.reason
-    record = context.get("swarm_call")
-    if isinstance(record, Mapping) and record.get("status") == Status.ABORTED.value:
-        return Status.ABORTED, last_failure_reason(context)
-    return declared.status, last_failure_reason(context)
+# A member is its own `call` state so each can wear a role: never fold the members into one `choose` state.

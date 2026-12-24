@@ -1,12 +1,13 @@
-"""The 0.16 adoption in agents: StopReason is an Enum and maps to a core status."""
+"""The 0.16 adoption in agents: StopReason is an Enum and labels the status of the engine."""
 
 from __future__ import annotations
 
 import pytest
 
 from fsm_llm.agents.constants import StopReason
+from fsm_llm.agents.outcome import stop_reason_of
 from fsm_llm.agents.remote import RemoteAgentTool
-from fsm_llm.core.codes import Reason, Status, status_of_stop_reason
+from fsm_llm.core.codes import Status
 
 
 class TestStopReasonIsAnEnum:
@@ -15,15 +16,31 @@ class TestStopReasonIsAnEnum:
             StopReason.from_string("brand_new")
 
 
-class TestSuccessIsDerivedFromStatus:
-    def test_the_budget_stop_carries_the_budget_reason(self):
-        status, reason = status_of_stop_reason(StopReason.MAX_ITERATIONS)
-        assert status is Status.ABORTED
-        assert reason is Reason.BUDGET_SPENT
-
-    def test_an_unknown_stop_reason_is_refused(self):
-        with pytest.raises(ValueError):
-            status_of_stop_reason("brand_new")
+class TestTheLabelOfAVerdict:
+    @pytest.mark.parametrize(
+        ("status", "context", "cut", "label"),
+        [
+            ("ok", {}, {}, "answered"),
+            ("ok", {"worker_results": [{"success": True}]}, {}, "evidence"),
+            ("ok", {}, {"fields": ["reflection"]}, "answered"),
+            ("aborted", {"max_iterations_reached": True}, {}, "max_iterations"),
+            ("failed", {"forced_stop_reason": "stalled"}, {"reply": True}, "stalled"),
+            ("failed", {"forced_stop_reason": "no_result"}, {}, "no_result"),
+            (
+                "failed",
+                {"forced_stop_reason": "no_result"},
+                {"reply": True},
+                "truncated",
+            ),
+            ("failed", {}, {"fields": ["proposition"]}, "truncated"),
+            ("failed", {"step_results": [{}]}, {"fields": ["x"]}, "no_result"),
+            ("failed", {}, {}, "no_result"),
+        ],
+    )
+    def test_it_follows_the_status_the_recorded_stop_and_the_cut(
+        self, status, context, cut, label
+    ):
+        assert stop_reason_of(Status(status), context, cut) == label
 
 
 class TestAPeerStopReasonStaysText:

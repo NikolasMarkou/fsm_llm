@@ -376,6 +376,10 @@ _ALLOWED_FIELDS: dict[str, dict[str, str]] = {
         "status": "inert enum, a label and never an authorization",
         "reason": "inert enum, a label and never an authorization",
     },
+    "ComputedResult": {
+        "status": "a label too; the names its expression reads are judged",
+        "reason": "a label too; the names its expression reads are judged",
+    },
     "LLMStateConfig": {
         "tools": "each tool against policy.allowed_tools",
         "tool_choice": "inert",

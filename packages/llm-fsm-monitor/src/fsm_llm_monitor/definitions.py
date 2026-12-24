@@ -145,8 +145,8 @@ class ConversationSnapshot(_NoRoleKeyWhenNone):
     # classifier record of the last turn (both through ``redact_context``)
     classification_results: dict[str, Any] | None = None
     transition_classification: dict[str, Any] | None = None
-    # ``{reply: bool, fields: [name]}`` when the last turn's reply or an
-    # extraction was cut at ``max_tokens`` (the internal ``_cut_off`` key,
+    # ``{reply: bool, fields: [name]}`` when the last reply or the last
+    # extraction of a field was cut at ``max_tokens`` (the internal ``_cut_off`` key,
     # read before the internal keys are dropped); None when nothing was cut
     cut_off: dict[str, Any] | None = None
     # The NAME of the role the current state wears (core's ``current_state["role"]``); None

@@ -518,6 +518,45 @@
                 ]
               }
             }
+          },
+          "result": {
+            "status": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                "failed",
+                {
+                  "var": "last_reply.cut"
+                },
+                "failed",
+                {
+                  "some": [
+                    {
+                      "var": "last_reply.fields"
+                    },
+                    {
+                      "in": [
+                        {
+                          "var": ""
+                        },
+                        [
+                          "proposition",
+                          "judge_verdict",
+                          "consensus_reached"
+                        ]
+                      ]
+                    }
+                  ]
+                },
+                "failed",
+                {
+                  "var": "proposition"
+                },
+                "ok",
+                "failed"
+              ]
+            }
           }
         },
         "failed": {
@@ -565,9 +604,6 @@
       "context_keys": []
     },
     "agent": {
-      "success_keys": [
-        "proposition"
-      ],
       "context_seed": {
         "debate_rounds": [],
         "current_round": 1

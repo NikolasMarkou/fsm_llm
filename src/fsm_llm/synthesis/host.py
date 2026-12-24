@@ -22,6 +22,7 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     LLMResponseError,
     RunBudgetExceededError,
+    StateResult,
     definition_digest,
 )
 from fsm_llm.core.definitions.expand import expand_document
@@ -84,7 +85,7 @@ def _outcome(
 ) -> FrameResult:
     """What an ended compile gives its call: the procedure, or a failure with its reason."""
     result = definition.states[state_id].result
-    if result is None:  # a state that is no end of the document
+    if not isinstance(result, StateResult):  # a state that is no end of the document
         return FrameResult(Status.FAILED, Reason.UNEXPECTED_ERROR)
     if result.status is Status.OK:
         outputs = {

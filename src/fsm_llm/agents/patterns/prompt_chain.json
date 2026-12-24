@@ -749,6 +749,25 @@
                       }
                     ]
                   }
+                },
+                "result": {
+                  "status": {
+                    "if": [
+                      {
+                        "var": "forced_stop_reason"
+                      },
+                      "failed",
+                      {
+                        "var": "last_reply.fields"
+                      },
+                      "failed",
+                      {
+                        "var": "chain_step_result"
+                      },
+                      "ok",
+                      "failed"
+                    ]
+                  }
                 }
               }
             }
@@ -1055,6 +1074,25 @@
                       }
                     ]
                   }
+                },
+                "result": {
+                  "status": {
+                    "if": [
+                      {
+                        "var": "forced_stop_reason"
+                      },
+                      "failed",
+                      {
+                        "var": "last_reply.fields"
+                      },
+                      "failed",
+                      {
+                        "var": "chain_step_result"
+                      },
+                      "ok",
+                      "failed"
+                    ]
+                  }
                 }
               }
             }
@@ -1216,9 +1254,6 @@
       ]
     },
     "agent": {
-      "success_keys": [
-        "chain_step_result"
-      ],
       "context_seed": {
         "chain_results": [],
         "chain_step_index": 0

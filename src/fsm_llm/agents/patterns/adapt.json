@@ -419,6 +419,93 @@
                 }
               ]
             }
+          },
+          "result": {
+            "status": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                "failed",
+                {
+                  "if": [
+                    {
+                      "var": "subtask_results"
+                    },
+                    {
+                      "and": [
+                        {
+                          "!": {
+                            "var": "last_reply.cut"
+                          }
+                        },
+                        {
+                          "or": [
+                            {
+                              "all": [
+                                {
+                                  "var": "subtask_results"
+                                },
+                                {
+                                  "var": "success"
+                                }
+                              ]
+                            },
+                            {
+                              "and": [
+                                {
+                                  "in": [
+                                    {
+                                      "var": "operator"
+                                    },
+                                    [
+                                      "OR",
+                                      "or"
+                                    ]
+                                  ]
+                                },
+                                {
+                                  "some": [
+                                    {
+                                      "var": "subtask_results"
+                                    },
+                                    {
+                                      "var": "success"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "and": [
+                        {
+                          "var": "attempt_succeeded"
+                        },
+                        {
+                          "var": "attempt_result"
+                        },
+                        {
+                          "!": {
+                            "in": [
+                              "attempt_result",
+                              {
+                                "var": "last_reply.fields"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "ok",
+                "failed"
+              ]
+            }
           }
         }
       }

@@ -98,7 +98,7 @@ class ModelToolCall(BaseModel):
 # signal that tells a cut fragment from a whole reply.
 FINISH_REASON_LENGTH = "length"
 
-# The cut-off record of the last turn only, written through `context.record_cut_off`: never in the llm-state result, never a re-inlined literal or a second flag.
+# The cut-off record of the last reply and of each field's last extraction, written through `context.record_cut_off`: never in the llm-state result, never a re-inlined literal or a second flag.
 CONTEXT_KEY_CUT_OFF = "_cut_off"
 
 

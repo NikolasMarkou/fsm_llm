@@ -823,15 +823,18 @@ class TestTheRunBlock:
     def test_an_agent_block_parses(self):
         run = {
             "answer_keys": ["final_answer"],
-            "success_keys": ["final_answer"],
-            "evidence_keys": ["tool_results"],
-            "judged": True,
             "context_seed": {"observations": [], "mode": "x", "n": 3},
             "step_budget": 40,
         }
         envelope = _envelope(body=_body(agent=run))
 
         assert envelope.body.agent_block.step_budget == 40
+
+    @pytest.mark.parametrize("field", ["success_keys", "evidence_keys", "judged"])
+    def test_an_agent_block_holds_no_verdict(self, field):
+        problem = _only_problem(_doc(body=_body(agent={field: []})))
+
+        assert f"body.agent.{field}" in problem
 
     def test_an_agent_block_has_no_hooks_field(self):
         problem = _only_problem(

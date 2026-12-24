@@ -650,6 +650,30 @@
                 }
               ]
             }
+          },
+          "result": {
+            "status": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                "failed",
+                {
+                  "in": [
+                    "draft_output",
+                    {
+                      "var": "last_reply.fields"
+                    }
+                  ]
+                },
+                "failed",
+                {
+                  "var": "draft_output"
+                },
+                "ok",
+                "failed"
+              ]
+            }
           }
         }
       },
@@ -718,7 +742,6 @@
       "answer_keys": [
         "draft_output"
       ],
-      "judged": true,
       "context_seed": {
         "revision_count": 0
       },

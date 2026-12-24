@@ -234,6 +234,8 @@ RESERVED_CONTEXT_KEYS: frozenset[str] = frozenset(
 # names only, pinned by a test), so it is listed here and read with `is_public_result_key`.
 CONTEXT_KEY_VISITS = "visits"
 CONTEXT_KEY_VISITS_INTERNAL = "_visits"
+# The overlay a `result` expression reads of the last reply: `text`, `cut`, `fields`. No key of the context: the overlay hides one of that name.
+CONTEXT_KEY_LAST_REPLY = "last_reply"
 # The arrivals of a several-notice `wait` whose list is too long for its record (prompts render
 # the record, never an internal key): `{state, entries}`, written and cleared by `settle`, carried
 # by the event log and a resume for a definition that has such a state.

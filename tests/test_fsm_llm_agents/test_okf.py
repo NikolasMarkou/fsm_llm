@@ -22,7 +22,7 @@ from fsm_llm.agents import SemanticMemoryStore, ToolRegistry, create_agent
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
 from fsm_llm.agents.plan_execute_steps import StepTools
-from fsm_llm.core.codes import status_of_stop_reason
+from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
 from fsm_llm.testing import final_reply, tool_call_reply
@@ -756,10 +756,8 @@ def _result(**fields: Any) -> RunResult:
     )
     answer = fields.pop("answer", "Done \x1b[31mred\x1b[0m.")
     assert not fields, fields
-    status, reason = status_of_stop_reason(stop)
     return RunResult(
-        status=status,
-        reason=reason,
+        status=Status.OK if stop == "answered" else Status.FAILED,
         answer=answer,
         outputs={"password": "FCSECRET", "note": "FCLEAK"},
         detail={

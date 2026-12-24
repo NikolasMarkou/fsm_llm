@@ -17,27 +17,21 @@ from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.fsm_definitions._loop import _field
 from fsm_llm.agents.prompts import build_chain_step_field_instructions
 from fsm_llm.core.definitions import (
-    CONTEXT_KEY_CUT_OFF,
     FSMDefinition,
 )
 from fsm_llm.core.definitions.executable import ExecutableEnvelope, InstantiationError
 
 __all__ = [
     "CHAIN_DERIVED_OPTIONS",
-    "chain_cut_off",
     "chain_instance",
     "chain_options",
     "chain_records",
     "is_chain",
-    "keep_gate_turn",
     "raw_context",
 ]
 
 #: The options of ``patterns/prompt_chain.json`` the agent derives from ``steps``.
 CHAIN_DERIVED_OPTIONS = ("chain_states", "chain_gates", "chain_output")
-
-#: The internal context key holding the cut-off record of the turn that entered a gate state.
-_GATE_CUT_OFF = "_gate_cut_off"
 
 #: The placeholder of an operator text (private-use characters around ``index.part``).
 _PLACEHOLDER = re.compile("\ue000([0-9]+)\\.([a-z]+)\ue001")
@@ -189,40 +183,6 @@ def raw_context(api: Any, conversation_id: str) -> dict[str, Any]:
         api.get_sub_conversation_id(conversation_id)
     )
     return raw or {}
-
-
-def keep_gate_turn(api: Any, conversation_id: str) -> None:
-    """Before a core step: keep what the turn that entered a gate state recorded.
-
-    The engine clears the cut-off record at the start of every turn, so the record of
-    the entering turn is kept under an internal key until a step begins outside a gate
-    state. The second step of a gate records nothing and must not erase it.
-    """
-    state = api.fsm_definition.states.get(api.get_current_state(conversation_id))
-    gate = state is not None and state.call is not None
-    raw = raw_context(api, conversation_id)
-    held = raw.get(_GATE_CUT_OFF) or {}
-    record = (raw.get(CONTEXT_KEY_CUT_OFF) or held) if gate else {}
-    if record != held:
-        api.update_context(conversation_id, {_GATE_CUT_OFF: dict(record)})
-
-
-def chain_cut_off(
-    api: Any, conversation_id: str, last: Mapping[str, Any]
-) -> dict[str, Any]:
-    """The cut-off record of the run: *last* plus that of the gate-entering turn.
-
-    For a conversation that is gone, *last* alone.
-    """
-    if conversation_id not in api.list_active_conversations():
-        return dict(last)
-    held = raw_context(api, conversation_id).get(_GATE_CUT_OFF)
-    if not isinstance(held, dict) or not held:
-        return dict(last)
-    merged = {**held, **last}
-    if fields := [*held.get("fields", []), *last.get("fields", [])]:
-        merged["fields"] = list(dict.fromkeys(fields))
-    return merged
 
 
 # The rules of `patterns/prompt_chain.json` (a JSON file holds no comment, so they live here):

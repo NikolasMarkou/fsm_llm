@@ -189,8 +189,12 @@ class _AgentFrame:
                 detail={"budget": end.spent},
             )
         else:
+            verdict = view.fsm_manager.ended_result(
+                view.get_sub_conversation_id(conversation_id)
+            )
             reached = RunResult(
-                status=Status.OK,
+                status=Status.OK if verdict is None else verdict.status,
+                reason=None if verdict is None else verdict.reason,
                 answer=last_reply(view) or None,
                 detail={"steps": end.steps, "final_state": end.state_id},
                 handle=conversation_id,

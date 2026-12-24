@@ -232,7 +232,12 @@ def _edges(state: dict[str, Any]) -> Iterator[dict[str, Any]]:
 def _expression_names(position: Position, expression: object) -> Iterable[str]:
     """The names G5 judges one expression by (``expression_reads``). Malformed logic
     is gate G1's finding."""
-    if position in (Position.SET_READ, Position.INPUT_READ, Position.CONDITION_READ):
+    if position in (
+        Position.SET_READ,
+        Position.RESULT_READ,
+        Position.INPUT_READ,
+        Position.CONDITION_READ,
+    ):
         return expression_reads(expression)[0]
     return ()
 

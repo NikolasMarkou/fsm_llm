@@ -21,46 +21,6 @@ DefinitionHook = Callable[[dict[str, Any]], None]
 ApiHook = Callable[[Any], None]
 
 
-def trace_of(*tool_names: str, total_iterations: int = 1) -> Any:
-    """A trace in the shape the outcome rule reads: ``tool_calls`` (one ``ToolCall`` per name) and
-    ``total_iterations``."""
-    from types import SimpleNamespace
-
-    return SimpleNamespace(
-        tool_calls=[ToolCall(tool_name=n, parameters={}) for n in tool_names],
-        total_iterations=total_iterations,
-    )
-
-
-def run_outcome(
-    final_context: dict[str, Any],
-    trace: Any,
-    extra_answer_keys: list[str] | None,
-    execution_evidence_keys: list[str] | None = None,
-    *,
-    judged: bool = False,
-    answer_cut_off: bool = False,
-    answered: bool = True,
-    pattern: str = "react",
-) -> tuple[bool, Any]:
-    """``(success, stop_reason)``: the one outcome rule of the agents on a finished run, asked of an ``Agent`` of
-    *pattern* (``adapt`` has its own rule). *trace* is ``trace_of(...)``."""
-    from fsm_llm.tools import ToolRegistry
-
-    tools = ToolRegistry()
-    tools.register_function(lambda params: "ok", name="t", description="a tool")
-    agent = Agent(pattern, tools, model="mock/model")
-    return agent._run_outcome_of(  # type: ignore[no-any-return]
-        final_context,
-        trace,
-        extra_answer_keys,
-        execution_evidence_keys,
-        judged=judged,
-        answer_cut_off=answer_cut_off,
-        answered=answered,
-    )
-
-
 def tool_calls(result: RunResult) -> list[ToolCall]:
     """The tool calls of *result* (see the module docstring)."""
     trace = result.detail.get("trace") or {}

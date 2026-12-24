@@ -72,6 +72,7 @@ Key names:
 
 - An internal key is decided only by `constants.has_internal_prefix`, a secret-looking one only by `constants.is_forbidden_context_entry`. The reserved names are `constants.RESERVED_CONTEXT_KEYS` and `RESERVED_PUBLIC_CONTEXT_KEYS` (`visits`), joined with `agent_trace` in `definitions/kinds.RESERVED_KEY_NAMES`. Never re-inline one of them.
 - A host key that a form takes or returns goes through `kinds.checked_public_names`, a result key through `kinds.check_result_key`, the `set` and `clear` keys of every origin through `arrival.arrival_state_problem` and `arrival_problem`.
+- A terminal `result` is a `StateResult` (literals) or a `ComputedResult` (a JsonLogic `status` or `reason`), and `last_reply` is an overlay of its expressions only. The model-origin gates judge its reads like those of a `set`; the data flow reports only a key nothing declares.
 - The one internal key a `call.returns` may name is the `messages_key` of an `llm` state of the same definition (`kinds.transcript_return_problem`). A `wait` return key is never internal.
 - A `wait` correlation key is host-owned: it must be a `handler_only_keys` entry and classified by no state.
 - A role holds names and operator text only. `Role.model` is a connection name and refuses `/` and `:`. `ROLE_TOOL_NAME_PATTERN` repeats the tool charset on purpose, because core may not import `tools`.

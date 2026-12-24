@@ -2,8 +2,8 @@
 
 Beside its form a state may carry four optional fields: ``set`` (context key to a JsonLogic
 expression, evaluated in insertion order when the state is entered), ``clear`` (keys dropped
-on entry, before ``set``), ``result`` (a ``StateResult`` on a terminal state) and ``origin`` (written by a macro
-expander). None of them is a state kind.
+on entry, before ``set``), ``result`` (on a terminal state: a ``StateResult``, or a ``ComputedResult``
+evaluated when the outcome of the run is read) and ``origin`` (written by a macro expander). None of them is a state kind.
 
 The loader applies these rules to EVERY origin: a model-origin gate (G5, V7) adds refusals
 and never removes one. Nothing here raises on a loaded state or definition: ``State`` and
@@ -35,6 +35,7 @@ from .transition import (
 )
 
 __all__ = [
+    "ComputedResult",
     "StateResult",
     "VisitCounts",
     "arrival_problem",
@@ -66,13 +67,40 @@ class StateResult(BaseModel):
     )
 
 
+class ComputedResult(BaseModel):
+    """A ``State.result`` with a JsonLogic expression for ``status``, ``reason`` or both.
+
+    It reads the context, ``visits`` and ``last_reply`` when the outcome of the run is read,
+    after the reply of the state, a key that holds a blank text as missing; the engine then
+    reports a ``StateResult``.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    status: Status | dict[str, Any] = Field(
+        default=Status.OK,
+        description="A Status value, or an expression that yields ok, failed or aborted",
+    )
+    reason: Reason | dict[str, Any] | None = Field(
+        default=None,
+        description="A Reason value, or an expression that yields one or null",
+    )
+
+    @property
+    def expressions(self) -> dict[str, dict[str, Any]]:
+        """The fields that are computed, by name."""
+        both = {"status": self.status, "reason": self.reason}
+        return {name: value for name, value in both.items() if isinstance(value, dict)}
+
+
 def arrival_state_problem(state: Any) -> str | None:
     """The first arrival rule *state* breaks, as a message with no state prefix, else ``None``.
 
     Refused: a ``set`` or ``clear`` key that is not
     a public name (``checked_public_names``; ``agent_trace`` is allowed in a ``set`` only); a
     ``clear`` that lists a key twice; a ``set`` expression that fails
-    ``check_logic_operators``; a ``result`` on a state with transitions.
+    ``check_logic_operators``; a ``result`` on a state with transitions, or one with an
+    expression that is not valid or reads a key by a computed or empty name.
     """
     assignments = getattr(state, "set", None)
     if assignments:
@@ -100,10 +128,16 @@ def arrival_state_problem(state: Any) -> str | None:
             return str(error)
         if len(names) != len(cleared):
             return "clear lists a key more than once"
-    if getattr(state, "result", None) is not None and getattr(
-        state, "transitions", None
-    ):
+    result = getattr(state, "result", None)
+    if result is not None and getattr(state, "transitions", None):
         return "result is valid only on a terminal state (one with no transitions)"
+    for name, expression in getattr(result, "expressions", {}).items():
+        try:
+            check_logic_operators(expression)
+            if logic_has_unresolvable_reads(expression):
+                return f"result {name} reads a key by a computed or empty name"
+        except ValueError as error:
+            return f"result {name} is not valid JsonLogic: {error}"
     return None
 
 
@@ -192,7 +226,7 @@ def definition_counts_visits(definition: Any) -> bool:
     """Whether the engine keeps the visit counter for *definition*.
 
     True when the definition reads ``visits`` (``definition_reads_visits``) or a state has
-    ``set``, ``clear`` or a ``say``. Otherwise the engine writes no ``_visits`` key, so the
+    ``set``, ``clear``, a computed ``result`` or a ``say``. Otherwise the engine writes no ``_visits`` key, so the
     context, snapshots and log blobs hold nothing for it. Memoized per definition object.
     """
     return _visits_answers(definition)[0]
@@ -243,10 +277,12 @@ def _applications(state: Any) -> list[Any]:
 
 
 def _has_arrival_effects(definition: Any) -> bool:
-    """True when a state has ``set``, ``clear`` or a ``say`` (the engine then keeps the counter)."""
+    """True when a state has ``set``, ``clear``, a computed ``result`` or a ``say`` (the engine
+    then keeps the counter)."""
     return any(
         getattr(state, "set", None)
         or getattr(state, "clear", None)
+        or getattr(getattr(state, "result", None), "expressions", None)
         or getattr(getattr(state, "conversation", None), "say", None) is not None
         for state in getattr(definition, "states", {}).values()
     )

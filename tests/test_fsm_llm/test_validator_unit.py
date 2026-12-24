@@ -546,13 +546,14 @@ class TestValidatorAgreesWithFSMDefinition:
         assert any("Schema:" in e for e in validator.result.errors)
 
     def test_an_unknown_enum_value_agrees_with_the_loader(self):
-        """A ``result.status`` outside ``Status`` is an ``enum`` error of pydantic."""
+        """A ``result.status`` outside ``Status`` is an ``enum`` error of pydantic (a
+        value that is no expression either)."""
         data = _valid_fsm_data()
         terminal = next(s for s in data["states"].values() if not s.get("transitions"))
         terminal["result"] = {"status": "nope"}
         with pytest.raises(ValidationError) as exc_info:
             FSMDefinition(**data)
-        assert {e["type"] for e in exc_info.value.errors()} == {"enum"}
+        assert {e["type"] for e in exc_info.value.errors()} == {"enum", "dict_type"}
         assert FSMValidator(data).validate().is_valid is False
 
 
@@ -754,6 +755,11 @@ def _maximal_fsm_data():
                         "target_state": "eval_turn",
                         "description": "Fallback to the call of a graph value.",
                         "priority": 997,
+                    },
+                    {
+                        "target_state": "judged",
+                        "description": "Fallback to the end with a computed result.",
+                        "priority": 998,
                     },
                 ],
                 "transition_classification": {
@@ -1017,6 +1023,14 @@ def _maximal_fsm_data():
                 "result": {"status": "ok"},
                 "transitions": [],
             },
+            # A terminal with a computed result: anchors ComputedResult.
+            "judged": {
+                "id": "judged",
+                "description": "A terminal state that reads its verdict.",
+                "result": {
+                    "status": {"if": [{"var": "last_reply.cut"}, "failed", "ok"]}
+                },
+            },
         },
     }
 
@@ -1067,6 +1081,7 @@ _MODEL_ANCHORS = {
     "WaitStateConfig": ("states", "wait_turn", "wait"),
     "Role": ("roles", "speaker"),
     "StateResult": ("states", "done", "result"),
+    "ComputedResult": ("states", "judged", "result"),
 }
 
 # One violating mutation per `model_validator`/`field_validator`. These cannot be

@@ -30,7 +30,7 @@ from .surface import _InstanceSurface
 
 
 def _cut_off(raw_context: dict[str, Any]) -> dict[str, Any] | None:
-    """The last turn's cut-off record as ``{reply, fields}`` (names capped), or
+    """The cut-off record as ``{reply, fields}`` (names capped), or
     None. Read from the RAW context: the key is internal, so ``redact_context``
     would drop it."""
     record = raw_context.get(CONTEXT_KEY_CUT_OFF)

@@ -41,7 +41,7 @@ class ContextKeys(_ToolContextKeys):
     # Why a run was forced to stop (a ``StopReason`` value), written only by
     # the state or primitive that forced it (stall, forced pass); unset on a forced stop
     # means ``StopReason.MAX_ITERATIONS``.
-    # Public, never internal-prefixed: `API.get_data` drops internal keys, so a forced pass read as success; only a `FORCED_STOP_REASONS` value counts and callers never supply it.
+    # Public, never internal-prefixed: `API.get_data` drops internal keys, so the label of a forced pass would be lost; callers never supply it.
     FORCED_STOP_REASON = "forced_stop_reason"
     # Why the last loop turn did nothing (an executor warning, a HITL denial),
     # for the next think turn's prompt. Not a transient key: the compactor
@@ -92,7 +92,7 @@ class ContextKeys(_ToolContextKeys):
     # REWOO
     EVIDENCE = "evidence"
     # One entry per executed plan step: {"id", "tool_name", "success"}. The
-    # success rule reads it (at least one True), not the evidence mapping.
+    # verdict of the document reads it (at least one True), not the evidence mapping.
     EVIDENCE_STATUS = "evidence_status"
     PLAN_BLUEPRINT = "plan_blueprint"
     # True once the plan extraction was cut off at max_tokens, so no tool ran
