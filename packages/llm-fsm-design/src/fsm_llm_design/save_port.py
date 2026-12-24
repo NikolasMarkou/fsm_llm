@@ -62,7 +62,8 @@ class LibrarySavePort:
     """Save into a library directory the way ``fsm-llm-meta --library`` does.
 
     ``registry`` and ``only`` are those of ``save_policy``; ``reserved`` are the ids a file
-    may not take (``None``: those of the default registry). With ``roles`` an FSM is saved
+    may not take (``None``: those of the default registry); ``inputs`` are the host keys of an
+    FSM. With ``roles`` an FSM is saved
     with ``save_fsm(catalog=roles)``, so a role naming a connection, tool or approval the
     facts lack is a ``LibraryError`` and nothing is written.
     """
@@ -75,7 +76,9 @@ class LibrarySavePort:
         only: Iterable[str] = (),
         reserved: Iterable[str] | None = None,
         roles: RoleFacts | None = None,
+        inputs: Iterable[str] = (),
     ) -> None:
+        self._inputs = tuple(inputs)
         self._roles = roles
         self._root = library_dir
         self._registry = registry
@@ -89,7 +92,12 @@ class LibrarySavePort:
         library_folder(kind)
         if kind == "fsm":
             saved = save_fsm(
-                self._root, name, document, overwrite=overwrite, catalog=self._roles
+                self._root,
+                name,
+                document,
+                overwrite=overwrite,
+                inputs=self._inputs,
+                catalog=self._roles,
             )
         else:
             reserved = (
