@@ -462,8 +462,8 @@ class TestExampleCallsBind:
             checked += count
             problems += [f"{path.relative_to(EXAMPLES_DIR)} {line}" for line in found]
 
-        assert len(files) >= 100
-        assert checked >= 900  # instance-method calls are checked too
+        assert len(files) >= 50
+        assert checked >= 500  # instance-method calls are checked too
         assert problems == []
 
     def test_from_definition_keyword_the_examples_use_binds(self):

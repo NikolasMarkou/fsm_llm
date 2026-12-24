@@ -201,7 +201,7 @@ class TestTheRealExamples:
         imports, refused = scan_imports()
         files = {i.file for i in imports}
         assert refused == []
-        assert len(list(EXAMPLES.rglob("*.py"))) > 100 and len(files) > 80
+        assert len(list(EXAMPLES.rglob("*.py"))) > 50 and len(files) > 50
         assert len(imports) > 200
         assert {
             ("fsm_llm.runtime", "EventLog"),

@@ -469,8 +469,7 @@ class TestFieldExtractionRungAcceptsProseContainingJson:
     a ``None`` field value never lands in context, so a state naming the key in
     ``required_context_keys`` never satisfies and the conversation silently
     loops re-asking. A free-text ``complaint`` / ``error_message`` field -- the
-    shape of the repo's own ``tech_support_intake`` example -- is the canonical
-    victim.
+    canonical victim.
     """
 
     @staticmethod
