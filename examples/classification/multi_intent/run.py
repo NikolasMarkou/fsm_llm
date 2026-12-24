@@ -16,185 +16,106 @@ import sys
 
 from fsm_llm import API
 
+INTENTS = {
+    "question": "User is asking a question or seeking information",
+    "complaint": "User is complaining about something or reporting a problem",
+    "purchase": "User wants to buy something or make a transaction",
+    "greeting": "User is only greeting: the message asks for nothing",
+}
+ROUTES = {
+    "complaint": "handle_complaint",
+    "purchase": "handle_purchase",
+    "question": "handle_question",
+    "greeting": "done",
+}
+
+
+def open_state(name: str, description: str, purpose: str, reply: str) -> dict:
+    """A state that classifies every message and moves to the state of its intent.
+
+    Every open state needs this: a state without it leaves its message unclassified.
+    """
+    return {
+        "id": name,
+        "description": description,
+        "conversation": {
+            "purpose": purpose,
+            "response_instructions": reply
+            + " If they mentioned multiple things, acknowledge all of them.",
+            "classification_extractions": [
+                {
+                    "field_name": "primary_intent",
+                    "intents": [
+                        {"name": intent, "description": meaning}
+                        for intent, meaning in INTENTS.items()
+                    ],
+                    "fallback_intent": "question",
+                    "confidence_threshold": 0.5,
+                    "required": False,
+                }
+            ],
+        },
+        "transitions": [
+            {
+                "target_state": target,
+                "description": f"The intent is {intent}",
+                "conditions": [
+                    {
+                        "description": f"The intent is {intent}",
+                        "requires_context_keys": ["primary_intent"],
+                        "logic": {"==": [{"var": "primary_intent"}, intent]},
+                    }
+                ],
+            }
+            for intent, target in ROUTES.items()
+            if target != name  # the same intent again stays in the state
+        ],
+    }
+
 
 def build_fsm() -> dict:
     """FSM with classification_extractions for multi-intent detection."""
+    states = [
+        open_state(
+            "listen",
+            "Listen for user intents",
+            "Classify user intent(s) and route appropriately",
+            "Greet the user and ask how you can help.",
+        ),
+        open_state(
+            "handle_complaint",
+            "Handle customer complaint",
+            "Address the complaint with empathy and solutions",
+            "Empathize with the customer and offer to resolve their issue. "
+            "Ask for details if needed.",
+        ),
+        open_state(
+            "handle_purchase",
+            "Handle purchase intent",
+            "Guide the user through a purchase",
+            "Help the user with their purchase. Ask about preferences and budget.",
+        ),
+        open_state(
+            "handle_question",
+            "Answer user question",
+            "Provide helpful answers",
+            "Answer the user's question clearly and helpfully.",
+        ),
+        {
+            "id": "done",
+            "description": "Conversation complete",
+            "conversation": {
+                "purpose": "End the conversation",
+                "response_instructions": "Thank the user and say goodbye",
+            },
+        },
+    ]
     return {
         "name": "MultiIntentBot",
         "description": "Detects and handles multiple intents in one message",
         "initial_state": "listen",
         "persona": "A smart assistant that can detect when users ask multiple things at once",
-        "states": {
-            "listen": {
-                "id": "listen",
-                "description": "Listen for user intents",
-                "conversation": {
-                    "purpose": "Classify user intent(s) and route appropriately",
-                    "extraction_instructions": "Identify the user's primary intent. Set intent to 'question' for questions, 'complaint' for complaints, 'purchase' for buying intent, 'greeting' for greetings",
-                    "response_instructions": "Acknowledge the user's request and address their primary need. If they mentioned multiple things, acknowledge all of them.",
-                    "classification_extractions": [
-                        {
-                            "field_name": "primary_intent",
-                            "intents": [
-                                {
-                                    "name": "question",
-                                    "description": "User is asking a question or seeking information",
-                                },
-                                {
-                                    "name": "complaint",
-                                    "description": "User is complaining about something or reporting a problem",
-                                },
-                                {
-                                    "name": "purchase",
-                                    "description": "User wants to buy something or make a transaction",
-                                },
-                                {
-                                    "name": "greeting",
-                                    "description": "User is greeting or starting a conversation",
-                                },
-                            ],
-                            "fallback_intent": "question",
-                            "confidence_threshold": 0.5,
-                            "required": False,
-                        }
-                    ],
-                },
-                "transitions": [
-                    {
-                        "target_state": "handle_complaint",
-                        "description": "Complaint detected",
-                        "priority": 100,
-                        "conditions": [
-                            {
-                                "description": "User is complaining",
-                                "requires_context_keys": ["primary_intent"],
-                                "logic": {
-                                    "==": [{"var": "primary_intent"}, "complaint"]
-                                },
-                            }
-                        ],
-                    },
-                    {
-                        "target_state": "handle_purchase",
-                        "description": "Purchase intent detected",
-                        "priority": 90,
-                        "conditions": [
-                            {
-                                "description": "User wants to buy",
-                                "requires_context_keys": ["primary_intent"],
-                                "logic": {
-                                    "==": [{"var": "primary_intent"}, "purchase"]
-                                },
-                            }
-                        ],
-                    },
-                    {
-                        "target_state": "handle_question",
-                        "description": "Question detected",
-                        "priority": 50,
-                        "conditions": [
-                            {
-                                "description": "User has a question",
-                                "requires_context_keys": ["primary_intent"],
-                                "logic": {
-                                    "==": [{"var": "primary_intent"}, "question"]
-                                },
-                            }
-                        ],
-                    },
-                    {
-                        "target_state": "done",
-                        "description": "User greets — end conversation",
-                        "priority": 10,
-                        "conditions": [
-                            {
-                                "description": "Greeting intent detected",
-                                "requires_context_keys": ["primary_intent"],
-                                "logic": {
-                                    "==": [{"var": "primary_intent"}, "greeting"]
-                                },
-                            }
-                        ],
-                    },
-                ],
-            },
-            "handle_complaint": {
-                "id": "handle_complaint",
-                "description": "Handle customer complaint",
-                "conversation": {
-                    "purpose": "Address the complaint with empathy and solutions",
-                    "extraction_instructions": "Extract the specific complaint topic",
-                    "response_instructions": "Empathize with the customer and offer to resolve their issue. Ask for details if needed.",
-                },
-                "transitions": [
-                    {
-                        "target_state": "listen",
-                        "description": "Return to listening",
-                        "conditions": [
-                            {
-                                "description": "Complaint addressed",
-                                "requires_context_keys": ["complaint_acknowledged"],
-                                "logic": {"has_context": "complaint_acknowledged"},
-                            }
-                        ],
-                    }
-                ],
-            },
-            "handle_purchase": {
-                "id": "handle_purchase",
-                "description": "Handle purchase intent",
-                "conversation": {
-                    "purpose": "Guide the user through a purchase",
-                    "extraction_instructions": "Extract what the user wants to buy as 'desired_product'",
-                    "response_instructions": "Help the user with their purchase. Ask about preferences and budget.",
-                },
-                "transitions": [
-                    {
-                        "target_state": "listen",
-                        "description": "Return to listening",
-                        "conditions": [
-                            {
-                                "description": "Purchase discussed",
-                                "requires_context_keys": ["desired_product"],
-                                "logic": {"has_context": "desired_product"},
-                            }
-                        ],
-                    }
-                ],
-            },
-            "handle_question": {
-                "id": "handle_question",
-                "description": "Answer user question",
-                "conversation": {
-                    "purpose": "Provide helpful answers",
-                    "extraction_instructions": "Extract the question topic",
-                    "response_instructions": "Answer the user's question clearly and helpfully",
-                },
-                "transitions": [
-                    {
-                        "target_state": "listen",
-                        "description": "Return to listening",
-                        "conditions": [
-                            {
-                                "description": "Question answered",
-                                "requires_context_keys": ["question_topic"],
-                                "logic": {"has_context": "question_topic"},
-                            }
-                        ],
-                    }
-                ],
-            },
-            "done": {
-                "id": "done",
-                "description": "Conversation complete",
-                "conversation": {
-                    "purpose": "End the conversation",
-                    "extraction_instructions": "No extraction needed",
-                    "response_instructions": "Thank the user and say goodbye",
-                },
-                "transitions": [],
-            },
-        },
+        "states": {state["id"]: state for state in states},
     }
 
 

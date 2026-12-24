@@ -21,7 +21,6 @@
  "examples/basic/form_filling/fsm.json": 2,
  "examples/classification/classified_transitions/run.py": 1,
  "examples/classification/classified_transitions/run_manual.py": 3,
- "examples/classification/multi_intent/run.py": 1,
  "examples/classification/smart_helpdesk/run.py": 3,
  "examples/meta/meta_from_spec/run.py": 3,
  "examples/reasoning/math_tutor/fsm.json": 4,

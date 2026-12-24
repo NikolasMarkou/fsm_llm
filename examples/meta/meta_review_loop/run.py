@@ -226,7 +226,7 @@ def main():
         print(f"\n{'=' * 60}")
         print("REVIEWED FSM DEFINITION")
         print("=" * 60)
-        print(f"\n{review_result.answer[:1000]}")
+        print(f"\n{str(review_result.answer)[:1000]}")
         review_passed = review_result.outputs.get("checker_passed", False)
         quality_score = review_result.outputs.get("quality_score", 0)
         print(f"\nReview passed: {review_passed}")

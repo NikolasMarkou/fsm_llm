@@ -42,9 +42,8 @@ def evaluate_recipe(output: str, task: str) -> EvaluationResult:
     feedback_parts = []
     checks = {}
 
-    # Check basic structure (3 lines minimum)
-    lines = [line.strip() for line in output.strip().split("\n") if line.strip()]
-    checks["has_content"] = len(lines) >= 5
+    # Check the length in words: valid JSON may be one line
+    checks["has_content"] = len(output.split()) >= 30
     if not checks["has_content"]:
         feedback_parts.append("Output too short — need a complete recipe.")
 
@@ -148,13 +147,15 @@ def main() -> None:
     try:
         result = agent.run(task)
 
-        print(f"\nRaw answer:\n{result.answer[:500]}")
+        print(f"\nRaw answer:\n{str(result.answer)[:500]}")
         print(f"\nSuccess: {result.success}")
         print(f"Iterations: {result.detail['iterations_used']}")
 
         refinement_count = result.outputs.get("refinement_count", 0)
-        eval_passed = result.outputs.get("evaluation_passed", False)
-        eval_score = result.outputs.get("evaluation_score", 0)
+        # the evaluator's own last verdict: a run stopped at the cap is not a pass
+        verdict = result.outputs.get("evaluation_result") or {}
+        eval_passed = verdict.get("passed", False)
+        eval_score = verdict.get("score", 0)
 
         print(f"Refinements: {refinement_count}")
         print(f"Evaluation passed: {eval_passed}")
@@ -193,7 +194,7 @@ def main() -> None:
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
         "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
-        "score_present": result.outputs.get("evaluation_score", 0) > 0,
+        "score_present": verdict.get("score", 0) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

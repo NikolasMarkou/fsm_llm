@@ -46,7 +46,8 @@ def run_agent_task(agent: Agent, task: str, task_id: int) -> dict:
         return {
             "task_id": task_id,
             "task": task,
-            "answer": result.answer[:200],
+            "answer": str(result.answer)[:200],
+            "error": f"the run ended {result.status.value}: {result.answer}",
             "success": result.success,
             "tools_used": result.detail["tools_used"],
             "iterations": result.detail["iterations_used"],
@@ -120,7 +121,7 @@ def main():
             print(f"  Tools: {r.get('tools_used', [])}")
             print(f"  Iterations: {r.get('iterations', '?')}")
         else:
-            print(f"  Error: {r.get('error', 'Unknown')}")
+            print(f"  Not answered: {r['error']}")
         print(f"  Time: {r['time']:.2f}s")
 
     print(f"\nTotal wall-clock time: {overall_time:.2f}s")

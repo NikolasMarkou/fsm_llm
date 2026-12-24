@@ -107,9 +107,11 @@ def main() -> None:
 
         # Show refinement history
         refinement_count = result.outputs.get("refinement_count", 0)
-        eval_passed = result.outputs.get("evaluation_passed", False)
-        eval_score = result.outputs.get("evaluation_score", 0)
-        eval_feedback = result.outputs.get("evaluation_feedback", "")
+        # the evaluator's own last verdict: a run stopped at the cap is not a pass
+        verdict = result.outputs.get("evaluation_result") or {}
+        eval_passed = verdict.get("passed", False)
+        eval_score = verdict.get("score", 0)
+        eval_feedback = verdict.get("feedback", "")
 
         print(f"Refinements: {refinement_count}")
         print(f"Evaluation passed: {eval_passed}")
@@ -127,7 +129,7 @@ def main() -> None:
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
         "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
-        "score_present": result.outputs.get("evaluation_score", 0) > 0,
+        "score_present": verdict.get("score", 0) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

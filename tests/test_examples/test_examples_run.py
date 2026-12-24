@@ -7,6 +7,7 @@ refuses, fails here. What a real model makes of it is ``scripts/eval_examples.py
 from __future__ import annotations
 
 import os
+import re
 import runpy
 import sys
 from pathlib import Path
@@ -21,8 +22,13 @@ pytestmark = pytest.mark.examples
 
 _EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 _SCRIPTS = sorted(_EXAMPLES.glob("*/*/run*.py"))
-#: What an example that catches every error prints of a call the API refused.
-_DRIFT = ("unexpected keyword", "has no attribute", "does not accept", "does not take")
+#: What an example that catches every error prints of a call that was refused: the exit
+#: code of such an example is still 0.
+_CAUGHT = re.compile(
+    r"^\s*(?:Fatal |Unexpected )?error: .*|.*unexpected keyword.*|.*has no attribute.*"
+    r"|.*does not accept.*|.*does not take.*",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 def _reply(**call: Any) -> ModelResponse:
@@ -57,4 +63,4 @@ def test_the_example_runs_to_its_end(
         assert not stop.code
     printed = capsys.readouterr()
     said = printed.out + printed.err
-    assert not [sign for sign in _DRIFT if sign in said], said[-2000:]
+    assert not _CAUGHT.findall(said), said[-2000:]

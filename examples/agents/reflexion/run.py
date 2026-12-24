@@ -37,17 +37,17 @@ def search(params: dict) -> str:
     q = query.lower()
 
     results = {
-        "population of france": (
-            "France has a population of approximately 68.4 million people."
-        ),
-        "area of france": "France has an area of approximately 643,801 km².",
-        "population density": (
+        ("population", "density"): (
             "Population density is calculated as population divided by area."
         ),
+        ("population", "france"): (
+            "France has a population of approximately 68.4 million people."
+        ),
+        ("area", "france"): "France has an area of approximately 643,801 km².",
     }
 
-    for key, value in results.items():
-        if key in q:
+    for words, value in results.items():
+        if all(word in q for word in words):
             return value
     return f"No specific results for: {query}"
 

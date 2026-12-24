@@ -53,7 +53,10 @@ def main():
     # Create agent with loaded tools
     agent = Agent("react", registry, model=model, max_iterations=8, temperature=0.7)
 
-    task = "What is the weather like in Paris right now?"
+    task = (
+        "What percentage is 45 of 180? And how many words are in the sentence "
+        "'Small tools do one thing well'?"
+    )
     print(f"Task: {task}")
     print("-" * 40)
 

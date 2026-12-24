@@ -112,6 +112,7 @@ def create_research_lead(model: str) -> Agent:
         model=model,
         max_iterations=10,
         temperature=0.5,
+        max_tokens=4000,
         worker_factory=research_worker,
         max_workers=2,
     )
@@ -133,6 +134,7 @@ def create_strategy_lead(model: str) -> Agent:
         model=model,
         max_iterations=10,
         temperature=0.5,
+        max_tokens=4000,
         worker_factory=strategy_worker,
         max_workers=2,
     )
@@ -169,6 +171,7 @@ def main():
         model=model,
         max_iterations=15,
         temperature=0.7,
+        max_tokens=4000,
         worker_factory=top_worker,
         max_workers=2,
     )

@@ -150,7 +150,7 @@ EXAMPLE_INPUTS: dict[str, str] = {
     "basic/form_filling": "My name is John Smith\njohn@example.com\n30\nSoftware engineer\nyes\nquit\n",
     "basic/story_time": "Yes, I'm ready, please start the story\nThat's a silly choice, straw is way too weak! Please continue\nOh no, the wolf is coming! Go on\nSticks are barely any better, the wolf will blow them down too. Please continue\nThe wolf huffed and puffed! Go on\nI predict the wolf cannot blow down the brick house. Please continue\nGo on with the story\nThey should put a pot of boiling water in the fireplace. Please continue\nPlease continue\nGreat story, I loved it! Please continue\nquit\n",
     # intermediate
-    "intermediate/book_recommendation": "I like science fiction\nSomething like Dune\nquit\n",
+    "intermediate/book_recommendation": "I like science fiction\nSomething like Dune\nThat one sounds great\nI love it, tell me more\nquit\n",
     "intermediate/product_recommendation": "I need a laptop for programming\nAround 1500 dollars\nquit\n",
     "intermediate/adaptive_quiz": "My name is Sam\nParis\n42\nH2O\nThat was fun!\nquit\n",
     # advanced

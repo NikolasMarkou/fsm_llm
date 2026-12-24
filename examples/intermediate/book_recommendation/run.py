@@ -29,10 +29,9 @@ logger = logging.getLogger("BookRecommender")
 
 
 class BookRecommendationSystem:
-    def __init__(self, fsm_path, api_key, model=None, temperature=0.7):
+    def __init__(self, fsm_path, model=None, temperature=0.7):
         """Initialize the book recommendation system."""
         self.fsm_path = fsm_path
-        self.api_key = api_key
         self.model = model
         self.temperature = temperature
         self.fsm = None
@@ -50,7 +49,6 @@ class BookRecommendationSystem:
             self.fsm = API.from_file(
                 path=self.fsm_path,
                 model=self.model,
-                api_key=self.api_key,
                 temperature=self.temperature,
             )
             logger.info("FSM initialized successfully")
