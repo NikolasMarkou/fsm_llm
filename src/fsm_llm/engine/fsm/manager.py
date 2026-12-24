@@ -72,10 +72,6 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         self,
         fsm_loader: Callable[[str], FSMDefinition] = load_fsm_definition,
         llm_interface: LLMInterface | None = None,
-        data_extraction_prompt_builder: DataExtractionPromptBuilder | None = None,
-        response_generation_prompt_builder: ResponseGenerationPromptBuilder
-        | None = None,
-        field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None,
         transition_evaluator: TransitionEvaluator | None = None,
         max_history_size: int = DEFAULT_MAX_HISTORY_SIZE,
         max_message_length: int = DEFAULT_MAX_MESSAGE_LENGTH,
@@ -153,17 +149,14 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
 
         # Prompt builders (stored for attribute access by tests/API)
         # Pass the validated `max_history_size` unchanged as `max_history_messages`; never `2 *` it (default prompts would grow from 5 to 10 messages).
-        self.data_extraction_prompt_builder = (
-            data_extraction_prompt_builder
-            or DataExtractionPromptBuilder(max_history_size)
+        self.data_extraction_prompt_builder = DataExtractionPromptBuilder(
+            max_history_size
         )
-        self.response_generation_prompt_builder = (
-            response_generation_prompt_builder
-            or ResponseGenerationPromptBuilder(max_history_size)
+        self.response_generation_prompt_builder = ResponseGenerationPromptBuilder(
+            max_history_size
         )
-        self.field_extraction_prompt_builder = (
-            field_extraction_prompt_builder
-            or FieldExtractionPromptBuilder(max_history_size)
+        self.field_extraction_prompt_builder = FieldExtractionPromptBuilder(
+            max_history_size
         )
 
         # Transition evaluator

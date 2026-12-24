@@ -221,7 +221,6 @@ RESERVED_CONTEXT_KEYS: frozenset[str] = frozenset(
         "_error",
         "_traceback",
         "_inherited_history",
-        "_sub_conversation_summary",
         "_visits",
     }
 )

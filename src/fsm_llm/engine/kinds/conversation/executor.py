@@ -14,17 +14,13 @@ from fsm_llm.core.definitions.results import form_record
 
 from ..base import StateExecutor
 from ..services import _PipelineServices
-from .bulk import ConversationBulkMixin
 from .classification import ConversationClassificationMixin
 from .extraction import ConversationExtractionMixin
 from .fields import ConversationFieldsMixin
-from .post_transition import ConversationPostTransitionMixin
 
 
 class ConversationPass1(
-    ConversationPostTransitionMixin,
     ConversationExtractionMixin,
-    ConversationBulkMixin,
     ConversationFieldsMixin,
     ConversationClassificationMixin,
 ):

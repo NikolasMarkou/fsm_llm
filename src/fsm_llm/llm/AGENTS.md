@@ -28,7 +28,6 @@ Purpose: The one LLM layer: the provider-neutral `LLMInterface`, its LiteLLM imp
 | `providers/` | The LiteLLM implementation; its `__init__.py` imports nothing |
 | `providers/litellm.py` | `LiteLLMInterface`, the one `import litellm` with its environment guard, the bindings `completion`, `acompletion`, `get_supported_openai_params`, and `_send` and `_asend` |
 | `providers/request.py` | `RequestMixin._build_call_params` (the one request builder), `_connection_params` and the model checks shared with the embedder |
-| `providers/send.py` | `SendMixin`: what surrounds one provider call (usage meter, observer, cut-off warning) |
 | `providers/call.py` | `CallMixin._amake_llm_call` (the provider call, recovery from a reasoning trace), `_SYNC_TWINS`, `warn_bypassed_twins` |
 | `providers/reply.py` | `_completion_response` (the reader of a `complete` reply), `decode_tool_arguments`, `is_malformed_tool_call_error` |
 | `providers/embedder.py` | `LiteLLMEmbedder` (`embed`, `aembed`), with its own usage counters and no observer |

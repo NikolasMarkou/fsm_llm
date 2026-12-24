@@ -349,9 +349,7 @@ class TestOneBodyPerMethod:
         parsers = [
             c for c in _calls(defs["agenerate_response"]) if c.startswith("_parse")
         ]
-        assert (
-            parsers == ["_parse_response_generation_response"] * 2
-        )  # first read, retry
+        assert parsers == ["_parse_response_generation_response"]
 
 
 _SRC = Path(__file__).resolve().parents[2] / "src/fsm_llm"

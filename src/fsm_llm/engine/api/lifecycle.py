@@ -22,7 +22,7 @@ from .notices import drop_inbox
 from .surface import _ApiSurface
 
 if TYPE_CHECKING:
-    from .stack import FSMStackFrame
+    pass
 
 # Bound of the per-API cache of ended-conversation snapshots (oldest evicted).
 MAX_ENDED_CONVERSATIONS_CACHE = 10_000
@@ -105,22 +105,6 @@ class LifecycleMixin(_ApiSurface):
             [],
         )
 
-    def _frame_instance_present(self, frame_id: str) -> bool:
-        """True if the FSMManager still holds ``frame_id``'s instance. After a
-        failed end this means the end was refused and nothing was torn down."""
-        return self.fsm_manager.has_instance(frame_id)
-
-    def _drop_ended_frames(
-        self, conversation_id: str, ended: set[str]
-    ) -> list[tuple[FSMStackFrame, FSMStackFrame, int]]:
-        """Remove already-ended frames from a conversation's live stack.
-
-        Returns ``(frame, parent, depth)`` for each frame it removed, top first, where ``depth``
-        is the stack length right after that frame's removal (the depth its ``stack/pop`` logs)."""
-        if not ended:
-            return []
-        return frame_stacks(self).drop(conversation_id, ended)
-
     @api_errors("Error in end_conversation", "Failed to end conversation")
     def end_conversation(self, conversation_id: str) -> None:
         """End a conversation and clean up every FSM in its stack.
@@ -165,8 +149,8 @@ class LifecycleMixin(_ApiSurface):
                 self.fsm_manager.end_conversation(frame_id)
                 ended.add(frame_id)
             except Exception as e:
-                if self._frame_instance_present(frame_id):
-                    dropped = self._drop_ended_frames(conversation_id, ended)
+                if self.fsm_manager.has_instance(frame_id):
+                    dropped = frame_stacks(self).drop(conversation_id, ended)
                     # The frames above the refusing one are gone, and they leave the way a
                     # popped frame does (`_pop`): marks and temp
                     # defs through the one cleanup, then one `stack/pop` per frame, top first. The pop

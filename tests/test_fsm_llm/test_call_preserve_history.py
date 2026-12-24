@@ -2,7 +2,7 @@
 
 ``preserve_history`` (default false) makes the pushed child frame one that STARTS with the caller's exchanges as its conversation history (its
 prompts render them in the normal history section, under the history cap; no internal key holds
-them) and the pop adds ``_sub_conversation_summary`` to the caller. A frame target takes it (a ``choose`` target
+them). A frame target takes it (a ``choose`` target
 too); a tool has no history to receive, so a call that resolves to one ends ``failed/push_failed``
 and the tool never runs (the loader cannot know, resolution is at run time). A restart rebuilds
 the frame from what its push logged, flag included. A model never writes it (V7 and G5).
@@ -22,25 +22,11 @@ from tests.test_fsm_llm.test_call_settle import (
     _TARGET,
     _answering,
     _child_definition,
-    _flow,
     _initial_call,
     _Resolver,
 )
 from tests.test_fsm_llm.test_call_state import _call, _parent
 from tests.test_fsm_llm.test_one_graph_call_revisit import _definition as _loop
-
-_SUMMARY = "_sub_conversation_summary"
-
-
-async def _pushed(**config: Any):
-    """A parent that greets, takes one user message and enters the call state: the child is
-    pushed and has not run yet (it is c1 of three states)."""
-    flow = await _flow(
-        arrive=True, config=_call(**config), steps=2, speaks="child says"
-    )
-    await flow.api.aconverse("hello there", flow.cid)
-    assert flow.depth() == 2
-    return flow
 
 
 def _speaking(name: str) -> dict[str, Any]:
@@ -140,11 +126,9 @@ def _api(log: EventLog) -> API:
 
 
 class TestARestartKeepsTheFlag:
-    def test_resume_and_fork_rebuild_the_frame_with_the_flag_and_the_pop_summarises(
-        self, tmp_path: Path
-    ):
-        """The push logs ``preserve_history`` and ``resume`` and ``fork`` read it back, so a
-        restored frame still summarises into its parent at the pop. Kills: a restore that
+    def test_resume_and_fork_rebuild_the_frame_with_the_flag(self, tmp_path: Path):
+        """The push logs ``preserve_history`` and ``resume`` and ``fork`` read it back, and the
+        restored conversation runs to its end. Kills: a restore that
         rebuilds the frame with the default."""
         root = tmp_path / "log"
         with EventLog(root) as log:
@@ -168,6 +152,4 @@ class TestARestartKeepsTheFlag:
             assert resumed.conversation_stacks[forked][1].preserve_history is True
             for conversation in (cid, forked):
                 resumed.run_until_terminal(conversation, max_steps=10)
-                frame = resumed.conversation_stacks[conversation][0].conversation_id
-                raw = resumed.fsm_manager.copy_raw_context_data(frame)
-                assert raw[_SUMMARY]["fsm_type"] == "Child"
+                assert resumed.has_conversation_ended(conversation)

@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from fsm_llm.core.definitions.limits import (
@@ -27,7 +26,6 @@ from fsm_llm.engine.kinds.targets import (
 )
 
 __all__ = [
-    "ToolShape",
     "ToolSource",
     "check_approver",
     "check_tools",
@@ -140,22 +138,11 @@ def tool_id_problem(name: str) -> str | None:
     return None
 
 
-@dataclass(frozen=True)
-class ToolShape:
-    """A ``ToolDefinition`` read as an executable contract (``describe_tool``)."""
-
-    name: str
-    inputs: tuple[str, ...]
-    optional_inputs: tuple[str, ...]
-    requires_approval: bool
-    template_identity: str
-
-
 def _jsonable(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
 
 
-def describe_tool(definition: Any) -> ToolShape:
+def describe_tool(definition: Any) -> ResolvedPrimitive:
     """The ONE reading of a ``ToolDefinition`` as an executable contract.
 
     The template identity is the ``canonical_digest`` of the definition's claims and the
@@ -191,7 +178,7 @@ def describe_tool(definition: Any) -> ToolShape:
             "fsm_llm": IDENTITY_FORMAT,
         }
     )
-    return ToolShape(
+    return ResolvedPrimitive(
         name=definition.name,
         inputs=tuple(n for n in names if n in required),
         optional_inputs=tuple(n for n in names if n not in required),
@@ -208,14 +195,7 @@ def primitive_of(tools: ToolSource, name: str) -> ResolvedPrimitive | None:
         definition = tools.get(name)
     except Exception:  # ToolNotFoundError of a ToolRegistry: not a tool of this source
         return None
-    shape = describe_tool(definition)
-    return ResolvedPrimitive(
-        name=shape.name,
-        template_identity=shape.template_identity,
-        inputs=shape.inputs,
-        optional_inputs=shape.optional_inputs,
-        requires_approval=shape.requires_approval,
-    )
+    return describe_tool(definition)
 
 
 class NoTargets:

@@ -183,7 +183,7 @@ fsm_llm.FSMInstance class(BaseModel)
   field last_response_generation: ResponseGenerationResponse | None = None
   field ended_result: StateResult | None = None
 fsm_llm.FSMManager class
-  def __init__(self, fsm_loader: Callable[[str], FSMDefinition] = load_fsm_definition, llm_interface: LLMInterface | None = None, data_extraction_prompt_builder: DataExtractionPromptBuilder | None = None, response_generation_prompt_builder: ResponseGenerationPromptBuilder | None = None, field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None, transition_evaluator: TransitionEvaluator | None = None, max_history_size: int = 5, max_message_length: int = 1000, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None)
+  def __init__(self, fsm_loader: Callable[[str], FSMDefinition] = load_fsm_definition, llm_interface: LLMInterface | None = None, transition_evaluator: TransitionEvaluator | None = None, max_history_size: int = 5, max_message_length: int = 1000, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None)
   def aadvance(self, conversation_id: str, log: Any = None) -> AdvanceResult
   def advance(self, conversation_id: str, log: Any = None) -> AdvanceResult
   def aprocess_message(self, conversation_id: str, message: str, log: Any = None) -> str

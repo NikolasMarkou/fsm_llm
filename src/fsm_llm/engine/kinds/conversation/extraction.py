@@ -8,8 +8,17 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from fsm_llm.constants import PROVENANCE_METADATA_KEY
+from fsm_llm.aio import acall
+from fsm_llm.constants import (
+    CONTEXT_KEY_AGENT_TRACE,
+    PROVENANCE_METADATA_KEY,
+    has_internal_prefix,
+    is_forbidden_context_entry,
+)
+from fsm_llm.context import clean_context_keys
+from fsm_llm.context.layout import sanitize_text_for_prompt
 from fsm_llm.core.definitions import (
+    BulkExtractionRequest,
     ClassificationExtractionConfig,
     DataExtractionResponse,
     FieldExtractionConfig,
@@ -21,10 +30,11 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.state_kinds import classified
 from fsm_llm.llm.ollama import is_ollama_model
+from fsm_llm.llm.purpose import role_scope
 from fsm_llm.logging import logger
+from fsm_llm.runtime import allm_call
 
-from ..records import _is_agent_managed, _value_digest
-from .bulk import _BulkFailed
+from ..records import _is_agent_managed, _record_provenance, _value_digest
 from .surface import _ConversationSurface
 
 _BulkVerdict = Literal["add", "correct", "reject", "skip"]
@@ -94,6 +104,16 @@ class _PassState:
                 self.extracted[result.field_name] = result.value
                 self.field_values[result.field_name] = result.value
                 self.confidences.append(result.confidence)
+
+
+class _BulkFailed(dict):
+    """Empty marker returned by ``_abulk_extract_from_instructions`` when the
+    bulk call raised. It compares equal to ``{}`` and is falsy, so every caller
+    still sees "nothing extracted"; the call sites read ``isinstance`` first.
+
+    The flag is this marker class: never a ``(dict, bool)`` return or out-parameter,
+    a ``context.metadata`` entry or a ``rejected_corrections`` key.
+    """
 
 
 class ConversationExtractionMixin(_ConversationSurface):
@@ -420,3 +440,204 @@ class ConversationExtractionMixin(_ConversationSurface):
             elif verdict == "reject":
                 ps.rejected[key] = value
                 log.debug(f"Bulk correction rejected: {key}")
+
+    async def _abulk_extract_from_instructions(
+        self,
+        instance: FSMInstance,
+        user_message: str | None,
+        state: State,
+        conversation_id: str,
+    ) -> dict[str, Any]:
+        """One bulk call over the state's ``extraction_instructions``.
+
+        Returns the extracted key-value pairs, without empty values and without the keys this
+        channel may not write: handler-only, internal-prefixed, secret-looking and the agent
+        marker. ``user_message`` of ``None`` builds the prompt from the context the state may
+        read and the recent conversation; the request carries ``None``, never ``""``.
+
+        Any exception from the call (a cut reply that does not parse included) is a WARNING
+        and the return is the ``_BulkFailed`` marker, so the turn goes on with
+        ``extraction_failed=True``.
+        """
+        log = logger.bind(conversation_id=conversation_id)
+        prompt_context: dict[str, Any] | None = None
+
+        if user_message is None:
+            # With no message the context is rendered into this prompt through the read_keys scope and the prompt security filter, never dumped raw; the bulk call is not skipped.
+            prompt_context = self._services._apply_context_scope(
+                instance.context.get_user_visible_data(),
+                state,
+                conversation_id,
+                role=self._services.role_for(instance, state),
+            )
+            source_sections = self._services.data_extraction_prompt_builder.build_extraction_source_sections(
+                instance, prompt_context
+            )
+            source = "\n".join(source_sections).rstrip() or "(no context available)"
+            subject = "the current context and the recent conversation below"
+            source_block = (
+                "There is no user message. Extract only from this context "
+                f"and conversation:\n{source}"
+            )
+            present_in = "the context or the conversation above"
+        else:
+            subject = "the user's message"
+            source_block = f"User message: {sanitize_text_for_prompt(user_message)}"
+            present_in = "the user's message"
+        form = state.conversation
+        prompt = (
+            f"Extract information from {subject}.\n\n"
+            f"Instructions: {form.extraction_instructions if form else None}\n\n"
+            f"{source_block}\n\n"
+            f'Respond with JSON: {{"extracted_data": {{"key": "value", ...}}, '
+            f'"confidence": 0.95, "reasoning": "..."}}\n\n'
+            f"Only include keys for information actually present in "
+            f"{present_in}. Use descriptive snake_case key names."
+        )
+
+        # Outside the `try`: a role the catalog cannot serve is a loud error, never a failed
+        # bulk pass.
+        llm = self._services.llm_for(instance, state)
+
+        # Bulk extraction goes through the public `extract_bulk_data` of the interface, never a cast and a private call of one concrete class.
+        try:
+            request = BulkExtractionRequest.checked(
+                system_prompt=prompt,
+                user_message=user_message,
+                prompt_context=prompt_context,
+            )
+            with role_scope(self._services.role_label(instance, state)):
+                async with allm_call(llm, "data_extraction", request) as call:
+                    response = await acall(llm, "extract_bulk_data", request)
+                    await call.aresponse(response)
+            # `extract_bulk_data` returns the extraction verbatim: the None and empty values
+            # are dropped here.
+            # User text steers this channel, so it never plants the agent marker, a secret-named, internal-prefixed or handler-only key; declared names get no exemption.
+            handler_only = self._handler_only_keys(instance)
+            return {
+                k: v
+                for k, v in response.extracted_data.items()
+                if v is not None
+                and v != ""
+                and v != {}
+                and k != CONTEXT_KEY_AGENT_TRACE
+                and k not in handler_only
+                and not has_internal_prefix(k)
+                and not is_forbidden_context_entry(k, v)
+            }
+        except Exception as e:
+            log.warning(f"Bulk extraction fallback failed: {e}")
+            # A failed call is not "nothing to extract": return the marker, see _BulkFailed.
+            return _BulkFailed()
+
+    async def _aextract_after_transition(
+        self,
+        instance: FSMInstance,
+        user_message: str | None,
+        conversation_id: str,
+        extraction_response: DataExtractionResponse,
+        previous_state: str | None,
+        new_state: State,
+    ) -> None:
+        """Post-transition extraction of a conversation state (the conversation
+        executor's ``aafter_transition``).
+
+        Re-extracts in ``new_state`` what the same user message holds for it (missing
+        field keys, unset classification fields, or a full re-run on a revisit) and
+        folds the result into ``extraction_response`` and the context. An extraction
+        failure is logged and swallowed (the
+        transition is already committed).
+        """
+        log = logger.bind(conversation_id=conversation_id)
+        # The target state may read a handler-only key; the post-transition pass must not ask the extractor for it either.
+        handler_only = self._handler_only_keys(instance)
+        new_configs = [
+            c
+            for c in self._build_field_configs_from_state(new_state)
+            if c.field_name not in handler_only
+        ]
+        missing_configs = [
+            c for c in new_configs if instance.context.data.get(c.field_name) is None
+        ]
+        # A transition into a state whose config-covered keys are set WITH provenance re-runs its Pass 1 so a correction lands; keys are never cleared, a self-loop is no revisit.
+        prov_now = instance.context.metadata.get(PROVENANCE_METADATA_KEY, {})
+        revisit = (
+            previous_state != instance.current_state
+            and new_state.conversation is not None
+            and bool(new_state.conversation.extraction_instructions)
+            and not new_state.conversation.classification_extractions
+            and any(
+                c.field_name in prov_now
+                and instance.context.data.get(c.field_name) is not None
+                for c in new_configs
+            )
+        )
+        # Each still-unset classification field of a different, non-agent new state is classified once; classification-owning states stay out of the `revisit` re-run.
+        # A framework `result_key` is closed to classification here as in Pass 1; an author-listed `handler_only_keys` entry is not, so no `handler_only` filter here.
+        class_configs = (
+            [
+                c
+                for c in self._classification_configs(new_state, instance)
+                if instance.context.data.get(c.field_name) is None
+            ]
+            if previous_state != instance.current_state
+            else []
+        )
+        if revisit or missing_configs or class_configs:
+            log.debug(
+                f"Post-transition extraction in "
+                f"'{instance.current_state}' for "
+                f"{'re-run' if revisit else [c.field_name for c in missing_configs]}"
+                f" + classification {[c.field_name for c in class_configs]}"
+            )
+            try:
+                post_data: dict[str, Any] = {}
+                if revisit:
+                    again = await self._aexecute_data_extraction(
+                        instance, user_message, conversation_id
+                    )
+                    post_data = dict(again.extracted_data)
+                    extraction_response.rejected_corrections.update(
+                        again.rejected_corrections
+                    )
+                    extraction_response.extraction_failed |= again.extraction_failed
+                    # the re-run overwrote the turn's response on the instance
+                    instance.last_extraction_response = extraction_response
+                elif missing_configs:
+                    post_results = await self._aexecute_field_extractions(
+                        instance, user_message, missing_configs, conversation_id
+                    )
+                    for result in post_results:
+                        if result.is_valid and result.value is not None:
+                            post_data[result.field_name] = result.value
+                if class_configs:
+                    # Classify the still-unset classification fields of the new state, once.
+                    post_data.update(
+                        await self._aexecute_classification_extractions(
+                            new_state,
+                            user_message,
+                            instance,
+                            conversation_id,
+                            configs_override=class_configs,
+                        )
+                    )
+
+                if post_data:
+                    post_data = clean_context_keys(post_data, conversation_id)
+                    if post_data:
+                        instance.context.update(post_data)
+                        # Record provenance at this commit site: a later bulk correction may overwrite only what the pipeline itself extracted.
+                        _record_provenance(instance, post_data)
+                        extraction_response.extracted_data.update(post_data)
+                # Drop a rejected entry only when the stored value now equals it (this re-extraction applied it); never by key: a still-refused value stays listed.
+                rej = extraction_response.rejected_corrections
+                for key in [
+                    k
+                    for k, v in rej.items()
+                    if k in instance.context.data
+                    and str(v).strip().lower()
+                    == str(instance.context.data[k]).strip().lower()
+                ]:
+                    del rej[key]
+            except Exception as e:
+                log.warning(f"Post-transition extraction failed (non-fatal): {e}")

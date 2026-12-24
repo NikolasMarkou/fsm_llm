@@ -468,8 +468,7 @@ class CallStateConfig(CallApplication):
     ``max_steps`` and ``max_seconds`` bound the call
     (the budget of the pushed frame). ``preserve_history`` (5.0, default false) hands the
     child frame the caller's history: the child starts with the caller's
-    exchanges as its conversation history and the pop adds a
-    ``_sub_conversation_summary`` to the caller. It applies to a FRAME target (a ``choose``
+    exchanges as its conversation history. It applies to a FRAME target (a ``choose``
     target included); a call that resolves to a tool has no history to give and ends
     ``failed/push_failed`` (the target is known only at run time, so the loader cannot say).
     ``spawn`` (5.0, default false) starts the target as a run of its OWN

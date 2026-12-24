@@ -46,56 +46,17 @@ class Pass2Mixin(_PipelineSurface):
         record_cut_off(instance, said)
         return text
 
-    # ----------------------------------------------------------
-    # Initial response generation
-    # ----------------------------------------------------------
-
     async def agenerate_initial_response(
         self, instance: FSMInstance, conversation_id: str
     ) -> str:
-        """Generate initial response for conversation start (no extraction/transition).
+        """The greeting of a conversation start (no extraction, no transition).
 
-        Returns the empty string, with no LLM call and nothing appended to the
-        history, when the initial state is silent.
+        The empty string, with no model call and nothing in the history, when the initial
+        state is silent.
         """
-        log = logger.bind(conversation_id=conversation_id)
-
-        current_state = self.get_state(instance, conversation_id)
-
-        say_text = kind_of(current_state).say_text(current_state, instance.context.data)
-        if say_text is not None:
-            log.debug("Static initial reply (say): no model call")
-            return self._say_reply(instance, say_text)
-
-        if _is_silent(current_state):
-            # A silent initial state makes no LLM call, appends nothing and returns no
-            # text: a greeting here would put prose in history before any tool ran.
-            log.debug("Silent initial state: no response")
-            return ""
-
-        # The greeting has no extraction response and no user message: the
-        # builder takes `None` for both.
-        request = self._build_response_request(
-            instance, current_state, conversation_id, None, None, False, None
-        )
-
-        llm = self.llm_for(instance, current_state)
-        with role_scope(self.role_label(instance, current_state)):
-            async with allm_call(llm, "greeting", request) as call:
-                response: ResponseGenerationResponse = await acall(
-                    llm, "generate_response", request
-                )
-                await call.aresponse(response)
-        instance.last_response_generation = response
-        instance.context.conversation.add_system_message(response.message)
-        record_cut_off(instance, response)
-
-        log.info("Generated initial response")
-        return response.message
-
-    # ----------------------------------------------------------
-    # Pass 2: Response generation
-    # ----------------------------------------------------------
+        reply = await self._areply(instance, conversation_id, "greeting")
+        logger.bind(conversation_id=conversation_id).info("Generated initial response")
+        return reply or ""
 
     async def _execute_response_generation_pass(
         self,
@@ -106,14 +67,29 @@ class Pass2Mixin(_PipelineSurface):
         previous_state: str | None,
         conversation_id: str,
     ) -> str | None:
-        """Execute Pass 2: Response Generation based on final state.
+        """Pass 2: the reply from the state the turn landed in, ``None`` for a silent one."""
+        return await self._areply(
+            instance,
+            conversation_id,
+            "response_generation",
+            user_message,
+            extraction_response,
+            transition_occurred,
+            previous_state,
+        )
 
-        Returns the reply text, or ``None`` when the turn ended on a silent
-        state (no LLM call is made and nothing is appended to the history).
-        """
+    async def _areply(
+        self,
+        instance: FSMInstance,
+        conversation_id: str,
+        call_type: str,
+        user_message: str | None = None,
+        extraction_response: DataExtractionResponse | None = None,
+        transition_occurred: bool = False,
+        previous_state: str | None = None,
+    ) -> str | None:
+        """What the current state says: its static text, else one model call."""
         log = logger.bind(conversation_id=conversation_id)
-        log.debug("Executing response generation pass")
-
         current_state = self.get_state(instance, conversation_id)
 
         say_text = kind_of(current_state).say_text(current_state, instance.context.data)
@@ -138,7 +114,7 @@ class Pass2Mixin(_PipelineSurface):
 
         llm = self.llm_for(instance, current_state)
         with role_scope(self.role_label(instance, current_state)):
-            async with allm_call(llm, "response_generation", request) as call:
+            async with allm_call(llm, call_type, request) as call:
                 response: ResponseGenerationResponse = await acall(
                     llm, "generate_response", request
                 )
@@ -146,8 +122,6 @@ class Pass2Mixin(_PipelineSurface):
         instance.last_response_generation = response
         instance.context.conversation.add_system_message(response.message)
         record_cut_off(instance, response)
-
-        log.debug("Response generation pass completed")
         return response.message
 
     def _build_response_request(

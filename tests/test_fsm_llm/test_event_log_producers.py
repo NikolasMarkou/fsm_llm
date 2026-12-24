@@ -1083,14 +1083,13 @@ class TestEverySiteIsWrapped:
         unlogged = [(p.name, line) for p, line, wrapped in sites if not wrapped]
         assert unlogged == []
 
-    def test_the_sweep_finds_the_six_sites(self):
+    def test_the_sweep_finds_the_five_sites(self):
         names = sorted(p.name for p, _, _ in self._sites())
         assert names == [
-            "bulk.py",
             "classification.py",
+            "extraction.py",
             "fields.py",
             "llm.py",
-            "pass2.py",
             "pass2.py",
         ]
 

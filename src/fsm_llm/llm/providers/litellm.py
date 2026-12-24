@@ -13,7 +13,8 @@ import asyncio
 import json
 import os
 import threading
-import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 # Import litellm with LITELLM_MODE=PRODUCTION (it loads a `.env` otherwise) and restore the environment after; keep this at the one import site.
@@ -36,6 +37,7 @@ finally:
     if _LITELLM_MODE_PREVIOUS is None:
         os.environ.pop("LITELLM_MODE", None)
 del _LITELLM_MODE_PREVIOUS
+
 
 from fsm_llm.aio import SYNC, acall, run_sync
 from fsm_llm.constants import (
@@ -61,6 +63,12 @@ from fsm_llm.llm.interface import (
     LLMInterface,
 )
 from fsm_llm.llm.json_extraction import recover_json_object
+from fsm_llm.llm.observer import (
+    SendHandle,
+    abegin_send,
+    aend_send,
+    fail_send,
+)
 from fsm_llm.llm.parsing import (
     _GENERIC_FALLBACK_MESSAGE,
     ParseMixin,
@@ -71,13 +79,12 @@ from fsm_llm.llm.parsing import (
 from fsm_llm.llm.text import (
     strip_think_and_fences,
 )
-from fsm_llm.llm.usage import _Metered
+from fsm_llm.llm.usage import _meter_of, _Metered, _UsageMeter, usage_kind
 from fsm_llm.logging import logger
 
 from .call import CallMixin, warn_bypassed_twins
 from .reply import _completion_response, is_malformed_tool_call_error
 from .request import RequestMixin, _checked_model, _warn_reserved_kwargs
-from .send import SendMixin
 
 # Guards apology_retry_count at module level, never in __init__: tests build LiteLLMInterface through __new__.
 _APOLOGY_COUNT_LOCK = threading.Lock()
@@ -93,9 +100,28 @@ _BULK_ENVELOPE_KEYS = frozenset({"confidence", "reasoning"})
 litellm.suppress_debug_info = True
 
 
-class LiteLLMInterface(
-    RequestMixin, ParseMixin, CallMixin, SendMixin, LLMInterface, _Metered
-):
+def _messages(request: Any) -> list[dict[str, str | None]]:
+    """The two messages of a request that holds one system prompt and one user message."""
+    return [
+        {"role": "system", "content": request.system_prompt},
+        {"role": "user", "content": request.user_message},
+    ]
+
+
+@contextmanager
+def _provider_errors(what: str) -> Iterator[None]:
+    """The error boundary of a provider call: every failure of the call or of reading its
+    reply is an ``LLMResponseError`` that starts with *what*, chained from its cause."""
+    try:
+        yield
+    except LLMResponseError:
+        raise
+    except Exception as e:
+        logger.error(f"{what}: {e!s}")
+        raise LLMResponseError(f"{what}: {e!s}") from e
+
+
+class LiteLLMInterface(RequestMixin, ParseMixin, CallMixin, LLMInterface, _Metered):
     """The LiteLLM implementation of ``LLMInterface``, for any provider litellm routes.
 
     Each ``a*`` method is the one body and the sync name is ``run_sync`` over it. Every
@@ -188,37 +214,25 @@ class LiteLLMInterface(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
         """The async twin of ``generate_response`` and its one body (the apology retry too)."""
-        try:
-            start_time = time.time()
 
-            logger.debug(f"Generating response with {self.model}")
-            logger.debug(
-                f"Final state context: current state, transition: {request.transition_occurred}"
-            )
-
-            messages: list[dict[str, str | None]] = [
-                {"role": "system", "content": request.system_prompt},
-                {"role": "user", "content": request.user_message},
-            ]
-
+        async def ask() -> ResponseGenerationResponse:
             response = await acall(
                 self,
                 "_make_llm_call",
-                messages,
+                _messages(request),
                 "response_generation",
                 response_format=request.response_format,
                 temperature=request.temperature,
             )
-            response_time = time.time() - start_time
-
-            logger.debug(f"Response generation completed in {response_time:.2f}s")
-
-            parsed = _flag_cut_off(
+            return _flag_cut_off(
                 self._parse_response_generation_response(
                     response, structured=request.response_format is not None
                 ),
                 response,
             )
+
+        with _provider_errors("Response generation failed"):
+            parsed = await ask()
             # The apology means nothing usable came back: retry once and return that result, no loop, and never retry on any other outcome.
             if parsed.message == _GENERIC_FALLBACK_MESSAGE:
                 logger.warning(
@@ -227,32 +241,10 @@ class LiteLLMInterface(
                 with _APOLOGY_COUNT_LOCK:
                     self.apology_retry_count += 1
                 try:
-                    retried = await acall(
-                        self,
-                        "_make_llm_call",
-                        messages,
-                        "response_generation",
-                        response_format=request.response_format,
-                        temperature=request.temperature,
-                    )
-                    return _flag_cut_off(
-                        self._parse_response_generation_response(
-                            retried, structured=request.response_format is not None
-                        ),
-                        retried,
-                    )
+                    return await ask()
                 except Exception as retry_error:
                     logger.warning(f"Response generation retry failed: {retry_error!s}")
             return parsed
-
-        except LLMResponseError:
-            raise
-        except Exception as e:
-            # Broad catch is intentional: wraps any litellm/network/parsing
-            # error into LLMResponseError at the system boundary.
-            error_msg = f"Response generation failed: {e!s}"
-            logger.error(error_msg)
-            raise LLMResponseError(error_msg) from e
 
     def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
         """Extract a single specific field from user input."""
@@ -262,45 +254,17 @@ class LiteLLMInterface(
         self, request: FieldExtractionRequest
     ) -> FieldExtractionResponse:
         """The async twin of ``extract_field`` and its one body."""
-        try:
-            start_time = time.time()
-
-            logger.debug(
-                f"Extracting field '{request.field_name}' "
-                f"(type={request.field_type}) with {self.model}"
-            )
-
-            messages: list[dict[str, str | None]] = [
-                {"role": "system", "content": request.system_prompt},
-                {"role": "user", "content": request.user_message},
-            ]
-
+        with _provider_errors(f"Field extraction failed for '{request.field_name}'"):
             response = await acall(
                 self,
                 "_make_llm_call",
-                messages,
+                _messages(request),
                 "field_extraction",
                 response_format=self._typed_field_format(request.field_type),
             )
-            response_time = time.time() - start_time
-
-            logger.debug(
-                f"Field extraction for '{request.field_name}' "
-                f"completed in {response_time:.2f}s"
-            )
-
             return _flag_cut_off(
                 self._parse_field_extraction_response(response, request), response
             )
-
-        except LLMResponseError:
-            raise
-        except Exception as e:
-            # Broad catch is intentional: wraps any litellm/network/parsing
-            # error into LLMResponseError at the system boundary.
-            error_msg = f"Field extraction failed for '{request.field_name}': {e!s}"
-            logger.error(error_msg)
-            raise LLMResponseError(error_msg) from e
 
     def extract_bulk_data(
         self, request: BulkExtractionRequest
@@ -322,13 +286,10 @@ class LiteLLMInterface(
         self, request: BulkExtractionRequest
     ) -> DataExtractionResponse:
         """The async twin of ``extract_bulk_data`` and its one body."""
-        try:
-            messages: list[dict[str, str | None]] = [
-                {"role": "system", "content": request.system_prompt},
-                {"role": "user", "content": request.user_message},
-            ]
-
-            response = await acall(self, "_make_llm_call", messages, "data_extraction")
+        with _provider_errors("Bulk data extraction failed"):
+            response = await acall(
+                self, "_make_llm_call", _messages(request), "data_extraction"
+            )
             content = response.choices[0].message.content
 
             if isinstance(content, str):
@@ -381,16 +342,6 @@ class LiteLLMInterface(
             return DataExtractionResponse(
                 extracted_data=extracted, confidence=confidence
             )
-
-        except LLMResponseError:
-            raise
-        except Exception as e:
-            # Broad catch is intentional: wraps any litellm/network/parsing
-            # error into LLMResponseError at the system boundary, matching
-            # extract_field's error boundary above.
-            error_msg = f"Bulk data extraction failed: {e!s}"
-            logger.error(error_msg)
-            raise LLMResponseError(error_msg) from e
 
     def complete(self, request: CompletionRequest) -> CompletionResponse:
         """Send one completion through the shared builder and read the reply.
@@ -485,3 +436,54 @@ class LiteLLMInterface(
         result = get_supported_openai_params(model=self.model)
         self._supported_params_memo = (self.model, result)
         return result
+
+    async def _abegin_send(
+        self, call_params: dict[str, Any], call_type: str
+    ) -> tuple[str, _UsageMeter, SendHandle | None]:
+        """What comes BEFORE the provider call: the usage kind, the meter, the observer token.
+
+        ``abegin_send`` fails closed, so a refusing observer stops the call before it
+        is made.
+        """
+        # The usage meter is per instance and fed by the send family only: no process-global counter, no counting in public methods.
+        kind, meter = usage_kind(call_type), _meter_of(self)
+        token = await abegin_send(call_params, call_type=call_type)
+        return kind, meter, token
+
+    def _failed_send(
+        self,
+        meter: _UsageMeter,
+        kind: str,
+        token: SendHandle | None,
+        exc: BaseException,
+    ) -> None:
+        """A request that raised: one call and one error on the meter, then the observer."""
+        meter.record_error(kind)
+        fail_send(token, exc)
+
+    async def _afinished_send(
+        self,
+        meter: _UsageMeter,
+        kind: str,
+        token: SendHandle | None,
+        call_params: dict[str, Any],
+        call_type: str,
+        response: Any,
+    ) -> Any:
+        """A request that returned: the meter, the observer, the cut-off warning; the reply."""
+        meter.record(kind, response)
+        await aend_send(token, response)
+        return self._warn_if_cut(call_params, call_type, response)
+
+    def _warn_if_cut(
+        self, call_params: dict[str, Any], call_type: str, response: Any
+    ) -> Any:
+        # finish_reason "length" is read here, once per reply: warn, never raise, and never add a second check beside this one.
+        if _finish_reason(response) == FINISH_REASON_LENGTH:
+            logger.warning(
+                f"Reply from '{call_params.get('model', self.model)}' "
+                f"({call_type}) was cut off at "
+                f"max_tokens={call_params.get('max_tokens')}; raise max_tokens "
+                "(or LLM_MAX_TOKENS) if the full reply is needed"
+            )
+        return response
