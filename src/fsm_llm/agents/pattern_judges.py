@@ -204,8 +204,7 @@ def native_clean(final_context: dict[str, Any]) -> None:
     if llm_reply(final_context.get(_N.MODEL_REPLY)).get("calls"):
         del final_context[_N.MODEL_REPLY]
     final_context.setdefault(ContextKeys.AGENT_TRACE, final_context.get(_N.TRACE, []))
-    if cut := final_context.get(_N.CUT):
-        final_context[CONTEXT_KEY_CUT_OFF] = cut
+    final_context[CONTEXT_KEY_CUT_OFF] = final_context.get(_N.CUT) or {}
     for key in (
         _N.FORCED_REPLY,
         _N.TRACE,

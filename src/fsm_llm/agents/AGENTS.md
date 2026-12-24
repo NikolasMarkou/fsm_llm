@@ -15,7 +15,7 @@ Purpose: the agent library of FSM-LLM. An agent pattern is a JSON document (a gr
 | Path | Holds |
 | --- | --- |
 | `__init__.py`, `agent.py` | The facade. `create_agent(pattern, tools, *, registry, **settings)` and `Agent` (`run`, `arun`, `parsed`, `as_executable`). `Agent._prepare_run` is the one builder of a run and of a frame. `__init__.py` registers the lazy `agents` executable source and the `pattern` executable kind and loads no pattern file |
-| `agent_context.py`, `agent_hitl.py`, `agent_verdict.py`, `outcome.py` | The mixins of `Agent`: interface, run context and seed; the HITL predicate and the two refusals; the finish seam (answer, status, outputs, detail); the one success rule `outcome.run_outcome` |
+| `agent_context.py`, `agent_hitl.py`, `agent_verdict.py`, `outcome.py` | The mixins of `Agent`: interface, run context and seed; the HITL predicate and the two refusals; the finish seam (answer, status, outputs, detail); the success rule of `Agent`, `outcome.run_outcome` |
 | `settings.py`, `definitions.py`, `exceptions.py`, `run_guards.py`, `recording.py`, `prompts.py` | `AgentSettings` (behind `Agent.config`, not exported); `ChainStep`, `EvaluationResult` and the setting rules shared with `fsm_llm.meta`; `BudgetExhaustedError`, `AgentTimeoutError`; `RunScope` and the holder that carries a stop out of a sub-run; how a tool step is written down; the tool texts a document's variables take |
 | `patterns/*.json` | Pattern documents (data only): graph templates `react`, `parallel_react`, `rewoo`, `plan_execute`, `orchestrator`, `adapt`, `self_consistency`, `debate`, `maker_checker`, `evaluator_optimizer`, `prompt_chain`, `native_fc`, `swarm`, and presets that extend `react` (`reflexion`, `verified_react`, `auto_memory`, `code-review`, `summarize`, `data-extraction`) |
 | `pattern_files.py` | The loader of `patterns/`: `PATTERN_ORDER` (the only id list), `load_document`, `load_envelope` (checked, presets flattened, cached and shared: do not mutate) |
@@ -66,15 +66,15 @@ Documents:
 - The prompt text of a pattern is in its file, never in Python: a variable carries only what a run knows (its tools, its task, a persona).
 - A pattern file is canonical bytes: `json.dumps(doc, indent=2, ensure_ascii=True)` plus one final newline. `PATTERN_ORDER` equals the file stems on disk.
 - Variant patches address array items by index. Reordering the fields or the transitions of a state retargets them silently: check every variant of the file after a reorder.
-- `react.json` writes its loop edges once through a one-item `$each`. Do not read `body.fsm["states"]` of the file or move the edges into options.
+- `react.json` writes its loop edges and its verdict once through a one-item `$each` (`shared`). Do not read `body.fsm["states"]` of the file or move the edges into options.
 - `reflexion.json` is a preset over `react`: its graph is the `reflexion` variant of `react.json`, taken by a file whose `reflexion` option is on (`pattern_specs.is_reflexion_file`, never a caller's option). Do not copy the react states into a second file; `test_reflexion_instances.py` pins the digests of its instances.
 - A typed field always carries explicit `context_keys` from `loop_field_context_keys`: `None` puts the whole context, the unbounded `agent_trace` included, into every field prompt.
 - Do not name a typed field `field_name`, `confidence` or `reasoning`: they are keys of the extraction envelope, and an envelope-shaped reply then reads as no value (`llm/parsing.py`).
 - Flags are compared with `===`; a loop state keeps an unconditional lowest-priority fallback edge; a state that extracts and says nothing keeps empty `response_instructions` in its `conversation`, and one that only binds and routes has no form.
 
 Outcome and wire strings:
-- Success is computed in one place, `outcome.run_outcome` (plus the `pattern_judges.RULES` overrides). A forced stop ships its answer with a status that is not `ok`; `truncated` is never a success.
-- A document whose last state is silent ends each outcome in a terminal with its own `result`, so it says the same without `Agent` (`test_document_verdicts.py`). A pattern that ends in a speaking terminal declares none: only `Agent` tells its failed run.
+- A document states its own verdict in the `result` of its last state, so a plain `call` of it says what `Agent` says (`test_document_verdicts.py`). A speaking terminal computes it from the context and `last_reply`; a silent one may be split per outcome. A forced stop ships its answer with a status that is not `ok`; `truncated` is never a success.
+- `Agent` still derives its status in Python, `outcome.run_outcome` plus the `pattern_judges.RULES` overrides: a change of one verdict changes the other in the same commit.
 - A spent budget, a timeout and a cancel are values (`aborted/budget_spent`, `aborted/cancelled`), never exceptions out of `Agent.run`.
 - `StopReason` values, context-key values and state ids are wire strings: never rename one with an identifier. A new `StopReason` needs a row in `_STOP_REASON_CODES` of `core/codes.py`, and an entry in `FORCED_STOP_REASONS` when it is a forced stop. Write `.value` in messages.
 - `forced_stop_reason` stays a public key: `API.get_data` drops internal keys, and a forced pass would then read as success.

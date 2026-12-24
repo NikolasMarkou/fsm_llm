@@ -15,12 +15,14 @@ from pydantic import BaseModel
 from fsm_llm import API
 from fsm_llm.agents import Agent, ToolRegistry
 from fsm_llm.agents.run_guards import RunScope
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     CompletionResponse,
     FSMDefinition,
     ModelToolCall,
     definition_digest,
 )
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.adapters import FsmInstance, GraphExecutable
 from fsm_llm.engine.kinds.primitives import ToolTargets
@@ -135,6 +137,10 @@ class TestNativeFunctionCalling:
     def test_an_answer_cut_at_max_tokens_is_a_failed_run(self):
         assert self._status(_final("Par", finish_reason="length")) == "failed"
 
+    def test_a_whole_forced_turn_after_a_cut_answer_is_ok(self):
+        cut = _final("Par", finish_reason="length")
+        assert self._status(cut, _call(), force_final_tool="search") == "ok"
+
     def test_a_spent_turn_budget_is_an_aborted_run(self):
         assert self._status(_call(), _call(), max_iterations=2) == "aborted"
 
@@ -154,6 +160,14 @@ class _Cut(runs.ScriptedModel):
             "generated_output",
         )
         return found.model_copy(update={"truncated": cut})
+
+
+class _CutPlan(runs.ScriptedModel):
+    """The plan of the work was cut off; every reply is whole."""
+
+    def extract_field(self, request):
+        found = super().extract_field(request)
+        return found.model_copy(update={"truncated": request.field_name == "subtasks"})
 
 
 class _OnePattern(ToolTargets):
@@ -289,3 +303,15 @@ def test_a_whole_run_of_a_document_is_ok_for_a_plain_call(name):
     build = _BUILDS[name]
     llm = runs.ScriptedModel()
     assert _called(build(llm), llm) == ("ok", None)
+
+
+def test_a_cut_plan_does_not_fail_the_work_that_was_done_and_told_whole():
+    def build(llm):
+        return Agent(
+            "orchestrator",
+            worker_factory=lambda subtask: RunResult(status=Status.OK, answer="done"),
+            llm_interface=llm,
+        )
+
+    assert _called(build(llm := _CutPlan()), llm) == ("ok", None)
+    assert build(_CutPlan()).run(runs._TASK).detail["stop_reason"] == "evidence"

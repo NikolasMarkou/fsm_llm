@@ -201,7 +201,9 @@ class AgentVerdict:
                 None,
             )
         if source is None:
-            return bool(record.get("reply") or fields)
+            # a pattern that answers from executed work is judged on the reply alone, as its document is
+            by_work = self.envelope.body.agent_block.evidence_keys
+            return bool(record.get("reply") or (fields and not by_work))
         return any(key in fields for key in source)
 
     def _try_parse_structured_output(
