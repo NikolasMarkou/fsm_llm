@@ -38,7 +38,7 @@ Imports and laziness:
 
 Loader and checkers:
 
-- `FSMValidator.validate()` is never stricter than `FSMDefinition(**data)`. A load rule raises a plain `ValueError` from a model validator (a pydantic `Field(pattern=)` mismatch would pass the validator). A stricter rule goes in `verify/check.py`, `roles.py` or `team.py`. The allow-list of pydantic error types in `validator.py` stays an allow-list.
+- `FSMValidator.validate()` is never stricter than `FSMDefinition(**data)`. Whatever the loader refuses is an error, whatever its pydantic type. A stricter rule goes in `verify/check.py`, `roles.py` or `team.py`.
 - `validate()` runs no flow analysis. `CheckReport.load_errors`, not `is_valid`, is the save gate of `save_fsm`: a flow error never refuses a save.
 - Templates and derived forms expand before anything is validated, never at run time. `loaders.expand_if_template` is the one hook (template, then `synthesize`, then `retry`); `FSMDefinition` itself expands only the two derived forms and reads the legacy field. `FSMValidator`, `check_fsm` and the loader all call the hook, so each judges what will run.
 - A document with no `template` key is returned by the expander untouched, byte for byte. The expander is iterative and bounded by `MAX_EXPAND_*` in `constants.py`.

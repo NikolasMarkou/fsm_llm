@@ -351,8 +351,7 @@ def _unknown_type_validation_error(type_name="some_future_pydantic_error_type"):
       - `type_name`: any string. Callers should pass a name that is NOT a real
         pydantic error type, which is the whole point of the helper.
       - Returns: a `pydantic.ValidationError` whose single entry reports
-        `type_name`. Raising it from a patched `FSMDefinition` drives
-        `_validate_pydantic_schema` down its `else: add_warning` fail-safe branch.
+        `type_name`.
       - Failure mode: none -- `PydanticCustomError` accepts arbitrary type names,
         unlike `ValidationError.from_exception_data`, which raises
         `KeyError: Invalid error type` for anything outside pydantic's own table.
@@ -535,30 +534,24 @@ class TestValidatorAgreesWithFSMDefinition:
         )
         assert result.is_valid is False
 
-    def test_unknown_error_type_falls_through_to_warning(self):
-        """Fail-safe: an unrecognized/future pydantic error type must warn, not error.
-
-        The promotion set is an ALLOW-list, so a new pydantic version can never
-        make the validator accidentally stricter than the loader. Widening it to
-        cover `missing` must NOT have flipped it into a deny-list -- if it had,
-        this synthetic unknown type would be promoted to an error.
-
-        The stand-in is no longer `string_too_short` (now a promoted member of the allow-list);
-        only the stand-in changed.
-
-        The stand-in MUST be a name pydantic does not emit. Do NOT swap in a real
-        pydantic type name to "fix" a failure here: that silently converts this
-        test into a duplicate of the promotion tests and leaves the fail-safe
-        branch -- the HARD invariant that the validator can never become stricter
-        than the loader -- with no coverage at all.
-        """
+    def test_every_error_type_the_loader_raises_is_an_error(self):
+        """No pydantic type name is downgraded, one this release never saw included."""
         validator = FSMValidator(_valid_fsm_data())
         fake = _unknown_type_validation_error()
         with patch("fsm_llm.core.verify.validator.FSMDefinition", side_effect=fake):
             validator._validate_pydantic_schema()
-        assert validator.result.errors == []
-        assert validator.result.is_valid is True
-        assert any("Schema:" in w for w in validator.result.warnings)
+        assert validator.result.is_valid is False
+        assert any("Schema:" in e for e in validator.result.errors)
+
+    def test_an_unknown_enum_value_agrees_with_the_loader(self):
+        """A ``result.status`` outside ``Status`` is an ``enum`` error of pydantic."""
+        data = _valid_fsm_data()
+        terminal = next(s for s in data["states"].values() if not s.get("transitions"))
+        terminal["result"] = {"status": "nope"}
+        with pytest.raises(ValidationError) as exc_info:
+            FSMDefinition(**data)
+        assert {e["type"] for e in exc_info.value.errors()} == {"enum"}
+        assert FSMValidator(data).validate().is_valid is False
 
 
 # ------------------------------------------------------------------
@@ -1413,8 +1406,7 @@ class TestConstraintSweepAgreement:
     def test_constraint_sweep_validator_agrees_with_loader(self):
         """SC-1, the IFF. Validator `is_valid is False` <=> loader raises.
 
-        Measured 40 disagreements out of 51 cases before the allow-list widening;
-        this must stay at 0. Both directions are asserted, so it is NOT
+        This must stay at 0. Both directions are asserted, so it is NOT
         satisfiable by "promote everything and reject valid files" -- the false-RED
         direction is covered by
         `TestValidatorIsNeverStricterThanTheLoader` below.
@@ -1439,8 +1431,7 @@ class TestConstraintSweepAgreement:
         assert not disagreements, (
             f"{len(disagreements)} validator/loader disagreement(s). Each is a "
             f"file fsm-llm-validate green-lights and API.from_file crashes on "
-            f"(or the reverse). If the type name is new, add it to the allow-list "
-            f"in core/verify/validator.py::_validate_pydantic_schema:\n"
+            f"(or the reverse):\n"
             + "\n".join(disagreements)
         )
 
@@ -1482,13 +1473,11 @@ class TestLogicOperatorValidation:
 
 class TestValidatorIsNeverStricterThanTheLoader:
     """I-2 / SC-2: zero false REDs. The validator must never reject an FSM the
-    loader accepts -- widening the allow-list must not have over-corrected."""
+    loader accepts."""
 
     def test_boundary_values_are_accepted_on_the_legal_side(self):
         """Off-by-one guard. Every bound the sweep violates by +1/-1 must still
-        be ACCEPTED exactly at the limit, in both layers. Without this, an
-        allow-list widening paired with an off-by-one bound would look green in
-        the sweep while rejecting legal files."""
+        be ACCEPTED exactly at the limit, in both layers."""
         at_the_limit = [
             ("name at max_length", ("name",), "n" * 100),
             ("state id at max_length", ("states", "start", "id"), "s" * 100),
