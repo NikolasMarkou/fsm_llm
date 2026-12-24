@@ -246,7 +246,7 @@ RESERVED_PUBLIC_CONTEXT_KEYS: frozenset[str] = frozenset({CONTEXT_KEY_VISITS})
 METADATA_KEY_CLASSIFICATION_RESULTS = "classification_results"
 METADATA_KEY_TRANSITION_CLASSIFICATION = "transition_classification"
 
-# `context.metadata` key of a conversation that is a PUSHED frame (a `push_fsm` child, a `call` or
+# `context.metadata` key of a conversation that is a PUSHED frame (a `call` or
 # `synthesize` child, a frame rebuilt by `fork` or `resume`): its terminal reply is not the last one
 # of the conversation, because the parent goes on after the pop.
 METADATA_KEY_NESTED_FRAME = "nested_frame"

@@ -28,7 +28,6 @@ from fsm_llm.core.definitions import (
     checked_key_names,
 )
 from fsm_llm.engine.fsm.budget import (
-    EndedFrameOffer,
     _check_dwell_steps,
     _check_run_budgets,
 )
@@ -89,9 +88,8 @@ async def _run_rounds(
 
     The caller runs exactly one step per yielded number. Each round, in order:
 
-    1. An ended top: ``settle`` pops it when it is a call child (the round starts again);
-       else a pushed frame is offered to ``before_step`` once and the run returns unless
-       the hook popped it. That offer is no step and is not gated by the budgets.
+    1. An ended top: ``settle`` pops it when it is a call child (the round starts again; no
+       step, not gated by the budgets), else the run returns.
     2. A top that still waits on its own record after one waiting-only settle: return
        with ``outcome.suspended`` set (no hook, no charge).
        So does, with ``stop_at_conversation``, a top in a ``conversation`` state.
@@ -118,13 +116,8 @@ async def _run_rounds(
         raise RunBudgetExceededError("seconds", max_seconds, steps_done)
 
     while True:
-        # An ended pushed frame is offered to `before_step` once so the hook can pop it; the offer is no step and is not gated on the budgets.
         if api.has_conversation_ended(conversation_id):
-            if await _settle_ended_call_child(api, conversation_id):
-                continue
-            if before_step is None or not await _hook_popped_ended_frame(
-                api, conversation_id, before_step, EndedFrameOffer(steps_done + 1)
-            ):
+            if not await _settle_ended_call_child(api, conversation_id):
                 return
             continue
         # A top waiting on its own record is asked here, before both budgets, with one waiting-only settle: no hook, no step, no charge, never the general settle.
@@ -142,7 +135,6 @@ async def _run_rounds(
         if dwell is not None and dwell.stalled(api, conversation_id):
             outcome.suspended = Reason.NEEDS_USER_INPUT
             return
-        # The context hook runs before the caller's at each step, never at the ended-frame offer (a charge there counts a step that never runs).
         hooks = [h for h in (context_hook, before_step) if h is not None]
         for hook in hooks:
             await _call_hook(hook, steps_done + 1)
@@ -174,27 +166,6 @@ async def _settle_ended_call_child(api: _ApiSurface, conversation_id: str) -> bo
     if depth <= 1:
         return False
     await settle(api, conversation_id)
-    return _stack_depth(api, conversation_id) < depth
-
-
-async def _hook_popped_ended_frame(
-    api: _ApiSurface,
-    conversation_id: str,
-    before_step: _BeforeStep,
-    step: int,
-) -> bool:
-    """Offer an ended pushed frame to ``before_step``; True if the run goes on.
-
-    True when, after the one call, the top is no longer ended or the stack is shallower. A
-    hook that pushes an FSM that has already ended ends the run: a run never loops through
-    hook calls without a step.
-    """
-    depth = _stack_depth(api, conversation_id)
-    if depth <= 1:
-        return False
-    await _call_hook(before_step, step)
-    if not api.has_conversation_ended(conversation_id):
-        return True
     return _stack_depth(api, conversation_id) < depth
 
 
@@ -263,7 +234,7 @@ class RunMixin(_ApiSurface):
         """Run message-free steps (``advance``) until the conversation ends.
 
         Each round asks the top of the FSM stack whether it has ended (so an
-        FSM pushed or popped during the run is followed), checks both budgets,
+        child that a ``call`` pushes or pops is followed), checks both budgets,
         calls ``before_step`` and then runs one ``advance``. Budgets are
         checked only between steps: a step that has started is never cut short.
 
@@ -272,9 +243,7 @@ class RunMixin(_ApiSurface):
             max_seconds: Wall-clock budget of the whole run, from this call.
             before_step: Called with the number of the next step after the
                 budget checks; it may write context and that step sees it.
-                What it raises propagates. For an ended pushed frame on top it
-                is called once: the run continues if the hook pops the frame
-                (``pop_fsm``) or pushes an FSM that has not ended.
+                What it raises propagates.
             seconds_exempt_states: State ids in which a spent ``max_seconds``
                 does not stop the run (a wind-down that must finish);
                 ``max_steps`` still applies. Each id must be a state of the top
@@ -339,9 +308,7 @@ class RunMixin(_ApiSurface):
         max_steps, max_seconds, hook = context_run(
             self._context, max_steps, max_seconds
         )
-        exempt = self._checked_exempt_states(
-            conversation_id, seconds_exempt_states, before_step
-        )
+        exempt = self._checked_exempt_states(conversation_id, seconds_exempt_states)
         outcome = _RunOutcome()
         results: list[AdvanceResult] = []
         async with aclosing(
@@ -370,21 +337,15 @@ class RunMixin(_ApiSurface):
         self,
         conversation_id: str,
         seconds_exempt_states: Collection[str],
-        before_step: _BeforeStep | None,
     ) -> frozenset[str]:
         """Validate a run's ``seconds_exempt_states`` at call time.
 
-        Every id must be a state of the top of the stack or, for an ended top the run can
-        leave (a ``before_step`` hook that may pop it, or a ``call`` child that settle
-        pops), of a frame below it. An unknown conversation ID raises ``ValueError``.
+        Every id must be a state of the top of the stack or, for an ended ``call`` child that
+        settle pops, of a frame below it. An unknown conversation ID raises ``ValueError``.
         """
         exempt = _seconds_exempt_set(seconds_exempt_states)
         ended = self.has_conversation_ended(conversation_id)
-        if (
-            ended
-            and before_step is None
-            and not pops_ended_child(self, conversation_id)
-        ):
+        if ended and not pops_ended_child(self, conversation_id):
             return exempt
         if not ended:
             # Raises ValueError for an unknown ID or an empty (corrupted) stack.

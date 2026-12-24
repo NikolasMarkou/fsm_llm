@@ -10,7 +10,6 @@ in the parent's context no longer proves is lost (``failed/run_lost``).
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -41,7 +40,7 @@ from fsm_llm.logging import logger
 
 from .frame_stacks import frame_stacks
 from .pop_outcome import _outcome
-from .role_frames import ambient_below, ambient_for_call
+from .role_frames import ambient_for_call
 from .settle_site import SettleSite
 
 if TYPE_CHECKING:
@@ -51,12 +50,10 @@ if TYPE_CHECKING:
     from .surface import _ApiSurface
 
 __all__ = [
-    "bind_pushed",
     "lost_frame",
     "popped_eval",
     "push_eval",
     "restore_scope",
-    "unbind_pushed",
 ]
 
 #: The record key of the digest of the graph value a call evaluated.
@@ -67,29 +64,6 @@ def lost_frame(api: _ApiSurface, conversation_id: str) -> bool:
     """Whether the frame *conversation_id* is bound by a scope a restore could not prove."""
     bound = api.fsm_manager._bindings.eval_scopes.get(conversation_id)
     return bound is not None and bound.lost
-
-
-# A frame the host pushes on an evaluated or role frame takes the same bound a resume derives; never start it unbound (it would resolve every host tool).
-def bind_pushed(api: _ApiSurface, parent_id: str) -> str | None:
-    """The id of a frame ``API.push_fsm`` is about to start on top of *parent_id*, already
-    bound to the parent's evaluated-graph scope and ambient role; ``None`` (nothing bound)
-    when the parent has neither."""
-    outer = api.fsm_manager._bindings.eval_scopes.get(parent_id)
-    ambient = ambient_below(api, parent_id)
-    if outer is None and ambient is None:
-        return None
-    child_id = str(uuid.uuid4())
-    api.fsm_manager._bindings.bind(
-        child_id,
-        ambient=ambient,
-        scope=None if outer is None else outer.inherited(),
-    )
-    return child_id
-
-
-def unbind_pushed(api: _ApiSurface, child_id: str) -> None:
-    """Drop what ``bind_pushed`` bound to *child_id* (a push that failed)."""
-    api.fsm_manager._bindings.drop(child_id)
 
 
 def _read(config: CallStateConfig, data: Mapping[str, Any]) -> GraphValue | str:
