@@ -77,7 +77,6 @@ from tests.test_fsm_llm.support import (
     _ConnectionHarness,
     _Custom,
     _fake_response,
-    _mock_llm,
     _tie_fsm,
     configure_mock_extract_field,
 )
@@ -1073,41 +1072,10 @@ class TestStep03A3:
         assert system.count("</conversation_history>") == 1
 
 
-def _step12_manager():
-    from fsm_llm.engine.fsm.manager import FSMManager
-
-    manager = FSMManager(llm_interface=_mock_llm(), fsm_loader=lambda x: None)
-    manager._conversation_locks["orphan"] = threading.Lock()
-    manager._conversation_locks["active"] = threading.Lock()
-    manager.instances["active"] = MagicMock()
-    return manager
-
-
 def _step12_result(confidence: float):
     from fsm_llm.core.definitions import ClassificationResult
 
     return ClassificationResult(reasoning="r", intent="a", confidence=confidence)
-
-
-class TestStep12Renames:
-    def test_prune_orphaned_locks_prunes_only_orphans(self):
-        manager = _step12_manager()
-        assert manager.prune_orphaned_locks() == ["orphan"]
-        assert set(manager._conversation_locks) == {"active"}
-
-
-def _step12_fsm_dict() -> dict:
-    return {
-        "name": "s12",
-        "description": "d",
-        "initial_state": "start",
-        "states": {
-            "start": {
-                "id": "start",
-                "description": "d",
-            }
-        },
-    }
 
 
 class _CountingInterface(LiteLLMInterface):

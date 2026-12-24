@@ -55,11 +55,6 @@ class FrameStacks:
             frames = self._stacks.get(root_id) or []
             return bool(frames) and frames[-1].conversation_id == frame_id
 
-    def root_frame(self, root_id: str) -> FSMStackFrame:
-        """The root frame; ``KeyError`` or ``IndexError`` for no stack."""
-        with self._lock:
-            return self._stacks[root_id][0]
-
     def top_and_depth(self, root_id: str) -> tuple[FSMStackFrame, int]:
         """The top frame and the number of frames, read together; raises for no stack."""
         with self._lock:

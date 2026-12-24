@@ -22,7 +22,6 @@ from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions.executable import (
     Contract,
     ExecutableError,
-    InstanceIdentityMismatchError,
     Requires,
 )
 from fsm_llm.core.names import NameRegistry
@@ -627,42 +626,6 @@ class TestRetention:
         registry = ExecutableRegistry()
         exe = registry.add_document(_doc())
         assert isinstance(exe, GraphExecutable) and exe.pins is registry
-
-
-class TestRebuild:
-    def test_a_logged_record_rebuilds_and_a_tampered_one_fails(self) -> None:
-        registry = ExecutableRegistry()
-        document = _doc()
-        document["variables"] = ["tone"]
-        document["body"]["fsm"]["states"]["a"]["conversation"][
-            "response_instructions"
-        ] = "Be {{tone}}."
-        exe = registry.add_document(document)
-        instance = exe.instantiate(variables={"tone": "kind"})
-        rebuilt = registry.rebuild(
-            exe.template_identity, instance.record, instance.instance_identity
-        )
-        assert rebuilt.instance_identity == instance.instance_identity
-        with pytest.raises(InstanceIdentityMismatchError):
-            registry.rebuild(
-                exe.template_identity,
-                {"options": {}, "variables": {"tone": "cold"}},
-                instance.instance_identity,
-            )
-        with pytest.raises(InstanceIdentityMismatchError):
-            registry.rebuild(exe.template_identity, instance.record, "0" * 64)
-
-    def test_an_unretained_template_is_named_never_guessed(self) -> None:
-        registry = ExecutableRegistry()
-        with pytest.raises(ExecutableEvictedError, match="f" * 64):
-            registry.rebuild("f" * 64, {"options": {}, "variables": {}}, "0" * 64)
-
-    def test_a_code_backed_executable_has_no_instance_to_rebuild(self) -> None:
-        registry = ExecutableRegistry()
-        code = _CodeBacked("c")
-        registry.register(code)  # type: ignore[arg-type]
-        with pytest.raises(ExecutableError, match="no static instance"):
-            registry.rebuild(code.template_identity, {}, "0" * 64)
 
 
 # ---- sources ----------------------------------------------------------------------------------------

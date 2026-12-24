@@ -199,7 +199,6 @@ _OPERATIONS: dict[str, Callable[[FSMManager, str], object]] = {
     "update_conversation_context": lambda m, c: m.update_conversation_context(
         c, {"k": 1}
     ),
-    "prune_orphaned_locks": lambda m, c: m.prune_orphaned_locks(),
     "get_fsm_definition": lambda m, c: m.get_fsm_definition("fsm"),
     "end_conversation": lambda m, c: m.end_conversation(c),
     "detach_conversations": lambda m, c: m.detach_conversations([c]),

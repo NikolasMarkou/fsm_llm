@@ -36,7 +36,6 @@ from .protocol import (
     ExecutableError,
     ExecutableEvictedError,
     ExecutableNotFoundError,
-    Instance,
 )
 from .reading import (
     _MEMORY,
@@ -392,23 +391,6 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
             if len(self._retained) <= self._bound:
                 break
             del self._retained[identity]
-
-    def rebuild(
-        self,
-        template_identity: str,
-        record: Mapping[str, Any],
-        expected_instance_identity: str,
-    ) -> Instance:
-        """The instance of a logged run, rebuilt from its template and instantiation
-        record (``InstanceIdentityMismatchError`` on a tampered one)."""
-        executable = self.get_by_template(template_identity)
-        rebuild = getattr(executable, "rebuild", None)
-        if rebuild is None:
-            raise ExecutableError(
-                f"executable {executable.id!r} has no static instance to rebuild"
-            )
-        rebuilt: Instance = rebuild(record, expected_instance_identity)
-        return rebuilt
 
 
 def default_registry() -> ExecutableRegistry:

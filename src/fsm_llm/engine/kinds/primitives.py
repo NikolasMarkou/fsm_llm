@@ -263,10 +263,6 @@ class ToolTargets:
         construction is found), or ``None``."""
         return primitive_of(self.tools, target_id)
 
-    def subset(self, names: Iterable[str]) -> ToolTargets:
-        """A narrowed resolver over ``tools.subset(names)``; an unknown name raises."""
-        return ToolTargets(self.tools.subset(names))
-
 
 class _NoTargets:
     """A resolver that resolves nothing."""

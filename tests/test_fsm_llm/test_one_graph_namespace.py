@@ -21,7 +21,6 @@ from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable
-from fsm_llm.engine.executables.primitives import ToolMount
 from fsm_llm.engine.executables.protocol import (
     ExecutableCollisionError,
     ExecutableNotFoundError,
@@ -33,7 +32,7 @@ from fsm_llm.engine.kinds.primitives import (
     tool_id_problem,
 )
 from fsm_llm.testing import ScriptedLLM
-from fsm_llm.tools import ToolNotFoundError, ToolRegistry
+from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm.test_call_executor import _initial_call, _record
 from tests.test_fsm_llm.test_call_state import _call, _parent
 
@@ -299,9 +298,3 @@ class TestInvalidToolIdsAreRefusedAtMount:
         )
         with pytest.raises(ValueError, match="'wide'"):
             ExecutableRegistry().mount_tools(tools)
-
-
-class TestSubsetIsTheNarrowingOp:
-    def test_an_unknown_name_raises(self):
-        with pytest.raises(ToolNotFoundError):
-            ToolMount(_registry()).subset(["nope"])

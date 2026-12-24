@@ -17,12 +17,10 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     CallApplication,
     DataExtractionResponse,
-    FSMInstance,
 )
 from fsm_llm.core.definitions.results import form_record
 from fsm_llm.runtime import to_jsonable
 
-from .services import _PipelineServices
 from .targets import ResolvedPrimitive, ResolvedTarget
 
 #: The most characters of the value in the RECORD of a primitive call: a text is cut at it (and
@@ -44,7 +42,6 @@ __all__ = [
     "branch_entry",
     "branch_value_limit",
     "chosen_target",
-    "commit_arrival",
     "final_record",
     "fitted_value",
     "is_own_record",
@@ -316,20 +313,6 @@ def refuse(
             **_identities(resolved),
         ),
     )
-
-
-def commit_arrival(
-    pipeline: _PipelineServices,
-    instance: FSMInstance,
-    committed: dict[str, Any],
-    state_id: str,
-) -> None:
-    """Commit the record an executor decided ON ARRIVAL at ``state_id``.
-
-    ``committed`` (the one result key) is written to the context. The source state's
-    ``extraction_response`` is not touched.
-    """
-    instance.context.update(committed)
 
 
 def chosen_target(config: CallApplication, data: Mapping[str, Any]) -> str | None:

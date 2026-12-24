@@ -452,19 +452,3 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             if conv_lock is not None:
                 conv_lock.release()
         log.info(f"Conversation {conversation_id} ended")
-
-    def prune_orphaned_locks(self) -> list[str]:
-        """Remove locks for conversations that no longer have active instances.
-
-        Pure lock bookkeeping: no conversation ends. Returns the
-        pruned conversation ids.
-        """
-        with self._lock:
-            stale_ids = [
-                cid for cid in self._conversation_locks if cid not in self.instances
-            ]
-            for cid in stale_ids:
-                self._conversation_locks.pop(cid, None)
-        if stale_ids:
-            logger.info(f"Cleaned up {len(stale_ids)} stale conversation locks")
-        return stale_ids

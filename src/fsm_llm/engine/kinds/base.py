@@ -14,7 +14,7 @@ from fsm_llm.core.definitions import (
     State,
 )
 
-from .call_records import commit_arrival, record_belongs
+from .call_records import record_belongs
 from .services import _PipelineServices
 
 
@@ -230,4 +230,4 @@ class RecordExecutor(AsyncExecutor):
         if record_belongs(instance.context.data.get(config.result_key), new_state.id):
             return
         decided = self._decide(pipeline, instance, conversation_id, new_state, config)
-        commit_arrival(pipeline, instance, decided.extracted_data, new_state.id)
+        instance.context.update(decided.extracted_data)
