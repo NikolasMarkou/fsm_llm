@@ -152,9 +152,7 @@ class _Filler(LLMInterface):
 
     def generate_response(self, request: Any) -> ResponseGenerationResponse:
         self.calls.append("generate_response")
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="m"
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="m")
 
 
 _FILL = {

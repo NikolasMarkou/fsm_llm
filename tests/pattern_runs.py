@@ -166,9 +166,7 @@ class ScriptedModel(LLMInterface):
 
     def generate_response(self, request: Any) -> ResponseGenerationResponse:
         self._note("generate_response", request)
-        return ResponseGenerationResponse(
-            message="Answer: ok", message_type="response", reasoning="m"
-        )
+        return ResponseGenerationResponse(message="Answer: ok", reasoning="m")
 
     def complete(self, request: Any) -> Any:
         # No classifier reply is scripted: a classification fails soft, as on an outage.

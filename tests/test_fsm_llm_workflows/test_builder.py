@@ -79,9 +79,7 @@ class _Desk(runs.ScriptedModel):
         member = "billing" if "You do billing" in request.system_prompt else "triage"
         self.asked.append(member)
         message = "refunded" if member == "billing" else self.routes.pop(0)
-        return ResponseGenerationResponse(
-            message=message, message_type="response", reasoning="m"
-        )
+        return ResponseGenerationResponse(message=message, reasoning="m")
 
 
 # -- the review round of plan f5f132be (step 6.1) -----------------------------------------

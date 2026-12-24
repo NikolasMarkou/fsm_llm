@@ -70,7 +70,7 @@ class ScriptedMetaLLM(LLMInterface):
         reply = self.reply_script.pop(0) if self.reply_script else SCRIPTED_REPLY
         if isinstance(reply, BaseException):
             raise reply
-        return ResponseGenerationResponse(message=reply, message_type="response")
+        return ResponseGenerationResponse(message=reply)
 
     def build_requests(self) -> list[CompletionRequest]:
         return list(self.requests)

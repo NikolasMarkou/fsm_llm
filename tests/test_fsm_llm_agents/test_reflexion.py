@@ -120,9 +120,7 @@ class _FieldMapLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="final answer", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="final answer", reasoning="mock")
 
 
 def _run_recording_states(agent: Any) -> tuple[Any, list[str]]:
@@ -226,9 +224,7 @@ class _ScriptedBehaviourLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="R", message_type="response", reasoning="m"
-        )
+        return ResponseGenerationResponse(message="R", reasoning="m")
 
 
 class TestForcedStopFromEvaluate:

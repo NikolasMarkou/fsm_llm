@@ -135,7 +135,6 @@ def _echo_class() -> type:
             state = state_in_prompt(request.system_prompt) or "x"
             return ResponseGenerationResponse(
                 message=f"reply from {state}",
-                message_type="response",
                 reasoning="echo",
             )
 

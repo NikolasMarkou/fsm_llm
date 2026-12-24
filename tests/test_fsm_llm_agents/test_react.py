@@ -111,9 +111,7 @@ class _DeterministicMockLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="mock response"
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="mock response")
 
 
 class _BatchMockLLM(_DeterministicMockLLM):

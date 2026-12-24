@@ -109,7 +109,6 @@ class _ScriptedStreamLLM(LLMInterface):
         # Only used for the initial greeting (start_conversation).
         return ResponseGenerationResponse(
             message=self.greeting,
-            message_type="response",
             reasoning="mock",
         )
 

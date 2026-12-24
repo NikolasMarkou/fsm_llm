@@ -188,7 +188,6 @@ class _ShortChainLLM(LLMInterface):
     ) -> ResponseGenerationResponse:
         return ResponseGenerationResponse(
             message="A long closing sentence that is not the chain result.",
-            message_type="response",
             reasoning="mock",
         )
 

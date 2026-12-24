@@ -71,7 +71,6 @@ class MockLLM(LLMInterface):
         self.last_request = request
         return ResponseGenerationResponse(
             message=self.response_text,
-            message_type="response",
         )
 
     def generate_response_stream(self, request):

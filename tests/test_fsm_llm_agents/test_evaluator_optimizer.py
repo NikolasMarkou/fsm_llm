@@ -181,9 +181,7 @@ class _PoemLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="mock")
 
 
 class TestGeneratedOutputCountsAsAnAnswer:
@@ -244,9 +242,7 @@ class _VersionedLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="mock")
 
 
 class TestRefineProducesANewDraft:
@@ -308,7 +304,6 @@ class _ShortOutputLLM(_PoemLLM):
     ) -> ResponseGenerationResponse:
         return ResponseGenerationResponse(
             message="Here is a long closing sentence that is not the artifact.",
-            message_type="response",
             reasoning="mock",
         )
 

@@ -141,7 +141,6 @@ class MockLLM2Interface(_AsyncMirror):
         self.call_history.append(("generate_response", request))
         return ResponseGenerationResponse(
             message=self.response_text,
-            message_type="response",
             reasoning="Mock response",
             truncated=self.cut_reply,
         )
@@ -245,7 +244,7 @@ class PromptGroundedLLM(_AsyncMirror):
         state = state_in_prompt(request.system_prompt)
         message = self.responses.get(state or "", self.default_response)
         return ResponseGenerationResponse(
-            message=message, message_type="response", reasoning="prompt-grounded fake"
+            message=message, reasoning="prompt-grounded fake"
         )
 
     def complete(self, request: CompletionRequest) -> CompletionResponse:
@@ -445,9 +444,7 @@ class ScriptedLLM(_Metered, _AsyncMirror):
                 request,
                 self._no_reply_why(request),
             )
-        response = ResponseGenerationResponse(
-            message=text, message_type="response", reasoning="scripted reply"
-        )
+        response = ResponseGenerationResponse(message=text, reasoning="scripted reply")
         _meter_of(self).record(_KIND_GENERATE, response)
         return response
 

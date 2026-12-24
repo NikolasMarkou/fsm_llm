@@ -112,9 +112,7 @@ class _ForgingLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="mock")
 
 
 def _registry(executions: list[str], *names: str) -> ToolRegistry:

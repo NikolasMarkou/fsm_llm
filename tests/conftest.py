@@ -537,7 +537,6 @@ def mock_llm_interface():
     # generate_response returns a simple string
     mock.generate_response.return_value = ResponseGenerationResponse(
         message="Hello! How can I help you?",
-        message_type="response",
         reasoning="Mock response",
     )
 

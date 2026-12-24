@@ -829,9 +829,7 @@ class _SequenceLLM(PromptGroundedLLM):
         super().generate_response(request)
         from fsm_llm.core.definitions import ResponseGenerationResponse
 
-        return ResponseGenerationResponse(
-            message=self.replies.pop(0), message_type="response", reasoning="seq"
-        )
+        return ResponseGenerationResponse(message=self.replies.pop(0), reasoning="seq")
 
 
 class TestSelfConsistencyVote:

@@ -67,7 +67,7 @@ class TestVB1SelfTransitionSuppressed:
 
         mock_llm = MagicMock()
         mock_llm.generate_response.return_value = ResponseGenerationResponse(
-            message="Retrying...", message_type="response", reasoning="mock"
+            message="Retrying...", reasoning="mock"
         )
 
         manager = FSMManager(llm_interface=mock_llm)
@@ -253,7 +253,7 @@ class TestVB4FSMErrorSubclassWrapping:
 
         mock_llm = MagicMock()
         mock_llm.generate_response.return_value = ResponseGenerationResponse(
-            message="Hi", message_type="response", reasoning="mock"
+            message="Hi", reasoning="mock"
         )
 
         manager = FSMManager(llm_interface=mock_llm)
@@ -308,7 +308,7 @@ class TestVB7NoTerminalStateCheck:
 
         mock_llm = MagicMock()
         mock_llm.generate_response.return_value = ResponseGenerationResponse(
-            message="Hi", message_type="response", reasoning="mock"
+            message="Hi", reasoning="mock"
         )
 
         manager = FSMManager(llm_interface=mock_llm)

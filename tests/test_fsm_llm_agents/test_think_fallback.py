@@ -123,9 +123,7 @@ class _UnknownThenRealLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="final answer", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="final answer", reasoning="mock")
 
     def complete(self, request: Any) -> Any:
         # the reasoning engine's strategy choice is a core classification (a

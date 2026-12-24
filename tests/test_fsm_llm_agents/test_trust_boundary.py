@@ -104,9 +104,7 @@ class _SelectOnceLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="real answer", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="real answer", reasoning="mock")
 
     def complete(self, request: Any) -> Any:
         # the reasoning engine's strategy choice is a core classification (a

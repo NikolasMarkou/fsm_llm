@@ -346,9 +346,8 @@ class TestGenerateResponse:
 
     def test_reply_is_a_plain_response_type_not_truncated(self) -> None:
         got = ScriptedLLM(default_response="x").generate_response(_reply())
-        assert (got.message, got.message_type, got.truncated) == (
+        assert (got.message, got.truncated) == (
             "x",
-            "response",
             False,
         )
 

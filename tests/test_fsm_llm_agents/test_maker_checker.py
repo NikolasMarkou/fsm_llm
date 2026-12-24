@@ -169,9 +169,7 @@ class _CheckerSilentLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="final answer", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="final answer", reasoning="mock")
 
 
 class TestCheckStateNeverBlocks:
@@ -230,9 +228,7 @@ class _TwoRoundLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="final answer", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="final answer", reasoning="mock")
 
 
 class TestEachRoundIsRejudged:

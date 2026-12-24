@@ -108,9 +108,7 @@ class _ScriptedLLM(LLMInterface):
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
         self.requests.append(request)
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning=""
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="")
 
     def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
         self.requests.append(request)

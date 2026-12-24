@@ -123,9 +123,7 @@ class _SilentKeysLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="final answer", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="final answer", reasoning="mock")
 
 
 class TestADaPTLoopStatesNeverBlock:
@@ -208,9 +206,7 @@ class _DecomposeScriptLLM(LLMInterface):
             if "<current_state>combine<" in request.system_prompt
             else "step done"
         )
-        return ResponseGenerationResponse(
-            message=message, message_type="response", reasoning="script"
-        )
+        return ResponseGenerationResponse(message=message, reasoning="script")
 
 
 def _adapt(llm: LLMInterface, max_depth: int = 1) -> Agent:
@@ -416,7 +412,6 @@ class _AdaptLLM(LLMInterface):
     def generate_response(self, request: Any) -> ResponseGenerationResponse:
         return ResponseGenerationResponse(
             message="Combined reply of the run, long enough.",
-            message_type="response",
             reasoning="m",
         )
 

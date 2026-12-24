@@ -65,9 +65,7 @@ class _StepToolLLM(LLMInterface):
         )
 
     def generate_response(self, request):
-        return ResponseGenerationResponse(
-            message="done", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="done", reasoning="mock")
 
 
 class TestPlanExecuteRecordsTheRealToolOutcome:

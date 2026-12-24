@@ -100,7 +100,7 @@ def _make_instance(fsm_id="test_fsm", current_state="start", context_data=None):
 def _make_mock_llm():
     llm = MagicMock(spec=LLMInterface)
     llm.generate_response.return_value = ResponseGenerationResponse(
-        message="OK", message_type="response", reasoning="mock"
+        message="OK", reasoning="mock"
     )
     configure_mock_extract_field(llm)
     return llm
