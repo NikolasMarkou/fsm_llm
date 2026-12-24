@@ -51,10 +51,10 @@ class DraftVersion:
     kind: str
     document: Mapping[str, Any] = field(repr=False, hash=False)
     spec: str | None = field(default=None, repr=False)
-    requirements: Iterable[str] = ()
+    requirements: tuple[str, ...] = ()
     change: str = ""
     source: str = "build"
-    warnings: Iterable[str] = ()
+    warnings: tuple[str, ...] = ()
     is_valid: bool = True
     created: float = 0.0
 
@@ -66,8 +66,6 @@ class DraftVersion:
         if not isinstance(self.document, Mapping):
             raise ValueError("document must be a mapping (the document as a dict)")
         object.__setattr__(self, "document", copy.deepcopy(dict(self.document)))
-        object.__setattr__(self, "requirements", tuple(self.requirements))
-        object.__setattr__(self, "warnings", tuple(self.warnings))
 
     @property
     def artifact(self) -> dict[str, Any]:
@@ -157,10 +155,10 @@ class DraftHistory:
             kind=kind,
             document=artifact,
             spec=spec,
-            requirements=requirements,
+            requirements=tuple(requirements),
             change=change,
             source=source,
-            warnings=warnings,
+            warnings=tuple(warnings),
             is_valid=is_valid,
             created=self._clock(),
         )

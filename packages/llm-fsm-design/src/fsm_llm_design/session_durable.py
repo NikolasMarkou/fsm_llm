@@ -229,7 +229,7 @@ class DurableMixin(_SessionSurface):
             requirements=self._carry_lines(row.requirements),
             change=row.change,
             source=row.source,
-            warnings=[plain(f.message) for f in check.warnings],
+            warnings=tuple(plain(f.message) for f in check.warnings),
             is_valid=check.is_valid,
             created=row.created,
         )

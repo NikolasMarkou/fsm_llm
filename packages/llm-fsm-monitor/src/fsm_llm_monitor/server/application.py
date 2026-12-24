@@ -343,7 +343,7 @@ def configure(
         # This mutates FastAPI's middleware kwargs, which Starlette reads only until
         # the first request: do not call configure() after startup.
         for middleware in app.user_middleware:
-            if "allow_origins" in middleware.kwargs:
+            if "allow_origins" in getattr(middleware, "kwargs", {}):
                 middleware.kwargs["allow_origins"] = cors_origins
 
     # Close the old manager (log sink, live runs), but never the one
