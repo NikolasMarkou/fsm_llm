@@ -364,6 +364,16 @@ class TestLifecycle:
         with pytest.raises(MetaBuilderError, match="not been started"):
             agent.send("more")
 
+    def test_an_interactive_session_builds_the_type_the_caller_names(self, monkeypatch):
+        def closed(prompt: str = "") -> str:
+            raise EOFError
+
+        monkeypatch.setattr("builtins.input", closed)
+        for given, built in ((None, "fsm"), ("workflow", "workflow")):
+            agent = MetaBuilderAgent(llm_interface=ScriptedMetaLLM())
+            result = agent.run_interactive(artifact_type=given)
+            assert result.artifact_type.value == built
+
     def test_send_after_completion_raises(self):
         llm = ScriptedMetaLLM(builds=[json.dumps(_FSM_SPEC)])
         agent = MetaBuilderAgent(llm_interface=llm)

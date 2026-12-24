@@ -562,13 +562,17 @@ class MetaBuilderAgent:
         result["is_valid"] = data.get(_K.BUILD_OUTCOME) in _ACCEPTED
         return result
 
-    def run_interactive(self) -> MetaBuilderResult:
+    def run_interactive(
+        self, *, artifact_type: ArtifactType | str | None = None
+    ) -> MetaBuilderResult:
         """Run a session on stdin/stdout until the build completes or EOF.
+
+        ``artifact_type`` is the one of ``start`` (default ``fsm``).
 
         Ctrl-C (``KeyboardInterrupt``) propagates to the caller, at the
         prompt as during a model call; EOF ends the session normally.
         """
-        response = self.start()
+        response = self.start(artifact_type=artifact_type)
         print(f"\n{response}\n")
 
         while not self.is_complete():
