@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.aio import run_sync
 from fsm_llm.constants import PROVENANCE_METADATA_KEY
 from fsm_llm.context import clean_context_keys
 from fsm_llm.core.definitions import (
@@ -24,27 +23,6 @@ from .surface import _ConversationSurface
 class ConversationPostTransitionMixin(_ConversationSurface):
     """The extraction the conversation executor runs after a transition."""
 
-    def _extract_after_transition(
-        self,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        extraction_response: DataExtractionResponse,
-        previous_state: str | None,
-        new_state: State,
-    ) -> None:
-        """``run_sync`` over ``_aextract_after_transition``, the one body."""
-        run_sync(
-            self._aextract_after_transition(
-                instance,
-                user_message,
-                conversation_id,
-                extraction_response,
-                previous_state,
-                new_state,
-            )
-        )
-
     async def _aextract_after_transition(
         self,
         instance: FSMInstance,
@@ -55,7 +33,7 @@ class ConversationPostTransitionMixin(_ConversationSurface):
         new_state: State,
     ) -> None:
         """Post-transition extraction of a conversation state (the conversation
-        executor's ``after_transition``).
+        executor's ``aafter_transition``).
 
         Re-extracts in ``new_state`` what the same user message holds for it (missing
         field keys, unset classification fields, or a full re-run on a revisit) and

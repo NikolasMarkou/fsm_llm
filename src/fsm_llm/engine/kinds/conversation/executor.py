@@ -60,39 +60,6 @@ class ConversationExecutor(StateExecutor):
     kind = "conversation"
 
     # Pass 1 is bound to one pipeline's services per call: this executor is a process-wide singleton, so it stores no pipeline and never imports ``engine/turn``.
-    def extract(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        state: State,
-    ) -> DataExtractionResponse:
-        response: DataExtractionResponse = ConversationPass1(
-            pipeline
-        )._execute_data_extraction(instance, user_message, conversation_id)
-        return _with_record(state, response)
-
-    def after_transition(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        extraction_response: DataExtractionResponse,
-        previous_state: str | None,
-        new_state: State,
-    ) -> None:
-        ConversationPass1(pipeline)._extract_after_transition(
-            instance,
-            user_message,
-            conversation_id,
-            extraction_response,
-            previous_state,
-            new_state,
-        )
-
-    # The sync ``extract`` and ``after_transition`` stay direct bodies, never ``run_sync`` over the twins: a patch of the sync name must stay what is called.
     async def aextract(
         self,
         pipeline: _PipelineServices,

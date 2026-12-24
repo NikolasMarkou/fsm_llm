@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 import fsm_llm
 from fsm_llm import API, AdvanceResult, FSMError
+from fsm_llm.aio import iterate_sync, run_sync
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -605,7 +606,7 @@ class TestAdvanceAtomicity:
         llm = _ScriptedLLM({"city": "Paris"})
         api, conv_id = _start(_trip_fsm(), llm)
         with patch.object(
-            api.fsm_manager._pipeline, "advance", side_effect=RuntimeError("bug")
+            api.fsm_manager._pipeline, "aadvance", side_effect=RuntimeError("bug")
         ):
             with pytest.raises(FSMError, match="Failed to advance conversation: bug"):
                 api.advance(conv_id)
@@ -978,14 +979,17 @@ class TestAdvanceStream:
         api, conv_id = _start(_trip_fsm(), llm)
         _instance(api, conv_id).context.conversation.add_user_message("earlier")
         calls: list[str] = []
-        original = api.fsm_manager._pipeline.advance_stream
+        original = api.fsm_manager._pipeline.aadvance_stream
 
-        def _yield_then_run(instance: Any, conversation_id: str):
+        async def _yield_then_run(instance: Any, conversation_id: str):
             calls.append(conversation_id)
             yield "early"
-            yield from original(instance, conversation_id)
+            async for chunk in original(instance, conversation_id):
+                yield chunk
 
-        with patch.object(api.fsm_manager._pipeline, "advance_stream", _yield_then_run):
+        with patch.object(
+            api.fsm_manager._pipeline, "aadvance_stream", _yield_then_run
+        ):
             stream = api.advance_stream(conv_id)
             assert next(stream) == "early"
             stream.close()
@@ -1021,7 +1025,7 @@ class TestAdvanceStream:
         api, conv_id = _start(_trip_fsm(), llm)
         with patch.object(
             api.fsm_manager._pipeline,
-            "advance_stream",
+            "aadvance_stream",
             side_effect=RuntimeError("bug"),
         ):
             with pytest.raises(FSMError, match="Failed to advance conversation: bug"):
@@ -1152,7 +1156,9 @@ class TestAdvanceStream:
         llm.reset()
         pipeline = api.fsm_manager._pipeline
         with pytest.raises(FSMError, match="Cannot advance from terminal state"):
-            list(pipeline.advance_stream(_instance(api, conv_id), conv_id))
+            list(
+                iterate_sync(pipeline.aadvance_stream(_instance(api, conv_id), conv_id))
+            )
         assert llm.field_requests == []
 
     def test_reentrant_stream_from_inside_the_step_raises(self):
@@ -1248,7 +1254,7 @@ class TestAdvanceOnATerminalStateIsRefusedBeforeAnyWork:
         calls = len(llm.call_history)
         exchanges = len(instance.context.conversation.exchanges)
         with pytest.raises(FSMError, match="Cannot advance from terminal state 'e'"):
-            pipeline.advance(instance, cid)
+            run_sync(pipeline.aadvance(instance, cid))
         assert len(llm.call_history) == calls
         assert len(instance.context.conversation.exchanges) == exchanges
 
@@ -1258,5 +1264,5 @@ class TestAdvanceOnATerminalStateIsRefusedBeforeAnyWork:
         instance = api.fsm_manager.instances[cid]
         calls = len(llm.call_history)
         with pytest.raises(FSMError, match="Cannot advance from terminal state 'e'"):
-            list(pipeline.advance_stream(instance, cid))
+            list(iterate_sync(pipeline.aadvance_stream(instance, cid)))
         assert len(llm.call_history) == calls

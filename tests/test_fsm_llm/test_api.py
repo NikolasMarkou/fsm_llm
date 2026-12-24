@@ -1088,8 +1088,8 @@ class TestStreamFailureIsLoggedLikeTheSyncTurn:
         def boom(*args, **kwargs):
             raise RuntimeError("pipeline exploded")
 
-        monkeypatch.setattr(api.fsm_manager._pipeline, "process", boom)
-        monkeypatch.setattr(api.fsm_manager._pipeline, "process_stream", boom)
+        monkeypatch.setattr(api.fsm_manager._pipeline, "aprocess", boom)
+        monkeypatch.setattr(api.fsm_manager._pipeline, "aprocess_stream", boom)
         return api, cid
 
     def _error_records(self, run):

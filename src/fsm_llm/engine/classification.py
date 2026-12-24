@@ -226,9 +226,7 @@ class Classifier:
         self, user_message: str | None, context: dict[str, Any] | None = None
     ) -> ClassificationResult:
         """The async twin of ``classify`` and the one body."""
-        raw = await acall(
-            self, "_call_llm", user_message, multi_intent=False, context=context
-        )
+        raw = await self._acall_llm(user_message, multi_intent=False, context=context)
         return self._parse_single(raw)
 
     def classify_multi(
@@ -246,9 +244,7 @@ class Classifier:
         self, user_message: str | None, context: dict[str, Any] | None = None
     ) -> MultiClassificationResult:
         """The async twin of ``classify_multi`` and the one body."""
-        raw = await acall(
-            self, "_call_llm", user_message, multi_intent=True, context=context
-        )
+        raw = await self._acall_llm(user_message, multi_intent=True, context=context)
         return self._parse_multi(raw)
 
     def is_low_confidence(self, result: ClassificationResult) -> bool:
@@ -258,18 +254,6 @@ class Classifier:
     # ----------------------------------------------------------
     # LLM Communication
     # ----------------------------------------------------------
-
-    def _call_llm(
-        self,
-        user_message: str | None,
-        *,
-        multi_intent: bool,
-        context: dict[str, Any] | None = None,
-    ) -> dict:
-        """``run_sync`` over ``_acall_llm``, the one body."""
-        return run_sync(
-            self._acall_llm(user_message, multi_intent=multi_intent, context=context)
-        )
 
     async def _acall_llm(
         self,

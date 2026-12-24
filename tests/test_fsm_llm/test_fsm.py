@@ -288,7 +288,7 @@ class TestAFailedTurnAndAHostWrite:
         def _explode(*args, **kwargs):
             raise original
 
-        manager._pipeline.process = _explode
+        manager._pipeline.aprocess = _explode
         with pytest.raises(FSMError) as exc_info:
             manager.process_message(conv_id, "hello")
 

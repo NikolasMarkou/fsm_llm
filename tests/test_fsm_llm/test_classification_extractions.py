@@ -309,7 +309,7 @@ class TestExecuteClassificationExtractions:
 
 
 # ----------------------------------------------------------
-# Integration with _execute_data_extraction
+# Integration with _aexecute_data_extraction
 # ----------------------------------------------------------
 
 
@@ -320,8 +320,10 @@ class TestDataExtractionIntegration:
         pipeline = _make_pipeline(fsm)
         instance = _make_instance()
 
-        response = ConversationPass1(pipeline)._execute_data_extraction(
-            instance, "hello", "conv1"
+        response = run_sync(
+            ConversationPass1(pipeline)._aexecute_data_extraction(
+                instance, "hello", "conv1"
+            )
         )
         assert response.extracted_data == {}
         assert response.confidence == 1.0
@@ -433,7 +435,7 @@ class TestClassifierLLMBoundary:
 class TestClassifierMalformedResponseShape:
     """RED-before regression for review N10 (plan-2026-09-20T165703-0d9c218e).
 
-    `Classifier._call_llm` chased `response.choices[0].message.content` bare,
+    `Classifier._acall_llm` chased `response.choices[0].message.content` bare,
     so a `completion()` return that does not raise but carries a malformed
     shape leaked `AttributeError` -- a type NOT in the pipeline's
     `_CLASSIFICATION_SOFT_FAIL_EXCEPTIONS`, so a `required=False` field

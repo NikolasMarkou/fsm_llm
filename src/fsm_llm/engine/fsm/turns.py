@@ -11,7 +11,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
 from contextlib import aclosing, contextmanager
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from fsm_llm.aio import acall, acall_stream, iterate_sync, run_sync
+from fsm_llm.aio import iterate_sync, run_sync
 from fsm_llm.core.definitions import (
     AdvanceResult,
     FSMError,
@@ -185,14 +185,13 @@ class TurnsMixin:
     async def aprocess_message(
         self, conversation_id: str, message: str, log: Any = None
     ) -> str:
-        """The async twin of ``process_message`` and the one body. The pipeline entry goes
-        through ``acall``, so a patch of ``process`` still intercepts in sync mode."""
+        """The async twin of ``process_message`` and the one body."""
         return await self._run_locked_turn(
             conversation_id,
             message,
             log,
-            lambda instance: acall(
-                self._pipeline, "process", instance, message, conversation_id
+            lambda instance: self._pipeline.aprocess(
+                instance, message, conversation_id
             ),
         )
 
@@ -213,9 +212,7 @@ class TurnsMixin:
             conversation_id,
             None,
             log,
-            lambda instance: acall(
-                self._pipeline, "advance", instance, conversation_id
-            ),
+            lambda instance: self._pipeline.aadvance(instance, conversation_id),
         )
 
     async def _run_locked_turn(
@@ -276,8 +273,8 @@ class TurnsMixin:
             conversation_id,
             message,
             log,
-            lambda instance: acall_stream(
-                self._pipeline, "process_stream", instance, message, conversation_id
+            lambda instance: self._pipeline.aprocess_stream(
+                instance, message, conversation_id
             ),
         )
 
@@ -300,9 +297,7 @@ class TurnsMixin:
             conversation_id,
             None,
             log,
-            lambda instance: acall_stream(
-                self._pipeline, "advance_stream", instance, conversation_id
-            ),
+            lambda instance: self._pipeline.aadvance_stream(instance, conversation_id),
         )
 
     def _open_locked_stream(

@@ -5,8 +5,8 @@ it asks ``fsm_llm.engine.kinds.executor_for(state)`` for the executor of the
 state's kind. These tests pin the AST ban (no kind config read in the engine
 files, and since step 80 no conversation extraction config read in
 ``engine/turn/``), the executor table (an unregistered kind is passive: the conversation
-executor), the three hooks (``extract``, ``cleans_extracted``,
-``after_transition``) and the dispatch through a real turn. The byte equality of
+executor), the three hooks (``aextract``, ``cleans_extracted``,
+``aafter_transition``) and the dispatch through a real turn. The byte equality of
 every request and result is held by ``test_kind_equality.py`` and
 ``test_llm_state.py``; this file only adds what the move is about.
 """
@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 import fsm_llm
+from fsm_llm.aio import run_sync
 from fsm_llm.engine import kinds
 from fsm_llm.engine.kinds import registry as ex
 from fsm_llm.testing import ScriptedLLM
@@ -124,9 +125,7 @@ class TestNoKindBranchInTheEngine:
 # the executors exist to own.
 _CONVERSATION_PASS_1 = frozenset(
     {
-        "_extract_after_transition",
         "_aextract_after_transition",
-        "_execute_data_extraction",
         "_aexecute_data_extraction",
         "_build_field_configs_from_state",
         "_abulk_extract_from_instructions",
@@ -197,13 +196,13 @@ class TestConversationMachineryIsReachedThroughTheExecutor:
         snippet = (
             "class MessagePipeline:\n"
             "    def _run_turn(self):\n"
-            "        return self._execute_data_extraction()\n"
-            "    async def _execute_data_extraction(self):\n"
+            "        return self._aexecute_data_extraction()\n"
+            "    async def _aexecute_data_extraction(self):\n"
             "        return await self._abulk_extract_from_instructions()\n"
         )
         assert _readers_of(snippet, _CONVERSATION_PASS_1) == {
-            "_run_turn": {"_execute_data_extraction"},
-            "_execute_data_extraction": {"_abulk_extract_from_instructions"},
+            "_run_turn": {"_aexecute_data_extraction"},
+            "_aexecute_data_extraction": {"_abulk_extract_from_instructions"},
         }
 
 
@@ -232,12 +231,14 @@ class TestCompletionExecutorNeedsACompletionConfig:
         from fsm_llm.core.definitions import FSMError
 
         with pytest.raises(FSMError, match="state 's' has none"):
-            ex.LLMExecutor().extract(
-                SimpleNamespace(llm_interface=None),
-                None,  # type: ignore[arg-type]
-                "m",
-                "c",
-                _plain_state(),
+            run_sync(
+                ex.LLMExecutor().aextract(
+                    SimpleNamespace(llm_interface=None),
+                    None,  # type: ignore[arg-type]
+                    "m",
+                    "c",
+                    _plain_state(),
+                )
             )
 
     def test_the_failure_makes_no_call_and_writes_nothing(self):
@@ -246,12 +247,14 @@ class TestCompletionExecutorNeedsACompletionConfig:
         instance = SimpleNamespace(last_extraction_response="untouched")
         pipeline = SimpleNamespace(llm_interface=None)
         with pytest.raises(FSMError):
-            ex.LLMExecutor().extract(
-                pipeline,
-                instance,  # type: ignore[arg-type]
-                "m",
-                "c",
-                _plain_state(),
+            run_sync(
+                ex.LLMExecutor().aextract(
+                    pipeline,
+                    instance,  # type: ignore[arg-type]
+                    "m",
+                    "c",
+                    _plain_state(),
+                )
             )
         assert instance.last_extraction_response == "untouched"
 
@@ -323,9 +326,11 @@ def test_a_record_kind_refuses_a_state_with_no_config_in_its_own_words() -> None
         ),
     ):
         with pytest.raises(FSMError) as first:
-            executor.extract(None, None, "hi", "c", bare)
+            run_sync(executor.aextract(None, None, "hi", "c", bare))
         with pytest.raises(FSMError) as second:
-            executor.after_transition(None, None, "hi", "c", None, None, bare)
+            run_sync(
+                executor.aafter_transition(None, None, "hi", "c", None, None, bare)
+            )
         assert str(first.value) == extract + tail
         assert str(second.value) == arrive + tail
 

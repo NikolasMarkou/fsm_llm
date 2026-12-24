@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from fsm_llm.aio import acall, run_sync
+from fsm_llm.aio import run_sync
 from fsm_llm.constants import METADATA_KEY_NESTED_FRAME
 from fsm_llm.core.definitions import FSMError, FSMInstance
 from fsm_llm.logging import logger
@@ -194,8 +194,8 @@ class StartsMixin:
 
         # Generate initial response
         try:
-            response = await acall(
-                self._pipeline, "generate_initial_response", instance, conversation_id
+            response = await self._pipeline.agenerate_initial_response(
+                instance, conversation_id
             )
             return conversation_id, response
 

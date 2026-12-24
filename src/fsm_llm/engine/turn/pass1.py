@@ -1,11 +1,10 @@
 """The one Pass-1 seam of ``MessagePipeline`` (``Pass1Mixin``): extraction through the state's
 executor, the context commit, transition evaluation and execution, then the new state's
-``after_transition``. Shared by the sync and the stream turn.
+``aafter_transition``. Shared by the sync and the stream turn.
 """
 
 from __future__ import annotations
 
-from fsm_llm.aio import acall
 from fsm_llm.context import clean_context_keys
 from fsm_llm.core.definitions import DataExtractionResponse, FSMInstance
 from fsm_llm.engine.kinds import executor_for
@@ -49,9 +48,7 @@ class Pass1Mixin(_PipelineSurface):
         source_state = self.get_state(instance, conversation_id)
         executor = executor_for(source_state)
         record_executor_start(source_state)
-        extraction_response: DataExtractionResponse = await acall(
-            executor,
-            "extract",
+        extraction_response = await executor.aextract(
             self,
             instance,
             user_message,
@@ -78,13 +75,11 @@ class Pass1Mixin(_PipelineSurface):
         record_extraction_miss(source_state, instance, self.fsm_resolver)
 
         # Step 3: Transition Evaluation and Execution
-        transition_occurred, previous_state = await acall(
-            self,
-            "_execute_transition_evaluation_and_execution",
-            instance,
-            user_message,
-            conversation_id,
-            turn=turn,
+        (
+            transition_occurred,
+            previous_state,
+        ) = await self._aexecute_transition_evaluation_and_execution(
+            instance, user_message, conversation_id, turn=turn
         )
 
         # Step 4: the new state's `after_transition`, for data the same message gave
@@ -92,9 +87,7 @@ class Pass1Mixin(_PipelineSurface):
         is_agent_fsm = _is_agent_managed(instance.context.data)
         if transition_occurred and not is_agent_fsm:
             new_state = self.get_state(instance, conversation_id)
-            await acall(
-                executor_for(new_state),
-                "after_transition",
+            await executor_for(new_state).aafter_transition(
                 self,
                 instance,
                 user_message,

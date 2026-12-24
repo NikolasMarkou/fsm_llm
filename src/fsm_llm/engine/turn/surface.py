@@ -46,6 +46,15 @@ class _PipelineSurface(_Services):
             turn: _TurnRecord | None = None,
         ) -> tuple[DataExtractionResponse, bool, str | None]: ...
 
+        async def _aexecute_transition_evaluation_and_execution(
+            self,
+            instance: FSMInstance,
+            user_message: str | None,
+            conversation_id: str,
+            *,
+            turn: _TurnRecord | None = None,
+        ) -> tuple[bool, str | None]: ...
+
         async def _execute_response_generation_pass(
             self,
             instance: FSMInstance,

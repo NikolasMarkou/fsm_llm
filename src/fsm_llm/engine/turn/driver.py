@@ -1,15 +1,14 @@
 """The turn drivers of ``MessagePipeline`` (``DriverMixin``): one turn or streamed turn, for a
-message (``process``) or without one (``advance``). Each is an async body; the sync names are
-wrappers over it.
+message (``aprocess``) or without one (``aadvance``). A sync turn steps the same bodies.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
-from fsm_llm.aio import asteps, iterate_sync, run_sync
+from fsm_llm.aio import asteps
 from fsm_llm.constants import METADATA_KEY_TRANSITION_CLASSIFICATION
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -52,15 +51,11 @@ def _clear_turn_records(instance: FSMInstance) -> None:
 
 
 class DriverMixin(_PipelineSurface):
-    """The turn and stream turn drivers: async bodies with their sync wrappers."""
+    """The turn and stream turn drivers."""
 
     # ----------------------------------------------------------
     # Full 2-pass processing
     # ----------------------------------------------------------
-
-    def process(self, instance: FSMInstance, message: str, conversation_id: str) -> str:
-        """``run_sync`` over ``aprocess``, the one body."""
-        return run_sync(self.aprocess(instance, message, conversation_id))
 
     async def aprocess(
         self, instance: FSMInstance, message: str, conversation_id: str
@@ -77,16 +72,12 @@ class DriverMixin(_PipelineSurface):
         turn = await self._run_turn(instance, message, conversation_id)
         return turn.response or ""
 
-    def advance(self, instance: FSMInstance, conversation_id: str) -> AdvanceResult:
-        """``run_sync`` over ``aadvance``, the one body."""
-        return run_sync(self.aadvance(instance, conversation_id))
-
     async def aadvance(
         self, instance: FSMInstance, conversation_id: str
     ) -> AdvanceResult:
         """Run one turn of the current state with no user message.
 
-        The same turn body as ``process``, with no user message in the prompts. A silent
+        The same turn body as ``aprocess``, with no user message in the prompts. A silent
         state makes no Pass-2 LLM call and appends nothing to the history. Raises
         ``FSMError`` when the current state is terminal.
         """
@@ -110,7 +101,7 @@ class DriverMixin(_PipelineSurface):
     ) -> None:
         """Raise ``FSMError`` before any work when the current state is terminal.
 
-        The one guard of ``advance`` and ``advance_stream``: a terminal state runs no
+        The one guard of ``aadvance`` and ``aadvance_stream``: a terminal state runs no
         extraction and no LLM call, and leaves the history alone.
         """
         if not self.get_state(instance, conversation_id).transitions:
@@ -121,7 +112,8 @@ class DriverMixin(_PipelineSurface):
     async def _run_turn(
         self, instance: FSMInstance, user_message: str | None, conversation_id: str
     ) -> _TurnRecord:
-        """Run one turn of the current state: the single turn body of ``process`` and ``advance``.
+        """Run one turn of the current state: the single turn body of ``aprocess`` and
+        ``aadvance``.
 
         ``user_message`` is the user's text, or ``None`` for a turn with no user message.
         Rollback: an ``Exception`` of Pass 2, and a cancel or an interrupt anywhere, restore
@@ -182,38 +174,19 @@ class DriverMixin(_PipelineSurface):
                 snapshot.restore(instance)
                 raise
 
-    def process_stream(
-        self, instance: FSMInstance, message: str, conversation_id: str
-    ) -> Iterator[str]:
-        """Execute 2-pass processing, streaming Pass 2 tokens.
-
-        Pass 1 runs fully, then Pass 2 yields response tokens as they arrive.
-        ``iterate_sync`` over ``aprocess_stream``, the one body.
-        """
-        return iterate_sync(self.aprocess_stream(instance, message, conversation_id))
-
     def aprocess_stream(
         self, instance: FSMInstance, message: str, conversation_id: str
     ) -> AsyncGenerator[str, None]:
-        """The async twin of ``process_stream``: an async generator over the stream turn body."""
+        """Run Pass 1 fully, then yield the Pass 2 reply as it arrives."""
         return _logged_as(
             conversation_id, self._stream_turn(instance, message, conversation_id)
         )
 
-    def advance_stream(
-        self, instance: FSMInstance, conversation_id: str
-    ) -> Iterator[str]:
-        """Run one turn of the current state with no user message, streaming Pass 2.
-
-        The same stream turn body as ``process_stream``. A silent state yields no chunk.
-        Raises ``FSMError`` at the first ``next()`` when the current state is terminal.
-        """
-        return iterate_sync(self.aadvance_stream(instance, conversation_id))
-
     async def aadvance_stream(
         self, instance: FSMInstance, conversation_id: str
     ) -> AsyncGenerator[str, None]:
-        """The async twin of ``advance_stream`` (the terminal check runs at the first step)."""
+        """The stream turn with no user message; a silent state yields no chunk. ``FSMError``
+        at the first step when the current state is terminal."""
         self._require_non_terminal(instance, conversation_id)
         async with aclosing(
             _logged_as(

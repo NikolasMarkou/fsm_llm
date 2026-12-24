@@ -69,10 +69,12 @@ class _JsonAnswer(runs.ScriptedModel):
 def _classifier(intent: str = "search"):
     """The classification extraction answers *intent* (the interface scripts no classifier reply)."""
 
-    def call(self: Any, user_message: Any, *, multi_intent: bool, context: Any = None):
+    async def call(
+        self: Any, user_message: Any, *, multi_intent: bool, context: Any = None
+    ):
         return {"intent": intent, "confidence": 0.9, "reasoning": "m"}
 
-    with mock.patch.object(Classifier, "_call_llm", call):
+    with mock.patch.object(Classifier, "_acall_llm", call):
         yield
 
 

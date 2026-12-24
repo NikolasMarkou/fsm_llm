@@ -8,7 +8,6 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from fsm_llm.aio import run_sync
 from fsm_llm.constants import PROVENANCE_METADATA_KEY
 from fsm_llm.core.definitions import (
     ClassificationExtractionConfig,
@@ -122,18 +121,10 @@ class ConversationExtractionMixin(_ConversationSurface):
         closed = result_key_names(self._services.fsm_resolver(instance.fsm_id))
         return [c for c in classified(state) if c.field_name not in closed]
 
-    def _execute_data_extraction(
-        self, instance: FSMInstance, user_message: str | None, conversation_id: str
-    ) -> DataExtractionResponse:
-        """``run_sync`` over ``_aexecute_data_extraction``, the one body."""
-        return run_sync(
-            self._aexecute_data_extraction(instance, user_message, conversation_id)
-        )
-
     async def _aexecute_data_extraction(
         self, instance: FSMInstance, user_message: str | None, conversation_id: str
     ) -> DataExtractionResponse:
-        """The data extraction of the instance's current state (``ConversationExecutor.extract``).
+        """The data extraction of the instance's current state (``ConversationExecutor.aextract``).
 
         One ``extract_field`` call per unset field config, then the state's classification
         extractions, then up to ``extraction_retries`` further passes over required fields still

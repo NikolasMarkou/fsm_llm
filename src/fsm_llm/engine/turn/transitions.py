@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from fsm_llm.aio import acall, run_sync
+from fsm_llm.aio import acall
 from fsm_llm.constants import (
     CLASSIFIER_HISTORY_EXCHANGES,
     DEFAULT_TRANSITION_CLASSIFICATION_CONFIDENCE,
@@ -58,21 +58,6 @@ class TransitionsMixin(_PipelineSurface):
     # ----------------------------------------------------------
     # Pass 1: Transition evaluation and execution
     # ----------------------------------------------------------
-
-    def _execute_transition_evaluation_and_execution(
-        self,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        *,
-        turn: _TurnRecord | None = None,
-    ) -> tuple[bool, str | None]:
-        """``run_sync`` over ``_aexecute_transition_evaluation_and_execution``, the one body."""
-        return run_sync(
-            self._aexecute_transition_evaluation_and_execution(
-                instance, user_message, conversation_id, turn=turn
-            )
-        )
 
     async def _aexecute_transition_evaluation_and_execution(
         self,

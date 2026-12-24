@@ -49,7 +49,7 @@ Locks and turns:
 - No hook: the engine runs no host code at a timing of a turn. An effect is a form (`call` on a primitive) or an arrival binding (`set`, `clear`); what happened is in the event log (`turn/end` with `error_type` for a failed turn, the `end` record of `end_conversation`). A handler keyword of `API` and `Agent`, which take open keywords, is refused by name through `turn/message_pipeline.refuse_handler_keywords`.
 - Context reaches a prompt or a classifier only through `_apply_context_scope` (`read_keys` first, `context_keys` only narrows), never as raw `context.data`.
 - Arrival effects (`clear`, `set`, the visit count) run on a transition and for the initial state at start, never at a restore, `fork` or `resume`. `blank_stale_record` sets the state's own stamped record to `None` in place, after the arrival effects.
-- The async body is the one body; the sync name wraps it and reaches a model through `acall`. Kept apart on purpose: the sync `ConversationExecutor.extract` and `after_transition`, and `Runner.close` beside `aclose`.
+- The async body is the one body; the sync name wraps it and reaches a model through `acall`. Only a public entry has a sync name: the pipeline, the executors and the other private bodies are async alone and are awaited by name. Kept apart on purpose: `Runner.close` beside `aclose`.
 
 Kinds and settle:
 - A `call`, `parallel` or `wait` executor makes no model call and runs nothing: it writes one record, which rolls back with the turn. Tools, pushes and notices are applied by settle, after the commit.
