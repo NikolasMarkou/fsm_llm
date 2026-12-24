@@ -3,72 +3,39 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import AsyncGenerator, Callable
-from typing import TYPE_CHECKING, Any
+from collections.abc import AsyncGenerator
+from typing import TYPE_CHECKING
 
 from fsm_llm.context.layout import (
-    DataExtractionPromptBuilder,
-    FieldExtractionPromptBuilder,
     ResponseGenerationPromptBuilder,
 )
 from fsm_llm.core.definitions import (
-    ClassificationPromptConfig,
-    ClassificationSchema,
     DataExtractionResponse,
-    FSMDefinition,
     FSMInstance,
-    Role,
-    State,
 )
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
-from fsm_llm.engine.kinds.primitives import ToolSource
-from fsm_llm.engine.kinds.targets import TargetResolver
-from fsm_llm.llm import LLMInterface
+from fsm_llm.engine.kinds.services import _PipelineServices
 
 from .records import _TurnRecord
 
+if TYPE_CHECKING:
+    _Services = _PipelineServices
+else:
+    _Services = object
 
-class _PipelineSurface:
-    """What every mixin of ``MessagePipeline`` may rely on: the attributes of the shell and the
-    methods of the other mixins, declared for mypy only (a runtime no-op). A mixin that defines
-    one of these is checked against the declaration here.
+
+class _PipelineSurface(_Services):
+    """What every mixin of ``MessagePipeline`` may rely on: the services the executors read, the
+    other attributes of the shell and the methods of the other mixins, declared for mypy only
+    (a runtime no-op). A mixin that defines one of these is checked against the declaration.
     """
 
     if TYPE_CHECKING:
-        llm_interface: LLMInterface
-        data_extraction_prompt_builder: DataExtractionPromptBuilder
         response_generation_prompt_builder: ResponseGenerationPromptBuilder
         transition_evaluator: TransitionEvaluator
-        fsm_resolver: Callable[[str], FSMDefinition]
-        field_extraction_prompt_builder: FieldExtractionPromptBuilder
         _classifier_cache: dict[str, Classifier]
         _classifier_cache_lock: threading.Lock
-        target_resolver: TargetResolver | None
-
-        def scope_for(
-            self, conversation_id: str
-        ) -> tuple[TargetResolver | None, ToolSource | None]: ...
-
-        @staticmethod
-        def _apply_context_scope(
-            context: dict[str, Any],
-            state: State,
-            conversation_id: str,
-            context_keys: list[str] | None = None,
-            *,
-            role: Role | None = None,
-        ) -> dict[str, Any]: ...
-
-        def _build_classifier_context(
-            self,
-            instance: FSMInstance,
-            state: State,
-            conversation_id: str,
-            context_keys: list[str] | None = None,
-            *,
-            user_message: str | None,
-        ) -> dict[str, Any]: ...
 
         async def _aexecute_extraction_and_transition_pass(
             self,
@@ -89,20 +56,6 @@ class _PipelineSurface:
             conversation_id: str,
         ) -> str | None: ...
 
-        def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface: ...
-
-        def role_for(self, instance: FSMInstance, state: State) -> Role | None: ...
-
-        def role_label(self, instance: FSMInstance, state: State) -> str | None: ...
-
-        def _get_classifier(
-            self,
-            schema: ClassificationSchema,
-            prompt_config: ClassificationPromptConfig | None,
-            *,
-            model: str | None = None,
-        ) -> Classifier: ...
-
         def _stream_response_generation_pass(
             self,
             instance: FSMInstance,
@@ -112,10 +65,6 @@ class _PipelineSurface:
             previous_state: str | None,
             conversation_id: str,
         ) -> AsyncGenerator[str, None]: ...
-
-        def get_state(
-            self, instance: FSMInstance, conversation_id: str | None = None
-        ) -> State: ...
 
         def apply_arrival(
             self, instance: FSMInstance, conversation_id: str
