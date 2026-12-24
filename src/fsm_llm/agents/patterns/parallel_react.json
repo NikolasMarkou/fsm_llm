@@ -85,6 +85,41 @@
           "value": []
         },
         {
+          "op": "add",
+          "path": "/states/conclude/result",
+          "value": {
+            "status": {
+              "if": [
+                {
+                  "var": "max_iterations_reached"
+                },
+                "aborted",
+                {
+                  "var": "last_reply.cut"
+                },
+                "failed",
+                {
+                  "var": "last_reply.fields"
+                },
+                "failed",
+                {
+                  "var": "agent_trace"
+                },
+                "ok",
+                "failed"
+              ]
+            },
+            "reason": {
+              "if": [
+                {
+                  "var": "max_iterations_reached"
+                },
+                "budget_spent"
+              ]
+            }
+          }
+        },
+        {
           "op": "remove",
           "path": "/states/done_ok"
         },
@@ -677,10 +712,26 @@
         "done_ok": {
           "id": "done_ok",
           "description": "The run answered",
+          "transitions": [],
           "result": {
-            "status": "ok"
-          },
-          "transitions": []
+            "status": {
+              "if": [
+                {
+                  "var": "last_reply.cut"
+                },
+                "failed",
+                {
+                  "var": "last_reply.fields"
+                },
+                "failed",
+                {
+                  "var": "agent_trace"
+                },
+                "ok",
+                "failed"
+              ]
+            }
+          }
         },
         "done_forced": {
           "id": "done_forced",

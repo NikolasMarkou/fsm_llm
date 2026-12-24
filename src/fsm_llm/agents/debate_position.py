@@ -21,14 +21,15 @@ POSITION_TOOL = "debate_position"
 _VALUE = "v"
 
 
-def _position(proposition: Mapping[str, Any], rounds: list[Any]) -> int:
-    """The body of ``debate_position``: the round holding the position, else ``0``."""
+def _position(proposition: Mapping[str, Any], rounds: list[Any]) -> int | None:
+    """The body of ``debate_position``: the round holding the position, ``0`` for the one now
+    in the context and ``None`` for none at all (the verdict of the document reads it)."""
     if artifact_text(proposition[_VALUE]).strip():
         return 0
     for entry in reversed(rounds):
         if artifact_text(entry.get("proposition")).strip():
             return int(entry["round_num"])
-    return 0
+    return None
 
 
 def position_tool() -> ToolDefinition:

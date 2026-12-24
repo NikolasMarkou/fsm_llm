@@ -518,6 +518,34 @@
                 ]
               }
             }
+          },
+          "result": {
+            "status": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                "failed",
+                {
+                  "var": "last_reply.cut"
+                },
+                "failed",
+                {
+                  "var": "last_reply.fields"
+                },
+                "failed",
+                {
+                  "!==": [
+                    {
+                      "var": "call_result.value"
+                    },
+                    null
+                  ]
+                },
+                "ok",
+                "failed"
+              ]
+            }
           }
         },
         "failed": {

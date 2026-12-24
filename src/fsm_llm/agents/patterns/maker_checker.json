@@ -650,6 +650,30 @@
                 }
               ]
             }
+          },
+          "result": {
+            "status": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                "failed",
+                {
+                  "in": [
+                    "draft_output",
+                    {
+                      "var": "last_reply.fields"
+                    }
+                  ]
+                },
+                "failed",
+                {
+                  "var": "draft_output"
+                },
+                "ok",
+                "failed"
+              ]
+            }
           }
         }
       },

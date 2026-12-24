@@ -282,7 +282,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "9d34bc0700a7bc6b407a0dc51fe28ea6bab7d85041567c8bbe869520d4cea325"
+   "template_identity": "8eadfc36d6d71ee5a35671ececf4db504f87d6654aa3adad251c6b20c12966e6"
   },
   {
    "capabilities": [
@@ -307,7 +307,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "ff55e8c79ebaf2779ff9e99b188e2899c3aaa3067512a6fa4806a12006ef8659"
+   "template_identity": "a73365f2675bacf365352b7e46b693301be354e1ffe8114399013c01a74e3059"
   },
   {
    "capabilities": [
@@ -334,7 +334,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "d9ad290ae3e27b5704ca264ae7fa4981953a8574c02c310fb1cea5708ad2d59c"
+   "template_identity": "3c0dd04bed7dc8aad79cf21a64f8feaf4140e13bfe738a63531cfc48f611f3d0"
   },
   {
    "capabilities": [
@@ -361,7 +361,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "a57a6670ac731cc755fd1432cbbf47a0087448ee482d1e0baa7a39e5f6d6a523"
+   "template_identity": "e5ef2dfdb112a1e165f467173bb206b2d396a778570e0491f82b44a7f5e77a31"
   },
   {
    "capabilities": [],
@@ -379,7 +379,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "e6c4534352fa9831385da62383fa2a3abf5364dc15ddf3a409f259827291ebc8"
+   "template_identity": "b77a06e8bfea73e7526133ca840dd1a11397b2c0610bb6e181bc867a9d0377ca"
   },
   {
    "capabilities": [],
@@ -399,7 +399,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "7060c62c34fb2294746879108deeec3a942dc08e85e292a54be7c33dd0c567a0"
+   "template_identity": "b4df4d0f5b3ea29ebed49ddd019e018d3a579018d3d3008364253a31dbcfe1cf"
   },
   {
    "capabilities": [],
@@ -420,7 +420,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "a9207b07328a6957df57d19a067be6639c2e32530021a20fda61091e143c11c9"
+   "template_identity": "fb6781b54e7555cd6951e05a14b797853faf99a0079b39a737565ebffc19f92d"
   },
   {
    "capabilities": [
@@ -483,7 +483,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "0eea6299e6f84e33bcbe620cceb297924051d0a91721c8589cddaaea8d30315b"
+   "template_identity": "f744b432ebb8699ac509525fe3e7a07e6913986e645ce007efeafcc517d41609"
   },
   {
    "capabilities": [
@@ -505,7 +505,7 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "63ebcf68613e3fc48881239557da7615c19ac54f016a7847330c6171620046e9"
+   "template_identity": "2b444f885d1d43aa1d6b385bdcf426788db7cb6896c5aa595c4265138c8fa9d2"
   },
   {
    "capabilities": [],
@@ -523,7 +523,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "1d09bacb02f783d69a9631c1beb986926b907f0842f292e44e70d2b0644702eb"
+   "template_identity": "834a2aa5a1b9cac6f31d4602c5023c81df2fa42f9dd7ec91573bbb4f56a5fc0f"
   },
   {
    "capabilities": [],
@@ -543,7 +543,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "35a5d688bb6f4efba5bbaad733f4c3c347b8bbafbe82138baad2c5b2dfcd2bf3"
+   "template_identity": "a88dd6b73a983c3276144fc2eff86e9ab321513327777c60016a759f836bfe9b"
   },
   {
    "capabilities": [
@@ -566,7 +566,7 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "747b67ebbb33ffdbea66e451c3705629440ecade323c497e32d22756178b05ef"
+   "template_identity": "a8a4e476f8533fffd9e0e517e3e513bf32e967e840cfa1a47b972e5fe9ce3073"
   },
   {
    "capabilities": [
@@ -614,7 +614,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "21b3feefbeb544e9768d714fa0d2a229cab3b231fb2b496828982fb6314e5c28"
+   "template_identity": "0d3f5419f0d7eb7c5dd7847ed5ab1dde71822eb9aa9d27aa4ab86903491f0b7d"
   },
   {
    "capabilities": [
@@ -636,7 +636,7 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "c8a26b97b42c28ea104e5ff1dc24cb5cccc63054bbb85acf07540cefcab5a06a"
+   "template_identity": "89c9136021a91dd7f405e1a886e6315263f23464c966a570d6ceb83ff81be545"
   },
   {
    "capabilities": [],
@@ -681,7 +681,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "fc7463bbc93867fc47b825eba620b82d6c038cc191a27eb57c70b9f701c0f8d8"
+   "template_identity": "a7f554613f44a2fe9b42126eec3d25c21df64a0fcaa27bac4bff65ba2d56f518"
   },
   {
    "capabilities": [],
@@ -726,7 +726,7 @@
     ],
     "tools": "some"
    },
-   "template_identity": "01ef9198cc480ec5b3daf9b637a38c337ebf501e5d62eaf8673a9fca3e12c120"
+   "template_identity": "97254b607883b689c98152088020560b0a499446d97ed896f4e6163726d7dcb7"
   }
  ]
 }

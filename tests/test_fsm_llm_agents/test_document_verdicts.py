@@ -10,17 +10,23 @@ import time
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
+from fsm_llm import API
 from fsm_llm.agents import Agent, ToolRegistry
 from fsm_llm.agents.run_guards import RunScope
 from fsm_llm.core.definitions import (
     CompletionResponse,
+    FSMDefinition,
     ModelToolCall,
     definition_digest,
 )
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.adapters import FsmInstance, GraphExecutable
+from fsm_llm.engine.kinds.primitives import ToolTargets
+from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.testing import ScriptedLLM
+from tests import pattern_runs as runs
 
 
 def _plain(agent: Agent, llm: Any) -> tuple[str, str | None]:
@@ -131,3 +137,155 @@ class TestNativeFunctionCalling:
 
     def test_a_spent_turn_budget_is_an_aborted_run(self):
         assert self._status(_call(), _call(), max_iterations=2) == "aborted"
+
+
+class _Cut(runs.ScriptedModel):
+    """Every reply and every extracted answer is cut off at ``max_tokens``."""
+
+    def generate_response(self, request):
+        return super().generate_response(request).model_copy(update={"truncated": True})
+
+    def extract_field(self, request):
+        found = super().extract_field(request)
+        cut = request.field_name in (
+            "attempt_result",
+            "chain_step_result",
+            "draft_output",
+            "generated_output",
+        )
+        return found.model_copy(update={"truncated": cut})
+
+
+class _OnePattern(ToolTargets):
+    """The document of one agent as a ``call`` target, beside its private tools."""
+
+    def __init__(self, tools: Any, definition: Any) -> None:
+        super().__init__(tools or ToolRegistry())
+        self.definition = definition
+
+    def resolve_target(self, target_id: str, *, conversation_id: str | None = None):
+        if target_id != "the.pattern":
+            return None
+        return ResolvedTarget(self.definition, "template", "instance")
+
+
+def _called(agent: Agent, llm: Any) -> tuple[str, str | None]:
+    """``(status, reason)`` on the record of a ``call`` state that runs the document."""
+    scope = RunScope(task=runs._TASK, deadline=time.monotonic() + 60)
+    plan = agent._for_attempt(scope)._prepare_run(runs._TASK, None)
+    # a call hands over no internal key and no trace
+    seed = {k: v for k, v in plan.seed.items() if k[0] != "_" and k != "agent_trace"}
+    seed["task"] = runs._TASK
+    ended = {"in": [{"var": "call_result.status"}, ["ok", "failed", "aborted"]]}
+    parent = {
+        "name": "parent",
+        "description": "calls the document",
+        "initial_state": "work",
+        "states": {
+            "work": {
+                "id": "work",
+                "description": "call it",
+                "call": {
+                    "target": "the.pattern",
+                    "inputs": {name: {"var": name} for name in seed},
+                    "on_failure": "done",
+                    "max_steps": 60,
+                },
+                "transitions": [
+                    {
+                        "target_state": "done",
+                        "description": "it ended",
+                        "conditions": [{"description": "ended", "logic": ended}],
+                    }
+                ],
+            },
+            "done": {"id": "done", "description": "over"},
+        },
+    }
+    # nor may a call set a handler-only key: the document binds the default itself
+    document = plan.definition.model_dump(mode="json", exclude_none=True)
+    first = document["states"][document["initial_state"]]
+    first["set"] = {
+        **{k: {"var": [k, v]} for k, v in seed.items() if k != "task"},
+        **first.get("set", {}),
+    }
+    targets = _OnePattern(
+        plan.graph_kwargs.get("tools"), FSMDefinition.model_validate(document)
+    )
+    api = API.from_definition(
+        parent, llm_interface=llm, tools=targets.tools, targets=targets
+    )
+    try:
+        cid, _ = api.start_conversation(seed)
+        api.run_until_terminal(cid, max_steps=80)
+        record = api.get_data(cid)["call_result"]
+    finally:
+        api.close()
+    return record["status"], record["reason"]
+
+
+def _react(name: str, **settings: Any) -> Any:
+    return lambda llm: Agent(name, runs._tools(), llm_interface=llm, **settings)
+
+
+class _Schema(BaseModel):
+    answer: str
+
+
+_BUILDS = {
+    **{
+        name: runs.agent_cases()[name].build
+        for name in (
+            "adapt",
+            "adapt_one_level",
+            "debate",
+            "evaluator_optimizer",
+            "maker_checker",
+            "orchestrator",
+            "plan_execute",
+            "prompt_chain",
+            "prompt_chain_ungated",
+            "rewoo",
+        )
+    },
+    "react": _react("react"),
+    "react_schema": _react("react", output_schema=_Schema),
+    "react_spent": _react("react", max_iterations=1),
+    "react_schema_spent": _react("react", output_schema=_Schema, max_iterations=2),
+    "parallel_react": _react("parallel_react"),
+    "parallel_react_schema": _react("parallel_react", output_schema=_Schema),
+    "reflexion": _react("reflexion"),
+    "verified_react": lambda llm: runs._verified_on_agent(llm, accept_from=1),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_BUILDS))
+def test_a_failed_run_of_a_document_is_a_failure_for_a_plain_call(name):
+    """No ``Agent`` judges it: the record of the call says what ``Agent`` says of the run."""
+    build = _BUILDS[name]
+    status, reason = _called(build(first := _Cut()), first)
+    judged = build(_Cut()).run(runs._TASK)
+    assert status in ("failed", "aborted")
+    assert (status, reason) == (
+        judged.status.value,
+        judged.reason and judged.reason.value,
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "debate",
+        "evaluator_optimizer",
+        "maker_checker",
+        "plan_execute",
+        "prompt_chain",
+        "react",
+        "react_schema",
+        "rewoo",
+    ],
+)
+def test_a_whole_run_of_a_document_is_ok_for_a_plain_call(name):
+    build = _BUILDS[name]
+    llm = runs.ScriptedModel()
+    assert _called(build(llm), llm) == ("ok", None)

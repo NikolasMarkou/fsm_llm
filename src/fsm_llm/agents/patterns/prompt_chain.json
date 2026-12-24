@@ -749,6 +749,30 @@
                       }
                     ]
                   }
+                },
+                "result": {
+                  "status": {
+                    "if": [
+                      {
+                        "var": "forced_stop_reason"
+                      },
+                      "failed",
+                      {
+                        "in": [
+                          "chain_step_result",
+                          {
+                            "var": "last_reply.fields"
+                          }
+                        ]
+                      },
+                      "failed",
+                      {
+                        "var": "chain_step_result"
+                      },
+                      "ok",
+                      "failed"
+                    ]
+                  }
                 }
               }
             }
@@ -1053,6 +1077,30 @@
                       {
                         "var": "forced_stop_reason"
                       }
+                    ]
+                  }
+                },
+                "result": {
+                  "status": {
+                    "if": [
+                      {
+                        "var": "forced_stop_reason"
+                      },
+                      "failed",
+                      {
+                        "in": [
+                          "chain_step_result",
+                          {
+                            "var": "last_reply.fields"
+                          }
+                        ]
+                      },
+                      "failed",
+                      {
+                        "var": "chain_step_result"
+                      },
+                      "ok",
+                      "failed"
                     ]
                   }
                 }

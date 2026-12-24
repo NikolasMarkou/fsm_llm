@@ -284,6 +284,47 @@
                 ]
               }
             }
+          },
+          "result": {
+            "status": {
+              "if": [
+                {
+                  "var": "max_iterations_reached"
+                },
+                "aborted",
+                {
+                  "var": "last_reply.cut"
+                },
+                "failed",
+                {
+                  "and": [
+                    {
+                      "var": "last_reply.text"
+                    },
+                    {
+                      "some": [
+                        {
+                          "var": "evidence_status"
+                        },
+                        {
+                          "var": "success"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "ok",
+                "failed"
+              ]
+            },
+            "reason": {
+              "if": [
+                {
+                  "var": "max_iterations_reached"
+                },
+                "budget_spent"
+              ]
+            }
           }
         }
       },
