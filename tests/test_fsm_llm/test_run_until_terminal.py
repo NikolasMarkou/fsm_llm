@@ -27,6 +27,7 @@ from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResp
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import bind_api_clock
+from tests.test_fsm_llm.support import calling_api
 from tests.test_fsm_llm.test_advance import (
     _REPLY,
     _always,
@@ -341,229 +342,33 @@ class TestBeforeStep:
 
 
 class TestRunStack:
-    def test_loop_follows_a_sub_fsm_pushed_and_popped_between_steps(self):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-        _push_sub_on_entry(api, conv_id, "plan")
-
-        results = api.run_until_terminal(
-            conv_id, max_steps=10, before_step=_PopEndedSub(api, conv_id)
+    def test_the_loop_follows_a_child_that_a_call_pushes_and_pops(self):
+        """The pop is no step: five steps fit a budget of five."""
+        api = calling_api(
+            _sub_fsm(),
+            llm=_ScriptedLLM({"city": "Paris"}),
+            parent=_trip_fsm(),
+            at="plan",
         )
-
-        assert _path(results) == [
-            ("collect", "plan"),
-            ("sub_work", "sub_done"),
-            ("plan", "done"),
-        ]
-        # The sub-FSM's last step reports ``ended``; the run went on because
-        # the top of the stack, asked again, was the parent.
-        assert [r.ended for r in results] == [False, True, True]
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.get_current_state(conv_id) == "done"
-
-    def test_sub_fsm_pushed_by_before_step_is_run(self):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-
-        def _hook(step: int) -> None:
-            if step == 2:
-                api.push_fsm(conv_id, _sub_fsm())
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=_hook)
-
-        assert _path(results) == [("collect", "plan"), ("sub_work", "sub_done")]
-
-
-def _push_sub_on_entry(api: API, conv_id: str, target: str) -> None:
-    """Make every run of *api* push ``_sub_fsm`` once, before the step that begins with
-    the root standing in ``target`` (nobody pops it on the sub's terminal). The push is the
-    first thing its ``before_step`` does, so a hook of the test sees the pushed frame."""
-    pushed: list[str] = []
-
-    def pushing(hook: Any) -> Any:
-        def before(step: int) -> None:
-            if (
-                not pushed
-                and api.get_stack_depth(conv_id) == 1
-                and api.get_current_state(conv_id) == target
-            ):
-                pushed.append(api.push_fsm(conv_id, _sub_fsm()))
-            if hook is not None:
-                hook(step)
-
-        return before
-
-    real = api.run_until_terminal
-
-    def run(cid: str, *, before_step: Any = None, **kw: Any):
-        # once the sub is pushed a run with no hook of its own gets none
-        hook = None if pushed and before_step is None else pushing(before_step)
-        return real(cid, before_step=hook, **kw)
-
-    api.run_until_terminal = run  # type: ignore[method-assign]
-
-
-class _PopEndedSub:
-    """``before_step`` hook: records ``(n, state, depth)`` and pops the top
-    frame when it is an ended pushed frame."""
-
-    def __init__(self, api: API, conv_id: str, *, pops: bool = True) -> None:
-        self.api = api
-        self.conv_id = conv_id
-        self.pops = pops
-        self.calls: list[tuple[int, str, int]] = []
-
-    def __call__(self, step: int) -> None:
-        depth = self.api.get_stack_depth(self.conv_id)
-        self.calls.append((step, self.api.get_current_state(self.conv_id), depth))
-        if self.pops and depth > 1 and self.api.has_conversation_ended(self.conv_id):
-            self.api.pop_fsm(self.conv_id)
-
-
-class TestBeforeStepPopsEndedFrame:
-    """D-052 of plan 944e2692: when the top of the stack is an ended pushed
-    frame, the round offers it to ``before_step`` once; a pop lets the run go
-    on to the parent's terminal. RED on the parent: the run returned at the
-    sub-FSM's terminal without calling the hook.
-    """
-
-    def _api(self, target: str = "plan", llm: Any = None) -> tuple[API, str]:
-        api, conv_id = _start(_trip_fsm(), llm or _ScriptedLLM({"city": "Paris"}))
-        _push_sub_on_entry(api, conv_id, target)
-        return api, conv_id
-
-    def test_a_pop_lets_the_run_continue_to_the_root_terminal(self):
-        api, conv_id = self._api()
-        hook = _PopEndedSub(api, conv_id)
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=hook)
-
-        assert _path(results) == [
-            ("collect", "plan"),
-            ("sub_work", "sub_done"),
-            ("plan", "done"),
-        ]
-        # The ended-frame call carries the next step's number, which the
-        # step's own call repeats after the pop.
-        assert hook.calls == [
-            (1, "collect", 1),
-            (2, "sub_work", 2),
-            (3, "sub_done", 2),
-            (3, "plan", 1),
-        ]
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.has_conversation_ended(conv_id)
-
-    def test_the_pop_round_is_not_a_step(self):
-        api, conv_id = self._api()
-
-        results = api.run_until_terminal(
-            conv_id, max_steps=3, before_step=_PopEndedSub(api, conv_id)
-        )
-
-        assert len(results) == 3
-        assert api.get_current_state(conv_id) == "done"
-
-    def test_a_spent_steps_budget_still_lets_the_hook_pop_then_raises(self):
-        api, conv_id = self._api()
-        hook = _PopEndedSub(api, conv_id)
-
-        with pytest.raises(RunBudgetExceededError) as excinfo:
-            api.run_until_terminal(conv_id, max_steps=2, before_step=hook)
-
-        assert (excinfo.value.budget, excinfo.value.steps_done) == ("steps", 2)
-        assert hook.calls[-1] == (3, "sub_done", 2)
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.get_current_state(conv_id) == "plan"
-
-    def test_a_hook_that_does_not_pop_returns_at_the_sub_terminal(self):
-        api, conv_id = self._api()
-        hook = _PopEndedSub(api, conv_id, pops=False)
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=hook)
-
-        assert _path(results) == [("collect", "plan"), ("sub_work", "sub_done")]
-        assert hook.calls[-1] == (3, "sub_done", 2)
-        assert len(hook.calls) == 3
-        assert api.get_stack_depth(conv_id) == 2
-        assert api.get_current_state(conv_id) == "sub_done"
-
-    def test_without_a_hook_the_run_returns_at_the_sub_terminal(self):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-        api.advance(conv_id)  # collect -> plan
-        api.push_fsm(conv_id, _sub_fsm())
-
-        results = api.run_until_terminal(conv_id, max_steps=10)
-
-        assert _path(results) == [("sub_work", "sub_done")]
-        assert api.get_stack_depth(conv_id) == 2
-
-    def test_what_the_hook_raises_on_the_ended_frame_propagates(self):
-        llm = _ScriptedLLM({"city": "Paris"})
-        api, conv_id = self._api(llm=llm)
-
-        def _hook(step: int) -> None:
-            if api.has_conversation_ended(conv_id):
-                raise RuntimeError("merge failed")
-
-        with pytest.raises(RuntimeError, match="merge failed"):
-            api.run_until_terminal(conv_id, max_steps=10, before_step=_hook)
-
-        assert api.get_stack_depth(conv_id) == 2
-        assert api.get_current_state(conv_id) == "sub_done"
-        assert conv_id not in api.fsm_manager._active_turns
-
-    def test_a_pop_onto_an_ended_root_returns(self):
-        # The sub-FSM is pushed onto a root that stands in its terminal ``done``.
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-        api.run_until_terminal(conv_id, max_steps=10)
-        api.push_fsm(conv_id, _sub_fsm())
-        hook = _PopEndedSub(api, conv_id)
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=hook)
-
-        assert _path(results) == [("sub_work", "sub_done")]
-        assert hook.calls[-1] == (2, "sub_done", 2)
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.get_current_state(conv_id) == "done"
-
-    def test_closing_the_conversation_from_the_hook_ends_the_run(self):
-        api, conv_id = self._api()
-
-        def _hook(step: int) -> None:
-            if api.has_conversation_ended(conv_id):
-                api.end_conversation(conv_id)
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=_hook)
-
-        assert _path(results) == [("collect", "plan"), ("sub_work", "sub_done")]
-
-    def test_a_run_called_on_an_ended_sub_frame_checks_exempt_ids_below_it(self):
-        api, conv_id = self._api()
-        api.run_until_terminal(conv_id, max_steps=10)  # stops at sub_done
-        assert api.get_stack_depth(conv_id) == 2
-
-        with pytest.raises(ValueError, match="seconds_exempt_states"):
-            api.run_until_terminal(
-                conv_id,
-                max_steps=10,
-                before_step=_PopEndedSub(api, conv_id),
-                seconds_exempt_states={"sub_work"},
-            )
-        # No hook: nothing would run, so nothing is checked.
-        assert (
-            api.run_until_terminal(
-                conv_id, max_steps=10, seconds_exempt_states={"sub_work"}
-            )
-            == ()
-        )
+        conv_id, _ = api.start_conversation({"open_child": True})
+        seen: list[tuple[int, int]] = []
 
         results = api.run_until_terminal(
             conv_id,
-            max_steps=10,
-            before_step=_PopEndedSub(api, conv_id),
-            seconds_exempt_states={"plan"},
+            max_steps=5,
+            before_step=lambda n: seen.append((n, api.get_stack_depth(conv_id))),
         )
 
-        assert _path(results) == [("plan", "done")]
+        assert _path(results) == [
+            ("collect", "plan"),
+            ("plan", "call_child"),
+            ("sub_work", "sub_done"),
+            ("call_child", "plan"),
+            ("plan", "done"),
+        ]
+        assert seen == [(1, 1), (2, 1), (3, 2), (4, 1), (5, 1)]
+        assert api.get_stack_depth(conv_id) == 1
+        assert api.has_conversation_ended(conv_id)
 
 
 class TestRunEnded:

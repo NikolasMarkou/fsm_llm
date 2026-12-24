@@ -5,7 +5,6 @@ and D-016).
 from __future__ import annotations
 
 import asyncio
-import copy
 import json
 import threading
 from collections.abc import Awaitable
@@ -32,6 +31,7 @@ from tests.test_fsm_llm.event_log_support import (
     fold_root,
     has_writer,
 )
+from tests.test_fsm_llm.support import apush_frame
 from tests.test_fsm_llm.test_async_cancel import (
     _gate_is_free,
     _prepare,
@@ -878,7 +878,7 @@ def _kinds(api: API, cid: str, prefix: str = "") -> list[str]:
 
 class TestTheHopsOfAnAsyncPush:
     """Plan 77e5fef9 step 6 (S2b): ``stack/push`` is deferred, never awaited, so
-    ``apush_fsm`` has the hops it had (D-020 of plan baa37f40: no await after the frame append).
+    a push has the hops it had (D-020 of plan baa37f40: no await after the frame append).
     """
 
     async def test_a_push_has_the_hops_it_had_before_the_deferral(
@@ -890,7 +890,7 @@ class TestTheHopsOfAnAsyncPush:
         with hops.installed():
             api, cid = await _push_logged(tmp_path)
             hops.arm(-1)
-            await api.apush_fsm(cid, copy.deepcopy(_TALKING_KID))
+            await apush_frame(api, cid, _TALKING_KID)
             assert hops.count == PUSH_HOPS
             api.close()
 
@@ -907,9 +907,7 @@ class TestTheHopsOfAnAsyncPush:
                 api, cid = await _push_logged(tmp_path / f"k{k}")
                 before = _seen(api, cid)
                 hops.arm(k)
-                task = await _cancel_at(
-                    hops, api.apush_fsm(cid, copy.deepcopy(_TALKING_KID))
-                )
+                task = await _cancel_at(hops, apush_frame(api, cid, _TALKING_KID))
                 await _barrier(api.event_log, cid)
                 assert hops.ran.is_set() and task.cancelled(), f"k={k}"
                 assert api.get_stack_depth(cid) == 1, f"k={k}"
@@ -919,7 +917,7 @@ class TestTheHopsOfAnAsyncPush:
                 assert _kinds(api, cid, "stack/") == [], f"k={k}"
                 _every_request_has_its_end(_kinds(api, cid))
                 hops.arm(-1)
-                await api.apush_fsm(cid, copy.deepcopy(_TALKING_KID))
+                await apush_frame(api, cid, _TALKING_KID)
                 api.event_log.release(cid)
                 assert _kinds(api, cid, "stack/") == ["stack/push"], f"k={k}"
                 log = api.event_log

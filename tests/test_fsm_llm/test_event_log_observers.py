@@ -11,6 +11,7 @@ from fsm_llm import API
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
+from tests.test_fsm_llm.support import stacked
 from tests.test_fsm_llm_testing.support import _chain, _stuck
 
 
@@ -46,9 +47,8 @@ class TestTheEndRecord:
 
     def test_the_state_is_the_one_of_the_top_frame(self):
         log = EventLog()
-        api = _api(_stuck(), log)
-        conversation_id, _ = api.start_conversation()
-        api.push_fsm(conversation_id, _chain())
+        llm = ScriptedLLM(extraction_data={}, default_response="ok")
+        api, conversation_id = stacked(_chain(), llm=llm, event_log=log)
         api.advance(conversation_id)
         api.end_conversation(conversation_id)
 

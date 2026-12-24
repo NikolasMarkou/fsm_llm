@@ -35,6 +35,7 @@ from tests.test_fsm_llm.support import (
     _mock_llm,
     _reentry_fsm,
     _Session,
+    push_frame,
 )
 from tests.test_fsm_llm.test_llm_complete import _Provider, _reply
 from tests.test_fsm_llm.test_llm_state import _tool_fsm
@@ -286,7 +287,7 @@ class TestStep14_1:
         api, ends = _c12_api()
         conv_id, _ = api.start_conversation(initial_context={"note": "n"})
         child_def = _c3_fsm().model_copy(update={"name": "child"})
-        api.push_fsm(conv_id, child_def, inputs=["note"])
+        push_frame(api, conv_id, child_def, handed={"note": "n"})
         child_id = api._get_current_fsm_conversation_id(conv_id)
         assert child_id != conv_id
         for held in (child_id, conv_id):

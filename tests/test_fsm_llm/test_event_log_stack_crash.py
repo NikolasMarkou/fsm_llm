@@ -70,7 +70,7 @@ class _Golden:
 
 def _stacked_api(log: EventLog, llm: Any = None) -> API:
     llm = llm or child.stack_llm(child.scripted_replies())
-    return API(child.chat_fsm(), llm_interface=llm, event_log=log)
+    return child.chat_api(llm, log)
 
 
 def _run_golden(root: Path) -> _Golden:

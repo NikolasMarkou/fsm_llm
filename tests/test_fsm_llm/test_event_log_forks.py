@@ -16,7 +16,10 @@ from fsm_llm.engine.api import forks
 from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm.support import _state
+from tests.test_fsm_llm.support import (
+    _state,
+    push_frame,
+)
 from tests.test_fsm_llm.test_event_log_stack import _ROOT, _view
 from tests.test_fsm_llm.test_llm_state import (
     _MESSAGES,
@@ -91,7 +94,7 @@ def _stacked(api: API, depth: int = 2, **push_options: Any) -> str:
     cid, _ = api.start_conversation()
     api.converse("Ann", cid)
     for _ in range(depth - 1):
-        api.push_fsm(cid, copy.deepcopy(_KIDS), inputs={"topic": "x"}, **push_options)
+        push_frame(api, cid, _KIDS, handed={"topic": "x"}, **push_options)
     api.converse("hi", cid)
     return cid
 

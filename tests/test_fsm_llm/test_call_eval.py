@@ -481,10 +481,10 @@ class TestRestart:
 
 
 # --------------------------------------------------------------------------------------
-# a frame the HOST pushes on top of an evaluated frame
+# a frame a call state pushes from inside an evaluated frame
 # --------------------------------------------------------------------------------------
 def _waiting_graph() -> dict[str, Any]:
-    """A graph that holds: the evaluated frame stays open under what the host pushes."""
+    """A graph that holds."""
     never = edge("x", 1, {"==": [{"var": "never"}, 1]}, key="never")
     return {
         "name": "Waits",
@@ -497,10 +497,16 @@ def _waiting_graph() -> dict[str, Any]:
     }
 
 
-class TestAFrameTheHostPushesInsideAnEvaluatedGraph:
+class TestAFramePushedInsideAnEvaluatedGraph:
+    def _api(self, **kwargs: Any) -> API:
+        inner = {"inner": _waiting_graph()}
+        return api_for(parent(["ping", "inner"]), inner, **kwargs)
+
     def _open(self, **kwargs: Any) -> tuple[API, str]:
-        api = api_for(parent(["ping"]), **kwargs)
-        cid, _ = api.start_conversation({"topic": "why", "procedure": _waiting_graph()})
+        """An evaluated graph whose first state calls ``inner``: the next step pushes it."""
+        api = self._api(**kwargs)
+        graph = call_graph({"target": "inner"})
+        cid, _ = api.start_conversation({"topic": "why", "procedure": graph})
         api.advance(cid)
         assert api.get_stack_depth(cid) == 2
         return api, cid
@@ -512,11 +518,12 @@ class TestAFrameTheHostPushesInsideAnEvaluatedGraph:
         root = tmp_path / "log"
         with EventLog(root) as log:
             api, cid = self._open(event_log=log)
-            api.push_fsm(cid, FSMDefinition(**_waiting_graph()))
-            live = api.fsm_manager._bindings.eval_scopes.get(self._top(api, cid))
+            api.advance(cid)
+            live = api.fsm_manager._bindings.eval_scopes[self._top(api, cid)]
+            assert live.allow == {"ping", "inner"} and live.digest is None
             api.detach(cid)
         with EventLog(root) as log:
-            again = api_for(parent(["ping"]), event_log=log)
+            again = self._api(event_log=log)
             again.resume(cid)
             assert again.get_stack_depth(cid) == 3
             assert (
@@ -539,8 +546,8 @@ class TestAFrameTheHostPushesInsideAnEvaluatedGraph:
             "start_conversation",
             lambda *a, **k: (_ for _ in ()).throw(ValueError("no start")),
         )
-        with pytest.raises(ValueError, match="no start"):
-            api.push_fsm(cid, FSMDefinition(**tool_graph("note")))
+        api.advance(cid)
+        assert api.get_stack_depth(cid) == 2
         assert dict(api.fsm_manager._bindings.eval_scopes) == before
 
 

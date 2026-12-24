@@ -41,6 +41,7 @@ from fsm_llm.testing import (
     tool_call_reply,
 )
 from fsm_llm.testing import assertions as assertions_module
+from tests.test_fsm_llm.support import stacked
 from tests.test_fsm_llm_testing.support import _chain, _stuck
 
 _ROOT = Path(fsm_llm.__file__).resolve().parents[2]
@@ -743,23 +744,27 @@ class TestPathRecorder:
 
     def test_a_pushed_fsm_is_its_own_frame(self) -> None:
         recorder = PathRecorder()
-        api = _inline(_stuck(), event_log=recorder.event_log)
-        conversation_id, _ = api.start_conversation()
-        api.push_fsm(conversation_id, _chain())
+        api, conversation_id = stacked(
+            _chain(),
+            llm=ScriptedLLM(extraction_data={}, default_response="ok"),
+            event_log=recorder.event_log,
+        )
         child_id = api.get_sub_conversation_id(conversation_id)
 
         api.advance(conversation_id)  # a step of the pushed FSM: a -> b
 
         assert child_id != conversation_id
         assert recorder.frames == (conversation_id, child_id)
-        assert recorder.path(conversation_id) == ("a",)
+        assert recorder.path(conversation_id) == ("hold", "call_child")
         assert recorder.path(child_id) == ("a", "b")
 
     def test_a_frame_pushed_before_a_clear_keeps_its_own_path_after_it(self) -> None:
         recorder = PathRecorder()
-        api = _inline(_stuck(), event_log=recorder.event_log)
-        conversation_id, _ = api.start_conversation()
-        api.push_fsm(conversation_id, _chain())
+        api, conversation_id = stacked(
+            _chain(),
+            llm=ScriptedLLM(extraction_data={}, default_response="ok"),
+            event_log=recorder.event_log,
+        )
         child_id = api.get_sub_conversation_id(conversation_id)
         recorder.clear()
 

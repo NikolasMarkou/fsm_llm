@@ -155,7 +155,7 @@ class TestTheDeletedNamesStayDeleted:
         for name in ("ReasoningEngine", "SolveStream", "SolveExecutable"):
             assert not hasattr(fsm_llm.reasoning, name), name
         source = Path(solving.__file__).read_text(encoding="utf-8")
-        assert "push_fsm" not in source and "pop_fsm" not in source
+        assert "_apush(" not in source and "_pop(" not in source
         # one run loop and its one hook, the context's
         assert source.count("arun_until_terminal(") == 1
         assert source.count("before_step=context.step_hook()") == 1

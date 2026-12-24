@@ -18,6 +18,10 @@ from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolAnnotations, ToolRegistry
 from tests.test_fsm_llm.event_log_child import chat_fsm
+from tests.test_fsm_llm.support import (
+    apush_frame,
+    push_frame,
+)
 from tests.test_fsm_llm.test_event_log_forks import _KIDS, _nothing_left
 from tests.test_fsm_llm.test_event_log_forks import _api as _logged_api
 from tests.test_fsm_llm.test_role_catalog_rules import _call, _fsm
@@ -265,7 +269,7 @@ class TestPushFsm:
         cid, _ = api.start_conversation()
         before = _stack_view(api, cid)
         with pytest.raises(MissingExecutorError) as raised:
-            api.push_fsm(cid, copy.deepcopy(_ROLE_KID))
+            push_frame(api, cid, _ROLE_KID)
         assert raised.value.details["role"] == "scribe"
         assert raised.value.details["missing"] == "catalog"
         assert _stack_view(api, cid) == before and not api._temp_fsm_definitions
@@ -277,7 +281,7 @@ class TestPushFsm:
         api = _api(chat_fsm(), roles=other)
         cid, _ = api.start_conversation()
         with pytest.raises(MissingExecutorError) as raised:
-            api.push_fsm(cid, copy.deepcopy(_ROLE_KID))
+            push_frame(api, cid, _ROLE_KID)
         assert raised.value.details == {
             "role": "scribe",
             "missing": "connection",
@@ -286,7 +290,7 @@ class TestPushFsm:
         assert api.get_stack_depth(cid) == 1
         good = _api(chat_fsm(), roles=_catalog())
         cid, _ = good.start_conversation()
-        good.push_fsm(cid, copy.deepcopy(_ROLE_KID))
+        push_frame(good, cid, _ROLE_KID)
         assert good.get_stack_depth(cid) == 2
 
     @pytest.mark.asyncio
@@ -294,7 +298,7 @@ class TestPushFsm:
         api = _api(chat_fsm())
         cid, _ = await api.astart_conversation()
         with pytest.raises(MissingExecutorError):
-            await api.apush_fsm(cid, copy.deepcopy(_ROLE_KID))
+            await apush_frame(api, cid, _ROLE_KID)
         assert api.get_stack_depth(cid) == 1 and not api._pending_push_ids
 
 
@@ -303,7 +307,7 @@ def _source(log: EventLog) -> tuple[API, str]:
     api = _logged_api(log, roles=_catalog())
     cid, _ = api.start_conversation()
     api.converse("Ann", cid)
-    api.push_fsm(cid, copy.deepcopy(_ROLE_KID))
+    push_frame(api, cid, _ROLE_KID)
     api.converse("hi", cid)
     return api, cid
 

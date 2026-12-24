@@ -10,6 +10,7 @@ from fsm_llm.core.definitions import FSMDefinition, FSMInstance
 from tests.state_shapes import raw_state
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm import role_overlay_corpus as roc
+from tests.test_fsm_llm.support import push_frame
 
 _Echo = roc._echo_class()
 _NEVER = [{"description": "never", "logic": {"==": [1, 2]}}]
@@ -229,7 +230,7 @@ class TestAPushedChildUsesItsOwnRoleText:
         api = _api(self._parent(), llm)
         cid, _ = api.start_conversation()
         llm.call_history.clear()
-        api.push_fsm(cid, self._child(None))
+        push_frame(api, cid, self._child(None))
         api.converse("hi", cid)
         prompts = _prompts(llm)
         assert len(prompts) == 2

@@ -25,6 +25,7 @@ from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import current_timing_factor, refuse_end_once
 from tests.test_fsm_llm import kind_corpus as kc
+from tests.test_fsm_llm.support import calling, holding_fsm, push_child, stacked
 from tests.test_fsm_llm.test_async_cancel import _gate_is_free
 from tests.test_fsm_llm.test_call_state import (
     _call,
@@ -448,31 +449,21 @@ class TestEveryFailureHasItsReason:
     async def test_a_stack_at_the_depth_limit_refuses_the_push(self):
         """The call frame is the 10th: settle maps the depth to ``depth_refused`` (the executor
         cannot see the stack) and the failure edge fires on the next turn."""
-        resolver = _Resolver({_TARGET: _child_definition()})
-        api = API.from_definition(
-            kc._fsm("Root", "r", kc._state("r", response_instructions="")),
-            llm_interface=ScriptedLLM(default_response="r"),
-            targets=resolver,
-        )
-        cid, _ = await api.astart_conversation()
-        plain = kc._fsm("Plain", "p", kc._state("p", response_instructions=""))
-        for _ in range(DEFAULT_MAX_STACK_DEPTH - 2):
-            await api.apush_fsm(cid, copy.deepcopy(plain))
-        await api.apush_fsm(
-            cid, _parent(response_instructions=""), inputs={"topic": "why"}
-        )
-        assert api.get_stack_depth(cid) == DEFAULT_MAX_STACK_DEPTH
-        # start -> work: the arrival writes the request; settle refuses the push
+        self_calling = calling(holding_fsm(), "hold")
+        api, cid = stacked(self_calling, llm=ScriptedLLM(default_response="r"))
+        while api.get_stack_depth(cid) < DEFAULT_MAX_STACK_DEPTH:
+            push_child(api, cid)
+        instances = set(api.fsm_manager.instances)
+        api.update_context(cid, {"open_child": True})
+        # hold -> call_child: the arrival writes the request; settle refuses the push
         await api.aadvance(cid)
-        frame = api.conversation_stacks[cid][-1].conversation_id
-        record = api.fsm_manager.copy_raw_context_data(frame)["call_result"]
+        record = api.get_data(cid)["child_record"]
         assert (record["status"], record["reason"]) == ("failed", "depth_refused")
         assert api.get_stack_depth(cid) == DEFAULT_MAX_STACK_DEPTH
-        assert (
-            resolver.asked == [_TARGET] * 2
-        )  # the executor, then settle; refused by the depth
+        assert set(api.fsm_manager.instances) == instances
+        assert not api._pending_push_ids
         step = await api.aadvance(cid)
-        assert step.state_after == "apology"
+        assert step.state_after == "hold"
 
     async def test_a_push_the_definition_refuses_is_push_failed(self):
         """A target whose definition the stack refuses (a classifier interface it cannot send):
@@ -535,140 +526,52 @@ class TestEveryFailureHasItsReason:
 
 
 class TestTheStackMovedOn:
-    """What settle writes or pops after the top frame changed under it: ``update_context`` and
-    the pop both act on the top, so each must look again."""
+    """The conversation ends under a settle that waits or has just judged the child: nothing is
+    pushed, popped or written after it, and no child is left behind."""
 
     @staticmethod
-    def _side() -> dict[str, Any]:
-        # a frame that has not ended: settle must have no reason of its own to pop it
-        never = kc._when("never", {"==": [{"var": "never"}, True]})
-        waits = kc._go("t", conditions=never)
-        return kc._fsm(
-            "Side",
-            "s",
-            kc._state("s", response_instructions="", transitions=[waits]),
-            kc._state("t", response_instructions=""),
-        )
+    def _nothing_left(api: API) -> None:
+        assert api.list_active_conversations() == []
+        assert dict(api.fsm_manager.instances) == {}
+        assert not api._pending_push_ids and not api._temp_fsm_definitions
 
-    async def test_a_pop_does_not_take_a_frame_pushed_after_the_child_was_judged(self):
-        """The outcome of the ended child is computed and then the pop reads the top again.
-        Kills: a pop that takes the frame pushed in between and merges the call's final record
-        into the ended child."""
+    @pytest.mark.parametrize("moment", ["judged", "popping"])
+    async def test_an_end_before_the_pop_leaves_nothing_to_pop(self, moment):
+        """*judged*: the outcome of the ended child is computed, then the pop reads the top
+        again. *popping*: the last window, settle has checked the top and the pop has not."""
         from fsm_llm.engine.api import calls
 
         flow = await _flow(steps=1)
         api = flow.api
         await api.aadvance(flow.cid)  # the request and the push
-        child = flow.child_frame()
-        real = calls._outcome
-        pending = [True]
+        ended: list[bool] = []
 
-        def judged(*args: Any, **kwargs: Any) -> Any:
-            merged = real(*args, **kwargs)
-            if pending:
-                pending.clear()
-                api.push_fsm(flow.cid, self._side())
-            return merged
+        def after_the_end(real: Any) -> Any:
+            def wrapper(*args: Any, **kwargs: Any) -> Any:
+                out = real(*args, **kwargs) if moment == "judged" else None
+                api.end_conversation(flow.cid)
+                ended.append(True)
+                return out if moment == "judged" else real(*args, **kwargs)
 
-        with patch.object(calls, "_outcome", judged):
-            await api.aadvance(flow.cid)  # the child's last step, then its pop
-        assert not pending
-        assert flow.depth() == 3
-        assert "call_result" not in api.fsm_manager.copy_raw_context_data(child)
-        assert flow.record()["status"] == "running"
+            return wrapper
 
+        owner, name = (calls, "_outcome") if moment == "judged" else (api, "_pop")
+        with patch.object(owner, name, after_the_end(getattr(owner, name))):
+            step = await api.aadvance(flow.cid)  # the child's last step, then its pop
+        assert ended == [True] and step.state_after == "c2"
+        self._nothing_left(api)
 
-class TestAFrameTheHostPushed:
-    """A frame the host opened above a call state is the host's: it is not the call's child,
-    whenever it was pushed, and the call's child is never pushed on top of it."""
-
-    _side = staticmethod(TestTheStackMovedOn._side)
-
-    @staticmethod
-    def _ended() -> dict[str, Any]:
-        return kc._fsm("Ended", "t", kc._state("t", response_instructions=""))
-
-    async def test_a_frame_pushed_during_the_greeting_does_not_get_the_child_on_top(
-        self,
-    ):
-        """A sibling task pushes a frame while the child's greeting is awaited, and the greeting
-        succeeds. Kills: an append that does not look at the frame below it (the child landed on
-        the sibling's frame, where settle never pops it)."""
+    async def test_an_end_during_the_greeting_leaves_no_child(self):
+        """Kills: a child appended to a stack that is gone, or left alive with no stack."""
         llm = _Gate(default_response="r")
         flow = await _flow(greeting="Hello.", llm=llm, steps=2)
-        api = flow.api
         llm.arm()
-        step = asyncio.ensure_future(api.aadvance(flow.cid))
+        step = asyncio.ensure_future(flow.api.aadvance(flow.cid))
         await asyncio.wait_for(llm.entered.wait(), _BOUND)
-        await api.apush_fsm(flow.cid, self._side())
-        side = api.conversation_stacks[flow.cid][-1].conversation_id
+        flow.api.end_conversation(flow.cid)
         llm.release.set()
         await asyncio.wait_for(step, _BOUND)
-        frames = [f.conversation_id for f in api.conversation_stacks[flow.cid]]
-        assert frames == [flow.frame, side]
-        assert flow.record()["status"] == "running"
-        assert set(api.fsm_manager.instances) == set(frames)  # the child was ended
-
-        api.pop_fsm(flow.cid)
-        await api.aadvance(flow.cid)  # the host's frame is gone: the call runs
-        stack = api.conversation_stacks[flow.cid]
-        assert len(stack) == 2 and stack[-1].fsm_definition.name == "Child"
-
-    async def test_an_ended_frame_of_the_host_is_not_popped_as_the_child(self):
-        """The host pushes a frame that has already ended while the request is still waiting
-        for its child. Kills: a pop that takes any frame above a ``running`` record and merges
-        it as the call's outcome."""
-        llm = _Gate(default_response="r")
-        flow = await _flow(greeting="Hello.", llm=llm, steps=2)
-        api = flow.api
-        llm.arm()
-        step = asyncio.ensure_future(api.aadvance(flow.cid))
-        await asyncio.wait_for(llm.entered.wait(), _BOUND)
-        step.cancel()  # the request is committed, its child is not pushed
-        with pytest.raises(asyncio.CancelledError):
-            await step
-        assert flow.depth() == 1 and flow.record()["status"] == "running"
-
-        await api.apush_fsm(flow.cid, self._ended())
-        assert await settle(api, flow.cid) == []
-        assert flow.depth() == 2
-        assert flow.record()["status"] == "running"
-
-        api.pop_fsm(flow.cid)
-        await settle(api, flow.cid)
-        stack = api.conversation_stacks[flow.cid]
-        assert len(stack) == 2 and stack[-1].fsm_definition.name == "Child"
-
-    async def test_a_frame_pushed_as_the_pop_begins_is_not_the_frame_that_is_popped(
-        self,
-    ):
-        """The last window: settle has checked the top and the pop has not read it yet (a
-        push from another thread). Kills: a pop that takes whatever is on top by then."""
-        flow = await _flow(steps=1)
-        api = flow.api
-        await api.aadvance(flow.cid)  # the request and the push
-        child = flow.child_frame()
-        real = api._pop
-        pending = [True]
-
-        def pop(*args: Any, **kwargs: Any) -> str:
-            if pending:
-                pending.clear()
-                api.push_fsm(flow.cid, self._side())
-            return real(*args, **kwargs)
-
-        with patch.object(api, "_pop", pop):
-            await api.aadvance(flow.cid)  # the child's last step, then its pop
-        assert not pending
-        frames = api.conversation_stacks[flow.cid]
-        assert [f.fsm_definition.name for f in frames[1:]] == ["Child", "Side"]
-        assert frames[1].conversation_id == child
-        assert "call_result" not in api.fsm_manager.copy_raw_context_data(child)
-        assert flow.record()["status"] == "running"
-
-        api.pop_fsm(flow.cid)
-        await settle(api, flow.cid)  # with the host's frame gone, the child is popped
-        assert flow.depth() == 1 and flow.record()["status"] == "ok"
+        self._nothing_left(flow.api)
 
 
 class TestTheRecordIsNotTrusted:
@@ -1236,25 +1139,15 @@ class TestThePostTurnSettleNeverLosesTheTurn:
         assert flow.depth() == 2
 
 
-class TestAHandPopForgetsTheMarksSettleKept:
-    """M1 (D-006 of plan 8525c797): a host that pops a frame settle pushed by hand left the
-    marks of that frame (a ``ResolvedTarget`` and its definition among them) in
-    ``_call_marks`` for the life of the ``API``: only the settle pop and the root end forgot
-    them.
-    """
-
-    async def test_a_hand_pop_drops_what_settle_kept_for_the_child(self):
-        flow = await _flow(steps=3)
-        api, cid = flow.api, flow.cid
-        await api.aadvance(cid)  # the request is written and settle pushes the child
-        child = flow.child_frame()
-        marks = api._call_marks
+class TestAPopForgetsTheMarksSettleKept:
+    async def test_the_marks_go_with_the_child(self):
+        flow = await _flow(steps=1)
+        await flow.api.aadvance(flow.cid)  # the request and the push
+        child, marks = flow.child_frame(), flow.api._call_marks
         assert child in marks.pushed  # precondition: settle kept the target
-        api.pop_fsm(cid)  # a host pops it by hand (public API)
-        assert child not in marks.pushed
-        assert child not in marks.ending
-        api.end_conversation(cid)
-        assert marks.pushed == {}
+        await flow.api.aadvance(flow.cid)  # the child's last step, then its pop
+        assert flow.depth() == 1
+        assert marks.pushed == {} and marks.ending == set() and marks.charged == set()
 
 
 class TestACallChildIsNotTheLastReply:
@@ -1316,21 +1209,6 @@ class TestExemptStatesOfARunOnAnEndedCallChild:
         flow = await _flow(steps=0)
         await flow.api.arun_until_terminal(flow.cid, max_steps=10)
         assert flow.api.has_conversation_ended(flow.cid)
-        assert (
-            await flow.api.arun_until_terminal(
-                flow.cid, max_steps=10, seconds_exempt_states=["no_such_state"]
-            )
-            == ()
-        )
-
-    async def test_an_ended_pushed_frame_that_is_not_a_call_child_is_not_checked(self):
-        """Control, passes on the parent: the parent's record is final, so the frame is a
-        host's push and no run would step it."""
-        flow = await _flow(steps=1)
-        await flow.api.arun_until_terminal(flow.cid, max_steps=10)
-        leaf = kc._fsm("Leaf", "leaf_done", kc._state("leaf_done"))
-        flow.api.push_fsm(flow.cid, leaf)
-        assert flow.depth() == 2 and flow.api.has_conversation_ended(flow.cid)
         assert (
             await flow.api.arun_until_terminal(
                 flow.cid, max_steps=10, seconds_exempt_states=["no_such_state"]

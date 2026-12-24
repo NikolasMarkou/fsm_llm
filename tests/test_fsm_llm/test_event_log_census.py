@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
-import copy
 import json
 import os
 import stat
@@ -35,6 +34,10 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolCall, ToolRegistry
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm import kind_corpus as kc
+from tests.test_fsm_llm.support import (
+    apush_frame,
+    push_frame,
+)
 
 PARK_CAP_SECONDS = 10.0  # caps a hang only; no assertion reads a duration
 TICKS = 5
@@ -582,7 +585,7 @@ async def _async_push(api: API, census: Census) -> str:
     cid, _ = await api.astart_conversation()
     census.loop_ident = threading.get_ident()
     with census.watching():
-        await api.apush_fsm(cid, copy.deepcopy(_SILENT_KID))
+        await apush_frame(api, cid, _SILENT_KID)
         assert api.event_log is not None
         api.event_log.release(cid)
     return cid
@@ -591,7 +594,7 @@ async def _async_push(api: API, census: Census) -> str:
 def _sync_push(api: API, census: Census) -> str:
     cid, _ = api.start_conversation()
     with census.watching():
-        api.push_fsm(cid, copy.deepcopy(_SILENT_KID))
+        push_frame(api, cid, _SILENT_KID)
     return cid
 
 
@@ -669,7 +672,7 @@ class TestAnAsyncPush:
         ):
             task = asyncio.create_task(_ticker(entered, released))
             armed.set()
-            await api.apush_fsm(cid, copy.deepcopy(_SILENT_KID))
+            await apush_frame(api, cid, _SILENT_KID)
             await task
         assert starved == [], "the push blob parked the loop thread itself"
         assert entered.is_set() and released.is_set()

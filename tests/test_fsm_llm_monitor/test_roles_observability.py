@@ -17,6 +17,7 @@ from fsm_llm_monitor.instance_manager.managed import (
     ManagedFSM,
 )
 from tests.state_shapes import raw_state
+from tests.test_fsm_llm.support import calling, calling_api, push_child
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
@@ -100,16 +101,23 @@ class TestAPushedChildIsNotLabelledWithTheParentsRole:
         from fsm_llm_monitor.instance_manager import LogFeed
 
         parent = _two_state_fsm("Parent", role=True)
-        api = API.from_definition(
-            parent,
-            llm_interface=ScriptedLLM([], default_response="ok"),
-            event_log=EventLog(),
-        )
+        options = {
+            "llm": ScriptedLLM([], default_response="ok"),
+            "event_log": EventLog(),
+        }
+        if child is None:
+            api = API.from_definition(
+                parent,
+                llm_interface=options["llm"],
+                event_log=options["event_log"],
+            )
+        else:
+            api = calling_api(child, parent=parent, at="a", **options)
         collector = EventCollector()
         LogFeed(api.event_log, [collector], state_roles={"b": "r"}, fsm_id=api.fsm_id)
         conversation_id, _ = api.start_conversation()
         if child is not None:
-            api.push_fsm(conversation_id, child)
+            push_child(api, conversation_id)
         api.converse("go", conversation_id)
         return [
             e
@@ -124,8 +132,8 @@ class TestAPushedChildIsNotLabelledWithTheParentsRole:
     def test_the_frames_of_the_launched_definition_carry_the_role(self):
         own = [e for e in self._events(None) if e.event_type == "state_transition"]
         assert [e.data for e in own] == [{"role": "r"}]
-        pushed = self._events(
-            _two_state_fsm("Parent", role=True)
-        )  # the same definition
-        moved = [e for e in pushed if e.event_type == "state_transition"]
+        pushed = self._events(  # the same definition
+            calling(_two_state_fsm("Parent", role=True), "a")
+        )
+        moved = [e for e in pushed if e.target_state == "b"]
         assert [e.data for e in moved] == [{"role": "r"}]

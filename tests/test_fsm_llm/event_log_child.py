@@ -17,10 +17,12 @@ from fsm_llm.constants import (
     DEFAULT_COMPLETION_RESULT_KEY,
 )
 from fsm_llm.core.definitions import CompletionResponse
+from fsm_llm.llm import LLMInterface
 from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM, final_reply, tool_call_reply
 from fsm_llm.tools import ToolCall, ToolRegistry
 from tests.state_shapes import raw_state
+from tests.test_fsm_llm.support import calling_api, push_child
 
 BOUND_ENV = "EVENT_LOG_TEST_BOUND"
 
@@ -289,14 +291,30 @@ def stack_view(api: API, cid: str) -> tuple[int, list[tuple[str, dict[str, Any]]
     ]
 
 
-PUSH_OPTIONS: dict[str, Any] = {"inputs": {"topic": "x"}}
+def chat_api(
+    llm: LLMInterface,
+    log: EventLog | None,
+    child: dict[str, Any] | None = None,
+    **options: Any,
+) -> API:
+    """An ``API`` over ``chat_fsm`` that can ``push_child`` the frame of *child* (``tool_fsm``)
+    with one input, and takes one return back."""
+    return calling_api(
+        child or tool_fsm(),
+        llm=llm,
+        parent=chat_fsm(),
+        at="chat",
+        call={"inputs": {"topic": "x"}, "returns": {"result": "topic"}},
+        event_log=log,
+        **options,
+    )
 
 
 def stacked_start(api: API, log: EventLog) -> str:
     """A root turn, a push with an input, the transcript and a tool exchange at frame 1."""
     cid, _ = api.start_conversation()
     assert api.converse("Ann", cid) == "root reply"
-    api.push_fsm(cid, tool_fsm(), **PUSH_OPTIONS)
+    push_child(api, cid)
     api.update_context(cid, {MESSAGES: [{"role": "user", "content": QUESTION}]})
     drive_exchange(api, log, cid, frame=1)
     return cid
@@ -304,23 +322,23 @@ def stacked_start(api: API, log: EventLog) -> str:
 
 def stacked_finish(api: API, cid: str) -> None:
     """The model answers, the child pops with a return, a root turn, a second push left open."""
-    api.advance(cid)  # call_model -> done, at frame 1
-    api.pop_fsm(cid, returns={"result": "topic"})
+    api.advance(cid)  # call_model -> done at frame 1, then the pop
+    assert api.get_stack_depth(cid) == 1
     assert api.converse("again", cid) == "root reply"
-    api.push_fsm(cid, tool_fsm())
+    push_child(api, cid)
 
 
 def stacked_main(argv: list[str]) -> None:
     directory, ready, role = Path(argv[1]), Path(argv[2]), argv[4]
     with open_log(directory) as log:
         if role == "resume":
-            api = API(chat_fsm(), llm_interface=stack_llm([]), event_log=log)
+            api = chat_api(stack_llm([]), log)
             cid, _ = api.resume(argv[5])
             _announce(ready, conversation_id=cid, expected=stack_view(api, cid))
             sys.stdin.readline()  # hold the writer lock until the parent lets go
             return
         llm = stack_llm(scripted_replies(), block_at=1)
-        api = API(chat_fsm(), llm_interface=llm, event_log=log)
+        api = chat_api(llm, log)
         cid = stacked_start(api, log)
         expected = stack_view(api, cid)
         llm.on_block = lambda: _announce(ready, conversation_id=cid, expected=expected)

@@ -601,69 +601,33 @@ class TestStepHook:
 
 
 class TestStepHookInTheRunLoop:
-    """The hook against the real run loop (doubles only): a sync hook serves both modes, and
-    the ended-frame offer repeats a step number without being a step."""
+    """The hook against the real run loop (doubles only): a sync hook serves both modes."""
 
-    @staticmethod
-    def _pushing_run() -> tuple[object, str]:
-        from tests.test_fsm_llm.test_advance import _ScriptedLLM, _start, _trip_fsm
-        from tests.test_fsm_llm.test_run_until_terminal import _push_sub_on_entry
-
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-        _push_sub_on_entry(api, conv_id, "plan")
-        return api, conv_id
-
-    @staticmethod
-    def _popping(api: object, conv_id: str, hook, seen: list[int]):  # type: ignore[no-untyped-def]
-        def before_step(step: int) -> None:
-            seen.append(step)
-            if api.get_stack_depth(conv_id) > 1 and api.has_conversation_ended(conv_id):  # type: ignore[attr-defined]
-                api.pop_fsm(conv_id)  # type: ignore[attr-defined]
-            hook(step)
-
-        return before_step
-
-    def test_an_ended_pushed_frame_offers_a_number_twice_and_charges_it_once(
-        self,
-    ) -> None:
-        api, conv_id = self._pushing_run()
-        ledger = RunBudget(max_steps=10)
-        seen: list[int] = []
-        hook = self._popping(api, conv_id, RunContext(budget=ledger).step_hook(), seen)
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=hook)  # type: ignore[attr-defined]
-        assert seen == [
-            1,
-            2,
-            3,
-            3,
-        ]  # step 3 is offered to pop the ended sub-FSM, then run
-        assert len(results) == 3  # the engine's own steps_done
-        assert ledger.steps_taken == 3
-
-    def test_the_async_loop_awaits_the_same_sync_hook(self) -> None:
+    @pytest.mark.parametrize("mode", ["sync", "async"])
+    def test_the_pop_of_a_call_child_charges_no_step(self, mode: str) -> None:
         import asyncio
 
+        from tests.test_fsm_llm.support import calling_api
+        from tests.test_fsm_llm.test_advance import _ScriptedLLM, _trip_fsm
         from tests.test_fsm_llm.test_run_until_terminal import _sub_fsm
 
-        api, conv_id = self._pushing_run()
-        ledger = RunBudget(max_steps=10)
-        seen: list[int] = []
-        hook = self._popping(api, conv_id, RunContext(budget=ledger).step_hook(), seen)
-
-        def pushing(step: int) -> None:
-            # the push of `_pushing_run` rides the sync loop only: push here, once, in `plan`
-            if api.get_stack_depth(conv_id) == 1 and not pushed:  # type: ignore[attr-defined]
-                if api.get_current_state(conv_id) == "plan":  # type: ignore[attr-defined]
-                    pushed.append(api.push_fsm(conv_id, _sub_fsm()))  # type: ignore[attr-defined]
-            hook(step)
-
-        pushed: list[str] = []
-        results = asyncio.run(
-            api.arun_until_terminal(conv_id, max_steps=10, before_step=pushing)  # type: ignore[attr-defined]
+        api = calling_api(
+            _sub_fsm(),
+            llm=_ScriptedLLM({"city": "Paris"}),
+            parent=_trip_fsm(),
+            at="plan",
         )
-        assert seen == [1, 2, 3, 3]
-        assert len(results) == 3
-        assert ledger.steps_taken == 3
+        conv_id, _ = api.start_conversation({"open_child": True})
+        ledger = RunBudget(max_steps=5)
+        hook = RunContext(budget=ledger).step_hook()
+        if mode == "sync":
+            results = api.run_until_terminal(conv_id, max_steps=9, before_step=hook)
+        else:
+            results = asyncio.run(
+                api.arun_until_terminal(conv_id, max_steps=9, before_step=hook)
+            )
+        assert len(results) == ledger.steps_taken == 5
+        assert api.has_conversation_ended(conv_id)
 
     def test_a_spent_ledger_stops_the_run_before_the_step_it_forbids(self) -> None:
         from tests.test_fsm_llm.test_advance import _ScriptedLLM, _start, _trip_fsm
