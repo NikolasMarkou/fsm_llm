@@ -278,3 +278,19 @@ class TestALongArrivalNeverLocksTheWait:
                 ("a", self._BIG), ("b", 2), ("c", 3)
             )
             api.close()
+
+
+class TestVisits:
+    def test_a_wait_entered_again_starts_empty_and_takes_what_was_left_queued(
+        self,
+    ) -> None:
+        api, cid = _waiting(_loop(returns={"got": "value"}))
+        for name, payload in (("a", 1), ("a", 2), ("b", 3)):
+            api.notify(cid, name, payload)
+        assert api.get_data(cid)["got"] == _entries(("a", 1), ("b", 3))
+        assert _queued(api, cid) == ["a"]  # the first visit held one already
+        assert api.run_until_terminal(cid, max_steps=10)[-1].suspended is _AWAITING
+        assert _record(api, cid)["value"] == _entries(("a", 2))
+        assert _queued(api, cid) == []
+        api.notify(cid, "b", 4)
+        assert api.get_data(cid)["got"] == _entries(("a", 2), ("b", 4))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -36,14 +37,6 @@ def _reply(content: str, usage: Any = None) -> ModelResponse:
         choices=[Choices(message=Message(content=content), finish_reason="stop")],
         **kwargs,
     )
-
-
-def _usage(prompt: int, completion: int) -> dict[str, int]:
-    return {
-        "prompt_tokens": prompt,
-        "completion_tokens": completion,
-        "total_tokens": prompt + completion,
-    }
 
 
 def _patched(provider: Any):
@@ -112,6 +105,35 @@ class TestErrors:
 
 
 class TestUsageShapes:
+    @pytest.mark.parametrize(
+        ("usage", "expected"),
+        [
+            ({"prompt_tokens": 4, "completion_tokens": 6}, (4, 6, 10)),
+            (
+                {"prompt_tokens": "4", "completion_tokens": None, "total_tokens": True},
+                (0, 0, 0),
+            ),
+            ({"prompt_tokens": -3, "completion_tokens": 2}, (0, 2, 2)),
+        ],
+        ids=["no-total", "not-ints", "negative"],
+    )
+    def test_a_malformed_usage_never_breaks_the_call_or_the_meter(
+        self, usage, expected
+    ):
+        reply = SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="ok", tool_calls=None),
+                    finish_reason="stop",
+                )
+            ],
+            usage=usage,
+        )
+        llm = LiteLLMInterface(model="gpt-4o")
+        _run(llm, lambda **kw: reply, _complete)
+        got = llm.usage()
+        assert (got.prompt_tokens, got.completion_tokens, got.total_tokens) == expected
+
     def test_a_reply_without_usage_counts_as_usage_missing(self):
         llm = LiteLLMInterface(model="gpt-4o")
         _run(llm, lambda **kw: _reply("ok"), _complete)

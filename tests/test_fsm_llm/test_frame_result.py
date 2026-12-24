@@ -37,22 +37,6 @@ def _edge(to: str, priority: int, *statuses: str) -> dict[str, Any]:
     }
 
 
-def _child(result: dict[str, Any] | None) -> FSMDefinition:
-    end = _leaf("end", **({} if result is None else {"result": result}))
-    start = _leaf(
-        "start",
-        set={"found": "yes"},
-        transitions=[{"target_state": "end", "description": "go", "priority": 100}],
-    )
-    return FSMDefinition(
-        name="child",
-        description="One silent step",
-        initial_state="start",
-        version="5.0",
-        states={"start": start, "end": end},
-    )
-
-
 class _Resolver:
     def __init__(self, child: FSMDefinition) -> None:
         self.child = child

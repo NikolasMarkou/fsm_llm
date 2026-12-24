@@ -54,3 +54,20 @@ def test_a_role_that_offers_none_of_the_functions_refuses_the_turn():
     _to_call_model(api, conv_id)
     with pytest.raises(LLMResponseError, match="offers none of them"):
         api.advance(conv_id)
+
+
+def test_the_connection_of_the_role_serves_the_call_with_the_text_of_the_role():
+    base = _ScriptedLLM(tool_call_reply(("add", {"a": 2, "b": 3})))
+    role_llm = _ScriptedLLM(tool_call_reply(("add", {"a": 2, "b": 3})))
+    api = API.from_definition(
+        _fsm(), llm_interface=base, roles=RoleCatalog({"conn": role_llm})
+    )
+    conv_id = _start(api)
+    _to_call_model(api, conv_id)
+    api.advance(conv_id)
+
+    (request,) = role_llm.requests
+    assert base.requests == []
+    system = [m["content"] for m in request.messages if m["role"] == "system"]
+    assert system[0] == _SYSTEM
+    assert "A careful helper" in system[1] and "Answer in one line." in system[1]

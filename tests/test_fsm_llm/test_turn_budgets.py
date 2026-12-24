@@ -167,6 +167,28 @@ class TestARefusedLimit:
         assert api.list_active_conversations() == []
 
 
+class TestRefusal:
+    @_ENTRY
+    def test_a_refused_turn_calls_no_model_changes_nothing_and_claims_nothing(
+        self, entry: str
+    ) -> None:
+        llm = _llm()
+        api, cid = _api(max_steps=1, llm_interface=llm)
+        _TURNS[entry](api, cid)
+        calls = len(llm.call_history)
+        before = (api.get_conversation_history(cid), api.get_data(cid))
+        for _ in range(2):  # a leaked guard would refuse the second as "processed"
+            with pytest.raises(Spent) as refused:
+                _TURNS[entry](api, cid)
+        error = refused.value
+        assert (error.budget, error.limit, error.steps_done) == ("steps", 1, 1)
+        assert len(llm.call_history) == calls
+        assert (api.get_conversation_history(cid), api.get_data(cid)) == before
+        assert _taken(api, cid) == 1  # a refusal never counts itself
+        manager = api.fsm_manager
+        assert manager._active_turns == set() and _lock_is_free(manager, cid)
+
+
 class TestCounting:
     def test_the_entries_share_one_count(self) -> None:
         api, cid = _api(max_steps=2)

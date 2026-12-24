@@ -758,9 +758,54 @@ def _check_death(
         return "kept"
 
 
-def _pair() -> dict[str, Any]:
-    """``hold`` waits for ``a`` and ``b`` (mode ``all``) and returns the list as ``got``."""
-    return _several_definition(notices=["a", "b"], returns={"got": "value"})
+@pytest.mark.parametrize("torn", [False, True], ids=["whole", "torn"])
+def test_a_run_killed_at_any_event_never_loses_an_accepted_notice(
+    tmp_path: Path, torn: bool
+) -> None:
+    golden = _golden(tmp_path / "golden")
+    types = [e["type"] for e in golden]
+    wanted = ["run/start", "notice/send", "notice/deliver", "run/end"]
+    assert [t for t in types if t in wanted] == wanted
+    outcomes = [
+        _check_death(tmp_path / f"k{k}", golden, k, torn)
+        for k in range(types.index("run/end") + 1)
+    ]
+    # exactly one offset delivers again: between the final record and its deliver
+    assert outcomes.count("at_least_once") == 1
+    assert outcomes[types.index("notice/deliver")] == "at_least_once"
+    assert outcomes[types.index("notice/send")] == "lost"
+    assert outcomes[types.index("run/start")] == "unstarted"
+    assert outcomes[types.index("run/end")] == "kept"
+
+
+def test_a_notice_in_the_partial_record_of_a_killed_wait_is_taken_once(
+    tmp_path: Path,
+) -> None:
+    """The process dies after the record of ``a`` and before its ``notice/deliver``."""
+    pair = _several_definition(notices=["a", "b"], returns={"got": "value"})
+    with EventLog(tmp_path) as log:
+        api = _api(log, pair)
+        cid, _ = api.start_conversation()
+        api.run_until_terminal(cid, max_steps=10)
+        dies = mock.Mock(side_effect=_Dead)
+        with mock.patch("fsm_llm.engine.api.notices.record_notice_deliver", dies):
+            with pytest.raises(_Dead):
+                api.notify(cid, "a", {"n": 1})
+        assert len(_record(api, cid)["value"]) == 1
+    with EventLog(tmp_path) as log:
+        api = _api(log, pair)
+        api.resume(cid)
+        assert [name for name, _ in _queued(api, cid)] == ["a"]  # given back
+        api.notify(cid, "b", {"n": 2})
+        got = api.get_data(cid)["got"]
+        assert [(e["notice"], e["payload"]) for e in got] == [
+            ("a", {"n": 1}),
+            ("b", {"n": 2}),
+        ]
+        assert _queued(api, cid) == []
+        sends = {e["seq"] for e in _of(log, cid, EventType.NOTICE_SEND)}
+        delivers = _of(log, cid, EventType.NOTICE_DELIVER)
+        assert {e["send_seq"] for e in delivers} == sends
 
 
 def test_the_fold_pairs_a_deliver_with_its_send_only() -> None:

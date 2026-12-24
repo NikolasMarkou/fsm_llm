@@ -49,10 +49,6 @@ def _definition(target: str = "add") -> dict[str, Any]:
     return copy.deepcopy(_parent(_call(target=target)))
 
 
-def _pipeline(api: API) -> Any:
-    return api.fsm_manager._pipeline
-
-
 class _Executable(CodeBackedExecutable):
     """A plain code-backed executable that takes an id of the namespace."""
 

@@ -38,31 +38,6 @@ from tests.test_fsm_llm.test_role_catalog_rules import (
 SECRET = "sk-proj-Zk3Qw9Lm2Xv8Rt5Yh1Bn7Cd4Fg6Js0Pa"
 
 
-def _document() -> dict[str, Any]:
-    """A role file with every part, valid."""
-    return {
-        "connections": {
-            "fast": {
-                "model": "ollama_chat/qwen3.5:4b",
-                "temperature": 0.2,
-                "max_tokens": 800,
-                "api_base": "http://localhost:11434",
-                "api_key_env": "MY_PROVIDER_KEY",
-            },
-            "slow": {"model": "anthropic/claude-sonnet-4-20250514"},
-        },
-        "tools": {
-            "reader": {"requires_approval": False, "read_only": True},
-            "sender": {
-                "requires_approval": True,
-                "read_only": False,
-                "open_world": True,
-            },
-        },
-        "approvals": {"asks": "flagged", "policy": "policy", "inert": "none"},
-    }
-
-
 def _write(tmp_path: Path, document: Any, name: str = "roles.json") -> Path:
     path = tmp_path / name
     path.write_text(
@@ -259,6 +234,19 @@ _REFUSED: list[tuple[str, Any, str]] = [
 
 
 class TestTheFileRefuses:
+    @pytest.mark.parametrize(
+        ("document", "needle"),
+        [pytest.param(document, part, id=name) for name, document, part in _REFUSED],
+    )
+    def test_each_refusal_names_the_part_and_never_a_value(
+        self, tmp_path: Path, document: Any, needle: str
+    ) -> None:
+        text = _refusal(tmp_path, document)
+        assert text.startswith("role file: ") and text.count("role file:") == 1
+        assert needle in text
+        assert SECRET not in text and "hunter2" not in text and "pw@" not in text
+        assert str(tmp_path) not in text
+
     def test_too_many_names_are_refused(self, tmp_path: Path) -> None:
         names = {f"c{i}": _CONNECTION for i in range(257)}
         assert "256" in _refusal(tmp_path, {"connections": names})
@@ -456,3 +444,11 @@ class TestRoleNeedingACatalogIsAValueError:
 
 def _codes(report) -> list[str]:
     return [f.code for f in report.findings if f.code in CODES]
+
+
+class TestAllowListFacts:
+    def test_a_builder_may_name_a_connection_a_host_without_one_refuses(self) -> None:
+        body = _one_role(model="fast")
+        assert _codes(check_fsm(body, catalog=RoleFacts.allow_list())) == []
+        host = read_facts({"connections": [], "tools": {}, "approvals": {}})
+        assert _codes(check_fsm(body, catalog=host)) == ["role-connection-unknown"]

@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
 from loguru import logger
 
-import fsm_llm
 from fsm_llm import API
 from fsm_llm.constants import (
     RUN_UNTRUSTED_LABEL,
@@ -23,8 +21,7 @@ from tests.test_fsm_llm.test_executable_adapters import _doc, _needs_user
 from tests.test_fsm_llm.test_runner import _approval, _llm, _pay, _registry, _runner
 from tests.test_fsm_llm.test_wait_engine import _definition
 
-RUN, USER = MessageSource.RUN, MessageSource.USER
-_SRC = Path(fsm_llm.__file__).resolve().parent
+RUN = MessageSource.RUN
 _LABEL = RUN_UNTRUSTED_LABEL
 
 

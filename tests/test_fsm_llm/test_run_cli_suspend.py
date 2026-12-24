@@ -121,6 +121,27 @@ class TestSuspendNotifyResume:
             started["handle"],
         )
 
+    def test_a_notice_reaches_the_wait_only_with_its_correlation_value(
+        self, cli: _Cli
+    ) -> None:
+        cli.add(_order())
+        _, started = cli.json("order", "--input", "order=42")
+        handle = started["handle"]
+        (row,) = cli.waiting()
+        assert row == {
+            "handle": handle,
+            "id": "order",
+            "reason": "awaiting_notice",
+            "notices": ["paid"],
+            "correlation": "42",
+        }
+        notify = ("--notify", handle, "paid", "--payload", '{"receipt": "R-2"}')
+        code, report = cli.json(*notify, "--correlation", "another")
+        assert (code, report["status"]) == (0, "running")
+        code, report = cli.json(*notify, "--correlation", "42")
+        assert (code, report["outputs"]) == (0, {"receipt": "R-2"})
+        assert cli.waiting() == []
+
     def test_a_failing_end_exits_1(self, cli: _Cli) -> None:
         cli.add(
             _doc(

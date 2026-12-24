@@ -8,7 +8,6 @@ stricter than the loader). A definition with no roles is checked exactly as befo
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,8 +18,6 @@ from fsm_llm.core.verify.check import (
 )
 from fsm_llm.core.verify.roles import unused_role_findings
 from tests.state_shapes import raw_state
-
-REPO = Path(__file__).resolve().parents[2]
 
 
 def _state(sid: str, **extra: Any) -> dict[str, Any]:
@@ -34,29 +31,6 @@ def _state(sid: str, **extra: Any) -> dict[str, Any]:
     }
     state = raw_state({**state, **extra})
     return state
-
-
-def _call_state(sid: str, **extra: Any) -> dict[str, Any]:
-    return _state(
-        sid,
-        call={"target": "reasoning.analytical", "on_failure": "end"},
-        transitions=[
-            {
-                "target_state": "end",
-                "description": "failed or aborted",
-                "conditions": [
-                    {
-                        "description": "status failed or aborted",
-                        "requires_context_keys": ["call_result"],
-                        "logic": {
-                            "in": [{"var": "call_result.status"}, ["failed", "aborted"]]
-                        },
-                    }
-                ],
-            }
-        ],
-        **extra,
-    )
 
 
 def _fsm(

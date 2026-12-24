@@ -226,14 +226,6 @@ _ENTRIES: list[Any] = [
 ]
 
 
-def _files(root: Path) -> dict[str, bytes]:
-    return {
-        str(p.relative_to(root)): p.read_bytes()
-        for p in sorted(root.rglob("*"))
-        if p.is_file()
-    }
-
-
 class TestExport:
     def test_missing_file_is_exit_1(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -444,27 +436,3 @@ class TestMaxSeconds:
         code, out, _ = _run(capsys, "validate", root, "--max-seconds", "100")
 
         assert code == 0 and "load-deadline" not in out
-
-
-# --------------------------------------------------------------
-# Step 3.3: the check phase honours --max-seconds, cuts warn on export
-# --------------------------------------------------------------
-
-
-# --------------------------------------------------------------
-# Step 7.3: an incomplete bundle is flagged; output encoding never fails
-# --------------------------------------------------------------
-
-_NOTE = (
-    "Note: this bundle was loaded incompletely (load-deadline); results may be missing."
-)
-
-
-# --------------------------------------------------------------
-# Step 4.4: a CLI export always validates
-# --------------------------------------------------------------
-
-
-# --------------------------------------------------------------
-# Step 3.4: a big export validates --strict, its index is bounded
-# --------------------------------------------------------------

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from fsm_llm import Classifier, ModelNotConfiguredError
-from fsm_llm.agents import ToolRegistry, create_agent, tool
+from fsm_llm.agents import create_agent, tool
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.definitions import (
     ClassificationSchema,
@@ -33,12 +33,6 @@ def _schema(*names: str) -> ClassificationSchema:
 def _noop(query: str) -> str:
     """No-op tool."""
     return query
-
-
-def _registry() -> ToolRegistry:
-    registry = ToolRegistry()
-    registry.register(_noop._tool_definition)
-    return registry
 
 
 class _Double(MockLLM2Interface):

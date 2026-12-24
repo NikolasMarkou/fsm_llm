@@ -1,24 +1,17 @@
-"""Metering of role connections.
-
-A role that names a model is served by a connection of the host's ``RoleCatalog``: a second
-interface with its own meter. Two readers must see it and one must not:
-
-- ``RoleCatalog.usage()`` reports it (and ``built_interfaces()`` lists it, once per object);
-- the usage fold of the event log (``usage_by_role``) groups a call by the ``role`` label of its
-  ``llm/request`` (these rows fold hand-built events; the label of a real log is proven in
-  ``test_event_log_role.py``);
-- the API's own meter does NOT absorb a role call: ``api.llm_interface.usage()`` counts the base
-  interface only, and the two sums are never added.
-"""
+"""Metering of role connections: ``usage_by_role`` groups a call by the role of its request."""
 
 from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from fsm_llm import RoleCatalog
-from fsm_llm.llm.usage import _meter_of
-from fsm_llm.testing import ScriptedLLM
-from tests.state_shapes import raw_state
+from fsm_llm.runtime.usage import (
+    USAGE_UNATTRIBUTED_ROLE,
+    usage_by_role,
+    usage_from_events,
+)
 
 
 def _request(seq: int, role: Any = None, *, call_type: str = "response_generation"):
@@ -57,67 +50,38 @@ def _error(seq: int, request_seq: Any):
     }
 
 
-def _fail(llm: ScriptedLLM, kind: str = "extract") -> None:
-    _meter_of(llm).record_error(kind)
+class TestUsageByRole:
+    def test_every_call_is_in_the_bucket_of_its_role_or_the_unattributed_one(
+        self,
+    ) -> None:
+        events = [
+            _request(1, "writer"),
+            _response(2, 1, tokens=5),
+            _request(3, "reviewer"),
+            _error(4, 3),
+            _request(5),
+            _response(6, 5, tokens=1),
+            _request(7, "writer"),
+            _response(8, 7, tokens=2),
+            _response(9, 99),  # its request is not in the events
+        ]
+        by_role = usage_by_role(events)
+        assert {
+            role: (c.calls, c.errors, c.total_tokens) for role, c in by_role.items()
+        } == {
+            "writer": (2, 0, 14),
+            "reviewer": (1, 1, 0),
+            USAGE_UNATTRIBUTED_ROLE: (2, 0, 8),
+        }
+        whole = usage_from_events(events)
+        assert (whole.calls, whole.errors, whole.total_tokens) == (5, 1, 22)
+
+    @pytest.mark.parametrize("label", ["", "9lives", "a/b", "x" * 101, 7, ["w"], {}])
+    def test_a_label_that_is_no_role_name_is_unattributed(self, label: Any) -> None:
+        by_role = usage_by_role([_request(1, label), _response(2, 1)])
+        assert set(by_role) == {USAGE_UNATTRIBUTED_ROLE}
 
 
 class TestBuiltInterfaces:
     def test_an_empty_catalog_lists_nothing(self) -> None:
         assert RoleCatalog().built_interfaces() == ()
-
-
-def _fsm() -> dict[str, Any]:
-    def state(sid: str, **fields: Any) -> dict[str, Any]:
-        return raw_state({"id": sid, "description": sid, "purpose": sid, **fields})
-
-    return {
-        "name": "Meter",
-        "description": "one plain state then one that wears a role with a model",
-        "initial_state": "plain",
-        "roles": {"ra": {"model": "conn_a", "persona": "Speaker A"}},
-        "states": {
-            "plain": state(
-                "plain",
-                response_instructions="Greet",
-                field_extractions=[
-                    {
-                        "field_name": "name",
-                        "field_type": "str",
-                        "extraction_instructions": "the name",
-                    }
-                ],
-                transitions=[
-                    {
-                        "target_state": "talk",
-                        "description": "named",
-                        "conditions": [
-                            {
-                                "description": "name known",
-                                "requires_context_keys": ["name"],
-                                "logic": {"!=": [{"var": "name"}, ""]},
-                            }
-                        ],
-                    }
-                ],
-            ),
-            "talk": state(
-                "talk",
-                role="ra",
-                response_instructions="Talk",
-                transitions=[
-                    {
-                        "target_state": "end",
-                        "description": "never",
-                        "conditions": [
-                            {"description": "never", "logic": {"==": [1, 2]}}
-                        ],
-                    }
-                ],
-            ),
-            "end": state("end", response_instructions="Bye"),
-        },
-    }
-
-
-def _scripted(text: str) -> ScriptedLLM:
-    return ScriptedLLM(extraction_data={"name": "Ada"}, default_response=text)

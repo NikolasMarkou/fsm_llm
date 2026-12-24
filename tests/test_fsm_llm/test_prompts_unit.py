@@ -549,17 +549,6 @@ class TestClassificationPromptWithoutUserMessage:
     """The classifier prompt functions take the message; only ``None`` (no
     user message) changes their wording."""
 
-    def _schema(self):
-        from fsm_llm.core.definitions import ClassificationSchema, IntentDefinition
-
-        return ClassificationSchema(
-            intents=[
-                IntentDefinition(name="act", description="A tool call is needed"),
-                IntentDefinition(name="done", description="The task is answered"),
-            ],
-            fallback_intent="done",
-        )
-
     def test_context_block_lead_line(self):
         from fsm_llm.context.layout import build_classification_context_block
 
@@ -613,10 +602,6 @@ def _response_prompt(user_message, *, exchanges=None):
         previous_state="review",
         user_message=user_message,
     )
-
-
-def _section(prompt: str, tag: str) -> str:
-    return prompt.split(f"<{tag}>\n", 1)[1].split(f"\n</{tag}>", 1)[0]
 
 
 class TestResponsePromptWithoutUserMessage:
@@ -817,3 +802,20 @@ def _instance(exchanges: list[dict[str, str]]) -> FSMInstance:
 _FIELD = FieldExtractionConfig(
     field_name="x", field_type="str", extraction_instructions="get x"
 )
+
+
+class TestTheFieldPrompt:
+    @pytest.mark.parametrize(
+        "context", [{"a": {1: "x", "b": "y"}}, {"a": 10**5000}], ids=["keys", "int"]
+    )
+    def test_a_context_that_cannot_be_written_is_left_out_of_the_prompt(self, context):
+        prompt = FieldExtractionPromptBuilder().build_field_extraction_prompt(
+            _instance([]), _FIELD, "hi", dynamic_context=context
+        )
+        assert "get x" in prompt and "10000000" not in prompt
+
+    def test_the_role_of_a_history_entry_is_read_in_any_case(self):
+        prompt = FieldExtractionPromptBuilder().build_field_extraction_prompt(
+            _instance([{"User": "U-cap"}, {"system": "S"}]), _FIELD, "hi"
+        )
+        assert "User: U-cap" in prompt and "Assistant: U-cap" not in prompt

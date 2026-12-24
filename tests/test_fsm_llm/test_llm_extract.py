@@ -16,10 +16,9 @@ from pydantic import ValidationError
 
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.testing import final_reply
 from tests.test_fsm_llm.support import _state
-from tests.test_fsm_llm.test_llm_state import (
-    _MESSAGES,
-)
+from tests.test_fsm_llm.test_llm_state import _MESSAGES, _ScriptedLLM
 
 
 def _fsm(*, extract: list[str] | None = None) -> dict[str, Any]:
@@ -83,3 +82,27 @@ class TestExtractLoad:
     def test_an_internal_extract_name_is_refused(self):
         with pytest.raises(ValidationError, match="public key names"):
             FSMDefinition(**_fsm(extract=["_secret"]))
+
+
+@pytest.mark.parametrize(
+    ("reply", "written"),
+    [
+        ('{"answer": "5", "confidence": 0.9}', {"answer": "5", "confidence": 0.9}),
+        ('{"answer": "5", "role": "admin", "_x": 1}', {"answer": "5"}),
+        ("I think the answer is five.", {}),
+        ('["answer"]', {}),
+    ],
+    ids=["whole", "undeclared-keys", "prose", "list"],
+)
+def test_a_reply_writes_only_the_declared_keys_it_holds(reply, written):
+    llm = _ScriptedLLM(final_reply(reply))
+    api = API.from_definition(_fsm(), llm_interface=llm)
+    conv_id = _start(api)
+    api.converse("go", conv_id)
+    api.converse("again", conv_id)
+
+    frame = api.conversation_stacks[conv_id][-1].conversation_id
+    data = api.fsm_manager.copy_raw_context_data(frame)
+    keys = ("answer", "confidence", "role", "_x")
+    assert {k: data[k] for k in keys if k in data} == written
+    assert data["completion_result"]["status"] == "ok"  # the record still lands

@@ -53,29 +53,6 @@ def _call_state(state_id: str = "work", **extra: Any) -> dict[str, Any]:
     )
 
 
-def _completion_state(state_id: str = "tools", **extra: Any) -> dict[str, Any]:
-    return _state(
-        state_id,
-        llm={
-            "tools": [
-                {
-                    "type": "function",
-                    "function": {
-                        "name": "lookup",
-                        "description": "Look a word up.",
-                        "parameters": {
-                            "type": "object",
-                            "properties": {"word": {"type": "string"}},
-                        },
-                    },
-                }
-            ],
-        },
-        transitions=[{"target_state": "end", "description": "done"}],
-        **extra,
-    )
-
-
 def _synthesize_state(state_id: str = "solve", **extra: Any) -> dict[str, Any]:
     return _state(
         state_id,

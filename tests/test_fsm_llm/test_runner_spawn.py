@@ -4,6 +4,7 @@ and the notice ``call_done``.
 
 from __future__ import annotations
 
+import shutil
 import threading
 from pathlib import Path
 from typing import Any
@@ -15,11 +16,14 @@ from fsm_llm.constants import RUN_UNTRUSTED_LABEL
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import GraphExecutable, Runner
+from fsm_llm.engine.executables.runner_children import ChildHost
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
+from fsm_llm.runtime.stores import jsonl
 from fsm_llm.testing.doubles import state_in_prompt
 from tests.test_fsm_llm import kind_corpus as kc
+from tests.test_fsm_llm.event_log_support import _Dead
 from tests.test_fsm_llm.spawn_support import (
     BOUND,
     Gated,
@@ -35,6 +39,7 @@ from tests.test_fsm_llm.spawn_support import (
     wait_children,
     worker,
 )
+from tests.test_fsm_llm.test_event_log_crash import _Crash
 
 RUNNING, USER = Status.RUNNING, Reason.NEEDS_USER_INPUT
 
@@ -47,16 +52,6 @@ def _children(log: EventLog, parent: str) -> list[str]:
         if start is not None and start.get("parent") == parent:
             found.append(handle)
     return found
-
-
-def _replies(llm: Gated, state: str) -> int:
-    """How many replies the double wrote for *state*."""
-    return sum(
-        1
-        for name, request in llm.call_history
-        if name == "generate_response"
-        and state_in_prompt(request.system_prompt) == state
-    )
 
 
 def _boot(
@@ -99,6 +94,15 @@ class TestARestartInTheMiddle:
             runner.close()
 
 
+def _deliver(root: Path) -> None:
+    """The phase that dies: a fresh Runner loads the log, sends the owed ``call_done`` and runs
+    the woken parent to its end."""
+    with EventLog(root) as log:
+        runner, _ = _boot(log, Gated(block=None))
+        runner.load()
+        runner.close()
+
+
 def _recover(root: Path, parent: str) -> None:
     """What a fresh Runner does after the death: load, and drive a parent that is open and idle."""
     with EventLog(root) as log:
@@ -107,6 +111,59 @@ def _recover(root: Path, parent: str) -> None:
         if not ended(log, parent) and parent in runner.list_waiting():
             runner.resume(parent)
         runner.close()
+
+
+@pytest.mark.parametrize("torn", [False, True], ids=["whole", "torn"])
+def test_a_death_at_any_event_never_loses_or_doubles_the_end_of_a_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, torn: bool
+) -> None:
+    async def owes(self: ChildHost, owner: str | None = None) -> None:
+        return None
+
+    base = tmp_path / "base"
+    with monkeypatch.context() as patch, EventLog(base) as log:
+        patch.setattr(ChildHost, "flush_owed", owes)
+        runner, _ = _boot(log, Gated(block=None))
+        parent = runner.start("boss").handle
+        assert parent is not None
+        wait_children(runner)
+        joined = runner.resume(parent, message="go")
+        assert (joined.status, joined.reason) == (RUNNING, Reason.AWAITING_NOTICE)
+        assert sends(log, parent) == []
+        runner.close()
+
+    golden = tmp_path / "golden"
+    shutil.copytree(base, golden)
+    counting = _Crash(None)
+    with monkeypatch.context() as patch:
+        patch.setattr(jsonl, "_write", counting)
+        _deliver(golden)
+    with EventLog(golden) as log:
+        types = [e["type"] for e in log.read(parent)]
+    assert {"notice/send", "notice/deliver", "run/end"} <= set(types)
+
+    delivered = set()
+    for k in range(counting.writes):
+        work = tmp_path / f"k{k}"
+        shutil.copytree(base, work)
+        with monkeypatch.context() as patch:
+            patch.setattr(jsonl, "_write", _Crash(k, torn))
+            with pytest.raises(_Dead):
+                _deliver(work)
+        _recover(work, parent)
+        where = f"death at event {k + 1}"
+        with EventLog(work) as log:
+            end = run_marks(log.read(parent))[1]
+            assert end is not None and end["status"] == "ok", where
+            sent = {s["seq"] for s in sends(log, parent)}
+            took = [
+                e["send_seq"] for e in log.read(parent) if e["type"] == "notice/deliver"
+            ]
+        assert len(sent) == 1, where  # never lost, never sent again
+        assert len(sent.intersection(took)) <= 1, where  # the wait takes one, once
+        delivered.add(len(sent.intersection(took)))
+    # a death between the final record of the wait and its deliver leaves it undelivered
+    assert delivered == {0, 1}
 
 
 class TestTheParentCancelsTheChild:
@@ -335,6 +392,22 @@ class _Flaky(Runner):
             self.booms -= 1
             raise RuntimeError("the host died after the child started")
         return reasons
+
+
+def test_a_spawn_that_died_after_the_child_started_starts_no_second_child(
+    tmp_path: Path,
+) -> None:
+    with EventLog(tmp_path) as log:
+        reg = registry(worker(), boss())
+        ctx = RunContext(llm_interface=Gated(block=None), event_log=log, registry=reg)
+        runner = _Flaky(reg, context=ctx)
+        parent = runner.start("boss").handle
+        assert parent is not None and runner.booms == 0
+        wait_children(runner)
+        assert len(_children(log, parent)) == 1
+        assert runner.resume(parent, message="go").status is Status.OK
+        assert len(log.conversation_ids()) == 2
+        runner.close()
 
 
 class TestRunNoticesNeverAnswerAnApprovalOrTheUser:

@@ -12,8 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -29,13 +27,6 @@ from fsm_llm.logging import (
     reset_handlers,
     setup_logging,
 )
-
-
-def _plain(text):
-    return re.sub(r"\x1b\[[0-9;]*m", "", text)
-
-
-_REPO = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(autouse=True)
@@ -81,9 +72,6 @@ class TestFileLoggingHandlerId:
         with pytest.raises(ValueError):
             setup_logging(sink="bogus")
         assert log_module._library_handler_ids == before
-
-
-_FSM = _REPO / "examples" / "basic" / "form_filling" / "fsm.json"
 
 
 class TestUnknownEnvFormatDoesNotCrashTheCommands:

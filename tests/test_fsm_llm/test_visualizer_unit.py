@@ -327,7 +327,6 @@ from fsm_llm.core.visualize import (
     to_dot,
     to_mermaid,
 )
-from tests.state_shapes import raw_state
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -532,29 +531,3 @@ class TestDotExport:
             '    "__start__" -> "a";\n'
             "}"
         )
-
-
-def _state(sid: str, targets: tuple[str, ...] = (), **extra) -> dict:
-    state = {
-        "id": sid,
-        "description": f"d {sid}",
-        "conversation": {
-            "purpose": f"p {sid}",
-        },
-    }
-    if targets:
-        state["transitions"] = [
-            {"target_state": t, "description": f"to {t}", "priority": 100}
-            for t in targets
-        ]
-    state = raw_state({**state, **extra})
-    return state
-
-
-def _fsm(initial: str, **states: tuple[str, ...]) -> dict:
-    return {
-        "name": "T",
-        "description": "d",
-        "initial_state": initial,
-        "states": {sid: _state(sid, tg) for sid, tg in states.items()},
-    }

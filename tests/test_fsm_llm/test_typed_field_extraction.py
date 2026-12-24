@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterator
-from typing import ClassVar, get_args
+from typing import get_args
 
 import pytest
 from loguru import logger
@@ -21,11 +21,8 @@ from fsm_llm.core.definitions import (
     FieldExtractionRequest,
     TypedFieldType,
 )
-from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.testing import MockLLM2Interface
-
-_NOTE = "Trip note: the client flies to Lyon on Friday."
 
 
 class TestShape:
@@ -67,106 +64,12 @@ class TestRefusals:
                     typed_field_extraction("city", "str", "x", context_keys=keys)
 
 
-def _trip_fsm(field: dict) -> dict:
-    """intro (silent, unconditional) -> collect (typed field) -> done."""
-    return {
-        "name": "trip",
-        "description": "Typed field narrowing",
-        "initial_state": "intro",
-        "states": {
-            "intro": {
-                "id": "intro",
-                "description": "Intro",
-                "transitions": [
-                    {"target_state": "collect", "description": "Go", "priority": 100}
-                ],
-            },
-            "collect": {
-                "id": "collect",
-                "description": "Collect the city",
-                "conversation": {
-                    "purpose": "Get the city",
-                    "extraction_instructions": "",
-                    "field_extractions": [field],
-                    "response_instructions": "",
-                },
-                "transitions": [
-                    {
-                        "target_state": "done",
-                        "description": "City known",
-                        "priority": 100,
-                        "conditions": [
-                            {
-                                "description": "city set",
-                                "requires_context_keys": ["city"],
-                                "logic": {"!!": [{"var": "city"}]},
-                            }
-                        ],
-                    }
-                ],
-            },
-            "done": {
-                "id": "done",
-                "description": "Done",
-                "conversation": {
-                    "purpose": "Report",
-                    "response_instructions": "Report the city",
-                },
-            },
-        },
-    }
-
-
 class TestStrictBoolCoercion:
     """F-LC-01: a bool field accepts a closed yes/no vocabulary, nothing else.
 
     Drives the real validation seam and the real unstructured rung of `llm/parsing.py`, so the
     two readers are pinned to the same answers.
     """
-
-    _TRUE: ClassVar[list[str]] = [
-        "Yes.",
-        " true",
-        "true\n",
-        "Y",
-        "'true'",
-        '"Yes"',
-        "1",
-        "TRUE!",
-    ]
-    _FALSE: ClassVar[list[str]] = ["No!", "'false'", "n", "False", " no ", "0", "NO."]
-    _UNKNOWN: ClassVar[list[str]] = [
-        "maybe",
-        "yeah",
-        "sure",
-        "affirmative",
-        "",
-        "  ",
-        "nope",
-        "2",
-        ".",
-        "yes please",  # step 24: not widened; the model writes true for it
-        "not yet",
-    ]
-
-    @staticmethod
-    def _validate(value):
-        from fsm_llm.core.definitions import (
-            FieldExtractionConfig,
-            FieldExtractionResponse,
-        )
-
-        return ConversationPass1._validate_field_extraction(
-            FieldExtractionResponse(
-                field_name="agree", value=value, confidence=1.0, is_valid=True
-            ),
-            FieldExtractionConfig(
-                field_name="agree",
-                field_type="bool",
-                extraction_instructions="did they agree",
-                confidence_threshold=0.0,
-            ),
-        )
 
     @staticmethod
     def _rung(text):

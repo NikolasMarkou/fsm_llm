@@ -7,33 +7,17 @@ the parent commit.
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
-
 import pytest
 
 from fsm_llm.core.definitions import RunBudgetExceededError
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.context import RunBudget, RunContext
-from tests.test_fsm_llm.test_run_context_adoption import _Solve
+from fsm_llm.engine.executables.code_backed import stop_of
 
 
 @pytest.fixture
 def no_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("LLM_MODEL", raising=False)
-
-
-@pytest.fixture
-def solve_rig(tmp_path: Path) -> Any:
-    made: list[_Solve] = []
-
-    def make(script: dict[str, Any] | None = None, **kw: Any) -> _Solve:
-        made.append(_Solve(tmp_path / f"r{len(made)}", script, **kw))
-        return made[-1]
-
-    yield make
-    for r in made:
-        r.close()
 
 
 def refusal_of(budget: RunBudget) -> RunBudgetExceededError:
@@ -76,6 +60,16 @@ class TestALedgerStopIsDecidedByIdentity:
         assert ctx.ledger_detail(mine) == {"shared_budget": "steps"}
         assert ctx.ledger_detail(RunBudgetExceededError("steps", 1, 1)) == {}
         assert ctx.ledger_detail() == {"shared_budget": "steps"}  # the pre-run fact
+
+    def test_a_runs_own_stop_beside_a_spent_ledger_does_not_name_the_ledger(
+        self,
+    ) -> None:
+        budget = full(2)
+        ctx = RunContext(budget=budget)
+        own = stop_of(RunBudgetExceededError("steps", 170, 170), ctx)[2]
+        assert own["limit"] == 170 and "shared_budget" not in own
+        ledgers = stop_of(refusal_of(budget), ctx)[2]
+        assert (ledgers["limit"], ledgers["shared_budget"]) == (2, "steps")
 
     def test_an_agent_executable_reads_the_ledger_only_from_its_refusal(
         self, monkeypatch: pytest.MonkeyPatch

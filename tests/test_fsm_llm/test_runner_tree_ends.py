@@ -103,6 +103,18 @@ def family(tmp_path: Path):
 # --------------------------------------------------------------------------------------
 
 
+def test_a_member_cannot_end_its_sibling(tmp_path: Path) -> None:
+    with EventLog(tmp_path / "log") as log:
+        runner = team_runner(registry(two(), worker(hold=True)), log)
+        first = runner.start("two")
+        wait_children(runner)
+        roster = members(runner, first.handle)
+        answer = use(runner, roster["alice"], "team_cancel", member="bob")
+        assert answer == {"cancelled": False, "reason": "unknown_member"}
+        assert not ended(log, roster["bob"])
+        runner.close()
+
+
 class TestWhatFollowsAnEnd:
     def test_a_cancelled_member_takes_its_own_children_with_it(
         self, family: Any
@@ -157,13 +169,6 @@ class TestWhatFollowsAnEnd:
         assert _end(log, scout) == ("aborted", "cancelled")
         assert _end(log, deputy) == ("aborted", "cancelled")
         assert sorted(runner.list_waiting()) == [root]
-
-
-class _Clock:
-    now = 1_000_000.0
-
-    def time(self) -> float:
-        return self.now
 
 
 # --------------------------------------------------------------------------------------

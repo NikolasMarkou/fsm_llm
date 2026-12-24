@@ -539,16 +539,6 @@ class _ReplyProv:
     def __exit__(self, *exc):
         self._stack.close()
 
-    def to_done(self, schema):
-        self.cid, greeting = self.api.start_conversation(
-            {"_output_response_format": schema} if schema else None
-        )
-        self.greeting = greeting
-        self.calls_after_start = self.pass2_calls
-        reply = self.api.converse("I love otters.", self.cid)
-        assert self.api.get_current_state(self.cid) == "done"
-        return reply
-
 
 _EMPTY = json.dumps({"message": "", "reasoning": ""})
 
@@ -611,6 +601,28 @@ def _generate(content: str, response_format=None):
         mock_comp.return_value = _fake_response(content)
         out = LiteLLMInterface(model="gpt-4o", api_key="k").generate_response(req)
     return out.message
+
+
+@pytest.mark.parametrize(
+    ("content", "response_format", "shown"),
+    [
+        # reasoning is never the reply, also when it is all there is
+        ('{"reasoning": "because x"}', None, _APOLOGY),
+        ('{"message": "hi", "reasoning": "polite"}', {"type": "json_object"}, "hi"),
+        # an object before a fenced example is read whole
+        (
+            'So: {"message": "say \\"hi\\" now"}\n```json\n[{"a": 1}]\n```\nOk.',
+            None,
+            'say "hi" now',
+        ),
+        ('text\n```json\n{"message": "hi"}\n```\nmore', None, "hi"),
+    ],
+    ids=["reasoning-only", "structured", "fenced-example", "mid-text-fence"],
+)
+def test_the_reply_is_the_message_and_never_the_reasoning(
+    content, response_format, shown
+):
+    assert _generate(content, response_format) == shown
 
 
 def _generate_counted(content: str):
