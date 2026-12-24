@@ -181,6 +181,7 @@ fsm_llm.FSMInstance class(BaseModel)
   field last_extraction_response: DataExtractionResponse | None = None
   field last_transition_decision: ClassificationResult | None = None
   field last_response_generation: ResponseGenerationResponse | None = None
+  field ended_result: StateResult | None = None
 fsm_llm.FSMManager class
   def __init__(self, fsm_loader: Callable[[str], FSMDefinition] = load_fsm_definition, llm_interface: LLMInterface | None = None, data_extraction_prompt_builder: DataExtractionPromptBuilder | None = None, response_generation_prompt_builder: ResponseGenerationPromptBuilder | None = None, field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None, transition_evaluator: TransitionEvaluator | None = None, max_history_size: int = 5, max_message_length: int = 1000, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None)
   def aadvance(self, conversation_id: str, log: Any = None) -> AdvanceResult
@@ -190,6 +191,7 @@ fsm_llm.FSMManager class
   def copy_raw_context_data(self, conversation_id: str) -> dict[str, Any] | None
   def detach_conversations(self, conversation_ids: Sequence[str]) -> None
   def end_conversation(self, conversation_id: str, log: Any = None) -> None
+  def ended_result(self, conversation_id: str) -> StateResult | None
   def get_complete_conversation(self, conversation_id: str) -> dict[str, Any]
   def get_conversation_data(self, conversation_id: str) -> dict[str, Any]
   def get_conversation_history(self, conversation_id: str) -> list[dict[str, str]]
@@ -359,7 +361,7 @@ fsm_llm.State class(BaseModel)
   field role: str | None = None
   field set: dict[str, Any] | None = None
   field clear: list[str] | None = None
-  field result: StateResult | None = None
+  field result: StateResult | ComputedResult | None = None
   field origin: str | None = None
   property kind
 fsm_llm.StateNotFoundError class(FSMError)
@@ -505,7 +507,6 @@ fsm_llm.core.codes.ToolErrorCode class(str, Enum)
   ToolErrorCode.SANDBOX_VIOLATION = 'sandbox_violation'
 fsm_llm.core.codes.current_message_source def() -> MessageSource
 fsm_llm.core.codes.message_source def(source: MessageSource | str) -> Iterator[MessageSource]
-fsm_llm.core.codes.status_of_stop_reason def(stop_reason: str) -> tuple[Status, Reason | None]
 # fsm_llm.core.names
 fsm_llm.core.names.NameCollisionError class(NameRegistryError)
 fsm_llm.core.names.NameNotFoundError class(NameRegistryError)
@@ -742,9 +743,6 @@ fsm_llm.core.definitions.executable_instance.variable_problems def(envelope: Exe
 # fsm_llm.core.definitions.executable_pattern
 fsm_llm.core.definitions.executable_pattern.AgentBlock class(BaseModel)
   field answer_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-  field success_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-  field evidence_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-  field judged: bool = False
   field context_seed: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], str | int | float | bool | None | list[str | int | float | bool | None]] = factory
   field step_budget: int | None = None
 fsm_llm.core.definitions.executable_pattern.GraphBody class(BaseModel)
