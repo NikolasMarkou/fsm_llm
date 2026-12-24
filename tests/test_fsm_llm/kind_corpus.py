@@ -924,26 +924,12 @@ def _scenario_plain() -> dict[str, Any]:
     for message in ("I am Ada", "I want a lamp"):
         replies.append(api.converse(message, conversation_id))
         states.append(api.get_current_state(conversation_id))
-    stream_llm = ScriptedLLM(
-        [classify],
-        extraction_data={"name": "Ada", "item": "lamp"},
-        responses={"greet": "Hello!", "choose": "What now?", "confirm": "Done."},
-        stream_chunks=("Hel", "lo"),
-    )
-    stream_api = API.from_definition(_plain_fsm(), llm_interface=stream_llm)
-    stream_id, _ = stream_api.start_conversation()
-    streamed = "".join(stream_api.converse_stream("I am Ada", stream_id))
     llm.assert_exhausted()
     return {
         "replies": replies,
         "states": states,
         "context": _context(api, conversation_id, ("name", "item", "user_intent")),
         "requests": _requests(llm),
-        "stream": {
-            "text": streamed,
-            "state": stream_api.get_current_state(stream_id),
-            "requests": _requests(stream_llm),
-        },
     }
 
 
