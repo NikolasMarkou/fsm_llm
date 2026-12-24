@@ -102,11 +102,11 @@ def main():
 
     try:
         agent = MetaBuilderAgent(config=config)
-        result = agent.run(workflow_spec)
+        result = agent.run(workflow_spec, artifact_type="workflow")
 
         artifact = result.artifact if hasattr(result, "artifact") else {}
         steps = (
-            artifact.get("body", {}).get("steps")
+            artifact.get("body", {}).get("fsm", {}).get("states")
             if isinstance(artifact, dict)
             else None
         )
@@ -131,7 +131,7 @@ def main():
 
     try:
         agent = MetaBuilderAgent(config=config)
-        result = agent.run(agent_spec)
+        result = agent.run(agent_spec, artifact_type="agent")
 
         artifact = result.artifact if hasattr(result, "artifact") else {}
         body = artifact.get("body", {}) if isinstance(artifact, dict) else {}

@@ -4,6 +4,7 @@ ADaPT Agent Example -- Adaptive Decomposition and Planning
 
 Demonstrates the ADaPT pattern: attempt a task directly, and if
 it's too complex, decompose it into subtasks solved recursively.
+The pattern runs no tools.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -13,33 +14,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import Agent, ToolRegistry, tool
-
-
-@tool
-def search(query: str) -> str:
-    """Search the web for information."""
-    q = query.lower()
-    facts = {
-        "python": "Python is a high-level language. Latest stable: 3.12. Created by Guido van Rossum.",
-        "rust": "Rust is a systems language focused on safety. Created by Mozilla Research.",
-        "javascript": "JavaScript is the language of the web. Runs in browsers and Node.js.",
-        "go": "Go (Golang) is a statically typed language by Google. Known for concurrency.",
-        "java": "Java is a class-based OOP language. Runs on the JVM. Used in enterprise.",
-    }
-    for key, value in facts.items():
-        if key in q:
-            return value
-    return f"No results for: {query}"
-
-
-@tool
-def summarize(text: str) -> str:
-    """Summarize a block of text into key points."""
-    words = text.split()
-    if len(words) > 20:
-        return f"Summary ({len(words)} words): {' '.join(words[:20])}..."
-    return f"Summary: {text}"
+from fsm_llm.agents import Agent
 
 
 def main():
@@ -55,13 +30,7 @@ def main():
         print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
         return
 
-    registry = ToolRegistry()
-    registry.register(search._tool_definition)
-    registry.register(summarize._tool_definition)
-
-    agent = Agent(
-        "adapt", registry, model=model, max_iterations=7, temperature=0.7, max_depth=2
-    )
+    agent = Agent("adapt", model=model, max_iterations=7, temperature=0.7, max_depth=2)
 
     task = (
         "Summarize the key differences between Python and Rust for building web APIs."
@@ -79,7 +48,6 @@ def main():
         print(f"\nAnswer: {result.answer}")
         print(f"Success: {result.success}")
         print(f"Iterations: {result.detail['iterations_used']}")
-        print(f"Tools used: {result.detail['tools_used']}")
     except Exception as e:
         print(f"Error: {e}")
         return
@@ -91,7 +59,6 @@ def main():
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
         "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
-        "tools_called": len(result.detail["tools_used"]) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

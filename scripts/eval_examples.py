@@ -124,7 +124,6 @@ EXAMPLE_TIMEOUTS: dict[str, int] = {
     "agents/orchestrator_specialist": 360,
     "agents/hierarchical_orchestrator": 360,
     "agents/pipeline_review": 360,
-    "agents/adapt_with_memory": 360,
     "agents/react_structured_pipeline": 360,
     "agents/multi_debate_panel": 360,
     "agents/agent_memory_chain": 360,

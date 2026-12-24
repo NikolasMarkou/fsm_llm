@@ -1,7 +1,6 @@
 {
  "CHANGELOG.md": 63,
  "constraints.txt": 4,
- "examples/agents/adapt_with_memory/run.py": 1,
  "examples/agents/agent_memory_chain/run.py": 3,
  "examples/agents/architecture_review/run.py": 1,
  "examples/agents/debate/run.py": 1,

@@ -41,17 +41,19 @@ FIELDS = {
 RECORDS = {"reported_score": 720, "years_employed": 4, "monthly_rent": 1800}
 
 INTAKE = {
-    "response_instructions": "",
-    "field_extractions": [
-        {
-            "field_name": name,
-            "field_type": kind,
-            "context_keys": ["application"],
-            "extraction_instructions": f"Extract '{name}', {meaning}, from the "
-            "'application' text in the context.",
-        }
-        for name, (kind, meaning) in FIELDS.items()
-    ],
+    "conversation": {
+        "response_instructions": "",
+        "field_extractions": [
+            {
+                "field_name": name,
+                "field_type": kind,
+                "context_keys": ["application"],
+                "extraction_instructions": f"Extract '{name}', {meaning}, from the "
+                "'application' text in the context.",
+            }
+            for name, (kind, meaning) in FIELDS.items()
+        ],
+    }
 }
 
 
